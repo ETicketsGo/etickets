@@ -48,7 +48,15 @@ export type OpsAlertKind =
   /** A payout was recorded paid by the person who verified its bank account. */
   | 'SOLE_OPERATOR_PAYOUT'
   /** An organizer owner disputed a payout bank account: every payout into it is held. */
-  | 'PAYOUT_ACCOUNT_DISPUTED';
+  | 'PAYOUT_ACCOUNT_DISPUTED'
+  /*
+    Database backups (ops/backup-alert.service.ts). The monitor decides WHEN to mail from the
+    state it records (a change, a daily reminder, a recovery); the throttle is only the backstop.
+  */
+  /** A local backup or off-platform upload failed, or the newest one is older than allowed. */
+  | 'BACKUP_UNHEALTHY'
+  /** Every backup problem previously alerted has cleared. */
+  | 'BACKUP_RECOVERED';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;
@@ -129,6 +137,10 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   SOLE_OPERATOR_PAYOUT: PER_ENTITY_THROTTLE_MS,
   // Keyed by account version: one email per dispute.
   PAYOUT_ACCOUNT_DISPUTED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by the set of problems. Fifteen minutes so an undelivered email is retried at the
+  // monitor's next check; duplicates are prevented by the monitor's recorded state, not this.
+  BACKUP_UNHEALTHY: DEFAULT_THROTTLE_MS,
+  BACKUP_RECOVERED: DEFAULT_THROTTLE_MS,
 };
 
 /**

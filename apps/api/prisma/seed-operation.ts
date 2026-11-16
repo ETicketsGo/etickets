@@ -4,7 +4,15 @@ import {
   destructiveAuthorisationUntil,
   destructiveAuthorisationVerdict,
 } from './destructive-authorisation';
-import { BACKUP_DIR, listBackups, prune, restoreDrill, takeBackup } from './backup';
+import {
+  BACKUP_DIR,
+  classifyBackupFailure,
+  listBackups,
+  prune,
+  recordBackupFailure,
+  restoreDrill,
+  takeBackup,
+} from './backup';
 import { uploadOffsite, type OffsiteResult } from './backup-offsite';
 import { evidenceLine, resolveOperation } from './scheduled-operation';
 /**
@@ -69,6 +77,14 @@ console.log(`  source           ${resolved.source} - ${resolved.reason}`);
 
 if (!resolved.allowed) {
   console.error(`REFUSED: ${resolved.reason}`);
+  /*
+    On the backup service a refusal IS a missed nightly backup (a left-behind SEED_OPERATION
+    once replaced it for five nights). Leave failure evidence so the alert monitor mails the
+    same morning instead of when freshness goes stale. Reason code only; best effort.
+  */
+  if ((process.env.SEED_DEFAULT_OPERATION ?? '').trim() === 'backup') {
+    recordBackupFailure('RUN_REFUSED');
+  }
   console.log(
     evidenceLine({
       requested: resolved.requested,
@@ -119,7 +135,14 @@ switch (operation) {
       deletes an unverified dump rather than keeping it. So reaching the next line IS the
       verification result, and there is no path where this branch completes without one.
     */
-    const b = takeBackup();
+    let b: ReturnType<typeof takeBackup>;
+    try {
+      b = takeBackup();
+    } catch (e) {
+      // Evidence for the alert monitor (reason code only), then fail the run exactly as before.
+      recordBackupFailure(classifyBackupFailure(e));
+      throw e;
+    }
     const pruned = prune();
     artifact = { name: b.name, bytes: b.bytes, verified: true };
     console.log(`  backup written   ${b.name}`);
