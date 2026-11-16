@@ -304,14 +304,12 @@ describe('failure keeps the local dump', () => {
     recordEvidence.mockImplementationOnce(() => {
       throw new Error('psql missing');
     });
-    const send = jest
-      .fn()
-      .mockRejectedValue(
-        Object.assign(new Error('denied'), {
-          name: 'AccessDenied',
-          $metadata: { httpStatusCode: 403 },
-        }),
-      );
+    const send = jest.fn().mockRejectedValue(
+      Object.assign(new Error('denied'), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 },
+      }),
+    );
     await expect(
       uploadOffsite(dump, { env: ENV, client: { send }, retryDelayMs: 1 }),
     ).resolves.toMatchObject({ status: 'failed' });
