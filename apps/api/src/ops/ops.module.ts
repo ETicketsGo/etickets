@@ -3,6 +3,7 @@ import { OpsController } from './ops.controller';
 import { OpsService } from './ops.service';
 import { MaintenanceService } from './maintenance.service';
 import { holdsQueueProvider } from './holds-queue.provider';
+import { BackupAlertService } from './backup-alert.service';
 
 /**
  * Internal operations console. Additive and admin-gated. PrismaModule/RedisModule
@@ -11,7 +12,8 @@ import { holdsQueueProvider } from './holds-queue.provider';
  */
 @Module({
   controllers: [OpsController],
-  providers: [OpsService, MaintenanceService, holdsQueueProvider],
-  exports: [OpsService, MaintenanceService],
+  providers: [OpsService, MaintenanceService, holdsQueueProvider, BackupAlertService],
+  // BackupAlertService is run by the worker's backup-alert-check job (apps/worker/src/main.ts).
+  exports: [OpsService, MaintenanceService, BackupAlertService],
 })
 export class OpsModule {}

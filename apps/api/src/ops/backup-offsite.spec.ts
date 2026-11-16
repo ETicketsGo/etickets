@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import type { PutObjectCommand } from '@aws-sdk/client-s3';
 import {
   OFFSITE_BACKUP_EVIDENCE_ACTION as PRISMA_ACTION,
+  OFFSITE_FAILED_CODE,
+  classifyOffsiteFailure,
   isR2Endpoint,
   makeClient,
   offsiteConfig,
@@ -13,7 +15,11 @@ import {
   sha256OfFile,
   uploadOffsite,
 } from '../../prisma/backup-offsite';
-import { OFFSITE_BACKUP_EVIDENCE_ACTION } from './backup-freshness';
+import {
+  BACKUP_FAILED_EVIDENCE_ACTION,
+  OFFSITE_BACKUP_EVIDENCE_ACTION,
+  OFFSITE_FAILED_EVIDENCE_ACTION,
+} from './backup-freshness';
 import * as backup from '../../prisma/backup';
 import { decryptFile, parseBackupKey } from '../../prisma/backup-crypto';
 
@@ -157,7 +163,11 @@ describe('Cloudflare R2', () => {
     expect(r.status).toBe('failed');
     expect(send).toHaveBeenCalledTimes(1);
     expect(readFileSync(dump.path).equals(CONTENT)).toBe(true);
-    expect(recordEvidence).not.toHaveBeenCalled();
+    // No success row; one failure row carrying the reason code only.
+    expect(recordEvidence).toHaveBeenCalledTimes(1);
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'HTTP_400',
+    });
     err.mockRestore();
   });
 });
@@ -253,7 +263,12 @@ describe('failure keeps the local dump', () => {
     // The local recovery point is untouched, byte for byte.
     expect(readdirSync(dir)).toEqual(['x.dump']);
     expect(readFileSync(dump.path).equals(CONTENT)).toBe(true);
-    expect(recordEvidence).not.toHaveBeenCalled();
+    // No success row; one failure row for the alert monitor, a reason code and nothing else.
+    expect(recordEvidence).toHaveBeenCalledTimes(1);
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'HTTP_503',
+    });
+    expect(JSON.stringify(recordEvidence.mock.calls)).not.toMatch(/secret.example|AKIA|boom/);
     err.mockRestore();
   });
 
@@ -268,6 +283,9 @@ describe('failure keeps the local dump', () => {
     const r = await uploadOffsite(dump, { env: ENV, client: { send }, retryDelayMs: 1 });
     expect(r.status).toBe('failed');
     expect(send).toHaveBeenCalledTimes(1);
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'ACCESS_DENIED',
+    });
     err.mockRestore();
   });
 
@@ -275,13 +293,48 @@ describe('failure keeps the local dump', () => {
     const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const r = await uploadOffsite({ name: dump.name, path: join(dir, 'gone.dump') }, { env: ENV });
     expect(r.status).toBe('failed');
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'UPLOAD_EXCEPTION',
+    });
     err.mockRestore();
+  });
+
+  it('a failure row that cannot be written never turns into a rejected upload', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    recordEvidence.mockImplementationOnce(() => {
+      throw new Error('psql missing');
+    });
+    const send = jest.fn().mockRejectedValue(
+      Object.assign(new Error('denied'), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 },
+      }),
+    );
+    await expect(
+      uploadOffsite(dump, { env: ENV, client: { send }, retryDelayMs: 1 }),
+    ).resolves.toMatchObject({ status: 'failed' });
+    expect(readFileSync(dump.path).equals(CONTENT)).toBe(true);
+    err.mockRestore();
+  });
+
+  it('classifies failures into codes that carry no message text', () => {
+    expect(classifyOffsiteFailure({ $metadata: { httpStatusCode: 403 } })).toBe('ACCESS_DENIED');
+    expect(classifyOffsiteFailure({ $metadata: { httpStatusCode: 401 } })).toBe('ACCESS_DENIED');
+    expect(classifyOffsiteFailure({ name: 'NoSuchBucket' })).toBe('BUCKET_NOT_FOUND');
+    expect(classifyOffsiteFailure({ name: 'BadDigest', $metadata: { httpStatusCode: 400 } })).toBe(
+      'CHECKSUM_REJECTED',
+    );
+    expect(classifyOffsiteFailure({ $metadata: { httpStatusCode: 503 } })).toBe('HTTP_503');
+    expect(classifyOffsiteFailure({ name: 'TimeoutError' })).toBe('NETWORK_ERROR');
   });
 });
 
 describe('the db-seed image constraints', () => {
   it('the two copies of the evidence constant agree', () => {
     expect(PRISMA_ACTION).toBe(OFFSITE_BACKUP_EVIDENCE_ACTION);
+    // The failure rows the alert monitor reads, written by the db-seed image.
+    expect(OFFSITE_FAILED_CODE).toBe(OFFSITE_FAILED_EVIDENCE_ACTION);
+    expect(backup.BACKUP_FAILED_EVIDENCE_ACTION).toBe(BACKUP_FAILED_EVIDENCE_ACTION);
   });
 
   it('prisma/backup-crypto.ts imports only node built-ins', () => {

@@ -9,6 +9,7 @@ import {
   AuthRecordRetentionService,
   BillingSweepService,
   BillingPriceReconcileService,
+  BackupAlertService,
   BookingsService,
   LocalBookingOrchestrator,
   EventsService,
@@ -255,6 +256,7 @@ async function main(): Promise<void> {
   const payoutRuns = app.get(PayoutRunService);
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
+  const backupAlerts = app.get(BackupAlertService);
   const seatOverrides = app.get(SeatOverridesService);
   const syncProcessor = app.get(SyncEventProcessor);
   const syncPolling = app.get(SyncPollingService);
@@ -295,6 +297,19 @@ async function main(): Promise<void> {
     authoritative). Daily: a price changed on the Stripe side is rare and costs a checkout, not
     money, because activation refuses a payment that does not match the catalogue.
   */
+  /*
+    The database backup alert check (ops/backup-alert.service.ts): reads the evidence rows the
+    nightly db-seed run writes and emails OPS_ALERT_EMAILS on failure, staleness and recovery.
+    Read-mostly (it writes one state row only when it sends), never throws, and lives here so
+    that exactly one process runs it however many API replicas there are.
+  */
+  const RAW_BACKUP_ALERT_CHECK_MS = Number(
+    process.env.BACKUP_ALERT_CHECK_INTERVAL_MS ?? 15 * 60_000,
+  );
+  const BACKUP_ALERT_CHECK_MS =
+    Number.isFinite(RAW_BACKUP_ALERT_CHECK_MS) && RAW_BACKUP_ALERT_CHECK_MS >= 60_000
+      ? RAW_BACKUP_ALERT_CHECK_MS
+      : 15 * 60_000;
   const RAW_BILLING_PRICE_CHECK_MS = Number(process.env.BILLING_PRICE_CHECK_INTERVAL_MS ?? DAY_MS);
   const BILLING_PRICE_CHECK_MS =
     Number.isFinite(RAW_BILLING_PRICE_CHECK_MS) && RAW_BILLING_PRICE_CHECK_MS > 0
@@ -636,9 +651,31 @@ async function main(): Promise<void> {
     },
   );
 
+  await queue.add(
+    'backup-alert-check',
+    {},
+    {
+      repeat: { every: BACKUP_ALERT_CHECK_MS },
+      jobId: 'backup-alert-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+    },
+  );
+
   const worker = new Worker(
     QUEUE_NAME,
     async (job) => {
+      if (job.name === 'backup-alert-check') {
+        const report = await backupAlerts.check();
+        // Quiet when healthy; one line whenever it mailed, held back, or could not read.
+        if (report.action !== 'healthy' && report.action !== 'disabled') {
+          log('info', 'backup alert check', {
+            action: report.action,
+            problems: report.problems.join(','),
+          });
+        }
+        return report;
+      }
       if (job.name === 'billing-sweep') {
         const report = await billingSweep.run();
         if (Object.values(report).some((n) => n > 0)) log('info', 'billing sweep', { ...report });

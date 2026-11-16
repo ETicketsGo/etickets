@@ -31,6 +31,8 @@ export { OutboxRetentionService } from './common/domain-events/outbox/outbox-ret
 // The organizer billing clock (trial/period/grace ends, dunning, webhook retries).
 export { BillingSweepService } from './billing/billing-sweep.service';
 export { BillingPriceReconcileService } from './billing/billing-price-reconcile.service';
+// Database backup failure / staleness / recovery emails (the worker's backup-alert-check job).
+export { BackupAlertService } from './ops/backup-alert.service';
 export { CampaignDispatchService, RetryableSendError } from './campaigns/campaign-dispatch.service';
 export { campaignSendingConfig } from './campaigns/campaign-sending-config';
 export {

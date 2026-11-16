@@ -40,6 +40,34 @@ health result is exactly as before.
   backups are required (APP_ENV PRODUCTION or `BACKUP_FRESHNESS_REQUIRED=true`), so the first night after enabling it
   does not page anyone in QA.
 
+### Email alerts (failure, staleness, recovery)
+
+The worker runs `backup-alert-check` every 15 minutes (`BACKUP_ALERT_CHECK_INTERVAL_MS`, minimum 60 s). It reads only
+the `AuditLog` evidence rows above, plus two failure rows the backup run now writes best-effort, each carrying a
+reason **code** and nothing else:
+
+| Row                     | Written when                                                                                 | Example reasons                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `BACKUP_FAILED`         | the local dump fails, or the backup service refuses its run (a left-behind `SEED_OPERATION`) | `PG_DUMP_FAILED`, `UNREADABLE_DUMP`, `RUN_REFUSED` |
+| `BACKUP_OFFSITE_FAILED` | the upload fails (the local dump is still kept)                                              | `ACCESS_DENIED`, `BUCKET_NOT_FOUND`, `HTTP_503`    |
+
+Problems: `LOCAL_FAILED` / `OFFSITE_FAILED` (a failure newer than the newest success), `LOCAL_STALE` /
+`OFFSITE_STALE` (same thresholds and `never` rule as the health above; the off-site copy only where the **worker**
+has `BACKUP_OFFSITE_BUCKET`). If the database itself is unreachable no failure row can be written; staleness then
+catches it within 26 h.
+
+When it mails (through `OpsAlertService`: SES, to `OPS_ALERT_EMAILS` only):
+
+- problems appear, or the set of problems changes: one alert;
+- the same problems persist: one reminder every `BACKUP_ALERT_REMIND_HOURS` (default 24);
+- every problem clears: one recovery email.
+
+The last thing sent is recorded as an `AuditLog` row (`BACKUP_ALERT_RAISED` / `BACKUP_ALERT_RESOLVED`, entity
+`DatabaseBackupAlert`), so restarts do not repeat it. That row is written only once the email went out (or alerts are
+not configured and the alert was logged), so an email SES refused is retried at the next check. The email carries
+times, ages and reason codes; never a row, object key, credential or error text. The check never throws, runs only in
+the worker (never on a request path), and `BACKUP_ALERTS_ENABLED=false` turns it off.
+
 ## Variables (names only; set them on `db-seed`, and `BACKUP_OFFSITE_BUCKET` also on `api`)
 
 | Name                                                               | Where        | Meaning                                                                                                                                                             |
@@ -51,7 +79,11 @@ health result is exactly as before.
 | `BACKUP_OFFSITE_SSE`                                               | db-seed      | Optional: `none` for a store that rejects SSE headers. `aws:kms` is implied by the key id.                                                                          |
 | `BACKUP_OFFSITE_KMS_KEY_ID`                                        | db-seed      | Optional KMS key for SSE-KMS.                                                                                                                                       |
 | `BACKUP_OFFSITE_ENCRYPTION_KEY`                                    | db-seed      | 32 random bytes (base64). Client-side AES-256-GCM before upload. **Required when APP_ENV is PRODUCTION/STAGING** (no key = no upload). Keep a copy OUTSIDE Railway. |
-| `BACKUP_OFFSITE_MAX_AGE_HOURS`                                     | api          | Optional, default 26.                                                                                                                                               |
+| `BACKUP_OFFSITE_MAX_AGE_HOURS`                                     | api, worker  | Optional, default 26.                                                                                                                                               |
+| `BACKUP_OFFSITE_BUCKET` (alerts)                                   | worker       | The alert check judges the off-site copy only where the worker has it too (same value as api).                                                                      |
+| `OPS_ALERT_EMAILS`                                                 | worker       | Comma-separated internal ops recipients. Unset = alerts are logged only. Needs `EMAIL_PROVIDER=ses`.                                                                |
+| `BACKUP_ALERT_CHECK_INTERVAL_MS`, `BACKUP_ALERT_REMIND_HOURS`      | worker       | Optional: check every 15 min, remind every 24 h.                                                                                                                    |
+| `BACKUP_ALERTS_ENABLED`                                            | worker       | Optional kill switch: `false` turns the check off.                                                                                                                  |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (`AWS_SESSION_TOKEN`) | db-seed      | The **write-only** principal below. Standard AWS names; never set the read principal here.                                                                          |
 
 ## Cloudflare R2 (the chosen store)

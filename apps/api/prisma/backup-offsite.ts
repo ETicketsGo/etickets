@@ -35,8 +35,39 @@ import { recordOpsEvidence } from './backup';
 /** MUST equal OFFSITE_BACKUP_EVIDENCE_ACTION in src/ops/backup-freshness.ts. */
 export const OFFSITE_BACKUP_EVIDENCE_ACTION = 'BACKUP_OFFSITE_UPLOADED';
 
-/** Stable code to grep for in the logs. */
+/**
+ * Stable code to grep for in the logs. It is also the AuditLog action of the failure evidence
+ * row, and MUST equal OFFSITE_FAILED_EVIDENCE_ACTION in src/ops/backup-freshness.ts.
+ */
 export const OFFSITE_FAILED_CODE = 'BACKUP_OFFSITE_FAILED';
+
+/**
+ * Why an upload failed, as a fixed CODE: the only thing the failure evidence row (and so the
+ * alert email) carries. The scrubbed error text stays in this run's log line.
+ */
+export type OffsiteFailureReason =
+  | 'ENCRYPTION_KEY_MISSING'
+  | 'ACCESS_DENIED'
+  | 'BUCKET_NOT_FOUND'
+  | 'CHECKSUM_REJECTED'
+  | `HTTP_${number}`
+  | 'NETWORK_ERROR'
+  | 'UPLOAD_EXCEPTION';
+
+export function classifyOffsiteFailure(err: {
+  name?: string;
+  $metadata?: { httpStatusCode?: number };
+}): OffsiteFailureReason {
+  const http = err.$metadata?.httpStatusCode;
+  if (http === 401 || http === 403) return 'ACCESS_DENIED';
+  if (http === 404 || err.name === 'NoSuchBucket') return 'BUCKET_NOT_FOUND';
+  if (err.name === 'BadDigest' || err.name === 'XAmzContentSHA256Mismatch')
+    return 'CHECKSUM_REJECTED';
+  if (typeof http === 'number' && Number.isInteger(http) && http >= 100 && http < 600) {
+    return `HTTP_${http}`;
+  }
+  return 'NETWORK_ERROR';
+}
 
 export type OffsiteStatus = 'disabled' | 'uploaded' | 'exists' | 'failed';
 
@@ -211,10 +242,12 @@ export async function uploadOffsite(
     const encKey = parseBackupKey((opts.env ?? process.env).BACKUP_OFFSITE_ENCRYPTION_KEY);
     if (!encKey && cfg.encryptionRequired) {
       return failed(
+        file.name,
         null,
         null,
         null,
         'BACKUP_OFFSITE_ENCRYPTION_KEY is not set; production backups are never uploaded unencrypted',
+        'ENCRYPTION_KEY_MISSING',
       );
     }
     const sourceSha256 = await sha256OfFile(file.path);
@@ -233,6 +266,7 @@ export async function uploadOffsite(
     const client = opts.client ?? makeClient(cfg, opts.env ?? process.env);
 
     let lastError = 'unknown error';
+    let lastReason: OffsiteFailureReason = 'NETWORK_ERROR';
     for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
       const body = createReadStream(uploadPath);
       // An error on a stream the SDK never got to read must not become an unhandled event.
@@ -282,6 +316,7 @@ export async function uploadOffsite(
           // The object is already there. We did not replace it, and that is the point.
           return { status: 'exists', key, sha256, bytes };
         }
+        lastReason = classifyOffsiteFailure(err);
         lastError = scrub(
           `${err.name ?? 'Error'}${http ? ` (${http})` : ''}: ${err.message ?? ''}`,
         );
@@ -292,22 +327,41 @@ export async function uploadOffsite(
         await new Promise((r) => setTimeout(r, (opts.retryDelayMs ?? 2000) * attempt));
       }
     }
-    return failed(key, sha256, bytes, lastError);
+    return failed(file.name, key, sha256, bytes, lastError, lastReason);
   } catch (e) {
-    return failed(key, sha256, bytes, scrub((e as Error).message ?? String(e)));
+    return failed(
+      file.name,
+      key,
+      sha256,
+      bytes,
+      scrub((e as Error).message ?? String(e)),
+      'UPLOAD_EXCEPTION',
+    );
   } finally {
     if (encryptedPath) rmSync(encryptedPath, { force: true });
   }
 }
 
 function failed(
+  fileName: string,
   key: string | null,
   sha256: string | null,
   bytes: number | null,
   error: string,
+  reason: OffsiteFailureReason,
 ): OffsiteResult {
   console.error(
     `ERROR ${OFFSITE_FAILED_CODE} the local backup is intact and verified; the off-platform copy was NOT made: ${error}`,
   );
+  /*
+    Failure evidence for the alert monitor (src/ops/backup-alert.service.ts): the reason CODE
+    only. Best effort, like every evidence row - recordOpsEvidence never throws, and the guard
+    below keeps even a broken import from turning into a rejected upload promise.
+  */
+  try {
+    recordOpsEvidence(OFFSITE_FAILED_CODE, fileName, { reason });
+  } catch {
+    // The upload result below is what the run reports; the row is a convenience.
+  }
   return { status: 'failed', key, sha256, bytes, error };
 }
