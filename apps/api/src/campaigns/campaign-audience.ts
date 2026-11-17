@@ -1,5 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import {
+  fromLegacySql,
+  legacyEmailFingerprintSql,
+} from '../notifications/delivery/recipient-fingerprint';
 
 /**
  * Who a campaign is for: a DEFINITION, turned into people only inside the database.
@@ -15,9 +19,11 @@ import { z } from 'zod';
  *      materialisation copies addresses from one table to another inside one SQL statement,
  *      so the API process never even holds a list.
  *
- * The SQL here and in `AudienceSummaryService.eligibleSubscribers` (#502) use the same hash
- * (`SuppressionService.hash('email', ...)` = sha256 of "email:" + lower(trim(address))) and
- * the same newest-row-wins rule.
+ * The SQL here and in `AudienceSummaryService.eligibleSubscribers` (#502) use the same
+ * fingerprint as `SuppressionService.hash('email', ...)` (see recipient-fingerprint.ts) and the
+ * same newest-row-wins rule. Every comparison with a STORED fingerprint matches both the old
+ * and the keyed form (`hl`, `hk`), so rows are found whichever form they are held in; `h` is
+ * the form new rows are written with.
  */
 
 export const AUDIENCE_SOURCES = [
@@ -66,15 +72,15 @@ export function usesAdvancedAudience(def: AudienceDefinition | SegmentDefinition
 
 const PAID = Prisma.sql`('CONFIRMED', 'PARTIALLY_REFUNDED')`;
 
-/** sha256('email:' + lower(trim(x))) in hex - `SuppressionService.hash('email', x)`. */
+/** The old (unkeyed) form - enough to compare two ADDRESSES, never a stored value. */
 function hashOf(column: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`encode(sha256(convert_to('email:' || lower(btrim(${column})), 'UTF8')), 'hex')`;
+  return legacyEmailFingerprintSql(column);
 }
 
 /**
  * The CTE chain that ends in `classified`: one row per distinct email hash with
- *   h, "userId", email, granted (current consent for the purpose), org_suppressed,
- *   global_suppressed.
+ *   h (written form), hl / hk (old / keyed forms, for matching), "userId", email, granted
+ *   (current consent for the purpose), org_suppressed, global_suppressed.
  * Callers append their own SELECT.
  */
 export function classifiedAudienceSql(
@@ -122,6 +128,8 @@ export function classifiedAudienceSql(
         AND b.status IN ${PAID}
         AND (u.id IS NULL OR u.status = 'ACTIVE')`);
   }
+  // Computed from the column of the CTE above (`hl`), so the address is hashed once.
+  const fp = fromLegacySql(Prisma.sql`hl`);
   if (parts.length === 0) {
     parts.push(Prisma.sql`SELECT NULL::text AS "userId", NULL::text AS email WHERE false`);
   }
@@ -133,38 +141,41 @@ export function classifiedAudienceSql(
         JOIN "Venue" v ON v.id = e."venueId"
         WHERE b."organizationId" = ${organizationId}
           AND b.status IN ${PAID}
-          AND (b."userId" = p."userId" OR ${hashOf(Prisma.sql`b."buyerEmail"`)} = p.h)
+          AND (b."userId" = p."userId" OR ${hashOf(Prisma.sql`b."buyerEmail"`)} = p.hl)
           AND lower(btrim(v.city)) IN (${Prisma.join(cities)})
       )`
     : Prisma.empty;
 
   return Prisma.sql`
     WITH cand AS (${Prisma.join(parts, ' UNION ALL ')}),
-    hashed AS (
-      SELECT "userId", btrim(email) AS email, ${hashOf(Prisma.sql`email`)} AS h
+    hashed0 AS (
+      SELECT "userId", btrim(email) AS email, ${hashOf(Prisma.sql`email`)} AS hl
       FROM cand WHERE email IS NOT NULL AND position('@' in email) > 1
     ),
+    hashed AS (
+      SELECT "userId", email, hl, ${fp.keyed} AS hk, ${fp.write} AS h FROM hashed0
+    ),
     people AS (
-      SELECT DISTINCT ON (h) h, "userId", email FROM hashed ORDER BY h, "userId" NULLS LAST
+      SELECT DISTINCT ON (h) h, hl, hk, "userId", email FROM hashed ORDER BY h, "userId" NULLS LAST
     ),
     filtered AS (SELECT p.* FROM people p ${cityFilter}),
     classified AS (
-      SELECT f.h, f."userId", f.email,
+      SELECT f.h, f.hl, f.hk, f."userId", f.email,
         COALESCE((
           SELECT c.granted FROM "CommunicationConsent" c
           WHERE c."organizationId" = ${organizationId} AND c.purpose = ${purpose}
             AND c.channel = 'email'
-            AND (c."userId" = f."userId" OR c."subjectHash" = f.h)
+            AND (c."userId" = f."userId" OR c."subjectHash" IN (f.hl, f.hk))
           ORDER BY c."createdAt" DESC, c.id DESC LIMIT 1
         ), false) AS granted,
         EXISTS (
           SELECT 1 FROM "OrganizerSuppression" s
           WHERE s."organizationId" = ${organizationId} AND s.channel = 'email'
-            AND s."destinationHash" = f.h AND s."liftedAt" IS NULL
+            AND s."destinationHash" IN (f.hl, f.hk) AND s."liftedAt" IS NULL
         ) AS org_suppressed,
         EXISTS (
           SELECT 1 FROM "SuppressedDestination" g
-          WHERE g.channel = 'email' AND g."destinationHash" = f.h AND g."liftedAt" IS NULL
+          WHERE g.channel = 'email' AND g."destinationHash" IN (f.hl, f.hk) AND g."liftedAt" IS NULL
             AND (g."expiresAt" IS NULL OR g."expiresAt" > now())
         ) AS global_suppressed
       FROM filtered f
@@ -234,6 +245,12 @@ export function materialiseBatchSql(input: {
         CASE WHEN b.granted AND NOT b.org_suppressed AND NOT b.global_suppressed THEN NULL ELSE now() END,
         now(), now()
       FROM batch b
+      -- The unique index sees one form. A person already materialised under the other form
+      -- (a run that spanned the switch to keyed fingerprints) must not be added twice.
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "CampaignRecipient" x
+        WHERE x."campaignId" = ${input.campaignId} AND x."emailHash" IN (b.hl, b.hk)
+      )
       ON CONFLICT ("campaignId", "emailHash") DO NOTHING
       RETURNING 1
     )

@@ -4,6 +4,7 @@ import type { CampaignRecipientStatus, Prisma } from '@prisma/client';
 import { SuppressionReason } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { SuppressionService } from '../notifications/delivery/suppression.service';
+import { canonicalFingerprint } from '../notifications/delivery/recipient-fingerprint';
 import {
   ProviderEventSinks,
   type ProviderEventInput,
@@ -171,22 +172,25 @@ export class CampaignEventsService implements ProviderEventSink, UnsubscribeList
     emailHash: string;
     userId: string | null;
   }) {
-    await this.prisma.organizerSuppression.upsert({
-      where: {
-        organizationId_channel_destinationHash: {
-          organizationId: r.organizationId,
-          channel: 'email',
-          destinationHash: r.emailHash,
-        },
-      },
-      create: {
-        organizationId: r.organizationId,
-        channel: 'email',
-        destinationHash: r.emailHash,
-        reason: SuppressionReason.COMPLAINT,
-      },
-      update: { liftedAt: null, reason: SuppressionReason.COMPLAINT },
+    // The recipient row may hold the old or the keyed form; a suppression row may hold either.
+    const anyForm = SuppressionService.matchStored(r.emailHash);
+    const updated = await this.prisma.organizerSuppression.updateMany({
+      where: { organizationId: r.organizationId, channel: 'email', destinationHash: anyForm },
+      data: { liftedAt: null, reason: SuppressionReason.COMPLAINT },
     });
+    if (updated.count === 0) {
+      await this.prisma.organizerSuppression.createMany({
+        data: [
+          {
+            organizationId: r.organizationId,
+            channel: 'email',
+            destinationHash: canonicalFingerprint(r.emailHash),
+            reason: SuppressionReason.COMPLAINT,
+          },
+        ],
+        skipDuplicates: true,
+      });
+    }
     if (!r.userId) return;
     const user = await this.prisma.user.findUnique({
       where: { id: r.userId },
@@ -214,7 +218,7 @@ export class CampaignEventsService implements ProviderEventSink, UnsubscribeList
     const r = await this.prisma.campaignRecipient.findFirst({
       where: {
         organizationId: e.organizationId,
-        emailHash: e.emailHash,
+        emailHash: SuppressionService.matchStored(e.emailHash),
         status: { in: ['ACCEPTED', 'DELIVERED', 'DEFERRED'] },
         acceptedAt: { gte: since },
       },

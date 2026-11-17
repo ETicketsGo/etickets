@@ -7,6 +7,7 @@ import {
   AppModule,
   AuthService,
   AuthRecordRetentionService,
+  ReceiptRetentionService,
   BillingSweepService,
   BillingPriceReconcileService,
   BackupAlertService,
@@ -249,6 +250,7 @@ async function main(): Promise<void> {
   const finance = app.get(FinanceReconciliationService);
   const auth = app.get(AuthService);
   const authRecordRetention = app.get(AuthRecordRetentionService);
+  const receiptRetention = app.get(ReceiptRetentionService);
   const stripeWebhooks = app.get(StripeWebhookProcessor);
   const razorpayWebhooks = app.get(RazorpayWebhookProcessor);
   const settlements = app.get(SettlementService);
@@ -711,7 +713,21 @@ async function main(): Promise<void> {
         */
         const retention = await authRecordRetention.run();
         log('info', 'auth record retention', { ...retention });
-        return { pruned, authRecords: retention };
+        /*
+          Email/SMS delivery receipts: recipient fingerprints removed from settled receipts
+          past their period, whole rows past the delete period. DRY RUN unless
+          NOTIFICATION_RECEIPT_REDACTION_ENABLED / NOTIFICATION_RECEIPT_DELETE_ENABLED are
+          "true" (separate from RETENTION_PURGE_ENABLED). Opt-out keywords and suppression
+          evidence are never touched. Counts per provider only.
+        */
+        const receipts = await receiptRetention.run().catch((e: unknown) => {
+          log('warn', 'notification receipt retention failed', {
+            error: e instanceof Error ? e.name : 'error',
+          });
+          return null;
+        });
+        if (receipts) log('info', 'notification receipt retention', { ...receipts });
+        return { pruned, authRecords: retention, receipts };
       }
       if (job.name === 'reversal-reconcile') {
         /*

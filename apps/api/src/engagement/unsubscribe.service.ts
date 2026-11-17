@@ -149,6 +149,8 @@ export class UnsubscribeService {
       const organizationId = claims.organizationId!;
       const purposes = this.purposesOf(claims) as OrganizerPurpose[];
       const destinationHash = SuppressionService.hash('email', claims.email);
+      // Any stored form (old or keyed) of this address; see recipient-fingerprint.ts.
+      const anyForm = SuppressionService.match('email', claims.email);
       await this.prisma.$transaction(async (tx) => {
         for (const purpose of purposes) {
           await this.consent.record(
@@ -165,25 +167,32 @@ export class UnsubscribeService {
           a complaint is lifted only by an operator.
         */
         await tx.organizerSuppression.updateMany({
-          where: { organizationId, channel: 'email', destinationHash, liftedAt: { not: null } },
-          data: { liftedAt: null, reason: SuppressionReason.UNSUBSCRIBED },
-        });
-        await tx.organizerSuppression.upsert({
           where: {
-            organizationId_channel_destinationHash: {
-              organizationId,
-              channel: 'email',
-              destinationHash,
-            },
-          },
-          create: {
             organizationId,
             channel: 'email',
-            destinationHash,
-            reason: SuppressionReason.UNSUBSCRIBED,
+            destinationHash: anyForm,
+            liftedAt: { not: null },
           },
-          update: {},
+          data: { liftedAt: null, reason: SuppressionReason.UNSUBSCRIBED },
         });
+        // An existing row in either form IS the row: never a twin under the other form.
+        const existing = await tx.organizerSuppression.findFirst({
+          where: { organizationId, channel: 'email', destinationHash: anyForm },
+          select: { id: true },
+        });
+        if (!existing) {
+          await tx.organizerSuppression.createMany({
+            data: [
+              {
+                organizationId,
+                channel: 'email',
+                destinationHash,
+                reason: SuppressionReason.UNSUBSCRIBED,
+              },
+            ],
+            skipDuplicates: true,
+          });
+        }
         // Keep the follower's topic mirror honest: these two are email-only topics.
         if (claims.userId) {
           const off: Record<string, boolean> = {};

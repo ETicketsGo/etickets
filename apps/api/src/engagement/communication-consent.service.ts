@@ -158,7 +158,7 @@ export class CommunicationConsentService {
           where: {
             organizationId: decision.organizationId,
             channel: 'email',
-            destinationHash: SuppressionService.hash('email', subject.email),
+            destinationHash: SuppressionService.match('email', subject.email),
             reason: SuppressionReason.UNSUBSCRIBED,
             liftedAt: null,
           },
@@ -188,7 +188,7 @@ export class CommunicationConsentService {
 
   /** Every scoped row for the subject, matched by account OR by email hash. */
   async scopedRows(subject: ConsentSubject, organizationId?: string): Promise<ConsentRecord[]> {
-    const subjectHash = CommunicationConsentService.subjectHash(subject.email);
+    const subjectHash = SuppressionService.match('email', subject.email);
     return this.prisma.communicationConsent.findMany({
       where: {
         ...(organizationId ? { organizationId } : {}),
@@ -243,7 +243,7 @@ export class CommunicationConsentService {
     const row = await this.prisma.suppressedDestination.findFirst({
       where: {
         channel: 'email',
-        destinationHash: SuppressionService.hash('email', email),
+        destinationHash: SuppressionService.match('email', email),
         scope: 'MARKETING',
         reason: SuppressionReason.UNSUBSCRIBED,
         liftedAt: null,
@@ -271,7 +271,7 @@ export class CommunicationConsentService {
       where: {
         organizationId,
         channel: 'email',
-        destinationHash: SuppressionService.hash('email', subject.email),
+        destinationHash: SuppressionService.match('email', subject.email),
         liftedAt: null,
       },
       select: { id: true },
@@ -290,7 +290,7 @@ export class CommunicationConsentService {
         where: {
           OR: [
             ...(subject.userId ? [{ userId: subject.userId }] : []),
-            { subjectHash: CommunicationConsentService.subjectHash(subject.email) },
+            { subjectHash: SuppressionService.match('email', subject.email) },
           ],
         },
         orderBy: { createdAt: 'desc' },

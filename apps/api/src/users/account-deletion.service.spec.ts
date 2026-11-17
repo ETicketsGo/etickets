@@ -135,7 +135,7 @@ describe('organizer follows and consent', () => {
         granted: false,
         source: 'withdrawn-on-account-deletion',
         // The hash of the address, never the address.
-        subjectHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        subjectHash: expect.stringMatching(/^(k1:)?[0-9a-f]{64}$/),
       }),
     });
     expect(tx.communicationConsent.updateMany).toHaveBeenCalledWith({

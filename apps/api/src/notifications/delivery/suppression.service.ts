@@ -1,9 +1,16 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { SuppressionReason } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { maskPhone } from '../channels/transports/recipient.util';
+import {
+  canonicalFingerprint,
+  fingerprint,
+  fingerprintConfig,
+  matchFingerprint,
+  matchStoredFingerprint,
+  normalizeDestination,
+} from './recipient-fingerprint';
 
 /**
  * Destinations that must not be sent to again.
@@ -25,6 +32,10 @@ import { maskPhone } from '../channels/transports/recipient.util';
  * answers it exactly as well as plaintext. Storing addresses instead would create a table of
  * real, verified customer contact details whose entire purpose is to be read on every send —
  * the worst possible combination of sensitivity and access frequency.
+ *
+ * The hash is a keyed fingerprint once RECIPIENT_FINGERPRINT_KEY is set; see
+ * `recipient-fingerprint.ts`. Every lookup here matches both the old and the keyed form, so a
+ * row is found whichever form it is held in.
  */
 /**
  * A destination in the only form the webhook ledger may keep it: its suppression hash on each
@@ -68,7 +79,11 @@ export function scopeForReason(reason: string): SuppressionScope {
 export class SuppressionService {
   private readonly logger = new Logger('Notification');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {
+    // Validated at boot: a bad key or WRITE=keyed without a key stops the process here, before
+    // it can write fingerprints nothing will ever match. Railway keeps the old deployment.
+    fingerprintConfig();
+  }
 
   /**
    * Normalize before hashing, or the same destination hashes two ways.
@@ -80,15 +95,22 @@ export class SuppressionService {
    * this table exists to prevent.
    */
   static normalize(channel: string, destination: string): string {
-    const trimmed = destination.trim();
-    if (channel === 'email') return trimmed.toLowerCase();
-    return trimmed.replace(/[^\d]/g, '');
+    return normalizeDestination(channel, destination);
   }
 
+  /** The fingerprint a NEW row is written with (keyed or legacy, per configuration). */
   static hash(channel: string, destination: string): string {
-    return createHash('sha256')
-      .update(`${channel}:${SuppressionService.normalize(channel, destination)}`)
-      .digest('hex');
+    return fingerprint(channel, destination);
+  }
+
+  /** A Prisma filter matching this destination in any stored form. Use it for every lookup. */
+  static match(channel: string, destination: string): { in: string[] } {
+    return matchFingerprint(channel, destination);
+  }
+
+  /** A Prisma filter matching a STORED fingerprint (e.g. from the ledger) in any form. */
+  static matchStored(stored: string): { in: string[] } {
+    return matchStoredFingerprint(stored);
   }
 
   /** Enough to recognise in a support conversation, never enough to use. */
@@ -128,7 +150,7 @@ export class SuppressionService {
       .findMany({
         where: {
           channel,
-          destinationHash: SuppressionService.hash(channel, destination),
+          destinationHash: SuppressionService.match(channel, destination),
           liftedAt: null,
           ...(purpose === 'transactional' ? { scope: 'ALL' } : {}),
         },
@@ -160,32 +182,48 @@ export class SuppressionService {
     expiresAt?: Date | null;
   }): Promise<void> {
     const scope = input.scope ?? scopeForReason(input.reason);
+    const refHash = input.destination ? null : input.destinationRef?.hashes[input.channel];
+    // A reference recorded for a different channel cannot name this destination here.
+    if (!input.destination && !refHash) return;
+    // Written in the configured form; matched in every form a row may already be held in.
     const destinationHash = input.destination
       ? SuppressionService.hash(input.channel, input.destination)
-      : input.destinationRef?.hashes[input.channel];
-    // A reference recorded for a different channel cannot name this destination here.
-    if (!destinationHash) return;
+      : canonicalFingerprint(refHash!);
+    const variants = input.destination
+      ? SuppressionService.match(input.channel, input.destination)
+      : SuppressionService.matchStored(refHash!);
     const destinationMask = input.destination
       ? SuppressionService.mask(input.channel, input.destination)
       : (input.destinationRef?.mask ?? '***');
 
-    const created = await this.prisma.suppressedDestination.createMany({
-      data: [
-        {
-          channel: input.channel,
-          destinationHash,
-          destinationMask,
-          reason: input.reason,
-          scope,
-          provider: input.provider ?? null,
-          sourceDeliveryId: input.sourceDeliveryId ?? null,
-          expiresAt: input.expiresAt ?? null,
-        },
-      ],
-      // Never raises, so a second bounce for the same address cannot abort the transaction
-      // that is processing the webhook it arrived in.
-      skipDuplicates: true,
+    /*
+      The unique index only sees one form. While old and keyed rows coexist, a row for this
+      destination may already exist under the OTHER form; inserting would create a twin that
+      the rekey could then not convert. An existing row in any form is the row.
+    */
+    const existing = await this.prisma.suppressedDestination.findFirst({
+      where: { channel: input.channel, destinationHash: variants, scope },
+      select: { id: true },
     });
+    const created = existing
+      ? { count: 0 }
+      : await this.prisma.suppressedDestination.createMany({
+          data: [
+            {
+              channel: input.channel,
+              destinationHash,
+              destinationMask,
+              reason: input.reason,
+              scope,
+              provider: input.provider ?? null,
+              sourceDeliveryId: input.sourceDeliveryId ?? null,
+              expiresAt: input.expiresAt ?? null,
+            },
+          ],
+          // Never raises, so a second bounce for the same address cannot abort the transaction
+          // that is processing the webhook it arrived in.
+          skipDuplicates: true,
+        });
     if (created.count > 0) {
       this.logger.warn(
         `[${input.channel}] suppressed ${destinationMask} (${input.reason}, ${scope})`,
@@ -203,7 +241,12 @@ export class SuppressionService {
     */
     if (input.reason === SuppressionReason.UNSUBSCRIBED) {
       const rearmed = await this.prisma.suppressedDestination.updateMany({
-        where: { channel: input.channel, destinationHash, scope, liftedAt: { not: null } },
+        where: {
+          channel: input.channel,
+          destinationHash: variants,
+          scope,
+          liftedAt: { not: null },
+        },
         data: {
           reason: input.reason,
           provider: input.provider ?? null,
@@ -239,11 +282,12 @@ export class SuppressionService {
     provider: string,
     evidence: 'start' | 'accepted',
   ): Promise<boolean> {
+    const stored = typeof destination === 'string' ? null : destination.hashes[channel];
+    if (typeof destination !== 'string' && !stored) return false;
     const destinationHash =
       typeof destination === 'string'
-        ? SuppressionService.hash(channel, destination)
-        : destination.hashes[channel];
-    if (!destinationHash) return false;
+        ? SuppressionService.match(channel, destination)
+        : SuppressionService.matchStored(stored!);
     const res = await this.prisma.suppressedDestination.updateMany({
       where: {
         channel,
@@ -288,7 +332,7 @@ export class SuppressionService {
     const res = await db.suppressedDestination.updateMany({
       where: {
         channel,
-        destinationHash: SuppressionService.hash(channel, destination),
+        destinationHash: SuppressionService.match(channel, destination),
         scope: 'MARKETING',
         reason: SuppressionReason.UNSUBSCRIBED,
         liftedAt: null,

@@ -27,6 +27,7 @@ import { NotificationAnalyticsController } from './cost/notification-analytics.c
 import { ProviderEventSinks } from './delivery/provider-event-sinks';
 import { DeliveryRecorderService } from './delivery/delivery-recorder.service';
 import { SuppressionService } from './delivery/suppression.service';
+import { ReceiptRetentionService } from './delivery/receipt-retention.service';
 import { NotificationOpsService } from './delivery/notification-ops.service';
 import { NotificationOpsController } from './delivery/notification-ops.controller';
 import { DeliveryWebhookService } from './delivery/webhook/delivery-webhook.service';
@@ -98,6 +99,7 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     MarketCertificationService,
     // Delivery receipts (ADR-046): what the provider said, as distinct from what we sent.
     SuppressionService,
+    ReceiptRetentionService,
     ProviderEventSinks,
     DeliveryRecorderService,
     DeliveryWebhookService,
@@ -158,6 +160,7 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     AdminAudienceService,
     MarketingConsentService,
     SuppressionService,
+    ReceiptRetentionService,
     DeliveryRecorderService,
     // Exported so campaigns can register for SES events about their own messages.
     ProviderEventSinks,
