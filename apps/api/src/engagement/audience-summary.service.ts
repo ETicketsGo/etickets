@@ -11,6 +11,10 @@ import {
   withRunningTotal,
   type CityBucket,
 } from './audience-privacy';
+import {
+  fromLegacySql,
+  legacyEmailFingerprintSql,
+} from '../notifications/delivery/recipient-fingerprint';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -83,22 +87,24 @@ export class AudienceSummaryService {
    * withdrawal made from a link (which may carry only the address) still counts.
    */
   private async eligibleSubscribers(organizationId: string): Promise<number> {
+    // Old and keyed forms of each follower's address: stored rows may hold either.
+    const fp = fromLegacySql(Prisma.sql`f0.hl`);
     const rows = await this.prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
-      WITH f AS (
-        SELECT f."userId",
-               encode(sha256(convert_to('email:' || lower(btrim(u.email)), 'UTF8')), 'hex') AS h
+      WITH f0 AS (
+        SELECT f."userId", ${legacyEmailFingerprintSql(Prisma.sql`u.email`)} AS hl
         FROM "OrganizerFollow" f
         JOIN "User" u ON u.id = f."userId"
         WHERE f."organizationId" = ${organizationId}
       ),
+      f AS (SELECT f0."userId", f0.hl, ${fp.keyed} AS hk FROM f0),
       latest AS (
-        SELECT DISTINCT ON (f."userId") f."userId", f.h, c.granted
+        SELECT DISTINCT ON (f."userId") f."userId", f.hl, f.hk, c.granted
         FROM f
         JOIN "CommunicationConsent" c
           ON c."organizationId" = ${organizationId}
          AND c.purpose = ${ConsentPurpose.ORGANIZER_UPDATES}
          AND c.channel = 'email'
-         AND (c."userId" = f."userId" OR c."subjectHash" = f.h)
+         AND (c."userId" = f."userId" OR c."subjectHash" IN (f.hl, f.hk))
         ORDER BY f."userId", c."createdAt" DESC, c.id DESC
       )
       SELECT count(*)::int AS n
@@ -108,13 +114,13 @@ export class AudienceSummaryService {
           SELECT 1 FROM "OrganizerSuppression" s
           WHERE s."organizationId" = ${organizationId}
             AND s.channel = 'email'
-            AND s."destinationHash" = l.h
+            AND s."destinationHash" IN (l.hl, l.hk)
             AND s."liftedAt" IS NULL
         )
         AND NOT EXISTS (
           SELECT 1 FROM "SuppressedDestination" g
           WHERE g.channel = 'email'
-            AND g."destinationHash" = l.h
+            AND g."destinationHash" IN (l.hl, l.hk)
             AND g."liftedAt" IS NULL
             AND (g."expiresAt" IS NULL OR g."expiresAt" > now())
         )

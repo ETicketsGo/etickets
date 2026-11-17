@@ -1,6 +1,7 @@
 import { SuppressionReason } from '@eticketsgo/shared-types';
 import { scopeForReason } from '../notifications/delivery/suppression.service';
 import { CampaignEventsService, mappingFor } from './campaign-events.service';
+import { canonicalFingerprint } from '../notifications/delivery/recipient-fingerprint';
 
 /**
  * What one SES event does to a campaign recipient, and which suppression it writes.
@@ -68,7 +69,11 @@ describe('CampaignEventsService.apply', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       campaignEvent: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      organizerSuppression: { upsert: jest.fn().mockResolvedValue({}) },
+      organizerSuppression: {
+        // No existing row in either fingerprint form, so a new one is created.
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const suppression = { suppress: jest.fn().mockResolvedValue(undefined) };
@@ -103,7 +108,7 @@ describe('CampaignEventsService.apply', () => {
     expect(statusWritten(prisma)).toBe('FAILED');
     expect(eventWritten(prisma)).toBe('REJECTED');
     expect(suppression.suppress).not.toHaveBeenCalled();
-    expect(prisma.organizerSuppression.upsert).not.toHaveBeenCalled();
+    expect(prisma.organizerSuppression.createMany).not.toHaveBeenCalled();
   });
 
   it('DeliveryDelay: recipient DEFERRED from ACCEPTED, no suppression', async () => {
@@ -112,7 +117,7 @@ describe('CampaignEventsService.apply', () => {
     expect(statusWritten(prisma)).toBe('DEFERRED');
     expect(eventWritten(prisma)).toBe('DEFERRED');
     expect(suppression.suppress).not.toHaveBeenCalled();
-    expect(prisma.organizerSuppression.upsert).not.toHaveBeenCalled();
+    expect(prisma.organizerSuppression.createMany).not.toHaveBeenCalled();
   });
 
   it('DeliveryDelay after DELIVERED does not move the recipient back', async () => {
@@ -130,7 +135,7 @@ describe('CampaignEventsService.apply', () => {
     expect(arg).toMatchObject({ channel: 'email', reason: SuppressionReason.HARD_BOUNCE });
     // No explicit scope: the reason's own scope applies, which is ALL for a hard bounce.
     expect(arg.scope).toBeUndefined();
-    expect(prisma.organizerSuppression.upsert).not.toHaveBeenCalled();
+    expect(prisma.organizerSuppression.createMany).not.toHaveBeenCalled();
   });
 
   it('Complaint: COMPLAINED, a MARKETING-only suppression and the organizer suppression, never ALL', async () => {
@@ -142,11 +147,17 @@ describe('CampaignEventsService.apply', () => {
     expect(arg.reason).toBe(SuppressionReason.COMPLAINT);
     expect(arg.scope === undefined || arg.scope === 'MARKETING').toBe(true);
     expect(scopeForReason(SuppressionReason.COMPLAINT)).toBe('MARKETING');
-    expect(prisma.organizerSuppression.upsert).toHaveBeenCalledTimes(1);
-    expect(prisma.organizerSuppression.upsert.mock.calls[0][0].create).toMatchObject({
+    expect(prisma.organizerSuppression.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.organizerSuppression.updateMany.mock.calls[0][0].data).toEqual({
+      liftedAt: null,
+      reason: SuppressionReason.COMPLAINT,
+    });
+    expect(prisma.organizerSuppression.createMany).toHaveBeenCalledTimes(1);
+    expect(prisma.organizerSuppression.createMany.mock.calls[0][0].data[0]).toMatchObject({
       organizationId: 'org-1',
       channel: 'email',
-      destinationHash: 'hash-1',
+      // The recipient's stored form, upgraded when writing keyed.
+      destinationHash: canonicalFingerprint('hash-1'),
       reason: SuppressionReason.COMPLAINT,
     });
   });

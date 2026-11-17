@@ -38,6 +38,7 @@ import { evidenceLine, resolveOperation } from './scheduled-operation';
  *   SEED_OPERATION=india-cinema              write AP + TG policies, all DRAFT, idempotent
  *   SEED_OPERATION=payment-routes            match payment routes to this env's real credentials
  *   SEED_OPERATION=backfill-objects          move images from the database into object storage
+ *   SEED_OPERATION=rekey-fingerprints        key stored recipient fingerprints (dry run unless applied)
  *   SEED_OPERATION=full-reset                EMPTY EVERY TABLE and reseed demo data
  *
  * `full-reset` additionally requires SEED_ALLOW_DESTRUCTIVE=yes-until-<ISO timestamp>, no more
@@ -321,6 +322,18 @@ switch (operation) {
     break;
   }
 
+  case 'rekey-fingerprints': {
+    /*
+      Converts stored recipient fingerprints (suppressions, consent evidence, campaign
+      recipients, delivery receipts) to the keyed HMAC form. Counts only in the log. DRY RUN
+      unless RECIPIENT_FINGERPRINT_REKEY_APPLY=true; needs RECIPIENT_FINGERPRINT_KEY. Never
+      deletes a row. See rekey-recipient-fingerprints.ts.
+    */
+    const { runRekey } = require('./rekey-recipient-fingerprints');
+    afterwards = runRekey((process.env.RECIPIENT_FINGERPRINT_REKEY_APPLY ?? '').trim() === 'true');
+    break;
+  }
+
   case 'payment-routes': {
     /*
       Bring the payment route rows into line with what this environment can actually charge
@@ -404,7 +417,7 @@ ABORTING: could not take a recovery point, so nothing has been touched.
 
   default:
     console.error(
-      `Unknown SEED_OPERATION "${operation}". Expected one of: status, backups, backup, restore-drill, india-gst, india-gst-activate, india-cinema, payment-routes, payment-providers, review-catalogue, backfill-objects, redact-webhooks, full-reset.`,
+      `Unknown SEED_OPERATION "${operation}". Expected one of: status, backups, backup, restore-drill, india-gst, india-gst-activate, india-cinema, payment-routes, payment-providers, review-catalogue, backfill-objects, redact-webhooks, rekey-fingerprints, full-reset.`,
     );
     process.exit(1);
 }

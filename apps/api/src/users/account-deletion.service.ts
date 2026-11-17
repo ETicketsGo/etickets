@@ -138,7 +138,12 @@ export class AccountDeletionService {
       */
       const subjectHash = user.email ? SuppressionService.hash('email', user.email) : null;
       const consentRows = await tx.communicationConsent.findMany({
-        where: { OR: [{ userId }, ...(subjectHash ? [{ subjectHash }] : [])] },
+        where: {
+          OR: [
+            { userId },
+            ...(user.email ? [{ subjectHash: SuppressionService.match('email', user.email) }] : []),
+          ],
+        },
         select: {
           purpose: true,
           organizationId: true,
