@@ -23,7 +23,7 @@ import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { MetricsService } from '../metrics/metrics.service';
 import { bookingAdmits } from './booking-admission';
-import { gateGraceHours, gatePhase, gateWindow } from './gate-window';
+import { GATE_EVENT_STATUSES, gateGraceHours, gatePhase, gateWindow } from './gate-window';
 
 const STAFF_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER, Role.CHECKIN_STAFF];
 
@@ -402,7 +402,9 @@ export class CheckinsService {
 
     const sessions = await this.prisma.eventSession.findMany({
       where: {
-        event: { organizationId },
+        // Only events with valid tickets to admit: never a draft, one under review, a
+        // cancelled or an archived event (see GATE_EVENT_STATUSES).
+        event: { organizationId, status: { in: [...GATE_EVENT_STATUSES] } },
         status: { not: SessionStatus.CANCELLED },
         startsAt: { lte: startsBefore },
         // Its end, or its start where a bad end sits before it, inside the grace.

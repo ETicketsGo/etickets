@@ -1,5 +1,8 @@
+import { CheckinsService } from './checkins.service';
+import { MetricsService } from '../metrics/metrics.service';
 import {
   DEFAULT_GATE_GRACE_HOURS,
+  GATE_EVENT_STATUSES,
   gateGraceHours,
   gatePhase,
   gateWindow,
@@ -61,5 +64,58 @@ describe('where a listed show stands', () => {
   it('never reads "on now" for ever when the stored end is before the start', () => {
     expect(gatePhase({ startsAt: at(-2), endsAt: at(-5) }, NOW)).toBe('ENDED');
     expect(gatePhase({ startsAt: at(-2), endsAt: null }, NOW)).toBe('ENDED');
+  });
+});
+
+describe('which events the Check-in screen lists', () => {
+  it('only events with valid tickets to admit', () => {
+    expect([...GATE_EVENT_STATUSES].sort()).toEqual([
+      'COMPLETED',
+      'PAUSED',
+      'PUBLISHED',
+      'SOLD_OUT',
+    ]);
+    for (const never of ['DRAFT', 'UNDER_REVIEW', 'CANCELLED', 'ARCHIVED']) {
+      expect(GATE_EVENT_STATUSES as readonly string[]).not.toContain(never);
+    }
+  });
+
+  it('the query filters by them, keeps the 24 h window, and still checks membership', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const assertMember = jest.fn().mockResolvedValue(undefined);
+    const service = new CheckinsService(
+      { eventSession: { findMany } } as never,
+      {} as never,
+      { assertMember } as never,
+      {} as never,
+      {} as never,
+      new MetricsService(),
+    );
+    const before = Date.now();
+    await service.gateSessions({ id: 'u1', roles: ['CHECKIN_STAFF'] } as never, 'org-1');
+    expect(assertMember).toHaveBeenCalledWith(expect.anything(), 'org-1', expect.any(Array));
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.event).toEqual({
+      organizationId: 'org-1',
+      status: { in: ['PUBLISHED', 'SOLD_OUT', 'PAUSED', 'COMPLETED'] },
+    });
+    expect(where.status).toEqual({ not: 'CANCELLED' });
+    const lead = where.startsAt.lte.getTime() - before;
+    expect(lead).toBeGreaterThanOrEqual(24 * HOUR - 1000);
+    expect(lead).toBeLessThanOrEqual(24 * HOUR + 5000);
+  });
+
+  it('lists nothing for somebody who is not staff of the organizer', async () => {
+    const findMany = jest.fn();
+    const service = new CheckinsService(
+      { eventSession: { findMany } } as never,
+      {} as never,
+      { assertMember: jest.fn().mockRejectedValue(new Error('not a member')) } as never,
+      {} as never,
+      {} as never,
+      new MetricsService(),
+    );
+    await expect(service.gateSessions({ id: 'u2' } as never, 'org-1')).rejects.toThrow();
+    expect(findMany).not.toHaveBeenCalled();
   });
 });

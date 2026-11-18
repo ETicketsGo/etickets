@@ -15,6 +15,17 @@
  * stands - starts in 20 hours, on now, ended - so nobody reads "listed" as "doors are open".
  */
 
+/**
+ * The events whose shows the Check-in screen lists: ones people hold valid tickets for.
+ *
+ * PUBLISHED and SOLD_OUT are on sale or full; PAUSED has stopped SELLING but the tickets already
+ * sold stay valid, so its door still opens; COMPLETED is set after the run and its last show can
+ * still be inside the grace period. A DRAFT or UNDER_REVIEW event was never on sale, a CANCELLED
+ * one admits nobody, and an ARCHIVED one is put away - none of them belongs at a door.
+ * This narrows the LIST only; the scan rules decide every ticket as before.
+ */
+export const GATE_EVENT_STATUSES = ['PUBLISHED', 'SOLD_OUT', 'PAUSED', 'COMPLETED'] as const;
+
 /** How far ahead of its start a show is listed. */
 export const GATE_LEAD_HOURS = 24;
 /** How long after its end a show stays listed, unless the deployment says otherwise. */

@@ -433,7 +433,46 @@ function TargetPicker({
     retry: false,
   });
 
+  /*
+    The NAME of whatever id is in the field, so a target that arrived by link (from an event's or
+    an organizer's page) or by pasting reads as "Deccan Indie Fest", not as an internal id. The
+    same reads that page itself makes; an id that resolves to nothing stays an id, and the API
+    still refuses an unknown target when the policy is created.
+  */
+  const resolved = useQuery({
+    queryKey: ['admin', 'fee-policies', 'target-name', scope, value],
+    queryFn: async (): Promise<string | null> =>
+      scope === 'EVENT'
+        ? ((await api.events.get(value)).title ?? null)
+        : ((await api.organizations.get(value)).name ?? null),
+    enabled: value.trim().length >= 8 && picked?.id !== value,
+    retry: false,
+  });
+  const chosenName = picked?.id === value ? picked.name : (resolved.data ?? null);
+
   const noun = scope === 'EVENT' ? 'event' : 'organizer';
+
+  if (value && chosenName) {
+    return (
+      <div className="space-y-2">
+        <div className="rounded-md border border-border bg-background-subtle p-3">
+          <p className="text-xs text-text-muted">{scope === 'EVENT' ? 'Event' : 'Organizer'}</p>
+          <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{chosenName}</p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setPicked(null);
+            onChange('', null);
+          }}
+        >
+          Choose a different {noun}
+        </Button>
+        {error && <p className="text-sm text-status-error">{error}</p>}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
