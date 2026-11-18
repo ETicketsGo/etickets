@@ -53,6 +53,18 @@ const SENTENCES: Record<string, string> = {
     'The payment provider did not answer, so it was asked for the refunds it holds',
   REFUND_NEEDS_MANUAL_REVIEW:
     'Held for a manual check: the provider could not confirm whether it made this refund',
+  CAMPAIGN_CREATED: 'Campaign created',
+  CAMPAIGN_SCHEDULED: 'Scheduled to send',
+  CAMPAIGN_RESCHEDULED: 'Schedule changed',
+  CAMPAIGN_UNSCHEDULED: 'Schedule cancelled, back to a draft',
+  CAMPAIGN_SEND_CONFIRMED: 'The organizer confirmed the send',
+  CAMPAIGN_TEST_SENT: 'Test email sent',
+  CAMPAIGN_PAUSED: 'Paused by the organizer',
+  CAMPAIGN_RESUMED: 'Resumed by the organizer',
+  CAMPAIGN_CANCELLED: 'Campaign cancelled',
+  CAMPAIGN_PAUSED_BY_ADMIN: 'Paused by ETicketsGo staff',
+  CAMPAIGN_RELEASED_BY_ADMIN: 'Staff pause lifted',
+  CAMPAIGN_PAUSED_BY_SYSTEM: 'Paused automatically',
 };
 
 /** What the provider's list of the payment's refunds showed, for REFUND_PROVIDER_LOOKUP. */
@@ -76,6 +88,7 @@ const RETRY_RESULT: Record<string, string> = {
 };
 
 const PROBLEMS = new Set([
+  'CAMPAIGN_PAUSED_BY_SYSTEM',
   'REFUND_FAILED',
   'REFUND_FAILED_AT_PROVIDER',
   'REFUND_TICKETS_NOT_LIVE',
