@@ -1,12 +1,14 @@
 'use client';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import {
   api,
   Button,
   Card,
   DataTable,
+  EmptyState,
+  Pagination,
   Input,
   Select,
   Dialog,
@@ -23,6 +25,20 @@ import {
   marketFor,
 } from '@eticketsgo/web-kit';
 import { NO_READ_ACCESS, READ_ONLY_NOTE, useConfigAccess } from '@/lib/capabilities';
+import { CLIMATE_OPTIONS, FORMAT_OPTIONS, LOCAL_BODY_OPTIONS } from '@/lib/cinema-legal-type';
+import {
+  OPENING_FILTER,
+  changeCountry,
+  changeRegion,
+  clearedFilter,
+  emptyListCopy,
+  inspectParams,
+  listParams,
+  placeLabel,
+  reconcileFilter,
+  visibleControls,
+  type PlaceFilter,
+} from '@/lib/cinema-pricing-filters';
 
 /**
  * The cinema pricing rule table, as an administrator edits it.
@@ -49,6 +65,15 @@ const STATUS_TONE: Record<string, string> = {
   SUPERSEDED: 'bg-background-subtle text-text-secondary',
   DISABLED: 'bg-tint-error text-status-error',
 };
+
+/**
+ * The currency a policy's amounts are in. Was hardcoded to rupees, which would have shown a
+ * future United States ceiling as INR; a wildcard policy falls back to the country's currency.
+ */
+const currencyOf = (p: Pick<CinemaPricingPolicyRow, 'currency' | 'country'>, fallback?: string) =>
+  p.currency && p.currency !== '*'
+    ? p.currency
+    : (fallback ?? marketFor(p.country)?.currency ?? 'INR');
 
 const scopeOf = (p: CinemaPricingPolicyRow) =>
   [
@@ -190,7 +215,8 @@ function NewPolicyDialog({ open, onClose }: { open: boolean; onClose: () => void
           <Select
             label="Country"
             value={form.country}
-            onChange={(e) => set({ country: e.target.value, region: '' })}
+            // A district or city typed for the old country or state is not a place in the new one.
+            onChange={(e) => set({ country: e.target.value, region: '', district: '', city: '' })}
           >
             {MARKETS.map((m) => (
               <option key={m.code} value={m.name}>
@@ -201,7 +227,7 @@ function NewPolicyDialog({ open, onClose }: { open: boolean; onClose: () => void
           <Select
             label={market?.regionLabel ?? 'State'}
             value={form.region}
-            onChange={(e) => set({ region: e.target.value })}
+            onChange={(e) => set({ region: e.target.value, district: '', city: '' })}
           >
             <option value="">Select…</option>
             {(market?.regions ?? []).map((r) => (
@@ -342,26 +368,44 @@ export default function CinemaPricingPolicies() {
   // Opened with PLATFORM_CONFIG_READ; drafting, activating and disabling need PLATFORM_CONFIG.
   const access = useConfigAccess();
   const mayEdit = access.mayEdit;
-  const [inspect, setInspect] = useState({
-    country: 'India',
-    region: 'Andhra Pradesh',
-    city: 'Vijayawada',
-    localBodyType: 'MUNICIPAL_CORPORATION',
-    cinemaFormat: 'MULTIPLEX',
-    climateType: 'AC',
-    seatCategory: 'REGULAR',
-  });
+  /*
+    ── ONE FILTER FOR THE RESOLVER AND THE LIST ───────────────────────────────────────
+    The country, state and city below drive both cards. They used to drive only the resolver:
+    the list ignored them and showed Andhra Pradesh under every country, and changing the
+    country kept India's local body and seat class. The reset rules live in
+    `lib/cinema-pricing-filters.ts`, where they are tested.
+  */
+  const [filter, setFilter] = useState<PlaceFilter>(OPENING_FILTER);
+  const [page, setPage] = useState(1);
+  const update = (next: PlaceFilter) => {
+    setFilter(next);
+    setPage(1);
+  };
 
   const q = useQuery({
-    queryKey: ['cinema-pricing-policies'],
-    queryFn: () => api.admin.cinemaPricingPolicies(),
+    queryKey: ['cinema-pricing-policies', listParams(filter, page)],
+    queryFn: () => api.admin.cinemaPricingPolicyPage(listParams(filter, page)),
     enabled: access.mayRead,
+    // Paging keeps the old rows on screen; `isPlaceholderData` says they are not this filter's.
+    placeholderData: keepPreviousData,
   });
+  // The facets that belong to THIS filter, never the previous country's.
+  const facets = q.data && !q.isPlaceholderData ? q.data.facets : undefined;
+  const show = visibleControls(facets ?? q.data?.facets);
+  const market = marketFor(filter.country);
 
+  // Clear whatever the jurisdiction turned out not to offer (a city, a seat class, a control).
+  useEffect(() => {
+    if (facets) setFilter((f) => reconcileFilter(f, facets));
+  }, [facets]);
+
+  const inspectArgs = inspectParams(filter, facets);
   const inspectQ = useQuery({
-    queryKey: ['cinema-pricing-inspect', inspect],
-    queryFn: () => api.admin.inspectCinemaPricing(inspect),
-    enabled: access.mayRead,
+    queryKey: ['cinema-pricing-inspect', inspectArgs],
+    queryFn: () => api.admin.inspectCinemaPricing(inspectArgs),
+    // Asked only once the form is known to describe a real place, so it never answers for one
+    // that is about to be cleared.
+    enabled: access.mayRead && !!facets && reconcileFilter(filter, facets) === filter,
   });
 
   const act = useMutation({
@@ -418,7 +462,7 @@ export default function CinemaPricingPolicies() {
           <span
             className={p.maintenanceTreatment === 'UNCONFIRMED' ? 'text-status-warning' : undefined}
           >
-            {money(p.maintenanceChargeMinor, p.currency === '*' ? 'INR' : p.currency)}{' '}
+            {money(p.maintenanceChargeMinor, currencyOf(p))}{' '}
             {p.maintenanceTreatment === 'INCLUDED_IN_TICKET_PRICE'
               ? 'included'
               : p.maintenanceTreatment === 'ADDED_TO_TICKET_PRICE'
@@ -435,7 +479,7 @@ export default function CinemaPricingPolicies() {
       render: (p) => (
         <span className="text-caption">
           {p.onlineFeePolicy.replace(/_/g, ' ').toLowerCase()}
-          {p.onlineFeeCapMinor != null ? ` · max ${money(p.onlineFeeCapMinor, 'INR')}` : ''}
+          {p.onlineFeeCapMinor != null ? ` · max ${money(p.onlineFeeCapMinor, currencyOf(p))}` : ''}
         </span>
       ),
     },
@@ -444,7 +488,7 @@ export default function CinemaPricingPolicies() {
       header: 'Max price',
       render: (p) =>
         p.ticketPriceMaxMinor != null ? (
-          money(p.ticketPriceMaxMinor, 'INR')
+          money(p.ticketPriceMaxMinor, currencyOf(p))
         ) : (
           // Said in words, because a blank cell reads as "no limit" and this means
           // "no limit recorded" — which is a different and much more dangerous thing.
@@ -539,29 +583,23 @@ export default function CinemaPricingPolicies() {
       */}
       <NewPolicyDialog open={drafting} onClose={() => setDrafting(false)} />
 
-      <Card title="What applies right now">
-        <p className="mb-3 text-caption text-text-secondary">
-          Answers the question an organizer asks as “why can’t I publish?”. It reads the same
-          resolver the checkout uses, so it cannot disagree with what a customer would be charged.
-        </p>
+      <Card title="Jurisdiction">
         {/*
-          ── COUNTRY FIRST, AND BOTH PICKED ────────────────────────────────────────────
+          ── COUNTRY FIRST, AND ONLY REAL PLACES ───────────────────────────────────────
           This screen opened on India with a typed "State" box and no country at all, which
           reads as "this feature is for India". It is not: the model is country/region/city,
-          and a rate order is a thing several jurisdictions issue. Nothing here was
-          India-specific except the form.
+          and a rate order is a thing several jurisdictions issue.
 
-          Typed, the region also had to match a venue's spelling exactly for the resolver to
-          find anything — and a mismatch answers "no policy applies", which is
-          indistinguishable from "no policy exists".
+          The city was then a free-text box, so "Vijayawada" under Telangana was accepted and
+          the resolver answered for a place that does not exist. It is now chosen from the
+          cities a cinema is in or a policy names in the chosen state, and is cleared when the
+          state changes.
         */}
-        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-3">
           <Select
             label="Country"
-            value={inspect.country}
-            onChange={(e) =>
-              setInspect({ ...inspect, country: e.target.value, region: '', city: '' })
-            }
+            value={filter.country}
+            onChange={(e) => update(changeCountry(filter, e.target.value))}
           >
             {MARKETS.map((m) => (
               <option key={m.code} value={m.name}>
@@ -570,67 +608,134 @@ export default function CinemaPricingPolicies() {
             ))}
           </Select>
           <Select
-            label={marketFor(inspect.country)?.regionLabel ?? 'State'}
-            value={inspect.region}
-            onChange={(e) => setInspect({ ...inspect, region: e.target.value })}
+            label={market?.regionLabel ?? 'State'}
+            value={filter.region}
+            onChange={(e) => update(changeRegion(filter, e.target.value))}
           >
             <option value="">Whole country</option>
-            {(marketFor(inspect.country)?.regions ?? []).map((r) => (
+            {(market?.regions ?? []).map((r) => (
               <option key={r.name} value={r.name}>
                 {r.name}
               </option>
             ))}
           </Select>
-          <Input
+          <Select
             label="City"
-            value={inspect.city}
-            onChange={(e) => setInspect({ ...inspect, city: e.target.value })}
-          />
-          <Select
-            label="Local body"
-            value={inspect.localBodyType}
-            onChange={(e) => setInspect({ ...inspect, localBodyType: e.target.value })}
+            value={filter.city}
+            disabled={!filter.region}
+            hint={
+              !filter.region
+                ? `Choose a ${(market?.regionLabel ?? 'state').toLowerCase()} first.`
+                : facets && facets.cities.length === 0
+                  ? 'No cinema or policy names a city here yet.'
+                  : 'Cities a cinema is in or a policy names.'
+            }
+            onChange={(e) => update({ ...filter, city: e.target.value })}
           >
-            {[
-              'MUNICIPAL_CORPORATION',
-              'MUNICIPALITY',
-              'NAGAR_PANCHAYAT',
-              'GRAM_PANCHAYAT',
-              'OTHER',
-            ].map((v) => (
-              <option key={v} value={v}>
-                {v.replace(/_/g, ' ')}
+            <option value="">{filter.region ? `All of ${filter.region}` : 'Any city'}</option>
+            {(facets?.cities ?? []).map((c) => (
+              <option key={c} value={c}>
+                {c}
               </option>
             ))}
           </Select>
-          <Select
-            label="Format"
-            value={inspect.cinemaFormat}
-            onChange={(e) => setInspect({ ...inspect, cinemaFormat: e.target.value })}
-          >
-            {['MULTIPLEX', 'SINGLE_SCREEN', 'SPECIAL_THEATRE'].map((v) => (
-              <option key={v} value={v}>
-                {v.replace(/_/g, ' ')}
-              </option>
-            ))}
-          </Select>
-          <Select
-            label="Climate"
-            value={inspect.climateType}
-            onChange={(e) => setInspect({ ...inspect, climateType: e.target.value })}
-          >
-            {['AC', 'AIR_COOLED', 'NON_AC'].map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </Select>
-          <Input
-            label="Seat class"
-            value={inspect.seatCategory}
-            onChange={(e) => setInspect({ ...inspect, seatCategory: e.target.value })}
-          />
         </div>
+        <div className="mt-3 flex justify-end">
+          <Button variant="secondary" size="sm" onClick={() => update(clearedFilter())}>
+            Clear filters
+          </Button>
+        </div>
+      </Card>
+
+      <Card title="What applies right now">
+        <p className="mb-3 text-caption text-text-secondary">
+          Answers the question an organizer asks as &quot;why can&apos;t I publish?&quot;. It reads
+          the same resolver the checkout uses, so it cannot disagree with what a customer would be
+          charged.
+        </p>
+        {/*
+          ── ONE PLACE HERE, A JURISDICTION BELOW ──────────────────────────────────────
+          The resolver answers for one exact place and one kind of cinema, and picks a single
+          winning policy. The list below shows every policy recorded anywhere in the chosen
+          jurisdiction, in every status. They read the same filter but answer different
+          questions, so the difference is said in words rather than left to look like a
+          disagreement.
+        */}
+        <p className="mb-3 text-caption text-text-secondary">
+          This answers for one exact place, <strong>{placeLabel(filter)}</strong>
+          {show.localBodyType || show.cinemaFormat || show.climateType || show.seatCategory
+            ? ', for a cinema of the type chosen here'
+            : ''}
+          . The list below shows every policy in the selected jurisdiction, in any status, so it can
+          include policies that would not apply to this one cinema.
+        </p>
+
+        {/*
+          India-only questions. Local body, format, climate and seat class are asked only where
+          a policy in the country prices by them, which today is India. Elsewhere they asked
+          about a regulation that does not exist there and were sent to the resolver anyway.
+        */}
+        {(show.localBodyType || show.cinemaFormat || show.climateType || show.seatCategory) && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {show.localBodyType && (
+              <Select
+                label="Local body"
+                value={filter.localBodyType}
+                onChange={(e) => setFilter({ ...filter, localBodyType: e.target.value })}
+              >
+                <option value="">Not set</option>
+                {LOCAL_BODY_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+            {show.cinemaFormat && (
+              <Select
+                label="Format"
+                value={filter.cinemaFormat}
+                onChange={(e) => setFilter({ ...filter, cinemaFormat: e.target.value })}
+              >
+                <option value="">Not set</option>
+                {FORMAT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+            {show.climateType && (
+              <Select
+                label="Climate"
+                value={filter.climateType}
+                onChange={(e) => setFilter({ ...filter, climateType: e.target.value })}
+              >
+                <option value="">Not set</option>
+                {CLIMATE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+            {show.seatCategory && (
+              <Select
+                label="Seat class"
+                value={filter.seatCategory}
+                hint="The classes the policies in this country price."
+                onChange={(e) => setFilter({ ...filter, seatCategory: e.target.value })}
+              >
+                <option value="">Any class</option>
+                {(facets ?? q.data?.facets)?.classifications.seatCategories.map((c) => (
+                  <option key={c} value={c}>
+                    {c.replace(/_/g, ' ')}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </div>
+        )}
 
         {inspectQ.data && (
           <div className="mt-4 rounded-md border border-border bg-background-subtle p-3">
@@ -639,15 +744,45 @@ export default function CinemaPricingPolicies() {
             {inspectQ.data.policy?.ticketPriceMaxMinor != null && (
               <p className="mt-2 text-caption text-text-secondary">
                 Maximum permitted ticket price:{' '}
-                <strong>{money(inspectQ.data.policy.ticketPriceMaxMinor, 'INR')}</strong>
+                <strong>
+                  {money(
+                    inspectQ.data.policy.ticketPriceMaxMinor,
+                    currencyOf(inspectQ.data.policy, market?.currency),
+                  )}
+                </strong>
               </p>
             )}
           </div>
         )}
       </Card>
 
-      <Card title="All policies">
-        <DataTable columns={columns} rows={q.data} loading={q.isLoading} rowKey={(p) => p.id} />
+      <Card title={`Policies in ${placeLabel(filter)}`}>
+        <p className="mb-3 text-caption text-text-secondary">
+          Every policy that applies anywhere in the selected jurisdiction, including nationwide and
+          statewide ones, in every status.
+        </p>
+        <DataTable
+          columns={columns}
+          rows={q.data?.data}
+          loading={q.isLoading}
+          rowKey={(p) => p.id}
+          empty={
+            <EmptyState
+              compact
+              {...emptyListCopy(filter, facets ?? q.data?.facets)}
+              action={
+                <Button variant="secondary" size="sm" onClick={() => update(clearedFilter())}>
+                  Clear filters
+                </Button>
+              }
+            />
+          }
+        />
+        {q.data && (
+          <div className="mt-3">
+            <Pagination page={page} totalPages={q.data.meta.totalPages} onChange={setPage} />
+          </div>
+        )}
         <p className="mt-3 text-caption text-text-muted">
           An ACTIVE policy cannot be edited. Replace it with a new version instead, so what was
           already sold under it stays readable.

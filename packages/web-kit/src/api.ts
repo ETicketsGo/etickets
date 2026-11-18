@@ -3226,6 +3226,17 @@ export const api = {
     /** Cinema pricing policies. See the admin service for why history is superseded. */
     cinemaPricingPolicies: () =>
       request<CinemaPricingPolicyRow[]>('/admin/cinema-pricing-policies'),
+    /**
+     * One page of the policies in a jurisdiction, with the choices the filter form may offer
+     * there. Blank place fields mean "any"; the server applies the resolver's own scope test.
+     */
+    cinemaPricingPolicyPage: (params: {
+      country?: string;
+      region?: string;
+      city?: string;
+      page: number;
+      pageSize?: number;
+    }) => request<CinemaPricingPolicyPage>(`/admin/cinema-pricing-policies${qs(params)}`),
     inspectCinemaPricing: (q: Record<string, string>) =>
       request<{ status: string; explanation: string; policy: CinemaPricingPolicyRow | null }>(
         `/admin/cinema-pricing-policies/inspect${qs(q)}`,
@@ -4547,6 +4558,26 @@ export interface CinemaPricingPolicyRow {
   /** Internal. Admin console only — never rendered to an organizer or a customer. */
   notes: string | null;
   updatedAt: string;
+}
+
+/** What the cinema pricing filter form may offer for the selected jurisdiction. */
+export interface CinemaPricingPolicyFacets {
+  /** Cities a cinema is in or a policy names, in the chosen state. Empty until one is chosen. */
+  cities: string[];
+  /** Whether any policy, in any status, applies in the chosen country at all. */
+  countryHasPolicies: boolean;
+  /** Which classification questions a policy in the chosen country actually asks. */
+  classifications: {
+    localBodyType: boolean;
+    cinemaFormat: boolean;
+    climateType: boolean;
+    seatCategories: string[];
+  };
+}
+
+/** One page of the cinema pricing rule table, filtered to a jurisdiction. */
+export interface CinemaPricingPolicyPage extends Paged<CinemaPricingPolicyRow> {
+  facets: CinemaPricingPolicyFacets;
 }
 
 /** What an organizer is told about the order their cinema is sold under. */
