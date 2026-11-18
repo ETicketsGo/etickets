@@ -31,7 +31,10 @@ import type {
   LayoutDocumentCounts,
 } from '@eticketsgo/shared-types';
 import type {
-  AdminCampaignRow,
+  AdminCampaignDetail,
+  AdminCampaignListParams,
+  AdminCampaignOverview,
+  AdminCampaignPage,
   AudiencePreview,
   Campaign,
   CampaignAnalyticsOverview,
@@ -2777,17 +2780,11 @@ export const api = {
      * pause are ORGANIZER_REVIEW with a recent second factor. No recipient is ever returned.
      */
     campaigns: {
-      list: (
-        params: {
-          status?: CampaignStatus;
-          organizationId?: string;
-          page?: number;
-          pageSize?: number;
-        } = {},
-      ) =>
-        request<{ total: number; page: number; pageSize: number; items: AdminCampaignRow[] }>(
-          `/admin/campaigns${qs(params)}`,
-        ),
+      list: (params: AdminCampaignListParams = {}) =>
+        request<AdminCampaignPage>(`/admin/campaigns${qs(params)}`),
+      overview: () => request<AdminCampaignOverview>('/admin/campaigns/overview'),
+      get: (id: string) =>
+        request<AdminCampaignDetail>(`/admin/campaigns/${encodeURIComponent(id)}`),
       health: () => request<CampaignSendingHealth>('/admin/campaigns/health'),
       pause: (id: string, reason: string) =>
         request<{ id: string; status: CampaignStatus }>(

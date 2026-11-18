@@ -249,32 +249,152 @@ export interface CampaignDraftBody {
   locale?: 'en' | 'fr-CA';
 }
 
+/** One campaign's figures in the admin console. Counts of recipient rows; never an address. */
+export interface AdminCampaignStats {
+  recipients: number;
+  skipped: number;
+  pending: number;
+  /** Accepted by the email provider. The denominator of every rate. */
+  sent: number;
+  delivered: number;
+  bounced: number;
+  complained: number;
+  unsubscribed: number;
+  failed: number;
+  /** Of `sent`, how many went to the Amazon SES mailbox simulator (test mail). */
+  simulatorSent: number;
+  /** Of `sent`, how many only went to the log transport (delivered nowhere). */
+  logSent: number;
+  /** People who clicked a link at least once. Opens are not tracked. */
+  uniqueClicks: number;
+}
+
+export interface AdminCampaignAudience {
+  sources: string[];
+  eventCount: number;
+  cities: string[];
+  savedSegment: boolean;
+}
+
 export interface AdminCampaignRow {
   id: string;
   organizationId: string;
   organizationName: string | null;
+  /** Where the organizer is registered (ISO code or a stored spelling). */
+  organizationCountry: string | null;
   name: string;
   subject: string;
   purpose: string;
+  templateKey: CampaignTemplateKey;
+  eventId: string | null;
+  eventTitle: string | null;
+  audience: AdminCampaignAudience;
   status: CampaignStatus;
   scheduledAt: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  cancelledAt: string | null;
   pausedReason: string | null;
-  counters: Partial<Record<string, number>> | null;
+  failureReason: string | null;
   createdAt: string;
+  stats: AdminCampaignStats;
+}
+
+export type AdminCampaignSort = 'created' | 'scheduled' | 'started' | 'name' | 'status';
+
+export type AdminCampaignListParams = {
+  q?: string;
+  status?: CampaignStatus;
+  organizationId?: string;
+  country?: string;
+  type?: CampaignTemplateKey;
+  from?: string;
+  to?: string;
+  sort?: AdminCampaignSort;
+  dir?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+};
+
+export interface AdminCampaignPage {
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  items: AdminCampaignRow[];
+}
+
+/** One stream's rates over a window, over messages the provider ACCEPTED in it. */
+export interface CampaignHealthWindow {
+  days: number;
+  accepted: number;
+  hardBounced: number;
+  softBounced: number;
+  complained: number;
+  hardBounceRate: number | null;
+  complaintRate: number | null;
 }
 
 export interface CampaignSendingHealth {
-  windows: {
-    days: number;
-    accepted: number;
-    bounced: number;
-    complained: number;
-    bounceRate: number | null;
-    complaintRate: number | null;
-  }[];
-  thresholds: { bounceRate: number; complaintRate: number };
+  /** Real mailboxes through Amazon SES. The only figures SES judges the account by. */
+  real: CampaignHealthWindow[];
+  /** The SES mailbox simulator: real SES events for test addresses. Never a warning. */
+  simulator: CampaignHealthWindow[];
+  /** The log transport: accepted by nothing, delivered nowhere. */
+  logOnly: { days: number; accepted: number }[];
+  thresholds: {
+    bounceReview: number;
+    bouncePause: number;
+    complaintReview: number;
+    complaintPause: number;
+  };
+  /** Below this many emails a rate is noted as too small to mean much. */
+  smallSample: number;
   campaignsInFlight: number;
   generatedAt: string;
+}
+
+export type CampaignMailStream = 'SES' | 'SIMULATOR' | 'LOG' | 'NONE';
+
+export interface CampaignStreamTotals {
+  recipients: number;
+  skipped: number;
+  pending: number;
+  sent: number;
+  delivered: number;
+  bounced: number;
+  complained: number;
+  unsubscribed: number;
+  failed: number;
+}
+
+export interface AdminCampaignOverview {
+  campaigns: { total: number; byStatus: Partial<Record<CampaignStatus, number>> };
+  emails: Record<CampaignMailStream, CampaignStreamTotals>;
+  generatedAt: string;
+}
+
+export interface AdminCampaignDetail extends Omit<
+  AdminCampaignRow,
+  'organizationName' | 'organizationCountry' | 'eventTitle'
+> {
+  previewText: string | null;
+  senderName: string;
+  timezone: string;
+  quietHours: { start: string; end: string } | null;
+  locale: string;
+  confirmedAt: string | null;
+  queuedAt: string | null;
+  updatedAt: string;
+  organization: { id: string; name: string; registeredCountry: string | null } | null;
+  event: { id: string; title: string } | null;
+  bounceKinds: { permanent: number; temporary: number; unknown: number };
+  failureReasons: { reason: string; count: number }[];
+  history: {
+    id: string;
+    type: string;
+    byPerson: boolean;
+    detail: Record<string, string | boolean | null>;
+    occurredAt: string;
+  }[];
 }
