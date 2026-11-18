@@ -60,14 +60,30 @@ export function useUrlFilters<K extends string>(
     else values[k] = raw.trim();
   }
 
+  /*
+    The URL as the last `set` left it, until the router renders it.
+
+    Each change used to start again from `params` - the URL as of the LAST RENDER. Two changes
+    before the next render (type a city and press Enter, then pick a date) each copied the same
+    stale URL, so the second wrote over the first and the city filter silently vanished while
+    its box still showed "Hyderabad" (found in the QA browser regression, 2026-11-18). Changes
+    now build on each other; the copy is dropped once the router has rendered the new URL.
+  */
+  const pending = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    pending.current = null;
+  }, [params]);
+  const current = () => new URLSearchParams((pending.current ?? params).toString());
+
   const write = (next: URLSearchParams) => {
+    pending.current = next;
     const query = next.toString();
     // `replace`, not `push`: changing a filter is not a page the back button should step through.
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
   const set = (patch: Partial<Record<K, string | undefined>>) => {
-    const next = new URLSearchParams(params.toString());
+    const next = current();
     for (const [k, v] of Object.entries(patch) as [K, string | undefined][]) {
       const value = v ?? '';
       if (value === (defaults[k] ?? '')) next.delete(k);
@@ -78,7 +94,7 @@ export function useUrlFilters<K extends string>(
 
   /** Back to the queue as it opens: every filter this bar owns is removed from the URL. */
   const clear = () => {
-    const next = new URLSearchParams(params.toString());
+    const next = current();
     for (const k of keys) next.delete(k);
     write(next);
   };
