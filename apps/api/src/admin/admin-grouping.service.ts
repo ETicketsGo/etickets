@@ -67,6 +67,8 @@ export interface GroupFilters {
   eventId?: string;
   from?: string;
   to?: string;
+  /** The event list's city, matched whole, ignoring case and surrounding spaces. */
+  city?: string;
 }
 
 /*
@@ -113,7 +115,8 @@ const REFUND_FROM =
   'JOIN "Venue" v ON v.id = e."venueId" ' +
   'JOIN "Organization" o ON o.id = r."organizationId"';
 
-const EVENT_FROM =
+/** Exported for the admin event list, which selects its page from the same rows. */
+export const EVENT_FROM =
   '"Event" e ' +
   'JOIN "Venue" v ON v.id = e."venueId" ' +
   'JOIN "Organization" o ON o.id = e."organizationId"';
@@ -301,9 +304,22 @@ const SHAPES: Record<
   each names the column that list filters on: the payment ledger's organizer is its booking's, a
   refund's is its own. A summary filtering a column its list does not would disagree with it.
 */
+/*
+  `city` and `sessionsOf` exist only on the event queue. `sessionsOf` names the event id column:
+  the event list's date window is "has at least one show starting inside it", which is a question
+  about the event's sessions, not about a column on the event row - see `admin-event-list.ts`.
+*/
 const FILTERS: Record<
   string,
-  { status: string; search: string[]; organizer?: string; event?: string; created?: string }
+  {
+    status: string;
+    search: string[];
+    organizer?: string;
+    event?: string;
+    created?: string;
+    city?: string;
+    sessionsOf?: string;
+  }
 > = {
   bookings: {
     status: 'b.status',
@@ -326,7 +342,13 @@ const FILTERS: Record<
     event: 'b."eventId"',
     created: 'r."createdAt"',
   },
-  events: { status: 'e.status', search: ['e.title', 'o.name', 'v.city'] },
+  events: {
+    status: 'e.status',
+    search: ['e.title', 'o.name', 'v.city'],
+    organizer: 'e."organizationId"',
+    city: 'v.city',
+    sessionsOf: 'e.id',
+  },
   organizers: { status: 'o.status', search: ['o.name', 'o.slug', 'o."legalName"'] },
   // The settlement queue has no search box; it filters by status, organization, event and date.
   settlements: {
@@ -349,10 +371,25 @@ export function filterClause(
   resource: string,
   filters: GroupFilters,
 ): { sql: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const conditions = filterConditions(resource, filters, params);
+  return { sql: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '', params };
+}
+
+/**
+ * The same conditions as a list, pushing their values onto `params`.
+ *
+ * For a caller that adds conditions of its own after these - the admin event list adds the
+ * grouped scope - and so must number its parameters after them.
+ */
+export function filterConditions(
+  resource: string,
+  filters: GroupFilters,
+  params: unknown[],
+): string[] {
   const spec = FILTERS[resource];
   const conditions: string[] = [];
-  const params: unknown[] = [];
-  if (!spec) return { sql: '', params };
+  if (!spec) return conditions;
 
   if (filters.status === 'ACTIVE' && resource === 'organizers') {
     // The organizer list's default: every organizer except suspended ones (see
@@ -363,7 +400,9 @@ export function filterClause(
     conditions.push(`${spec.status}::text = $${params.length}`);
   }
   if (filters.q && spec.search.length > 0) {
-    params.push(`%${filters.q}%`);
+    // `%`, `_` and `\` in what was typed are matched as themselves, like Prisma's `contains`:
+    // a search for "100%" is about that text, not "100 followed by anything".
+    params.push(`%${filters.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const at = params.length;
     /*
       ILIKE, to match the lists' `mode: 'insensitive'`. A case-sensitive summary over a
@@ -394,8 +433,24 @@ export function filterClause(
   if (spec.created) {
     conditions.push(...dayRangeSql(spec.created, filters.from, filters.to, params));
   }
+  if (filters.city?.trim() && spec.city) {
+    /*
+      The whole name, ignoring case and stray spaces: "hyderabad " is Hyderabad. Not a substring,
+      because the search box already is one, and a city filter for Delhi that also returned New
+      Delhi would be a second search box with a different label.
+    */
+    params.push(filters.city.trim());
+    conditions.push(`LOWER(TRIM(${spec.city})) = LOWER($${params.length})`);
+  }
+  if (spec.sessionsOf && (filters.from || filters.to)) {
+    // Any session, cancelled or not: the same sessions the list's "When" column is read from.
+    const window = dayRangeSql('es."startsAt"', filters.from, filters.to, params);
+    conditions.push(
+      `EXISTS (SELECT 1 FROM "EventSession" es WHERE es."eventId" = ${spec.sessionsOf} AND ${window.join(' AND ')})`,
+    );
+  }
 
-  return { sql: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '', params };
+  return conditions;
 }
 
 /**

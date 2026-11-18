@@ -2,15 +2,15 @@
 
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   api,
   Badge,
   ButtonLink,
   Card,
   DataTable,
+  Input,
   Select,
   SearchInput,
   Pagination,
@@ -26,10 +26,18 @@ import {
 import { StatusBadge } from '@/components/status-badge';
 import { statusWords } from '@/lib/words';
 import { CalendarRange } from 'lucide-react';
-import { CountryFilter, CountryLabel, useCountryParam } from '../../../components/country-filter';
+import { CountryFilter, CountryLabel } from '../../../components/country-filter';
+import { EventOrganizerPicker, useUrlFilters } from '../../../components/list-filters';
 import { alreadyHappened } from '@/lib/event-timing';
 import { venueZone } from '@eticketsgo/shared-types';
-import { EVENT_STATUS_TABS, priceWords, soldWords } from '@/lib/event-list';
+import {
+  EVENT_PAGE_SIZES,
+  EVENT_SORTS,
+  EVENT_STATUS_TABS,
+  parseEventSort,
+  priceWords,
+  soldWords,
+} from '@/lib/event-list';
 
 /**
  * The event moderation queue.
@@ -43,6 +51,17 @@ import { EVENT_STATUS_TABS, priceWords, soldWords } from '@/lib/event-list';
  *
  * The search box also filtered the fetched page in the browser, so an event on page two could
  * not be found by typing its name. It reaches the database now.
+ *
+ * ── AT THE SIZE OF A REAL PLATFORM ─────────────────────────────────────────────────
+ * "Group by organizer" drew one chip per organizer above the table: nineteen at 76 events, and a
+ * page of nothing but chips at a thousand organizers. Narrowing to one organizer is a search, so
+ * it is a type-ahead filter now, beside city and a show-date window; the grouped summary keeps
+ * only country, which stays a handful of chips however large the platform grows. Every filter,
+ * the order and the page are applied in the database (`apps/api/src/events/admin-event-list.ts`),
+ * and every filter lives in the URL so a view can be refreshed and sent to a colleague.
+ *
+ * The tabs count every status under the other filters in one query, so "Published 412" is the
+ * number the Published tab will show, in the market and window on screen.
  */
 const STATUSES = [
   'DRAFT',
@@ -54,6 +73,18 @@ const STATUSES = [
   'COMPLETED',
   'ARCHIVED',
 ];
+
+const FILTER_KEYS = [
+  'status',
+  'q',
+  'country',
+  'organizationId',
+  'city',
+  'from',
+  'to',
+  'sort',
+  'size',
+] as const;
 
 /**
  * When this event is, in the words somebody uses about it.
@@ -81,48 +112,65 @@ function whenItHappens(e: AdminEventRow): { line: string; past: boolean; broken:
 
 export default function AdminEventsPage() {
   const router = useRouter();
-  const [page, setPage] = useState(1);
-  const [group, setGroup] = useState<GroupSelection>({});
   /*
     The status this page opens on can be named in the link.
 
-    The action centre on the landing page counts each queue and links straight to it. Those
-    links were landing on an UNFILTERED list, so "5 events waiting for review" took an operator to a
-    page where they had to find those rows again - which is the work the count existed to
-    save. The same failing as the search boxes that only ever searched the page you were on.
-
-    Seeded once, then editable: the filter is still a control, not a property of the URL.
+    The action centre on the landing page counts each queue and links straight to it
+    (`?status=UNDER_REVIEW`). A clean link still opens on the review queue; "All" is written as an
+    explicit empty `status=` so it survives a refresh too.
   */
-  const params = useSearchParams();
-  const [status, setStatus] = useState(params.get('status') ?? 'UNDER_REVIEW');
-  const [q, setQ] = useState('');
-  const [applied, setApplied] = useState('');
-  const [country, setCountryParam] = useCountryParam();
-  const setCountry = (code: string | undefined) => {
-    setCountryParam(code);
-    setPage(1);
+  const filters = useUrlFilters(FILTER_KEYS, { status: 'UNDER_REVIEW', size: '15' });
+  const v = filters.values;
+  const status = v.status;
+  const order = parseEventSort(v.sort);
+  const pageSize = EVENT_PAGE_SIZES.includes(Number(v.size)) ? Number(v.size) : 15;
+
+  const [page, setPage] = useState(1);
+  const [group, setGroup] = useState<GroupSelection>({});
+  // What is typed, before it is applied: a search or a city is asked for on Enter, not per key.
+  const [q, setQ] = useState(v.q);
+  const [city, setCity] = useState(v.city);
+  useEffect(() => setQ(v.q), [v.q]);
+  useEffect(() => setCity(v.city), [v.city]);
+  /*
+    Back to page 1 whenever any filter, the order or the page size changes: the page number
+    belonged to the previous question, and page 4 of a list of two rows is an empty table that
+    looks like "no results".
+  */
+  useEffect(() => setPage(1), [filters.signature, group.groupBy, group.groupKey]);
+
+  // The filters every query on this page shares. `status` is added only where it applies.
+  const scope = {
+    q: v.q || undefined,
+    country: v.country || undefined,
+    organizationId: v.organizationId || undefined,
+    city: v.city || undefined,
+    from: v.from || undefined,
+    to: v.to || undefined,
   };
 
   /*
-    How many are waiting, whatever tab is open: the count is the reason to switch to it. Asked
-    in the same market as the list, so the number matches what the tab will show.
+    Every tab's number, in one query under every filter but the status - so each number is what
+    that tab will list, in the market, organizer, city and window on screen.
   */
-  const waiting = useQuery({
-    queryKey: ['admin', 'events', 'waiting-count', country],
-    queryFn: () => api.admin.events({ page: 1, pageSize: 1, status: 'UNDER_REVIEW', country }),
+  const counts = useQuery({
+    queryKey: ['admin', 'events', 'status-counts', scope, group.groupBy, group.groupKey],
+    queryFn: () => api.admin.eventStatusCounts({ ...scope, ...group }),
+    enabled: !filters.invalidWindow,
   });
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['admin', 'events', page, status, applied, country, group.groupBy, group.groupKey],
+    queryKey: ['admin', 'events', 'list', page, pageSize, status, order, scope, group],
     queryFn: () =>
       api.admin.events({
         page,
-        pageSize: 15,
+        pageSize,
         ...group,
+        ...scope,
+        ...order,
         status: status || undefined,
-        q: applied || undefined,
-        country,
       }),
+    enabled: !filters.invalidWindow,
   });
 
   const columns: Column<AdminEventRow>[] = [
@@ -171,6 +219,12 @@ export default function AdminEventsPage() {
         </div>
       ),
     },
+    /*
+      No column sorts itself any more. A header click sorted only the fifteen rows on screen, which
+      at a thousand events is a different answer from the one the "Sort by" control gives - and
+      both looked like "sorted". The order is chosen once, above the table, and applied in the
+      database across every page.
+    */
     {
       key: 'when',
       header: 'When',
@@ -204,8 +258,6 @@ export default function AdminEventsPage() {
           </div>
         );
       },
-      sortable: true,
-      sortValue: (e) => e.firstSessionAt ?? '',
     },
     {
       key: 'price',
@@ -221,8 +273,6 @@ export default function AdminEventsPage() {
           </div>
         );
       },
-      sortable: true,
-      sortValue: (e) => e.ticketing?.sold ?? -1,
     },
     {
       key: 'status',
@@ -234,10 +284,17 @@ export default function AdminEventsPage() {
           <p className="text-caption text-text-muted">Edited {dateOnly(e.updatedAt)}</p>
         </div>
       ),
-      sortable: true,
-      sortValue: (e) => e.updatedAt,
     },
   ];
+
+  // Filters beyond the status tab: what an empty list most often has to own up to.
+  const narrowed = Boolean(
+    v.q || v.country || v.organizationId || v.city || v.from || v.to || group.groupKey,
+  );
+  const clearAll = () => {
+    filters.clear();
+    setGroup({});
+  };
 
   return (
     <div className="space-y-6">
@@ -252,91 +309,176 @@ export default function AdminEventsPage() {
       />
 
       <div role="radiogroup" aria-label="Status" className="flex flex-wrap gap-2">
-        {EVENT_STATUS_TABS.map((qk) => (
-          <button
-            key={qk.label}
-            type="button"
-            role="radio"
-            aria-checked={status === qk.value}
-            onClick={() => {
-              setStatus(qk.value);
-              setPage(1);
-            }}
-            className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
-              status === qk.value
-                ? 'border-action-primary bg-tint-primary text-action-primary'
-                : 'border-border text-text-secondary hover:bg-background-subtle'
-            }`}
-          >
-            {qk.label}
-            {qk.value === 'UNDER_REVIEW' && waiting.data ? (
-              <span
-                className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${
-                  waiting.data.meta.total > 0
-                    ? 'bg-status-warning/15 text-status-warning'
-                    : 'text-text-muted'
-                }`}
-              >
-                {waiting.data.meta.total}
-                <span className="sr-only"> waiting</span>
-              </span>
-            ) : null}
-          </button>
-        ))}
+        {EVENT_STATUS_TABS.map((tab) => {
+          const n = counts.data
+            ? tab.value
+              ? (counts.data.counts[tab.value] ?? 0)
+              : counts.data.total
+            : undefined;
+          return (
+            <button
+              key={tab.label}
+              type="button"
+              role="radio"
+              aria-checked={status === tab.value}
+              onClick={() => filters.set({ status: tab.value })}
+              className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                status === tab.value
+                  ? 'border-action-primary bg-tint-primary text-action-primary'
+                  : 'border-border text-text-secondary hover:bg-background-subtle'
+              }`}
+            >
+              {tab.label}
+              {n !== undefined && (
+                <span
+                  className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${
+                    tab.value === 'UNDER_REVIEW' && n > 0
+                      ? 'bg-status-warning/15 text-status-warning'
+                      : 'text-text-muted'
+                  }`}
+                >
+                  {n.toLocaleString('en-IN')}
+                  <span className="sr-only"> {n === 1 ? 'event' : 'events'}</span>
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <Card>
-        <div className="grid gap-3 sm:grid-cols-[1fr_200px_200px]">
+        <div className="space-y-3">
           <SearchInput
             value={q}
             onChange={setQ}
-            onSubmit={() => {
-              setApplied(q.trim());
-              setPage(1);
-            }}
+            onSubmit={() => filters.set({ q: q.trim() })}
             placeholder="Search title, organizer or city"
           />
-          <Select
-            aria-label="Status filter"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Every status</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ')}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <EventOrganizerPicker
+              value={v.organizationId || undefined}
+              onChange={(id) => filters.set({ organizationId: id })}
+            />
+            <CountryFilter
+              label="Country"
+              value={v.country || undefined}
+              onChange={(code) => filters.set({ country: code })}
+            />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                filters.set({ city: city.trim() });
+              }}
+            >
+              <Input
+                label="City"
+                value={city}
+                placeholder="Whole name, then Enter"
+                onChange={(e) => setCity(e.target.value)}
+                onBlur={() => {
+                  if (city.trim() !== v.city) filters.set({ city: city.trim() });
+                }}
+              />
+            </form>
+            <Select
+              label="Status"
+              value={status}
+              onChange={(e) => filters.set({ status: e.target.value })}
+            >
+              <option value="">Every status</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s.charAt(0) + s.slice(1).toLowerCase().replaceAll('_', ' ')}
+                </option>
+              ))}
+            </Select>
+            <Input
+              label="Shows from (UTC)"
+              type="date"
+              value={v.from}
+              max={v.to || undefined}
+              onChange={(e) => filters.set({ from: e.target.value })}
+            />
+            <Input
+              label="Shows to (UTC)"
+              type="date"
+              value={v.to}
+              min={v.from || undefined}
+              onChange={(e) => filters.set({ to: e.target.value })}
+              error={filters.invalidWindow ? 'The end date is before the start date.' : undefined}
+            />
+            <Select
+              label="Sort by"
+              value={v.sort}
+              onChange={(e) => filters.set({ sort: e.target.value })}
+            >
+              <option value="">
+                {status === 'UNDER_REVIEW' ? 'Waiting longest first' : 'Recently edited first'}
               </option>
-            ))}
-          </Select>
-          <CountryFilter value={country} onChange={setCountry} />
+              {EVENT_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+            <Select
+              label="Rows per page"
+              value={String(pageSize)}
+              onChange={(e) => filters.set({ size: e.target.value })}
+            >
+              {EVENT_PAGE_SIZES.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* What the two less obvious filters mean, said once, where they are set. */}
+            <p className="text-caption text-text-muted">
+              Dates keep an event with at least one show starting between them: whole days in UTC,
+              both included. City matches the whole name.
+            </p>
+            {filters.active && (
+              <Button variant="ghost" size="sm" onClick={clearAll}>
+                Clear filters
+              </Button>
+            )}
+          </div>
         </div>
       </Card>
 
       <Card
         title={status === 'UNDER_REVIEW' ? 'Awaiting review' : 'Events'}
-        action={data ? <Badge tone="neutral">{data.meta.total} matching</Badge> : undefined}
+        action={
+          data ? (
+            <Badge tone="neutral">{data.meta.total.toLocaleString('en-IN')} matching</Badge>
+          ) : undefined
+        }
       >
+        {/*
+          Country only. Organizer grouping drew one chip per organizer, which does not survive a
+          platform with a thousand of them; the organizer filter above does that job by search.
+        */}
         <GroupedSummary
           resource="events"
-          options={['country', 'organizer']}
+          options={['country']}
           value={group}
           status={status || undefined}
-          q={applied || undefined}
-          country={country}
-          onChange={(next) => {
-            // Page 1: the page number belonged to the previous scope, and page 4 of a group with
-            // two rows is an empty table that looks like "no results".
-            setGroup(next);
-            setPage(1);
+          q={scope.q}
+          country={scope.country}
+          filters={{
+            organizationId: scope.organizationId,
+            city: scope.city,
+            from: scope.from,
+            to: scope.to,
           }}
+          onChange={setGroup}
         />
         <DataTable
           columns={columns}
-          rows={data?.data}
-          loading={isLoading}
+          rows={filters.invalidWindow ? [] : data?.data}
+          loading={isLoading && !filters.invalidWindow}
           error={isError ? "We couldn't load this. Please try again." : undefined}
           onRetry={() => refetch()}
           empty={
@@ -346,19 +488,23 @@ export default function AdminEventsPage() {
               submitted has been decided" - true of the search, false of the queue, which still
               held eighteen. So a search names itself and offers every status in one click.
             */
-            applied && status ? (
+            v.q && status ? (
               <EmptyState
-                title={`No ${statusWords(status).toLowerCase()} event matches "${applied}"`}
+                title={`No ${statusWords(status).toLowerCase()} event matches "${v.q}"`}
                 hint="It may have another status. Search every status to find it."
                 action={
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setStatus('');
-                      setPage(1);
-                    }}
-                  >
+                  <Button variant="outline" onClick={() => filters.set({ status: '' })}>
                     Search every status
+                  </Button>
+                }
+              />
+            ) : narrowed ? (
+              <EmptyState
+                title="No event matches these filters"
+                hint="Try a wider date window, another city, or clear the filters."
+                action={
+                  <Button variant="outline" onClick={clearAll}>
+                    Clear filters
                   </Button>
                 }
               />

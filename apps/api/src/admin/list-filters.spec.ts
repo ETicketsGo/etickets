@@ -366,11 +366,34 @@ describe('the grouped summary filters on the same columns as its list', () => {
   });
 
   it('a queue whose list has no such filter ignores it, as its list does', async () => {
+    // The organizer queue takes no organizer and no date window; nor does its summary.
     const { service, $queryRawUnsafe } = grouping();
-    await service.grouped('events', 'organizer', { organizationId: ORG, from: '2026-10-01' });
-    const [sql, ...params] = $queryRawUnsafe.mock.calls[0];
+    await service.grouped('organizers', 'country', { organizationId: ORG, from: '2026-10-01' });
+    const [sql] = $queryRawUnsafe.mock.calls[0];
     expect(sql).not.toContain('WHERE');
-    expect(params).toEqual([]);
+  });
+
+  it('the event summary takes the event list organizer, city and show-date window', async () => {
+    const { service, $queryRawUnsafe } = grouping();
+    await service.grouped('events', 'country', {
+      organizationId: ORG,
+      city: ' Hyderabad ',
+      from: '2026-10-01',
+      to: '2026-10-09',
+    });
+    const [sql, ...params] = $queryRawUnsafe.mock.calls[0];
+    expect(sql).toContain('e."organizationId" = $1');
+    expect(sql).toContain('LOWER(TRIM(v.city)) = LOWER($2)');
+    // "Has a show starting in the window", not a column on the event row.
+    expect(sql).toContain(
+      'EXISTS (SELECT 1 FROM "EventSession" es WHERE es."eventId" = e.id AND es."startsAt" >= $3::timestamp AND es."startsAt" < $4::timestamp)',
+    );
+    expect(params.slice(0, 4)).toEqual([
+      ORG,
+      'Hyderabad',
+      '2026-10-01 00:00:00',
+      '2026-10-10 00:00:00',
+    ]);
   });
 });
 
