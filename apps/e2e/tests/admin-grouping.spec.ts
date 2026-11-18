@@ -68,7 +68,8 @@ const QUEUES: { queue: string; heading: string; grouping: string }[] = [
   { queue: 'bookings', heading: 'Bookings', grouping: 'Country' },
   { queue: 'payments', heading: 'Payments', grouping: 'Country' },
   { queue: 'refunds', heading: 'Refunds', grouping: 'Country' },
-  { queue: 'events', heading: 'Events', grouping: 'Organizer' },
+  // Organizer grouping drew one chip per organizer and was replaced by a searchable filter.
+  { queue: 'events', heading: 'Events', grouping: 'Country' },
   { queue: 'organizers', heading: 'Organizers', grouping: 'Country' },
   { queue: 'settlements', heading: 'Settlements', grouping: 'Currency' },
 ];

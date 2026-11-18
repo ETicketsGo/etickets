@@ -382,6 +382,9 @@ export default function AdminEventsPage() {
             </form>
             <Select
               label="Status"
+              // Distinct from the "Status" tab group above; the e2e suites and assistive
+              // technology both find this control by this name.
+              aria-label="Status filter"
               value={status}
               onChange={(e) => filters.set({ status: e.target.value })}
             >
