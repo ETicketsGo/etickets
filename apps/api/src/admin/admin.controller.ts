@@ -153,6 +153,8 @@ const groupQuerySchema = z
     eventId: idField,
     from: dayField,
     to: dayField,
+    // The event list's city. Every other queue ignores it, as its list does.
+    city: z.string().trim().max(120).optional(),
   })
   .superRefine(refineDateOrder);
 type GroupQuery = z.infer<typeof groupQuerySchema>;

@@ -52,8 +52,13 @@ import {
 import { EVENT_IMAGE_MAX_BYTES, EVENT_IMAGE_MAX_COUNT, eventImageVersion } from './event-image';
 import { RequiresAdmin, CurrentUser, Public, Roles, type RequestUser } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { groupScopeFields, type GroupScope } from '../admin/group-scope';
-import { countryFilterField } from '../admin/country-filter';
+import { idField } from '../admin/list-filters';
+import {
+  adminEventCountsQuerySchema,
+  adminEventListQuerySchema,
+  type AdminEventFilters,
+  type AdminEventListQuery,
+} from './admin-event-list';
 import { adminCalendarQuerySchema, type AdminCalendarQuery } from './admin-event-calendar';
 import { requestKey } from './request-key';
 
@@ -605,31 +610,39 @@ export class PublicOrganizersController {
 export class AdminEventsController {
   constructor(private readonly events: EventsService) {}
 
+  /*
+    Search (title, organizer, city - in the DATABASE), status, market, organizer, city, a UTC
+    day window on the shows, the grouped scope, an order and a page. See `admin-event-list.ts`
+    for what each one means and why they are one SQL `WHERE`.
+  */
   @Get()
   @ApiOperation({ summary: 'List events for moderation (admin).' })
-  list(
+  list(@Query(new ZodValidationPipe(adminEventListQuerySchema)) q: AdminEventListQuery) {
+    return this.events.adminList(q);
+  }
+
+  /*
+    Static paths, declared before every `:id` route on this controller so neither word can be
+    read as an event id. Same class, so the same guard: EVENT_REVIEW, admins only.
+  */
+  @Get('status-counts')
+  @ApiOperation({ summary: 'How many events match in each status, under the other filters.' })
+  statusCounts(@Query(new ZodValidationPipe(adminEventCountsQuerySchema)) q: AdminEventFilters) {
+    return this.events.adminStatusCounts(q);
+  }
+
+  @Get('organizers')
+  @ApiOperation({ summary: 'Organizers with events, by name, for the event list filter.' })
+  organizers(
     @Query(
-      new ZodValidationPipe(
-        paginationSchema.extend({
-          status: z.nativeEnum(EventStatus).optional(),
-          // Searched in the DATABASE, across title, organizer and city.
-          q: z.string().trim().optional(),
-          // Scope to one row of the grouped summary. See `admin/group-scope.ts`.
-          ...groupScopeFields,
-          // Every spelling of one market, by ISO code. See `admin/country-filter.ts`.
-          country: countryFilterField,
-        }),
-      ),
+      new ZodValidationPipe(z.object({ q: z.string().trim().max(100).optional(), id: idField })),
     )
     q: {
-      page: number;
-      pageSize: number;
-      status?: EventStatus;
       q?: string;
-      country?: string;
-    } & GroupScope,
+      id?: string;
+    },
   ) {
-    return this.events.adminList(q.status, q.page, q.pageSize, q.q || undefined, q, q.country);
+    return this.events.adminOrganizerLookup(q);
   }
 
   /*

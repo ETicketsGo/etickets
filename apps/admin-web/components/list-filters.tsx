@@ -319,6 +319,58 @@ function EntityPicker({
   );
 }
 
+/**
+ * Organizers that have events, for the event list.
+ *
+ * Its own lookup (`GET /admin/events/organizers`) rather than the organizer queue's search: that
+ * one needs ORGANIZER_REVIEW, and a moderator who may read every event must be able to narrow the
+ * list to one organizer with the capability the list already needs. The hint says how many
+ * events each has, so picking an organizer never lands on a surprise empty list.
+ */
+export function EventOrganizerPicker({
+  value,
+  onChange,
+}: {
+  value: string | undefined;
+  onChange: (id: string | undefined) => void;
+}) {
+  const named = useQuery({
+    queryKey: ['admin', 'event-organizer-name', value],
+    enabled: Boolean(value),
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async () => (await api.admin.eventOrganizers({ id: value }))[0]?.name ?? null,
+  });
+  // A link to an organizer that no longer exists still shows the filter is on.
+  const name = value
+    ? (named.data ?? (named.isFetched ? `Organizer ${value.slice(0, 8)}` : undefined))
+    : undefined;
+  return (
+    <EntityPicker
+      label="Organizer"
+      placeholder="Type 2 letters of a name"
+      value={value}
+      valueName={name}
+      onChange={onChange}
+      searchKey={['events']}
+      search={async (q) => {
+        const rows = await api.admin.eventOrganizers({ q });
+        return rows.map((o) => ({
+          id: o.id,
+          label: o.name,
+          hint: [
+            `${o.eventCount.toLocaleString('en-IN')} ${o.eventCount === 1 ? 'event' : 'events'}`,
+            o.registeredCountry,
+            o.status === 'APPROVED' ? null : enumLabel(o.status),
+          ]
+            .filter(Boolean)
+            .join(' - '),
+        }));
+      }}
+    />
+  );
+}
+
 /** Organizers, searched by name through the organizer review queue's own search. */
 export function OrganizerPicker({
   value,

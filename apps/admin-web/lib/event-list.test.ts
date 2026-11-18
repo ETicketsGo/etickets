@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { EVENT_STATUS_TABS, priceWords, soldWords } from './event-list';
+import {
+  EVENT_PAGE_SIZES,
+  EVENT_SORTS,
+  EVENT_STATUS_TABS,
+  parseEventSort,
+  priceWords,
+  soldWords,
+} from './event-list';
 import { draftFromLink, feeSourceWords, newWaiverHref } from './fee-policies';
 
 const params = (href: string) => new URL(href, 'https://admin.example').searchParams;
@@ -98,5 +105,26 @@ describe('the waiver link from an event or organizer page', () => {
     expect(feeSourceWords('ORGANIZATION', 'event')).toBe("Inherited from the organizer's policy");
     expect(feeSourceWords('ORGANIZATION', 'organizer')).toBe('Set for this organizer');
     expect(feeSourceWords('EVENT', 'event')).toBe('Set for this event');
+  });
+});
+
+describe('the event list order in the URL', () => {
+  it('reads a known order and direction', () => {
+    expect(parseEventSort('date:asc')).toEqual({ sort: 'date', dir: 'asc' });
+    expect(parseEventSort('sold')).toEqual({ sort: 'sold' });
+  });
+
+  it('falls back to the default order for anything else, so a hand-edited link is not a 400', () => {
+    expect(parseEventSort('')).toEqual({});
+    expect(parseEventSort(undefined)).toEqual({});
+    expect(parseEventSort('price:asc')).toEqual({});
+    expect(parseEventSort('title:sideways')).toEqual({ sort: 'title' });
+  });
+
+  it('offers only orders the API accepts, each once', () => {
+    const values = EVENT_SORTS.map((s) => s.value);
+    expect(new Set(values).size).toBe(values.length);
+    for (const v of values) expect(parseEventSort(v)).toHaveProperty('dir');
+    expect(Math.max(...EVENT_PAGE_SIZES)).toBeLessThanOrEqual(100);
   });
 });
