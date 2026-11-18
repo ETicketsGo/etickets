@@ -21,6 +21,8 @@ import {
   termsList,
 } from '@eticketsgo/web-kit';
 import { StatusBadge } from '@/components/status-badge';
+import { PlatformFeeCard } from '@/components/platform-fee-card';
+import { RecordHistory } from '@/components/record-history';
 import { feeModeWords, statusWords } from '@/lib/words';
 import { taxCategoryLabel } from '@eticketsgo/shared-types';
 
@@ -119,6 +121,17 @@ export default function AdminEventDetail() {
     queryKey: ['org', event?.organizationId],
     queryFn: () => api.organizations.get(event!.organizationId),
     enabled: Boolean(event?.organizationId),
+  });
+
+  /*
+    Stock per tier and whether a buyer could buy right now (the organizer's own sellability
+    check, which is where "payments not ready" is answered). Counts only: EVENT_REVIEW is not a
+    finance capability.
+  */
+  const overview = useQuery({
+    queryKey: ['admin', 'event-overview', id],
+    queryFn: () => api.admin.eventOverview(id),
+    retry: false,
   });
 
   if (isError)
@@ -249,25 +262,6 @@ export default function AdminEventDetail() {
               </ol>
             </div>
           ) : null}
-
-          <h3 className="mt-6 text-sm font-semibold text-text-primary">Sessions & tickets</h3>
-          <div className="mt-2 space-y-3">
-            {event.sessions.map((s) => (
-              <div key={s.id} className="rounded-md border border-border p-3 text-sm">
-                <p className="font-medium text-text-primary">{showTime(s.startsAt)}</p>
-                <ul className="mt-1 text-text-secondary">
-                  {(s.ticketTypes ?? []).map((t) => (
-                    <li key={t.id}>
-                      {t.name} — {money(t.priceMinor, t.currency)} × {t.quantityTotal}
-                    </li>
-                  ))}
-                  {(!s.ticketTypes || s.ticketTypes.length === 0) && (
-                    <li className="text-text-muted">No ticket types</li>
-                  )}
-                </ul>
-              </div>
-            ))}
-          </div>
         </Card>
 
         <Card title="Moderation">
@@ -366,6 +360,145 @@ export default function AdminEventDetail() {
           </div>
         </Card>
 
+        <Card title="Tickets and sales" className="lg:col-span-2">
+          {overview.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : overview.isError || !overview.data ? (
+            <p className="text-sm text-status-error">
+              We could not load the ticket stock. {errorMessage(overview.error)}
+            </p>
+          ) : (
+            <div className="space-y-4 text-sm">
+              <p className="text-text-secondary">
+                <strong className="tabular-nums text-text-primary">
+                  {overview.data.totals.sold.toLocaleString('en-IN')}
+                </strong>{' '}
+                of {overview.data.totals.total.toLocaleString('en-IN')} tickets sold,{' '}
+                {overview.data.totals.available.toLocaleString('en-IN')} available
+                {overview.data.totals.held > 0
+                  ? `, ${overview.data.totals.held} held in open checkouts`
+                  : ''}
+                . {overview.data.totals.confirmedBookings} confirmed booking
+                {overview.data.totals.confirmedBookings === 1 ? '' : 's'}.
+              </p>
+              {overview.data.sessions.length === 0 && (
+                <p className="text-status-warning">No sessions: nobody can buy a ticket.</p>
+              )}
+              {overview.data.sessions.map((s) => (
+                <div key={s.id} className="rounded-md border border-border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium text-text-primary">{showTime(s.startsAt)}</p>
+                    <div className="flex items-center gap-2">
+                      {s.status !== 'SCHEDULED' && <StatusBadge status={s.status} />}
+                      <span className="text-caption text-text-muted">
+                        {s.totals.sold} of {s.totals.total} sold
+                      </span>
+                    </div>
+                  </div>
+                  {s.ticketTypes.length === 0 ? (
+                    <p className="mt-1 text-text-muted">No ticket types</p>
+                  ) : (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full min-w-[420px] text-left">
+                        <thead className="text-caption text-text-muted">
+                          <tr>
+                            <th className="py-1 pr-3 font-medium">Tier</th>
+                            <th className="py-1 pr-3 font-medium">Price</th>
+                            <th className="py-1 pr-3 text-right font-medium">Sold</th>
+                            <th className="py-1 pr-3 text-right font-medium">Available</th>
+                            <th className="py-1 text-right font-medium">Capacity</th>
+                          </tr>
+                        </thead>
+                        <tbody className="tabular-nums text-text-secondary">
+                          {s.ticketTypes.map((t) => (
+                            <tr key={t.id} className="border-t border-border">
+                              <td className="py-1 pr-3 text-text-primary">
+                                {t.name}
+                                {t.status !== 'ACTIVE' && (
+                                  <span className="ml-1 text-caption text-text-muted">
+                                    ({statusWords(t.status).toLowerCase()})
+                                  </span>
+                                )}
+                                {t.salesEndAt && (
+                                  <span className="block text-caption text-text-muted">
+                                    Sales end {showTime(t.salesEndAt)}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-1 pr-3">
+                                {t.priceMinor === 0 ? 'Free' : money(t.priceMinor, t.currency)}
+                              </td>
+                              <td className="py-1 pr-3 text-right">{t.sold}</td>
+                              <td className="py-1 pr-3 text-right">
+                                {t.available}
+                                {t.held > 0 && (
+                                  <span className="block text-caption text-text-muted">
+                                    {t.held} held
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-1 text-right">{t.total}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
+              <p className="text-caption text-text-muted">
+                Prices are the organizer&apos;s list prices, before the platform fee, payment
+                processing and tax.
+              </p>
+            </div>
+          )}
+        </Card>
+
+        <Card title="Ready to sell">
+          {overview.data ? (
+            <div className="space-y-3 text-sm">
+              <p
+                className={
+                  overview.data.sellability.sellable
+                    ? 'font-medium text-status-success'
+                    : 'font-medium text-status-error'
+                }
+              >
+                {overview.data.sellability.sellable
+                  ? 'A buyer can complete a purchase.'
+                  : 'A buyer would be refused at checkout.'}
+              </p>
+              {[...overview.data.sellability.blockers, ...overview.data.sellability.warnings].map(
+                (b, i) => (
+                  <div key={i} className="rounded-md border border-border p-2">
+                    <p className="text-text-primary">
+                      {b.code === 'PAYMENTS_NOT_READY' ? 'Payments: ' : ''}
+                      {b.message}
+                    </p>
+                    <p className="text-caption text-text-muted">
+                      {b.owner === 'PLATFORM' ? 'Ours to fix: ' : 'The organizer fixes it: '}
+                      {b.fix}
+                      {b.affectedSessions > 1 ? ` (${b.affectedSessions} shows)` : ''}
+                    </p>
+                  </div>
+                ),
+              )}
+              <p className="text-caption text-text-muted">
+                The same check the organizer sees. Checked{' '}
+                {new Date(overview.data.sellability.checkedAt).toLocaleTimeString('en-GB', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                .
+              </p>
+            </div>
+          ) : (
+            <Skeleton className="h-20 w-full" />
+          )}
+        </Card>
+
+        <PlatformFeeCard scope="EVENT" targetId={event.id} className="lg:col-span-3" />
+
         {/*
           Cancelling and deleting are not review decisions. They sit in their own section, away
           from Approve and Reject, so a reviewer's thumb does not land on them, and each one
@@ -395,6 +528,8 @@ export default function AdminEventDetail() {
           </div>
         </Card>
       </div>
+
+      <RecordHistory subjects={[`Event:${event.id}`]} title="What happened to this event" />
 
       <Dialog
         open={confirmCancel}

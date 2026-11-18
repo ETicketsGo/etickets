@@ -354,7 +354,7 @@ export default function AdminCalendarPage() {
         description="Every show across organizers, on the clock at its own venue."
         action={
           <ButtonLink href="/admin/events?status=UNDER_REVIEW" variant="outline" size="sm">
-            Approval queue
+            Awaiting review
           </ButtonLink>
         }
       />

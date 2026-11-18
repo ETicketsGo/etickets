@@ -1,7 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { BadgePercent, Plus } from 'lucide-react';
 import {
   api,
@@ -56,6 +57,7 @@ import {
   type FeePolicyScope,
   type PlatformFeePolicyDetail,
   type PlatformFeePolicyView,
+  draftFromLink,
 } from '@/lib/fee-policies';
 
 /**
@@ -110,6 +112,33 @@ export default function AdminFeePolicies() {
   const [creating, setCreating] = useState(false);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<PlatformFeePolicyView | null>(null);
+
+  /*
+    Arriving from an event's or an organizer's page. "Exclude platform fee" opens the ordinary
+    New policy drawer aimed at that target as a waiver (it still needs a reason, shows its
+    preview, and waits for a second administrator); a policy link opens its history; "charge
+    the fee again" opens the ordinary switch-off request for that policy.
+  */
+  const params = useSearchParams();
+  const linkDraft = useMemo(() => draftFromLink(params), [params]);
+  const linkCurrency = params.get('currency')?.toUpperCase() ?? null;
+  const linkPolicy = params.get('policy');
+  const linkSwitchOff = params.get('action') === 'switch-off';
+  useEffect(() => {
+    if (linkDraft && mayEdit) setCreating(true);
+  }, [linkDraft, mayEdit]);
+  useEffect(() => {
+    if (linkPolicy && !linkSwitchOff) setHistoryId(linkPolicy);
+  }, [linkPolicy, linkSwitchOff]);
+  const linkedForSwitchOff = useQuery({
+    queryKey: ['admin', 'fee-policies', 'linked', linkPolicy],
+    queryFn: () => feePolicyApi.get(linkPolicy!),
+    enabled: Boolean(linkPolicy && linkSwitchOff && mayEdit),
+    retry: false,
+  });
+  useEffect(() => {
+    if (linkedForSwitchOff.data) setDeactivating(linkedForSwitchOff.data);
+  }, [linkedForSwitchOff.data]);
 
   const list = useQuery({
     queryKey: ['admin', 'fee-policies', { scope, status, q, page }],
@@ -327,6 +356,8 @@ export default function AdminFeePolicies() {
       {mayEdit && (
         <NewPolicyDrawer
           open={creating}
+          initialDraft={linkDraft}
+          initialPreviewCurrency={linkCurrency}
           onClose={() => setCreating(false)}
           onShowPolicy={(id) => {
             // One panel at a time. The draft is kept: "New policy" reopens it as it was.
@@ -488,10 +519,15 @@ const FEE_MODES: { value: '' | FeeMode; label: string }[] = [
 
 function NewPolicyDrawer({
   open,
+  initialDraft,
+  initialPreviewCurrency,
   onClose,
   onShowPolicy,
 }: {
   open: boolean;
+  /** A draft a link asked for: the event or organizer already chosen. */
+  initialDraft?: FeePolicyDraft | null;
+  initialPreviewCurrency?: string | null;
   onClose: () => void;
   onShowPolicy: (id: string) => void;
 }) {
@@ -505,6 +541,14 @@ function NewPolicyDrawer({
   const [previewCurrency, setPreviewCurrency] = useState('INR');
   const [feeMode, setFeeMode] = useState<'' | FeeMode>('');
   const [previewError, setPreviewError] = useState<string>();
+
+  useEffect(() => {
+    if (!open || !initialDraft) return;
+    setDraft(initialDraft);
+    if (initialPreviewCurrency && /^[A-Z]{3}$/.test(initialPreviewCurrency)) {
+      setPreviewCurrency(initialPreviewCurrency);
+    }
+  }, [open, initialDraft, initialPreviewCurrency]);
 
   const set = (patch: Partial<FeePolicyDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));

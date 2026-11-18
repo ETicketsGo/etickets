@@ -643,6 +643,13 @@ export class AdminEventsController {
     return this.events.adminCalendar(q);
   }
 
+  /** Stock per tier and whether a buyer could buy now. Counts only, no money. */
+  @Get(':id/overview')
+  @ApiOperation({ summary: 'Ticket stock and sellability for one event (admin).' })
+  overview(@Param('id') id: string) {
+    return this.events.adminOverview(id);
+  }
+
   @Post(':id/review')
   @ApiOperation({ summary: 'Approve or reject an event under review (admin).' })
   review(

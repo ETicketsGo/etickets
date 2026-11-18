@@ -96,6 +96,43 @@ const OUTCOME = {
 
 type GateResult = keyof typeof OUTCOME;
 
+/**
+ * Where a listed show stands, so "listed" is never read as "doors are open". A show is listed
+ * from 24 hours before it starts; the platform does not hold scanning back by the clock, so
+ * when to start admitting people is the door's decision, as it always was.
+ */
+function PhasePill({
+  phase,
+  startsAt,
+}: {
+  phase?: 'UPCOMING' | 'ON_NOW' | 'ENDED';
+  startsAt: string;
+}) {
+  if (!phase) return null;
+  const hours = Math.max(0, (new Date(startsAt).getTime() - Date.now()) / 3_600_000);
+  const words =
+    phase === 'ON_NOW'
+      ? 'On now'
+      : phase === 'ENDED'
+        ? 'Ended'
+        : hours < 1
+          ? 'Starts within the hour'
+          : `Starts in ${Math.round(hours)} h`;
+  const tone =
+    phase === 'ON_NOW'
+      ? 'border-status-success/40 bg-tint-success text-status-success'
+      : phase === 'ENDED'
+        ? 'border-border bg-background-subtle text-text-muted'
+        : 'border-action-primary/40 bg-tint-primary text-action-primary';
+  return (
+    <span
+      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-caption font-semibold ${tone}`}
+    >
+      {words}
+    </span>
+  );
+}
+
 const TONE_CLASS = {
   ok: 'border-status-success/40 bg-tint-success text-status-success',
   warn: 'border-status-warning/40 bg-tint-warning text-status-warning',
@@ -202,16 +239,20 @@ export default function GatePage() {
   if (!sessionId) {
     return (
       <div className="max-w-3xl">
-        <PageHeader title="Check-in" description="Choose the show you are on the door for." />
+        <PageHeader
+          title="Check-in"
+          description="Choose the show you are on the door for. Shows are listed from 24 hours before they start."
+        />
         {sessions.isLoading && (
           <Card className="p-6 text-center text-text-muted">Loading shows...</Card>
         )}
         {sessions.data?.length === 0 && (
           <Card className="p-8 text-center">
             <ScanLine className="mx-auto h-8 w-8 text-text-muted" aria-hidden />
-            <p className="mt-3 font-semibold text-text-primary">No shows to scan today</p>
+            <p className="mt-3 font-semibold text-text-primary">No shows in the next 24 hours</p>
             <p className="mt-1 text-caption text-text-secondary">
-              Shows appear here on the day they run. Ask your supervisor if you expected one.
+              A show appears here 24 hours before it starts and stays until a few hours after it
+              ends. Ask your supervisor if you expected one.
             </p>
           </Card>
         )}
@@ -222,9 +263,16 @@ export default function GatePage() {
               onClick={() => setSessionId(s.id)}
               className="block w-full rounded-lg border border-border bg-background-surface p-5 text-left shadow-sm transition-colors hover:border-action-primary"
             >
-              <span className="block text-lg font-semibold text-text-primary">{s.eventTitle}</span>
+              <span className="flex flex-wrap items-start justify-between gap-2">
+                <span className="block min-w-0 text-lg font-semibold text-text-primary [overflow-wrap:anywhere]">
+                  {s.eventTitle}
+                </span>
+                <PhasePill phase={s.phase} startsAt={s.startsAt} />
+              </span>
               <span className="mt-1 block text-[0.9375rem] text-text-secondary">
                 {s.startsAtLabel}
+                {s.endsAtLabel ? ` to ${s.endsAtLabel}` : ''}
+                {s.timeZone ? ' (venue time)' : ''}
               </span>
               {s.venueName && (
                 <span className="mt-0.5 block text-caption text-text-muted">{s.venueName}</span>

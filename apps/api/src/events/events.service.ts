@@ -24,7 +24,8 @@ import { OrgAccessService, type PlatformPolicy } from '../tenancy/org-access.ser
 import { AuditService } from '../audit/audit.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../common/errors';
-import { redirectUrl } from '../common/console-urls';
+import { adminConsoleLink, redirectUrl } from '../common/console-urls';
+import { assembleAdminTicketing, type PriceRow } from './admin-event-ticketing';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import { EventSellabilityService } from './event-sellability.service';
 import { ShowsService } from '../shows/shows.service';
@@ -50,7 +51,12 @@ import {
   type AdminCalendarDbRow,
   type AdminCalendarQuery,
 } from './admin-event-calendar';
-import { spaceOrganizationId, spaceVenueName } from '../spaces/space-owner';
+import {
+  SHOW_ZONE_SCREEN_SELECT,
+  showTimezone,
+  spaceOrganizationId,
+  spaceVenueName,
+} from '../spaces/space-owner';
 import { ratedTaxCategories, requiresTaxClassification } from '../pricing/tax-calculator';
 import { taxRuleFromRow } from '../tax/tax-rule-row';
 import { currencyForCountry } from '../common/country';
@@ -1961,6 +1967,7 @@ export class EventsService {
       organizationId: event.organizationId,
       organizationName: org?.name ?? 'An organizer',
       submittedByUserId: user.id,
+      ...this.reviewLinks(id, event.organizationId),
     });
 
     return updated;
@@ -2319,6 +2326,7 @@ export class EventsService {
         organizationId: event.organizationId,
         organizationName: trust?.org?.name ?? 'An organizer',
         submittedByUserId: user.id,
+        ...this.reviewLinks(id, event.organizationId),
       });
       // Said outright, so the console never has to infer from the status why it is not live.
       return { ...updated, sentForReview: true };
@@ -2335,6 +2343,24 @@ export class EventsService {
       });
     }
     return { ...updated, sentForReview: false };
+  }
+
+  /**
+   * Where a reviewer goes from "event awaiting review": the event and its organizer in the
+   * admin console of THIS deployment (QA links to QA). Never the organizer's own website,
+   * which nobody has verified and which may not even resolve. Absent when ADMIN_WEB_URL is
+   * unset, which costs the links and never the mail.
+   */
+  private reviewLinks(eventId: string, organizationId: string) {
+    const link = adminConsoleLink(this.config, `/admin/events/${encodeURIComponent(eventId)}`);
+    const organizationLink = adminConsoleLink(
+      this.config,
+      `/admin/organizers/${encodeURIComponent(organizationId)}`,
+    );
+    return {
+      ...(link ? { link } : {}),
+      ...(organizationLink ? { organizationLink } : {}),
+    };
   }
 
   // ─── Admin ───
@@ -2393,7 +2419,7 @@ export class EventsService {
         */
         orderBy: { updatedAt: status === EventStatus.UNDER_REVIEW ? 'asc' : 'desc' },
         include: {
-          organization: { select: { name: true } },
+          organization: { select: { id: true, name: true, status: true } },
           // The zone, so the console dates a show on the venue's calendar, not the reader's.
           venue: { select: { name: true, city: true, country: true, timezone: true } },
         },
@@ -2411,6 +2437,45 @@ export class EventsService {
         })
       : [];
     const byEvent = new Map(schedule.map((s) => [s.eventId, s] as const));
+    /*
+      Price and stock for the page, in two grouped reads (see `admin-event-ticketing.ts` for
+      where each figure comes from). Raw because both are two relations from the event, and a
+      Prisma groupBy cannot group by a relation's column.
+    */
+    const [prices, stock] = ids.length
+      ? await Promise.all([
+          this.prisma.$queryRaw<PriceRow[]>`
+            SELECT s."eventId" AS "eventId", t.currency AS currency,
+                   MIN(t."priceMinor")::int AS "minMinor", MAX(t."priceMinor")::int AS "maxMinor"
+            FROM "TicketType" t
+            JOIN "EventSession" s ON s.id = t."eventSessionId"
+            WHERE s."eventId" IN (${Prisma.join(ids)})
+              AND s.status <> 'CANCELLED' AND t.status = 'ACTIVE'
+            GROUP BY s."eventId", t.currency
+          `,
+          this.prisma.$queryRaw<
+            { eventId: string; capacity: bigint | null; sold: bigint | null }[]
+          >`
+            SELECT s."eventId" AS "eventId",
+                   SUM(i."quantityTotal")::bigint AS capacity,
+                   SUM(i."quantitySold")::bigint AS sold
+            FROM "TicketInventory" i
+            JOIN "TicketType" t ON t.id = i."ticketTypeId"
+            JOIN "EventSession" s ON s.id = t."eventSessionId"
+            WHERE s."eventId" IN (${Prisma.join(ids)})
+            GROUP BY s."eventId"
+          `,
+        ])
+      : [[], []];
+    const ticketing = assembleAdminTicketing(
+      data,
+      prices,
+      stock.map((r) => ({
+        eventId: r.eventId,
+        capacity: Number(r.capacity ?? 0),
+        sold: Number(r.sold ?? 0),
+      })),
+    );
 
     return {
       data: data.map((e) => {
@@ -2421,9 +2486,109 @@ export class EventsService {
           lastSessionAt: s?._max.startsAt ?? null,
           // An event with no session cannot be bought at all, which is worth seeing in a queue.
           sessionCount: s?._count._all ?? 0,
+          ticketing: ticketing.get(e.id)!,
         };
       }),
       meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+    };
+  }
+
+  /**
+   * One event as an operator needs it: every session's ticket stock, tier by tier, and whether a
+   * buyer could complete a purchase right now - the same sellability check the organizer sees,
+   * which is where "payments not ready" is answered.
+   *
+   * Counts only, no money: EVENT_REVIEW is a moderation capability, not a finance one, and what
+   * the event has taken is on the finance pages for those who hold FINANCE_READ. Sold, held and
+   * total are the inventory's own counters, the same ones checkout decrements.
+   */
+  async adminOverview(id: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        isFree: true,
+        venue: { select: { timezone: true, country: true } },
+        sessions: {
+          orderBy: { startsAt: 'asc' },
+          select: {
+            id: true,
+            startsAt: true,
+            endsAt: true,
+            status: true,
+            screen: { select: SHOW_ZONE_SCREEN_SELECT },
+            ticketTypes: {
+              orderBy: { priceMinor: 'asc' },
+              select: {
+                id: true,
+                name: true,
+                priceMinor: true,
+                currency: true,
+                status: true,
+                salesEndAt: true,
+                quantityTotal: true,
+                inventory: {
+                  select: { quantityTotal: true, quantitySold: true, quantityHeld: true },
+                },
+              },
+            },
+            _count: { select: { bookings: { where: { confirmedAt: { not: null } } } } },
+          },
+        },
+      },
+    });
+    if (!event) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    }
+    const sessions = event.sessions.map((s) => {
+      const ticketTypes = s.ticketTypes.map((t) => {
+        const total = t.inventory?.quantityTotal ?? t.quantityTotal;
+        const sold = t.inventory?.quantitySold ?? 0;
+        const held = t.inventory?.quantityHeld ?? 0;
+        return {
+          id: t.id,
+          name: t.name,
+          priceMinor: t.priceMinor,
+          currency: t.currency,
+          status: t.status,
+          salesEndAt: t.salesEndAt?.toISOString() ?? null,
+          total,
+          sold,
+          held,
+          available: Math.max(0, total - sold - held),
+        };
+      });
+      const sum = (k: 'total' | 'sold' | 'held' | 'available') =>
+        ticketTypes.reduce((n, t) => n + t[k], 0);
+      return {
+        id: s.id,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt?.toISOString() ?? null,
+        status: s.status,
+        timeZone: showTimezone(s.screen, event.venue),
+        confirmedBookings: s._count.bookings,
+        ticketTypes,
+        totals: {
+          total: sum('total'),
+          sold: sum('sold'),
+          held: sum('held'),
+          available: sum('available'),
+        },
+      };
+    });
+    const live = sessions.filter((s) => s.status !== SessionStatus.CANCELLED);
+    return {
+      eventId: event.id,
+      isFree: event.isFree,
+      sessions,
+      totals: {
+        total: live.reduce((n, s) => n + s.totals.total, 0),
+        sold: live.reduce((n, s) => n + s.totals.sold, 0),
+        held: live.reduce((n, s) => n + s.totals.held, 0),
+        available: live.reduce((n, s) => n + s.totals.available, 0),
+        confirmedBookings: sessions.reduce((n, s) => n + s.confirmedBookings, 0),
+      },
+      sellability: await this.sellabilityService.check(event.id),
     };
   }
 

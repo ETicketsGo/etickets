@@ -376,6 +376,172 @@ export class PlatformFeePoliciesService {
     };
   }
 
+  /**
+   * The platform fee an event (or an organizer's events) is charged right now, and where that
+   * answer comes from: the event's own policy, the organizer's, or the platform schedule.
+   *
+   * Nothing here is a second fee system. The answer is `FeePolicyResolver.resolve` - the call
+   * checkout makes - per currency the event sells in, and the sample is `calculateFeesWithPolicy`
+   * on the cheapest paid ticket, the same function a booking is priced with. It changes nothing
+   * and it says nothing about bookings already made: those keep the fee they were charged.
+   *
+   * A free event has no fee at all (`calculateFees` answers zero for nothing to pay), and the
+   * answer says so rather than describing a policy that could never charge it.
+   */
+  async effective(input: { eventId?: string; organizationId?: string }, now = new Date()) {
+    let organizationId = input.organizationId?.trim() || null;
+    let event: {
+      id: string;
+      organizationId: string;
+      isFree: boolean;
+      feeMode: string;
+      venue: { country: string | null; region: string | null } | null;
+    } | null = null;
+    if (input.eventId) {
+      event = await this.prisma.event.findUnique({
+        where: { id: input.eventId },
+        select: {
+          id: true,
+          organizationId: true,
+          isFree: true,
+          feeMode: true,
+          venue: { select: { country: true, region: true } },
+        },
+      });
+      if (!event) {
+        throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+      }
+      organizationId = event.organizationId;
+    } else if (!organizationId) {
+      throw bad('Name an event or an organizer.');
+    } else {
+      const org = await this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { id: true },
+      });
+      if (!org) {
+        throw new AppException(ErrorCodes.NOT_FOUND, 'Organizer not found.', HttpStatus.NOT_FOUND);
+      }
+    }
+    const orgId = organizationId!;
+
+    // The currencies it sells in, each with its cheapest paid ticket, from live ticket types.
+    const sells = await this.prisma.ticketType.groupBy({
+      by: ['currency'],
+      where: {
+        status: 'ACTIVE',
+        priceMinor: { gt: 0 },
+        eventSession: {
+          status: { not: 'CANCELLED' },
+          ...(event ? { eventId: event.id } : { event: { organizationId: orgId } }),
+        },
+      },
+      _min: { priceMinor: true },
+    });
+
+    const feeMode = (event?.feeMode as FeeMode | undefined) ?? FeeMode.CUSTOMER_PAYS;
+    const currencies = [];
+    for (const row of [...sells].sort((a, b) => a.currency.localeCompare(b.currency))) {
+      const currency = row.currency.trim().toUpperCase();
+      const resolved = await this.resolver.resolve(currency, {
+        eventId: event?.id ?? null,
+        organizationId: orgId,
+        at: now,
+      });
+      // The schedule is chosen by where the sale happens: the event's venue, or for an
+      // organizer, the venue of its newest event that sells in this currency.
+      const venue =
+        event?.venue ??
+        (
+          await this.prisma.event.findFirst({
+            where: {
+              organizationId: orgId,
+              sessions: { some: { ticketTypes: { some: { currency: row.currency } } } },
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { venue: { select: { country: true, region: true } } },
+          })
+        )?.venue ??
+        null;
+      let sample: {
+        subtotalMinor: number;
+        ticketCount: number;
+        scheduleBookingFeeMinor: number;
+        bookingFeeMinor: number;
+        paymentFeeMinor: number;
+        policyApplies: boolean;
+      } | null = null;
+      let feeScheduleVersion: string | null = null;
+      try {
+        const { tiers, feeScheduleVersion: version } = await this.pricing.resolveFeeTiers(
+          currency,
+          venue ? { country: venue.country, region: venue.region } : {},
+        );
+        feeScheduleVersion = version;
+        const subtotalMinor = row._min.priceMinor ?? 0;
+        const outcome = calculateFeesWithPolicy({
+          subtotalMinor,
+          feeMode,
+          currency,
+          ticketCount: 1,
+          baseTiers: tiers,
+          policy: resolved ? { ...resolved, applied: appliedFeePolicy(resolved) } : null,
+        });
+        sample = {
+          subtotalMinor,
+          ticketCount: 1,
+          scheduleBookingFeeMinor: outcome.baseBookingFeeMinor ?? outcome.fees.bookingFeeMinor,
+          bookingFeeMinor: outcome.fees.bookingFeeMinor,
+          paymentFeeMinor: outcome.fees.paymentFeeMinor,
+          policyApplies: outcome.policy !== null,
+        };
+      } catch {
+        // No schedule for this currency here: say so, never invent a number.
+        sample = null;
+      }
+      const policyRow = resolved
+        ? await this.prisma.platformFeePolicy.findUnique({ where: { id: resolved.id } })
+        : null;
+      currencies.push({
+        currency,
+        source: (resolved?.scope ?? 'SCHEDULE') as FeePolicyScope | 'SCHEDULE',
+        policy: policyRow ? ((await this.views([policyRow], now))[0] ?? null) : null,
+        feeScheduleVersion,
+        sample,
+      });
+    }
+
+    // What is on file at each level that is live, coming, or waiting for a second admin.
+    const open: Prisma.PlatformFeePolicyWhereInput = {
+      status: { in: ['ACTIVE', 'PENDING_APPROVAL'] },
+      OR: [{ endsAt: null }, { endsAt: { gt: now } }],
+    };
+    const [eventRows, orgRows] = await Promise.all([
+      event
+        ? this.prisma.platformFeePolicy.findMany({
+            where: { scope: 'EVENT', eventId: event.id, ...open },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+          })
+        : Promise.resolve([] as PlatformFeePolicy[]),
+      this.prisma.platformFeePolicy.findMany({
+        where: { scope: 'ORGANIZATION', organizationId: orgId, ...open },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+    ]);
+
+    return {
+      eventId: event?.id ?? null,
+      organizationId: orgId,
+      isFree: event ? event.isFree : null,
+      feeMode,
+      currencies,
+      eventPolicies: await this.views(eventRows, now),
+      organizationPolicies: await this.views(orgRows, now),
+    };
+  }
+
   // ── Writes ─────────────────────────────────────────────────────────────────────────
 
   async create(actorUserId: string, input: CreatePolicyInput, now = new Date()) {

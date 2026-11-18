@@ -314,6 +314,7 @@
     "resetPassword": "Set a new password",
     "completePayment": "Complete the payment",
     "openConsole": "Open the console",
+    "reviewEvent": "Review the event",
     "openInvitation": "Open the invitation",
     "openLink": "Open ETicketsGo",
     "openSupportItem": "Open in the admin console"
@@ -329,7 +330,8 @@
   },
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
-    "EVENT_REMINDER": "Your show is coming up."
+    "EVENT_REMINDER": "Your show is coming up.",
+    "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",

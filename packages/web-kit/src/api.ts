@@ -2342,8 +2342,16 @@ export const api = {
           id: string;
           eventTitle: string;
           startsAt: string;
+          /** Absent from an older API. */
+          endsAt?: string | null;
           venueName: string | null;
+          /** The venue's zone, or null where nothing records one (labels are then in UTC). */
+          timeZone?: string | null;
+          /** Day and time at the venue, e.g. "Thu 19 Nov, 19:30". */
           startsAtLabel: string;
+          endsAtLabel?: string | null;
+          /** Where the show stands. Listed is not "doors open": scanning is not held by time. */
+          phase?: 'UPCOMING' | 'ON_NOW' | 'ENDED';
         }[]
       >(`/checkins/sessions${qs({ organizationId })}`),
     roster: (eventSessionId: string, q?: string) =>
@@ -3277,6 +3285,9 @@ export const api = {
     events: (
       params: PageParams & { status?: string; q?: string; country?: string } & AdminGroupFilter,
     ) => request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /** One event's ticket stock per tier and sellability. EVENT_REVIEW; counts, no money. */
+    eventOverview: (id: string) =>
+      request<AdminEventOverview>(`/admin/events/${encodeURIComponent(id)}/overview`),
     /**
      * Every session in a window of whole UTC days (both inclusive, at most 62), across
      * organizers, for the admin calendar. Needs EVENT_REVIEW, like the moderation queue.
@@ -7665,7 +7676,20 @@ export interface AdminEventRow {
   category: string;
   createdAt: string;
   updatedAt: string;
-  organization: { name: string };
+  organizationId: string;
+  /** `id` and `status` are absent from an older API. */
+  organization: { id?: string; name: string; status?: string };
+  isFree?: boolean;
+  /**
+   * Free or paid, the list price range per currency, and tickets sold out of capacity (the
+   * inventory's own counters). Absent from an older API.
+   */
+  ticketing?: {
+    isFree: boolean;
+    prices: { currency: string; minMinor: number; maxMinor: number }[];
+    capacity: number | null;
+    sold: number | null;
+  };
   /** `country` is as stored - any spelling; name it with `countryDisplay`. */
   venue: {
     name: string;
@@ -7692,6 +7716,41 @@ export interface AdminEventRow {
  * room's - or null when nothing records one. It is never guessed; the console shows a null-zone
  * session in UTC and says so.
  */
+/** `GET /admin/events/:id/overview`: stock per tier and sellability. Counts only, no money. */
+export interface AdminEventOverview {
+  eventId: string;
+  isFree: boolean;
+  sessions: {
+    id: string;
+    startsAt: string;
+    endsAt: string | null;
+    status: string;
+    timeZone: string | null;
+    confirmedBookings: number;
+    ticketTypes: {
+      id: string;
+      name: string;
+      priceMinor: number;
+      currency: string;
+      status: string;
+      salesEndAt: string | null;
+      total: number;
+      sold: number;
+      held: number;
+      available: number;
+    }[];
+    totals: { total: number; sold: number; held: number; available: number };
+  }[];
+  totals: {
+    total: number;
+    sold: number;
+    held: number;
+    available: number;
+    confirmedBookings: number;
+  };
+  sellability: EventSellability;
+}
+
 export interface AdminCalendarSession {
   id: string;
   startsAt: string;
