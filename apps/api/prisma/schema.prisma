@@ -6438,6 +6438,11 @@ model PlatformFeePolicy {
   deactivationRequestReason     String?
   /// Switched off by one person through the emergency path, without a second approval.
   emergencyDeactivation         Boolean                 @default(false)
+  /// A Super Admin approved their own policy (with MFA, confirmation and a reason). The
+  /// database accepts approver = creator only with this set; see migration 20261118120000.
+  selfApproved                  Boolean                 @default(false)
+  /// A Super Admin approved a switch-off they had themselves requested.
+  deactivationSelfApproved      Boolean                 @default(false)
   version                       Int                     @default(1)
   createdAt                     DateTime                @default(now())
   updatedAt                     DateTime                @updatedAt

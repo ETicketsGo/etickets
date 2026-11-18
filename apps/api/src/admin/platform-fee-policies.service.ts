@@ -1,3 +1,4 @@
+import { isActiveSuperAdmin, selfApprovalReason, type SelfApprovalRequest } from './self-approval';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { Prisma, type PlatformFeePolicy } from '@prisma/client';
 import { AdminPermission, FeeMode, NotificationType } from '@eticketsgo/shared-types';
@@ -300,6 +301,10 @@ export class PlatformFeePoliciesService {
       ...view!,
       pendingDecision: pendingFor,
       viewerBlockedReason,
+      // Blocked only because it is their own change, and they are an active Super Admin.
+      viewerMaySelfApprove:
+        Boolean(viewerBlockedReason && viewerUserId) &&
+        (await isActiveSuperAdmin(this.prisma, viewerUserId!)),
       history: history.map((h) => ({
         id: h.id,
         action: h.action,
@@ -646,12 +651,13 @@ export class PlatformFeePoliciesService {
   async approve(
     actorUserId: string,
     id: string,
-    body: { version: number; note?: string | null },
+    body: { version: number; note?: string | null } & SelfApprovalRequest,
     now = new Date(),
   ) {
     const first = await this.mustFind(id);
-    await this.assertIndependent(actorUserId, first, 'POLICY', 'approve');
-    const note = body.note?.trim() || null;
+    const self = await this.selfApproval(actorUserId, first, 'POLICY', body);
+    const note = self.reason ?? (body.note?.trim() || null);
+    const selfApproved = self.selfApproved;
     const audit: AuditEntry = {
       actorUserId,
       organizationId: first.organizationId,
@@ -666,7 +672,9 @@ export class PlatformFeePoliciesService {
       if (!current) throw notFound();
       if (current.status !== 'PENDING_APPROVAL') throw notPending(current);
       if (current.version !== body.version) throw moved(current);
-      if (independenceFailure(actorUserId, current, 'POLICY')) throw independenceError('POLICY');
+      if (independenceFailure(actorUserId, current, 'POLICY') && !selfApproved) {
+        throw independenceError('POLICY');
+      }
       if (current.endsAt && current.endsAt.getTime() <= now.getTime()) {
         throw new AppException(
           ErrorCodes.CONFLICT,
@@ -707,6 +715,8 @@ export class PlatformFeePoliciesService {
           approvedByUserId: actorUserId,
           approvedAt: now,
           approvalNote: note,
+          // Recorded in the same update: the database accepts approver = creator only with it.
+          selfApproved,
           version: { increment: 1 },
         },
       });
@@ -723,6 +733,7 @@ export class PlatformFeePoliciesService {
       });
       audit.metadata = {
         note,
+        selfApproved,
         createdByUserId: after.createdByUserId,
         version: after.version,
         policy: snapshotOf(after),
@@ -830,28 +841,33 @@ export class PlatformFeePoliciesService {
   async approveDeactivation(
     actorUserId: string,
     id: string,
-    body: { version: number; note?: string | null },
+    body: { version: number; note?: string | null } & SelfApprovalRequest,
     now = new Date(),
   ) {
     const first = await this.mustFind(id);
     this.assertDeactivationPending(first);
-    await this.assertIndependent(actorUserId, first, 'DEACTIVATION', 'approve');
-    const note = body.note?.trim() || null;
+    const self = await this.selfApproval(actorUserId, first, 'DEACTIVATION', body);
+    const note = self.reason ?? (body.note?.trim() || null);
     const { row, eventId } = await this.move(actorUserId, first, body.version, {
       from: LIVE_STATES,
-      whereExtra: {
-        deactivationRequestedByUserId: { not: null, notIn: [actorUserId] },
-      },
+      whereExtra: self.selfApproved
+        ? { deactivationRequestedByUserId: actorUserId }
+        : { deactivationRequestedByUserId: { not: null, notIn: [actorUserId] } },
       data: {
         status: 'INACTIVE',
         deactivatedAt: now,
         deactivatedByUserId: actorUserId,
         deactivationReason: first.deactivationRequestReason,
+        deactivationSelfApproved: self.selfApproved,
       },
       action: 'DEACTIVATED',
       auditAction: 'PLATFORM_FEE_POLICY_DEACTIVATED',
       reason: note ?? first.deactivationRequestReason,
-      metadata: { requestedByUserId: first.deactivationRequestedByUserId, note },
+      metadata: {
+        requestedByUserId: first.deactivationRequestedByUserId,
+        note,
+        selfApproved: self.selfApproved,
+      },
     });
     await this.notifyDecision(
       'APPROVED',
@@ -1142,6 +1158,28 @@ export class PlatformFeePoliciesService {
   }
 
   /** Refuse, and record the refusal, when the actor is the maker of what they decide on. */
+  /**
+   * Whether this approval is a Super Admin approving their own change (see self-approval.ts).
+   * Not a maker: an ordinary approval. A maker who is not an active Super Admin: refused and
+   * audited exactly as before. A Super Admin maker: allowed only with the confirmation and a
+   * reason, which becomes the decision's note.
+   */
+  private async selfApproval(
+    actorUserId: string,
+    row: PlatformFeePolicy,
+    subject: PendingSubject,
+    request: SelfApprovalRequest,
+  ): Promise<{ selfApproved: boolean; reason: string | null }> {
+    if (subject === 'POLICY' && row.status !== 'PENDING_APPROVAL') throw notPending(row);
+    if (!independenceFailure(actorUserId, row, subject)) {
+      return { selfApproved: false, reason: null };
+    }
+    const superAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
+    if (!superAdmin) await this.assertIndependent(actorUserId, row, subject, 'approve');
+    const reason = selfApprovalReason(superAdmin, request, () => independenceError(subject));
+    return { selfApproved: true, reason };
+  }
+
   private async assertIndependent(
     actorUserId: string,
     row: PlatformFeePolicy,
@@ -1430,6 +1468,8 @@ export class PlatformFeePoliciesService {
       deactivationReason: r.deactivationReason,
       approvedByUserId: r.approvedByUserId,
       approvedByName: r.approvedByUserId ? (names.get(r.approvedByUserId) ?? null) : null,
+      selfApproved: r.selfApproved,
+      deactivationSelfApproved: r.deactivationSelfApproved,
       approvedAt: r.approvedAt,
       approvalNote: r.approvalNote,
       rejectedByUserId: r.rejectedByUserId,
@@ -1483,6 +1523,8 @@ function snapshotOf(r: PlatformFeePolicy): Prisma.InputJsonObject {
     approvedByUserId: r.approvedByUserId,
     deactivationRequestedByUserId: r.deactivationRequestedByUserId,
     emergencyDeactivation: r.emergencyDeactivation,
+    selfApproved: r.selfApproved,
+    deactivationSelfApproved: r.deactivationSelfApproved,
   };
 }
 

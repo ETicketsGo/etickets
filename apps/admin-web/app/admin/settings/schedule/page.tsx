@@ -64,7 +64,12 @@ export default function FeeScheduleDraftPage() {
   // True once a row changed after the last save: the check below is then out of date.
   const [dirty, setDirty] = useState(false);
   const [publishIssues, setPublishIssues] = useState<FeeScheduleIssue[] | null>(null);
-  const [confirming, setConfirming] = useState<null | 'submit' | 'approve' | 'reject'>(null);
+  const [confirming, setConfirming] = useState<
+    null | 'submit' | 'approve' | 'reject' | 'self-approve'
+  >(null);
+  // A Super Admin approving their own draft: ticked on purpose, with a reason (self-approval).
+  const [selfConfirmed, setSelfConfirmed] = useState(false);
+  const [selfReason, setSelfReason] = useState('');
   const [note, setNote] = useState('');
   const [rollback, setRollback] = useState<number | null>(null);
   const [rollbackReason, setRollbackReason] = useState('');
@@ -179,7 +184,13 @@ export default function FeeScheduleDraftPage() {
     onError: (err) => toast.push(failureMessage(err, 'withdraw the draft'), 'error'),
   });
   const approve = useMutation({
-    mutationFn: () => api.admin.feeSchedules.approve(draft!.id, note.trim() || undefined),
+    mutationFn: () =>
+      confirming === 'self-approve'
+        ? api.admin.feeSchedules.approve(draft!.id, undefined, {
+            selfApproval: true,
+            reason: selfReason.trim(),
+          })
+        : api.admin.feeSchedules.approve(draft!.id, note.trim() || undefined),
     onSuccess: (r) => {
       closeDialog();
       setDraft(null);
@@ -371,10 +382,17 @@ export default function FeeScheduleDraftPage() {
                     You do not hold the duty to approve fee changes.
                   </p>
                 )}
-                {mayApprove && !draft.viewer?.mayDecide && (
+                {mayApprove && !draft.viewer?.mayDecide && !draft.viewer?.maySelfApprove && (
                   <p className="text-status-error">
                     You worked on this draft, so you cannot approve or reject it. Another
                     administrator must decide.
+                  </p>
+                )}
+                {draft.viewer?.maySelfApprove && (
+                  <p className="text-text-secondary">
+                    You worked on this draft. As Super Admin you may approve it yourself: it needs
+                    your authenticator code, a written reason and your confirmation, and it is
+                    recorded as a self-approval. Other administrators still need a second person.
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2 pt-2">
@@ -390,6 +408,18 @@ export default function FeeScheduleDraftPage() {
                         Reject
                       </Button>
                     </>
+                  )}
+                  {pending && draft.viewer?.maySelfApprove && (
+                    <Button
+                      onClick={() => {
+                        setSelfConfirmed(false);
+                        setSelfReason('');
+                        setConfirming('self-approve');
+                      }}
+                      disabled={draft.stale || !draft.validation.valid}
+                    >
+                      Approve my own change
+                    </Button>
                   )}
                   {isMaker && access.mayEdit && (
                     <Button
@@ -748,14 +778,16 @@ export default function FeeScheduleDraftPage() {
         open={confirming !== null}
         onClose={closeDialog}
         title={
-          confirming === 'approve'
-            ? 'Approve and publish the fee schedule'
-            : confirming === 'reject'
-              ? 'Reject the fee schedule'
-              : 'Submit the fee schedule for approval'
+          confirming === 'self-approve'
+            ? 'Approve your own fee schedule'
+            : confirming === 'approve'
+              ? 'Approve and publish the fee schedule'
+              : confirming === 'reject'
+                ? 'Reject the fee schedule'
+                : 'Submit the fee schedule for approval'
         }
         description={
-          confirming === 'approve'
+          confirming === 'approve' || confirming === 'self-approve'
             ? 'New quotes and bookings use it at once. Bookings already made keep the fee they were charged.'
             : confirming === 'reject'
               ? 'The draft goes back to its maker with your reason. Nothing changes for buyers.'
@@ -769,16 +801,39 @@ export default function FeeScheduleDraftPage() {
               this draft was started, nothing is published.
             </p>
           )}
-          <Input
-            label={
-              confirming === 'reject'
-                ? 'Reason (required, the maker sees it)'
-                : 'Note (optional, kept with the decision)'
-            }
-            value={note}
-            maxLength={1000}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          {confirming === 'self-approve' ? (
+            <>
+              <Input
+                label="Why are you approving your own change? (at least 20 characters)"
+                value={selfReason}
+                maxLength={1000}
+                onChange={(e) => setSelfReason(e.target.value)}
+                hint="Kept with the decision and in the audit log under your name."
+              />
+              <label className="flex items-start gap-2 text-sm text-text-primary">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={selfConfirmed}
+                  onChange={(e) => setSelfConfirmed(e.target.checked)}
+                />
+                <span>
+                  I am approving a change I made myself, as Super Admin. Nobody else has checked it.
+                </span>
+              </label>
+            </>
+          ) : (
+            <Input
+              label={
+                confirming === 'reject'
+                  ? 'Reason (required, the maker sees it)'
+                  : 'Note (optional, kept with the decision)'
+              }
+              value={note}
+              maxLength={1000}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={closeDialog}>
               Cancel
@@ -790,6 +845,15 @@ export default function FeeScheduleDraftPage() {
             )}
             {confirming === 'approve' && (
               <Button loading={approve.isPending} onClick={() => approve.mutate()}>
+                Approve and publish
+              </Button>
+            )}
+            {confirming === 'self-approve' && (
+              <Button
+                loading={approve.isPending}
+                disabled={!selfConfirmed || selfReason.trim().length < 20}
+                onClick={() => approve.mutate()}
+              >
                 Approve and publish
               </Button>
             )}

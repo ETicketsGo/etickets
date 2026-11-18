@@ -51,7 +51,7 @@ async function infrastructureReachable(databaseUrl: string, redisUrl: string): P
   }
 }
 
-type Actor = 'maker' | 'maker2' | 'checker' | 'checker2' | 'superA' | 'superB' | 'reader';
+type Actor = 'maker' | 'maker2' | 'checker' | 'checker2' | 'superA' | 'superB' | 'reader' | 'both';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Reply = { status: number; body: any };
 const DAY = 86_400_000;
@@ -209,6 +209,12 @@ describe('integration-real-postgres: fee override maker-checker', () => {
     await makeUser('superA', ['ADMIN', 'SUPER_ADMIN']);
     await makeUser('superB', ['ADMIN', 'SUPER_ADMIN']);
     await makeUser('reader', ['ADMIN'], ['PLATFORM_CONFIG_READ']);
+    // An ordinary admin holding every fee duty: still not allowed to approve their own change.
+    await makeUser(
+      'both',
+      ['ADMIN'],
+      ['PLATFORM_CONFIG', 'PLATFORM_CONFIG_READ', 'FEE_SCHEDULE_APPROVE'],
+    );
 
     orgId = (
       await prisma.organization.create({
@@ -298,27 +304,89 @@ describe('integration-real-postgres: fee override maker-checker', () => {
     expect(after.bookingFeeMinor).toBe(1_500);
   });
 
-  it('the creator cannot approve or reject their own override, even as a super admin', async () => {
+  it('a super admin may approve their own override only with confirmation and a reason', async () => {
     if (skip()) return;
     const e = await event();
     const p = await pending('superA', e.eventId);
-    const self = await call('superA', 'POST', `${P}/${p.id}/approve`, { version: p.version });
-    expect(self.status).toBe(403);
-    expect(self.body.details.reason).toBe('APPROVER_IS_MAKER');
+    // A plain approve click is not a self-approval.
+    const plain = await call('superA', 'POST', `${P}/${p.id}/approve`, { version: p.version });
+    expect(plain.status).toBe(400);
+    expect(plain.body.details.reason).toBe('SELF_APPROVAL_NOT_CONFIRMED');
+    const thin = await call('superA', 'POST', `${P}/${p.id}/approve`, {
+      version: p.version,
+      selfApproval: true,
+      reason: 'ok',
+    });
+    expect(thin.status).toBe(400);
+    expect(await fee(e)).toBe(1_500);
+    // Rejecting your own is still not a thing: withdraw it.
     const selfReject = await call('superA', 'POST', `${P}/${p.id}/reject`, {
       version: p.version,
       note: 'Never mind',
     });
     expect(selfReject.status).toBe(403);
+
+    const ok = await call('superA', 'POST', `${P}/${p.id}/approve`, {
+      version: p.version,
+      selfApproval: true,
+      reason: 'Founder-approved launch waiver for this pilot event',
+    });
+    expect(ok.status).toBe(201);
+    expect(ok.body.selfApproved).toBe(true);
+    expect(ok.body.approvedByUserId).toBe(ids.superA);
+    expect(ok.body.approvalNote).toBe('Founder-approved launch waiver for this pilot event');
+    expect(await fee(e)).toBe(0);
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: 'PLATFORM_FEE_POLICY_APPROVED', entityId: p.id },
+    });
+    expect(audit?.actorUserId).toBe(ids.superA);
+    expect((audit?.metadata as { selfApproved?: boolean }).selfApproved).toBe(true);
+    const history = await prisma.platformFeePolicyEvent.findFirst({
+      where: { policyId: p.id, action: 'APPROVED' },
+    });
+    expect(history?.actorUserId).toBe(ids.superA);
+  });
+
+  it('an ordinary admin with every fee duty still cannot approve their own override', async () => {
+    if (skip()) return;
+    const e = await event();
+    const p = await pending('both', e.eventId);
+    const self = await call('both', 'POST', `${P}/${p.id}/approve`, {
+      version: p.version,
+      selfApproval: true,
+      reason: 'Trying to approve my own change as an admin',
+    });
+    expect(self.status).toBe(403);
+    expect(self.body.details.reason).toBe('APPROVER_IS_MAKER');
     const refused = await prisma.auditLog.findFirst({
       where: { action: 'PLATFORM_FEE_POLICY_APPROVAL_REFUSED', entityId: p.id },
     });
-    expect(refused?.actorUserId).toBe(ids.superA);
+    expect(refused?.actorUserId).toBe(ids.both);
     expect(await fee(e)).toBe(1_500);
-    // A different super admin may.
-    const other = await call('superB', 'POST', `${P}/${p.id}/approve`, { version: p.version });
+    // A second person still can.
+    const other = await call('checker', 'POST', `${P}/${p.id}/approve`, { version: p.version });
     expect(other.status).toBe(201);
-    expect(await fee(e)).toBe(0);
+    expect(other.body.selfApproved).toBe(false);
+  });
+
+  it('a demoted super admin cannot self-approve on an old session', async () => {
+    if (skip()) return;
+    const e = await event();
+    const p = await pending('superB', e.eventId);
+    await prisma.user.update({ where: { id: ids.superB }, data: { roles: ['ADMIN'] as never } });
+    try {
+      const self = await call('superB', 'POST', `${P}/${p.id}/approve`, {
+        version: p.version,
+        selfApproval: true,
+        reason: 'Approving with a token issued before the demotion',
+      });
+      expect(self.status).toBe(403);
+    } finally {
+      await prisma.user.update({
+        where: { id: ids.superB },
+        data: { roles: ['ADMIN', 'SUPER_ADMIN'] as never },
+      });
+    }
   });
 
   it('only FEE_SCHEDULE_APPROVE may decide; only PLATFORM_CONFIG may propose', async () => {
@@ -492,11 +560,12 @@ describe('integration-real-postgres: fee override maker-checker', () => {
       reason: 'Organizer asked to end the waiver',
     });
     expect(ask.status).toBe(201);
+    // Without confirming it as a self-approval, a super admin is refused like anybody else...
     const self = await call('superA', 'POST', `${P}/${live.id}/deactivation/approve`, {
       version: ask.body.version,
     });
-    expect(self.status).toBe(403);
-    expect(self.body.details.reason).toBe('APPROVER_IS_MAKER');
+    expect(self.status).toBe(400);
+    expect(self.body.details.reason).toBe('SELF_APPROVAL_NOT_CONFIRMED');
     const rej = await call('checker', 'POST', `${P}/${live.id}/deactivation/reject`, {
       version: ask.body.version,
       note: 'Contract runs to the end of the month',
@@ -520,6 +589,38 @@ describe('integration-real-postgres: fee override maker-checker', () => {
     expect(withdrawn.status).toBe(201);
     expect(withdrawn.body.deactivationRequest).toBeNull();
     expect(await fee(e)).toBe(0);
+  });
+
+  it('a super admin may approve their own switch-off, recorded as such', async () => {
+    if (skip()) return;
+    const e = await event();
+    const live = await approved(e.eventId);
+    const ask = await call('superA', 'POST', `${P}/${live.id}/deactivate`, {
+      version: live.version,
+      reason: 'Pilot waiver ends today as agreed',
+    });
+    expect(ask.status).toBe(201);
+    const ok = await call('superA', 'POST', `${P}/${live.id}/deactivation/approve`, {
+      version: ask.body.version,
+      selfApproval: true,
+      reason: 'Founder ending the pilot waiver as agreed',
+    });
+    expect(ok.status).toBe(201);
+    expect(ok.body.status).toBe('INACTIVE');
+    expect(ok.body.deactivationSelfApproved).toBe(true);
+    expect(await fee(e)).toBe(1_500);
+    // An ordinary admin asking for a switch-off still needs somebody else.
+    const live2 = await approved((await event()).eventId);
+    const ask2 = await call('both', 'POST', `${P}/${live2.id}/deactivate`, {
+      version: live2.version,
+      reason: 'Asking and approving myself',
+    });
+    const self2 = await call('both', 'POST', `${P}/${live2.id}/deactivation/approve`, {
+      version: ask2.body.version,
+      selfApproval: true,
+      reason: 'Approving my own switch-off as an admin',
+    });
+    expect(self2.status).toBe(403);
   });
 
   it('the emergency switch-off: one person, both capabilities, a real reason, recorded', async () => {

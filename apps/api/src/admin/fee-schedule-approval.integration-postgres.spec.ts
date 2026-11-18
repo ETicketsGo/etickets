@@ -50,7 +50,8 @@ async function infrastructureReachable(databaseUrl: string, redisUrl: string): P
   }
 }
 
-type Actor = 'maker' | 'maker2' | 'checker' | 'superA' | 'superB' | 'reader' | 'editorOnly';
+type Actor =
+  'maker' | 'maker2' | 'checker' | 'superA' | 'superB' | 'reader' | 'editorOnly' | 'both';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Reply = { status: number; body: any };
 
@@ -142,6 +143,12 @@ describe('integration-real-postgres: fee schedule maker-checker', () => {
     await makeUser('superB', ['ADMIN', 'SUPER_ADMIN']);
     await makeUser('reader', ['ADMIN'], ['PLATFORM_CONFIG_READ']);
     await makeUser('editorOnly', ['ADMIN'], ['PLATFORM_CONFIG', 'PLATFORM_CONFIG_READ']);
+    // An ordinary admin holding every fee duty: still may not approve their own draft.
+    await makeUser(
+      'both',
+      ['ADMIN'],
+      ['PLATFORM_CONFIG', 'PLATFORM_CONFIG_READ', 'FEE_SCHEDULE_APPROVE'],
+    );
   }, 180_000);
 
   afterAll(async () => {
@@ -242,23 +249,22 @@ describe('integration-real-postgres: fee schedule maker-checker', () => {
     expect((await call('superA', 'DELETE', `/admin/fee-schedules/drafts/${id}`)).status).toBe(200);
   });
 
-  it('a super admin who submitted a draft cannot approve it; another super admin can', async () => {
+  it('a super admin may approve their own draft only with confirmation and a reason', async () => {
     if (skip()) return;
     const id = await draftWithFee('superA', 700);
     expect(
       (await call('superA', 'POST', `/admin/fee-schedules/drafts/${id}/submit`, {})).status,
     ).toBe(201);
-    const self = await call('superA', 'POST', `/admin/fee-schedules/drafts/${id}/approve`, {});
-    expect(self.status).toBe(403);
-    expect(self.body.details.reason).toBe('NOT_INDEPENDENT');
+    const view = await call('superA', 'GET', `/admin/fee-schedules/drafts/${id}`);
+    expect(view.body.viewer).toMatchObject({ mayDecide: false, maySelfApprove: true });
+    const plain = await call('superA', 'POST', `/admin/fee-schedules/drafts/${id}/approve`, {});
+    expect(plain.status).toBe(400);
+    expect(plain.body.details.reason).toBe('SELF_APPROVAL_NOT_CONFIRMED');
     expect(await liveFee()).toEqual([500]);
-    const refused = await prisma.auditLog.findFirst({
-      where: { actorUserId: ids.superA, action: 'FEE_SCHEDULE_APPROVAL_REFUSED', entityId: id },
-    });
-    expect(refused).not.toBeNull();
 
-    const ok = await call('superB', 'POST', `/admin/fee-schedules/drafts/${id}/approve`, {
-      note: 'matches the signed-off pricing',
+    const ok = await call('superA', 'POST', `/admin/fee-schedules/drafts/${id}/approve`, {
+      selfApproval: true,
+      reason: 'Founder approving the new launch pricing',
     });
     expect(ok.status).toBe(201);
     expect(await liveFee()).toEqual([700]);
@@ -266,9 +272,40 @@ describe('integration-real-postgres: fee schedule maker-checker', () => {
     expect(row).toMatchObject({
       status: 'PUBLISHED',
       submittedByUserId: ids.superA,
-      approvedByUserId: ids.superB,
-      publishedByUserId: ids.superB,
+      approvedByUserId: ids.superA,
+      approvalNote: 'Founder approving the new launch pricing',
     });
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: 'FEE_SCHEDULE_APPROVED', entityId: id },
+    });
+    expect(audit?.actorUserId).toBe(ids.superA);
+    expect((audit?.metadata as { selfApproved?: boolean }).selfApproved).toBe(true);
+  });
+
+  it('an ordinary admin who worked on a draft cannot approve it; another person can', async () => {
+    if (skip()) return;
+    const id = await draftWithFee('both', 800);
+    expect(
+      (await call('both', 'POST', `/admin/fee-schedules/drafts/${id}/submit`, {})).status,
+    ).toBe(201);
+    const view = await call('both', 'GET', `/admin/fee-schedules/drafts/${id}`);
+    expect(view.body.viewer).toMatchObject({ mayDecide: false, maySelfApprove: false });
+    const self = await call('both', 'POST', `/admin/fee-schedules/drafts/${id}/approve`, {
+      selfApproval: true,
+      reason: 'Trying to approve my own draft as an admin',
+    });
+    expect(self.status).toBe(403);
+    expect(self.body.details.reason).toBe('NOT_INDEPENDENT');
+    const refused = await prisma.auditLog.findFirst({
+      where: { actorUserId: ids.both, action: 'FEE_SCHEDULE_APPROVAL_REFUSED', entityId: id },
+    });
+    expect(refused).not.toBeNull();
+    expect(await liveFee()).toEqual([700]);
+    // Left as it was for the tests below: its maker takes it back and discards it.
+    expect(
+      (await call('both', 'POST', `/admin/fee-schedules/drafts/${id}/withdraw`, {})).status,
+    ).toBe(201);
+    expect((await call('both', 'DELETE', `/admin/fee-schedules/drafts/${id}`)).status).toBe(200);
   });
 
   it('checkout prices with the live schedule only: a pending draft charges nothing new', async () => {
