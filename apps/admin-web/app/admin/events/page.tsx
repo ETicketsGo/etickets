@@ -129,31 +129,33 @@ export default function AdminEventsPage() {
     {
       key: 'title',
       header: 'Event',
+      /*
+        Plain text: the table wraps this first cell in the row's own button (it opens the event),
+        so a link in here would be a control inside a control (WCAG 4.1.2, nested-interactive).
+        The organizer's link is its own column for that reason.
+      */
       render: (e) => (
         <div className="min-w-0 space-y-1">
-          {/* Real links, so either page opens in a new tab; the row still opens the event. */}
-          <Link
-            href={`/admin/events/${e.id}`}
-            onClick={(ev) => ev.stopPropagation()}
-            className="font-medium text-text-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline"
-          >
-            {e.title}
-          </Link>
-          <p className="text-caption text-text-secondary">
-            <Link
-              href={`/admin/organizers/${e.organization.id ?? e.organizationId}`}
-              onClick={(ev) => ev.stopPropagation()}
-              className="text-action-primary underline-offset-4 hover:underline"
-            >
-              {e.organization.name}
-            </Link>
-            {e.organization.status && e.organization.status !== 'APPROVED' && (
-              <span className="ml-1 text-status-warning">
-                ({statusWords(e.organization.status).toLowerCase()})
-              </span>
-            )}
-          </p>
+          <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{e.title}</p>
           <p className="text-caption text-text-muted">{e.category}</p>
+        </div>
+      ),
+    },
+    {
+      key: 'organizer',
+      header: 'Organizer',
+      render: (e) => (
+        <div className="min-w-0 space-y-1">
+          <Link
+            href={`/admin/organizers/${e.organization.id ?? e.organizationId}`}
+            onClick={(ev) => ev.stopPropagation()}
+            className="text-action-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline"
+          >
+            {e.organization.name}
+          </Link>
+          {e.organization.status && e.organization.status !== 'APPROVED' && (
+            <p className="text-caption text-status-warning">{statusWords(e.organization.status)}</p>
+          )}
         </div>
       ),
     },
