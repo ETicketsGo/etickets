@@ -1254,6 +1254,9 @@ function DecisionPanel({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string>();
   const [emergencyOpen, setEmergencyOpen] = useState(false);
+  // A Super Admin approving their own change: ticked on purpose, with a reason.
+  const [selfConfirmed, setSelfConfirmed] = useState(false);
+  const [selfReason, setSelfReason] = useState('');
   const pending = policy.pendingDecision;
   const impact = useQuery({
     queryKey: ['admin', 'fee-policies', 'impact', policy.id, policy.version],
@@ -1264,12 +1267,20 @@ function DecisionPanel({
   useEffect(() => {
     setNote('');
     setError(undefined);
+    setSelfConfirmed(false);
+    setSelfReason('');
   }, [policy.id, policy.version]);
 
   const act = useMutation({
-    mutationFn: (step: 'approve' | 'reject' | 'withdraw') => {
+    mutationFn: (step: 'approve' | 'reject' | 'withdraw' | 'self-approve') => {
       const v = { version: policy.version };
       const n = note.trim();
+      if (step === 'self-approve') {
+        const self = { ...v, selfApproval: true as const, reason: selfReason.trim() };
+        return pending === 'POLICY'
+          ? feePolicyApi.approve(policy.id, self)
+          : feePolicyApi.approveDeactivation(policy.id, self);
+      }
       if (pending === 'POLICY') {
         if (step === 'approve')
           return feePolicyApi.approve(policy.id, { ...v, note: n || undefined });
@@ -1284,7 +1295,7 @@ function DecisionPanel({
     },
     onSuccess: (_r, step) => {
       const done =
-        step === 'approve'
+        step === 'approve' || step === 'self-approve'
           ? pending === 'POLICY'
             ? 'Approved. The policy prices sales from its start time.'
             : 'Approved. The policy is switched off.'
@@ -1357,7 +1368,46 @@ function DecisionPanel({
         ) : null}
       </div>
 
-      {blocked ? (
+      {blocked && policy.viewerMaySelfApprove ? (
+        <div className="space-y-2 rounded-md border border-border bg-background-surface p-3">
+          <p className="text-sm text-text-secondary">
+            {blocked === 'CREATOR' ? 'You created this policy.' : 'You asked for this switch-off.'}{' '}
+            As Super Admin you may approve it yourself. It needs your authenticator code, a written
+            reason and your confirmation, and it is recorded as a self-approval. Other
+            administrators still need a second person.
+          </p>
+          <Textarea
+            label="Why are you approving your own change? (at least 20 characters)"
+            rows={2}
+            value={selfReason}
+            onChange={(e) => {
+              setSelfReason(e.target.value);
+              setError(undefined);
+            }}
+            hint="Kept with the decision and in the audit log under your name."
+          />
+          <label className="flex items-start gap-2 text-sm text-text-primary">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={selfConfirmed}
+              onChange={(e) => setSelfConfirmed(e.target.checked)}
+            />
+            <span>
+              I am approving a change I made myself, as Super Admin. Nobody else has checked it.
+            </span>
+          </label>
+          <div className="flex justify-end">
+            <Button
+              disabled={!selfConfirmed || selfReason.trim().length < 20}
+              loading={act.isPending && act.variables === 'self-approve'}
+              onClick={() => act.mutate('self-approve')}
+            >
+              {pending === 'POLICY' ? 'Approve my own policy' : 'Approve my own switch-off'}
+            </Button>
+          </div>
+        </div>
+      ) : blocked ? (
         <p className="text-sm text-text-secondary">
           {blocked === 'CREATOR'
             ? 'You created this policy, so another administrator must decide.'
