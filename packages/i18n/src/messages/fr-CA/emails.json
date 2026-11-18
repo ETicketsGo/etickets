@@ -314,6 +314,7 @@
     "resetPassword": "Créer un nouveau mot de passe",
     "completePayment": "Terminer le paiement",
     "openConsole": "Ouvrir la console",
+    "reviewEvent": "Examiner l'événement",
     "openInvitation": "Ouvrir l'invitation",
     "openLink": "Ouvrir ETicketsGo",
     "openSupportItem": "Ouvrir dans la console d'administration"
@@ -329,7 +330,8 @@
   },
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
-    "EVENT_REMINDER": "Votre représentation approche."
+    "EVENT_REMINDER": "Votre représentation approche.",
+    "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",

@@ -134,15 +134,18 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     icon: Ticket,
     links: [
       /*
-        "Approval queue", because that is what the page opens on: the event list's default filter
-        is "Under review". Every other status is one filter away on the same page.
+        "Events", because the page is every event on the platform: awaiting review, published,
+        drafts, paused, cancelled. It was labelled "Approval queue" and then showed published
+        events and drafts too, which read as a broken filter. It still opens on "Awaiting
+        review" with its count, so the queue is one click from the menu, and the search below
+        still finds it by "approval".
       */
       {
-        label: 'Approval queue',
+        label: 'Events',
         href: '/admin/events',
         icon: ClipboardCheck,
         needs: 'EVENT_REVIEW',
-        keywords: ['events', 'review', 'moderation'],
+        keywords: ['events', 'review', 'moderation', 'approval queue', 'awaiting review'],
       },
       {
         label: 'Calendar',

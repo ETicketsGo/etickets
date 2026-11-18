@@ -23,6 +23,8 @@ import { RefundsService } from '../refunds/refunds.service';
 function prismaMock(extra: Record<string, unknown> = {}) {
   return {
     $transaction: jest.fn().mockResolvedValue([0, []]),
+    // The admin event list's price and stock reads (`admin-event-ticketing.ts`).
+    $queryRaw: jest.fn().mockResolvedValue([]),
     feedback: { groupBy: jest.fn().mockResolvedValue([]) },
     eventSession: { groupBy: jest.fn().mockResolvedValue([]) },
     organization: { count: jest.fn(), findMany: jest.fn() },
@@ -164,6 +166,8 @@ describe('event moderation queue', () => {
       sessionCount: 0,
       firstSessionAt: null,
       lastSessionAt: null,
+      // No ticket stock either: said as "nothing yet", not as zero sold of zero.
+      ticketing: { prices: [], capacity: null, sold: null },
     });
   });
 });

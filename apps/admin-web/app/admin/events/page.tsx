@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -28,6 +29,7 @@ import { CalendarRange } from 'lucide-react';
 import { CountryFilter, CountryLabel, useCountryParam } from '../../../components/country-filter';
 import { alreadyHappened } from '@/lib/event-timing';
 import { venueZone } from '@eticketsgo/shared-types';
+import { EVENT_STATUS_TABS, priceWords, soldWords } from '@/lib/event-list';
 
 /**
  * The event moderation queue.
@@ -51,18 +53,6 @@ const STATUSES = [
   'CANCELLED',
   'COMPLETED',
   'ARCHIVED',
-];
-
-/**
- * The statuses a moderator moves between most, one press away. The full list stays in the
- * dropdown; these are the three questions asked every day - what is waiting, what is live, what
- * is half-built - plus the way back to everything.
- */
-const QUICK: { value: string; label: string }[] = [
-  { value: 'UNDER_REVIEW', label: 'Waiting for review' },
-  { value: 'PUBLISHED', label: 'Published' },
-  { value: 'DRAFT', label: 'Drafts' },
-  { value: '', label: 'Every status' },
 ];
 
 /**
@@ -113,6 +103,15 @@ export default function AdminEventsPage() {
     setPage(1);
   };
 
+  /*
+    How many are waiting, whatever tab is open: the count is the reason to switch to it. Asked
+    in the same market as the list, so the number matches what the tab will show.
+  */
+  const waiting = useQuery({
+    queryKey: ['admin', 'events', 'waiting-count', country],
+    queryFn: () => api.admin.events({ page: 1, pageSize: 1, status: 'UNDER_REVIEW', country }),
+  });
+
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['admin', 'events', page, status, applied, country, group.groupBy, group.groupKey],
     queryFn: () =>
@@ -130,20 +129,47 @@ export default function AdminEventsPage() {
     {
       key: 'title',
       header: 'Event',
+      /*
+        Plain text: the table wraps this first cell in the row's own button (it opens the event),
+        so a link in here would be a control inside a control (WCAG 4.1.2, nested-interactive).
+        The organizer's link is its own column for that reason.
+      */
       render: (e) => (
         <div className="min-w-0 space-y-1">
-          <p className="font-medium text-text-primary">{e.title}</p>
-          <p className="text-caption text-text-secondary">
-            {e.organization.name} · {e.venue.city}
-          </p>
+          <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{e.title}</p>
           <p className="text-caption text-text-muted">{e.category}</p>
         </div>
       ),
     },
     {
-      key: 'country',
-      header: 'Country',
-      render: (e) => <CountryLabel stored={e.venue.country} />,
+      key: 'organizer',
+      header: 'Organizer',
+      render: (e) => (
+        <div className="min-w-0 space-y-1">
+          <Link
+            href={`/admin/organizers/${e.organization.id ?? e.organizationId}`}
+            onClick={(ev) => ev.stopPropagation()}
+            className="text-action-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline"
+          >
+            {e.organization.name}
+          </Link>
+          {e.organization.status && e.organization.status !== 'APPROVED' && (
+            <p className="text-caption text-status-warning">{statusWords(e.organization.status)}</p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'where',
+      header: 'Where',
+      render: (e) => (
+        <div className="space-y-1">
+          <p className="text-text-primary">{e.venue.city}</p>
+          <p className="text-caption text-text-muted">
+            <CountryLabel stored={e.venue.country} />
+          </p>
+        </div>
+      ),
     },
     {
       key: 'when',
@@ -182,6 +208,23 @@ export default function AdminEventsPage() {
       sortValue: (e) => e.firstSessionAt ?? '',
     },
     {
+      key: 'price',
+      header: 'Tickets',
+      render: (e) => {
+        const free = e.ticketing?.isFree ?? e.isFree;
+        return (
+          <div className="space-y-1">
+            <p className="text-text-primary">
+              {free ? <Badge tone="info">Free</Badge> : priceWords(e.ticketing, e.isFree)}
+            </p>
+            <p className="text-caption text-text-muted">{soldWords(e.ticketing)}</p>
+          </div>
+        );
+      },
+      sortable: true,
+      sortValue: (e) => e.ticketing?.sold ?? -1,
+    },
+    {
       key: 'status',
       header: 'Status',
       className: 'whitespace-nowrap',
@@ -208,8 +251,8 @@ export default function AdminEventsPage() {
         }
       />
 
-      <div role="radiogroup" aria-label="Quick status" className="flex flex-wrap gap-2">
-        {QUICK.map((qk) => (
+      <div role="radiogroup" aria-label="Status" className="flex flex-wrap gap-2">
+        {EVENT_STATUS_TABS.map((qk) => (
           <button
             key={qk.label}
             type="button"
@@ -226,6 +269,18 @@ export default function AdminEventsPage() {
             }`}
           >
             {qk.label}
+            {qk.value === 'UNDER_REVIEW' && waiting.data ? (
+              <span
+                className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${
+                  waiting.data.meta.total > 0
+                    ? 'bg-status-warning/15 text-status-warning'
+                    : 'text-text-muted'
+                }`}
+              >
+                {waiting.data.meta.total}
+                <span className="sr-only"> waiting</span>
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -261,7 +316,7 @@ export default function AdminEventsPage() {
       </Card>
 
       <Card
-        title={status === 'UNDER_REVIEW' ? 'Waiting for a decision' : 'Events'}
+        title={status === 'UNDER_REVIEW' ? 'Awaiting review' : 'Events'}
         action={data ? <Badge tone="neutral">{data.meta.total} matching</Badge> : undefined}
       >
         <GroupedSummary
@@ -321,6 +376,7 @@ export default function AdminEventsPage() {
             )
           }
           rowKey={(e) => e.id}
+          mobile="cards"
           onRowClick={(e) => router.push(`/admin/events/${e.id}`)}
         />
         {data && data.meta.totalPages > 1 && (

@@ -207,7 +207,7 @@ describe('the menu lists only what the operator can open', () => {
   });
 
   it('keeps each surviving page under its own group heading', () => {
-    // A group's first link can be the one that goes: Approval queue and Refunds both need
+    // A group's first link can be the one that goes: Events and Refunds both need
     // more than BOOKING_READ, so Movies and Support carry their groups' names instead. And
     // Platform configuration is gone entirely: none of it opens with BOOKING_READ.
     const items = visibleNav(adminNavItems(), {

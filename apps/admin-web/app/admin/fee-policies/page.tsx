@@ -1,7 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { BadgePercent, Plus } from 'lucide-react';
 import {
   api,
@@ -56,6 +57,7 @@ import {
   type FeePolicyScope,
   type PlatformFeePolicyDetail,
   type PlatformFeePolicyView,
+  draftFromLink,
 } from '@/lib/fee-policies';
 
 /**
@@ -110,6 +112,33 @@ export default function AdminFeePolicies() {
   const [creating, setCreating] = useState(false);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState<PlatformFeePolicyView | null>(null);
+
+  /*
+    Arriving from an event's or an organizer's page. "Exclude platform fee" opens the ordinary
+    New policy drawer aimed at that target as a waiver (it still needs a reason, shows its
+    preview, and waits for a second administrator); a policy link opens its history; "charge
+    the fee again" opens the ordinary switch-off request for that policy.
+  */
+  const params = useSearchParams();
+  const linkDraft = useMemo(() => draftFromLink(params), [params]);
+  const linkCurrency = params.get('currency')?.toUpperCase() ?? null;
+  const linkPolicy = params.get('policy');
+  const linkSwitchOff = params.get('action') === 'switch-off';
+  useEffect(() => {
+    if (linkDraft && mayEdit) setCreating(true);
+  }, [linkDraft, mayEdit]);
+  useEffect(() => {
+    if (linkPolicy && !linkSwitchOff) setHistoryId(linkPolicy);
+  }, [linkPolicy, linkSwitchOff]);
+  const linkedForSwitchOff = useQuery({
+    queryKey: ['admin', 'fee-policies', 'linked', linkPolicy],
+    queryFn: () => feePolicyApi.get(linkPolicy!),
+    enabled: Boolean(linkPolicy && linkSwitchOff && mayEdit),
+    retry: false,
+  });
+  useEffect(() => {
+    if (linkedForSwitchOff.data) setDeactivating(linkedForSwitchOff.data);
+  }, [linkedForSwitchOff.data]);
 
   const list = useQuery({
     queryKey: ['admin', 'fee-policies', { scope, status, q, page }],
@@ -327,6 +356,8 @@ export default function AdminFeePolicies() {
       {mayEdit && (
         <NewPolicyDrawer
           open={creating}
+          initialDraft={linkDraft}
+          initialPreviewCurrency={linkCurrency}
           onClose={() => setCreating(false)}
           onShowPolicy={(id) => {
             // One panel at a time. The draft is kept: "New policy" reopens it as it was.
@@ -402,7 +433,46 @@ function TargetPicker({
     retry: false,
   });
 
+  /*
+    The NAME of whatever id is in the field, so a target that arrived by link (from an event's or
+    an organizer's page) or by pasting reads as "Deccan Indie Fest", not as an internal id. The
+    same reads that page itself makes; an id that resolves to nothing stays an id, and the API
+    still refuses an unknown target when the policy is created.
+  */
+  const resolved = useQuery({
+    queryKey: ['admin', 'fee-policies', 'target-name', scope, value],
+    queryFn: async (): Promise<string | null> =>
+      scope === 'EVENT'
+        ? ((await api.events.get(value)).title ?? null)
+        : ((await api.organizations.get(value)).name ?? null),
+    enabled: value.trim().length >= 8 && picked?.id !== value,
+    retry: false,
+  });
+  const chosenName = picked?.id === value ? picked.name : (resolved.data ?? null);
+
   const noun = scope === 'EVENT' ? 'event' : 'organizer';
+
+  if (value && chosenName) {
+    return (
+      <div className="space-y-2">
+        <div className="rounded-md border border-border bg-background-subtle p-3">
+          <p className="text-xs text-text-muted">{scope === 'EVENT' ? 'Event' : 'Organizer'}</p>
+          <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{chosenName}</p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setPicked(null);
+            onChange('', null);
+          }}
+        >
+          Choose a different {noun}
+        </Button>
+        {error && <p className="text-sm text-status-error">{error}</p>}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
@@ -488,10 +558,15 @@ const FEE_MODES: { value: '' | FeeMode; label: string }[] = [
 
 function NewPolicyDrawer({
   open,
+  initialDraft,
+  initialPreviewCurrency,
   onClose,
   onShowPolicy,
 }: {
   open: boolean;
+  /** A draft a link asked for: the event or organizer already chosen. */
+  initialDraft?: FeePolicyDraft | null;
+  initialPreviewCurrency?: string | null;
   onClose: () => void;
   onShowPolicy: (id: string) => void;
 }) {
@@ -505,6 +580,14 @@ function NewPolicyDrawer({
   const [previewCurrency, setPreviewCurrency] = useState('INR');
   const [feeMode, setFeeMode] = useState<'' | FeeMode>('');
   const [previewError, setPreviewError] = useState<string>();
+
+  useEffect(() => {
+    if (!open || !initialDraft) return;
+    setDraft(initialDraft);
+    if (initialPreviewCurrency && /^[A-Z]{3}$/.test(initialPreviewCurrency)) {
+      setPreviewCurrency(initialPreviewCurrency);
+    }
+  }, [open, initialDraft, initialPreviewCurrency]);
 
   const set = (patch: Partial<FeePolicyDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));

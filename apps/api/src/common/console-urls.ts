@@ -28,17 +28,19 @@ import { AppException, ErrorCodes } from './errors';
  */
 
 /** Which site a person is being returned to. Each has one variable that knows its origin. */
-type Site = 'customer' | 'organizer';
+type Site = 'customer' | 'organizer' | 'admin';
 
 const SITE_VARIABLE: Record<Site, string> = {
   customer: 'CUSTOMER_WEB_URL',
   organizer: 'ORGANIZER_WEB_URL',
+  admin: 'ADMIN_WEB_URL',
 };
 
 /** Only ever used when APP_ENV says this is a developer's machine. */
 const LOCAL_ORIGIN: Record<Site, string> = {
   customer: 'http://localhost:3000',
   organizer: 'http://localhost:3001',
+  admin: 'http://localhost:3002',
 };
 
 export interface RedirectUrlOptions {
@@ -85,4 +87,20 @@ export function redirectUrl(config: ConfigService, options: RedirectUrlOptions):
     HttpStatus.INTERNAL_SERVER_ERROR,
     { appEnv, purpose: options.purpose },
   );
+}
+
+/**
+ * A page in the admin console, for a link in a message to staff - or null when this deployment
+ * does not say where its console lives.
+ *
+ * Null rather than the error `redirectUrl` raises: a link in a notification is a convenience,
+ * and a missing ADMIN_WEB_URL must cost the button, never the message or the action that sent
+ * it (an organizer's submission must not fail because staff mail could not link).
+ */
+export function adminConsoleLink(config: ConfigService, path: string): string | null {
+  try {
+    return redirectUrl(config, { site: 'admin', path, purpose: 'admin console link' });
+  } catch {
+    return null;
+  }
 }

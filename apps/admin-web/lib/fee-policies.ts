@@ -264,6 +264,9 @@ export const feePolicyApi = {
     post(id, 'deactivation/withdraw', body),
   emergencyDeactivate: (id: string, body: { version: number; reason: string }) =>
     post(id, 'emergency-deactivate', body),
+  /** The platform fee an event (or an organizer's events) is charged now, and why. A read. */
+  effective: (target: { eventId?: string; organizationId?: string }) =>
+    send<EffectivePlatformFee>(`${BASE}/effective${query({ ...target })}`),
 };
 
 function post(id: string, action: string, body: unknown) {
@@ -455,6 +458,74 @@ export function impactDirectionLabel(direction: FeePolicyImpact['direction']): s
 /* ── The form ────────────────────────────────────────────────────────────────────── */
 
 /** The form as typed: strings, so a half-typed value does not fight the input. */
+/** Where the platform fee on new purchases comes from: the event, the organizer, the schedule. */
+export type FeeSource = FeePolicyScope | 'SCHEDULE';
+
+/** `GET /admin/platform-fee-policies/effective`. */
+export interface EffectivePlatformFee {
+  eventId: string | null;
+  organizationId: string;
+  /** Null when asked for an organizer rather than an event. */
+  isFree: boolean | null;
+  feeMode: FeeMode;
+  /** One per currency it sells paid tickets in. Empty: nothing priced (or a free event). */
+  currencies: {
+    currency: string;
+    source: FeeSource;
+    policy: PlatformFeePolicyView | null;
+    feeScheduleVersion: string | null;
+    /** The cheapest paid ticket, priced as checkout would price it now. Null: no schedule. */
+    sample: {
+      subtotalMinor: number;
+      ticketCount: number;
+      scheduleBookingFeeMinor: number;
+      bookingFeeMinor: number;
+      paymentFeeMinor: number;
+      policyApplies: boolean;
+    } | null;
+  }[];
+  /** Live, scheduled or waiting-for-approval policies at each level. */
+  eventPolicies: PlatformFeePolicyView[];
+  organizationPolicies: PlatformFeePolicyView[];
+}
+
+/** Where the fee comes from, in the words an operator reads. */
+export function feeSourceWords(source: FeeSource, from: 'event' | 'organizer'): string {
+  if (source === 'EVENT') return 'Set for this event';
+  if (source === 'ORGANIZATION') {
+    return from === 'event' ? "Inherited from the organizer's policy" : 'Set for this organizer';
+  }
+  return 'Inherited from the platform fee schedule';
+}
+
+/**
+ * The link that opens "New fee policy" already aimed at one event or organizer, as a waiver.
+ * The policy still goes through the same drawer, preview, reason, second-administrator approval
+ * and audit as any other: this only saves finding the target again.
+ */
+export function newWaiverHref(scope: FeePolicyScope, targetId: string, currency?: string): string {
+  const q = new URLSearchParams({ new: scope, target: targetId, kind: 'WAIVE' });
+  // The currency it sells in, so the drawer's preview opens on a basket in that currency.
+  if (currency && /^[A-Za-z]{3}$/.test(currency)) q.set('currency', currency.toUpperCase());
+  return `/admin/fee-policies?${q}`;
+}
+
+/** The draft a `newWaiverHref` link asks for, or null when the link asks for none. */
+export function draftFromLink(params: { get(name: string): string | null }): FeePolicyDraft | null {
+  const scope = params.get('new');
+  const target = params.get('target')?.trim() ?? '';
+  if ((scope !== 'EVENT' && scope !== 'ORGANIZATION') || !target || target.length > 64) {
+    return null;
+  }
+  const kind = params.get('kind');
+  return {
+    ...BLANK_DRAFT,
+    scope,
+    targetId: target,
+    kind: kind === 'WAIVE' || kind === null ? 'WAIVE' : BLANK_DRAFT.kind,
+  };
+}
+
 export interface FeePolicyDraft {
   scope: FeePolicyScope;
   targetId: string;
