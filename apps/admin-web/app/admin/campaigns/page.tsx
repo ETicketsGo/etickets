@@ -152,7 +152,7 @@ export default function AdminCampaignsPage() {
     {
       key: 'campaign',
       header: 'Campaign',
-      className: 'min-w-[14rem]',
+      className: 'min-w-[13rem]',
       render: (c) => (
         <div className="min-w-0 space-y-0.5">
           <Link
@@ -161,28 +161,24 @@ export default function AdminCampaignsPage() {
           >
             {c.name}
           </Link>
-          <p className="text-caption text-text-muted">{typeLabel(c.templateKey)}</p>
-          <TestMailNote stats={c.stats} />
-        </div>
-      ),
-    },
-    {
-      key: 'organizer',
-      header: 'Organizer',
-      className: 'min-w-[9rem]',
-      render: (c) => (
-        <div className="space-y-0.5">
-          <Link
-            href={`/admin/organizers/${encodeURIComponent(c.organizationId)}`}
-            className="text-text-primary underline underline-offset-2 hover:text-action-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {c.organizationName ?? 'Organizer not found'}
-          </Link>
-          <p className="text-caption text-text-muted">
+          {/*
+            The organizer under the name, a link of its own beside the campaign's: the row has no
+            click handler, so the two are siblings, never one control inside another.
+          */}
+          <p className="text-caption text-text-secondary">
+            <Link
+              href={`/admin/organizers/${encodeURIComponent(c.organizationId)}`}
+              className="underline underline-offset-2 hover:text-action-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {c.organizationName ?? 'Organizer not found'}
+            </Link>
+            {' · '}
             {c.organizationCountry
               ? countryLabelOf(c.organizationCountry) || c.organizationCountry
               : 'Country not set'}
           </p>
+          <p className="text-caption text-text-muted">{typeLabel(c.templateKey)}</p>
+          <TestMailNote stats={c.stats} />
         </div>
       ),
     },
@@ -206,14 +202,20 @@ export default function AdminCampaignsPage() {
       render: (c) => {
         const w = whenOf(c);
         return (
-          <div className="whitespace-nowrap">
+          <div>
             <p className="text-caption text-text-muted">{w.label}</p>
-            <p className="text-text-secondary">{recordedAt(w.at)}</p>
+            {/* Date, then time: each kept whole, so a narrow column never splits "27 Oct 2026". */}
+            {recordedAt(w.at)
+              .split(/,\s(?=\d{1,2}:)/)
+              .map((part) => (
+                <p key={part} className="whitespace-nowrap text-text-secondary">
+                  {part}
+                </p>
+              ))}
           </div>
         );
       },
     },
-    numberColumn('recipients', 'Recipients', (c) => c.stats.recipients),
     {
       /*
         Delivery in one cell: what reached people, then what went wrong, on a second line. The
@@ -228,6 +230,7 @@ export default function AdminCampaignsPage() {
           <p className="text-text-primary">
             {n(c.stats.delivered)} of {n(c.stats.sent)} delivered
           </p>
+          <p className="text-caption text-text-secondary">{n(c.stats.recipients)} recipients</p>
           <p className="text-caption text-text-muted">
             {[
               `${n(c.stats.bounced)} bounced`,
@@ -449,19 +452,6 @@ export default function AdminCampaignsPage() {
       </Card>
     </div>
   );
-}
-
-function numberColumn(
-  key: string,
-  header: string,
-  value: (c: AdminCampaignRow) => number,
-): Column<AdminCampaignRow> {
-  return {
-    key,
-    header,
-    className: 'whitespace-nowrap text-right tabular-nums',
-    render: (c) => n(value(c)),
-  };
 }
 
 /** Says when a campaign's mail went to test addresses or nowhere, so its counts are read right. */
