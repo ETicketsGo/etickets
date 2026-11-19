@@ -3,6 +3,8 @@ import { ORGANIZER_PURPOSES } from '../engagement/consent-purpose';
 import { TEMPLATE_KEYS } from './campaign-content';
 import { segmentDefinitionSchema } from './campaign-audience';
 import { CampaignStatus } from './campaign-state';
+import { countryFilterField } from '../admin/country-filter';
+import { dayField, idField, refineDateOrder } from '../admin/list-filters';
 
 const quietHours = z
   .object({ start: z.string().trim().max(5), end: z.string().trim().max(5) })
@@ -92,11 +94,30 @@ export const analyticsQuerySchema = z.object({
   windowDays: z.coerce.number().int().min(1).max(30).optional(),
 });
 
-export const adminListSchema = z.object({
-  status: z.enum(Object.values(CampaignStatus) as [string, ...string[]]).optional(),
-  organizationId: z.string().trim().max(64).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(25),
-});
+/** How the admin campaign list can be ordered. Every one is a column, so it is sorted in SQL. */
+export const ADMIN_CAMPAIGN_SORTS = ['created', 'scheduled', 'started', 'name', 'status'] as const;
+export type AdminCampaignSort = (typeof ADMIN_CAMPAIGN_SORTS)[number];
+
+/*
+  The platform's campaign list. Search, organizer, country, status, type and a UTC day window,
+  all applied in the database so page 1 of a filtered list is the first page of EVERY matching
+  campaign, not of the newest twenty-five. Country and the day window reuse the shared admin list
+  fields, so "IN" and "2026-10-01" mean here what they mean on every other admin queue.
+*/
+export const adminListSchema = z
+  .object({
+    q: z.string().trim().max(100).optional(),
+    status: z.enum(Object.values(CampaignStatus) as [string, ...string[]]).optional(),
+    organizationId: idField,
+    country: countryFilterField,
+    type: z.enum(TEMPLATE_KEYS).optional(),
+    from: dayField,
+    to: dayField,
+    sort: z.enum(ADMIN_CAMPAIGN_SORTS).default('created'),
+    dir: z.enum(['asc', 'desc']).default('desc'),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  })
+  .superRefine(refineDateOrder);
 
 export const adminPauseSchema = z.object({ reason: plain(300) }).strict();
