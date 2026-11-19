@@ -715,6 +715,17 @@ describe('integration-real-postgres: fee override maker-checker', () => {
     await expect(
       prisma.platformFeePolicy.create({ data: { ...base, approvedByUserId: ids.maker } }),
     ).rejects.toThrow(/PENDING_APPROVAL/);
+    // Nothing is created already self-approved, even waiting for approval (20261119120000).
+    await expect(
+      prisma.platformFeePolicy.create({
+        data: { ...base, status: 'PENDING_APPROVAL', selfApproved: true },
+      }),
+    ).rejects.toThrow(/created marked self-approved/);
+    await expect(
+      prisma.platformFeePolicy.create({
+        data: { ...base, status: 'PENDING_APPROVAL', deactivationSelfApproved: true },
+      }),
+    ).rejects.toThrow(/created marked self-approved/);
 
     const p = await pending('maker', e.eventId);
     await expect(
@@ -726,9 +737,35 @@ describe('integration-real-postgres: fee override maker-checker', () => {
         data: { status: 'ACTIVE', approvedByUserId: ids.maker },
       }),
     ).rejects.toThrow(/approver other than its creator/);
+    // The flag is set only in the creator's own approval: not while it waits, not by another.
+    await expect(
+      prisma.platformFeePolicy.update({ where: { id: p.id }, data: { selfApproved: true } }),
+    ).rejects.toThrow(/self-approval is set only when its creator approves it/);
+    await expect(
+      prisma.platformFeePolicy.update({
+        where: { id: p.id },
+        data: { status: 'ACTIVE', approvedByUserId: ids.checker, selfApproved: true },
+      }),
+    ).rejects.toThrow(/self-approval is set only when its creator approves it/);
 
     const ok = await call('checker', 'POST', `${P}/${p.id}/approve`, { version: p.version });
     expect(ok.status).toBe(201);
+    // ...and never added afterwards, nor a switch-off self-approval by someone who did not ask.
+    await expect(
+      prisma.platformFeePolicy.update({ where: { id: p.id }, data: { selfApproved: true } }),
+    ).rejects.toThrow(/self-approval is set only when its creator approves it/);
+    await expect(
+      prisma.platformFeePolicy.update({
+        where: { id: p.id },
+        data: {
+          status: 'INACTIVE',
+          deactivationRequestedByUserId: ids.maker,
+          deactivatedByUserId: ids.checker,
+          deactivatedAt: new Date(),
+          deactivationSelfApproved: true,
+        },
+      }),
+    ).rejects.toThrow(/switch-off self-approval is set only when its requester switches it off/);
     await expect(
       prisma.platformFeePolicy.update({
         where: { id: p.id },
