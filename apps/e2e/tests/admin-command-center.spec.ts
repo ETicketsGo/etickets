@@ -70,7 +70,11 @@ test.describe('dashboard: what needs attention', () => {
     await expect(events).toBeVisible({ timeout: 30_000 });
     await events.click();
     await expect(page).toHaveURL(/\/admin\/events\?status=UNDER_REVIEW/);
-    await expect(page.getByLabel('Status filter')).toHaveValue('UNDER_REVIEW');
+    // The event list's status is its tabs; the full status list folds under "More filters".
+    await expect(page.getByRole('radio', { name: /^Awaiting review/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     await page.goto(`${ADMIN}/admin`);
     const recon = page.locator('[data-queue="reconciliation-open"]');

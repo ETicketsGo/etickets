@@ -3279,9 +3279,21 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(patch),
       }),
-    events: (
-      params: PageParams & { status?: string; q?: string; country?: string } & AdminGroupFilter,
-    ) => request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /**
+     * The event list. Everything is filtered, sorted and paged in the database; `from`/`to` keep
+     * an event with at least one show starting in that window (whole UTC days, both included).
+     */
+    events: (params: PageParams & AdminEventListFilters & AdminEventListOrder & AdminGroupFilter) =>
+      request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /** How many events match in each status under the other filters: the tab counts, one query. */
+    eventStatusCounts: (params: AdminEventListFilters & AdminGroupFilter) =>
+      request<AdminEventStatusCounts>(`/admin/events/status-counts${qs(params)}`),
+    /**
+     * Organizers with events, by name (two letters at least), or one by `id`. Ten at most. Under
+     * EVENT_REVIEW like the event list, so the list's organizer filter needs nothing more.
+     */
+    eventOrganizers: (params: { q?: string; id?: string }) =>
+      request<AdminEventOrganizerOption[]>(`/admin/events/organizers${qs(params)}`),
     /** One event's ticket stock per tier and sellability. EVENT_REVIEW; counts, no money. */
     eventOverview: (id: string) =>
       request<AdminEventOverview>(`/admin/events/${encodeURIComponent(id)}/overview`),
@@ -7707,6 +7719,43 @@ export interface AdminEventRow {
   sessionCount: number;
 }
 /**
+ * The admin event list's filters, as the API reads them. A type alias, not an interface, for the
+ * same `qs()` reason as `AdminGroupFilter`.
+ *
+ * `city` is the whole city name, ignoring case and surrounding spaces. `from` and `to` are
+ * `YYYY-MM-DD`, whole UTC days, both included, and keep an event with AT LEAST ONE SHOW
+ * starting in that window - a run from November to January is on in December.
+ */
+export type AdminEventListFilters = {
+  status?: string;
+  q?: string;
+  country?: string;
+  organizationId?: string;
+  city?: string;
+  from?: string;
+  to?: string;
+};
+
+/** The orders the API can sort the event list by. Each has a natural direction if none is sent. */
+export type AdminEventSort = 'date' | 'title' | 'updated' | 'sold';
+export type AdminEventListOrder = { sort?: AdminEventSort; dir?: 'asc' | 'desc' };
+
+/** `GET /admin/events/status-counts`: every status with a number, and the total across them. */
+export interface AdminEventStatusCounts {
+  counts: Record<string, number>;
+  total: number;
+}
+
+/** One answer of the event list's organizer type-ahead. */
+export interface AdminEventOrganizerOption {
+  id: string;
+  name: string;
+  status: string;
+  registeredCountry: string | null;
+  eventCount: number;
+}
+
+/**
  * One session on the admin calendar.
  *
  * `timezone` is the zone the session's local day and time are read in - the venue's, then its
@@ -7765,7 +7814,8 @@ export interface AdminCalendarResponse {
   meta: { from: string; to: string; limit: number; truncated: boolean };
 }
 /** What an admin queue can be grouped by. Which ones a given queue accepts is server-side. */
-export type AdminGroupBy = 'country' | 'organizer' | 'event' | 'currency';
+export type AdminGroupBy =
+  'country' | 'organizer' | 'event' | 'currency' | 'city' | 'category' | 'status';
 
 export interface AdminGroupRow {
   /**
@@ -7813,6 +7863,9 @@ export type AdminGroupQuery = {
   groupBy: AdminGroupBy;
   status?: string;
   q?: string;
+  /** A page of groups (events only). Without it the largest groups are returned. */
+  groupPage?: number;
+  groupPageSize?: number;
 } & AdminListFilters;
 
 /**
@@ -7828,6 +7881,8 @@ export type AdminListFilters = {
   eventId?: string;
   from?: string;
   to?: string;
+  /** The event list's city; every other queue's summary ignores it, as its list does. */
+  city?: string;
 };
 
 export type AdminGroupFilter = {
@@ -7847,6 +7902,10 @@ export interface AdminGroupedSummary {
   groups: AdminGroupRow[];
   /** True when there were more groups than the summary returns. The list below is still whole. */
   truncated: boolean;
+  /** Present when a page of groups was asked for. */
+  page?: number;
+  pageSize?: number;
+  totalGroups?: number;
 }
 
 export interface AdminBookingRow {
