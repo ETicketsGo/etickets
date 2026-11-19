@@ -161,6 +161,22 @@ function groupScopeConditions(scope: GroupScope, params: unknown[]): string[] {
     params.push(key);
     return [`e."organizationId" = $${params.length}`];
   }
+  // The same expressions the grouped summary keys these groups by (admin-grouping.service.ts).
+  if (scope.groupBy === 'city') {
+    if (key === null) return [`NULLIF(LOWER(TRIM(v.city)), '') IS NULL`];
+    params.push(key.trim().toLowerCase());
+    return [`LOWER(TRIM(v.city)) = $${params.length}`];
+  }
+  if (scope.groupBy === 'category') {
+    if (key === null) return ['FALSE'];
+    params.push(key);
+    return [`e.category = $${params.length}`];
+  }
+  if (scope.groupBy === 'status') {
+    if (key === null) return ['FALSE'];
+    params.push(key);
+    return [`e.status::text = $${params.length}`];
+  }
   // Country: a market is every spelling of it, an unknown value is itself, null is "not recorded".
   if (key === null) return ['v.country IS NULL'];
   const market = storedCountryMarket(key);

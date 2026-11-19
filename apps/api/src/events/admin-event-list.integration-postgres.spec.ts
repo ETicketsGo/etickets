@@ -83,6 +83,7 @@ const STATUSES = [
   'SOLD_OUT',
   'ARCHIVED',
 ] as const;
+const CATEGORIES = ['Music', 'Comedy', 'Theatre', 'Sports', 'Workshop'];
 const WORDS = ['alpha', 'Bravo', 'charlie', 'Delta', 'echo', 'Foxtrot', 'golf'];
 const DAY = 86_400_000;
 const YEAR_START = Date.UTC(2031, 0, 1);
@@ -96,6 +97,7 @@ interface Fixture {
   orgName: string;
   city: string;
   country: string | null;
+  category: string;
   status: string;
   updatedAt: Date;
   sessions: Date[];
@@ -220,7 +222,7 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
         venueId: venue.id,
         title,
         slug: `${id}-slug`,
-        category: 'Music',
+        category: CATEGORIES[i % CATEGORIES.length],
         status,
         updatedAt,
       });
@@ -231,6 +233,7 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
         orgName: orgs[o].name,
         city: venue.city,
         country: venue.country,
+        category: CATEGORIES[i % CATEGORIES.length],
         status,
         updatedAt,
         sessions: starts,
@@ -306,6 +309,20 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
       const hi = q.to ? Date.parse(`${q.to}T00:00:00Z`) + DAY : Infinity;
       if (!f.sessions.some((s) => s.getTime() >= lo && s.getTime() < hi)) return false;
     }
+    if (q.groupBy === 'organizer' && q.groupKey !== undefined && f.organizationId !== q.groupKey) {
+      return false;
+    }
+    if (
+      q.groupBy === 'city' &&
+      q.groupKey !== undefined &&
+      f.city.trim().toLowerCase() !== q.groupKey.trim().toLowerCase()
+    ) {
+      return false;
+    }
+    if (q.groupBy === 'category' && q.groupKey !== undefined && f.category !== q.groupKey) {
+      return false;
+    }
+    if (q.groupBy === 'status' && q.groupKey !== undefined && f.status !== q.groupKey) return false;
     if (q.groupBy === 'country' && q.groupKey !== undefined) {
       if (q.groupKey === '__none__') {
         if (f.country !== null) return false;
@@ -487,6 +504,45 @@ describe('integration-real-postgres: admin event list at 1,000 events', () => {
       );
     }
   }, 300_000);
+
+  it('grouping by organizer, city, category or status: paged groups cover every event once, each count matches its list', async () => {
+    if (!guard()) return;
+    const DIMENSIONS = ['organizer', 'city', 'category', 'status'] as const;
+    for (const groupBy of DIMENSIONS) {
+      for (const extra of [{}, { status: 'PUBLISHED' }, { from: '2031-03-01', to: '2031-06-30' }]) {
+        if (groupBy === 'status' && 'status' in extra) continue;
+        const filters = { q: suffix, ...extra } as Filters;
+        const listTotal = (await events.adminList({ ...filters, page: 1, pageSize: 1 })).meta.total;
+        // Every page of groups, 7 at a time: an odd size, so the last page is partial.
+        const groups: { key: string | null; label: string; count: number }[] = [];
+        let totalGroups = 0;
+        for (let page = 1; ; page++) {
+          const res = await timed(`grouped:${groupBy}`, () =>
+            grouping.grouped('events', groupBy, filters as never, { page, pageSize: 7 }),
+          );
+          totalGroups = res.totalGroups ?? 0;
+          groups.push(...res.groups);
+          if (res.groups.length < 7) break;
+        }
+        expect([groupBy, groups.length]).toEqual([groupBy, totalGroups]);
+        // No group twice, and the counts add up to the list.
+        expect(new Set(groups.map((g) => g.key)).size).toBe(groups.length);
+        expect([groupBy, groups.reduce((n, g) => n + g.count, 0)]).toEqual([groupBy, listTotal]);
+        // Largest first.
+        const counts = groups.map((g) => g.count);
+        expect(counts).toEqual([...counts].sort((a, b) => b - a));
+        // Each group, opened, lists exactly its own events.
+        for (const g of groups) {
+          const q: Filters = { ...filters, groupBy, groupKey: g.key ?? '__none__' } as Filters;
+          const want = expected(q, 'updated', 'desc');
+          const page = await events.adminList({ ...q, page: 1, pageSize: 100 });
+          expect([groupBy, g.label, page.meta.total]).toEqual([groupBy, g.label, g.count]);
+          expect([groupBy, g.label, page.meta.total]).toEqual([groupBy, g.label, want.length]);
+          expect(page.data.map((e) => e.id)).toEqual(want.slice(0, 100));
+        }
+      }
+    }
+  }, 600_000);
 
   it('the rows carry price, stock and dates for the page they are on', async () => {
     if (!guard()) return;
