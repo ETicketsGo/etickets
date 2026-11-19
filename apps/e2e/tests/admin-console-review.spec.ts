@@ -233,7 +233,7 @@ test.describe('admin search reaches the database', () => {
 
   test('the event queue searches by city, which is not even a column', async ({ page }) => {
     await page.goto(`${ADMIN}/admin/events`);
-    await page.getByLabel('Status filter').selectOption('');
+    await page.getByRole('radio', { name: /^All/ }).click();
     await expect(page.getByText(/matching/).first()).toBeVisible();
 
     const url = await listRequestFor(page, '/admin/events', 'hyderabad');
@@ -280,7 +280,7 @@ test.describe('the admin lists say what a reader needs', () => {
 
   test('the event queue says when the event is, not when its row was edited', async ({ page }) => {
     await page.goto(`${ADMIN}/admin/events`);
-    await page.getByLabel('Status filter').selectOption('');
+    await page.getByRole('radio', { name: /^All/ }).click();
     await expect(page.getByRole('columnheader', { name: 'When' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Category' })).toHaveCount(0);
   });
