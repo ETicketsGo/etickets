@@ -41,8 +41,13 @@ import {
   eventImagesView,
 } from './event-image';
 import { assembleOrgEventExtras } from './org-event-list';
-import { groupScopeWhere, type GroupScope } from '../admin/group-scope';
-import { countryWhere } from '../admin/country-filter';
+import {
+  adminEventPageSql,
+  adminEventStatusCountSql,
+  assembleStatusCounts,
+  type AdminEventFilters,
+  type AdminEventListQuery,
+} from './admin-event-list';
 import {
   ADMIN_CALENDAR_SELECT,
   CALENDAR_LIMIT,
@@ -2377,54 +2382,34 @@ export class EventsService {
    * moderator needs: they are deciding about something that happens on a date, and "updated 19
    * September" says nothing about whether the show has already been and gone. The first and
    * last session come from one grouped query for the page.
+   *
+   * ── AND IT SCALES PAST A SCREENFUL OF ORGANIZERS ──────────────────────────────────
+   * Filtering, ordering and paging happen in one SQL statement that picks the page's ids, built
+   * from the same conditions as the grouped summary and the tab counts (`admin-event-list.ts`).
+   * Prisma then loads those rows by id and the page is put back in the order SQL chose.
    */
-  async adminList(
-    status: EventStatus | undefined,
-    page: number,
-    pageSize: number,
-    query?: string,
-    scope: GroupScope = {},
-    country?: string,
-  ) {
-    const inCountry = countryWhere('events', country);
-    const where: Prisma.EventWhereInput = {
-      /*
-      Spread before the search so the scope cannot be overwritten by it. A list that quietly
-      dropped its scope would show every row while the summary above it named one group.
-    */
-      ...groupScopeWhere('events', scope),
-      ...(status ? { status } : {}),
-      ...(query
-        ? {
-            OR: [
-              { title: { contains: query, mode: 'insensitive' } },
-              { organization: { name: { contains: query, mode: 'insensitive' } } },
-              { venue: { city: { contains: query, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-      // In `AND`, not spread: the group scope can also name `venue`, and one must not erase the other.
-      ...(inCountry ? { AND: [inCountry] } : {}),
-    };
-    const [total, data] = await this.prisma.$transaction([
-      this.prisma.event.count({ where }),
-      this.prisma.event.findMany({
-        where,
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        /*
-          The review queue is first come, first served: the event that has waited longest is on
-          top. Newest-first put the oldest submission at the bottom of the last page, where a
-          reviewer working down the list reaches it last. Every other view is newest first.
-        */
-        orderBy: { updatedAt: status === EventStatus.UNDER_REVIEW ? 'asc' : 'desc' },
-        include: {
-          organization: { select: { id: true, name: true, status: true } },
-          // The zone, so the console dates a show on the venue's calendar, not the reader's.
-          venue: { select: { name: true, city: true, country: true, timezone: true } },
-        },
-      }),
+  async adminList(query: AdminEventListQuery) {
+    const { page, pageSize } = query;
+    const sql = adminEventPageSql(query);
+    const [counted, picked] = await this.prisma.$transaction([
+      this.prisma.$queryRawUnsafe<{ count: bigint }[]>(sql.countSql, ...sql.countParams),
+      this.prisma.$queryRawUnsafe<{ id: string }[]>(sql.pageSql, ...sql.pageParams),
     ]);
+    const total = Number(counted[0]?.count ?? 0);
+    const pageIds = picked.map((r) => r.id);
+    const loaded = pageIds.length
+      ? await this.prisma.event.findMany({
+          where: { id: { in: pageIds } },
+          include: {
+            organization: { select: { id: true, name: true, status: true } },
+            // The zone, so the console dates a show on the venue's calendar, not the reader's.
+            venue: { select: { name: true, city: true, country: true, timezone: true } },
+          },
+        })
+      : [];
+    // `IN` returns rows in no particular order; the page is in the order the SQL sorted it.
+    const position = new Map(pageIds.map((id, i) => [id, i] as const));
+    const data = loaded.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
 
     const ids = data.map((e) => e.id);
     const schedule = ids.length
@@ -2489,8 +2474,67 @@ export class EventsService {
           ticketing: ticketing.get(e.id)!,
         };
       }),
-      meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+      // The order actually applied, so the console can name it when the default was used.
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
+        sort: sql.sort,
+        dir: sql.dir,
+      },
     };
+  }
+
+  /**
+   * How many events match in each status, under every other filter the list has.
+   *
+   * One grouped statement for all the tabs. It replaced a whole list call per tab, which at five
+   * tabs was five counts plus five pages of rows nobody looked at - and it counted only the one
+   * tab that had a number at all.
+   */
+  async adminStatusCounts(filters: AdminEventFilters) {
+    const q = adminEventStatusCountSql(filters);
+    const rows = await this.prisma.$queryRawUnsafe<{ status: string; count: bigint }[]>(
+      q.sql,
+      ...q.params,
+    );
+    return assembleStatusCounts(rows);
+  }
+
+  /**
+   * Organizers to filter the event list by, found by typing.
+   *
+   * Under EVENT_REVIEW, like the list, so a moderator who can read every event can also narrow
+   * it to one organizer - the organizer queue's own search needs ORGANIZER_REVIEW, a different
+   * capability. Only organizers with at least one event: one with none would filter the list to
+   * nothing. Ten at most, because this is a type-ahead and not a directory; `id` resolves the
+   * one already chosen (from a link) to its name.
+   */
+  async adminOrganizerLookup(params: { q?: string; id?: string }) {
+    const q = params.q?.trim();
+    if (!params.id && (!q || q.length < 2)) return [];
+    const rows = await this.prisma.organization.findMany({
+      where: params.id
+        ? { id: params.id }
+        : {
+            events: { some: {} },
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { slug: { contains: q, mode: 'insensitive' } },
+            ],
+          },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        registeredCountry: true,
+        _count: { select: { events: true } },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: 10,
+    });
+    return rows.map(({ _count, ...o }) => ({ ...o, eventCount: _count.events }));
   }
 
   /**

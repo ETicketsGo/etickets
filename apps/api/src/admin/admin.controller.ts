@@ -153,6 +153,12 @@ const groupQuerySchema = z
     eventId: idField,
     from: dayField,
     to: dayField,
+    // The event list's city. Every other queue ignores it, as its list does.
+    city: z.string().trim().max(120).optional(),
+    // A page of groups (events by organizer or city can run to hundreds). Optional: without it
+    // the summary returns the largest groups, as every other queue's does.
+    groupPage: z.coerce.number().int().min(1).max(10_000).optional(),
+    groupPageSize: z.coerce.number().int().min(1).max(100).optional(),
   })
   .superRefine(refineDateOrder);
 type GroupQuery = z.infer<typeof groupQuerySchema>;
@@ -280,9 +286,14 @@ export class AdminController {
 
   @Get('grouped/events')
   @RequiresAdmin(AdminPermission.EVENT_REVIEW)
-  @ApiOperation({ summary: 'Events grouped by country or organizer (admin).' })
+  @ApiOperation({ summary: 'Events grouped by organizer, country, city, category or status.' })
   groupedEvents(@Query(new ZodValidationPipe(groupQuerySchema)) q: GroupQuery) {
-    return this.grouping.grouped('events', q.groupBy, q);
+    return this.grouping.grouped(
+      'events',
+      q.groupBy,
+      q,
+      q.groupPage ? { page: q.groupPage, pageSize: q.groupPageSize ?? 20 } : undefined,
+    );
   }
 
   @Get('grouped/organizers')

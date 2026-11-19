@@ -45,6 +45,7 @@ import {
   impactDirectionLabel,
   isConflict,
   ordersLabel,
+  previewSummary,
   termsLabel,
   toMinorUnits,
   type DraftErrors,
@@ -830,56 +831,14 @@ function NewPolicyDrawer({
           }
         />
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Input
-            label="Starts (optional)"
-            type="datetime-local"
-            value={draft.startsAt}
-            onChange={(e) => set({ startsAt: e.target.value })}
-            error={errors.startsAt}
-            hint="Empty means now."
-          />
-          <Input
-            label="Ends (optional)"
-            type="datetime-local"
-            value={draft.endsAt}
-            onChange={(e) => set({ endsAt: e.target.value })}
-            error={errors.endsAt}
-            hint="Empty means no end date."
-          />
-        </div>
-
-        <Input
-          label="Order limit (optional)"
-          inputMode="numeric"
-          value={draft.maxOrders}
-          onChange={(e) => set({ maxOrders: e.target.value })}
-          error={errors.maxOrders}
-          hint="The policy stops after this many orders. Empty means no limit."
-        />
-
-        <Textarea
-          label="Reason"
-          rows={3}
-          value={draft.reason}
-          onChange={(e) => set({ reason: e.target.value })}
-          error={errors.reason}
-          hint={`Why this organizer or event gets a different fee. At least ${MIN_REASON} characters.`}
-        />
-        <Input
-          label="Approval reference (optional)"
-          value={draft.approvalReference}
-          onChange={(e) => set({ approvalReference: e.target.value })}
-          hint="For example a ticket number or the email that approved it."
-        />
-
         <section className="space-y-3 rounded-md border border-border p-4" aria-label="Preview">
-          <h3 className="text-sm font-semibold text-text-primary">Preview</h3>
-          <p className="text-xs text-text-muted">
-            See what one sample order would pay. Payment processing and tax are not waived. Tax is
-            not included in this preview.
-          </p>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold text-text-primary">Preview on a sample order</h3>
+            <p className="text-xs text-text-muted">
+              Before tax. Checkout uses the same calculation.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-4">
             <Input
               label="Order subtotal"
               inputMode="decimal"
@@ -890,7 +849,6 @@ function NewPolicyDrawer({
               label="Paid tickets"
               inputMode="numeric"
               value={tickets}
-              hint="Only a per-ticket fee uses this."
               onChange={(e) => setTickets(e.target.value)}
             />
             {draft.currency.trim() ? (
@@ -928,6 +886,63 @@ function NewPolicyDrawer({
           )}
         </section>
 
+        {/*
+          Optional and rarely used, so folded: the form reads top to bottom as what changes, what
+          it costs a buyer, and why - without scrolling past three empty fields first.
+        */}
+        <details
+          className="rounded-md border border-border px-4 py-3"
+          open={Boolean(draft.startsAt || draft.endsAt || draft.maxOrders)}
+        >
+          <summary className="cursor-pointer text-sm font-medium text-text-primary">
+            Dates and order limit (optional)
+          </summary>
+          <div className="mt-3 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label="Starts (optional)"
+                type="datetime-local"
+                value={draft.startsAt}
+                onChange={(e) => set({ startsAt: e.target.value })}
+                error={errors.startsAt}
+                hint="Empty means now."
+              />
+              <Input
+                label="Ends (optional)"
+                type="datetime-local"
+                value={draft.endsAt}
+                onChange={(e) => set({ endsAt: e.target.value })}
+                error={errors.endsAt}
+                hint="Empty means no end date."
+              />
+            </div>
+
+            <Input
+              label="Order limit (optional)"
+              inputMode="numeric"
+              value={draft.maxOrders}
+              onChange={(e) => set({ maxOrders: e.target.value })}
+              error={errors.maxOrders}
+              hint="The policy stops after this many orders. Empty means no limit."
+            />
+          </div>
+        </details>
+
+        <Textarea
+          label="Reason"
+          rows={3}
+          value={draft.reason}
+          onChange={(e) => set({ reason: e.target.value })}
+          error={errors.reason}
+          hint={`Why this organizer or event gets a different fee. At least ${MIN_REASON} characters.`}
+        />
+        <Input
+          label="Approval reference (optional)"
+          value={draft.approvalReference}
+          onChange={(e) => set({ approvalReference: e.target.value })}
+          hint="For example a ticket number or the email that approved it."
+        />
+
         {submitError && (
           <div
             role="alert"
@@ -952,7 +967,7 @@ function NewPolicyDrawer({
 
 const PREVIEW_ROWS: { key: keyof FeeLines; label: string }[] = [
   { key: 'bookingFeeMinor', label: 'Booking fee' },
-  { key: 'paymentFeeMinor', label: 'Payment processing' },
+  { key: 'paymentFeeMinor', label: 'Payment processing (never waived)' },
   { key: 'customerFeeMinor', label: 'Customer pays in fees' },
   { key: 'organizerFeeMinor', label: 'Organizer pays in fees' },
   { key: 'totalMinor', label: 'Customer pays in total' },
@@ -985,12 +1000,11 @@ function PreviewResult({
           </Button>
         </div>
       )}
-      {!preview.appliesToBasket && (
-        <p className="rounded-md bg-background-subtle p-3 text-sm text-text-secondary">
-          This policy would not change this order. The normal fee is already lower, or the order is
-          free.
-        </p>
-      )}
+      <ul className="list-disc space-y-1 pl-5 text-sm text-text-primary">
+        {previewSummary(preview).map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-text-muted">
@@ -1013,10 +1027,6 @@ function PreviewResult({
           ))}
         </tbody>
       </table>
-      <p className="text-sm text-text-primary">
-        Booking fee waived on this order:{' '}
-        <strong className="tabular-nums">{money(preview.feeWaivedMinor, cur)}</strong>
-      </p>
     </div>
   );
 }

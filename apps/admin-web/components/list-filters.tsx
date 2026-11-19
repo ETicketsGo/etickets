@@ -60,14 +60,30 @@ export function useUrlFilters<K extends string>(
     else values[k] = raw.trim();
   }
 
+  /*
+    The URL as the last `set` left it, until the router renders it.
+
+    Each change used to start again from `params` - the URL as of the LAST RENDER. Two changes
+    before the next render (type a city and press Enter, then pick a date) each copied the same
+    stale URL, so the second wrote over the first and the city filter silently vanished while
+    its box still showed "Hyderabad" (found in the QA browser regression, 2026-11-18). Changes
+    now build on each other; the copy is dropped once the router has rendered the new URL.
+  */
+  const pending = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    pending.current = null;
+  }, [params]);
+  const current = () => new URLSearchParams((pending.current ?? params).toString());
+
   const write = (next: URLSearchParams) => {
+    pending.current = next;
     const query = next.toString();
     // `replace`, not `push`: changing a filter is not a page the back button should step through.
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   };
 
   const set = (patch: Partial<Record<K, string | undefined>>) => {
-    const next = new URLSearchParams(params.toString());
+    const next = current();
     for (const [k, v] of Object.entries(patch) as [K, string | undefined][]) {
       const value = v ?? '';
       if (value === (defaults[k] ?? '')) next.delete(k);
@@ -78,7 +94,7 @@ export function useUrlFilters<K extends string>(
 
   /** Back to the queue as it opens: every filter this bar owns is removed from the URL. */
   const clear = () => {
-    const next = new URLSearchParams(params.toString());
+    const next = current();
     for (const k of keys) next.delete(k);
     write(next);
   };
@@ -316,6 +332,58 @@ function EntityPicker({
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * Organizers that have events, for the event list.
+ *
+ * Its own lookup (`GET /admin/events/organizers`) rather than the organizer queue's search: that
+ * one needs ORGANIZER_REVIEW, and a moderator who may read every event must be able to narrow the
+ * list to one organizer with the capability the list already needs. The hint says how many
+ * events each has, so picking an organizer never lands on a surprise empty list.
+ */
+export function EventOrganizerPicker({
+  value,
+  onChange,
+}: {
+  value: string | undefined;
+  onChange: (id: string | undefined) => void;
+}) {
+  const named = useQuery({
+    queryKey: ['admin', 'event-organizer-name', value],
+    enabled: Boolean(value),
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async () => (await api.admin.eventOrganizers({ id: value }))[0]?.name ?? null,
+  });
+  // A link to an organizer that no longer exists still shows the filter is on.
+  const name = value
+    ? (named.data ?? (named.isFetched ? `Organizer ${value.slice(0, 8)}` : undefined))
+    : undefined;
+  return (
+    <EntityPicker
+      label="Organizer"
+      placeholder="Type 2 letters of a name"
+      value={value}
+      valueName={name}
+      onChange={onChange}
+      searchKey={['events']}
+      search={async (q) => {
+        const rows = await api.admin.eventOrganizers({ q });
+        return rows.map((o) => ({
+          id: o.id,
+          label: o.name,
+          hint: [
+            `${o.eventCount.toLocaleString('en-IN')} ${o.eventCount === 1 ? 'event' : 'events'}`,
+            o.registeredCountry,
+            o.status === 'APPROVED' ? null : enumLabel(o.status),
+          ]
+            .filter(Boolean)
+            .join(' - '),
+        }));
+      }}
+    />
   );
 }
 
