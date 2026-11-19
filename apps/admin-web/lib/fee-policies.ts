@@ -1,4 +1,4 @@
-import { ApiRequestError, api, apiUrl, tokenStore, type Paged } from '@eticketsgo/web-kit';
+import { ApiRequestError, api, apiUrl, money, tokenStore, type Paged } from '@eticketsgo/web-kit';
 import { askForStepUp, reportMfaSetup } from './step-up-bridge';
 
 /**
@@ -687,4 +687,52 @@ export function draftToCreateBody(
     },
     errors: {},
   };
+}
+
+/**
+ * The preview in sentences: what the policy changes, what it does not, and who pays.
+ *
+ * Payment processing is a percentage of everything the buyer pays - the ticket AND the booking
+ * fee (`calculateFees`, the same function checkout prices with). So waiving a ₹15 booking fee
+ * also lowers processing by its share of that ₹15 (₹0.30 at 2%), and the processing that
+ * remains is never waived. Without this said, a preview reading "₹10.30 -> ₹10" looks like a
+ * second, unexplained discount (QA owner review, 2026-11-18).
+ */
+export function previewSummary(p: FeePolicyPreview): string[] {
+  const cur = p.currency;
+  const m = (n: number) => money(n, cur);
+  const s = p.schedule;
+  const w = p.withPolicy;
+  const lines: string[] = [];
+  if (!p.appliesToBasket) {
+    lines.push(
+      `On a ${m(p.subtotalMinor)} order this policy changes nothing: the normal booking fee (${m(s.bookingFeeMinor)}) is already as low or lower, or the order is free.`,
+    );
+  } else if (w.bookingFeeMinor === 0) {
+    lines.push(
+      `The booking fee of ${m(s.bookingFeeMinor)} is waived on a ${m(p.subtotalMinor)} order.`,
+    );
+  } else {
+    lines.push(
+      `The booking fee on a ${m(p.subtotalMinor)} order goes from ${m(s.bookingFeeMinor)} to ${m(w.bookingFeeMinor)} (${m(p.feeWaivedMinor)} less).`,
+    );
+  }
+  const base = p.subtotalMinor + s.bookingFeeMinor;
+  const rate = base > 0 ? (s.paymentFeeMinor / base) * 100 : 0;
+  const rateWords = rate > 0 ? `${Math.round(rate * 10) / 10}% ` : '';
+  if (s.paymentFeeMinor !== w.paymentFeeMinor) {
+    lines.push(
+      `Payment processing is ${rateWords}of what the buyer pays (ticket plus booking fee), so it also falls, from ${m(s.paymentFeeMinor)} to ${m(w.paymentFeeMinor)}. Payment processing itself is never waived.`,
+    );
+  } else if (w.paymentFeeMinor > 0) {
+    lines.push(`Payment processing stays ${m(w.paymentFeeMinor)}. It is never waived.`);
+  }
+  const who =
+    p.feeMode === 'ORGANIZER_PAYS'
+      ? `The organizer pays the remaining fees (${m(w.organizerFeeMinor)}); the buyer pays the ticket price only.`
+      : p.feeMode === 'SHARED'
+        ? `The remaining fees are shared: the buyer pays ${m(w.customerFeeMinor)}, the organizer ${m(w.organizerFeeMinor)}.`
+        : `The buyer pays the remaining fees (${m(w.customerFeeMinor)}).`;
+  lines.push(who);
+  return lines;
 }
