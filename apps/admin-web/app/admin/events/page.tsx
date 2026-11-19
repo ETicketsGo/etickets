@@ -103,7 +103,12 @@ const isGroupBy = (v: string): v is EventGroupBy =>
  * One session is a date. Several is a run, which is a start and an end. None at all means
  * nobody can buy a ticket to it, and that is the most important thing this cell can say.
  */
-function whenItHappens(e: AdminEventRow): { line: string; past: boolean; broken: boolean } {
+function whenItHappens(e: AdminEventRow): {
+  line: string;
+  until?: string;
+  past: boolean;
+  broken: boolean;
+} {
   if (e.sessionCount === 0 || !e.firstSessionAt) {
     return { line: 'No dates set', past: false, broken: true };
   }
@@ -114,8 +119,10 @@ function whenItHappens(e: AdminEventRow): { line: string; past: boolean; broken:
   const zone = venueZone(e.venue.timezone, e.venue.country) ?? undefined;
   const day = (iso: string) => dateOnly(iso, 'en-IN', zone);
   if (e.sessionCount === 1) return { line: day(e.firstSessionAt), past, broken: false };
+  // Start and end each on their own line, so a narrow column never breaks a date in half.
   return {
-    line: `${day(e.firstSessionAt)} to ${day(e.lastSessionAt ?? e.firstSessionAt)}`,
+    line: day(e.firstSessionAt),
+    until: `to ${day(e.lastSessionAt ?? e.firstSessionAt)}`,
     past,
     broken: false,
   };
@@ -201,7 +208,7 @@ export default function AdminEventsPage() {
     {
       key: 'title',
       header: 'Event',
-      className: 'min-w-[13rem]',
+      className: 'min-w-[11rem]',
       /*
         Plain text: the table wraps this first cell in the row's own button (it opens the event),
         so a link in here would be a control inside a control (WCAG 4.1.2, nested-interactive).
@@ -217,7 +224,6 @@ export default function AdminEventsPage() {
     {
       key: 'organizer',
       header: 'Organizer',
-      className: 'min-w-[9rem]',
       render: (e) => (
         <div className="min-w-0 space-y-1">
           <Link
@@ -254,7 +260,6 @@ export default function AdminEventsPage() {
     {
       key: 'when',
       header: 'When',
-      className: 'whitespace-nowrap',
       render: (e) => {
         const when = whenItHappens(e);
         return (
@@ -268,7 +273,8 @@ export default function AdminEventsPage() {
                     : 'text-text-primary'
               }
             >
-              {when.line}
+              <span className="whitespace-nowrap">{when.line}</span>
+              {when.until && <span className="block whitespace-nowrap">{when.until}</span>}
             </p>
             {e.sessionCount > 1 && (
               <p className="text-caption text-text-muted">{e.sessionCount} shows</p>
@@ -288,7 +294,6 @@ export default function AdminEventsPage() {
     {
       key: 'price',
       header: 'Tickets',
-      className: 'min-w-[8.5rem]',
       render: (e) => {
         const free = e.ticketing?.isFree ?? e.isFree;
         return (
@@ -304,11 +309,12 @@ export default function AdminEventsPage() {
     {
       key: 'status',
       header: 'Status',
-      className: 'whitespace-nowrap',
       render: (e) => (
         <div className="space-y-1">
           <StatusBadge status={e.status} />
-          <p className="text-caption text-text-muted">Edited {dateOnly(e.updatedAt)}</p>
+          <p className="text-caption text-text-muted">
+            Edited <span className="whitespace-nowrap">{dateOnly(e.updatedAt)}</span>
+          </p>
         </div>
       ),
     },
@@ -316,7 +322,12 @@ export default function AdminEventsPage() {
 
   // Filters beyond the status tab: what an empty list most often has to own up to.
   const narrowed = Boolean(v.q || v.country || v.organizationId || v.city || v.from || v.to);
-  const clearAll = () => filters.clear();
+  // Clears what narrows the list; the status tab, grouping, order and page size stay as chosen.
+  const clearAll = () => {
+    setQ('');
+    setCity('');
+    filters.set({ q: '', country: '', organizationId: '', city: '', from: '', to: '' });
+  };
   const openEvent = (e: AdminEventRow) => router.push(`/admin/events/${e.id}`);
 
   return (
@@ -376,7 +387,7 @@ export default function AdminEventsPage() {
             under "More filters". Every value lives in the URL, so a view survives a refresh.
           */}
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[16rem] flex-[2_1_18rem]">
+            <div className="min-w-[18rem] flex-[3_1_22rem]">
               <SearchInput
                 value={q}
                 onChange={setQ}
@@ -384,13 +395,13 @@ export default function AdminEventsPage() {
                 placeholder="Search title, organizer or city"
               />
             </div>
-            <div className="min-w-[14rem] flex-[1_1_14rem]">
+            <div className="min-w-[13rem] flex-[1_1_13rem]">
               <EventOrganizerPicker
                 value={v.organizationId || undefined}
                 onChange={(id) => filters.set({ organizationId: id })}
               />
             </div>
-            <div className="w-full sm:w-44">
+            <div className="w-full sm:w-40">
               <Select
                 label="Group by"
                 value={groupBy ?? ''}
@@ -412,12 +423,14 @@ export default function AdminEventsPage() {
               <SlidersHorizontal className="h-4 w-4" aria-hidden />
               More filters{advancedSet > 0 ? ` (${advancedSet})` : ''}
             </Button>
-            {filters.active && (
-              <Button variant="ghost" onClick={clearAll}>
+          </div>
+          {narrowed && (
+            <div className="-mt-1 flex justify-end">
+              <Button variant="ghost" size="sm" onClick={clearAll}>
                 Clear filters
               </Button>
-            )}
-          </div>
+            </div>
+          )}
 
           {moreOpen && (
             <div
