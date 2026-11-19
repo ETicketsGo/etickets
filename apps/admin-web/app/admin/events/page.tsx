@@ -201,7 +201,7 @@ export default function AdminEventsPage() {
     {
       key: 'title',
       header: 'Event',
-      className: 'min-w-[13rem]',
+      className: 'min-w-[11rem]',
       /*
         Plain text: the table wraps this first cell in the row's own button (it opens the event),
         so a link in here would be a control inside a control (WCAG 4.1.2, nested-interactive).
@@ -217,7 +217,6 @@ export default function AdminEventsPage() {
     {
       key: 'organizer',
       header: 'Organizer',
-      className: 'min-w-[9rem]',
       render: (e) => (
         <div className="min-w-0 space-y-1">
           <Link
@@ -254,7 +253,6 @@ export default function AdminEventsPage() {
     {
       key: 'when',
       header: 'When',
-      className: 'whitespace-nowrap',
       render: (e) => {
         const when = whenItHappens(e);
         return (
@@ -288,7 +286,6 @@ export default function AdminEventsPage() {
     {
       key: 'price',
       header: 'Tickets',
-      className: 'min-w-[8.5rem]',
       render: (e) => {
         const free = e.ticketing?.isFree ?? e.isFree;
         return (
@@ -304,7 +301,6 @@ export default function AdminEventsPage() {
     {
       key: 'status',
       header: 'Status',
-      className: 'whitespace-nowrap',
       render: (e) => (
         <div className="space-y-1">
           <StatusBadge status={e.status} />
