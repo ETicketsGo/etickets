@@ -204,7 +204,14 @@ export default function AdminCampaignsPage() {
         return (
           <div>
             <p className="text-caption text-text-muted">{w.label}</p>
-            <p className="text-text-secondary">{recordedAt(w.at)}</p>
+            {/* Date, then time: each kept whole, so a narrow column never splits "27 Oct 2026". */}
+            {recordedAt(w.at)
+              .split(/,\s(?=\d{1,2}:)/)
+              .map((part) => (
+                <p key={part} className="whitespace-nowrap text-text-secondary">
+                  {part}
+                </p>
+              ))}
           </div>
         );
       },
