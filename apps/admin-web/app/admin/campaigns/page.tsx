@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { TriangleAlert } from 'lucide-react';
+import { ChevronDown, SlidersHorizontal, TriangleAlert } from 'lucide-react';
 import {
   api,
   Badge,
@@ -12,12 +12,12 @@ import {
   DataTable,
   EmptyState,
   ErrorState,
+  Input,
   PageHeader,
   Pagination,
   SearchInput,
   Select,
   Skeleton,
-  StatCard,
   countryLabelOf,
   recordedAt,
   type AdminCampaignOverview,
@@ -29,16 +29,19 @@ import {
   type CampaignTemplateKey,
   type Column,
 } from '@eticketsgo/web-kit';
-import { FilterBar, useFilterDescription, useUrlFilters } from '../../../components/list-filters';
+import {
+  OrganizerPicker,
+  useFilterDescription,
+  useUrlFilters,
+} from '../../../components/list-filters';
+import { CountryFilter } from '../../../components/country-filter';
 import { CampaignBrake } from '../../../components/campaign-brake';
 import { CampaignStatusPill } from '../../../components/campaign-status-pill';
 import {
   PAGE_SIZES,
   SORT_WORDS,
-  STATUS_CARDS,
   STATUS_ORDER,
   TYPE_ORDER,
-  countOf,
   healthWarnings,
   levelOf,
   pausedReasonText,
@@ -81,6 +84,16 @@ export default function AdminCampaignsPage() {
   const { q: applied, status, type } = filters.values;
   const [q, setQ] = useState(applied);
   const [page, setPage] = useState(1);
+  const moreSet = [
+    filters.values.country,
+    type,
+    filters.values.from,
+    filters.values.to,
+    view.values.sort !== 'created' ? view.values.sort : '',
+    view.values.dir !== 'desc' ? view.values.dir : '',
+    view.values.size !== '25' ? view.values.size : '',
+  ].filter(Boolean).length;
+  const [moreOpen, setMoreOpen] = useState(moreSet > 0);
   const pageSize = (PAGE_SIZES as readonly number[]).includes(Number(view.values.size))
     ? Number(view.values.size)
     : 25;
@@ -158,21 +171,20 @@ export default function AdminCampaignsPage() {
       header: 'Organizer',
       className: 'min-w-[9rem]',
       render: (c) => (
-        <Link
-          href={`/admin/organizers/${encodeURIComponent(c.organizationId)}`}
-          className="text-text-primary underline underline-offset-2 hover:text-action-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {c.organizationName ?? 'Organizer not found'}
-        </Link>
+        <div className="space-y-0.5">
+          <Link
+            href={`/admin/organizers/${encodeURIComponent(c.organizationId)}`}
+            className="text-text-primary underline underline-offset-2 hover:text-action-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {c.organizationName ?? 'Organizer not found'}
+          </Link>
+          <p className="text-caption text-text-muted">
+            {c.organizationCountry
+              ? countryLabelOf(c.organizationCountry) || c.organizationCountry
+              : 'Country not set'}
+          </p>
+        </div>
       ),
-    },
-    {
-      key: 'country',
-      header: 'Country',
-      render: (c) =>
-        c.organizationCountry
-          ? countryLabelOf(c.organizationCountry) || c.organizationCountry
-          : 'Not set',
     },
     {
       key: 'status',
@@ -181,7 +193,9 @@ export default function AdminCampaignsPage() {
         <div className="space-y-1">
           <CampaignStatusPill status={c.status} />
           {c.pausedReason && (
-            <p className="text-caption text-text-secondary">{pausedReasonText(c.pausedReason)}</p>
+            <p className="max-w-[14rem] text-caption text-text-secondary">
+              {pausedReasonText(c.pausedReason)}
+            </p>
           )}
         </div>
       ),
@@ -200,12 +214,31 @@ export default function AdminCampaignsPage() {
       },
     },
     numberColumn('recipients', 'Recipients', (c) => c.stats.recipients),
-    numberColumn('sent', 'Sent', (c) => c.stats.sent),
-    numberColumn('delivered', 'Delivered', (c) => c.stats.delivered),
-    numberColumn('bounced', 'Bounced', (c) => c.stats.bounced),
-    numberColumn('complained', 'Complaints', (c) => c.stats.complained),
-    numberColumn('unsubscribed', 'Unsubscribed', (c) => c.stats.unsubscribed),
-    numberColumn('clicks', 'Clicked', (c) => c.stats.uniqueClicks),
+    {
+      /*
+        Delivery in one cell: what reached people, then what went wrong, on a second line. The
+        four separate number columns made the table scroll sideways on a laptop; every figure is
+        still here, and on the campaign's own page.
+      */
+      key: 'delivery',
+      header: 'Delivery',
+      className: 'min-w-[11rem]',
+      render: (c) => (
+        <div className="space-y-0.5 tabular-nums">
+          <p className="text-text-primary">
+            {n(c.stats.delivered)} of {n(c.stats.sent)} delivered
+          </p>
+          <p className="text-caption text-text-muted">
+            {[
+              `${n(c.stats.bounced)} bounced`,
+              `${n(c.stats.complained)} complaints`,
+              `${n(c.stats.unsubscribed)} unsubscribed`,
+              `${n(c.stats.uniqueClicks)} clicked`,
+            ].join(' · ')}
+          </p>
+        </div>
+      ),
+    },
     {
       key: 'actions',
       /*
@@ -230,58 +263,135 @@ export default function AdminCampaignsPage() {
         description="Organizer campaigns sent under the ETicketsGo name. Counts only: no recipient is ever shown."
       />
 
-      <OverviewCards
+      {/* Where every campaign stands, one line; a status is one press away. */}
+      <StatusPills
         data={overview.data}
         loading={overview.isLoading}
         error={overview.isError}
         onRetry={() => overview.refetch()}
+        value={status}
+        onChange={(v) => filters.set({ status: v })}
       />
 
-      <Card title="Sending health">
-        {health.isLoading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : health.isError || !health.data ? (
-          <ErrorState
-            message="We could not load sending health."
-            onRetry={() => health.refetch()}
-          />
-        ) : (
-          <HealthBody h={health.data} />
-        )}
-      </Card>
+      <DeliverySummary
+        overview={overview.data}
+        health={health.data}
+        loading={health.isLoading || overview.isLoading}
+        error={health.isError}
+        onRetry={() => health.refetch()}
+      />
 
       <Card>
-        <div className="space-y-4">
-          <SearchInput
-            value={q}
-            onChange={setQ}
-            onSubmit={() => filters.set({ q: q.trim() })}
-            placeholder="Search campaign name, subject or organizer"
-          />
-          <FilterBar
-            filters={{ ...filters, clear: clearAll }}
-            statuses={STATUS_ORDER}
-            statusName={statusLabel}
-            countryHint="Where the organizer is registered."
-            show={{ organizer: true, event: false }}
-          >
-            <Select
-              label="Type"
-              value={type}
-              onChange={(e) => filters.set({ type: e.target.value })}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[16rem] flex-[2_1_18rem]">
+              <SearchInput
+                value={q}
+                onChange={setQ}
+                onSubmit={() => filters.set({ q: q.trim() })}
+                placeholder="Search campaign name, subject or organizer"
+              />
+            </div>
+            <div className="min-w-[14rem] flex-[1_1_14rem]">
+              <OrganizerPicker
+                value={filters.values.organizationId || undefined}
+                onChange={(id) => filters.set({ organizationId: id })}
+              />
+            </div>
+            <Button
+              variant="outline"
+              aria-expanded={moreOpen}
+              aria-controls="campaign-more-filters"
+              onClick={() => setMoreOpen((o) => !o)}
             >
-              <option value="">Every type</option>
-              {TYPE_ORDER.map((t) => (
-                <option key={t} value={t}>
-                  {typeLabel(t)}
+              <SlidersHorizontal className="h-4 w-4" aria-hidden />
+              More filters{moreSet > 0 ? ` (${moreSet})` : ''}
+            </Button>
+            {(filters.active || view.active) && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  clearAll();
+                  view.clear();
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
+          </div>
+          {moreOpen && (
+            <div
+              id="campaign-more-filters"
+              className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4"
+            >
+              <CountryFilter
+                label="Organizer country"
+                value={filters.values.country || undefined}
+                onChange={(code) => filters.set({ country: code })}
+              />
+              <Select
+                label="Type"
+                value={type}
+                onChange={(e) => filters.set({ type: e.target.value })}
+              >
+                <option value="">Every type</option>
+                {TYPE_ORDER.map((t) => (
+                  <option key={t} value={t}>
+                    {typeLabel(t)}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                label="From (UTC)"
+                type="date"
+                value={filters.values.from}
+                max={filters.values.to || undefined}
+                onChange={(e) => filters.set({ from: e.target.value })}
+              />
+              <Input
+                label="To (UTC)"
+                type="date"
+                value={filters.values.to}
+                min={filters.values.from || undefined}
+                onChange={(e) => filters.set({ to: e.target.value })}
+                error={filters.invalidWindow ? 'The end date is before the start date.' : undefined}
+              />
+              <Select
+                label="Sort by"
+                value={sort}
+                onChange={(e) => view.set({ sort: e.target.value })}
+              >
+                {Object.entries(SORT_WORDS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+              <Select label="Order" value={dir} onChange={(e) => view.set({ dir: e.target.value })}>
+                <option value="desc">
+                  {sort === 'name' || sort === 'status' ? 'Z to A' : 'Newest first'}
                 </option>
-              ))}
-            </Select>
-          </FilterBar>
-          <p className="text-caption text-text-muted">
-            The date is when a campaign started, else when it is scheduled for, else when it was
-            created.
-          </p>
+                <option value="asc">
+                  {sort === 'name' || sort === 'status' ? 'A to Z' : 'Oldest first'}
+                </option>
+              </Select>
+              <Select
+                label="Rows per page"
+                value={String(pageSize)}
+                onChange={(e) => view.set({ size: e.target.value })}
+              >
+                {PAGE_SIZES.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </Select>
+              <p className="self-end text-caption text-text-muted">
+                Dates are whole UTC days, both included: when a campaign started, else when it is
+                scheduled for, else when it was created.
+              </p>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -289,34 +399,6 @@ export default function AdminCampaignsPage() {
         title="Campaigns"
         action={list.data ? <Badge tone="neutral">{n(list.data.total)} matching</Badge> : undefined}
       >
-        <div className="mb-4 grid gap-3 sm:grid-cols-3">
-          <Select label="Sort by" value={sort} onChange={(e) => view.set({ sort: e.target.value })}>
-            {Object.entries(SORT_WORDS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Select label="Order" value={dir} onChange={(e) => view.set({ dir: e.target.value })}>
-            <option value="desc">
-              {sort === 'name' || sort === 'status' ? 'Z to A' : 'Newest first'}
-            </option>
-            <option value="asc">
-              {sort === 'name' || sort === 'status' ? 'A to Z' : 'Oldest first'}
-            </option>
-          </Select>
-          <Select
-            label="Rows per page"
-            value={String(pageSize)}
-            onChange={(e) => view.set({ size: e.target.value })}
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </Select>
-        </div>
         <DataTable
           caption="Email campaigns"
           density="compact"
@@ -362,8 +444,7 @@ export default function AdminCampaignsPage() {
           </div>
         )}
         <p className="mt-4 text-caption text-text-muted">
-          Sent means the email provider accepted the message. Clicked counts people who opened a
-          link at least once. Opens are not tracked.
+          Clicked counts people who opened a link at least once.
         </p>
       </Card>
     </div>
@@ -399,91 +480,146 @@ function TestMailNote({ stats }: { stats: AdminCampaignRow['stats'] }) {
   );
 }
 
-function OverviewCards({
+/**
+ * Every status with campaigns in it (and the ones an operator looks for even at zero), as one
+ * row of pills that filter the list - in place of a grid of cards that only counted.
+ */
+const ALWAYS_SHOWN: CampaignStatus[] = ['SCHEDULED', 'SENDING', 'COMPLETED', 'FAILED', 'PAUSED'];
+function StatusPills({
   data,
   loading,
   error,
   onRetry,
+  value,
+  onChange,
 }: {
   data: AdminCampaignOverview | undefined;
   loading: boolean;
   error: boolean;
   onRetry: () => void;
+  value: string;
+  onChange: (status: string) => void;
 }) {
-  if (loading) return <Skeleton className="h-40 w-full" />;
+  if (loading) return <Skeleton className="h-9 w-full" />;
   if (error || !data) {
-    return <ErrorState message="We could not load the campaign overview." onRetry={onRetry} />;
+    return <ErrorState message="We could not load the campaign counts." onRetry={onRetry} />;
   }
-  const real = data.emails.SES;
-  const sim = data.emails.SIMULATOR;
-  const emails: { label: string; real: number; sim: number }[] = [
-    { label: 'Emails sent', real: real.sent, sim: sim.sent },
-    { label: 'Delivered', real: real.delivered, sim: sim.delivered },
-    { label: 'Bounced', real: real.bounced, sim: sim.bounced },
-    { label: 'Complaints', real: real.complained, sim: sim.complained },
-    { label: 'Unsubscribed', real: real.unsubscribed, sim: sim.unsubscribed },
+  const pills: { value: string; label: string; count: number }[] = [
+    { value: '', label: 'All', count: data.campaigns.total },
+    ...STATUS_ORDER.filter(
+      (s) => ALWAYS_SHOWN.includes(s) || (data.campaigns.byStatus[s] ?? 0) > 0,
+    ).map((s) => ({ value: s, label: statusLabel(s), count: data.campaigns.byStatus[s] ?? 0 })),
   ];
   return (
-    <section aria-labelledby="campaign-overview" className="space-y-3">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 id="campaign-overview" className="text-title font-semibold text-text-primary">
-          Overview
-        </h2>
-        <p className="text-caption text-text-muted">All organizers, all time</p>
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard density="compact" label="Campaigns" value={n(data.campaigns.total)} />
-        {STATUS_CARDS.map((card) => (
-          <StatCard
-            key={card.label}
-            density="compact"
-            label={card.label}
-            value={n(countOf(data.campaigns.byStatus, card.statuses))}
-            href={
-              card.statuses.length === 1 ? `/admin/campaigns?status=${card.statuses[0]}` : undefined
-            }
-          />
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {emails.map((e) => (
-          <StatCard
-            key={e.label}
-            density="compact"
-            label={`${e.label}, real mail`}
-            value={n(e.real)}
-            hint={`Plus ${n(e.sim)} to the SES simulator (test mail)`}
-          />
-        ))}
-      </div>
-      {data.emails.LOG.sent > 0 && (
+    <div role="radiogroup" aria-label="Campaign status" className="flex flex-wrap gap-2">
+      {pills.map((p) => (
+        <button
+          key={p.label}
+          type="button"
+          role="radio"
+          aria-checked={value === p.value}
+          onClick={() => onChange(p.value)}
+          className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+            value === p.value
+              ? 'border-action-primary bg-tint-primary text-action-primary'
+              : 'border-border text-text-secondary hover:bg-background-subtle'
+          }`}
+        >
+          {p.label}
+          <span className="ml-1.5 text-xs tabular-nums text-text-muted">{n(p.count)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The mail itself in two lines - real mail through Amazon SES, and test mail to the SES
+ * simulator, never added together - with the full sending-health detail folded underneath.
+ * Warnings are about real mail only, and are shown open.
+ */
+function DeliverySummary({
+  overview,
+  health,
+  loading,
+  error,
+  onRetry,
+}: {
+  overview: AdminCampaignOverview | undefined;
+  health: CampaignSendingHealth | undefined;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+}) {
+  if (loading) return <Skeleton className="h-24 w-full" />;
+  if (error || !overview || !health) {
+    return <ErrorState message="We could not load sending health." onRetry={onRetry} />;
+  }
+  const warnings = healthWarnings(health);
+  const line = (e: AdminCampaignOverview['emails']['SES']) =>
+    [
+      `${n(e.sent)} sent`,
+      `${n(e.delivered)} delivered`,
+      `${n(e.bounced)} bounced`,
+      `${n(e.complained)} complaints`,
+      `${n(e.unsubscribed)} unsubscribed`,
+    ].join(' · ');
+  return (
+    <Card>
+      <div className="space-y-3">
+        {warnings.length > 0 && (
+          <div
+            role="alert"
+            className="space-y-1 rounded-lg border border-status-error/40 bg-tint-error p-3"
+          >
+            {warnings.map((w) => (
+              <p key={w} className="flex gap-2 text-ui text-status-error">
+                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span>{w}</span>
+              </p>
+            ))}
+          </div>
+        )}
+        <dl className="grid gap-2 text-sm sm:grid-cols-[12rem_1fr]">
+          <dt className="font-medium text-text-primary">Real mail (Amazon SES)</dt>
+          <dd className="tabular-nums text-text-secondary">{line(overview.emails.SES)}</dd>
+          <dt className="font-medium text-text-primary">Test mail (SES simulator)</dt>
+          <dd className="tabular-nums text-text-secondary">
+            {line(overview.emails.SIMULATOR)}
+            <span className="block text-caption text-text-muted">
+              Simulator addresses bounce and complain on purpose. SES does not count them, so they
+              never raise a warning here.
+            </span>
+          </dd>
+        </dl>
+        <details className="group rounded-md border border-border px-3 py-2">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-text-primary">
+            <ChevronDown
+              className="h-4 w-4 text-text-muted transition-transform group-open:rotate-180"
+              aria-hidden
+            />
+            Sending health: bounce and complaint rates, last 7 and 30 days
+          </summary>
+          <div className="mt-3">
+            <HealthBody h={health} />
+          </div>
+        </details>
         <p className="text-caption text-text-muted">
-          {n(data.emails.LOG.sent)} more emails went only to the test log of a test environment and
-          were delivered nowhere. They are not counted above.
+          All organizers, all time. Sent means the email provider accepted the message. Opens are
+          not tracked.
+          {overview.emails.LOG.sent > 0
+            ? ` ${n(overview.emails.LOG.sent)} more went only to a test log and were delivered nowhere.`
+            : ''}
         </p>
-      )}
-    </section>
+      </div>
+    </Card>
   );
 }
 
 function HealthBody({ h }: { h: CampaignSendingHealth }) {
-  const warnings = healthWarnings(h);
   const simAny = h.simulator.some((w) => w.accepted > 0);
   return (
     <div className="space-y-5">
-      {warnings.length > 0 && (
-        <div
-          role="alert"
-          className="space-y-1 rounded-lg border border-status-error/40 bg-tint-error p-4"
-        >
-          {warnings.map((w) => (
-            <p key={w} className="flex gap-2 text-ui text-status-error">
-              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span>{w}</span>
-            </p>
-          ))}
-        </div>
-      )}
       <div>
         <h3 className="text-ui font-semibold text-text-primary">Real mail through Amazon SES</h3>
         <p className="text-caption text-text-muted">
