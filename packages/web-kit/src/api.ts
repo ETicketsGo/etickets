@@ -7817,7 +7817,8 @@ export interface AdminCalendarResponse {
   meta: { from: string; to: string; limit: number; truncated: boolean };
 }
 /** What an admin queue can be grouped by. Which ones a given queue accepts is server-side. */
-export type AdminGroupBy = 'country' | 'organizer' | 'event' | 'currency';
+export type AdminGroupBy =
+  'country' | 'organizer' | 'event' | 'currency' | 'city' | 'category' | 'status';
 
 export interface AdminGroupRow {
   /**
@@ -7865,6 +7866,9 @@ export type AdminGroupQuery = {
   groupBy: AdminGroupBy;
   status?: string;
   q?: string;
+  /** A page of groups (events only). Without it the largest groups are returned. */
+  groupPage?: number;
+  groupPageSize?: number;
 } & AdminListFilters;
 
 /**
@@ -7901,6 +7905,10 @@ export interface AdminGroupedSummary {
   groups: AdminGroupRow[];
   /** True when there were more groups than the summary returns. The list below is still whole. */
   truncated: boolean;
+  /** Present when a page of groups was asked for. */
+  page?: number;
+  pageSize?: number;
+  totalGroups?: number;
 }
 
 export interface AdminBookingRow {

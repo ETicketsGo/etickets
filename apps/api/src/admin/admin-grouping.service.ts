@@ -39,7 +39,7 @@ export const GROUPABLE = {
   bookings: ['country', 'organizer', 'event'],
   payments: ['country', 'organizer', 'event', 'currency'],
   refunds: ['country', 'organizer', 'event', 'currency'],
-  events: ['country', 'organizer'],
+  events: ['organizer', 'country', 'city', 'category', 'status'],
   organizers: ['country'],
   settlements: ['country', 'organizer', 'event', 'currency'],
 } as const;
@@ -231,6 +231,18 @@ const SHAPES: Record<
   },
   'events:country': { from: EVENT_FROM, key: 'v.country', label: 'v.country', country: true },
   'events:organizer': { from: EVENT_FROM, key: 'o.id', label: 'o.name' },
+  /*
+    City by its whole name, ignoring case and stray spaces - the same comparison the list's city
+    filter makes - so "Hyderabad" and "hyderabad " are one group. An empty city is "not recorded".
+  */
+  'events:city': {
+    from: EVENT_FROM,
+    key: `NULLIF(LOWER(TRIM(v.city)), '')`,
+    label: `INITCAP(NULLIF(LOWER(TRIM(v.city)), ''))`,
+  },
+  'events:category': { from: EVENT_FROM, key: 'e.category', label: 'e.category' },
+  // Compared and returned as text: the column is a Postgres enum.
+  'events:status': { from: EVENT_FROM, key: 'e.status::text', label: 'e.status::text' },
   /*
     An organization's country is `registeredCountry` - where the business is registered, which is
     the answer an operator wants and the one the approval flow collects. It is nullable, because an
@@ -470,11 +482,20 @@ export class AdminGroupingService {
     resource: string,
     groupBy: string,
     filters: GroupFilters = {},
+    /**
+     * A page of groups, for a grouping that can have hundreds (events by organizer or city).
+     * Without it the summary returns the largest MAX_GROUPS, as it always has.
+     */
+    paging?: { page: number; pageSize: number },
   ): Promise<{
     resource: string;
     groupBy: string;
     groups: GroupRow[];
     truncated: boolean;
+    /** Present only when a page was asked for. */
+    page?: number;
+    pageSize?: number;
+    totalGroups?: number;
   }> {
     const allowed = (GROUPABLE as Record<string, readonly string[]>)[resource];
     if (!allowed) {
@@ -527,16 +548,33 @@ export class AdminGroupingService {
       together below. Summing mixed currencies into one number is the defect this shape exists
       to make impossible; see the payouts that once added INR and USD as rupees.
     */
+    /*
+      Largest first, then by name, then by key: a total order, so a group never appears on two
+      pages or on none when the groups are paged.
+    */
+    const take = paging ? paging.pageSize : MAX_GROUPS + 1;
+    const skip = paging ? (paging.page - 1) * paging.pageSize : 0;
     const counts = await this.prisma.$queryRawUnsafe<
       { key: string | null; label: string | null; count: bigint }[]
     >(
       `SELECT ${keySql} AS key, ${labelSql} AS label, COUNT(*)::bigint AS count
          FROM ${shape.from}${where.sql}
         GROUP BY 1, 2
-        ORDER BY COUNT(*) DESC
-        LIMIT ${MAX_GROUPS + 1}`,
+        ORDER BY COUNT(*) DESC, 2 ASC NULLS LAST, 1 ASC NULLS LAST
+        LIMIT ${Number(take)} OFFSET ${Number(skip)}`,
       ...params,
     );
+    const totalGroups = paging
+      ? Number(
+          (
+            await this.prisma.$queryRawUnsafe<{ n: bigint }[]>(
+              `SELECT COUNT(*)::bigint AS n FROM (SELECT ${keySql} AS key, ${labelSql} AS label
+                 FROM ${shape.from}${where.sql} GROUP BY 1, 2) g`,
+              ...params,
+            )
+          )[0]?.n ?? 0,
+        )
+      : undefined;
 
     const money = shape.money
       ? await this.prisma.$queryRawUnsafe<
@@ -550,8 +588,8 @@ export class AdminGroupingService {
         )
       : [];
 
-    const truncated = counts.length > MAX_GROUPS;
-    const kept = counts.slice(0, MAX_GROUPS);
+    const truncated = paging ? false : counts.length > MAX_GROUPS;
+    const kept = paging ? counts : counts.slice(0, MAX_GROUPS);
 
     const byKey = new Map<string, { currency: string; totalMinor: number }[]>();
     for (const row of money) {
@@ -574,6 +612,7 @@ export class AdminGroupingService {
         ),
       })),
       truncated,
+      ...(paging ? { page: paging.page, pageSize: paging.pageSize, totalGroups } : {}),
     };
   }
 }
