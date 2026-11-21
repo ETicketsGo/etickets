@@ -210,6 +210,15 @@ describe('integration-real-postgres: a ticket prints the venue clock first', () 
     });
     const json = (await res.json()) as any;
     token = (json.data ?? json).accessToken;
+
+    /*
+      Warm-up, not an assertion: the first GET /tickets in a fresh app pays one-off start-up
+      costs, and on a busy 2-CPU runner that alone passed a test's 5 s budget (twice, in both
+      tests that read /tickets). Paid here, inside setup's own budget; every test below still
+      makes its own request and asserts on what comes back.
+    */
+    const warm = await http('/tickets');
+    expect(warm.status).toBe(200);
   }, 180_000);
 
   afterAll(async () => {

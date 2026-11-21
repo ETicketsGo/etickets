@@ -39,6 +39,17 @@ jest.mock('@prisma/client', () => {
   };
 });
 
+/*
+  The off-site backup uploader is not under test. `seed-operation.ts` imports it at the top for
+  its backup operations, which loads the whole AWS S3 client - and `runDispatcher` resets the
+  module registry before every run, so each test paid that again (on a busy 2-CPU runner the
+  first test passed 5 s). The GST operations never call it. The dispatcher, the GST seed and the
+  recording Prisma stub above are all still real.
+*/
+jest.mock('../../prisma/backup-offsite', () => ({
+  uploadOffsite: jest.fn(() => Promise.resolve({ ok: false, skipped: true })),
+}));
+
 /** An authorisation window the dispatcher will accept (PR #214 requires one). */
 const until = () => new Date(Date.now() + 30 * 60_000).toISOString();
 
@@ -61,6 +72,17 @@ async function runDispatcher(operation: string) {
   process.env = savedEnv;
   return [...calls];
 }
+
+/*
+  One throwaway run while this file loads, so the one-off cost of compiling the seed files
+  (ts-jest type-checks them against the generated Prisma types the first time they are required)
+  is paid outside every test. That cost alone passed the 5 s budget of whichever test came first
+  on a busy 2-CPU runner. The `require` inside `runDispatcher` is synchronous, so the compile
+  happens here, at load; `beforeAll` only waits for the run's 50 ms settle and env restore.
+  Every test below still runs the dispatcher itself and asserts on its own recorded writes.
+*/
+const warmUp = runDispatcher('india-gst');
+beforeAll(() => warmUp);
 
 const creates = (c: ReturnType<typeof Array.prototype.slice>) =>
   (c as Array<{ model: string; method: string; args: { data?: { active?: boolean } } }>).filter(
