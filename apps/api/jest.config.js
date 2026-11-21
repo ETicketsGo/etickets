@@ -38,6 +38,18 @@ module.exports = {
     Jest would have chosen anyway.
   */
   maxWorkers: Math.max(2, require('node:os').cpus().length - 1),
+  /*
+    Restart a worker between test files once it holds more than this.
+
+    Each worker runs file after file in one Node process, and its heap grows as it goes (the
+    application's open handles and ts-jest's compiled modules are not all released). On a runner
+    with ~16 GB the default Node heap limit is ~4 GB and the growth fitted; on the ~7 GB
+    standard runner a private repository gets, the default limit is ~2 GB and a worker died
+    mid-suite ("allocation failure" at ~2,020 MB, then SIGTERM for its siblings and 5 s
+    timeouts in whatever was running). Recycling a grown worker keeps every test running, in
+    the same order of files, with no timeout raised and no test skipped.
+  */
+  workerIdleMemoryLimit: '1GB',
   moduleNameMapper: {
     '^@eticketsgo/shared-types$': '<rootDir>/../../../packages/shared-types/src/index.ts',
     '^@eticketsgo/validation$': '<rootDir>/../../../packages/validation/src/index.ts',

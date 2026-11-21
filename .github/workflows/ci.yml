@@ -166,9 +166,23 @@ jobs:
       # only a timeout wrapped around silence.
       #
       # Invoked directly, jest streams its progress, and a slow suite names itself.
+      # What this runner actually has. The API suite's worker count (jest.config.js) and Node's
+      # default heap limit both follow from these, so a slower or failing run can be read
+      # against them instead of guessed at.
+      - name: Runner resources
+        run: |
+          echo "cpus: $(nproc)"
+          free -m
+          node -e "console.log('node heap limit MB:', Math.round(require('v8').getHeapStatistics().heap_size_limit / 1048576))"
+
+      # `/usr/bin/time -v` reports the largest resident set of any test process (the peak), and
+      # --logHeapUsage prints each file's heap, so a memory problem names its file.
       - name: Unit tests (api)
         timeout-minutes: 20
-        run: npx jest --config apps/api/jest.config.js --ci
+        run: |
+          # GNU time when the image has it; the suite runs exactly the same either way.
+          if [ -x /usr/bin/time ]; then TIMER="/usr/bin/time -v"; else TIMER=""; fi
+          $TIMER npx jest --config apps/api/jest.config.js --ci --logHeapUsage
 
       - name: Unit tests (packages and web)
         timeout-minutes: 10
