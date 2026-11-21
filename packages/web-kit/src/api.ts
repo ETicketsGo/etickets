@@ -3492,11 +3492,14 @@ export const api = {
           `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/withdraw`,
           { method: 'POST' },
         ),
-      /** Checker (FEE_SCHEDULE_APPROVE, fresh second factor, not a maker): publish it. */
-      approve: (id: string, note?: string) =>
+      /**
+       * Checker (FEE_SCHEDULE_APPROVE, fresh second factor, not a maker): publish it. A Super
+       * Admin who made the draft passes `self` - the explicit confirmation and a reason.
+       */
+      approve: (id: string, note?: string, self?: { selfApproval: true; reason: string }) =>
         request<FeeSchedulePublished>(
           `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/approve`,
-          { method: 'POST', body: JSON.stringify(note ? { note } : {}) },
+          { method: 'POST', body: JSON.stringify({ ...(note ? { note } : {}), ...(self ?? {}) }) },
         ),
       /** Checker: send it back to its maker with a reason (5 characters or more). */
       reject: (id: string, note: string) =>
@@ -8180,7 +8183,12 @@ export interface FeeScheduleDraft {
     createdAt: string;
   }[];
   /** For the person asking: may they approve or reject it, and if not, why. */
-  viewer?: { mayDecide: boolean; independenceBlock: 'SUBMITTER' | 'CONTRIBUTOR' | null };
+  viewer?: {
+    mayDecide: boolean;
+    independenceBlock: 'SUBMITTER' | 'CONTRIBUTOR' | null;
+    /** Their own draft, and they are an active Super Admin: they may approve it themselves. */
+    maySelfApprove?: boolean;
+  };
   bands: FeeScheduleBand[];
   /** The live schedule changed after this draft was started; it cannot be published. */
   stale: boolean;

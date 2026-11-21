@@ -85,6 +85,9 @@ const versionOnly = z.object({ version: z.number().int().min(1) });
 type VersionBody = z.infer<typeof versionOnly>;
 const approveSchema = versionOnly.extend({
   note: z.string().trim().max(500).nullable().optional(),
+  // A Super Admin approving their own change confirms it and says why (self-approval.ts).
+  selfApproval: z.boolean().optional(),
+  reason: z.string().trim().max(1000).optional(),
 });
 type ApproveBody = z.infer<typeof approveSchema>;
 const rejectSchema = versionOnly.extend({

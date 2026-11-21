@@ -197,6 +197,9 @@ function store() {
   */
   const prisma = {
     ...db,
+    // Nobody here is a Super Admin: the maker-checker cases below are about ordinary admins.
+    // Super Admin self-approval is covered by self-approval.spec.ts and the Postgres suite.
+    user: { findUnique: jest.fn().mockResolvedValue({ roles: ['ADMIN'], status: 'ACTIVE' }) },
     $transaction: jest.fn(async (fn: (tx: typeof db) => Promise<unknown>) => {
       const rulesBefore = JSON.parse(JSON.stringify(rules));
       const draftsBefore = drafts.map((d) => ({ ...d }));
@@ -518,10 +521,15 @@ describe('maker-checker', () => {
       await expect(svc.reject(who, id, 'not like this')).rejects.toMatchObject({ status: 403 });
     }
     const viewer = (await svc.draft(id, 'bob')).viewer;
-    expect(viewer).toEqual({ mayDecide: false, independenceBlock: 'CONTRIBUTOR' });
+    expect(viewer).toEqual({
+      mayDecide: false,
+      independenceBlock: 'CONTRIBUTOR',
+      maySelfApprove: false,
+    });
     expect((await svc.draft(id, 'dave')).viewer).toEqual({
       mayDecide: true,
       independenceBlock: null,
+      maySelfApprove: false,
     });
     const r = await svc.approve('dave', id, 'checked against the pricing memo');
     expect(r.version).toBe(1);

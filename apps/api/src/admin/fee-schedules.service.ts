@@ -1,3 +1,4 @@
+import { isActiveSuperAdmin, selfApprovalReason, type SelfApprovalRequest } from './self-approval';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import type { FeeRule, FeeScheduleDraft, Prisma } from '@prisma/client';
@@ -215,6 +216,11 @@ export class FeeSchedulesService {
         ? {
             mayDecide: row.status === 'PENDING_APPROVAL' && blocked === null,
             independenceBlock: blocked,
+            // A maker who is an active Super Admin may approve it themselves, with a reason.
+            maySelfApprove:
+              row.status === 'PENDING_APPROVAL' &&
+              blocked !== null &&
+              (await isActiveSuperAdmin(this.prisma, viewerUserId)),
           }
         : undefined,
       bands,
@@ -471,16 +477,33 @@ export class FeeSchedulesService {
    * unique per currency in the database too, so two approvals that somehow passed the lock
    * together cannot both commit.
    */
-  async approve(actorUserId: string, id: string, note?: string) {
+  async approve(
+    actorUserId: string,
+    id: string,
+    note?: string,
+    selfApproval?: SelfApprovalRequest,
+  ) {
     const first = await this.pendingDraft(id);
-    await this.assertIndependent(actorUserId, first, 'approve');
-    const cleanNote = note?.trim() || null;
+    /*
+      A maker may approve only as an active Super Admin who confirms it and says why (see
+      self-approval.ts). Everybody else is refused exactly as before, and the refusal audited.
+    */
+    let selfApproved = false;
+    let cleanNote = note?.trim() || null;
+    if (approvalIndependenceFailure(actorUserId, first)) {
+      const superAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
+      if (!superAdmin) await this.assertIndependent(actorUserId, first, 'approve');
+      cleanNote = selfApprovalReason(superAdmin, selfApproval, () => independenceError());
+      selfApproved = true;
+    }
     const committed: { audits: AuditEntry[]; decisionId?: string } = { audits: [] };
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`fee-schedule:${first.currency}`}))`;
       const current = await tx.feeScheduleDraft.findUnique({ where: { id } });
       if (!current || current.status !== 'PENDING_APPROVAL') throw notPending();
-      if (approvalIndependenceFailure(actorUserId, current)) throw independenceError();
+      if (approvalIndependenceFailure(actorUserId, current) && !selfApproved) {
+        throw independenceError();
+      }
       const bands = current.bands as unknown as ScheduleBand[];
       const hash = bandsHash(bands);
       if (current.submittedBandsHash !== hash) {
@@ -533,6 +556,8 @@ export class FeeSchedulesService {
           submittedByUserId: current.submittedByUserId,
           note: cleanNote,
           bandsHash: hash,
+          // A Super Admin approving their own draft: said outright, never left to inference.
+          selfApproved,
         },
       };
       const published: AuditEntry = {
@@ -546,6 +571,7 @@ export class FeeSchedulesService {
           ...changes,
           submittedByUserId: current.submittedByUserId,
           approvedByUserId: actorUserId,
+          selfApproved,
           before: live.map(toScheduleBand),
           after: after.map(toScheduleBand),
         },

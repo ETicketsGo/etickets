@@ -91,6 +91,8 @@ export type PlatformFeePolicyDetail = PlatformFeePolicyView & {
   pendingDecision: PendingDecision | null;
   /** Why the person looking may not decide on what is pending: they proposed it. */
   viewerBlockedReason: 'CREATOR' | 'REQUESTER' | null;
+  /** Blocked only as its maker, and an active Super Admin: may approve it with a reason. */
+  viewerMaySelfApprove?: boolean;
 };
 
 /** The estimated effect of the pending decision on recent orders, per currency. */
@@ -253,11 +255,16 @@ export const feePolicyApi = {
     post(id, 'deactivate', body),
   impact: (id: string, days = 30) =>
     send<FeePolicyImpact>(`${BASE}/${encodeURIComponent(id)}/impact${query({ days })}`),
-  approve: (id: string, body: { version: number; note?: string }) => post(id, 'approve', body),
+  approve: (
+    id: string,
+    body: { version: number; note?: string; selfApproval?: true; reason?: string },
+  ) => post(id, 'approve', body),
   reject: (id: string, body: { version: number; note: string }) => post(id, 'reject', body),
   withdraw: (id: string, body: { version: number }) => post(id, 'withdraw', body),
-  approveDeactivation: (id: string, body: { version: number; note?: string }) =>
-    post(id, 'deactivation/approve', body),
+  approveDeactivation: (
+    id: string,
+    body: { version: number; note?: string; selfApproval?: true; reason?: string },
+  ) => post(id, 'deactivation/approve', body),
   rejectDeactivation: (id: string, body: { version: number; note: string }) =>
     post(id, 'deactivation/reject', body),
   withdrawDeactivation: (id: string, body: { version: number }) =>
