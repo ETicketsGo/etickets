@@ -377,6 +377,7 @@ describe('integration-real-postgres: organizer acquisition CRM', () => {
   let followUpId = '';
   maybe('logs outreach (never sends it) and schedules a follow-up with it', async () => {
     const due = new Date(Date.now() + 3 * 86_400_000);
+    const since = new Date();
     const r = await h.as('agentB').post(`/admin/crm/leads/${leadB}/activities`, {
       type: 'CALL',
       occurredAt: new Date().toISOString(),
@@ -390,11 +391,22 @@ describe('integration-real-postgres: organizer acquisition CRM', () => {
     const l = await h.db.crmLead.findUnique({ where: { id: leadB } });
     expect(l.nextFollowUpAt.toISOString()).toBe(due.toISOString());
     expect(l.lastActivityAt).not.toBeNull();
-    // A logged email is a record, not a message: nothing reached the notification tables.
-    const notes = await h.db.notification.count({
-      where: { userId: { in: Object.values(h.ids) } },
+    // A logged email is a record, not a message: nothing about this lead, its activity or its
+    // follow-up reached the notification tables, for anyone, while the outreach was logged.
+    //
+    // Scoped to rows that name this lead rather than to "any row for this spec's users": the
+    // specs share one database and run in parallel, and disputes, settlements and approval
+    // queues notify EVERY active admin - this spec's staff included - whenever another spec
+    // exercises them. Those rows are about other records and say nothing about the CRM.
+    const mentions = [leadB, r.json.activity.id, followUpId, `Moonlight Shows ${s}`];
+    const written = await h.db.notification.findMany({
+      where: { createdAt: { gte: since } },
+      select: { id: true, type: true, userId: true, toEmail: true, payload: true },
     });
-    expect(notes).toBe(0);
+    const aboutThisLead = written.filter((n: unknown) =>
+      mentions.some((m) => JSON.stringify(n).includes(m)),
+    );
+    expect(aboutThisLead).toEqual([]);
   });
 
   maybe(
