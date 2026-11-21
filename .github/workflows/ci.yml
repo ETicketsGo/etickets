@@ -179,6 +179,11 @@ jobs:
       # --logHeapUsage prints each file's heap, so a memory problem names its file.
       - name: Unit tests (api)
         timeout-minutes: 20
+        # Jest's processes may grow to 3 GB instead of Node's RAM-derived default (2,240 MB on
+        # the 2-CPU / 7.9 GB runner); jest.config.js recycles a worker past 2 GB. Two workers
+        # fit in the runner's RAM with room for Postgres and Redis.
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
         run: |
           # GNU time when the image has it; the suite runs exactly the same either way.
           if [ -x /usr/bin/time ]; then TIMER="/usr/bin/time -v"; else TIMER=""; fi
