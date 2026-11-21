@@ -415,9 +415,24 @@ export class AdminCampaignsController {
   }
 
   @Get('health')
-  @ApiOperation({ summary: 'Bounce and complaint rates of campaign mail.' })
+  @ApiOperation({
+    summary: 'Bounce and complaint rates of campaign mail, real mail and SES simulator apart.',
+  })
   health() {
     return this.admin.health();
+  }
+
+  @Get('overview')
+  @ApiOperation({ summary: 'Campaigns by status and emails by outcome. Counts only.' })
+  overview() {
+    return this.admin.overview();
+  }
+
+  // Declared after the fixed paths above, so "health" and "overview" are never read as an id.
+  @Get(':campaignId')
+  @ApiOperation({ summary: 'One campaign: summary, delivery counts, history. No recipients.' })
+  detail(@Param('campaignId') campaignId: string) {
+    return this.admin.detail(campaignId);
   }
 
   @Post(':campaignId/pause')

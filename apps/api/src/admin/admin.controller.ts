@@ -108,6 +108,21 @@ const taxRuleSupersedeSchema = z.object({
 type TaxRuleSupersedeBody = z.infer<typeof taxRuleSupersedeSchema>;
 
 /**
+ * The jurisdiction the cinema pricing list is filtered to, and which page.
+ *
+ * `page` is optional on purpose: without it the endpoint answers with the plain array it always
+ * returned, which the overview summary counts. Blank place fields mean "any".
+ */
+const cinemaPolicyListQuerySchema = z.object({
+  country: z.string().trim().max(80).optional(),
+  region: z.string().trim().max(120).optional(),
+  city: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+type CinemaPolicyListQuery = z.infer<typeof cinemaPolicyListQuerySchema>;
+
+/**
  * Which grouping a summary is being asked for.
  *
  * Deliberately a bare string here rather than a `z.enum`: the resource is fixed by the route, so
@@ -138,6 +153,12 @@ const groupQuerySchema = z
     eventId: idField,
     from: dayField,
     to: dayField,
+    // The event list's city. Every other queue ignores it, as its list does.
+    city: z.string().trim().max(120).optional(),
+    // A page of groups (events by organizer or city can run to hundreds). Optional: without it
+    // the summary returns the largest groups, as every other queue's does.
+    groupPage: z.coerce.number().int().min(1).max(10_000).optional(),
+    groupPageSize: z.coerce.number().int().min(1).max(100).optional(),
   })
   .superRefine(refineDateOrder);
 type GroupQuery = z.infer<typeof groupQuerySchema>;
@@ -265,9 +286,14 @@ export class AdminController {
 
   @Get('grouped/events')
   @RequiresAdmin(AdminPermission.EVENT_REVIEW)
-  @ApiOperation({ summary: 'Events grouped by country or organizer (admin).' })
+  @ApiOperation({ summary: 'Events grouped by organizer, country, city, category or status.' })
   groupedEvents(@Query(new ZodValidationPipe(groupQuerySchema)) q: GroupQuery) {
-    return this.grouping.grouped('events', q.groupBy, q);
+    return this.grouping.grouped(
+      'events',
+      q.groupBy,
+      q,
+      q.groupPage ? { page: q.groupPage, pageSize: q.groupPageSize ?? 20 } : undefined,
+    );
   }
 
   @Get('grouped/organizers')
@@ -372,9 +398,14 @@ export class AdminController {
   */
   @Get('cinema-pricing-policies')
   @RequiresAdmin(AdminPermission.PLATFORM_CONFIG_READ)
-  @ApiOperation({ summary: 'Every cinema pricing policy, all statuses (admin).' })
-  cinemaPricingPolicies() {
-    return this.cinemaPolicies.list();
+  @ApiOperation({
+    summary:
+      'Cinema pricing policies in a jurisdiction, all statuses; paged with filter choices when `page` is sent (admin).',
+  })
+  cinemaPricingPolicies(
+    @Query(new ZodValidationPipe(cinemaPolicyListQuerySchema)) q: CinemaPolicyListQuery,
+  ) {
+    return this.cinemaPolicies.list(q);
   }
 
   @Get('cinema-pricing-policies/inspect')

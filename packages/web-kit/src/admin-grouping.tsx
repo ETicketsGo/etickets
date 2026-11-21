@@ -57,6 +57,9 @@ const LABELS: Record<AdminGroupBy, string> = {
   organizer: 'Organizer',
   event: 'Event',
   currency: 'Currency',
+  city: 'City',
+  category: 'Category',
+  status: 'Status',
 };
 
 export function GroupedSummary({
