@@ -241,11 +241,20 @@ describe('integration-real-postgres: a ticket prints the venue clock first', () 
     await app?.close();
   }, 180_000);
 
+  /*
+    Each test makes real HTTP calls through the whole app. Jest's default 5 s budget is for unit
+    tests; on the 2-CPU CI runner two such calls passed it (2026-11-25, twice). 30 s, like the
+    other whole-app HTTP specs; every assertion is unchanged.
+  */
   const maybe = (name: string, fn: () => Promise<void>) =>
-    it(name, async () => {
-      if (!available) return;
-      await fn();
-    });
+    it(
+      name,
+      async () => {
+        if (!available) return;
+        await fn();
+      },
+      30_000,
+    );
 
   maybe('the fixture really is a cinema left at the Kolkata default', async () => {
     const booking = await db!.booking.findUnique({
