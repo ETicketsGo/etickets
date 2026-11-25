@@ -11,6 +11,7 @@ import { AppException, ErrorCodes } from '../../common/errors';
 import type { RequestUser } from '../../common/decorators';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { RazorpayMethodsService } from './razorpay-methods.service';
+import { checkoutTimeoutSeconds, MIN_CHECKOUT_SECONDS } from './checkout-window';
 
 /** Booking shape the order flow needs (loaded by PaymentsService.createIntent). */
 export interface RazorpayBookingContext {
@@ -20,6 +21,8 @@ export interface RazorpayBookingContext {
   buyerName: string;
   buyerEmail: string;
   userId: string | null;
+  /** When the seats stop being held. Sets Checkout's timeout; absent only in older callers. */
+  holdExpiresAt?: Date;
 }
 
 /** Client-safe Razorpay Checkout payload (NEVER contains the key secret). */
@@ -42,6 +45,13 @@ export interface RazorpayCheckoutPayload {
      * UPI App" (QR on desktop, intent on mobile). False whenever that is not KNOWN to be true.
      */
     upiEnabled: boolean;
+    /**
+     * Seconds Checkout may stay open: the hold time left, less a safety margin. Passed to
+     * Checkout as its `timeout` so the gateway closes before the seats are released.
+     */
+    timeoutSeconds?: number;
+    /** When the seats stop being held, for the countdown beside the payment button. */
+    holdExpiresAt?: string;
   };
 }
 
@@ -78,6 +88,19 @@ export class RazorpayOrderService {
     split: MarketplaceSplit,
     metadata: Record<string, string>,
   ): Promise<RazorpayCheckoutPayload> {
+    /*
+      Refused before any order exists when there is not time left to pay. An order opened now
+      could be paid after the seats are released - Razorpay orders cannot be closed - which is
+      the 2026-11-25 incident exactly. See `checkout-window.ts`.
+    */
+    if (booking.holdExpiresAt && checkoutTimeoutSeconds(booking.holdExpiresAt) === 0) {
+      throw new AppException(
+        ErrorCodes.BOOKING_EXPIRED,
+        `Your seats are held for less than ${MIN_CHECKOUT_SECONDS} more seconds, which is not enough time to pay. Please start again to hold them afresh.`,
+        HttpStatus.CONFLICT,
+        { bookingId: booking.id },
+      );
+    }
     const existing = await this.prisma.payment.findUnique({ where: { bookingId: booking.id } });
     // Retry-safe: a pending order already exists → return it, never a second payable order.
     if (existing?.providerOrderId && existing.status === PaymentStatus.PROCESSING) {
@@ -255,6 +278,12 @@ export class RazorpayOrderService {
         },
         callbackUrl,
         upiEnabled,
+        ...(booking.holdExpiresAt
+          ? {
+              timeoutSeconds: checkoutTimeoutSeconds(booking.holdExpiresAt),
+              holdExpiresAt: booking.holdExpiresAt.toISOString(),
+            }
+          : {}),
       },
     };
   }

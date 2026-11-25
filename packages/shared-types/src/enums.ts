@@ -450,6 +450,14 @@ export const NotificationType = {
    * about what their organization pays the platform, and losing the plan is the consequence.
    */
   BILLING_PAYMENT_FAILED: 'BILLING_PAYMENT_FAILED',
+  /**
+   * A payment arrived for a booking that could no longer take it (2026-11-25: a UPI payment
+   * approved after the hold lapsed). `payload.stage` says which of four things the buyer is
+   * being told: RECEIVED (money safe, being sorted out), REFUND_INITIATED, REFUND_COMPLETED,
+   * REFUND_DELAYED. Never sent for a booking that was restored: that buyer gets the ordinary
+   * BOOKING_CONFIRMED, from the confirmation itself.
+   */
+  LATE_PAYMENT_UPDATE: 'LATE_PAYMENT_UPDATE',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

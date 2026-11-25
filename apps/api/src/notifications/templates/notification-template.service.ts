@@ -769,6 +769,28 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   },
 
   /*
+    Money that reached us after its booking ended (2026-11-25). One type, four stages; the
+    refund reference is printed whenever there is one, because it is what a bank traces.
+  */
+  [NotificationType.LATE_PAYMENT_UPDATE]: (l, p) => {
+    const raw = str(p, 'stage', 'RECEIVED');
+    const stage =
+      raw === 'REFUND_INITIATED' || raw === 'REFUND_COMPLETED' || raw === 'REFUND_DELAYED'
+        ? raw
+        : 'RECEIVED';
+    const refundId = str(p, 'refundId').trim();
+    const values = {
+      event: str(p, 'eventTitle', '-'),
+      amount: moneyValue(l, p, 'amountMinor'),
+      refund: refundId ? t(l, 'emails.LATE_PAYMENT_UPDATE.refundRef', { refundId }) : '',
+    };
+    return {
+      subject: t(l, `emails.LATE_PAYMENT_UPDATE.${stage}.subject`, values),
+      body: t(l, `emails.LATE_PAYMENT_UPDATE.${stage}.body`, values),
+    };
+  },
+
+  /*
     The support mailbox's copy of a form message. Composed in support-request.ts, which the
     email view also reads, so the text part and the HTML part name the same facts.
   */

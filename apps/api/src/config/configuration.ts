@@ -236,6 +236,19 @@ const envSchema = z.object({
   */
   COUPONS_ENABLED: z.enum(['true', 'false']).default('true'),
   BOOKING_HOLD_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+  /*
+    ── WHAT HAPPENS TO MONEY THAT ARRIVES AFTER ITS BOOKING ENDED ─────────────────────
+    A capture no booking can take (the hold lapsed, the buyer paid twice) is always recorded,
+    verified with the provider and watched for a refund made in the provider dashboard. This
+    says who decides what happens next (`LateCaptureService`):
+      AUTO    restore the booking when its stock, price and show still allow it, otherwise refund
+              the full amount paid (fees included), once, with the provider checked first;
+      MANUAL  nothing is sent or issued without a person (Admin console > Finance
+              reconciliation), who is alerted;
+      OFF     the pre-2026-11-25 behaviour: a finance discrepancy only.
+    MANUAL by default: turning on automatic refunds in an environment is a decision.
+  */
+  LATE_CAPTURE_MODE: z.enum(['AUTO', 'MANUAL', 'OFF']).default('MANUAL'),
 
   /*
     ── HOW MUCH ONE BUYER MAY HOLD AT ONCE ────────────────────────────────────────────

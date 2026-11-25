@@ -336,7 +336,9 @@
     "paymentsActivatingBodyGeneric": "Online payment will be available here soon. Your seats are not charged and no payment has been taken.",
     "paymentsActivatingOperator": "ETicketsGo is operated in India by {entity}, Hyderabad, Telangana, India. Our payment gateway application is in progress.",
     "paymentsOrganizerNotReadyTitle": "This organizer cannot take card payments yet",
-    "paymentsOrganizerNotReadyBody": "The organizer is still setting up payments for this event. Your seats are not charged and no payment has been taken. Cancel the booking to release the seats, or try again later."
+    "paymentsOrganizerNotReadyBody": "The organizer is still setting up payments for this event. Your seats are not charged and no payment has been taken. Cancel the booking to release the seats, or try again later.",
+    "checkoutTimedOut": "Time ran out to pay before your seats were released. If money left your account, it is safe: we will either confirm your booking or refund you in full, and email you either way.",
+    "holdTooShort": "There is not enough time left on your hold to pay. Please start again to hold your seats afresh."
   },
   "confirmation": {
     "steps": {
@@ -1270,5 +1272,30 @@
     "invalidTitle": "This link does not work",
     "invalidLead": "Use the link in your latest email, or change your email settings in your account.",
     "error": "We could not do that. Please try again."
+  },
+  "latePayment": {
+    "verifyingTitle": "Checking your payment",
+    "verifyingBody": "Your payment app says you paid. We are confirming it with the payment provider. This usually takes under a minute. Please do not pay again.",
+    "RECEIVED": {
+      "title": "We received your payment",
+      "body": "Your payment of {amount} reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you when the refund is on its way. You do not need to do anything."
+    },
+    "CONFIRMED": {
+      "title": "Your booking is confirmed",
+      "body": "Your payment of {amount} arrived after your hold ended, and your tickets were still available, so your booking has been confirmed."
+    },
+    "REFUND_INITIATED": {
+      "title": "Your refund has started",
+      "body": "Your payment of {amount} reached us after your booking had ended, so no tickets were issued. We have refunded the full amount, including all fees. Refunds to UPI usually arrive within 5 to 7 working days, and to cards within 5 to 10."
+    },
+    "REFUND_COMPLETED": {
+      "title": "Your refund is complete",
+      "body": "Your refund of {amount} has been processed. If you do not see it within a few working days, your bank can trace it with the reference below."
+    },
+    "REFUND_DELAYED": {
+      "title": "Your refund needs our attention",
+      "body": "Your refund of {amount} is taking longer than it should. Our team has been told and is sorting it out. Contact support if you have any questions, quoting the reference below."
+    },
+    "refundRef": "Refund reference: {refundId}"
   }
 }

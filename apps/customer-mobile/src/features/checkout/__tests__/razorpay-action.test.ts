@@ -155,3 +155,25 @@ describe('followPaymentAction with a Razorpay order', () => {
     expect(mockOpen).not.toHaveBeenCalled();
   });
 });
+
+/*
+  2026-11-25: a UPI payment was approved 3.5 minutes after the seat hold lapsed. The server now
+  sends how long Checkout may stay open, and the app hands it to the native sheet as `timeout`.
+*/
+describe('the native sheet closes before the seats do', () => {
+  it('passes the server timeout to Razorpay', async () => {
+    mockOpen.mockResolvedValue(signed);
+    const withTimeout = paymentIntentSchema.parse({
+      ...apiResponse,
+      razorpay: { ...apiResponse.razorpay, timeoutSeconds: 540 },
+    });
+    await followPaymentAction(withTimeout, 'etickets://booking/bk_1', 'bk_1');
+    expect(mockOpen.mock.calls[0][0]).toMatchObject({ timeout: 540 });
+  });
+
+  it('passes no timeout when an older API sent none', async () => {
+    mockOpen.mockResolvedValue(signed);
+    await followPaymentAction(intent(), 'etickets://booking/bk_1', 'bk_1');
+    expect(mockOpen.mock.calls[0][0]).not.toHaveProperty('timeout');
+  });
+});

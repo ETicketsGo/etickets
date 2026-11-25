@@ -75,6 +75,7 @@ export type {
   GuestReceiptDocument,
   GuestReceiptsView,
   GuestBookingClaim,
+  LatePaymentView,
   PayoutProviderEntry,
   PayoutProviderSummary,
 } from '@eticketsgo/shared-types';
@@ -3730,7 +3731,41 @@ export const api = {
           method: 'POST',
           body: JSON.stringify({ notes }),
         }),
+      /** Mark an item seen, without claiming anything about the money. It stays open. */
+      acknowledge: (id: string, notes: string) =>
+        request<DiscrepancyRow>(`/admin/payments/finance/discrepancies/${id}/acknowledge`, {
+          method: 'POST',
+          body: JSON.stringify({ notes }),
+        }),
+      /** Read-only audit: customer-money items closed without provider evidence. */
+      resolvedWithoutEvidence: () =>
+        request<DiscrepancyRow[]>('/admin/payments/finance/resolved-without-evidence'),
       csvUrl: () => `${apiUrl()}/admin/payments/finance/discrepancies.csv`,
+      /** Captured payments no booking applied, and the work of returning or applying them. */
+      lateCaptures: {
+        list: () => request<LateCaptureRow[]>('/admin/payments/late-captures'),
+        forDiscrepancy: (discrepancyId: string) =>
+          request<LateCaptureRow | null>(
+            `/admin/payments/late-captures/by-discrepancy/${discrepancyId}`,
+          ),
+        start: (discrepancyId: string) =>
+          request<LateCaptureRow>(
+            `/admin/payments/late-captures/from-discrepancy/${discrepancyId}`,
+            {
+              method: 'POST',
+            },
+          ),
+        /** Needs a fresh second factor (the shared client asks) and a written reason. */
+        decide: (id: string, decision: 'REFUND' | 'RESTORE', reason: string) =>
+          request<LateCaptureRow>(`/admin/payments/late-captures/${id}/decide`, {
+            method: 'POST',
+            body: JSON.stringify({ decision, reason }),
+          }),
+        recheck: (id: string) =>
+          request<LateCaptureRow>(`/admin/payments/late-captures/${id}/recheck`, {
+            method: 'POST',
+          }),
+      },
     },
     support: (
       params?: PageParams & {
@@ -4218,6 +4253,8 @@ export interface BookingDetail {
   reference: string | null;
   status: string;
   holdExpiresAt: string;
+  /** A payment that reached us after this booking ended, and its refund. Absent on older APIs. */
+  latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;
@@ -7283,6 +7320,14 @@ export interface RazorpayCheckout {
    * App" (QR / intent). Optional: an older API omits it, which means "do not add the block".
    */
   upiEnabled?: boolean;
+  /**
+   * Seconds Checkout may stay open: the hold left, less a safety margin. Passed as Checkout's
+   * `timeout` so the gateway closes before the seats are released (2026-11-25). Optional: an
+   * older API omits it.
+   */
+  timeoutSeconds?: number;
+  /** When the seats stop being held. */
+  holdExpiresAt?: string;
 }
 /** What `/payments/availability/:bookingId` answers. */
 export interface PaymentAvailability {
@@ -8445,7 +8490,54 @@ export interface DiscrepancyRow {
   status: DiscrepancyStatusValue;
   assignedToUserId: string | null;
   resolutionNotes: string | null;
+  /**
+   * How far a person has got, short of resolving: ACKNOWLEDGED, INVESTIGATING, RECOVERY_PENDING,
+   * REFUND_PENDING, FINANCIALLY_RESOLVED. Absent on an older API.
+   */
+  workflowState?: string | null;
+  /** The provider facts a customer-money item was resolved on; null when it never was. */
+  evidence?: Record<string, unknown> | null;
+  resolvedAt?: string | null;
   createdAt: string;
+}
+
+export type LateCaptureState =
+  | 'DETECTED'
+  | 'AWAITING_DECISION'
+  | 'RESTORED'
+  | 'REFUND_SENDING'
+  | 'REFUND_PENDING'
+  | 'REFUND_PROCESSED'
+  | 'REFUND_FAILED'
+  | 'MANUAL_REVIEW';
+
+/** A captured payment no booking applied (paid after the hold lapsed, or paid twice). */
+export interface LateCaptureRow {
+  id: string;
+  kind: 'UNPAYABLE_BOOKING' | 'DUPLICATE_CAPTURE';
+  provider: string;
+  providerPaymentId: string;
+  providerOrderId: string | null;
+  bookingId: string;
+  amountMinor: number;
+  currency: string;
+  state: LateCaptureState;
+  stateReason: string | null;
+  decidedBy: string | null;
+  attempts: number;
+  lastError: string | null;
+  nextAttemptAt: string;
+  refundKey: string | null;
+  providerRefundId: string | null;
+  providerRefundStatus: string | null;
+  refundedMinor: number;
+  refundInitiatedAt: string | null;
+  refundProcessedAt: string | null;
+  restoredAt: string | null;
+  notifiedStages: string[];
+  discrepancyId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 export interface AgingBucket {
   bucket: string;

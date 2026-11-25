@@ -170,6 +170,16 @@ export interface PaymentStatusResult {
   status: PaymentLifecycleStatus;
   amountMinor: number;
   currency: string;
+  /**
+   * The provider's own status word, where it carries more than `status` can. Razorpay's
+   * `created` (a UPI request sent to the buyer's app and not yet answered) maps to
+   * REQUIRES_PAYMENT, and the expiry guard needs to tell it apart from no attempt at all.
+   */
+  rawStatus?: string;
+  /** The provider order this payment was made against - proof it belongs to our checkout. */
+  orderId?: string | null;
+  /** When the provider created the payment attempt. */
+  createdAt?: Date | null;
 }
 
 export interface CaptureInput {

@@ -3,21 +3,38 @@ import type { PaymentStatusResult } from '../provider/payment-provider.interface
 /**
  * What the provider says about an order whose booking is about to be thrown away.
  *
- * Three answers, not two. "No payment" and "I could not ask" look the same from the
+ * Four answers, not two. "No payment" and "I could not ask" look the same from the
  * database and mean opposite things: one is an abandoned cart, the other is possibly a
  * captured payment we have not heard about yet. Collapsing them is the defect this type
  * exists to prevent - see `docs/incidents/2026-10-06-payment-capture-without-confirmation.md`.
+ *
+ * `in_progress` is the 2026-11-25 lesson. At the moment the sweep asked, the buyer's UPI
+ * request was sitting unanswered in their app: Razorpay listed it as `created`, which this
+ * read as "nobody paid", and the seats went back on sale 3.5 minutes before the buyer approved
+ * it. An attempt the buyer can still complete is not an abandoned cart either.
  */
 export type CapturedPaymentVerdict =
-  /** The provider has no successful payment for this order. The hold may be released. */
+  /** The provider has no payment for this order that can still succeed. Release is allowed. */
   | { kind: 'none' }
   /** The provider holds the buyer's money. The hold must NOT be released as abandoned. */
   | { kind: 'captured'; providerRef: string; amountMinor: number; currency: string }
+  /**
+   * An attempt that may still succeed: authorized and awaiting capture, or a UPI request the
+   * buyer has not answered yet. Worth keeping the seats for, for a bounded time.
+   */
+  | { kind: 'in_progress'; providerRef: string; reason: string }
   /** We could not get an answer. Not evidence of no payment, so release is not permitted. */
   | { kind: 'unverifiable'; reason: string };
 
 /** Provider payment states that mean the money has actually been taken. */
 const SETTLED = new Set(['CAPTURED', 'SUCCEEDED']);
+
+/**
+ * Raw provider states of an attempt that has not finished. Razorpay: `created` is a payment
+ * started and not yet authorized (a UPI collect or intent awaiting the buyer); `pending` is
+ * not a payment status Razorpay documents, but is listed so a provider that uses it is safe.
+ */
+const UNFINISHED_RAW = new Set(['created', 'pending']);
 
 /**
  * Classify an order from the payments the provider lists against it.
@@ -28,7 +45,8 @@ const SETTLED = new Set(['CAPTURED', 'SUCCEEDED']);
  *
  * An order can carry several payment attempts (a failed card, then a successful UPI). Any
  * settled attempt makes the order paid, so the first settled one is what is returned; the
- * failed siblings are not evidence of anything.
+ * failed siblings are not evidence of anything. Failing that, any authorized or unfinished
+ * attempt makes it in progress.
  */
 export function verdictFromOrderPayments(
   payments: PaymentStatusResult[] | null,
@@ -36,11 +54,31 @@ export function verdictFromOrderPayments(
 ): CapturedPaymentVerdict {
   if (payments === null) return { kind: 'unverifiable', reason };
   const settled = payments.find((p) => SETTLED.has(p.status));
-  if (!settled) return { kind: 'none' };
-  return {
-    kind: 'captured',
-    providerRef: settled.providerRef,
-    amountMinor: settled.amountMinor,
-    currency: settled.currency,
-  };
+  if (settled) {
+    return {
+      kind: 'captured',
+      providerRef: settled.providerRef,
+      amountMinor: settled.amountMinor,
+      currency: settled.currency,
+    };
+  }
+  const authorized = payments.find((p) => p.status === 'AUTHORIZED');
+  if (authorized) {
+    return {
+      kind: 'in_progress',
+      providerRef: authorized.providerRef,
+      reason: 'a payment is authorized and awaiting capture',
+    };
+  }
+  const unfinished = payments.find(
+    (p) => p.rawStatus !== undefined && UNFINISHED_RAW.has(p.rawStatus.toLowerCase()),
+  );
+  if (unfinished) {
+    return {
+      kind: 'in_progress',
+      providerRef: unfinished.providerRef,
+      reason: 'a payment was started and the buyer has not finished it yet',
+    };
+  }
+  return { kind: 'none' };
 }

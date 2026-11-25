@@ -102,6 +102,42 @@ export function expiryFoundCaptureAlert(input: {
   };
 }
 
+/**
+ * A captured payment no booking applied needs a person: automatic handling is off, the
+ * provider's facts did not match, the refund failed, or it is taking too long.
+ */
+export function lateCaptureAttentionAlert(input: {
+  lateCaptureId: string;
+  bookingId: string;
+  provider: string;
+  providerPaymentId: string;
+  amountMinor: number;
+  currency: string;
+  state: string;
+  reason: string;
+}): OpsAlert {
+  return {
+    kind: 'LATE_CAPTURE_ATTENTION',
+    // Per payment AND state, so a refund failing after a decision request still alerts.
+    key: `${input.providerPaymentId}:${input.state}`,
+    summary: `Customer payment ${input.providerPaymentId} needs attention: ${input.state}`,
+    facts: {
+      lateCaptureId: input.lateCaptureId,
+      bookingId: input.bookingId,
+      provider: input.provider,
+      providerPaymentId: input.providerPaymentId,
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      state: input.state,
+      reason: input.reason.slice(0, 300),
+    },
+    where:
+      'Admin console > Finance reconciliation: open the item for this payment. It shows the ' +
+      'booking, the provider payment and refund, and the actions you can take. Nothing has been ' +
+      'refunded twice: every refund is checked against the provider first.',
+  };
+}
+
 /** A new open item in the finance reconciliation queue. */
 export function discrepancyOpenedAlert(input: {
   discrepancyId: string;

@@ -21,8 +21,23 @@ export type ExpiryGuardOutcome = 'release' | 'recovered' | 'hold_back';
 /** The booking fields the guard needs; a subset of the sweep's candidate rows. */
 export interface GuardableBooking {
   id: string;
+  /** When the hold lapsed; bounds how long an in-flight attempt may keep the seats. */
+  holdExpiresAt?: Date;
   payment: { provider: string; status: string; providerOrderId: string | null } | null;
 }
+
+/**
+ * How long past its hold a booking keeps its seats while the provider shows a payment attempt
+ * that may still succeed (a UPI request awaiting the buyer, or an authorization awaiting
+ * capture).
+ *
+ * Razorpay marks an unanswered attempt failed after about 10 minutes, and its Checkout closes
+ * 30 seconds before the hold (`checkout-window.ts`), so 15 minutes covers a buyer who is
+ * mid-approval in their UPI app when the hold runs out - the 2026-11-25 buyer finished 3.5
+ * minutes after it. Bounded so one stuck attempt cannot hold stock for ever; a capture that
+ * lands later still is handled by `LateCaptureService`, which restores or refunds it.
+ */
+export const IN_FLIGHT_GRACE_MS = 15 * 60_000;
 
 /**
  * Stops a captured payment being discarded as an abandoned cart.
@@ -113,6 +128,29 @@ export class PendingPaymentRecoveryService {
 
     if (verdict.kind === 'none') {
       this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_no_capture');
+      return 'release';
+    }
+
+    if (verdict.kind === 'in_progress') {
+      const lapsed = booking.holdExpiresAt?.getTime() ?? 0;
+      if (Date.now() < lapsed + IN_FLIGHT_GRACE_MS) {
+        this.logger.warn(
+          `Holding back expiry of booking ${booking.id}: ${payment.provider} order ${orderId} ` +
+            `has an attempt in flight (${verdict.providerRef}: ${verdict.reason}). Seats stay ` +
+            'held so the buyer can finish paying.',
+        );
+        this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_attempt_in_flight');
+        return 'hold_back';
+      }
+      /*
+        Past the grace: released. If the attempt is captured after all, that capture reaches
+        `recordUnappliedCapture` and the late-capture workflow restores or refunds it.
+      */
+      this.logger.warn(
+        `Releasing booking ${booking.id} past its in-flight grace: ${payment.provider} attempt ` +
+          `${verdict.providerRef} is still unfinished (${verdict.reason}).`,
+      );
+      this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_in_flight_grace_over');
       return 'release';
     }
 

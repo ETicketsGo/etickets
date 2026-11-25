@@ -41,6 +41,12 @@ import {
 import { useMounted } from '@/lib/use-mounted';
 import { Link } from '@/i18n/navigation';
 import { useTranslations } from 'next-intl';
+import {
+  MIN_SECONDS_TO_PAY,
+  closedByTimeout,
+  razorpayTimeoutOption,
+} from '@/components/payment/razorpay-timing';
+import { LatePaymentNotice } from '@/components/payment/late-payment-notice';
 
 // The same step names as the confirmation screen, from the same messages.
 const BOOKING_STEPS = ['tickets', 'payment', 'confirmation', 'ticket'] as const;
@@ -64,6 +70,21 @@ function isExternalUrl(url: string | undefined): boolean {
 }
 
 /** Live mm:ss countdown to the hold expiry. */
+/** Whole seconds of hold left; Infinity when there is no deadline to count down to. */
+function holdSecondsLeft(expiresAt: string | null | undefined): number {
+  if (!expiresAt) return Number.POSITIVE_INFINITY;
+  return Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000);
+}
+
+/** The pay button refused locally, or the API refused (BOOKING_EXPIRED): too little hold left. */
+function holdTooShort(): Error {
+  return Object.assign(new Error('hold too short to pay'), { code: 'HOLD_TOO_SHORT' });
+}
+function isHoldTooShort(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === 'HOLD_TOO_SHORT' || code === 'BOOKING_EXPIRED';
+}
+
 function useCountdown(expiresAt: string | undefined) {
   const [remaining, setRemaining] = useState<number>(() =>
     expiresAt ? Math.max(0, new Date(expiresAt).getTime() - Date.now()) : 0,
@@ -301,6 +322,11 @@ function AccountPayment() {
 
   const pay = useMutation({
     mutationFn: async () => {
+      /*
+        Too little hold left to pay: the gateway is not opened. An order opened now could be
+        paid after the seats are released (2026-11-25), so the buyer starts again instead.
+      */
+      if (holdSecondsLeft(booking?.holdExpiresAt) < MIN_SECONDS_TO_PAY) throw holdTooShort();
       const payResult = await api.payBooking(id);
       const { clientActionUrl } = payResult;
       if (isExternalUrl(clientActionUrl)) {
@@ -329,6 +355,8 @@ function AccountPayment() {
           name: rzp.name,
           description: rzp.description,
           prefill: rzp.prefill,
+          // Closes before the seats are released; see razorpay-timing.ts.
+          ...razorpayTimeoutOption(rzp.timeoutSeconds),
           /*
             "Pay by any UPI App" first — a scannable QR on desktop, the installed UPI apps on
             mobile — with cards, netbanking and wallets still listed below it.
@@ -364,7 +392,9 @@ function AccountPayment() {
                 // Verified signature only — the confirmation page keeps polling
                 // until the signed webhook actually confirms the booking.
                 qc.invalidateQueries({ queryKey: ['booking', id] });
-                router.push(`/booking/${id}/confirmation`);
+                // `paid=1`: the buyer's app reported a payment, so the next page keeps asking
+                // the server for a few minutes even if the booking has ended meanwhile.
+                router.push(`/booking/${id}/confirmation?paid=1`);
               } catch {
                 setError(k('verifyFailed'));
               }
@@ -372,7 +402,12 @@ function AccountPayment() {
           },
           modal: {
             ondismiss: () => {
-              if (!failed) setError(k('paymentCancelled'));
+              if (failed) return;
+              setError(
+                closedByTimeout(openedAt, rzp.timeoutSeconds, Date.now())
+                  ? k('checkoutTimedOut')
+                  : k('paymentCancelled'),
+              );
             },
           },
         });
@@ -387,6 +422,7 @@ function AccountPayment() {
           failed = true;
           setError(k(`failure.${razorpayFailureReason(response.error)}`));
         });
+        const openedAt = Date.now();
         checkout.open();
         return { redirected: true as const };
       }
@@ -414,6 +450,10 @@ function AccountPayment() {
       }
       // The API returns 402 for a declined/insufficient-funds payment — tell the
       // buyer specifically so they can try another method (see all-exceptions.filter).
+      if (isHoldTooShort(err)) {
+        setError(k('holdTooShort'));
+        return;
+      }
       const status = (err as { status?: number }).status;
       setError(status === 402 ? k('failure.CARD_DECLINED') : k('paymentFailed'));
     },
@@ -706,6 +746,10 @@ function AccountPayment() {
 
           {expired ? (
             <div className="mt-5 space-y-3 text-center">
+              {/* Money that arrived after the hold: what became of it, before anything else. */}
+              <div className="text-left">
+                <LatePaymentNotice latePayment={booking.latePayment} />
+              </div>
               <p className="text-brand-ui text-brand-ink-2">{k('ticketsReleased')}</p>
               <Link
                 href={`/events/${booking.event.slug}`}
@@ -874,6 +918,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
 
   const pay = useMutation({
     mutationFn: async () => {
+      if (holdSecondsLeft(view?.holdExpiresAt) < MIN_SECONDS_TO_PAY) throw holdTooShort();
       const payResult = await api.payGuestBooking(id, anonSession);
       const { clientActionUrl } = payResult;
       if (isExternalUrl(clientActionUrl)) {
@@ -893,6 +938,8 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           name: rzp.name,
           description: rzp.description,
           prefill: rzp.prefill,
+          // Closes before the seats are released; see razorpay-timing.ts.
+          ...razorpayTimeoutOption(rzp.timeoutSeconds),
           ...(rzp.upiEnabled
             ? {
                 config: {
@@ -911,11 +958,16 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
             : {}),
           handler: () => {
             qc.invalidateQueries({ queryKey: ['guest-booking', id] });
-            router.push(`/booking/${id}/confirmation`);
+            router.push(`/booking/${id}/confirmation?paid=1`);
           },
           modal: {
             ondismiss: () => {
-              if (!failed) setError(k('paymentCancelled'));
+              if (failed) return;
+              setError(
+                closedByTimeout(openedAt, rzp.timeoutSeconds, Date.now())
+                  ? k('checkoutTimedOut')
+                  : k('paymentCancelled'),
+              );
             },
           },
         });
@@ -923,6 +975,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           failed = true;
           setError(k(`failure.${razorpayFailureReason(response.error)}`));
         });
+        const openedAt = Date.now();
         checkout.open();
         return { redirected: true as const };
       }
@@ -940,6 +993,10 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
       // No gateway can take this currency yet: state, not a failure. See the signed-in view.
       if (block.fromError(err)) {
         setError(null);
+        return;
+      }
+      if (isHoldTooShort(err)) {
+        setError(k('holdTooShort'));
         return;
       }
       const status = (err as { status?: number }).status;
@@ -1073,6 +1130,10 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
 
           {expired ? (
             <div className="mt-5 space-y-3 text-center">
+              {/* Money that arrived after the hold: what became of it, before anything else. */}
+              <div className="text-left">
+                <LatePaymentNotice latePayment={view.latePayment} />
+              </div>
               <p className="text-brand-ui text-brand-ink-2">{k('ticketsReleased')}</p>
               <Link
                 href={`/events/${view.event.slug}`}
