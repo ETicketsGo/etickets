@@ -282,7 +282,7 @@ export default function FinanceReconciliationPage() {
       {(unproven.data?.length ?? 0) > 0 && (
         <div
           role="alert"
-          className="rounded-lg border border-border-strong bg-surface-raised p-4 text-body-sm"
+          className="rounded-lg border border-border-strong bg-background-elevated p-4 text-body"
         >
           <p className="font-semibold text-text-primary">
             {unproven.data!.length === 1

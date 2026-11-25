@@ -108,7 +108,7 @@ export function LatePaymentPanel({ row, mayAct }: { row: DiscrepancyRow; mayAct:
 
   if (!c) {
     return (
-      <div className="rounded-md border border-border-subtle p-3 text-caption">
+      <div className="rounded-md border border-border p-3 text-caption">
         <p className="text-text-secondary">
           This customer payment has no recovery record yet (it arrived before recovery existed).
           Start one to check it with the provider. Nothing is refunded until you decide.
@@ -147,7 +147,7 @@ export function LatePaymentPanel({ row, mayAct }: { row: DiscrepancyRow; mayAct:
   const recommendsRestore = /issue the tickets/i.test(c.stateReason ?? '');
 
   return (
-    <div className="space-y-2 rounded-md border border-border-subtle p-3 text-caption">
+    <div className="space-y-2 rounded-md border border-border p-3 text-caption">
       <div className="flex flex-wrap items-center gap-2">
         <StatusPill tone={STATE_TONE[c.state]}>{STATE_LABEL[c.state]}</StatusPill>
         {c.kind === 'DUPLICATE_CAPTURE' && <span className="text-text-muted">Second charge</span>}
