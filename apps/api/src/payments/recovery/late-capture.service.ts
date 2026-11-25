@@ -211,6 +211,9 @@ export class LateCaptureService {
     if (!booking) {
       return this.toManualReview(row, `Booking ${row.bookingId} no longer exists.`);
     }
+    if (appliedTo(booking, row.providerPaymentId)) {
+      return this.toManualReview(row, APPLIED_REASON, { quiet: true });
+    }
 
     const restore =
       row.kind === 'DUPLICATE_CAPTURE'
@@ -362,6 +365,8 @@ export class LateCaptureService {
     const fresh = await this.prisma.lateCapture.findUniqueOrThrow({ where: { id: row.id } });
     await this.setState(fresh, 'RESTORED', 'The booking was restored and its tickets issued.', {
       restoredAt: new Date(),
+      // The buyer was sent the ordinary booking confirmation, by the confirmation itself.
+      notifiedStages: { push: 'BOOKING_CONFIRMED' },
       decidedBy,
     });
     await this.audit.record({
@@ -438,6 +443,15 @@ export class LateCaptureService {
           'The refund call was not answered and the provider does not list it yet. Asking again before sending anything.',
         );
       }
+    }
+
+    /*
+      Last look before money moves: a payment that its booking has since applied (a webhook or a
+      restore confirmed it) is the customer's ticket, not money to return.
+    */
+    const owner = await this.loadBooking(row.bookingId);
+    if (owner && appliedTo(owner, row.providerPaymentId)) {
+      return this.toManualReview(row, APPLIED_REASON, { quiet: true });
     }
 
     const generation = Math.max(1, row.refundGeneration);
@@ -563,7 +577,7 @@ export class LateCaptureService {
           lastError: null,
         },
       );
-      await this.notifyCustomer(row, 'REFUND_INITIATED', picture.refundRef);
+      // One message: a refund already processed is reported as completed, not started-then-done.
       await this.notifyCustomer(row, 'REFUND_COMPLETED', picture.refundRef);
       await this.resolveDiscrepancy(row, {
         outcome: 'REFUNDED',
@@ -645,7 +659,53 @@ export class LateCaptureService {
    * Start the workflow for a discrepancy filed before it existed (the 2026-11-25 payment). It is
    * recorded and VERIFIED only; nothing is sent until a person decides, whatever the mode.
    */
-  async startForDiscrepancy(discrepancyId: string, actorUserId: string): Promise<Row> {
+  async startForDiscrepancy(
+    discrepancyId: string,
+    actorUserId: string,
+    bookingId?: string,
+  ): Promise<Row> {
+    const { d, p } = await this.paymentForDiscrepancy(discrepancyId, bookingId);
+    const { id, created } = await recordLateCapture(this.prisma, {
+      env: resolvePaymentEnv(this.config.get<string>('APP_ENV')),
+      kind: d.type === 'DUPLICATE_CAPTURE' ? 'DUPLICATE_CAPTURE' : 'UNPAYABLE_BOOKING',
+      provider: p.provider,
+      providerPaymentId: d.entityRef,
+      providerOrderId: p.providerOrderId,
+      bookingId: p.bookingId,
+      organizationId: p.organizationId,
+      amountMinor: d.amountMinor ?? 0,
+      currency: d.currency ?? p.currency,
+      discrepancyId: d.id,
+      /*
+        Created ALREADY marked as started by hand, in the same statement: a worker tick between
+        a create and a later update would otherwise see an unmarked row and, in AUTO mode, refund
+        a payment nobody approved refunding. Verified and parked for a person, whatever the mode.
+      */
+      decidedBy: 'MANUAL_START',
+    });
+    await this.audit.record({
+      actorUserId,
+      action: 'LATE_CAPTURE_STARTED',
+      entityType: 'ReconciliationDiscrepancy',
+      entityId: d.id,
+      metadata: { lateCaptureId: id, providerPaymentId: d.entityRef, created },
+    });
+    await this.reopenIfResolvedWithoutEvidence(d.id, actorUserId);
+    return this.prisma.lateCapture.findUniqueOrThrow({ where: { id } });
+  }
+
+  /**
+   * The provider payment a finance item is about, and its booking.
+   *
+   * Found through the SUCCEEDED attempt the confirmation path recorded. An item filed by hand
+   * before that path existed (the 2026-10-06 payment) has no attempt, so the booking may be
+   * named; it is accepted only for this item's provider, and the provider's own record must
+   * then show the payment on that booking's order (checked by every caller before acting).
+   *
+   * Refused outright when the booking APPLIED this payment: that money is a sold ticket, not a
+   * capture to recover, and recovering it could refund a valid sale.
+   */
+  private async paymentForDiscrepancy(discrepancyId: string, bookingIdHint?: string) {
     const d = await this.prisma.reconciliationDiscrepancy.findUnique({
       where: { id: discrepancyId },
     });
@@ -656,49 +716,175 @@ export class LateCaptureService {
     const attempt = await this.prisma.paymentAttempt.findFirst({
       where: { providerRef: d.entityRef, status: 'SUCCEEDED' },
       orderBy: { createdAt: 'asc' },
-      select: {
-        payment: {
-          select: {
-            provider: true,
-            providerOrderId: true,
-            bookingId: true,
-            booking: { select: { organizationId: true, currency: true } },
-          },
-        },
-      },
+      select: { payment: { select: { bookingId: true } } },
     });
-    if (!attempt?.payment?.booking) {
+    const bookingId = attempt?.payment?.bookingId ?? bookingIdHint;
+    if (!bookingId) {
       throw conflict(`No booking payment records provider payment ${d.entityRef}.`);
     }
-    const p = attempt.payment;
-    const { id, created } = await recordLateCapture(this.prisma, {
-      env: resolvePaymentEnv(this.config.get<string>('APP_ENV')),
-      kind: d.type === 'DUPLICATE_CAPTURE' ? 'DUPLICATE_CAPTURE' : 'UNPAYABLE_BOOKING',
+    const booking = await this.loadBooking(bookingId);
+    if (!booking?.payment) throw conflict(`Booking ${bookingId} has no payment record.`);
+    const pay = await this.prisma.payment.findUnique({
+      where: { bookingId },
+      select: { provider: true },
+    });
+    if (pay?.provider !== d.provider) {
+      throw conflict(`Booking ${bookingId} was not paid through ${d.provider}.`);
+    }
+    if (appliedTo(booking, d.entityRef)) throw conflict(APPLIED_REASON);
+    return {
+      d,
+      p: {
+        provider: pay.provider,
+        providerOrderId: booking.payment.providerOrderId,
+        bookingId,
+        organizationId: booking.organizationId,
+        currency: booking.currency,
+      },
+    };
+  }
+
+  /**
+   * RECONCILIATION ONLY: record a refund that was already made outside the platform (in the
+   * provider dashboard) for a captured payment no booking applied, with the provider's evidence.
+   *
+   * It never sends a refund and never restores a booking. Every fact is checked against the
+   * provider first - the payment is captured or refunded, for this amount and currency, on this
+   * booking's own order; the live refunds add up to exactly the captured amount; all are
+   * processed. Any disagreement throws and NOTHING is written, so a person looks.
+   *
+   * Idempotent: a payment already reconciled answers with its existing record.
+   */
+  async reconcileHistorical(
+    discrepancyId: string,
+    opts: {
+      actorUserId: string | null;
+      bookingId?: string;
+      notifyCustomer: boolean;
+      dryRun: boolean;
+    },
+  ): Promise<{
+    status: 'DRY_RUN' | 'RECONCILED' | 'ALREADY_RECONCILED';
+    evidence: Record<string, unknown>;
+  }> {
+    const { d, p } = await this.paymentForDiscrepancy(discrepancyId, opts.bookingId);
+    const existing = await this.prisma.lateCapture.findUnique({
+      where: {
+        provider_providerPaymentId: { provider: p.provider, providerPaymentId: d.entityRef },
+      },
+    });
+    if (existing && existing.state === 'REFUND_PROCESSED') {
+      return { status: 'ALREADY_RECONCILED', evidence: { lateCaptureId: existing.id } };
+    }
+    if (existing) {
+      throw conflict(`A recovery workflow already exists for ${d.entityRef} (${existing.state}).`);
+    }
+
+    const provider = this.resolver.get(p.provider);
+    if (!provider.getPayment || !provider.findPaymentRefunds) {
+      throw conflict(`The ${p.provider} adapter cannot look up payments and refunds.`);
+    }
+    const payment = await provider.getPayment(d.entityRef);
+    const refunds = await provider.findPaymentRefunds(d.entityRef);
+    const live = refunds.filter((r) => r.status !== 'FAILED');
+    const refundedMinor = live.reduce((sum, r) => sum + r.amountMinor, 0);
+    const problems: string[] = [];
+    if (!['CAPTURED', 'REFUNDED'].includes(payment.status)) {
+      problems.push(`payment is ${payment.rawStatus ?? payment.status}, not captured or refunded`);
+    }
+    if (d.amountMinor == null || payment.amountMinor !== d.amountMinor) {
+      problems.push(`provider amount ${payment.amountMinor} is not the recorded ${d.amountMinor}`);
+    }
+    if (!d.currency || payment.currency.toUpperCase() !== d.currency.toUpperCase()) {
+      problems.push(`provider currency ${payment.currency} is not the recorded ${d.currency}`);
+    }
+    if (!payment.orderId || !p.providerOrderId || payment.orderId !== p.providerOrderId) {
+      problems.push(
+        `payment order ${payment.orderId ?? '(none)'} is not the booking's order ${p.providerOrderId ?? '(none)'}`,
+      );
+    }
+    if (live.length === 0) problems.push('the provider shows no refund on this payment');
+    if (refundedMinor !== payment.amountMinor) {
+      problems.push(`refunds total ${refundedMinor}, not the captured ${payment.amountMinor}`);
+    }
+    if (live.some((r) => r.status !== 'COMPLETED')) {
+      problems.push('a refund is not yet processed at the provider');
+    }
+    if (problems.length > 0) {
+      throw conflict(`Not reconciled, nothing written: ${problems.join('; ')}.`);
+    }
+
+    const verifiedAt = new Date();
+    const evidence: Record<string, unknown> = {
+      outcome: 'REFUNDED',
+      source: 'RECONCILIATION',
       provider: p.provider,
       providerPaymentId: d.entityRef,
-      providerOrderId: p.providerOrderId,
+      providerPaymentStatus: payment.rawStatus ?? payment.status,
+      providerOrderId: payment.orderId,
       bookingId: p.bookingId,
-      organizationId: p.booking!.organizationId,
-      amountMinor: d.amountMinor ?? 0,
-      currency: d.currency ?? p.booking!.currency,
-      discrepancyId: d.id,
+      amountMinor: payment.amountMinor,
+      currency: payment.currency.toUpperCase(),
+      refunds: live.map((r) => ({
+        id: r.refundRef,
+        amountMinor: r.amountMinor,
+        status: r.status,
+        createdAt: r.createdAt?.toISOString() ?? null,
+      })),
+      providerRefundId: live.map((r) => r.refundRef).join(','),
+      refundStatus: 'processed',
+      refundedMinor,
+      verifiedAt: verifiedAt.toISOString(),
+    };
+    if (opts.dryRun) return { status: 'DRY_RUN', evidence };
+
+    const earliest = live
+      .map((r) => r.createdAt)
+      .filter((t): t is Date => !!t)
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    // Created terminal in one statement, so the worker never sees it in a state it would act on.
+    const row = await this.prisma.lateCapture.create({
+      data: {
+        env: resolvePaymentEnv(this.config.get<string>('APP_ENV')) as never,
+        kind: d.type === 'DUPLICATE_CAPTURE' ? 'DUPLICATE_CAPTURE' : 'UNPAYABLE_BOOKING',
+        provider: p.provider,
+        providerPaymentId: d.entityRef,
+        providerOrderId: p.providerOrderId,
+        bookingId: p.bookingId,
+        organizationId: p.organizationId,
+        amountMinor: payment.amountMinor,
+        currency: payment.currency.toUpperCase(),
+        discrepancyId: d.id,
+        state: 'REFUND_PROCESSED',
+        stateReason:
+          'Refunded outside the platform (provider dashboard); reconciled with the provider evidence.',
+        decidedBy: 'RECONCILIATION',
+        providerRefundId: String(evidence.providerRefundId),
+        providerRefundStatus: 'processed',
+        refundedMinor,
+        refundInitiatedAt: earliest ?? verifiedAt,
+        refundProcessedAt: verifiedAt,
+        nextAttemptAt: verifiedAt,
+        notifiedStages: opts.notifyCustomer ? [] : [NOTICES_SUPPRESSED],
+      },
     });
-    if (created) {
-      // Verified and parked for a person, regardless of mode: it predates this workflow.
-      await this.prisma.lateCapture.update({
-        where: { id },
-        data: { state: 'DETECTED', decidedBy: 'MANUAL_START' },
-      });
-    }
     await this.audit.record({
-      actorUserId,
-      action: 'LATE_CAPTURE_STARTED',
-      entityType: 'ReconciliationDiscrepancy',
-      entityId: d.id,
-      metadata: { lateCaptureId: id, providerPaymentId: d.entityRef, created },
+      actorUserId: opts.actorUserId,
+      organizationId: p.organizationId,
+      action: 'LATE_CAPTURE_RECONCILED',
+      entityType: 'LateCapture',
+      entityId: row.id,
+      metadata: {
+        discrepancyId: d.id,
+        evidence,
+        notifyCustomer: opts.notifyCustomer,
+      } as never,
     });
-    await this.reopenIfResolvedWithoutEvidence(d.id, actorUserId);
-    return this.prisma.lateCapture.findUniqueOrThrow({ where: { id } });
+    await this.resolveDiscrepancy(row, evidence);
+    if (opts.notifyCustomer) {
+      await this.notifyCustomer(row, 'REFUND_COMPLETED', live[0].refundRef);
+    }
+    return { status: 'RECONCILED', evidence: { ...evidence, lateCaptureId: row.id } };
   }
 
   /** A person decides: refund in full, or restore (issue the tickets) when that is still safe. */
@@ -715,6 +901,8 @@ export class LateCaptureService {
         `This payment is ${row.state.toLowerCase().replace(/_/g, ' ')}; there is nothing to decide.`,
       );
     }
+    const owner = await this.loadBooking(row.bookingId);
+    if (owner && appliedTo(owner, row.providerPaymentId)) throw conflict(APPLIED_REASON);
     await this.audit.record({
       actorUserId,
       organizationId: row.organizationId,
@@ -846,7 +1034,14 @@ export class LateCaptureService {
       where: { id },
       include: {
         items: true,
-        payment: { select: { providerOrderId: true } },
+        payment: {
+          select: {
+            providerOrderId: true,
+            status: true,
+            providerRef: true,
+            providerPaymentIntentId: true,
+          },
+        },
         event: { select: { status: true, title: true } },
         eventSession: { select: { status: true, startsAt: true } },
       },
@@ -887,12 +1082,18 @@ export class LateCaptureService {
     Object.assign(row, { state, stateReason: reason });
   }
 
-  private async toManualReview(row: Row, reason: string): Promise<void> {
+  private async toManualReview(
+    row: Row,
+    reason: string,
+    opts: { quiet?: boolean } = {},
+  ): Promise<void> {
     await this.setState(row, 'MANUAL_REVIEW', reason, {
       nextAttemptAt: new Date(Date.now() + WATCH_RECHECK_MS),
     });
     await this.syncDiscrepancy(row, 'INVESTIGATING');
-    await this.notifyCustomer(row, 'RECEIVED');
+    // An applied payment is a customer with tickets: telling them "your money is being returned"
+    // would be false.
+    if (!opts.quiet) await this.notifyCustomer(row, 'RECEIVED');
     await this.audit.record({
       organizationId: row.organizationId,
       action: 'LATE_CAPTURE_MANUAL_REVIEW',
@@ -941,6 +1142,14 @@ export class LateCaptureService {
 
   private async resolveDiscrepancy(row: Row, evidence: Record<string, unknown>): Promise<void> {
     if (!row.discrepancyId) return;
+    const prior = await this.prisma.reconciliationDiscrepancy.findUnique({
+      where: { id: row.discrepancyId },
+      select: { resolutionNotes: true },
+    });
+    const note =
+      evidence.outcome === 'RESTORED'
+        ? `Restored automatically: booking ${row.bookingId} confirmed with ${row.providerPaymentId}.`
+        : `Refunded in full: ${String(evidence.providerRefundId)} processed at ${row.provider} (verified ${String(evidence.verifiedAt)}).`;
     await this.prisma.reconciliationDiscrepancy.update({
       where: { id: row.discrepancyId },
       data: {
@@ -948,10 +1157,12 @@ export class LateCaptureService {
         workflowState: 'FINANCIALLY_RESOLVED',
         evidence: evidence as Prisma.InputJsonValue,
         resolvedAt: new Date(),
-        resolutionNotes:
-          evidence.outcome === 'RESTORED'
-            ? `Restored automatically: booking ${row.bookingId} confirmed with ${row.providerPaymentId}.`
-            : `Refunded in full: ${String(evidence.providerRefundId)} processed at ${row.provider}.`,
+        // What a person wrote stays; the evidence is added beneath it. History is never replaced.
+        resolutionNotes: prior?.resolutionNotes
+          ? `${prior.resolutionNotes}
+
+${note}`
+          : note,
       },
     });
     await this.audit.record({
@@ -994,6 +1205,8 @@ export class LateCaptureService {
       select: { notifiedStages: true },
     });
     if (fresh?.notifiedStages.includes(stage)) return;
+    // Historical reconciliation of a payment whose buyer was told by other means.
+    if (fresh?.notifiedStages.includes(NOTICES_SUPPRESSED)) return;
     const booking = await this.prisma.booking.findUnique({
       where: { id: row.bookingId },
       select: {
@@ -1047,6 +1260,32 @@ export class LateCaptureService {
       }),
     );
   }
+}
+
+/** Marks a row whose buyer must not be messaged (historical reconciliation, told by other means). */
+export const NOTICES_SUPPRESSED = 'NOTICES_SUPPRESSED';
+
+const APPLIED_REASON =
+  'This payment is applied to a confirmed booking: it paid for tickets the customer holds. There is nothing to recover, and it must not be refunded from here.';
+
+/** Whether this booking APPLIED this provider payment (it is the payment its tickets rest on). */
+function appliedTo(
+  booking: {
+    status: string;
+    payment: {
+      status: string;
+      providerRef: string | null;
+      providerPaymentIntentId: string | null;
+    } | null;
+  },
+  providerPaymentId: string,
+): boolean {
+  const p = booking.payment;
+  if (!p) return false;
+  const applied = ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(p.status);
+  const same =
+    p.providerPaymentIntentId === providerPaymentId || p.providerRef === providerPaymentId;
+  return applied && same && booking.status !== 'EXPIRED' && booking.status !== 'PENDING_PAYMENT';
 }
 
 function messageOf(err: unknown): string {

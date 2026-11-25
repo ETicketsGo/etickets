@@ -70,7 +70,13 @@ class FakeRazorpay {
     return {
       providerRef: ref,
       status:
-        p.status === 'captured' ? 'CAPTURED' : p.status === 'authorized' ? 'AUTHORIZED' : 'FAILED',
+        p.status === 'captured'
+          ? 'CAPTURED'
+          : p.status === 'refunded'
+            ? 'REFUNDED'
+            : p.status === 'authorized'
+              ? 'AUTHORIZED'
+              : 'FAILED',
       amountMinor: p.amountMinor,
       currency: p.currency,
       rawStatus: p.status,
@@ -779,6 +785,302 @@ describe('integration-real-postgres: payments that arrive after the booking ende
       amountMinor: f.total,
       currency: 'INR',
       refundId: expect.stringMatching(/^rfnd_fake_/),
+    });
+  });
+  // ─── 2026-11-26 follow-ups ───────────────────────────────────────────────────────
+
+  /** A booking that APPLIED its payment: confirmed, payment succeeded under this payment id. */
+  async function confirmedBooking() {
+    const f = await expiredBooking({ stock: 5 });
+    await db!.booking.update({ where: { id: f.bookingId }, data: { status: 'CONFIRMED' } });
+    await db!.payment.update({
+      where: { bookingId: f.bookingId },
+      data: { status: 'SUCCEEDED', providerPaymentIntentId: f.payId, providerRef: f.payId },
+    });
+    return f;
+  }
+
+  async function moneyDiscrepancy(payId: string, total: number, status = 'OPEN') {
+    return db!.reconciliationDiscrepancy.create({
+      data: {
+        env: 'LOCAL',
+        type: 'PAYMENT_MISSING_INTERNALLY',
+        provider: 'razorpay',
+        entityRef: payId,
+        amountMinor: total,
+        currency: 'INR',
+        detail: `synthetic ${suffix}`,
+        status: status as never,
+        ...(status === 'RESOLVED'
+          ? {
+              resolutionNotes: 'Closed as REFUNDED AT PROVIDER by the owner.',
+              resolvedAt: new Date(),
+            }
+          : {}),
+      },
+    });
+  }
+
+  maybe('a payment its confirmed booking applied cannot be recovered, by anyone', async () => {
+    const f = await confirmedBooking();
+    const pay = await db!.payment.findUniqueOrThrow({ where: { bookingId: f.bookingId } });
+    await db!.paymentAttempt.create({
+      data: { paymentId: pay.id, status: 'SUCCEEDED', providerRef: f.payId },
+    });
+    const d = await moneyDiscrepancy(f.payId, f.total);
+    // Two people at once: both refused, nothing recorded.
+    const both = await Promise.allSettled([
+      late.startForDiscrepancy(d.id, ids.admin),
+      late.startForDiscrepancy(d.id, ids.admin),
+    ]);
+    expect(both.every((r) => r.status === 'rejected')).toBe(true);
+    expect(String((both[0] as PromiseRejectedResult).reason?.message)).toMatch(
+      /applied to a confirmed booking/,
+    );
+    expect(await db!.lateCapture.count({ where: { providerPaymentId: f.payId } })).toBe(0);
+    await expect(
+      late.reconcileHistorical(d.id, { actorUserId: null, notifyCustomer: true, dryRun: false }),
+    ).rejects.toThrow(/applied to a confirmed booking/);
+    expect(fake.refundCalls).toHaveLength(0);
+  });
+
+  maybe('a refund is never sent for a payment applied after the row was recorded', async () => {
+    const f = await expiredBooking({ stock: 0 });
+    await lateWebhook(f);
+    const r = await row(f.bookingId);
+    // Meanwhile the booking applied this very payment (e.g. confirmed by another path).
+    await db!.booking.update({ where: { id: f.bookingId }, data: { status: 'CONFIRMED' } });
+    await db!.payment.update({
+      where: { bookingId: f.bookingId },
+      data: { status: 'SUCCEEDED', providerPaymentIntentId: f.payId },
+    });
+    await late.advance(r.id);
+    expect(fake.refundCalls).toHaveLength(0);
+    expect((await row(f.bookingId)).state).toBe('MANUAL_REVIEW');
+    await expect(late.decide(r.id, 'REFUND', ids.admin, 'refund it anyway please')).rejects.toThrow(
+      /applied to a confirmed booking/,
+    );
+    expect(fake.refundCalls).toHaveLength(0);
+  });
+
+  maybe('two admins and the worker acting at once still make ONE refund call', async () => {
+    const f = await expiredBooking({ stock: 0 });
+    modeSpy.mockReturnValue('MANUAL');
+    try {
+      await lateWebhook(f);
+      const r = await row(f.bookingId);
+      await late.advance(r.id);
+      expect((await row(f.bookingId)).state).toBe('AWAITING_DECISION');
+      await db!.lateCapture.update({ where: { id: r.id }, data: { nextAttemptAt: new Date() } });
+      const outcomes = await Promise.allSettled([
+        late.decide(r.id, 'REFUND', ids.admin, 'first admin refunds'),
+        late.decide(r.id, 'REFUND', ids.admin, 'second admin refunds'),
+        late.processDue(),
+        late.processDue(),
+      ]);
+      expect(fake.refundCalls).toHaveLength(1);
+      expect(outcomes.filter((o) => o.status === 'rejected').length).toBeGreaterThanOrEqual(1);
+      // And again after everything settles: still one.
+      await db!.lateCapture.update({ where: { id: r.id }, data: { nextAttemptAt: new Date() } });
+      await late.processDue();
+      expect(fake.refundCalls).toHaveLength(1);
+      expect(fake.refunds.get(f.payId)).toHaveLength(1);
+    } finally {
+      modeSpy.mockReturnValue('AUTO');
+    }
+  });
+
+  maybe('recovery started by hand is never refunded automatically, even under a race', async () => {
+    const f = await expiredBooking({ stock: 0 });
+    const pay = await db!.payment.findUniqueOrThrow({ where: { bookingId: f.bookingId } });
+    await db!.paymentAttempt.create({
+      data: { paymentId: pay.id, status: 'SUCCEEDED', providerRef: f.payId },
+    });
+    const d = await moneyDiscrepancy(f.payId, f.total);
+    // Start and the worker at the same instant (AUTO mode): no window for an automatic refund.
+    await Promise.all([late.startForDiscrepancy(d.id, ids.admin), late.processDue()]);
+    await late.processDue();
+    const r = await row(f.bookingId);
+    expect(r.decidedBy).toBe('MANUAL_START');
+    expect(['DETECTED', 'AWAITING_DECISION']).toContain(r.state);
+    expect(fake.refundCalls).toHaveLength(0);
+  });
+
+  maybe('a restored booking records that the buyer got their booking confirmation', async () => {
+    const f = await expiredBooking({ stock: 5 });
+    await lateWebhook(f);
+    await late.advance((await row(f.bookingId)).id);
+    const r = await row(f.bookingId);
+    expect(r.state).toBe('RESTORED');
+    expect(r.notifiedStages).toEqual(['BOOKING_CONFIRMED']);
+    expect(await stagesSent(f.email)).toEqual([]);
+  });
+
+  describe('reconciliation only: a refund made in the provider dashboard', () => {
+    async function refundedHistorical(opts: {
+      attempt: boolean;
+      status?: 'COMPLETED' | 'PROCESSING';
+    }) {
+      const f = await expiredBooking({ stock: 0 });
+      if (opts.attempt) {
+        const pay = await db!.payment.findUniqueOrThrow({ where: { bookingId: f.bookingId } });
+        await db!.paymentAttempt.create({
+          data: { paymentId: pay.id, status: 'SUCCEEDED', providerRef: f.payId },
+        });
+      }
+      fake.payments.set(f.payId, {
+        status: 'refunded',
+        amountMinor: f.total,
+        currency: 'INR',
+        orderId: f.orderId,
+      });
+      fake.refunds.set(f.payId, [
+        {
+          refundRef: `rfnd_dash_${f.payId}`,
+          amountMinor: f.total,
+          status: opts.status ?? 'COMPLETED',
+          idempotencyKey: null,
+          createdAt: new Date('2026-11-25T16:56:37Z'),
+        },
+      ]);
+      const d = await moneyDiscrepancy(f.payId, f.total, 'RESOLVED');
+      return { f, d };
+    }
+    const pending = async (email: string) =>
+      db!.notification.count({ where: { toEmail: email, type: 'LATE_PAYMENT_UPDATE' } });
+
+    maybe('dry run reads the evidence and writes nothing', async () => {
+      const { f, d } = await refundedHistorical({ attempt: true });
+      const res = await late.reconcileHistorical(d.id, {
+        actorUserId: null,
+        notifyCustomer: true,
+        dryRun: true,
+      });
+      expect(res.status).toBe('DRY_RUN');
+      expect(res.evidence).toMatchObject({
+        refundedMinor: f.total,
+        providerRefundId: `rfnd_dash_${f.payId}`,
+      });
+      expect(await db!.lateCapture.count({ where: { providerPaymentId: f.payId } })).toBe(0);
+      expect(
+        (await db!.reconciliationDiscrepancy.findUniqueOrThrow({ where: { id: d.id } })).evidence,
+      ).toBeNull();
+      expect(await pending(f.email)).toBe(0);
+    });
+
+    maybe(
+      'records the evidence, keeps the notes, tells the buyer ONCE, and never refunds',
+      async () => {
+        const { f, d } = await refundedHistorical({ attempt: true });
+        const res = await late.reconcileHistorical(d.id, {
+          actorUserId: null,
+          notifyCustomer: true,
+          dryRun: false,
+        });
+        expect(res.status).toBe('RECONCILED');
+        const lc = await row(f.bookingId);
+        expect(lc).toMatchObject({
+          state: 'REFUND_PROCESSED',
+          decidedBy: 'RECONCILIATION',
+          refundedMinor: f.total,
+        });
+        const disc = await db!.reconciliationDiscrepancy.findUniqueOrThrow({ where: { id: d.id } });
+        expect(disc.status).toBe('RESOLVED');
+        expect(disc.workflowState).toBe('FINANCIALLY_RESOLVED');
+        expect(disc.evidence).toMatchObject({
+          source: 'RECONCILIATION',
+          refundStatus: 'processed',
+        });
+        expect(disc.resolutionNotes).toMatch(/^Closed as REFUNDED AT PROVIDER by the owner\./);
+        expect(disc.resolutionNotes).toContain(`rfnd_dash_${f.payId}`);
+        expect(await stagesSent(f.email)).toEqual(['REFUND_COMPLETED']);
+        const sentBefore = await pending(f.email);
+
+        // Run again (and the worker ticks): nothing new, nothing sent, nothing refunded.
+        const again = await late.reconcileHistorical(d.id, {
+          actorUserId: null,
+          notifyCustomer: true,
+          dryRun: false,
+        });
+        expect(again.status).toBe('ALREADY_RECONCILED');
+        await late.processDue();
+        expect(await pending(f.email)).toBe(sentBefore);
+        expect(fake.refundCalls).toHaveLength(0);
+        expect((await db!.booking.findUniqueOrThrow({ where: { id: f.bookingId } })).status).toBe(
+          'EXPIRED',
+        );
+        expect(await db!.refund.count({ where: { bookingId: f.bookingId } })).toBe(0);
+      },
+    );
+
+    maybe('without --notify the buyer is not messaged', async () => {
+      const { f, d } = await refundedHistorical({ attempt: true });
+      await late.reconcileHistorical(d.id, {
+        actorUserId: null,
+        notifyCustomer: false,
+        dryRun: false,
+      });
+      expect((await row(f.bookingId)).notifiedStages).toEqual(['NOTICES_SUPPRESSED']);
+      expect(await pending(f.email)).toBe(0);
+    });
+
+    maybe(
+      'an item with no recorded attempt is found by its booking, checked on the order',
+      async () => {
+        const { f, d } = await refundedHistorical({ attempt: false });
+        await expect(
+          late.reconcileHistorical(d.id, {
+            actorUserId: null,
+            notifyCustomer: false,
+            dryRun: true,
+          }),
+        ).rejects.toThrow(/No booking payment records/);
+        const res = await late.reconcileHistorical(d.id, {
+          actorUserId: null,
+          bookingId: f.bookingId,
+          notifyCustomer: false,
+          dryRun: false,
+        });
+        expect(res.status).toBe('RECONCILED');
+        // The wrong booking is refused on the provider's own order record, and nothing written.
+        const other = await expiredBooking({ stock: 0 });
+        const { d: d2 } = await refundedHistorical({ attempt: false });
+        const before = await db!.lateCapture.count();
+        await expect(
+          late.reconcileHistorical(d2.id, {
+            actorUserId: null,
+            bookingId: other.bookingId,
+            notifyCustomer: false,
+            dryRun: false,
+          }),
+        ).rejects.toThrow(/not the booking's order/);
+        expect(await db!.lateCapture.count()).toBe(before);
+      },
+    );
+
+    maybe('any disagreement stops it and writes nothing', async () => {
+      const { f, d } = await refundedHistorical({ attempt: true, status: 'PROCESSING' });
+      await expect(
+        late.reconcileHistorical(d.id, { actorUserId: null, notifyCustomer: true, dryRun: false }),
+      ).rejects.toThrow(/not yet processed/);
+      fake.refunds.set(f.payId, [
+        {
+          refundRef: 'rfnd_part',
+          amountMinor: 100,
+          status: 'COMPLETED',
+          idempotencyKey: null,
+          createdAt: new Date(),
+        },
+      ]);
+      await expect(
+        late.reconcileHistorical(d.id, { actorUserId: null, notifyCustomer: true, dryRun: false }),
+      ).rejects.toThrow(/refunds total 100/);
+      expect(await db!.lateCapture.count({ where: { providerPaymentId: f.payId } })).toBe(0);
+      expect(
+        (await db!.reconciliationDiscrepancy.findUniqueOrThrow({ where: { id: d.id } })).evidence,
+      ).toBeNull();
+      expect(await pending(f.email)).toBe(0);
+      expect(fake.refundCalls).toHaveLength(0);
     });
   });
 });
