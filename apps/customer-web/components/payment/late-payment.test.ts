@@ -69,12 +69,13 @@ describe('every late-payment stage has copy in both languages', () => {
     ['en', en],
     ['fr-CA', frCA],
   ])('%s', (_loc, m) => {
-    const lpm = (m as { latePayment: Record<string, { title: string; body: string }> }).latePayment;
+    const lpm = (m as unknown as { latePayment: Record<string, { title: string; body: string }> })
+      .latePayment;
     for (const s of stages) {
       expect(lpm[s].title.length).toBeGreaterThan(0);
       expect(lpm[s].body).toContain('{amount}');
     }
-    const checkout = (m as { checkout: Record<string, string> }).checkout;
+    const checkout = (m as unknown as { checkout: Record<string, string> }).checkout;
     expect(checkout.checkoutTimedOut).toBeTruthy();
     expect(checkout.holdTooShort).toBeTruthy();
   });
