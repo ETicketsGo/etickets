@@ -44,6 +44,23 @@ export function describeDiscrepancy(
     return `This refund (${money(Number(refund[1]), cur)}) is more than the amount collected (${money(Number(refund[2]), cur)}).`;
   }
 
+  /*
+    A capture no booking could take. Items filed before 2026-11-26 end "refund the customer
+    manually" (or "refund this capture manually"): that instruction is obsolete - the late-payment
+    workflow verifies, restores or refunds, and the panel under the row shows what it did - and it
+    is what led to a held payment being closed by hand. The stored sentence keeps it as evidence;
+    the screen says what is true now.
+  */
+  const captured = detail.match(
+    /^Provider captured (\d+) ([A-Za-z]{3}) \(([^)]+)\) for booking ([^\s,]+)(?: \(([^)]*)\))?,? which (cannot be paid|was already paid under [^.]+)\./,
+  );
+  if (captured) {
+    const amountText = money(Number(captured[1]), captured[2].toUpperCase());
+    return captured[6] === 'cannot be paid'
+      ? `The provider took ${amountText} (${captured[3]}) for booking ${captured[4]} after it could no longer be paid (${captured[5] ?? 'its booking had ended'}). No tickets were issued; see the late-payment details below.`
+      : `The provider took ${amountText} (${captured[3]}) for booking ${captured[4]}, which was already paid: the customer was charged twice. See the late-payment details below.`;
+  }
+
   const missing = detail.match(/^Payment (.+) is ([A-Z_]+) internally but not found at (.+)\.$/);
   if (missing) {
     return `We have payment ${missing[1]} as ${moneyStatusLabel('payment', missing[2]).toLowerCase()}, but ${missing[3]} has no record of it.`;

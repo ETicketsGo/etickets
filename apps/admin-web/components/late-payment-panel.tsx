@@ -16,6 +16,7 @@ import {
   type LateCaptureState,
   type PillTone,
 } from '@eticketsgo/web-kit';
+import { customerToldText } from '@/lib/late-payment-labels';
 
 /**
  * A customer's money that no booking took, inside its finance item.
@@ -137,12 +138,7 @@ export function LatePaymentPanel({ row, mayAct }: { row: DiscrepancyRow; mayAct:
         ? `${c.providerRefundId} · ${c.providerRefundStatus ?? 'unknown'} · ${money(c.refundedMinor, c.currency)}`
         : 'None at the provider',
     ],
-    [
-      'Customer told',
-      c.notifiedStages.length
-        ? c.notifiedStages.join(', ').toLowerCase().replace(/_/g, ' ')
-        : 'Not yet',
-    ],
+    ['Customer told', customerToldText(c.notifiedStages)],
   ];
   const recommendsRestore = /issue the tickets/i.test(c.stateReason ?? '');
 
