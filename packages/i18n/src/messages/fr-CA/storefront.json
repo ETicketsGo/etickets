@@ -336,7 +336,9 @@
     "paymentsActivatingBodyGeneric": "Le paiement en ligne sera bientot disponible ici. Vos places ne sont pas facturees et aucun paiement n'a ete pris.",
     "paymentsActivatingOperator": "ETicketsGo est exploité en Inde par {entity}, Hyderabad, Telangana, Inde. Notre demande de passerelle de paiement est en cours.",
     "paymentsOrganizerNotReadyTitle": "Cet organisateur ne peut pas encore accepter les paiements par carte",
-    "paymentsOrganizerNotReadyBody": "L'organisateur configure encore les paiements pour cet evenement. Vos places ne sont pas facturees et aucun paiement n'a ete pris. Annulez la reservation pour liberer les places, ou reessayez plus tard."
+    "paymentsOrganizerNotReadyBody": "L'organisateur configure encore les paiements pour cet evenement. Vos places ne sont pas facturees et aucun paiement n'a ete pris. Annulez la reservation pour liberer les places, ou reessayez plus tard.",
+    "checkoutTimedOut": "Le delai pour payer est ecoule avant la liberation de vos places. Si de l'argent a quitte votre compte, il est en securite : nous confirmerons votre reservation ou vous rembourserons en totalite, et vous ecrirons dans les deux cas.",
+    "holdTooShort": "Il ne reste pas assez de temps sur votre retenue pour payer. Recommencez pour retenir vos places de nouveau."
   },
   "confirmation": {
     "steps": {
@@ -1270,5 +1272,30 @@
     "invalidTitle": "Ce lien ne fonctionne pas",
     "invalidLead": "Utilisez le lien de votre dernier courriel, ou changez vos réglages de courriel dans votre compte.",
     "error": "Nous n'avons pas pu le faire. Veuillez réessayer."
+  },
+  "latePayment": {
+    "verifyingTitle": "Verification de votre paiement",
+    "verifyingBody": "Votre application de paiement indique que vous avez paye. Nous le confirmons aupres du prestataire de paiement, ce qui prend habituellement moins d'une minute. Ne payez pas une deuxieme fois.",
+    "RECEIVED": {
+      "title": "Nous avons recu votre paiement",
+      "body": "Votre paiement de {amount} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Votre argent est en securite. Nous vous remboursons le montant total, frais compris, et vous ecrirons quand le remboursement sera en route. Vous n'avez rien a faire."
+    },
+    "CONFIRMED": {
+      "title": "Votre reservation est confirmee",
+      "body": "Votre paiement de {amount} est arrive apres la fin de votre retenue, et vos billets etaient encore disponibles : votre reservation est confirmee."
+    },
+    "REFUND_INITIATED": {
+      "title": "Votre remboursement est en cours",
+      "body": "Votre paiement de {amount} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Nous avons rembourse le montant total, frais compris. Un remboursement arrive habituellement en 5 a 10 jours ouvrables."
+    },
+    "REFUND_COMPLETED": {
+      "title": "Votre remboursement est termine",
+      "body": "Votre remboursement de {amount} a ete traite. Si vous ne le voyez pas d'ici quelques jours ouvrables, votre banque peut le retrouver avec la reference ci-dessous."
+    },
+    "REFUND_DELAYED": {
+      "title": "Votre remboursement demande notre attention",
+      "body": "Votre remboursement de {amount} prend plus de temps que prevu. Notre equipe est informee et s'en occupe. Contactez le soutien si vous avez des questions, en citant la reference ci-dessous."
+    },
+    "refundRef": "Reference du remboursement : {refundId}"
   }
 }

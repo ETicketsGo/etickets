@@ -310,6 +310,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       status: mapPaymentStatus(String(p.status)),
       amountMinor: Number(p.amount),
       currency: String(p.currency),
+      rawStatus: String(p.status),
+      orderId: p.order_id ? String(p.order_id) : null,
+      createdAt: typeof p.created_at === 'number' ? new Date(p.created_at * 1000) : null,
     }));
   }
 
@@ -321,6 +324,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       status: mapPaymentStatus(String(p.status)),
       amountMinor: Number(p.amount),
       currency: String(p.currency),
+      rawStatus: String(p.status),
+      orderId: p.order_id ? String(p.order_id) : null,
+      createdAt: typeof p.created_at === 'number' ? new Date(p.created_at * 1000) : null,
     };
   }
 

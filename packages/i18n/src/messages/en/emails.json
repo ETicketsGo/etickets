@@ -134,6 +134,25 @@
       "body": "The payment for your {plan} plan is still not complete. Your plan works until {deadline}. After that date, your organization moves to the Free plan. To keep your plan, update your payment method in Billing & plans in your organizer console."
     }
   },
+  "LATE_PAYMENT_UPDATE": {
+    "RECEIVED": {
+      "subject": "We received your payment for {event}",
+      "body": "We received your payment of {amount} for {event}, but it reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you as soon as the refund is on its way. You do not need to do anything."
+    },
+    "REFUND_INITIATED": {
+      "subject": "Your refund of {amount} has started",
+      "body": "Your payment of {amount} for {event} reached us after your booking had ended, so no tickets were issued. We have refunded the full amount, including all fees.{refund} Refunds to UPI usually arrive within 5 to 7 working days, and to cards within 5 to 10 working days."
+    },
+    "REFUND_COMPLETED": {
+      "subject": "Your refund of {amount} is complete",
+      "body": "Your refund of {amount} for {event} has been processed by our payment provider.{refund} If you do not see it within a few working days, your bank can trace it with this reference."
+    },
+    "REFUND_DELAYED": {
+      "subject": "Your refund of {amount} needs our attention",
+      "body": "Your refund of {amount} for {event} is taking longer than it should.{refund} Our team has been told and is sorting it out. Reply to this email or contact support if you have any questions, and quote this reference."
+    },
+    "refundRef": " Refund reference: {refundId}."
+  },
   "SUPPORT_REQUEST_RECEIVED": {
     "subject": "New {kind} message [{reference}]: {topic}",
     "subjectNoTopic": "New {kind} message [{reference}] from {sender}",

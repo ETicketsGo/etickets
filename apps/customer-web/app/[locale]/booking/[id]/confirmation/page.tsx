@@ -2,7 +2,8 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ReferenceCode } from '@/components/reference-code';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -50,6 +51,19 @@ import { useMounted } from '@/lib/use-mounted';
 import { useLocale, useTranslations } from 'next-intl';
 import { siteUrl } from '@/lib/site-url';
 import { FollowButton } from '@/components/follow-button';
+import { LatePaymentNotice, confirmationPollMs } from '@/components/payment/late-payment-notice';
+
+/**
+ * When the buyer's payment app reported a payment (`?paid=1` from the payment page), so the page
+ * keeps asking for a few minutes even if the booking ended meanwhile: the provider's word may
+ * still be on its way, and "expired" with nothing else is not what somebody who just paid
+ * should be left reading (2026-11-25).
+ */
+function usePaidAt(): number | null {
+  const paid = useSearchParams()?.get('paid') === '1';
+  const [at] = useState(() => (paid ? Date.now() : null));
+  return at;
+}
 
 /** After a purchase: offer to follow the organizer who ran it. */
 function FollowOrganizerPanel({
@@ -210,6 +224,7 @@ function AccountConfirmation() {
   const venueWhenText = useVenueWhenText();
   const { id } = useParams<{ id: string }>();
   const toast = useToast();
+  const paidAt = usePaidAt();
 
   const {
     data: booking,
@@ -220,13 +235,14 @@ function AccountConfirmation() {
     queryKey: ['booking', id],
     queryFn: () => api.getBooking(id),
     // Confirmation arrives via an async signed webhook — poll while the booking is still
-    // awaiting payment so the buyer isn't stranded on a "pending" screen. Every other status
-    // is final: CONFIRMED is what we were waiting for, and an expired or cancelled booking
-    // will not change however long the page keeps asking.
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === undefined || status === AWAITING_PAYMENT ? 4000 : false;
-    },
+    // awaiting payment so the buyer isn't stranded on a "pending" screen. An ended booking is
+    // still asked about while a late payment is being checked or refunded (`confirmationPollMs`).
+    refetchInterval: (query) =>
+      confirmationPollMs({
+        status: query.state.data?.status,
+        latePayment: query.state.data?.latePayment,
+        paidAt,
+      }),
   });
   /*
     ── THE EVENT THEY JUST BOUGHT WAS BEING RECOMMENDED TO THEM ───────────────────────
@@ -389,6 +405,13 @@ function AccountConfirmation() {
               : c('pendingBody')
         }
       />
+
+      {closed && (
+        <LatePaymentNotice
+          latePayment={booking.latePayment}
+          verifying={!booking.latePayment && paidAt !== null && Date.now() - paidAt < 5 * 60_000}
+        />
+      )}
 
       {/* A way forward from every state that is not the one the buyer hoped for. */}
       {pending && (
@@ -702,6 +725,7 @@ function AccountConfirmation() {
 function GuestConfirmation({ id, anonSession }: { id: string; anonSession: string }) {
   const c = useTranslations('storefront.confirmation');
   const g = useTranslations('storefront.guest');
+  const paidAt = usePaidAt();
 
   const {
     data: view,
@@ -711,10 +735,12 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
   } = useQuery({
     queryKey: ['guest-booking', id],
     queryFn: () => api.getGuestBooking(id, anonSession),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === undefined || status === AWAITING_PAYMENT ? 4000 : false;
-    },
+    refetchInterval: (query) =>
+      confirmationPollMs({
+        status: query.state.data?.status,
+        latePayment: query.state.data?.latePayment,
+        paidAt,
+      }),
   });
 
   if (isError)
@@ -762,6 +788,13 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
               : c('pendingBody')
         }
       />
+
+      {closed && (
+        <LatePaymentNotice
+          latePayment={view.latePayment}
+          verifying={!view.latePayment && paidAt !== null && Date.now() - paidAt < 5 * 60_000}
+        />
+      )}
 
       {pending && (
         <Link

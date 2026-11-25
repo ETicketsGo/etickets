@@ -48,6 +48,8 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   // ── The customer's own transaction ──────────────────────────────────────────────
   [NotificationType.BOOKING_CONFIRMED]: 'TRANSACTIONAL',
   [NotificationType.PAYMENT_FAILED]: 'TRANSACTIONAL',
+  // About the buyer's own money: never marketing, never suppressible by a preference.
+  [NotificationType.LATE_PAYMENT_UPDATE]: 'TRANSACTIONAL',
   [NotificationType.BOOKING_CANCELLED]: 'TRANSACTIONAL',
   [NotificationType.SHOW_CANCELLED]: 'TRANSACTIONAL',
   [NotificationType.REFUND_COMPLETED]: 'TRANSACTIONAL',
@@ -188,6 +190,7 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // ── The person who bought, holds, or was given a ticket ─────────────────────────
   [NotificationType.BOOKING_CONFIRMED]: 'CUSTOMER',
   [NotificationType.PAYMENT_FAILED]: 'CUSTOMER',
+  [NotificationType.LATE_PAYMENT_UPDATE]: 'CUSTOMER',
   [NotificationType.BOOKING_CANCELLED]: 'CUSTOMER',
   [NotificationType.SHOW_CANCELLED]: 'CUSTOMER',
   [NotificationType.REFUND_COMPLETED]: 'CUSTOMER',
