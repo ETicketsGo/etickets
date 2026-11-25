@@ -59,6 +59,19 @@ describe('integration-real-postgres: free event safety', () => {
   }
 
   /** Counts of every table that records money, for one organization. */
+  /** Read until three reads 500 ms apart agree (at most ~15 s), and return that answer. */
+  async function quiet<T>(read: () => Promise<T>): Promise<T> {
+    let last = JSON.stringify(await read());
+    let same = 0;
+    for (let i = 0; i < 30 && same < 2; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      const now = JSON.stringify(await read());
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+    return JSON.parse(last) as T;
+  }
+
   async function moneyRows(orgId: string) {
     const booking = { booking: { organizationId: orgId } };
     return {
@@ -279,7 +292,13 @@ describe('integration-real-postgres: free event safety', () => {
 
   it('cancelling the free session refunds nothing and reports the bookings as free', async () => {
     if (skip()) return;
-    const before = await moneyRows(ids.org);
+    /*
+      Confirming a booking accrues its event's settlement in the BACKGROUND (`void
+      settlements.onPaymentSucceeded`, payments.service.ts). On a busy runner the earlier test's
+      accrual could land after this snapshot and be counted as something the cancellation did.
+      Wait for the money rows to stop changing first; the assertion below is unchanged.
+    */
+    const before = await quiet(() => moneyRows(ids.org));
     const r = await http('POST', `/shows/${free.sessionId}/cancel`, tokens.owner, {
       reason: 'QA-TEST free session cancelled',
     });
