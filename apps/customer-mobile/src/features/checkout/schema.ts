@@ -77,6 +77,11 @@ export const razorpayOrderSchema = z.object({
       contact: z.string().nullish(),
     })
     .nullish(),
+  /**
+   * Seconds Checkout may stay open: the seat hold left, less a safety margin (2026-11-25).
+   * Optional: an older API omits it, and Checkout then opens with no timeout as before.
+   */
+  timeoutSeconds: z.number().int().nonnegative().nullish(),
 });
 
 export const paymentIntentSchema = z.object({

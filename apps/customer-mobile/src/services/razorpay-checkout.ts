@@ -69,6 +69,13 @@ export async function openRazorpayCheckout(order: RazorpayOrder): Promise<Razorp
       contact: prefill.contact ?? undefined,
     },
     theme: { color: THEME_COLOR },
+    /*
+      Closes the sheet before the seats are released (react-native-razorpay passes it to the
+      native SDK's `timeout` option). Razorpay does not promise it stops a UPI request already
+      in the buyer's UPI app; the server keeps the seats while an attempt is in flight, and
+      restores or refunds a payment that lands later.
+    */
+    ...(order.timeoutSeconds && order.timeoutSeconds > 0 ? { timeout: order.timeoutSeconds } : {}),
   };
 
   try {
