@@ -1389,10 +1389,12 @@ export class PaymentsService {
     const detail = unpayable
       ? `Provider captured ${event.amountMinor} ${booking.currency} (${event.providerRef}) for booking ` +
         `${booking.id} (${reason ?? `status ${booking.status}`}), which cannot be paid. No tickets ` +
-        'were issued; refund the customer manually.'
+        'were issued. The late-payment workflow verifies it with the provider, then restores the ' +
+        'booking or refunds the customer in full; this item resolves itself with that evidence.'
       : `Provider captured ${event.amountMinor} ${booking.currency} (${event.providerRef}) for booking ` +
         `${booking.id}, which was already paid under ${payment?.providerRef ?? 'another reference'}. ` +
-        'The customer was charged twice; refund this capture manually.';
+        'The customer was charged twice; the late-payment workflow verifies it and refunds this ' +
+        'capture in full, and this item resolves itself with that evidence.';
 
     if (payment) {
       await this.prisma.paymentAttempt.create({

@@ -12,6 +12,8 @@ export interface LateCaptureInput {
   amountMinor: number;
   currency: string;
   discrepancyId: string | null;
+  /** Who decides: omitted for the automatic path; MANUAL_START for a person-started recovery. */
+  decidedBy?: string;
 }
 
 /**
@@ -57,6 +59,7 @@ export async function recordLateCapture(
         amountMinor: input.amountMinor,
         currency: input.currency,
         discrepancyId: input.discrepancyId,
+        ...(input.decidedBy ? { decidedBy: input.decidedBy } : {}),
         stateReason: 'Recorded. Waiting to be checked with the payment provider.',
       },
       select: { id: true },

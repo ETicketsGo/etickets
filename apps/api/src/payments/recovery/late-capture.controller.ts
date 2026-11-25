@@ -14,6 +14,8 @@ import { LateCaptureService } from './late-capture.service';
 
 const reasonSchema = z.object({ reason: z.string().trim().min(10).max(500) });
 const decideSchema = reasonSchema.extend({ decision: z.enum(['REFUND', 'RESTORE']) });
+/** Only for an item filed before payment attempts were recorded; checked against the provider. */
+const startSchema = z.object({ bookingId: z.string().min(1).optional() }).default({});
 
 /**
  * Captured payments that no booking applied, in the finance console.
@@ -49,8 +51,12 @@ export class LateCaptureController {
     summary:
       'Start recovery for a captured payment filed before recovery existed. Verifies only; sends nothing.',
   })
-  start(@CurrentUser() user: RequestUser, @Param('discrepancyId') discrepancyId: string) {
-    return this.lateCaptures.startForDiscrepancy(discrepancyId, user.id);
+  start(
+    @CurrentUser() user: RequestUser,
+    @Param('discrepancyId') discrepancyId: string,
+    @Body(new ZodValidationPipe(startSchema)) body: z.infer<typeof startSchema>,
+  ) {
+    return this.lateCaptures.startForDiscrepancy(discrepancyId, user.id, body?.bookingId);
   }
 
   @Post(':id/decide')
