@@ -5,9 +5,10 @@ import {
 import { verdictFromOrderPayments } from './captured-payment-verdict';
 
 /**
- * The 2026-11-25 sweep: the buyer's UPI request was sitting unanswered in their app when the hold
- * lapsed, Razorpay listed it as `created`, and the seats were released 3.5 minutes before the
- * buyer approved it. An attempt that can still succeed now keeps the seats, for a bounded time.
+ * A UPI request sitting unanswered in the buyer's app when the hold lapses is listed by Razorpay
+ * as `created`, which the sweep used to read as "nobody paid". An attempt that can still succeed
+ * now keeps the seats, for a bounded time. (Hardening added with the 2026-11-25 fix; that
+ * payment itself was a new attempt started after release, which Checkout's timeout prevents.)
  */
 describe('a payment attempt still in flight keeps the seats, for a while', () => {
   const attempt = (rawStatus: string, status = 'REQUIRES_PAYMENT') => ({
@@ -60,9 +61,9 @@ describe('a payment attempt still in flight keeps the seats, for a while', () =>
       payment: { provider: 'razorpay', status: 'PROCESSING', providerOrderId: 'order_1' },
     });
 
-    it('holds back inside the grace, which is what would have saved the 2026-11-25 booking', async () => {
+    it('holds back inside the grace while the buyer can still approve', async () => {
       const { service, metrics } = make([attempt('created')]);
-      // The buyer approved 3.5 minutes after the hold lapsed.
+      // 3.5 minutes past the hold, an attempt still waiting on the buyer.
       await expect(service.guardExpiry(booking(3.5 * 60_000))).resolves.toBe('hold_back');
       expect(metrics.recordPaymentWebhook).toHaveBeenCalledWith(
         'razorpay',

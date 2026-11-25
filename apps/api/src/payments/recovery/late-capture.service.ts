@@ -57,8 +57,9 @@ export type CustomerStage = 'RECEIVED' | 'REFUND_INITIATED' | 'REFUND_COMPLETED'
  * Puts right a captured payment that no booking applied.
  *
  * ── THE INCIDENT ────────────────────────────────────────────────────────────────────
- * 2026-11-25, production: a buyer approved a UPI payment 3.5 minutes after their booking hold
- * lapsed. Razorpay captured ₹712.98, the seats had gone back on sale, no ticket was issued, and
+ * 2026-11-25, production: a buyer paid by UPI (a new attempt on a Checkout left open) 3.5
+ * minutes after their booking hold lapsed. Razorpay captured ₹712.98, the seats had gone back
+ * on sale, no ticket was issued, and
  * the only record was a finance discrepancy - which an admin then resolved with a click. The
  * customer's money was still held and nothing anywhere was going to return it.
  *

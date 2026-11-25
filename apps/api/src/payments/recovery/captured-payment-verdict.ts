@@ -8,10 +8,12 @@ import type { PaymentStatusResult } from '../provider/payment-provider.interface
  * captured payment we have not heard about yet. Collapsing them is the defect this type
  * exists to prevent - see `docs/incidents/2026-10-06-payment-capture-without-confirmation.md`.
  *
- * `in_progress` is the 2026-11-25 lesson. At the moment the sweep asked, the buyer's UPI
- * request was sitting unanswered in their app: Razorpay listed it as `created`, which this
- * read as "nobody paid", and the seats went back on sale 3.5 minutes before the buyer approved
- * it. An attempt the buyer can still complete is not an abandoned cart either.
+ * `in_progress` (added 2026-11-25): a UPI request sitting unanswered in the buyer's app is
+ * listed by Razorpay as `created`, which this used to read as "nobody paid", releasing the
+ * seats while the buyer could still approve it. An attempt the buyer can still complete is
+ * not an abandoned cart. (The 2026-11-25 payment itself was a NEW attempt started after the
+ * release, on a Checkout left open with no timeout - see `checkout-window.ts` and
+ * `LateCaptureService` for what handles that.)
  */
 export type CapturedPaymentVerdict =
   /** The provider has no payment for this order that can still succeed. Release is allowed. */

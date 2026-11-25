@@ -8,7 +8,7 @@ import { useFormat } from '@/lib/format';
 /**
  * What happened to a buyer's money when it arrived after their booking ended.
  *
- * 2026-11-25: a buyer approved a UPI payment 3.5 minutes after their hold lapsed. The page told
+ * 2026-11-25: a buyer paid by UPI 3.5 minutes after their hold lapsed. The page told
  * them only "This booking has expired" - nothing about the ₹712.98 that had just left their
  * account. This says, in order: we are checking your payment (`verifying`), we have it and it is
  * safe, the refund has started (with its reference), it is complete, or it needs our attention.

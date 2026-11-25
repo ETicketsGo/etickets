@@ -2,10 +2,10 @@
  * How long a Razorpay Checkout may stay open for a booking hold.
  *
  * ── THE INCIDENT ────────────────────────────────────────────────────────────────────
- * 2026-11-25: a buyer completed a UPI payment 3.5 minutes after their 10-minute hold lapsed.
- * The seats had already gone back on sale, Razorpay captured the money anyway, and no ticket
- * was issued. Checkout was opened with no `timeout`, so it stayed payable for as long as the
- * buyer kept it open.
+ * 2026-11-25: the buyer's first UPI attempt failed; Checkout stayed open (no `timeout`), the
+ * hold lapsed and the seats were released at 14:51 UTC, and at 14:54 the buyer started a NEW
+ * attempt on the same still-payable order. Razorpay captured it within seconds; no ticket was
+ * issued. A Checkout closed 30 seconds before the hold would have refused that attempt.
  *
  * ── WHAT RAZORPAY CAN AND CANNOT DO (docs checked 2026-11-25) ───────────────────────
  * - Checkout `timeout` (seconds; web, Android, iOS, React Native): "After the specified time

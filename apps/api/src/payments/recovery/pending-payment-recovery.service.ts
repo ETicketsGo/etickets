@@ -33,9 +33,9 @@ export interface GuardableBooking {
  *
  * Razorpay marks an unanswered attempt failed after about 10 minutes, and its Checkout closes
  * 30 seconds before the hold (`checkout-window.ts`), so 15 minutes covers a buyer who is
- * mid-approval in their UPI app when the hold runs out - the 2026-11-25 buyer finished 3.5
- * minutes after it. Bounded so one stuck attempt cannot hold stock for ever; a capture that
- * lands later still is handled by `LateCaptureService`, which restores or refunds it.
+ * mid-approval in their UPI app when the hold runs out. Bounded so one stuck attempt cannot
+ * hold stock for ever; a capture that lands later still is handled by `LateCaptureService`,
+ * which restores or refunds it.
  */
 export const IN_FLIGHT_GRACE_MS = 15 * 60_000;
 
