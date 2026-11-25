@@ -24,6 +24,7 @@ import {
   ShowReminderService,
   PrismaService,
   RazorpayWebhookProcessor,
+  LateCaptureService,
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
@@ -253,6 +254,7 @@ async function main(): Promise<void> {
   const receiptRetention = app.get(ReceiptRetentionService);
   const stripeWebhooks = app.get(StripeWebhookProcessor);
   const razorpayWebhooks = app.get(RazorpayWebhookProcessor);
+  const lateCaptures = app.get(LateCaptureService);
   const settlements = app.get(SettlementService);
   const reversalReconcile = app.get(ReversalReconciliationService);
   const payoutRuns = app.get(PayoutRunService);
@@ -850,7 +852,22 @@ async function main(): Promise<void> {
             stripe: stripe.processed,
             razorpay: razorpay.processed,
           });
-        return { processed };
+        /*
+          Captured payments no booking applied (2026-11-25): verify, restore or refund, and follow
+          the refund to completion. Same tick as the webhooks that create them, so a late capture
+          is acted on within one sweep. The rows are the durable task list, so a restart loses
+          nothing. Isolated: a failure here can never undo webhook processing above.
+        */
+        let lateCaptured = 0;
+        try {
+          lateCaptured = (await lateCaptures.processDue()).processed;
+          if (lateCaptured > 0) log('info', 'advanced late captures', { lateCaptured });
+        } catch (err) {
+          log('warn', 'late capture sweep failed (retried next tick)', {
+            error: (err as Error).message,
+          });
+        }
+        return { processed, lateCaptured };
       }
       if (job.name !== 'expire-holds') return;
       /*

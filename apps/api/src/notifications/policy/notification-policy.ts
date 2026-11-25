@@ -183,6 +183,17 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     optInRequired: [W],
   },
 
+  /*
+    Money that arrived after the booking ended: what happened to it, and the refund. Email is
+    the record (it carries the refund reference); in-app and push for a signed-in buyer. No SMS:
+    an Indian SMS needs a DLT-registered template, which this message does not have yet.
+  */
+  [NotificationType.LATE_PAYMENT_UPDATE]: {
+    channels: [E, A, P],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+
   /* A failure the customer must act on — email for the detail, push to catch them now. */
   [NotificationType.PAYMENT_FAILED]: {
     channels: [E, A, P],

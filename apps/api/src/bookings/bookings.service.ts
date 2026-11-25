@@ -65,6 +65,7 @@ import {
   ticketTaxCategory,
 } from './sale-tax-place';
 import type { PolicyEffect } from '../pricing/cinema-policy/apply-policy';
+import { latePaymentForBooking } from '../payments/recovery/late-capture-record';
 import {
   BUYER_SALE_NOT_OPEN,
   SALE_NOT_OPEN_REASON,
@@ -2723,6 +2724,12 @@ export class BookingsService {
         sends somebody with two bookings in one city to the wrong one.
       */
       place: bookingPlace(booking),
+      /*
+        A payment that reached us after this booking ended, and what became of it (restored, or
+        refunded with a reference). The payment page reads it so a buyer whose money arrived
+        late is told it is safe, instead of only "your booking expired".
+      */
+      latePayment: await latePaymentForBooking(this.prisma, booking.id),
       tickets: booking.tickets.map((t) => ({
         ...t,
         seatLabel: t.seatLabel ?? (t.seat ? `${t.seat.row.label}${t.seat.label}` : null),

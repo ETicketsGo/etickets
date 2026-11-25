@@ -74,6 +74,8 @@ const capturedPayment = {
   organizerNetMinor: 140000,
   refundedMinor: 0,
   currency: 'inr',
+  // A refund is only debited from a payment its booking applied (see the processor).
+  status: 'SUCCEEDED',
   booking: { eventId: 'e1' },
 };
 
@@ -300,6 +302,7 @@ describe('RazorpayWebhookProcessor idempotency + dispatch', () => {
         organizerNetMinor: 140000,
         refundedMinor: 0,
         currency: 'inr',
+        status: 'SUCCEEDED',
         booking: { eventId: 'e1' },
       },
     });
@@ -330,6 +333,7 @@ describe('RazorpayWebhookProcessor idempotency + dispatch', () => {
       organizerNetMinor: 100000,
       refundedMinor: 0,
       currency: 'inr',
+      status: 'SUCCEEDED',
       booking: { eventId: 'e1' },
     };
     const ownRow = (amountMinor: number, platformFeeRefundedMinor: number) => ({

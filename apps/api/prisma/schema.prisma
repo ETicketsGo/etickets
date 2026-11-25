@@ -440,6 +440,9 @@ enum NotificationType {
   /// The organization's plan payment failed (PAST_DUE), or its retries are over (GRACE), or
   /// grace is about to end. To the owners, about what their organization pays the platform.
   BILLING_PAYMENT_FAILED
+  /// A payment arrived for a booking that could not take it (the hold had lapsed). One type,
+  /// four stages in the payload: received, refund started, refund completed, refund delayed.
+  LATE_PAYMENT_UPDATE
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).
@@ -4174,12 +4177,108 @@ model ReconciliationDiscrepancy {
   assignedToUserId String?
   resolutionNotes  String?
   resolvedAt       DateTime?
+  /// Where a person has got to with it, short of resolving it: ACKNOWLEDGED, INVESTIGATING,
+  /// RECOVERY_PENDING, REFUND_PENDING, FINANCIALLY_RESOLVED. Text, not an enum, so a rollback
+  /// to a release that does not know these values can still read every row.
+  ///
+  /// It exists because "Resolve" was the only button. On a captured payment it was pressed to
+  /// mean "seen", and the queue then said the customer's money was dealt with when nothing had
+  /// been refunded (2026-11-25, pay_U4RrIIi0rnq4FI).
+  workflowState    String?
+  /// The provider facts a money discrepancy was resolved on (refund id and status, or the
+  /// booking it was applied to). Null on every row resolved before evidence was required,
+  /// which is how the audit of past resolutions finds them.
+  evidence         Json?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
   @@index([status])
   @@index([env, type])
   @@index([entityRef])
+}
+
+/// Why a captured payment was not applied to its booking.
+enum LateCaptureKind {
+  /// The booking could no longer be paid: the hold lapsed, it was cancelled, or its show was.
+  UNPAYABLE_BOOKING
+  /// The booking was already paid under another provider payment: the buyer paid twice.
+  DUPLICATE_CAPTURE
+}
+
+/// Where the platform has got to with a captured payment no booking applied.
+enum LateCaptureState {
+  /// Recorded; not yet verified with the provider.
+  DETECTED
+  /// Verified; automatic handling is off, so a person decides.
+  AWAITING_DECISION
+  /// The booking was put back and confirmed with this payment. Tickets issued.
+  RESTORED
+  /// A refund is being sent, or its answer was lost and is being settled by lookup.
+  REFUND_SENDING
+  /// The provider accepted the refund; the money has not reached the customer yet.
+  REFUND_PENDING
+  /// The provider reports the refund processed. Financially resolved.
+  REFUND_PROCESSED
+  /// The provider could not pay the refund. A person must act.
+  REFUND_FAILED
+  /// Something did not add up (amount, currency, order, a partial refund made elsewhere).
+  /// Nothing is sent; the provider is still watched for a refund made by hand.
+  MANUAL_REVIEW
+}
+
+/// A provider capture that no booking applied, and the durable record of putting it right.
+///
+/// One row per provider payment. The worker advances it (verify, restore or refund, track the
+/// refund to completion), so a restart or a provider outage delays it and never loses it.
+/// Deliberately NOT a `Refund` row: a Refund returns tickets and is charged to the organizer's
+/// settlement, and this money never reached a settlement or issued a ticket. Writing it there
+/// would debit an organizer for a sale that did not happen.
+model LateCapture {
+  id                   String           @id @default(cuid())
+  env                  PaymentEnv
+  kind                 LateCaptureKind
+  provider             String
+  providerPaymentId    String
+  providerOrderId      String?
+  bookingId            String
+  organizationId       String
+  amountMinor          Int
+  currency             String
+  state                LateCaptureState @default(DETECTED)
+  /// The finance queue item this belongs to; resolved from here with provider evidence.
+  discrepancyId        String?
+  /// Why it is where it is, in words a person can act on.
+  stateReason          String?
+  /// AUTO when the worker decided; otherwise the admin who did.
+  decidedBy            String?
+  attempts             Int              @default(0)
+  nextAttemptAt        DateTime         @default(now())
+  /// A worker holds the row until then; another worker skips it.
+  leaseUntil           DateTime?
+  lastError            String?
+  /// The key the refund call carries (Razorpay `receipt` + `notes`). Set before the call and
+  /// reused after a lost answer, so a resend cannot make a second refund.
+  refundKey            String?          @unique
+  refundGeneration     Int              @default(0)
+  refundCallStartedAt  DateTime?
+  providerRefundId     String?
+  /// The provider's own word for the refund (processed / pending / failed).
+  providerRefundStatus String?
+  refundedMinor        Int              @default(0)
+  refundInitiatedAt    DateTime?
+  refundProcessedAt    DateTime?
+  restoredAt           DateTime?
+  /// Customer messages already sent, by stage, so a retry never repeats one.
+  notifiedStages       String[]         @default([])
+  /// When finance was last alerted about this row, so an alert is not repeated every tick.
+  alertedAt            DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@unique([provider, providerPaymentId])
+  @@index([state, nextAttemptAt])
+  @@index([bookingId])
+  @@index([discrepancyId])
 }
 
 // Sandbox certification of a merchant/provider combination (ADR-027). Records the

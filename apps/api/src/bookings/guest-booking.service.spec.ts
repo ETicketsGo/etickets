@@ -716,6 +716,7 @@ describe('the shape a guest is handed', () => {
         'holdExpiresAt',
         'id',
         'items',
+        'latePayment',
         'reference',
         'status',
         'tickets',
@@ -811,6 +812,7 @@ describe('the shape a guest is handed', () => {
       status: 'CONFIRMED',
       currency: 'INR',
       holdExpiresAt: '2026-09-18T10:10:00.000Z',
+      latePayment: null,
       event: {
         title: 'Kantara',
         slug: 'kantara',

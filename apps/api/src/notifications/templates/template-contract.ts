@@ -151,6 +151,12 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
     What did not get paid for, and how much. NOT the reference: a booking only gets one when it
     is paid, so requiring it declared a variable this message can never have.
   */
+  /* Which stage, about which event, and how much: without those the message says nothing. */
+  [NotificationType.LATE_PAYMENT_UPDATE]: {
+    required: ['stage', 'eventTitle', 'amountMinor', 'currency'],
+    optional: ['refundId', 'startsAt', 'kind'],
+  },
+
   [NotificationType.PAYMENT_FAILED]: {
     required: ['eventTitle', 'amountMinor', 'currency'],
     optional: ['startsAt', 'timeZone', 'reason', 'heldUntil'],

@@ -134,6 +134,25 @@
       "body": "Le paiement de votre forfait {plan} n'est toujours pas réglé. Votre forfait reste actif jusqu'au {deadline}. Après cette date, votre organisation passe au forfait Gratuit. Pour conserver votre forfait, mettez à jour votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur."
     }
   },
+  "LATE_PAYMENT_UPDATE": {
+    "RECEIVED": {
+      "subject": "Nous avons recu votre paiement pour {event}",
+      "body": "Nous avons recu votre paiement de {amount} pour {event}, mais il nous est parvenu apres la fin de votre reservation : aucun billet n'a donc ete emis. Votre argent est en securite. Nous vous remboursons le montant total, frais compris, et vous ecrirons des que le remboursement sera en route. Vous n'avez rien a faire."
+    },
+    "REFUND_INITIATED": {
+      "subject": "Votre remboursement de {amount} est en cours",
+      "body": "Votre paiement de {amount} pour {event} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Nous avons rembourse le montant total, frais compris.{refund} Un remboursement arrive habituellement en 5 a 10 jours ouvrables."
+    },
+    "REFUND_COMPLETED": {
+      "subject": "Votre remboursement de {amount} est termine",
+      "body": "Votre remboursement de {amount} pour {event} a ete traite par notre prestataire de paiement.{refund} Si vous ne le voyez pas d'ici quelques jours ouvrables, votre banque peut le retrouver avec cette reference."
+    },
+    "REFUND_DELAYED": {
+      "subject": "Votre remboursement de {amount} demande notre attention",
+      "body": "Votre remboursement de {amount} pour {event} prend plus de temps que prevu.{refund} Notre equipe est informee et s'en occupe. Repondez a ce courriel ou contactez le soutien si vous avez des questions, en citant cette reference."
+    },
+    "refundRef": " Reference du remboursement : {refundId}."
+  },
   "SUPPORT_REQUEST_RECEIVED": {
     "subject": "Nouveau message ({kind}) [{reference}] : {topic}",
     "subjectNoTopic": "Nouveau message ({kind}) [{reference}] de {sender}",
