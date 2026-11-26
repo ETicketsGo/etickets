@@ -10,6 +10,7 @@ import {
   api as wk,
   brandButtonClasses,
   marketFor,
+  renewSession,
   tokenStore,
   useAuthUser,
 } from '@eticketsgo/web-kit';
@@ -94,12 +95,10 @@ export default function BecomeOrganizerPage() {
         Refresh before sending them on. Creating the organization granted ORGANIZER_OWNER in
         the database, but the token in this browser still describes the account as it was a
         moment ago — and the organizer console reads the token, not the database.
+        Through the shared renewal (one at a time across tabs); a renewal that cannot finish
+        is not a failure here, because the organization exists either way.
       */
-      const refresh = tokenStore.refresh;
-      if (refresh) {
-        const tokens = await wk.auth.refresh(refresh);
-        tokenStore.set(tokens);
-      }
+      await renewSession();
     },
     onSuccess: () => setCreated(true),
     onError: (e) =>

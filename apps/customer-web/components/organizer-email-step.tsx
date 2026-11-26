@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { ApiRequestError, api as wk, tokenStore } from '@eticketsgo/web-kit';
+import { ApiRequestError, api as wk, renewSession } from '@eticketsgo/web-kit';
 import {
   BRAND_ALERT,
   BRAND_INSET,
@@ -67,14 +67,8 @@ export function OrganizerEmailStep({
     try {
       const { email: saved } = await wk.auth.verifyEmailCode(sentTo, code);
       // The token still names the account as it was; a rotation carries the new address.
-      const refresh = tokenStore.refresh;
-      if (refresh) {
-        try {
-          tokenStore.set(await wk.auth.refresh(refresh));
-        } catch {
-          // The address is saved either way; the next refresh picks it up.
-        }
-      }
+      // The address is saved either way; if this renewal cannot finish, the next one picks it up.
+      await renewSession();
       await queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
       setDone(saved);
     } catch (err) {

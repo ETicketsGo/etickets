@@ -12,7 +12,7 @@ import {
 } from '@eticketsgo/web-kit';
 import type { GuestBookingView } from '@/lib/api';
 import { PriceBreakdown } from '@/components/price-breakdown';
-import { Link } from '@/i18n/navigation';
+import { Link, usePathname } from '@/i18n/navigation';
 import { useFormat } from '@/lib/format';
 import { wasCancelledInThisBrowser } from '@/lib/guest-session';
 import { BRAND_EYEBROW, BRAND_LINK, BRAND_PANEL } from '@/components/booking-brand';
@@ -452,6 +452,14 @@ export function GuestPrintSheet({
  */
 export function GuestBookingNotHere({ bookingId }: { bookingId?: string }) {
   const g = useTranslations('storefront.guest');
+  /*
+    Signing in from a booking page comes back to THAT page. A signed-in buyer whose session
+    ended mid-checkout lands here, and sending them to "My tickets" lost the booking they were
+    paying for. The page itself still decides what is allowed: an expired hold stays expired,
+    and payment is still verified by the server.
+  */
+  const pathname = usePathname();
+  const signInNext = bookingId && pathname?.startsWith('/booking/') ? pathname : '/account/tickets';
 
   /*
     A booking this browser cancelled is not an access problem. Say what happened, and offer the
@@ -486,9 +494,9 @@ export function GuestBookingNotHere({ bookingId }: { bookingId?: string }) {
         >
           {g('findTitle')}
         </Link>
-        {/* Signing in here is to see the tickets: sign-in alone now ends on the home page. */}
+        {/* Sign-in alone ends on the home page, so say where to come back to. */}
         <Link
-          href={`/login?next=${encodeURIComponent('/account/tickets')}`}
+          href={`/login?next=${encodeURIComponent(signInNext)}`}
           className={`${brandButtonClasses('secondary', 'lg')} w-full sm:flex-1`}
         >
           {g('signIn')}

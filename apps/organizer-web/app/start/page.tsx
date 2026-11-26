@@ -14,7 +14,7 @@ import {
   api,
   errorMessage,
   marketFor,
-  tokenStore,
+  renewSession,
   useAuthUser,
 } from '@eticketsgo/web-kit';
 
@@ -81,13 +81,10 @@ function StartInner() {
         Creating the organization granted ORGANIZER_OWNER in the database, but the access
         token in this browser still describes the account as it was a second ago. Navigating
         on that token puts the operator straight back into "your account role cannot access
-        this area" — having just done the thing that was supposed to fix it.
+        this area" — having just done the thing that was supposed to fix it. Through the
+        shared renewal, so it cannot race another tab's.
       */
-      const refresh = tokenStore.refresh;
-      if (refresh) {
-        const tokens = await api.auth.refresh(refresh);
-        tokenStore.set(tokens);
-      }
+      await renewSession();
       await qc.invalidateQueries();
       return org;
     },
