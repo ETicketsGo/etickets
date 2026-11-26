@@ -8,6 +8,7 @@ import { Screen } from '@/components/screen';
 import { BrandMark } from '@/components/brand-mark';
 import { Button, Card, Field, IconButton, Text, haptics } from '@/ui';
 import { useAuth } from '@/hooks/use-auth';
+import { useAuthStore } from '@/application/auth-store';
 import { messageForError } from '@/services/errors';
 import { webUrl } from '@/services/legal';
 import { authRepository } from '@/data/auth-repository';
@@ -31,6 +32,8 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>({});
   const [submitting, setSubmitting] = useState(false);
+  // Why the last session ended (a lost reply, or every session ended for safety), said once.
+  const [notice] = useState(() => useAuthStore.getState().takeSignedOutNotice());
   const reachable = useQuery({
     queryKey: ['capabilities', 'phoneSignInCountries'],
     queryFn: authRepository.phoneSignInCountries,
@@ -107,6 +110,11 @@ export default function Login() {
                 Your tickets are in your account, on any device.
               </Text>
             </View>
+            {notice ? (
+              <Text variant="ui" accessibilityRole="alert" className="font-medium">
+                {notice}
+              </Text>
+            ) : null}
 
             <View
               accessibilityRole="tablist"

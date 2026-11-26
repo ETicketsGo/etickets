@@ -18,7 +18,7 @@ onlineManager.setEventListener((setOnline) =>
 export function AppProviders({ children }: { children: ReactNode }) {
   useEffect(() => {
     // When the API client can't refresh, force the auth store to log out.
-    setOnAuthExpired(() => useAuthStore.getState().expire());
+    setOnAuthExpired((notice) => useAuthStore.getState().expire(notice));
 
     const sub = AppState.addEventListener('change', (status: AppStateStatus) =>
       focusManager.setFocused(status === 'active'),

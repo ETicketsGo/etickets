@@ -164,6 +164,8 @@ async function serverRouteFor(options: Options, headers: Headers): Promise<Serve
 
 const ACCESS_KEY = 'etg_access';
 const REFRESH_KEY = 'etg_refresh';
+/** When the stored refresh token was sent to /auth/refresh with no answer recorded (see below). */
+const REFRESH_PENDING_KEY = 'etg_refresh_pending';
 
 /**
  * Listeners notified whenever the stored session changes.
@@ -231,6 +233,8 @@ export const tokenStore = {
   set(tokens: AuthTokens) {
     localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
+    // A new refresh token has never been sent anywhere: nothing about it is in doubt.
+    localStorage.removeItem(REFRESH_PENDING_KEY);
     // Written beside the tokens, so the hint cannot drift from the thing it hints at.
     writeSessionHint(true);
     notifyTokenChange();
@@ -238,6 +242,7 @@ export const tokenStore = {
   clear() {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    localStorage.removeItem(REFRESH_PENDING_KEY);
     writeSessionHint(false);
     notifyTokenChange();
   },
@@ -355,33 +360,217 @@ export function takeSignedOutNotice(): string | null {
   }
 }
 
+/*
+  ── RENEWING THE SESSION ──────────────────────────────────────────────────────────────
+  The API rotates refresh tokens: every renewal spends the token it was given and returns a new
+  pair. A spent token presented again more than ten seconds later is treated as stolen, and every
+  session the account has is ended (auth.service.ts `refresh`). That is the right response to
+  theft, so the rules below exist to make sure THIS client never looks like a thief.
+
+  1. One renewal at a time across every tab of this site, not just within one tab: a Web Lock
+     where the browser has them (all current ones), the per-tab single flight where it does not.
+  2. Re-read storage after taking the lock. If another tab renewed while this one waited, its
+     tokens are used and nothing is sent.
+  3. Never clear credentials this tab did not present. A tab that lost a race, or whose request
+     was stale, leaves a newer token another tab saved exactly where it is.
+  4. The lost reply (production, 2026-11-26). The server rotated a token, the answer never reached
+     the page (the network changed, or Android froze the tab mid-request), and the page kept the
+     old token and presented it nine hours later: every session the customer had was ended and a
+     theft alert was raised. So before the token is sent, the time is written down beside it.
+     Until an answer is recorded the outcome is unknown. Inside SAFE_RETRY_MS (kept well under the
+     server's ten-second sibling allowance) one prompt retry settles it either way: a new pair, or
+     SUPERSEDED, meaning the earlier request did spend it. After that window the token is NOT
+     presented again: only this browser is signed out, with a plain sentence saying why, instead
+     of looking like a stolen token to the server.
+  5. A tab that is not visible does not start a renewal. Browsers freeze hidden tabs, which is how
+     a reply gets lost. The request fails as it would have, and the page renews when it is shown
+     again (its queries refetch on focus). A UPI app open over the payment page is the common case.
+*/
+export const SAFE_RETRY_MS = 6_000;
+const REFRESH_LOCK = 'etg-auth-refresh';
+/** How long a tab waits for another tab's renewal before giving up for now (nothing is cleared). */
+const REFRESH_LOCK_WAIT_MS = 20_000;
+/** After SUPERSEDED, how long to wait for a sibling tab to save the pair it won. */
+const SUPERSEDED_SETTLE_MS = 1_500;
+/** Between two attempts inside the window. */
+const RETRY_PAUSE_MS = 750;
+
+/** The sentences the sign-in page shows once (plain ASCII, see the house copy rule). */
+export const SESSION_ENDED_NOTICES = {
+  lostReply:
+    'We could not confirm your session after a connection problem, so we signed you out on this device. Please sign in again.',
+  reuse: 'For your security we signed you out on all your devices. Please sign in again.',
+} as const;
+
+/** The API's `details.reason` on a refused renewal (auth.service.ts `RefreshRefusalReason`). */
+export type RefreshRefusalReason = 'SUPERSEDED' | 'REUSE_DETECTED' | 'SESSION_ENDED';
+
+function readRefreshPending(): number | null {
+  try {
+    const raw = localStorage.getItem(REFRESH_PENDING_KEY);
+    const at = raw ? Number(raw) : NaN;
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRefreshPending(at: number | null): void {
+  try {
+    if (at === null) localStorage.removeItem(REFRESH_PENDING_KEY);
+    else localStorage.setItem(REFRESH_PENDING_KEY, String(at));
+  } catch {
+    // Storage blocked: the retry window below still applies within this page.
+  }
+}
+
+/**
+ * End the session this tab presented, and only that one. Returns true when another tab has
+ * already saved a newer session, which this tab then simply uses.
+ */
+function endPresentedSession(presented: string, notice: string | null): boolean {
+  const current = tokenStore.refresh;
+  if (current !== presented) return !!current;
+  if (notice) rememberSignedOutNotice(notice);
+  tokenStore.clear();
+  return false;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function withRefreshLock(work: () => Promise<boolean>): Promise<boolean> {
+  const locks =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { locks?: LockManager }).locks
+      : undefined;
+  if (!locks?.request) return work();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_LOCK_WAIT_MS);
+  let acquired = false;
+  try {
+    return await locks.request(REFRESH_LOCK, { signal: controller.signal }, () => {
+      acquired = true;
+      clearTimeout(timer);
+      return work();
+    });
+  } catch (err) {
+    // The lock never came (another tab is stuck). Nothing is cleared; the next request tries again.
+    if (!acquired) return false;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One renewal, run while this tab holds the lock. `rejectedAccess` is the access token the API
+ * just refused; null forces a renewal (a role changed, see `renewSession`).
+ */
+async function renewUnderLock(rejectedAccess: string | null): Promise<boolean> {
+  const presented = tokenStore.refresh;
+  if (!presented) return false;
+  // Rule 2: another tab renewed while this one waited. Use its session and send nothing.
+  const access = tokenStore.access;
+  if (rejectedAccess !== null && access && access !== rejectedAccess) return true;
+
+  let pendingAt = readRefreshPending();
+  if (pendingAt !== null && Date.now() - pendingAt > SAFE_RETRY_MS) {
+    // Rule 4: sent earlier, no answer recorded, and too long ago to present again safely.
+    return endPresentedSession(presented, SESSION_ENDED_NOTICES.lostReply);
+  }
+  // Offline: the request cannot be sent, so nothing about the token comes into doubt.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (pendingAt === null) {
+    pendingAt = Date.now();
+    writeRefreshPending(pendingAt);
+  }
+
+  for (;;) {
+    const left = SAFE_RETRY_MS - (Date.now() - pendingAt);
+    // Unresolved inside the window: keep everything; the next attempt applies rule 4.
+    if (left <= 0) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(1_000, left));
+    let status = 0;
+    let body: unknown = null;
+    try {
+      const res = await fetch(`${apiUrl()}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: presented }),
+        signal: controller.signal,
+      });
+      status = res.status;
+      const text = await res.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      status = 0; // no complete answer: the server may or may not have spent the token
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (status >= 200 && status < 300) {
+      const tokens = body as AuthTokens | null;
+      if (tokens?.accessToken && tokens?.refreshToken) {
+        tokenStore.set(tokens);
+        return true;
+      }
+      // A mangled answer is no answer: the token may be spent. Ask again inside the window.
+    } else if (status === 429) {
+      // Throttled before the token was looked at: it is exactly as good as before.
+      writeRefreshPending(null);
+      return false;
+    } else if (status >= 400 && status < 500) {
+      // The server read the token and refused it.
+      const err = body as ApiError | null;
+      const reason = (err?.details as { reason?: RefreshRefusalReason } | undefined)?.reason;
+      if (reason === 'SUPERSEDED') {
+        // Spent a moment ago: by a sibling tab (its pair is on the way) or by this page's own
+        // earlier request whose reply was lost. Give a sibling a moment to save what it won.
+        if (tokenStore.refresh !== presented) return !!tokenStore.refresh;
+        await pause(SUPERSEDED_SETTLE_MS);
+        return endPresentedSession(presented, SESSION_ENDED_NOTICES.lostReply);
+      }
+      if (reason === 'REUSE_DETECTED') {
+        return endPresentedSession(presented, err?.message || SESSION_ENDED_NOTICES.reuse);
+      }
+      return endPresentedSession(presented, null);
+    }
+    // 0 (no answer) or 5xx (a proxy or crash mid-way): as unknown as a dropped connection.
+    await pause(RETRY_PAUSE_MS);
+  }
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function tryRefresh(): Promise<boolean> {
-  const refreshToken = tokenStore.refresh;
-  if (!refreshToken) return false;
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${apiUrl()}/auth/refresh`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-        if (!res.ok) {
-          tokenStore.clear();
-          return false;
-        }
-        tokenStore.set((await res.json()) as AuthTokens);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
-  }
-  return refreshInFlight;
+function startRenewal(rejectedAccess: string | null): Promise<boolean> {
+  const run: Promise<boolean> = withRefreshLock(() => renewUnderLock(rejectedAccess))
+    .catch(() => false)
+    .finally(() => {
+      if (refreshInFlight === run) refreshInFlight = null;
+    });
+  refreshInFlight = run;
+  return run;
+}
+
+async function tryRefresh(rejectedAccess: string | null): Promise<boolean> {
+  if (!tokenStore.refresh) return false;
+  // Rule 5: a hidden tab may be frozen mid-request. It renews when it is shown again.
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+  return refreshInFlight ?? startRenewal(rejectedAccess);
+}
+
+/**
+ * Renew the session NOW, although the access token still works: a role was granted mid-session
+ * (creating an organization makes a customer ORGANIZER_OWNER) and the server re-reads roles when
+ * it rotates. Same lock and rules as every other renewal; the "become an organizer" screens used
+ * to call /auth/refresh themselves, outside both.
+ */
+export async function renewSession(): Promise<boolean> {
+  if (!tokenStore.refresh) return false;
+  // A renewal already running may have read the roles before the change: wait, then renew again.
+  if (refreshInFlight) await refreshInFlight;
+  return startRenewal(null);
 }
 
 interface Options extends RequestInit {
@@ -463,8 +652,9 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
   // A file upload sets its own multipart boundary; forcing JSON onto it makes the body unreadable.
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
   if (options.body && !isForm) headers.set('content-type', 'application/json');
-  const sentToken = options.auth !== false && !!tokenStore.access;
-  if (sentToken) headers.set('authorization', `Bearer ${tokenStore.access}`);
+  const sentAccess = options.auth !== false ? tokenStore.access : null;
+  const sentToken = !!sentAccess;
+  if (sentToken) headers.set('authorization', `Bearer ${sentAccess}`);
 
   // Reachability signal (ADR-034): a network-level fetch failure means our API origin is
   // unreachable; any HTTP response — including 4xx/5xx — means it IS reachable (an application
@@ -503,7 +693,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     !options._retried &&
     tokenStore.refresh
   ) {
-    if (await tryRefresh()) {
+    if (await tryRefresh(sentAccess)) {
       return request<T>(path, { ...options, _retried: true });
     }
   } else if (res.status === 401 && sentToken && !tokenStore.refresh) {
@@ -890,24 +1080,8 @@ export const api = {
         auth: false,
       }),
     me: () => request<AuthUser>('/auth/me'),
-    /**
-     * Exchange the refresh token for a new pair, explicitly.
-     *
-     * `request` already refreshes on a 401, but that only helps once the access token is
-     * REJECTED. A role granted mid-session — creating an organization promotes a customer to
-     * ORGANIZER_OWNER — is not a 401: the old token is still valid, it just describes a
-     * person who no longer exists. Without this, the new organizer keeps being told they
-     * cannot access the organizer console until their token happens to expire.
-     *
-     * The server re-reads roles from the database when it rotates, so the new pair carries
-     * the new role.
-     */
-    refresh: (refreshToken: string) =>
-      request<AuthTokens>('/auth/refresh', {
-        method: 'POST',
-        body: JSON.stringify({ refreshToken }),
-        auth: false,
-      }),
+    // Renewing on purpose (a role changed mid-session) is `renewSession()`, which shares the
+    // cross-tab lock with every other renewal. There is deliberately no raw /auth/refresh here.
   },
 
   users: {
