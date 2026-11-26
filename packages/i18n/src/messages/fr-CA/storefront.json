@@ -525,6 +525,8 @@
     "createOne": "En créer un",
     "haveAccount": "Vous avez déjà un compte?",
     "loginFailed": "La connexion a échoué.",
+    "signedOutLostReply": "Nous n'avons pas pu confirmer votre session après un problème de connexion. Nous vous avons donc déconnecté sur cet appareil. Veuillez vous reconnecter.",
+    "signedOutForSafety": "Pour votre sécurité, nous vous avons déconnecté sur tous vos appareils. Veuillez vous reconnecter.",
     "backOfficeSignIn": "Ce compte est un compte d'administration. Il se connecte à la console d'administration, avec son code d'authentification.",
     "backOfficeOpenConsole": "Aller à la console d'administration",
     "createAccount": "Créer un compte",

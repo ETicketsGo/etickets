@@ -525,6 +525,8 @@
     "createOne": "Create one",
     "haveAccount": "Already have an account?",
     "loginFailed": "Login failed.",
+    "signedOutLostReply": "We could not confirm your session after a connection problem, so we signed you out on this device. Please sign in again.",
+    "signedOutForSafety": "For your security we signed you out on all your devices. Please sign in again.",
     "backOfficeSignIn": "This is a back-office account. It signs in at the admin console, with its authenticator code.",
     "backOfficeOpenConsole": "Go to the admin console",
     "createAccount": "Create account",

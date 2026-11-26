@@ -5,6 +5,7 @@ import { useRouter } from '@/i18n/navigation';
 import { Suspense, useEffect, useState } from 'react';
 import { signInModes, useSmsCapability, type SignInMode } from '@/lib/sign-in-modes';
 import { api, tokenStore, ApiRequestError } from '@/lib/api';
+import { SESSION_ENDED_NOTICES, takeSignedOutNotice } from '@eticketsgo/web-kit';
 import {
   BRAND_ALERT,
   BRAND_NOTE,
@@ -61,6 +62,25 @@ function LoginForm() {
   const [adminOrigin, setAdminOrigin] = useState<string | null>(null);
   useEffect(() => setAdminOrigin(adminConsoleOrigin(window.location)), []);
   const [loading, setLoading] = useState(false);
+  /*
+    Why the last session ended, said once: a renewal whose answer was lost, or every session
+    ended for safety. The shared client keeps the reason (web-kit `rememberSignedOutNotice`);
+    this page had never read it, so the person was signed out with no explanation. The two
+    reasons the client writes are shown in the page's language; anything else (the API's own
+    sentence) as it came.
+  */
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    const taken = takeSignedOutNotice();
+    if (!taken) return;
+    setNotice(
+      taken === SESSION_ENDED_NOTICES.lostReply
+        ? a('signedOutLostReply')
+        : taken === SESSION_ENDED_NOTICES.reuse
+          ? a('signedOutForSafety')
+          : taken,
+    );
+  }, [a]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,6 +107,11 @@ function LoginForm() {
     <BrandCenteredPage>
       <BrandFormPanel className="space-y-5">
         <h1 className={BRAND_PAGE_TITLE}>{a('signIn')}</h1>
+        {notice && (
+          <p role="status" className={BRAND_NOTE} data-testid="signed-out-notice">
+            {notice}
+          </p>
+        )}
 
         {!capsLoaded ? (
           <BrandTabsPlaceholder />
