@@ -13,7 +13,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["CSP_REPORT_ONLY"]
+      "env": ["CSP_REPORT_ONLY", "CSP_IMG_ORIGINS"]
     },
     "dev": {
       "cache": false,
