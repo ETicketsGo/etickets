@@ -1,5 +1,9 @@
 export type CspApp = 'customer-web' | 'organizer-web' | 'admin-web';
-export function buildCsp(options: { app: CspApp; apiUrls?: (string | undefined)[] }): string;
+export function buildCsp(options: {
+  app: CspApp;
+  apiUrls?: (string | undefined)[];
+  imageOrigins?: string[];
+}): string;
 export function cspReportOnlyHeader(options: {
   app: CspApp;
   env?: Record<string, string | undefined>;

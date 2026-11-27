@@ -30,7 +30,9 @@ describe('report-only Content-Security-Policy', () => {
     // Turbo's strict env mode hands a task only declared variables (NEXT_PUBLIC_* are inferred).
     // Without this the QA variable was set, the Dockerfile passed it, and turbo dropped it.
     const turbo = JSON.parse(readFileSync(resolve(__dirname, '../../../turbo.json'), 'utf8'));
-    expect(turbo.tasks.build.env).toContain('CSP_REPORT_ONLY');
+    expect(turbo.tasks.build.env).toEqual(
+      expect.arrayContaining(['CSP_REPORT_ONLY', 'CSP_IMG_ORIGINS']),
+    );
   });
 
   it('storefront: Razorpay and Turnstile allowed, the API origin is where data may go', () => {
@@ -51,6 +53,21 @@ describe('report-only Content-Security-Policy', () => {
     expect(directive(p, 'object-src')).toEqual(["'none'"]);
     expect(directive(p, 'base-uri')).toEqual(["'self'"]);
     expect(directive(p, 'report-uri')).toEqual(['/api/csp-report']);
+  });
+
+  it('images: the exact bucket origin when the build names it, else any r2.dev (report-only only)', () => {
+    const exact = cspReportOnlyHeader({
+      app: 'customer-web',
+      env: {
+        CSP_REPORT_ONLY: 'on',
+        CSP_IMG_ORIGINS: 'https://pub-abc.r2.dev/public/x, https://media.eticketsgo.com',
+      },
+    })!;
+    expect(directive(exact.value, 'img-src')).toEqual(
+      expect.arrayContaining(['https://pub-abc.r2.dev', 'https://media.eticketsgo.com']),
+    );
+    expect(directive(exact.value, 'img-src')).not.toContain('https://*.r2.dev');
+    expect(directive(buildCsp({ app: 'organizer-web' }), 'img-src')).toContain('https://*.r2.dev');
   });
 
   it('admin console: no payment provider may load at all', () => {

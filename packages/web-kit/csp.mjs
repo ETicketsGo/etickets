@@ -41,12 +41,20 @@ const TURNSTILE = {
 
 /**
  * The policy text for one app.
- * @param {{ app: 'customer-web' | 'organizer-web' | 'admin-web', apiUrls?: (string | undefined)[] }} options
+ * @param {{ app: 'customer-web' | 'organizer-web' | 'admin-web', apiUrls?: (string | undefined)[], imageOrigins?: string[] }} options
  */
-export function buildCsp({ app, apiUrls = [] }) {
+export function buildCsp({ app, apiUrls = [], imageOrigins = [] }) {
   const api = [...new Set(apiUrls.map((u) => (u ? originOf(u) : null)).filter(Boolean))];
   // No API origin known at build time: the domains our APIs are served from (QA uses Railway's).
   const apiSources = api.length ? api : ['https://*.eticketsgo.com', 'https://*.up.railway.app'];
+  /*
+    Event posters and organizer logos/covers are served from the public image bucket (the API's
+    R2_PUBLIC_BASE_URL), not from the API. Found by the QA crawl. The exact origin comes from the
+    build (CSP_IMG_ORIGINS); without it, any r2.dev bucket - which anyone can create, so the exact
+    origin is required before enforcing.
+  */
+  const images = [...new Set(imageOrigins.map(originOf).filter(Boolean))];
+  const imageSources = images.length ? images : ['https://*.r2.dev'];
   // The admin console takes no payments; the storefront and the organizer counter do.
   const parties = app === 'admin-web' ? [TURNSTILE] : [RAZORPAY, TURNSTILE];
   const pick = (k) => parties.flatMap((p) => p[k]);
@@ -60,7 +68,7 @@ export function buildCsp({ app, apiUrls = [] }) {
     */
     'script-src': ["'self'", "'unsafe-inline'", ...pick('script')],
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', ...apiSources, ...pick('img')],
+    'img-src': ["'self'", 'data:', 'blob:', ...apiSources, ...imageSources, ...pick('img')],
     'font-src': ["'self'", 'data:'],
     // Where data can be SENT. The control that matters most for a stolen token.
     'connect-src': ["'self'", ...apiSources, ...pick('connect')],
@@ -83,7 +91,14 @@ export function cspReportOnlyHeader({ app, env = process.env }) {
   if ((env.CSP_REPORT_ONLY ?? '').trim().toLowerCase() !== 'on') return null;
   return {
     key: 'Content-Security-Policy-Report-Only',
-    value: buildCsp({ app, apiUrls: [env.NEXT_PUBLIC_API_URL, env.API_URL] }),
+    value: buildCsp({
+      app,
+      apiUrls: [env.NEXT_PUBLIC_API_URL, env.API_URL],
+      imageOrigins: (env.CSP_IMG_ORIGINS ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    }),
   };
 }
 

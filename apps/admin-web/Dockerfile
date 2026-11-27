@@ -35,6 +35,8 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 # Report-only Content-Security-Policy is baked into the build (next.config headers): on only where set.
 ARG CSP_REPORT_ONLY=
 ENV CSP_REPORT_ONLY=${CSP_REPORT_ONLY}
+ARG CSP_IMG_ORIGINS=
+ENV CSP_IMG_ORIGINS=${CSP_IMG_ORIGINS}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY . .
