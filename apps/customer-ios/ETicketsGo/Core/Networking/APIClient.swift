@@ -31,6 +31,8 @@ struct Endpoint<Response: Decodable & Sendable>: Sendable {
 struct ServerErrorBody: Decodable, Sendable {
     struct Details: Decodable, Sendable {
         let fields: [String: [String]]?
+        /// Why /auth/refresh refused: SUPERSEDED, REUSE_DETECTED or SESSION_ENDED (auth.service.ts).
+        let reason: String?
     }
 
     let code: String?
@@ -52,6 +54,15 @@ enum APIError: Error, Equatable, Sendable {
     case decoding(String)
     case transport(URLError.Code)
     case invalidResponse
+
+    /// Reserved `fields` key holding the API's `details.reason` (never a form field name).
+    static let refusalReasonKey = "__reason"
+
+    /// The API's `details.reason` on a refused request, if it gave one.
+    var refusalReason: String? {
+        if case let .server(_, _, _, fields) = self { return fields[Self.refusalReasonKey]?.first }
+        return nil
+    }
 
     /// Safe to show a customer. The server's own message is shown as-is, as the Expo app does.
     var userMessage: String {
@@ -182,9 +193,12 @@ final class APIClient: Sendable {
             throw APIError.unauthorized
         default:
             let body = try? JSONDecoder.etg.decode(ServerErrorBody.self, from: data)
+            var fields = body?.details?.fields ?? [:]
+            // Carried inside `fields` under a reserved key so the existing `.server` patterns
+            // (four values each) keep compiling; read it with `APIError.refusalReason`.
+            if let reason = body?.details?.reason { fields[APIError.refusalReasonKey] = [reason] }
             throw APIError.server(
-                status: http.statusCode, code: body?.code, message: body?.message,
-                fields: body?.details?.fields ?? [:])
+                status: http.statusCode, code: body?.code, message: body?.message, fields: fields)
         }
     }
 
