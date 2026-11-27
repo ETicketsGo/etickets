@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildCsp, cspReportOnlyHeader, scrubCspReports, scrubUrl } from '../csp.mjs';
 import { createCspReportHandler } from '../csp-report-route.mjs';
@@ -22,6 +24,13 @@ describe('report-only Content-Security-Policy', () => {
     expect(on?.key).toBe('Content-Security-Policy-Report-Only');
     // Never the enforcing header in this phase.
     expect(on?.key).not.toBe('Content-Security-Policy');
+  });
+
+  it('the switch reaches the build: turbo passes CSP_REPORT_ONLY to `next build`', () => {
+    // Turbo's strict env mode hands a task only declared variables (NEXT_PUBLIC_* are inferred).
+    // Without this the QA variable was set, the Dockerfile passed it, and turbo dropped it.
+    const turbo = JSON.parse(readFileSync(resolve(__dirname, '../../../turbo.json'), 'utf8'));
+    expect(turbo.tasks.build.env).toContain('CSP_REPORT_ONLY');
   });
 
   it('storefront: Razorpay and Turnstile allowed, the API origin is where data may go', () => {
