@@ -1,9 +1,13 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cspReportOnlyHeader } from '@eticketsgo/web-kit/csp';
 import createNextIntlPlugin from 'next-intl/plugin';
 import { NOINDEX_ALL, isIndexableDeployment } from './lib/indexability.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Report-only CSP, only in builds with CSP_REPORT_ONLY=on (packages/web-kit/csp.mjs).
+const CSP_REPORT_ONLY = cspReportOnlyHeader({ app: 'customer-web' });
 
 /*
   QA, UAT and any build not configured as the production storefront answer every request -
@@ -66,6 +70,7 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+          ...(CSP_REPORT_ONLY ? [CSP_REPORT_ONLY] : []),
           ...(INDEXABLE ? [] : [{ key: 'X-Robots-Tag', value: NOINDEX_ALL }]),
         ],
       },
