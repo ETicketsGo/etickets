@@ -10,7 +10,15 @@
     "./fonts/display": "./src/fonts/display.ts",
     "./fonts/brand-display": "./src/fonts/brand-display.ts",
     "./server": "./src/server.ts",
-    "./runtime-config": "./src/runtime-config.ts"
+    "./runtime-config": "./src/runtime-config.ts",
+    "./csp": {
+      "types": "./csp.d.mts",
+      "default": "./csp.mjs"
+    },
+    "./csp-report-route": {
+      "types": "./csp-report-route.d.mts",
+      "default": "./csp-report-route.mjs"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
