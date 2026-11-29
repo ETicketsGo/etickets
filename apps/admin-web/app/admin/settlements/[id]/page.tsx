@@ -428,7 +428,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
         'Fees paid by buyer',
         'Fees paid by organizer',
         'Refunded to buyer',
-        'Organizer net',
+        'Organizer share (before refunds)',
         'Payment status',
         'Provider payment reference',
       ],
@@ -453,31 +453,42 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
     downloadCsv(`settlement-${slug}-${detail.id.slice(-6)}.csv`, csv);
   };
 
+  /*
+    Six columns, not eight. With a separate Tickets and Payment column the table was wider than
+    the card on a laptop: booking references broke one segment per line and the payment status
+    was clipped. The booking cell carries its reference (never wrapped), date, tickets and the
+    provider's payment id; the payment status sits beside the money it describes.
+  */
   const columns: Column<SettlementPayment>[] = [
     {
       key: 'booking',
       header: 'Booking',
+      className: 'min-w-[13rem]',
       render: (p) => (
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-0.5">
           {p.booking ? (
             <Link
               href={`/admin/bookings/${p.booking.id}`}
-              className="font-medium text-action-primary hover:underline"
+              className="whitespace-nowrap font-medium text-action-primary hover:underline"
             >
               {p.booking.reference ?? 'No reference'}
             </Link>
           ) : (
             <span className="text-text-muted">No booking</span>
           )}
-          <p className="text-caption text-text-muted">{p.paidAt ? recordedAt(p.paidAt) : '—'}</p>
+          <p className="text-caption text-text-muted">
+            {p.paidAt ? recordedAt(p.paidAt) : '—'}
+            {p.booking
+              ? ` · ${p.booking.ticketCount} ticket${p.booking.ticketCount === 1 ? '' : 's'}`
+              : ''}
+          </p>
+          {p.providerRef ? (
+            <p className="font-mono text-[0.6875rem] text-text-muted [overflow-wrap:anywhere]">
+              {p.providerRef}
+            </p>
+          ) : null}
         </div>
       ),
-    },
-    {
-      key: 'tickets',
-      header: 'Tickets',
-      className: 'tabular-nums',
-      render: (p) => p.booking?.ticketCount ?? '—',
     },
     {
       key: 'ticket',
@@ -501,14 +512,9 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
       },
     },
     {
-      key: 'refunded',
-      header: 'Refunded',
-      className: 'whitespace-nowrap tabular-nums',
-      render: (p) => (p.refundedMinor ? `− ${money(p.refundedMinor, cur)}` : money(0, cur)),
-    },
-    {
       key: 'net',
-      header: 'Organizer net',
+      // Before refunds: refunds come off the event's earnings above, at the organizer's share.
+      header: 'Organizer share',
       className: 'whitespace-nowrap tabular-nums font-semibold',
       render: (p) => money(p.organizerNetMinor, cur),
     },
@@ -516,11 +522,11 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
       key: 'status',
       header: 'Payment',
       render: (p) => (
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 whitespace-nowrap">
           <MoneyStatusPill entity="payment" status={p.status} size="sm" />
-          {p.providerRef ? (
-            <p className="font-mono text-[0.6875rem] text-text-muted [overflow-wrap:anywhere]">
-              {p.providerRef}
+          {p.refundedMinor ? (
+            <p className="text-caption tabular-nums text-text-secondary">
+              Refunded {money(p.refundedMinor, cur)}
             </p>
           ) : null}
         </div>
@@ -538,11 +544,11 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
       }
     >
       <p className="mb-3 text-caption text-text-muted">
-        Organizer net is the ticket amount less discounts and organizer-paid fees. Buyer-paid fees
-        are shown for reference and are not deducted. Refunds come off the earnings above at the
-        organizer&rsquo;s share.
+        Organizer share is the ticket amount less discounts and organizer-paid fees, before refunds.
+        Buyer-paid fees are shown for reference and are not deducted. Refunds come off the earnings
+        above at the organizer&rsquo;s share.
       </p>
-      <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_200px_200px]">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_15rem_13rem]">
         <SearchInput
           value={search}
           onChange={(v) => {
