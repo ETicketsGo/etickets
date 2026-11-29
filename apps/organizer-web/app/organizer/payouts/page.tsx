@@ -44,6 +44,7 @@ import {
 import { payoutSetupErrorMessage } from '@/lib/payout-setup-errors';
 import { settlementStatusWords } from '@/lib/manual-payouts';
 import { settlementReadiness } from '@/lib/settlement-readiness';
+import { downloadCsv, minorAsDecimal, toCsv, type CsvCell } from '@/lib/csv';
 import { BankAccount } from './bank-account';
 import { PayoutStatus } from './payout-status';
 import { SetupFailure } from './setup-failure';
@@ -150,6 +151,11 @@ function PayoutsInner() {
       render: (p) => <StatusBadge status={p.status} label={settlementStatusWords(p.status)} />,
     },
     { key: 'paid', header: 'Paid', render: (p) => (p.paidAt ? dateOnly(p.paidAt) : '—') },
+    {
+      key: 'statement',
+      header: 'Statement',
+      render: (p) => <StatementButton payout={p} />,
+    },
   ];
 
   return (
@@ -715,5 +721,71 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
         </p>
       </div>
     </Card>
+  );
+}
+
+/*
+  A settlement's statement as a spreadsheet: every booking it pays or deducts, by reference,
+  with the fees buyers paid shown apart from anything taken from the organizer, and the totals at
+  the end. Built from the statement the API returns for this organization only.
+*/
+function StatementButton({ payout }: { payout: Payout }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const st = await api.payouts.statement(payout.id);
+      const rows: CsvCell[][] = st.allocations.map((a) => [
+        a.bookingReference ?? '',
+        a.eventTitle ?? '',
+        a.confirmedAt ?? '',
+        a.ticketCount,
+        minorAsDecimal(a.subtotalMinor),
+        minorAsDecimal(a.discountMinor),
+        minorAsDecimal(a.organizerFeeMinor),
+        minorAsDecimal(a.refundShareMinor),
+        minorAsDecimal(a.bookingFeeMinor + a.paymentFeeMinor),
+        minorAsDecimal(a.allocatedNetMinor),
+      ]);
+      rows.push([]);
+      rows.push(['Total paid to you', '', '', '', '', '', '', '', '', minorAsDecimal(st.netMinor)]);
+      rows.push(['Status', settlementStatusWords(st.status)]);
+      if (st.paidAt) rows.push(['Paid on', st.paidAt]);
+      if (st.paidReference) rows.push(['Bank reference', st.paidReference]);
+      if (st.destination)
+        rows.push([
+          'Paid into',
+          `${st.destination.bankName}, account ending ${st.destination.accountLast4}`,
+        ]);
+      const csv = toCsv(
+        [
+          'Booking reference',
+          'Event',
+          'Confirmed at (UTC)',
+          'Tickets',
+          `Ticket sales (${st.currency})`,
+          'Discount',
+          'Your fees',
+          'Refunds (your share)',
+          'Fees paid by buyers (not deducted)',
+          'Paid to you',
+        ],
+        rows,
+      );
+      downloadCsv(
+        `settlement-${dateOnly(st.createdAt).replace(/\s+/g, '-')}-${st.currency}.csv`,
+        csv,
+      );
+    } catch (e) {
+      toast.push(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="ghost" size="sm" loading={busy} onClick={download}>
+      Download
+    </Button>
   );
 }

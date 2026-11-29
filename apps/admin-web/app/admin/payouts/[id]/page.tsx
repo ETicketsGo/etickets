@@ -214,6 +214,8 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
         </Card>
       </div>
 
+      <ProviderFunds payoutId={payout.id} currency={cur} />
+
       <Card title="Actions">
         {action === 'PAYABLE' ? (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -464,6 +466,97 @@ function AllocationsTable({ payout }: { payout: PayoutDetail }) {
             </div>
           )}
         </>
+      )}
+    </Card>
+  );
+}
+
+/*
+  Has the provider given the platform this money yet? A person pays the organizer from the
+  platform's bank account, so the buyers' payments should have settled there first. Asked only
+  when someone presses the button: it calls Razorpay or Stripe (read only).
+*/
+function ProviderFunds({ payoutId, currency }: { payoutId: string; currency: string }) {
+  const [asked, setAsked] = useState(false);
+  const q = useQuery({
+    queryKey: ['admin', 'payout', payoutId, 'provider-funds'],
+    queryFn: () => api.admin.payoutProviderFunds(payoutId),
+    enabled: asked,
+    retry: false,
+  });
+  const r = q.data;
+  const pending = r ? r.items.filter((i) => i.state !== 'SETTLED') : [];
+  return (
+    <Card
+      title="Funds from the payment provider"
+      action={
+        <Button
+          variant="outline"
+          size="sm"
+          loading={q.isFetching}
+          onClick={() => (asked ? q.refetch() : setAsked(true))}
+        >
+          {asked ? 'Check again' : 'Check with the provider'}
+        </Button>
+      }
+    >
+      {!asked ? (
+        <p className="text-sm text-text-secondary">
+          Before paying, check that the buyers&rsquo; payments in this payout have reached the
+          platform&rsquo;s bank account. Razorpay settles about two working days after a payment;
+          Stripe when the balance becomes available.
+        </p>
+      ) : q.isError ? (
+        <p className="text-sm text-status-error">The check could not run. Try again in a moment.</p>
+      ) : !r ? (
+        <Skeleton className="h-16 w-full" />
+      ) : (
+        <div className="space-y-3 text-sm" data-testid="provider-funds">
+          <dl className="grid gap-3 sm:grid-cols-3">
+            {(
+              [
+                ['Settled to the platform', r.settledMinor, 'text-status-success'],
+                [
+                  'Not settled yet',
+                  r.pendingMinor,
+                  r.pendingMinor ? 'text-status-warning' : 'text-text-primary',
+                ],
+                [
+                  'Could not be checked',
+                  r.unknownMinor,
+                  r.unknownMinor ? 'text-status-warning' : 'text-text-primary',
+                ],
+              ] as const
+            ).map(([label, minor, tone]) => (
+              <div key={label} className="rounded-md border border-border px-3 py-2">
+                <dt className="text-caption text-text-muted">{label}</dt>
+                <dd className={`font-semibold tabular-nums ${tone}`}>{money(minor, currency)}</dd>
+              </div>
+            ))}
+          </dl>
+          {pending.length > 0 ? (
+            <ul className="space-y-1 text-caption text-text-secondary">
+              {pending.slice(0, 20).map((i) => (
+                <li key={`${i.provider}-${i.providerRef}`}>
+                  {i.bookingReference ?? 'Booking'} · {i.providerRef ?? 'no provider reference'} ·{' '}
+                  {i.state === 'PENDING'
+                    ? `not settled${i.detail ? ` (available ${i.detail})` : ''}`
+                    : 'unknown'}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-status-success">
+              Every payment in this payout has settled to the platform.
+            </p>
+          )}
+          {r.notes.map((n) => (
+            <p key={n} className="text-caption text-text-muted">
+              {n}
+            </p>
+          ))}
+          <p className="text-caption text-text-muted">Checked {recordedAt(r.checkedAt)}.</p>
+        </div>
       )}
     </Card>
   );

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
 import { ProviderFundsService } from './provider-funds.service';
+import { FinanceOverviewService } from './finance-overview.service';
 import { PayoutSettingsService } from './payout-settings.service';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { UnifiedFinanceService } from '../finance/unified-finance.service';
@@ -277,7 +278,17 @@ export class AdminPayoutsController {
     private readonly payouts: PayoutsService,
     private readonly accounts_: PayoutAccountsService,
     private readonly funds: ProviderFundsService,
+    private readonly overview_: FinanceOverviewService,
   ) {}
+
+  // Read only: the platform's money per currency, for the admin finance overview.
+  @Get('overview')
+  @ApiOperation({
+    summary: 'Finance overview per currency: collections, fees, earnings, payouts (admin).',
+  })
+  overview() {
+    return this.overview_.overview();
+  }
 
   @Get()
   @ApiOperation({ summary: 'List all payouts (admin).' })
