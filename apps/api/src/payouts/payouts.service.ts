@@ -1521,6 +1521,152 @@ export class PayoutsService {
       orderBy: { createdAt: 'desc' },
       include: { organization: { select: { name: true } } },
     });
+    return this.withHolds(payouts, viewer);
+  }
+
+  /*
+    ── ONE PAYOUT, ON ITS OWN PAGE ──────────────────────────────────────────────────────
+    What it is made of (each booking it settles, by reference), where the money goes (the
+    destination account, masked as everywhere else), whether "Mark paid" would be refused and
+    why (the SAME `withHolds` as the list, so the two can never disagree), and what has happened
+    to it (its audit entries). Read only; paying and failing stay where they were.
+  */
+  async adminGet(id: string, viewer?: Pick<RequestUser, 'id' | 'roles'>) {
+    const payout = await this.prisma.payout.findUnique({
+      where: { id },
+      include: { organization: { select: { name: true } } },
+    });
+    if (!payout) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Payout not found.', HttpStatus.NOT_FOUND);
+    }
+    const [[withHold], allocations, account, history] = await Promise.all([
+      this.withHolds([payout], viewer),
+      this.prisma.payoutAllocation.findMany({
+        where: { payoutId: id },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.organizerPayoutAccount.findUnique({
+        where: {
+          organizationId_currency: {
+            organizationId: payout.organizationId,
+            currency: payout.currency,
+          },
+        },
+        select: {
+          id: true,
+          holderName: true,
+          bankName: true,
+          bankCode: true,
+          accountLast4: true,
+          version: true,
+          verifiedAt: true,
+          verificationMethod: true,
+          ownerConfirmedAt: true,
+          ownerConfirmedVersion: true,
+          rejectedAt: true,
+          disputedAt: true,
+        },
+      }),
+      this.prisma.auditLog.findMany({
+        where: { entityType: 'Payout', entityId: id },
+        orderBy: { createdAt: 'asc' },
+        take: 100,
+        select: {
+          action: true,
+          createdAt: true,
+          metadata: true,
+          actor: { select: { email: true } },
+        },
+      }),
+    ]);
+
+    const bookingIds = [...new Set(allocations.map((a) => a.bookingId))];
+    const eventIds = [
+      ...new Set([
+        ...allocations.map((a) => a.eventId),
+        ...(payout.eventId ? [payout.eventId] : []),
+      ]),
+    ];
+    const [bookings, events] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: { id: { in: bookingIds } },
+        select: {
+          id: true,
+          reference: true,
+          confirmedAt: true,
+          status: true,
+          _count: { select: { tickets: true } },
+        },
+      }),
+      this.prisma.event.findMany({
+        where: { id: { in: eventIds } },
+        select: { id: true, title: true },
+      }),
+    ]);
+    const bookingById = new Map(bookings.map((b) => [b.id, b]));
+    const eventTitle = new Map(events.map((e) => [e.id, e.title]));
+
+    // Only the facts a reader of the trail needs; the audit page has the full record.
+    const picked = (metadata: Prisma.JsonValue) => {
+      const m = (
+        metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}
+      ) as Record<string, unknown>;
+      const keep: Record<string, unknown> = {};
+      for (const key of ['reference', 'note', 'reason', 'netMinor', 'currency', 'soleOperator']) {
+        if (m[key] !== undefined && m[key] !== null) keep[key] = m[key];
+      }
+      return keep;
+    };
+
+    return {
+      ...withHold,
+      eventTitle: payout.eventId ? (eventTitle.get(payout.eventId) ?? null) : null,
+      allocations: allocations.map((a) => {
+        const booking = bookingById.get(a.bookingId);
+        return {
+          bookingId: a.bookingId,
+          bookingReference: booking?.reference ?? null,
+          bookingStatus: booking?.status ?? null,
+          confirmedAt: booking?.confirmedAt ?? null,
+          ticketCount: booking?._count.tickets ?? 0,
+          eventId: a.eventId,
+          eventTitle: eventTitle.get(a.eventId) ?? null,
+          subtotalMinor: a.subtotalMinor,
+          discountMinor: a.discountMinor,
+          organizerFeeMinor: a.organizerFeeMinor,
+          refundShareMinor: a.refundShareMinor,
+          bookingFeeMinor: a.bookingFeeMinor,
+          paymentFeeMinor: a.paymentFeeMinor,
+          allocatedNetMinor: a.allocatedNetMinor,
+        };
+      }),
+      destination: account
+        ? {
+            ...account,
+            // The number itself is never read here; revealing it is its own audited action.
+            confirmedByOrganizer:
+              !!account.ownerConfirmedAt && account.ownerConfirmedVersion === account.version,
+          }
+        : null,
+      history: history.map((h) => ({
+        action: h.action,
+        at: h.createdAt,
+        actorEmail: h.actor?.email ?? null,
+        details: picked(h.metadata),
+      })),
+    };
+  }
+
+  /** Each open payout with the hold `markPaid` would apply for this viewer. See `adminList`. */
+  private async withHolds<
+    P extends {
+      id: string;
+      organizationId: string;
+      currency: string;
+      netMinor: number;
+      status: string;
+    },
+  >(payouts: P[], viewer?: Pick<RequestUser, 'id' | 'roles'>) {
     const open = payouts.filter((p) => OPEN_PAYOUT_STATUSES.has(p.status));
     if (open.length === 0) return payouts.map((p) => ({ ...p, hold: null }));
     const orgIds = [...new Set(open.map((p) => p.organizationId))];

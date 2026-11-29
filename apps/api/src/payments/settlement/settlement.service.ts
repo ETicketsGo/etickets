@@ -244,20 +244,180 @@ export class SettlementService {
     };
   }
 
+  /*
+    ── ONE EVENT'S MONEY, AS A PERSON READS IT ───────────────────────────────────────────
+    The detail used to be the row plus each payment's id, amount and organizer net. Staff read
+    "Platform fees" beside "Gross sales" and "Payable 0" and could not tell that the fees were
+    paid by buyers on top of the ticket (never deducted: `computeSettlementPayable` reads
+    organizer net, refunds, disputes and reserve only), that "gross" is already the organizer's
+    share, or that "payable" is written only when a provider transfer is released - and that
+    organizers are in fact paid by bank transfer from the Payouts ledger.
+
+    Read only, and nothing here is a new figure: each booking's own columns, summed. The
+    settlement's stored totals stay exactly as they are; the page shows both, so a disagreement
+    between them would be visible rather than hidden.
+  */
   async get(id: string) {
     const settlement = await this.prisma.settlement.findUnique({
       where: { id },
       include: {
-        event: { select: { title: true, status: true } },
+        event: {
+          select: {
+            title: true,
+            status: true,
+            sessions: { select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
+          },
+        },
         organization: { select: { name: true } },
         payments: {
-          select: { id: true, amountMinor: true, organizerNetMinor: true, status: true },
+          orderBy: { paidAt: 'asc' },
+          select: {
+            id: true,
+            amountMinor: true,
+            organizerNetMinor: true,
+            platformFeeMinor: true,
+            refundedMinor: true,
+            status: true,
+            provider: true,
+            providerRef: true,
+            paidAt: true,
+            booking: {
+              select: {
+                id: true,
+                reference: true,
+                status: true,
+                confirmedAt: true,
+                feeMode: true,
+                subtotalMinor: true,
+                discountMinor: true,
+                customerFeeMinor: true,
+                organizerFeeMinor: true,
+                taxMinor: true,
+                _count: { select: { tickets: true } },
+              },
+            },
+          },
         },
       },
     });
     if (!settlement)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
-    return settlement;
+
+    const currency = settlement.currency.toUpperCase();
+    const payments = settlement.payments.map((p) => ({
+      id: p.id,
+      amountMinor: p.amountMinor,
+      organizerNetMinor: p.organizerNetMinor,
+      platformFeeMinor: p.platformFeeMinor,
+      refundedMinor: p.refundedMinor,
+      status: p.status,
+      provider: p.provider,
+      providerRef: p.providerRef,
+      paidAt: p.paidAt,
+      booking: p.booking
+        ? {
+            id: p.booking.id,
+            reference: p.booking.reference,
+            status: p.booking.status,
+            confirmedAt: p.booking.confirmedAt,
+            feeMode: p.booking.feeMode,
+            ticketCount: p.booking._count.tickets,
+            subtotalMinor: p.booking.subtotalMinor,
+            discountMinor: p.booking.discountMinor,
+            customerFeeMinor: p.booking.customerFeeMinor,
+            organizerFeeMinor: p.booking.organizerFeeMinor,
+            taxMinor: p.booking.taxMinor,
+          }
+        : null,
+    }));
+    const sum = (pick: (p: (typeof payments)[number]) => number) =>
+      payments.reduce((total, p) => total + pick(p), 0);
+
+    /*
+      The bank-transfer ledger's view of the same event: every manual payout that settled any
+      of its bookings (by allocation), or that was raised for it before allocations existed.
+    */
+    const allocated = await this.prisma.payoutAllocation.groupBy({
+      by: ['payoutId'],
+      where: { eventId: settlement.eventId, currency },
+      _sum: { allocatedNetMinor: true },
+    });
+    const allocatedBy = new Map(allocated.map((a) => [a.payoutId, a._sum.allocatedNetMinor ?? 0]));
+    const ledger = await this.prisma.payout.findMany({
+      where: {
+        organizationId: settlement.organizationId,
+        currency,
+        OR: [{ id: { in: [...allocatedBy.keys()] } }, { eventId: settlement.eventId }],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        status: true,
+        netMinor: true,
+        currency: true,
+        createdAt: true,
+        paidAt: true,
+        paidReference: true,
+      },
+    });
+
+    const { event, ...rest } = settlement;
+    return {
+      ...rest,
+      event: event ? { title: event.title, status: event.status } : undefined,
+      eventEndsAt: event?.sessions[0]?.endsAt ?? null,
+      payments,
+      breakdown: {
+        ticketSalesMinor: sum((p) => p.booking?.subtotalMinor ?? 0),
+        discountMinor: sum((p) => p.booking?.discountMinor ?? 0),
+        customerFeesMinor: sum((p) => p.booking?.customerFeeMinor ?? 0),
+        organizerFeesMinor: sum((p) => p.booking?.organizerFeeMinor ?? 0),
+        taxMinor: sum((p) => p.booking?.taxMinor ?? 0),
+        collectedMinor: sum((p) => p.amountMinor),
+        refundedToBuyersMinor: sum((p) => p.refundedMinor),
+        organizerNetMinor: sum((p) => p.organizerNetMinor),
+        ticketCount: sum((p) => p.booking?.ticketCount ?? 0),
+      },
+      automaticTransfers: this.automaticTransfers(settlement),
+      ledgerPayouts: ledger.map((p) => ({
+        ...p,
+        allocatedToEventMinor: allocatedBy.get(p.id) ?? null,
+      })),
+    };
+  }
+
+  /**
+   * Whether a release of this settlement could move money at all, and if not, why - in the
+   * words `release` itself would refuse with. Advisory: `release` re-checks everything.
+   */
+  private automaticTransfers(settlement: { provider: string; connectedAccountId: string | null }): {
+    enabled: boolean;
+    reason: string | null;
+  } {
+    if (!this.payoutExecutionEnabled) {
+      return {
+        enabled: false,
+        reason:
+          'Automatic payouts are switched off on this platform. The organizer is paid by bank transfer from Payouts; releasing this settlement would be refused and change nothing.',
+      };
+    }
+    if (settlement.provider === 'razorpay') {
+      const routeEnabled = this.config.get<boolean>('RAZORPAY_ROUTE_ENABLED') ?? false;
+      if (!routeEnabled) {
+        return {
+          enabled: false,
+          reason:
+            'Razorpay Route is switched off, so rupee settlements cannot be transferred automatically. The organizer is paid by bank transfer from Payouts.',
+        };
+      }
+    }
+    if (!settlement.connectedAccountId) {
+      return {
+        enabled: false,
+        reason: 'The organizer has no connected provider account to transfer to.',
+      };
+    }
+    return { enabled: true, reason: null };
   }
 
   private async transition(

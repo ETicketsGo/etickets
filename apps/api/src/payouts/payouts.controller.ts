@@ -407,6 +407,15 @@ export class AdminPayoutsController {
   ) {
     return this.payouts.markFailed(admin, id, body.reason);
   }
+
+  // Declared last: `accounts` and every other literal path above must win over `:id`.
+  @Get(':id')
+  @ApiOperation({
+    summary: 'One payout: its bookings, destination (masked), hold and history (admin).',
+  })
+  get(@CurrentUser() admin: RequestUser, @Param('id') id: string) {
+    return this.payouts.adminGet(id, admin);
+  }
 }
 
 /**
