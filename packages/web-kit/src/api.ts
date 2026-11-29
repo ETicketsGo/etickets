@@ -3629,6 +3629,18 @@ export const api = {
       }),
     payoutAccountHistory: (id: string) =>
       request<AdminPayoutAccountVersion[]>(`/admin/payouts/accounts/${id}/history`),
+    /** One event's holding period and when its money becomes payable. */
+    eventHold: (eventId: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`),
+    /**
+     * Set or clear one event's holding period, with a reason. Shorter than the platform's is an
+     * early release: super admin only, under a fresh second factor (shared step-up handler).
+     */
+    setEventHold: (eventId: string, holdDays: number | null, reason: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ holdDays, reason }),
+      }),
     savePayoutSettings: (organizationId: string | null, body: PayoutSettingsInput) =>
       request<PayoutSetting>(
         organizationId ? `/admin/payout-settings/${organizationId}` : '/admin/payout-settings',
@@ -7373,6 +7385,11 @@ export interface PayoutSummary {
     currency: string;
     grossMinor: number;
     payableFrom: string;
+    /** The holding period that applies to this event and where it came from. */
+    holdDays?: number;
+    holdSource?: 'event' | 'terms';
+    /** An admin's reason for this event's own holding period, when it has one. */
+    holdReason?: string | null;
   }[];
   /** Money these figures deliberately do not account for. See the server contract. */
   excluded: { providerSettledEvents: number };
@@ -7394,6 +7411,22 @@ export interface PayoutSetting {
   organization?: { id: string; name: string } | null;
 }
 
+/** One event's holding period: its own, or inherited from the organizer's terms. */
+export interface EventPayoutHold {
+  eventId: string;
+  eventTitle?: string;
+  holdDays: number;
+  source: 'event' | 'terms';
+  reason: string | null;
+  setAt: string | null;
+  organizerHoldDays?: number;
+  platformHoldDays: number;
+  earlyRelease: boolean;
+  lastSessionEndsAt?: string | null;
+  payableFrom?: string | null;
+  maxHoldDays?: number;
+}
+
 export interface PayoutSettings {
   /** What applies when nothing is configured at all. */
   environmentHoldDays: number;
@@ -7410,6 +7443,8 @@ export interface PayoutSettingsInput {
   runFrequency?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | null;
   /** WEEKLY: ISO weekday 1-7. MONTHLY: day of month 1-28. */
   runAnchorDay?: number | null;
+  /** Required when an organizer's hold goes below the platform's (an early release). */
+  reason?: string | null;
 }
 
 /**

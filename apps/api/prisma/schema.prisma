@@ -1593,6 +1593,18 @@ model Event {
   status         EventStatus    @default(DRAFT)
   feeMode        FeeMode        @default(CUSTOMER_PAYS)
 
+  /// Days after this event's last show before its revenue may be settled, overriding the
+  /// organizer's and the platform's holding period. Null inherits. 0 to 30.
+  ///
+  /// Set only by an admin, with a reason, under a recent MFA check; shortening it below the
+  /// platform's holding period is an early release and needs a super admin. It changes WHEN the
+  /// money may be settled, never whether: bank verification, event completion, open disputes,
+  /// duplicate protection and (for an early release) the provider's own settlement still apply.
+  payoutHoldDays    Int?
+  payoutHoldReason  String?
+  payoutHoldSetById String?
+  payoutHoldSetAt   DateTime?
+
   /// This event costs nothing, and nothing about it touches money.
   ///
   /// A DECLARATION, not something inferred from the prices. Deriving it from "every ticket

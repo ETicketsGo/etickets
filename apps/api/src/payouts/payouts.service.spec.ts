@@ -319,7 +319,8 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
       }
       const value = row[key];
       if (condition === null || typeof condition !== 'object' || condition instanceof Date) {
-        return time(value) === time(condition);
+        // A field the fake row never set reads as null, as a real column would.
+        return time(value ?? null) === time(condition);
       }
       const ops = condition as Row;
       const keys = Object.keys(ops);

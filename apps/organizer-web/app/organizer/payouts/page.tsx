@@ -287,6 +287,9 @@ function PayoutsInner() {
                       {money(u.amountMinor, u.currency)}
                     </span>{' '}
                     can be settled from {dateOnly(u.payableFrom)}
+                    {u.holdNote ? (
+                      <span className="block text-caption text-text-muted">{u.holdNote}</span>
+                    ) : null}
                   </span>
                 </li>
               ))}

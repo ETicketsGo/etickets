@@ -24,11 +24,19 @@ import { VERIFICATION_METHODS } from './payout-account-safety';
  * leaves it exactly as it was, so a screen that edits one term cannot blank the other.
  */
 const SETTINGS_BODY = z.object({
-  holdDays: z.number().int().min(0).max(365).nullable().optional(),
+  holdDays: z.number().int().min(0).max(30).nullable().optional(),
   minPayoutMinor: z.record(z.number().int().min(0)).nullable().optional(),
   autoGenerate: z.boolean().nullable().optional(),
   runFrequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).nullable().optional(),
   runAnchorDay: z.number().int().min(1).max(28).nullable().optional(),
+  /** Required (by the service) when an organizer's hold goes below the platform's. */
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+
+/** An event's own holding period. Null returns it to the organizer's terms. */
+const EVENT_HOLD_BODY = z.object({
+  holdDays: z.number().int().min(0).max(30).nullable(),
+  reason: z.string().trim().min(10).max(500),
 });
 
 /** Bank details an organizer enters. The number never comes back out of the API. */
@@ -476,6 +484,7 @@ export class AdminPayoutSettingsController {
     return this.settings.effectiveFor(organizationId);
   }
 
+  @RequiresRecentMfa()
   @Post()
   @ApiOperation({ summary: 'Set the platform terms (admin).' })
   updatePlatform(
@@ -485,6 +494,29 @@ export class AdminPayoutSettingsController {
     return this.settings.update(admin, null, body);
   }
 
+  /**
+   * One event's own holding period. Declared before `:organizationId` so "events" is never read
+   * as an organization id. Below the platform's hold it is an early release: super admin, a
+   * reason, a recent MFA check, audited (see PayoutSettingsService.setEventHold).
+   */
+  @Get('events/:eventId/hold')
+  @ApiOperation({ summary: "One event's holding period and when its money becomes payable." })
+  eventHold(@Param('eventId') eventId: string) {
+    return this.settings.eventHold(eventId);
+  }
+
+  @RequiresRecentMfa()
+  @Post('events/:eventId/hold')
+  @ApiOperation({ summary: "Set one event's holding period, with a reason (admin)." })
+  setEventHold(
+    @CurrentUser() admin: RequestUser,
+    @Param('eventId') eventId: string,
+    @Body(new ZodValidationPipe(EVENT_HOLD_BODY)) body: z.infer<typeof EVENT_HOLD_BODY>,
+  ) {
+    return this.settings.setEventHold(admin, eventId, body.holdDays, body.reason);
+  }
+
+  @RequiresRecentMfa()
   @Post(':organizationId')
   @ApiOperation({ summary: "Set one organization's terms (admin). Null inherits." })
   updateOrganization(

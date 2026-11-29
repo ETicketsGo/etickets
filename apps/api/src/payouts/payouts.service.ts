@@ -37,6 +37,7 @@ import {
 } from './payout-account-safety';
 import { OpsAlertService } from '../ops/alerts/ops-alert.service';
 import { lockPayoutGeneration } from './payout-generate-lock';
+import { ProviderFundsService } from './provider-funds.service';
 import {
   calculateCurrencySettlement,
   organizerShareOfRefund,
@@ -91,9 +92,19 @@ export interface HeldRevenue {
   grossMinor: number;
   /** The COMPLETED refunds already netted off `grossMinor`, so the two can be reconciled. */
   refundedMinor: number;
-  /** When the hold expires: the last session's end plus PAYOUT_HOLD_DAYS. */
+  /** When the hold expires: the last session's end plus the event's holding period. */
   payableFrom: Date;
+  /** The holding period that applies to this event, in days. */
+  holdDays: number;
+  /** Where it came from: the event's own override, or the organizer's terms. */
+  holdSource: 'event' | 'terms';
+  /** Why an admin set the event's own holding period, when it has one. */
+  holdReason: string | null;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Every value an event's own holding period may take (0-30 days). Mirrors the DB CHECK. */
+export const EVENT_HOLD_DAYS = Array.from({ length: 31 }, (_, d) => d);
 
 /** One currency's finance picture. Currencies never combine. */
 export interface PayoutSummaryCurrency {
@@ -169,6 +180,10 @@ export interface PayoutSummary {
     grossMinor: number;
     refundedMinor: number;
     payableFrom: string;
+    /** The holding period that applies, where it came from, and an admin's reason for it. */
+    holdDays: number;
+    holdSource: 'event' | 'terms';
+    holdReason: string | null;
   }[];
 }
 
@@ -384,7 +399,37 @@ export class PayoutsService {
     @Optional() private readonly alerts?: OpsAlertService,
     // The organizer's notices: a settlement is ready, and it was paid. Optional for hand-built specs.
     @Optional() private readonly audience?: AdminAudienceService,
+    // Whether the provider has settled a payout's payments; asked before an EARLY release is paid.
+    @Optional() private readonly funds?: ProviderFundsService,
   ) {}
+
+  /**
+   * The events in a payout whose money was released early: the hold that let them be settled
+   * (the event's own, else the organizer's) is shorter than the platform's. Empty when nothing
+   * was released early, which is every payout made on standard terms.
+   */
+  private async earlyReleasedEvents(payout: {
+    id: string;
+    organizationId: string;
+  }): Promise<Array<{ id: string; title: string; holdDays: number }>> {
+    if (typeof this.settings?.platformHoldDays !== 'function') return [];
+    const allocations = await this.prisma.payoutAllocation.findMany({
+      where: { payoutId: payout.id },
+      select: { bookingId: true },
+    });
+    if (allocations.length === 0) return [];
+    const [platformHold, terms, events] = await Promise.all([
+      this.settings.platformHoldDays(),
+      this.settings.effectiveFor(payout.organizationId),
+      this.prisma.event.findMany({
+        where: { bookings: { some: { id: { in: allocations.map((a) => a.bookingId) } } } },
+        select: { id: true, title: true, payoutHoldDays: true },
+      }),
+    ]);
+    return events
+      .map((e) => ({ id: e.id, title: e.title, holdDays: e.payoutHoldDays ?? terms.holdDays }))
+      .filter((e) => e.holdDays < platformHold);
+  }
 
   /** SOLE_OPERATOR_MODE: off unless exactly "on". */
   private soleOperatorModeOn(): boolean {
@@ -406,13 +451,25 @@ export class PayoutsService {
    * back to customers, and paying it to the organizer is the one outcome nobody can undo.
    */
   private payableEventFilter(until: Date, holdDays: number): Prisma.EventWhereInput {
-    const cutoff = new Date(until.getTime() - holdDays * 24 * 60 * 60 * 1000);
+    const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
     return {
       status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
-      // No session ending after the cutoff: the run is over AND the hold has expired. Written
-      // as `none` rather than comparing a stored "last session" so an added date extends the
-      // hold by itself.
-      sessions: { none: { endsAt: { gt: cutoff } } },
+      /*
+        No session ending after the cutoff: the run is over AND the hold has expired. Written
+        as `none` rather than comparing a stored "last session" so an added date extends the
+        hold by itself.
+
+        An event can carry its own holding period (`payoutHoldDays`, 0-30, set by an admin with
+        a reason). It is one clause per possible value rather than a second query, so this stays
+        ONE filter that the totals, the allocations, the refunds and the held list all share.
+      */
+      OR: [
+        { payoutHoldDays: null, sessions: { none: { endsAt: { gt: cutoff(holdDays) } } } },
+        ...EVENT_HOLD_DAYS.map((days) => ({
+          payoutHoldDays: days,
+          sessions: { none: { endsAt: { gt: cutoff(days) } } },
+        })),
+      ],
     };
   }
 
@@ -966,6 +1023,8 @@ export class PayoutsService {
       select: {
         id: true,
         title: true,
+        payoutHoldDays: true,
+        payoutHoldReason: true,
         sessions: { select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
       },
     });
@@ -990,7 +1049,13 @@ export class PayoutsService {
           refundedMinor: refunded,
           // No session at all should not be possible for a booked event; treated as "not yet"
           // rather than "payable now", because the safe answer to an unknown end is to wait.
-          payableFrom: new Date((lastEnd ? lastEnd.getTime() : until.getTime()) + holdMs),
+          payableFrom: new Date(
+            (lastEnd ? lastEnd.getTime() : until.getTime()) +
+              (event?.payoutHoldDays != null ? event.payoutHoldDays * DAY_MS : holdMs),
+          ),
+          holdDays: event?.payoutHoldDays ?? holdDays,
+          holdSource: event?.payoutHoldDays != null ? ('event' as const) : ('terms' as const),
+          holdReason: event?.payoutHoldDays != null ? (event.payoutHoldReason ?? null) : null,
         };
       })
       .filter((row) => row.grossMinor !== 0)
@@ -1304,6 +1369,9 @@ export class PayoutsService {
           grossMinor: h.grossMinor,
           refundedMinor: h.refundedMinor,
           payableFrom: h.payableFrom.toISOString(),
+          holdDays: h.holdDays,
+          holdSource: h.holdSource,
+          holdReason: h.holdReason,
         })),
       };
     });
@@ -2105,6 +2173,48 @@ export class PayoutsService {
         HttpStatus.BAD_REQUEST,
         { reason: 'AMOUNT_MISMATCH' },
       );
+    }
+
+    /*
+      ── AN EARLY RELEASE WAITS FOR THE PROVIDER'S MONEY ─────────────────────────────────
+      The platform's holding period is long enough for the provider to settle every payment
+      before a payout falls due. A shorter hold (an early release a super admin approved) is
+      not: paying it before Razorpay or Stripe has settled would be the platform lending the
+      organizer its own money. So a payout holding early-released money is paid only once the
+      provider says every payment in it is settled; "unknown" is not settled.
+    */
+    if (payout.status !== PayoutStatus.PAID) {
+      const early = await this.earlyReleasedEvents(payout);
+      if (early.length > 0) {
+        const report = this.funds ? await this.funds.forPayout(payoutId) : null;
+        if (!report || report.pendingMinor > 0 || report.unknownMinor > 0) {
+          await this.audit.record({
+            actorUserId: admin.id,
+            organizationId: payout.organizationId,
+            action: 'PAYOUT_PAID',
+            entityType: 'Payout',
+            entityId: payoutId,
+            metadata: {
+              outcome: 'REFUSED',
+              reasonCode: 'EARLY_RELEASE_FUNDS_NOT_SETTLED',
+              currency: payout.currency,
+              netMinor: payout.netMinor,
+              earlyEvents: early.map((e) => ({ eventId: e.id, holdDays: e.holdDays })),
+              settledMinor: report?.settledMinor ?? null,
+              pendingMinor: report?.pendingMinor ?? null,
+              unknownMinor: report?.unknownMinor ?? null,
+            },
+          });
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            report
+              ? `This payout includes money released early, and the payment provider has not settled all of it yet (${report.pendingMinor + report.unknownMinor} of ${report.settledMinor + report.pendingMinor + report.unknownMinor} in minor units outstanding). Nothing was recorded; try again once it has settled.`
+              : 'This payout includes money released early, and the provider settlement could not be checked. Nothing was recorded.',
+            HttpStatus.CONFLICT,
+            { reason: 'EARLY_RELEASE_FUNDS_NOT_SETTLED' },
+          );
+        }
+      }
     }
 
     /*
