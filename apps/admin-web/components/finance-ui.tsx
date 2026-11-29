@@ -32,6 +32,10 @@ export function ExplanationPanel({
   explanation: Explanation;
   children?: ReactNode;
 }) {
+  /*
+    Every line in the panel is primary text. Muted and secondary greys fell below WCAG AA on the
+    tinted backgrounds (3.5:1 on the dark warning tint, 4.48:1 on the light info tint).
+  */
   const Icon =
     explanation.tone === 'success'
       ? CheckCircle2
@@ -54,12 +58,12 @@ export function ExplanationPanel({
         <Icon aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 ${ICON_TONE[explanation.tone]}`} />
         <div className="min-w-0 flex-1 space-y-2">
           <h2 className="text-ui font-semibold text-text-primary">{explanation.title}</h2>
-          <p className="text-sm text-text-secondary">{explanation.why}</p>
+          <p className="text-sm text-text-primary">{explanation.why}</p>
           {facts.length > 0 && (
             <dl className="grid gap-x-6 gap-y-2 pt-1 text-sm sm:grid-cols-3">
               {facts.map(([term, text]) => (
                 <div key={term} className="min-w-0">
-                  <dt className="text-caption font-medium text-text-muted">{term}</dt>
+                  <dt className="text-caption font-semibold text-text-primary">{term}</dt>
                   <dd className="text-text-primary">{text}</dd>
                 </div>
               ))}

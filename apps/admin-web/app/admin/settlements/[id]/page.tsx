@@ -150,7 +150,7 @@ function SettlementView({
 
       <ExplanationPanel explanation={explanation}>
         {!automatic && detail.automaticTransfers?.reason ? (
-          <p className="text-caption text-text-muted" data-testid="automatic-transfers-off">
+          <p className="text-caption text-text-primary" data-testid="automatic-transfers-off">
             Automatic transfers: off. {detail.automaticTransfers.reason}
           </p>
         ) : null}
