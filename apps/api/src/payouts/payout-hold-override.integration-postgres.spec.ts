@@ -167,7 +167,14 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
     const inDays = (new Date(a2!.payableFrom).getTime() - Date.now()) / 86_400_000;
     expect(inDays).toBeGreaterThan(1.9);
     expect(inDays).toBeLessThan(2.1);
-    const live = held.find((h) => h.eventId === w!.aLive);
-    if (live) expect(live).toMatchObject({ holdSource: 'terms', holdDays: 7, holdReason: null });
+    // An event with NO override of its own, ended a day ago, is still listed as held (a NULL
+    // override must not make the held filter unknown - see payableEventFilter).
+    await db!.event.update({ where: { id: w!.a2 }, data: { payoutHoldDays: null } });
+    const again = (await payoutsFor(db!).summary(owner, w!.orgA)).heldRevenue;
+    expect(again.find((h) => h.eventId === w!.a2)).toMatchObject({
+      holdDays: 7,
+      holdSource: 'terms',
+      holdReason: null,
+    });
   });
 });

@@ -465,8 +465,14 @@ export class PayoutsService {
       */
       OR: [
         { payoutHoldDays: null, sessions: { none: { endsAt: { gt: cutoff(holdDays) } } } },
+        /*
+          `not: null` is load-bearing. This filter is also used under NOT (the held list), and in
+          SQL `NULL = 0` is unknown, not false: without the explicit IS NOT NULL an event with no
+          override of its own made the whole clause unknown, NOT of unknown is unknown, and the
+          event vanished from the held list for the first two days after its show.
+        */
         ...EVENT_HOLD_DAYS.map((days) => ({
-          payoutHoldDays: days,
+          payoutHoldDays: { equals: days, not: null },
           sessions: { none: { endsAt: { gt: cutoff(days) } } },
         })),
       ],
@@ -2208,7 +2214,7 @@ export class PayoutsService {
           throw new AppException(
             ErrorCodes.CONFLICT,
             report
-              ? `This payout includes money released early, and the payment provider has not settled all of it yet (${report.pendingMinor + report.unknownMinor} of ${report.settledMinor + report.pendingMinor + report.unknownMinor} in minor units outstanding). Nothing was recorded; try again once it has settled.`
+              ? `This payout includes money released early, and the payment provider has not yet settled ${payout.currency.toUpperCase()} ${((report.pendingMinor + report.unknownMinor) / 100).toFixed(2)} of the payments behind it. Nothing was recorded; try again once it has settled.`
               : 'This payout includes money released early, and the provider settlement could not be checked. Nothing was recorded.',
             HttpStatus.CONFLICT,
             { reason: 'EARLY_RELEASE_FUNDS_NOT_SETTLED' },

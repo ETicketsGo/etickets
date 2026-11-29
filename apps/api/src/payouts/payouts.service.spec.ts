@@ -304,7 +304,7 @@ describe('PayoutsService.generate — only money the platform actually took', ()
 */
 describe('PayoutsService.generate — never pays the same revenue twice', () => {
   type Row = Record<string, unknown>;
-  const OPERATORS = new Set(['in', 'notIn', 'gt', 'lte', 'not']);
+  const OPERATORS = new Set(['in', 'notIn', 'gt', 'lte', 'not', 'equals']);
   const LIST_PREDICATES = new Set(['some', 'none', 'every']);
   const time = (v: unknown) => (v instanceof Date ? v.getTime() : v);
 
@@ -347,8 +347,10 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
             return value != null && (time(value) as number) > (time(expected) as number);
           case 'lte':
             return value != null && (time(value) as number) <= (time(expected) as number);
+          case 'equals':
+            return time(value ?? null) === time(expected);
           default:
-            return time(value) !== time(expected);
+            return time(value ?? null) !== time(expected);
         }
       });
     });
