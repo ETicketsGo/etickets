@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
+import { ProviderFundsService } from './provider-funds.service';
 import { PayoutSettingsService } from './payout-settings.service';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { UnifiedFinanceService } from '../finance/unified-finance.service';
@@ -237,6 +238,17 @@ export class PayoutsController {
     return this.accounts_.dispute(user, id, body);
   }
 
+  /*
+    One settlement's statement for the organizer: every booking it pays or deducts, by reference,
+    with the fees their buyers paid shown apart from anything taken from them. Owners and managers
+    of the payout's own organization only (checked in the service, before anything is read).
+  */
+  @Get(':payoutId/statement')
+  @ApiOperation({ summary: 'A settlement statement: every booking it covers (organizer).' })
+  statement(@CurrentUser() user: RequestUser, @Param('payoutId') payoutId: string) {
+    return this.payouts.statementForOrg(user, payoutId);
+  }
+
   @Post('generate')
   @Roles(Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER)
   // Staff do not raise an organizer's payouts; settlement runs and /admin/payouts do.
@@ -264,6 +276,7 @@ export class AdminPayoutsController {
   constructor(
     private readonly payouts: PayoutsService,
     private readonly accounts_: PayoutAccountsService,
+    private readonly funds: ProviderFundsService,
   ) {}
 
   @Get()
@@ -406,6 +419,13 @@ export class AdminPayoutsController {
     body: { reason: string },
   ) {
     return this.payouts.markFailed(admin, id, body.reason);
+  }
+
+  // Read only: which of this payout's payments the provider has settled to the platform account.
+  @Get(':id/provider-funds')
+  @ApiOperation({ summary: "Which of a payout's payments the provider has settled (admin)." })
+  providerFunds(@Param('id') id: string) {
+    return this.funds.forPayout(id);
   }
 
   // Declared last: `accounts` and every other literal path above must win over `:id`.

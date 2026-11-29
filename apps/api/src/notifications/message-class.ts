@@ -121,6 +121,8 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'TRANSACTIONAL',
   [NotificationType.FEE_SCHEDULE_DECIDED]: 'TRANSACTIONAL',
   [NotificationType.SETTLEMENT_RELEASED]: 'TRANSACTIONAL',
+  [NotificationType.PAYOUT_READY]: 'TRANSACTIONAL',
+  [NotificationType.PAYOUT_PAID]: 'TRANSACTIONAL',
   // About a transaction they entered into: the show they bought a ticket for has moved.
   [NotificationType.SHOW_CHANGED]: 'TRANSACTIONAL',
   [NotificationType.PAYMENT_DISPUTE_OPENED]: 'TRANSACTIONAL',
@@ -212,6 +214,8 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // ── Somebody running events: their money, their applications ────────────────────
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: 'ORGANIZER',
   [NotificationType.SETTLEMENT_RELEASED]: 'ORGANIZER',
+  [NotificationType.PAYOUT_READY]: 'ORGANIZER',
+  [NotificationType.PAYOUT_PAID]: 'ORGANIZER',
   [NotificationType.SHOW_CHANGED]: 'CUSTOMER',
   [NotificationType.PAYMENT_DISPUTE_OPENED]: 'ORGANIZER',
   [NotificationType.PAYMENT_DISPUTE_CLOSED]: 'ORGANIZER',

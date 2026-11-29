@@ -620,6 +620,37 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     Built from MASKED fields only (bank, last four digits, currency, the names of the fields that
     changed). The payload never holds a full number, so no template here can print one.
   */
+  /*
+    A settlement is ready, and later, paid. The buyer-paid fees are said not to be deducted
+    because that is the question an organizer asks first when the figure is lower than the
+    total their buyers paid.
+  */
+  [NotificationType.PAYOUT_READY]: (l, p) => {
+    const values = {
+      amount: moneyValue(l, p, 'amountMinor'),
+      bookings:
+        Number(str(p, 'bookingCount', '0')) === 1
+          ? t(l, 'emails.PAYOUT_READY.oneBooking')
+          : t(l, 'emails.PAYOUT_READY.manyBookings', { count: str(p, 'bookingCount', '0') }),
+      events: str(p, 'eventTitles', t(l, 'emails.PAYOUT_READY.yourEvents')),
+    };
+    return {
+      subject: t(l, 'emails.PAYOUT_READY.subject', values),
+      body: t(l, 'emails.PAYOUT_READY.body', values),
+    };
+  },
+
+  [NotificationType.PAYOUT_PAID]: (l, p) => {
+    const values = {
+      amount: moneyValue(l, p, 'amountMinor'),
+      reference: optional(l, 'payoutReference', { reference: str(p, 'reference') }),
+    };
+    return {
+      subject: t(l, 'emails.PAYOUT_PAID.subject', values),
+      body: t(l, 'emails.PAYOUT_PAID.body', values),
+    };
+  },
+
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: (l, p) => {
     const change = str(p, 'change', 'SAVED').toLowerCase();
     const kind = ['verified', 'rejected', 'confirmed', 'disputed'].includes(change)

@@ -8,6 +8,7 @@ import {
   DisputeStatus,
   EventStatus,
   marketFor,
+  NotificationType,
   PayoutStatus,
   RefundStatus,
   Role,
@@ -19,6 +20,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { AuditService } from '../audit/audit.service';
 import { AppException, ErrorCodes } from '../common/errors';
+import { AdminAudienceService } from '../notifications/admin-audience.service';
 import {
   SUSPENDED_PAYOUT_MESSAGE,
   assertOrganizationMayMoveMoney,
@@ -380,6 +382,8 @@ export class PayoutsService {
     @Optional() private readonly config?: ConfigService,
     // Founder-operated payouts: every use of the sole-operator exception is mailed to the ops inbox.
     @Optional() private readonly alerts?: OpsAlertService,
+    // The organizer's notices: a settlement is ready, and it was paid. Optional for hand-built specs.
+    @Optional() private readonly audience?: AdminAudienceService,
   ) {}
 
   /** SOLE_OPERATOR_MODE: off unless exactly "on". */
@@ -1672,7 +1676,48 @@ export class PayoutsService {
         },
       });
     }
+    // After the commit: a notice must never announce a payout that was rolled back.
+    for (const { payout } of written) void this.announceReady(payout.id);
     return written.map(({ payout }) => payout);
+  }
+
+  /*
+    Tell the organization's owners a settlement is ready: what it comes to, how many bookings and
+    which events. Best effort and after the commit - a failed email must never undo a payout, and
+    the payout is on their Payouts page either way. A zero or negative settlement (refunds
+    exceeding sales) is not announced as money coming to them.
+  */
+  private async announceReady(payoutId: string): Promise<void> {
+    try {
+      const payout = await this.prisma.payout.findUnique({ where: { id: payoutId } });
+      if (!payout || payout.netMinor <= 0 || !this.audience) return;
+      const allocations = await this.prisma.payoutAllocation.findMany({
+        where: { payoutId, subtotalMinor: { gt: 0 } },
+        select: { bookingId: true, eventId: true },
+      });
+      const eventIds = [...new Set(allocations.map((a) => a.eventId))];
+      const events = await this.prisma.event.findMany({
+        where: { id: { in: eventIds } },
+        select: { title: true },
+        take: 5,
+      });
+      const titles = events.map((e) => e.title);
+      const more = eventIds.length - titles.length;
+      await this.audience.notifyOrganizationOwners(
+        payout.organizationId,
+        NotificationType.PAYOUT_READY,
+        {
+          payoutId,
+          amountMinor: payout.netMinor,
+          currency: payout.currency,
+          bookingCount: new Set(allocations.map((a) => a.bookingId)).size,
+          eventTitles: more > 0 ? `${titles.join(', ')} and ${more} more` : titles.join(', '),
+          automatic: payout.status === PayoutStatus.SCHEDULED,
+        },
+      );
+    } catch {
+      // The audience service logs its own failures; the payout stands regardless.
+    }
   }
 
   async listForOrg(user: RequestUser, organizationId: string) {
@@ -1845,6 +1890,51 @@ export class PayoutsService {
         actorEmail: h.actor?.email ?? null,
         details: picked(h.metadata),
       })),
+    };
+  }
+
+  /*
+    The organizer's statement for one of their settlements. The same bookings, events and figures
+    as the staff page (it is built by `adminGet`), without what is staff-only: the audit trail
+    (staff names) and the hold codes. The destination is named by bank and last four only.
+
+    Membership is checked FIRST, against the payout's own organization, with only its id read: a
+    request for another organization's payout learns nothing but that it may not have it.
+  */
+  async statementForOrg(user: RequestUser, payoutId: string) {
+    const owner = await this.prisma.payout.findUnique({
+      where: { id: payoutId },
+      select: { organizationId: true },
+    });
+    if (!owner) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
+    }
+    await this.access.assertMember(user, owner.organizationId, [
+      Role.ORGANIZER_OWNER,
+      Role.ORGANIZER_MANAGER,
+    ]);
+    const full = await this.adminGet(payoutId);
+    return {
+      id: full.id,
+      organizationId: full.organizationId,
+      organization: full.organization,
+      eventId: full.eventId,
+      eventTitle: full.eventTitle,
+      currency: full.currency,
+      status: full.status,
+      grossMinor: full.grossMinor,
+      bookingFeeMinor: full.bookingFeeMinor,
+      paymentFeeMinor: full.paymentFeeMinor,
+      refundMinor: full.refundMinor,
+      netMinor: full.netMinor,
+      createdAt: full.createdAt,
+      scheduledAt: full.scheduledAt,
+      paidAt: full.paidAt,
+      paidReference: full.paidReference,
+      allocations: full.allocations,
+      destination: full.destination
+        ? { bankName: full.destination.bankName, accountLast4: full.destination.accountLast4 }
+        : null,
     };
   }
 
@@ -2291,6 +2381,17 @@ export class PayoutsService {
         },
         where: 'Admin > Payouts (row marked Sole operator); audit PAYOUT_PAID_SOLE_OPERATOR',
       });
+    }
+    // Recorded, committed: now the organizer is told, with the bank's reference. Best effort.
+    if (this.audience && payout.netMinor > 0) {
+      void this.audience
+        .notifyOrganizationOwners(payout.organizationId, NotificationType.PAYOUT_PAID, {
+          payoutId,
+          amountMinor: payout.netMinor,
+          currency: payout.currency,
+          ...(trimmed(evidence.reference) ? { reference: trimmed(evidence.reference) } : {}),
+        })
+        .catch(() => undefined);
     }
     return this.prisma.payout.findUnique({ where: { id: payoutId } });
   }

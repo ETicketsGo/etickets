@@ -297,6 +297,17 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     urgency: 'IMPORTANT',
     guaranteed: [E, A],
   },
+  // The manual ledger's equivalents: a settlement is ready, and it was paid (with the reference).
+  [NotificationType.PAYOUT_READY]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+  [NotificationType.PAYOUT_PAID]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
 
   /*
     A message from a Contact or Help form, and the reply that says it arrived. Email only.

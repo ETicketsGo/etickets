@@ -382,6 +382,8 @@ enum NotificationType {
   // Marketplace / Stripe ops (admin + organizer directed).
   PAYOUT_ACCOUNT_UPDATED
   SETTLEMENT_RELEASED
+  PAYOUT_READY
+  PAYOUT_PAID
   PAYMENT_DISPUTE_OPENED
   PAYMENT_DISPUTE_CLOSED
   TRANSFER_FAILED

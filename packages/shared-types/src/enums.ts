@@ -355,6 +355,10 @@ export const NotificationType = {
   /** The approver's decision on a submitted fee schedule, sent to whoever submitted it. */
   FEE_SCHEDULE_DECIDED: 'FEE_SCHEDULE_DECIDED',
   SETTLEMENT_RELEASED: 'SETTLEMENT_RELEASED',
+  /** A manual (bank-transfer) settlement was raised for the organizer: what it comes to and what it covers. */
+  PAYOUT_READY: 'PAYOUT_READY',
+  /** A manual settlement was recorded as paid, with the bank's reference. */
+  PAYOUT_PAID: 'PAYOUT_PAID',
   PAYMENT_DISPUTE_OPENED: 'PAYMENT_DISPUTE_OPENED',
   PAYMENT_DISPUTE_CLOSED: 'PAYMENT_DISPUTE_CLOSED',
   TRANSFER_FAILED: 'TRANSFER_FAILED',
