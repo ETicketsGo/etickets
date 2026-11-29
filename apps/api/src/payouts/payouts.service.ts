@@ -973,12 +973,14 @@ export class PayoutsService {
     holdDays: number,
   ): Promise<HeldRevenue[]> {
     const holdMs = holdDays * 24 * 60 * 60 * 1000;
+    const { revenuePaid } = await this.ledgerByBooking(client, organizationId);
     const heldBookings = this.heldBookingWhere(
       organizationId,
       eventId,
       until,
       transferredEventIds,
       holdDays,
+      revenuePaid,
     );
     const [rows, refunds] = await Promise.all([
       client.booking.groupBy({
@@ -1075,7 +1077,9 @@ export class PayoutsService {
     until: Date,
     transferredEventIds: string[],
     holdDays: number,
+    alreadyPaid: Iterable<string> = [],
   ): Prisma.BookingWhereInput {
+    const paid = [...alreadyPaid];
     return {
       organizationId,
       paymentMethod: 'ONLINE',
@@ -1086,6 +1090,12 @@ export class PayoutsService {
       // "held" would promise money that is never coming.
       NOT: { event: this.payableEventFilter(until, holdDays) },
       event: { status: { not: EventStatus.CANCELLED } },
+      /*
+        Not a booking whose revenue a standing payout already carries. An event can become
+        "not yet payable" again after it was paid - a session added, or an early release taken
+        back - and its money was then listed as held while it sat in a payout too.
+      */
+      ...(paid.length > 0 ? { id: { notIn: paid } } : {}),
     };
   }
 
@@ -1136,7 +1146,14 @@ export class PayoutsService {
       {
         // Only for its fee: the amount itself is `heldRevenue`'s.
         key: 'held',
-        where: this.heldBookingWhere(organizationId, eventId, until, transferredEventIds, holdDays),
+        where: this.heldBookingWhere(
+          organizationId,
+          eventId,
+          until,
+          transferredEventIds,
+          holdDays,
+          (await this.ledgerByBooking(client, organizationId)).revenuePaid,
+        ),
       },
       {
         key: 'cancelled',

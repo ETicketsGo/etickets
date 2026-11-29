@@ -176,5 +176,10 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
       holdSource: 'terms',
       holdReason: null,
     });
+    // Taking back a1's early release after its booking was paid out puts the event under the
+    // 7-day hold again - but its money is in a payout, so it is not listed as held as well.
+    await db!.event.update({ where: { id: w!.a1 }, data: { payoutHoldDays: null } });
+    const third = (await payoutsFor(db!).summary(owner, w!.orgA)).heldRevenue;
+    expect(third.find((h) => h.eventId === w!.a1)).toBeUndefined();
   });
 });
