@@ -7576,6 +7576,12 @@ export interface SettlementRow {
   status: string;
   releasedAt: string | null;
   createdAt: string;
+  /** razorpay | stripe: decided by the payments, not the organizer. */
+  provider?: string;
+  /** Why staff blocked it, when they did. */
+  blockedReason?: string | null;
+  /** The provider's refusal, on a FAILED transfer. */
+  failureMessage?: string | null;
   event?: { title: string; status?: string };
   organization?: { name: string };
 }

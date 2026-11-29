@@ -120,7 +120,7 @@ describe('isManualRupeePayout', () => {
 
 describe('settlementStatusWords', () => {
   it('names the manual process stages', () => {
-    expect(settlementStatusWords('PENDING')).toBe('Pending approval');
+    expect(settlementStatusWords('PENDING')).toBe('Waiting to be paid');
     expect(settlementStatusWords('PAID')).toBe('Paid');
     expect(settlementStatusWords('FAILED')).toBe('Failed');
   });
