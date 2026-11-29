@@ -1612,6 +1612,8 @@ export class PayoutsService {
         metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}
       ) as Record<string, unknown>;
       const keep: Record<string, unknown> = {};
+      // A payment's bank reference is audited as `paidReference`; the page reads `reference`.
+      if (typeof m.paidReference === 'string' && m.paidReference) keep.reference = m.paidReference;
       // `outcome`/`reasonCode`: a refused "mark paid" is audited as PAYOUT_PAID with
       // outcome REFUSED, and must never read as a payment.
       for (const key of [
