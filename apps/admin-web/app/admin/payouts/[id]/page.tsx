@@ -31,6 +31,8 @@ import {
   SearchInput,
   Skeleton,
   money,
+  money as formatMoney,
+  moneyFractionDigits,
   recordedAt,
   type Column,
   type PayoutDetail,
@@ -85,7 +87,17 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
   const [paying, setPaying] = useState(false);
   const [failing, setFailing] = useState(false);
   const cur = payout.currency;
-  const m = (minor: number) => money(minor, cur);
+  const digits = moneyFractionDigits(
+    [
+      payout.grossMinor,
+      payout.netMinor,
+      payout.refundMinor,
+      payout.bookingFeeMinor + payout.paymentFeeMinor,
+      ...payout.allocations.flatMap((a) => [a.discountMinor, a.organizerFeeMinor]),
+    ],
+    cur,
+  );
+  const m = (minor: number) => money(minor, cur, undefined, digits);
   const dest = payout.destination;
   const explanation = explainPayout(payout, {
     money,
@@ -306,6 +318,16 @@ type Allocation = PayoutDetail['allocations'][number];
 
 function AllocationsTable({ payout }: { payout: PayoutDetail }) {
   const cur = payout.currency;
+  const digits = moneyFractionDigits(
+    payout.allocations.flatMap((a) => [
+      a.subtotalMinor,
+      a.allocatedNetMinor,
+      a.bookingFeeMinor + a.paymentFeeMinor,
+      a.discountMinor + a.organizerFeeMinor + a.refundShareMinor,
+    ]),
+    cur,
+  );
+  const money = (minor: number, c: string) => formatMoney(minor, c, undefined, digits);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const rows = useMemo(() => {

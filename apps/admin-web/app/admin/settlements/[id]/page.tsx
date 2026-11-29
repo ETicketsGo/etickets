@@ -37,6 +37,8 @@ import {
   Textarea,
   errorMessage,
   money,
+  money as formatMoney,
+  moneyFractionDigits,
   recordedAt,
   useToast,
   type Column,
@@ -104,7 +106,25 @@ function SettlementView({
 }) {
   const now = new Date();
   const cur = detail.currency;
-  const m = (minor: number) => money(minor, cur);
+  const b0 = detail.breakdown;
+  // One decimal shape for every figure on the page, so "₹5,535" never sits above "₹110.70".
+  const digits = moneyFractionDigits(
+    [
+      detail.grossSalesMinor,
+      detail.refundsMinor,
+      detail.platformFeesMinor,
+      detail.transferredMinor,
+      ...(b0 ? Object.values(b0) : []),
+      ...detail.payments.flatMap((p) => [
+        p.amountMinor,
+        p.organizerNetMinor,
+        p.booking?.customerFeeMinor ?? 0,
+      ]),
+      ...(detail.ledgerPayouts ?? []).map((p) => p.netMinor),
+    ],
+    cur,
+  );
+  const m = (minor: number) => money(minor, cur, undefined, digits);
   const explanation = explainSettlement(detail, { ...terms, now, fmt: recordedAt });
   const steps = settlementTimeline(detail, { holdDays: terms.holdDays, now, fmt: recordedAt });
   const b = detail.breakdown;
@@ -345,6 +365,17 @@ function LedgerPayouts({ detail }: { detail: SettlementDetail }) {
 
 function BookingsTable({ detail }: { detail: SettlementDetail }) {
   const cur = detail.currency;
+  const digits = moneyFractionDigits(
+    detail.payments.flatMap((p) => [
+      p.organizerNetMinor,
+      p.refundedMinor,
+      p.booking?.subtotalMinor ?? 0,
+      p.booking?.customerFeeMinor ?? 0,
+      p.booking?.organizerFeeMinor ?? 0,
+    ]),
+    cur,
+  );
+  const money = (minor: number, c: string) => formatMoney(minor, c, undefined, digits);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState<SortKey>('date-desc');
