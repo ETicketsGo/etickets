@@ -118,7 +118,8 @@ export function manualPayoutLine(
 export function settlementStatusWords(status: string): string {
   switch (status) {
     case 'PENDING':
-      return 'Pending approval';
+      // No approval step exists for a manual payout: it is raised and waits for the transfer.
+      return 'Waiting to be paid';
     case 'SCHEDULED':
       return 'Scheduled';
     case 'PAID':

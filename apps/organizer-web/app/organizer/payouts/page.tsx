@@ -25,6 +25,7 @@ import {
   ErrorState,
   PageHeader,
   money,
+  moneyFractionDigits,
   dateOnly,
   titleCase,
   useToast,
@@ -230,27 +231,35 @@ function PayoutsInner() {
         </p>
         {(summaryQ.data?.currencies ?? []).length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2" data-testid="settlement-position">
-            {summaryQ.data!.currencies.map((c) => (
-              <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                  <dt className="text-text-muted">
-                    Held
-                    {readiness.earliestByCurrency[c.currency] && c.held > 0 ? (
-                      <span className="block text-caption">
-                        first from {dateOnly(readiness.earliestByCurrency[c.currency])}
-                      </span>
-                    ) : null}
-                  </dt>
-                  <dd className="text-right">{money(c.held, c.currency)}</dd>
-                  <dt className="text-text-muted">Ready to settle</dt>
-                  <dd className="text-right">{money(Math.max(0, c.net), c.currency)}</dd>
-                  <dt className="text-text-muted">Pending approval</dt>
-                  <dd className="text-right">{money(c.pending, c.currency)}</dd>
-                  <dt className="text-text-muted">Paid</dt>
-                  <dd className="text-right font-semibold">{money(c.paid, c.currency)}</dd>
-                </dl>
-              </Card>
-            ))}
+            {summaryQ.data!.currencies.map((c) => {
+              // One decimal shape per card: "₹600" above "₹18,274.18" read as different numbers.
+              const digits = moneyFractionDigits(
+                [c.held, Math.max(0, c.net), c.pending, c.paid],
+                c.currency,
+              );
+              const cm = (minor: number) => money(minor, c.currency, undefined, digits);
+              return (
+                <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                    <dt className="text-text-muted">
+                      Held
+                      {readiness.earliestByCurrency[c.currency] && c.held > 0 ? (
+                        <span className="block text-caption">
+                          first from {dateOnly(readiness.earliestByCurrency[c.currency])}
+                        </span>
+                      ) : null}
+                    </dt>
+                    <dd className="text-right">{cm(c.held)}</dd>
+                    <dt className="text-text-muted">Ready to settle</dt>
+                    <dd className="text-right">{cm(Math.max(0, c.net))}</dd>
+                    <dt className="text-text-muted">Raised, waiting to be paid</dt>
+                    <dd className="text-right">{cm(c.pending)}</dd>
+                    <dt className="text-text-muted">Paid</dt>
+                    <dd className="text-right font-semibold">{cm(c.paid)}</dd>
+                  </dl>
+                </Card>
+              );
+            })}
           </div>
         ) : null}
         {/*
