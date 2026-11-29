@@ -3551,6 +3551,8 @@ export const api = {
         body: JSON.stringify(body),
       }),
     payouts: () => request<Payout[]>('/admin/payouts'),
+    /** One payout with its bookings, destination (masked), hold and history. */
+    payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
     /**
      * `amountConfirmedMinor` (the amount typed again) is refused when it differs from the payout.
      * `soleOperatorAttestation` is needed only when the payer also verified the bank account and
@@ -7573,8 +7575,109 @@ export interface SettlementRow {
   organization?: { name: string };
 }
 
+/** One booking paid into a settlement, with the booking's own money columns. */
+export interface SettlementPayment {
+  id: string;
+  /** What the buyer paid in total: tickets plus any fees they bore, plus tax added on top. */
+  amountMinor: number;
+  /** The organizer's share of this payment (tickets less discount and organizer-borne fees). */
+  organizerNetMinor: number;
+  /** Everything the platform kept, whoever bore it. Never deducted from `organizerNetMinor`. */
+  platformFeeMinor: number;
+  /** Returned to the buyer so far, fees included. */
+  refundedMinor: number;
+  status: string;
+  provider?: string;
+  providerRef?: string | null;
+  paidAt?: string | null;
+  booking?: {
+    id: string;
+    reference: string | null;
+    status: string;
+    confirmedAt: string | null;
+    feeMode: string;
+    ticketCount: number;
+    subtotalMinor: number;
+    discountMinor: number;
+    customerFeeMinor: number;
+    organizerFeeMinor: number;
+    taxMinor: number;
+  } | null;
+}
+
 export interface SettlementDetail extends SettlementRow {
-  payments: Array<{ id: string; amountMinor: number; organizerNetMinor: number; status: string }>;
+  payments: SettlementPayment[];
+  /** When the event's last session ends; the payout hold counts from here. */
+  eventEndsAt?: string | null;
+  /** Sums of the linked bookings' own columns. The settlement's stored totals are unchanged. */
+  breakdown?: {
+    ticketSalesMinor: number;
+    discountMinor: number;
+    customerFeesMinor: number;
+    organizerFeesMinor: number;
+    taxMinor: number;
+    collectedMinor: number;
+    refundedToBuyersMinor: number;
+    organizerNetMinor: number;
+    ticketCount: number;
+  };
+  /** Whether releasing could move money at all, and why not. Advisory: release re-checks. */
+  automaticTransfers?: { enabled: boolean; reason: string | null };
+  /** Manual (bank-transfer) payouts that settled this event's bookings. */
+  ledgerPayouts?: Array<{
+    id: string;
+    status: string;
+    netMinor: number;
+    currency: string;
+    createdAt: string;
+    paidAt: string | null;
+    paidReference: string | null;
+    /** This event's share of the payout; null for a payout raised before allocations existed. */
+    allocatedToEventMinor: number | null;
+  }>;
+}
+
+/** One manual payout on its own admin page. */
+export interface PayoutDetail extends Payout {
+  eventTitle: string | null;
+  allocations: Array<{
+    bookingId: string;
+    bookingReference: string | null;
+    bookingStatus: string | null;
+    confirmedAt: string | null;
+    ticketCount: number;
+    eventId: string;
+    eventTitle: string | null;
+    subtotalMinor: number;
+    discountMinor: number;
+    organizerFeeMinor: number;
+    refundShareMinor: number;
+    bookingFeeMinor: number;
+    paymentFeeMinor: number;
+    allocatedNetMinor: number;
+  }>;
+  /** The bank account it is paid into. Never the number: revealing it is its own audited step. */
+  destination: {
+    id: string;
+    holderName: string;
+    bankName: string;
+    bankCode: string;
+    accountLast4: string;
+    version: number;
+    verifiedAt: string | null;
+    verificationMethod: string | null;
+    ownerConfirmedAt: string | null;
+    ownerConfirmedVersion: number | null;
+    rejectedAt: string | null;
+    disputedAt: string | null;
+    confirmedByOrganizer: boolean;
+  } | null;
+  history: Array<{
+    action: string;
+    at: string;
+    actorEmail: string | null;
+    details: Record<string, unknown>;
+  }>;
 }
 
 export interface EventReport {
