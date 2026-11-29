@@ -37,6 +37,13 @@ const openPayout = (id: string, currency: string) => ({
 
 /** `$transaction` runs its callback against the same mock, behind a recorded advisory lock. */
 function withTransaction<T extends object>(prisma: T) {
+  const p = prisma as Record<string, Record<string, unknown> | undefined>;
+  // The ledger reads (what allocated payouts already paid, which bookings are disputed). Empty
+  // unless a test models them: no earlier allocated payouts, no chargebacks.
+  p.dispute ??= { findMany: jest.fn().mockResolvedValue([]) };
+  if (p.payoutAllocation && !p.payoutAllocation.findMany) {
+    p.payoutAllocation.findMany = jest.fn().mockResolvedValue([]);
+  }
   return Object.assign(prisma, {
     $executeRaw: jest.fn().mockResolvedValue(1),
     // The destination the payout would be paid into. VERIFIED unless a test says otherwise:
@@ -49,7 +56,7 @@ function withTransaction<T extends object>(prisma: T) {
 function makeService(
   overrides: Record<string, unknown> = {},
   paid: object[] = [paidRow('INR', 10_000)],
-  refunds: { currency: string; amountMinor: number }[] = [],
+  refunds: { currency: string; amountMinor: number; bookingId?: string }[] = [],
 ) {
   let created = 0;
   const prisma = withTransaction({
@@ -74,7 +81,11 @@ function makeService(
           amountMinor: r.amountMinor,
           taxAddedMinor: 0,
           // A refund has to name the booking it returns, or it cannot be attributed.
-          booking: { id: `rbk${i + 1}`, eventId: 'e1', currency: r.currency },
+          booking: {
+            id: r.bookingId ?? `rbk${i + 1}`,
+            eventId: 'e1',
+            currency: r.currency,
+          },
         })),
       ),
     },
@@ -165,10 +176,12 @@ describe('PayoutsService (double-payout guards)', () => {
 */
 describe('PayoutsService.generate — one payout per currency', () => {
   it('settles each currency on its own, in its own currency', async () => {
+    const usd = paidRow('USD', 3_000, 100);
+    // The refund returns part of a booking this payout pays: only then is it the organizer's to bear.
     const { service, prisma } = makeService(
       {},
-      [paidRow('INR', 49_900, 1_000), paidRow('USD', 3_000, 100)],
-      [{ currency: 'USD', amountMinor: 500 }],
+      [paidRow('INR', 49_900, 1_000), usd],
+      [{ currency: 'USD', amountMinor: 500, bookingId: usd.id }],
     );
     const payouts = await service.generate(user, 'o1');
     expect(payouts).toHaveLength(2);
@@ -419,7 +432,10 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
         }),
         // Read by `markPaid` to find the events a period payout covers.
         findMany: jest.fn(async ({ where }: { where: Row }) =>
-          allocations.filter((row) => matches(row, where)),
+          allocations
+            // The ledger read filters on the allocation's payout (status, allocatedFrom).
+            .map((row) => ({ ...row, payout: payouts.find((p) => p.id === row.payoutId) }))
+            .filter((row) => matches(row, where)),
         ),
       },
       payout: {

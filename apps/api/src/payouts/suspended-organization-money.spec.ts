@@ -46,7 +46,10 @@ function payoutsFor(status: string) {
       groupBy: jest.fn().mockResolvedValue([]),
     },
     refund: { findMany: jest.fn().mockResolvedValue([]) },
+    // The ledger reads: no earlier allocated payouts, no chargebacks.
+    dispute: { findMany: jest.fn().mockResolvedValue([]) },
     payoutAllocation: {
+      findMany: jest.fn().mockResolvedValue([]),
       createMany: jest.fn(async () => {
         writes.push('allocation');
         return { count: 1 };

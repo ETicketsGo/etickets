@@ -5,6 +5,7 @@ import {
   BookingStatus,
   buildProviderEntries,
   currencyForCountry,
+  DisputeStatus,
   EventStatus,
   marketFor,
   PayoutStatus,
@@ -57,6 +58,9 @@ export type { CurrencySettlement } from './currency-settlement.calculator';
  * A FAILED payout paid nothing, so the revenue it covered is still owed and must be picked up
  * by the next one. Counting it here would move the cursor past money nobody received.
  */
+/** A dispute still being decided: the booking is held until it is. */
+const OPEN_DISPUTE_STATUSES = [DisputeStatus.NEEDS_RESPONSE, DisputeStatus.UNDER_REVIEW] as const;
+
 const STANDING_PAYOUT_STATUSES = [
   PayoutStatus.PENDING,
   PayoutStatus.SCHEDULED,
@@ -471,8 +475,16 @@ export class PayoutsService {
       eventId: string | null;
       periodEnd: Date | null;
       createdAt: Date;
+      allocatedFrom: Date | null;
     }[];
+    /**
+     * Revenue windows from LEGACY payouts only (raised before allocations existed). A payout with
+     * allocations says exactly which bookings it paid, so its period end is not a cursor: see
+     * `ledgerByBooking`. Using it as one skipped every event still held when it was raised.
+     */
     settledUntil: Map<string, Date>;
+    /** Where the latest standing payout stopped, per currency: the next payout's `periodStart`. */
+    periodFrom: Map<string, Date>;
     eventSettled: EventSettled[];
     transferredEventIds: string[];
     terms: Awaited<ReturnType<PayoutSettingsService['effectiveFor']>>;
@@ -492,8 +504,17 @@ export class PayoutsService {
         eventId: true,
         periodEnd: true,
         createdAt: true,
+        allocatedFrom: true,
       },
     });
+
+    const periodFrom = new Map<string, Date>();
+    for (const payout of standing) {
+      const end = payout.periodEnd ?? payout.createdAt;
+      const currency = payout.currency.toUpperCase();
+      const previous = periodFrom.get(currency);
+      if (!previous || end > previous) periodFrom.set(currency, end);
+    }
 
     // Where each currency's settled revenue ends: the latest standing payout's period end.
     // A payout from before periods were recorded summed everything up to the moment it was
@@ -501,6 +522,8 @@ export class PayoutsService {
     const settledUntil = new Map<string, Date>();
     const byEvent = new Map<string, EventSettled>();
     for (const payout of standing) {
+      // Allocated payouts name their bookings; only legacy ones are windows.
+      if (payout.allocatedFrom) continue;
       const end = payout.periodEnd ?? payout.createdAt;
       if (!end) continue;
       const currency = payout.currency.toUpperCase();
@@ -545,7 +568,7 @@ export class PayoutsService {
     // while a generate is in flight cannot apply to half of it.
     const terms = await this.settings.effectiveFor(organizationId, client);
 
-    return { standing, settledUntil, eventSettled, transferredEventIds, terms };
+    return { standing, settledUntil, periodFrom, eventSettled, transferredEventIds, terms };
   }
 
   private async settle(
@@ -672,7 +695,7 @@ export class PayoutsService {
             `confirmedAt` - so this booking may legitimately be absent from `paid` above, and is
             then allocated as a pure clawback.
           */
-          booking: { select: { id: true, eventId: true, currency: true } },
+          booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
         },
       }),
     ]);
@@ -683,20 +706,188 @@ export class PayoutsService {
       only reason the allocation sum can be trusted to equal the payout - it is not a second
       derivation that happens to agree, it is the same numbers added up two ways.
     */
+    /*
+      ── BOOKING BY BOOKING, EXACTLY ONCE ─────────────────────────────────────────────────
+      The time windows above are only the LEGACY rule (payouts raised before allocations). A
+      payout with allocations records which bookings it paid, and that record - not when it was
+      raised - decides what is still owed:
+
+      - REVENUE is payable once: a booking an allocated standing payout already paid is left out.
+        Using the period end as a cursor left out every event still HELD when an org-wide payout
+        was raised, for good: its bookings were confirmed before the period end
+        (held-event-cursor.integration-postgres.spec.ts).
+      - DEDUCTIONS (the organizer's share of completed refunds, and of lost chargebacks) are taken
+        once: what is owed less what allocations already took. One landing after the booking was
+        paid comes off the next payout; one landing before is taken with the revenue. Only
+        against revenue paid or being paid now - never against a sale the organizer never got.
+      - An OPEN dispute holds the booking (revenue and deductions) until it is resolved.
+
+      The rows handed to the calculator and the allocator are still one list each, so the gate in
+      `raise` (allocations sum to the payout exactly) holds unchanged.
+    */
+    const ledger = await this.ledgerByBooking(client, organizationId);
+    const disputes = await this.disputesByBooking(client, organizationId);
+
+    const coveredByLegacy = (b: {
+      eventId: string;
+      currency: string;
+      confirmedAt: Date | null;
+    }) => {
+      const at = b.confirmedAt;
+      if (!at) return false;
+      const currency = b.currency.toUpperCase();
+      const until = settledUntil.get(currency);
+      if (until && at <= until) return true;
+      return eventSettled.some(
+        (e) => e.eventId === b.eventId && e.currency === currency && at <= e.until,
+      );
+    };
+
+    const revenue = paid.filter((b) => !ledger.revenuePaid.has(b.id) && !disputes.open.has(b.id));
+    const revenueNow = new Map(revenue.map((b) => [b.id, b]));
+
+    // Each booking's deductions, from the refunds above and its lost disputes.
+    const refundShareBy = new Map<string, number>();
+    const where = new Map<string, { eventId: string; currency: string; paidBefore: boolean }>();
+    for (const row of refunds) {
+      const id = row.booking.id;
+      refundShareBy.set(
+        id,
+        (refundShareBy.get(id) ?? 0) +
+          organizerShareOfRefund({ ...row, currency: row.booking.currency }),
+      );
+      where.set(id, {
+        eventId: row.booking.eventId,
+        currency: row.booking.currency,
+        paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(row.booking),
+      });
+    }
+    for (const id of disputes.lost.keys()) {
+      if (where.has(id)) continue;
+      const before = ledger.byBooking.get(id);
+      const now = revenueNow.get(id);
+      if (before && ledger.revenuePaid.has(id)) {
+        where.set(id, { eventId: before.eventId, currency: before.currency, paidBefore: true });
+      } else if (now) {
+        where.set(id, { eventId: now.eventId, currency: now.currency, paidBefore: false });
+      }
+    }
+
     // A refund has no currency of its own; it is in the currency of the booking it returns.
-    const refundRows = refunds.map((row) => ({
-      bookingId: row.booking.id,
-      eventId: row.booking.eventId,
-      currency: row.booking.currency,
-      amountMinor: row.amountMinor,
-      taxAddedMinor: row.taxAddedMinor ?? 0,
-      platformFeeRefundedMinor: row.platformFeeRefundedMinor ?? 0,
-    }));
+    const refundRows: Array<{
+      bookingId: string;
+      eventId: string;
+      currency: string;
+      amountMinor: number;
+      taxAddedMinor: number;
+      platformFeeRefundedMinor: number;
+    }> = [];
+    for (const [id, info] of where) {
+      if (disputes.open.has(id)) continue;
+      const now = revenueNow.get(id);
+      if (!info.paidBefore && !now) continue;
+      const before = ledger.byBooking.get(id);
+      // What the organizer was owed for the sale before any deduction.
+      const saleNet = now
+        ? now.subtotalMinor - now.discountMinor - now.organizerFeeMinor
+        : (before?.paidNetMinor ?? 0) + (before?.deductedMinor ?? 0);
+      const refundShare = refundShareBy.get(id) ?? 0;
+      const lostShare = Math.min(Math.max(0, saleNet - refundShare), disputes.lost.get(id) ?? 0);
+      const outstanding = refundShare + lostShare - (before?.deductedMinor ?? 0);
+      if (outstanding <= 0) continue;
+      // One row carrying exactly the organizer's share still to take: nothing to subtract again.
+      refundRows.push({
+        bookingId: id,
+        eventId: info.eventId,
+        currency: info.currency,
+        amountMinor: outstanding,
+        taxAddedMinor: 0,
+        platformFeeRefundedMinor: 0,
+      });
+    }
 
     return {
-      settlements: calculateCurrencySettlement({ revenue: paid, refunds: refundRows }),
-      allocations: allocateCurrencySettlement({ bookings: paid, refunds: refundRows }),
+      settlements: calculateCurrencySettlement({ revenue, refunds: refundRows }),
+      allocations: allocateCurrencySettlement({ bookings: revenue, refunds: refundRows }),
     };
+  }
+
+  /**
+   * What allocated standing payouts already did for each booking of this organization: whether
+   * they paid its revenue, how much of its deductions they took, and what it came to net.
+   * FAILED payouts are not standing, so what they covered is owed again.
+   *
+   * A refund-only (clawback) allocation is the one with no sale and a positive refund share;
+   * every other allocation paid the booking's revenue, a free booking's included.
+   */
+  private async ledgerByBooking(client: Prisma.TransactionClient, organizationId: string) {
+    const rows = await client.payoutAllocation.findMany({
+      where: {
+        payout: {
+          organizationId,
+          status: { in: [...STANDING_PAYOUT_STATUSES] },
+          allocatedFrom: { not: null },
+        },
+      },
+      select: {
+        bookingId: true,
+        eventId: true,
+        currency: true,
+        subtotalMinor: true,
+        refundShareMinor: true,
+        allocatedNetMinor: true,
+      },
+    });
+    const revenuePaid = new Set<string>();
+    const byBooking = new Map<
+      string,
+      { eventId: string; currency: string; deductedMinor: number; paidNetMinor: number }
+    >();
+    for (const r of rows) {
+      if (!(r.subtotalMinor === 0 && r.refundShareMinor > 0)) revenuePaid.add(r.bookingId);
+      const cur = byBooking.get(r.bookingId) ?? {
+        eventId: r.eventId,
+        currency: r.currency,
+        deductedMinor: 0,
+        paidNetMinor: 0,
+      };
+      cur.deductedMinor += r.refundShareMinor;
+      cur.paidNetMinor += r.allocatedNetMinor;
+      byBooking.set(r.bookingId, cur);
+    }
+    return { revenuePaid, byBooking };
+  }
+
+  /**
+   * Chargebacks against this organization's bookings: OPEN ones hold the booking, LOST ones are
+   * money the buyer took back (up to what the organizer was owed for the sale). WON and closed
+   * disputes change nothing.
+   */
+  private async disputesByBooking(client: Prisma.TransactionClient, organizationId: string) {
+    const rows = await client.dispute.findMany({
+      where: {
+        status: { in: [...OPEN_DISPUTE_STATUSES, DisputeStatus.LOST] },
+        OR: [{ organizationId }, { payment: { booking: { organizationId } } }],
+      },
+      select: {
+        status: true,
+        amountMinor: true,
+        bookingId: true,
+        payment: { select: { bookingId: true } },
+      },
+    });
+    const open = new Set<string>();
+    const lost = new Map<string, number>();
+    for (const d of rows) {
+      const bookingId = d.bookingId ?? d.payment?.bookingId;
+      if (!bookingId) continue;
+      if (d.status === DisputeStatus.LOST) {
+        lost.set(bookingId, (lost.get(bookingId) ?? 0) + d.amountMinor);
+      } else {
+        open.add(bookingId);
+      }
+    }
+    return { open, lost };
   }
 
   /**
@@ -1286,7 +1477,7 @@ export class PayoutsService {
       // Taken after the lock, so a generate that waited starts where the one before it stopped.
       const now = new Date();
       // Eligibility is four rules and both the writer and the read model must use the same four.
-      const { standing, settledUntil, eventSettled, transferredEventIds, terms } =
+      const { standing, settledUntil, periodFrom, eventSettled, transferredEventIds, terms } =
         await this.settlementScope(tx, organizationId, eventId);
       const settled = await this.settle(
         tx,
@@ -1383,7 +1574,7 @@ export class PayoutsService {
 
       const rows = [];
       for (const s of due) {
-        const periodStart = settledUntil.get(s.currency) ?? null;
+        const periodStart = periodFrom.get(s.currency) ?? null;
 
         /*
           ── THE GATE ────────────────────────────────────────────────────────────────────
