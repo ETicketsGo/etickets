@@ -1,0 +1,448 @@
+'use client';
+
+/*
+  ── ONE PAYOUT, ON ITS OWN PAGE ──────────────────────────────────────────────────────────
+  A payout was a row in a list: organizer, net, gross, status and a "Mark paid" button. Before
+  sending a bank transfer, the person paying could not see what it was made of, where it was
+  going or what had already happened to it.
+
+  This page shows, in order: whether it can be paid and why not (the same hold the list shows,
+  from the same API rule), its lifecycle, the money (what the organizer is owed, and buyer-paid
+  fees reported separately - never as deductions), where it goes (masked; revealing the number is
+  its own audited step under Bank accounts), each booking it settles by reference, and its
+  history. Recording it is the same dialog as the list, with the same checks.
+*/
+import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
+import {
+  api,
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  DataTable,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  Skeleton,
+  money,
+  recordedAt,
+  type Column,
+  type PayoutDetail,
+} from '@eticketsgo/web-kit';
+import { MoneyStatusPill } from '@/components/money-status';
+import { ExplanationPanel, FinanceTimeline, MoneySection } from '@/components/finance-ui';
+import { FailPayoutDialog, MarkPaidDialog, destinationWords } from '@/components/payout-dialogs';
+import { explainPayout, payoutTimeline } from '@/lib/finance-explain';
+import { missingDutyNote, useHolds } from '@/lib/capabilities';
+import { payoutRowAction } from '@/lib/payout-row-action';
+import { downloadCsv, minorAsDecimal, toCsv } from '@/lib/csv';
+
+const PAGE_SIZE = 20;
+
+/** Audit actions, as a person would say them. Unknown ones keep their own name. */
+const ACTION_WORDS: Record<string, string> = {
+  PAYOUT_GENERATED: 'Payout raised',
+  PAYOUT_PAID: 'Recorded as paid',
+  PAYOUT_PAID_SOLE_OPERATOR: 'Recorded as paid (sole operator)',
+  PAYOUT_FAILED: 'Recorded as failed',
+};
+
+export default function PayoutDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const isNotFound = (e: unknown) => (e as { code?: string } | null)?.code === 'NOT_FOUND';
+  const q = useQuery({
+    queryKey: ['admin', 'payout', id],
+    queryFn: () => api.admin.payout(id),
+    retry: (count, e) => !isNotFound(e) && count < 2,
+  });
+  if (q.isError && !isNotFound(q.error))
+    return (
+      <ErrorState
+        message="We couldn't load this payout. Please try again."
+        onRetry={() => q.refetch()}
+      />
+    );
+  if (q.isLoading) return <Skeleton className="h-64 w-full" />;
+  if (!q.data)
+    return (
+      <EmptyState
+        title="Payout not found"
+        hint="Check the link, or find it in the payouts list."
+        action={<ButtonLink href="/admin/payouts">Back to payouts</ButtonLink>}
+      />
+    );
+  return <PayoutView payout={q.data} />;
+}
+
+function PayoutView({ payout }: { payout: PayoutDetail }) {
+  const mayExecute = useHolds('PAYOUT_EXECUTE');
+  const [paying, setPaying] = useState(false);
+  const [failing, setFailing] = useState(false);
+  const cur = payout.currency;
+  const m = (minor: number) => money(minor, cur);
+  const dest = payout.destination;
+  const explanation = explainPayout(payout, {
+    money,
+    fmt: recordedAt,
+    destination: dest ? `${dest.bankName} account ending ${dest.accountLast4}` : null,
+  });
+  const action = payoutRowAction(payout, mayExecute);
+  const organizerName = payout.organization?.name ?? 'Organizer';
+  const discount = payout.allocations.reduce((t, a) => t + a.discountMinor, 0);
+  const organizerFees = payout.allocations.reduce((t, a) => t + a.organizerFeeMinor, 0);
+  const hasAllocations = payout.allocations.length > 0;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={`${m(payout.netMinor)} to ${organizerName}`}
+        description={
+          payout.eventTitle
+            ? `For ${payout.eventTitle} · raised ${recordedAt(payout.createdAt)}`
+            : `All unsettled events · raised ${recordedAt(payout.createdAt)}`
+        }
+        breadcrumbs={[{ label: 'Payouts', href: '/admin/payouts' }, { label: organizerName }]}
+        meta={
+          <span className="flex items-center gap-2">
+            <MoneyStatusPill entity="payout" status={payout.status} />
+            {payout.soleOperator ? <Badge tone="warning">Sole operator</Badge> : null}
+          </span>
+        }
+      />
+
+      <ExplanationPanel explanation={explanation} />
+
+      <Card title="Where it is">
+        <FinanceTimeline steps={payoutTimeline(payout, recordedAt)} label="Payout progress" />
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <MoneySection
+          title="What the organizer is owed"
+          testId="payout-owed"
+          lines={[
+            { label: 'Ticket sales', value: m(payout.grossMinor) },
+            ...(hasAllocations && discount
+              ? [{ label: 'Discounts', value: `− ${m(discount)}` }]
+              : []),
+            ...(hasAllocations
+              ? [
+                  {
+                    label: 'Fees paid by the organizer',
+                    value: organizerFees ? `− ${m(organizerFees)}` : m(0),
+                    note: organizerFees ? undefined : 'None: buyers paid the fees.',
+                  },
+                ]
+              : []),
+            {
+              label: 'Refunds (organizer share)',
+              value: payout.refundMinor ? `− ${m(payout.refundMinor)}` : m(0),
+            },
+            { label: 'Net payout', value: m(payout.netMinor), strong: true },
+            {
+              label: 'Fees paid by buyers (for reference)',
+              value: m(payout.bookingFeeMinor + payout.paymentFeeMinor),
+              note: 'Added on top of the ticket price and kept by the platform. Not deducted.',
+              muted: true,
+            },
+          ]}
+        />
+        <Card title="Paid into">
+          {dest ? (
+            <div className="space-y-3 text-sm" data-testid="payout-destination">
+              <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
+                <dt className="text-text-muted">Account holder</dt>
+                <dd className="text-text-primary">{dest.holderName}</dd>
+                <dt className="text-text-muted">Bank</dt>
+                <dd className="text-text-primary">{dest.bankName}</dd>
+                <dt className="text-text-muted">{cur === 'INR' ? 'IFSC' : 'Bank code'}</dt>
+                <dd className="font-mono text-text-primary">{dest.bankCode}</dd>
+                <dt className="text-text-muted">Account</dt>
+                <dd className="font-mono text-text-primary">ending {dest.accountLast4}</dd>
+              </dl>
+              <ul className="space-y-1 text-caption">
+                <Check
+                  ok={!!dest.verifiedAt}
+                  yes={`Verified ${dest.verifiedAt ? recordedAt(dest.verifiedAt) : ''}${dest.verificationMethod ? ` (${dest.verificationMethod.toLowerCase().replace(/_/g, ' ')})` : ''}`}
+                  no={dest.rejectedAt ? 'Rejected by staff' : 'Not verified yet'}
+                />
+                <Check
+                  ok={dest.confirmedByOrganizer}
+                  yes="Confirmed by the organizer (this version)"
+                  no="Not confirmed by the organizer for this version"
+                />
+                <Check
+                  ok={!dest.disputedAt}
+                  yes="Not disputed"
+                  no="Disputed by the organizer: nothing can be paid into it"
+                />
+              </ul>
+              <p className="text-caption text-text-muted">
+                The full number is never shown here. Reveal it under{' '}
+                <Link
+                  href="/admin/payouts#bank-accounts"
+                  className="text-action-primary hover:underline"
+                >
+                  Payouts, Bank accounts
+                </Link>{' '}
+                (a reason is required and it is recorded).
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-status-warning">
+              No {cur} bank account on file for this organizer.
+            </p>
+          )}
+        </Card>
+      </div>
+
+      <Card title="Actions">
+        {action === 'PAYABLE' ? (
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-2">
+              <Button onClick={() => setPaying(true)}>Record bank transfer…</Button>
+              <p className="max-w-prose text-caption text-text-muted">
+                Send {m(payout.netMinor)} to {destinationWords(dest) ?? 'the account above'} first.
+                Recording does not send money.
+              </p>
+            </div>
+            <div className="shrink-0 border-t border-border pt-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+              <Button variant="ghost" onClick={() => setFailing(true)}>
+                Record as failed…
+              </Button>
+            </div>
+          </div>
+        ) : action === 'HELD' ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-status-warning">On hold: see the reason above.</p>
+            <Button variant="ghost" onClick={() => setFailing(true)}>
+              Record as failed…
+            </Button>
+          </div>
+        ) : action === 'PAID' && mayExecute ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-text-secondary">
+              If the bank returns this transfer, record it so the money goes back into the next
+              settlement.
+            </p>
+            <Button variant="ghost" onClick={() => setFailing(true)}>
+              Returned by the bank…
+            </Button>
+          </div>
+        ) : action === 'MISSING_DUTY' ? (
+          <p className="text-sm text-text-muted">
+            {missingDutyNote('mark payouts paid', 'PAYOUT_EXECUTE')}
+          </p>
+        ) : (
+          <p className="text-sm text-text-muted">Nothing to do on this payout.</p>
+        )}
+      </Card>
+
+      <AllocationsTable payout={payout} />
+
+      <Card title="History">
+        {payout.history.length === 0 ? (
+          <p className="text-sm text-text-muted">Nothing has been recorded about this yet.</p>
+        ) : (
+          <ol className="space-y-3">
+            {payout.history.map((h, i) => (
+              <li key={i} className="flex gap-3 text-sm">
+                <span
+                  aria-hidden
+                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-action-primary"
+                />
+                <div className="min-w-0">
+                  <p
+                    className={
+                      h.details.outcome === 'REFUSED' ? 'text-status-error' : 'text-text-primary'
+                    }
+                  >
+                    {h.details.outcome === 'REFUSED'
+                      ? `Recording as paid was refused${
+                          typeof h.details.reasonCode === 'string'
+                            ? ` (${h.details.reasonCode.toLowerCase().replace(/_/g, ' ')})`
+                            : ''
+                        }`
+                      : (ACTION_WORDS[h.action] ?? h.action)}
+                  </p>
+                  <p className="text-caption text-text-muted [overflow-wrap:anywhere]">
+                    {recordedAt(h.at)}
+                    {h.actorEmail ? ` · ${h.actorEmail}` : ''}
+                    {typeof h.details.reference === 'string'
+                      ? ` · bank reference ${h.details.reference}`
+                      : ''}
+                    {typeof h.details.reason === 'string' ? ` · ${h.details.reason}` : ''}
+                    {typeof h.details.note === 'string' ? ` · note: ${h.details.note}` : ''}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Card>
+
+      <MarkPaidDialog payout={paying ? payout : null} onClose={() => setPaying(false)} />
+      <FailPayoutDialog payout={failing ? payout : null} onClose={() => setFailing(false)} />
+    </div>
+  );
+}
+
+function Check({ ok, yes, no }: { ok: boolean; yes: string; no: string }) {
+  return (
+    <li className={ok ? 'text-status-success' : 'text-status-warning'}>
+      <span aria-hidden>{ok ? '✓ ' : '! '}</span>
+      {ok ? yes : no}
+    </li>
+  );
+}
+
+type Allocation = PayoutDetail['allocations'][number];
+
+function AllocationsTable({ payout }: { payout: PayoutDetail }) {
+  const cur = payout.currency;
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const rows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return payout.allocations.filter(
+      (a) =>
+        !needle ||
+        (a.bookingReference ?? '').toLowerCase().includes(needle) ||
+        (a.eventTitle ?? '').toLowerCase().includes(needle),
+    );
+  }, [payout.allocations, search]);
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const current = Math.min(page, totalPages);
+  const shown = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const exportCsv = () =>
+    downloadCsv(
+      `payout-${payout.id.slice(-8)}.csv`,
+      toCsv(
+        [
+          'Booking reference',
+          'Event',
+          'Confirmed at (UTC)',
+          'Tickets',
+          `Ticket amount (${cur})`,
+          'Discount',
+          'Fees paid by organizer',
+          'Refund (organizer share)',
+          'Fees paid by buyer',
+          'Paid to organizer',
+        ],
+        rows.map((a) => [
+          a.bookingReference ?? '',
+          a.eventTitle ?? '',
+          a.confirmedAt ?? '',
+          a.ticketCount,
+          minorAsDecimal(a.subtotalMinor),
+          minorAsDecimal(a.discountMinor),
+          minorAsDecimal(a.organizerFeeMinor),
+          minorAsDecimal(a.refundShareMinor),
+          minorAsDecimal(a.bookingFeeMinor + a.paymentFeeMinor),
+          minorAsDecimal(a.allocatedNetMinor),
+        ]),
+      ),
+    );
+
+  const columns: Column<Allocation>[] = [
+    {
+      key: 'booking',
+      header: 'Booking',
+      render: (a) => (
+        <div className="min-w-0">
+          <Link
+            href={`/admin/bookings/${a.bookingId}`}
+            className="font-medium text-action-primary hover:underline"
+          >
+            {a.bookingReference ?? 'No reference'}
+          </Link>
+          <p className="text-caption text-text-muted">
+            {a.eventTitle ?? 'Event'}
+            {a.confirmedAt ? ` · ${recordedAt(a.confirmedAt)}` : ''}
+          </p>
+        </div>
+      ),
+    },
+    { key: 'tickets', header: 'Tickets', className: 'tabular-nums', render: (a) => a.ticketCount },
+    {
+      key: 'ticket',
+      header: 'Ticket amount',
+      className: 'whitespace-nowrap tabular-nums',
+      render: (a) => money(a.subtotalMinor, cur),
+    },
+    {
+      key: 'deductions',
+      header: 'Organizer deductions',
+      className: 'whitespace-nowrap tabular-nums',
+      render: (a) => {
+        const d = a.discountMinor + a.organizerFeeMinor + a.refundShareMinor;
+        return d ? `− ${money(d, cur)}` : money(0, cur);
+      },
+    },
+    {
+      key: 'buyer',
+      header: 'Buyer-paid fees',
+      className: 'whitespace-nowrap tabular-nums text-text-secondary',
+      render: (a) => money(a.bookingFeeMinor + a.paymentFeeMinor, cur),
+    },
+    {
+      key: 'net',
+      header: 'Paid to organizer',
+      className: 'whitespace-nowrap tabular-nums font-semibold',
+      render: (a) => money(a.allocatedNetMinor, cur),
+    },
+  ];
+
+  return (
+    <Card
+      title={`Bookings settled (${payout.allocations.length})`}
+      action={
+        <Button variant="outline" size="sm" onClick={exportCsv} disabled={rows.length === 0}>
+          <Download className="h-4 w-4" /> Export CSV
+        </Button>
+      }
+    >
+      {payout.allocations.length === 0 ? (
+        <p className="text-sm text-text-muted">
+          This payout was raised before payouts recorded their bookings, so its breakdown by booking
+          is not available. Its totals above are as recorded.
+        </p>
+      ) : (
+        <>
+          <div className="mb-4 max-w-md">
+            <SearchInput
+              value={search}
+              onChange={(v) => {
+                setSearch(v);
+                setPage(1);
+              }}
+              placeholder="Search booking reference or event…"
+            />
+          </div>
+          <DataTable
+            caption="Bookings settled by this payout"
+            density="compact"
+            mobile="cards"
+            columns={columns}
+            rows={shown}
+            rowKey={(a) => a.bookingId}
+            empty={<EmptyState title="No bookings match" />}
+          />
+          {totalPages > 1 && (
+            <div className="mt-4">
+              <Pagination page={current} totalPages={totalPages} onChange={setPage} />
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
