@@ -25,6 +25,7 @@ import {
   ErrorState,
   PageHeader,
   money,
+  moneyFractionDigits,
   dateOnly,
   titleCase,
   useToast,
@@ -42,6 +43,7 @@ import {
 } from '@/lib/provider-panel-messages';
 import { payoutSetupErrorMessage } from '@/lib/payout-setup-errors';
 import { settlementStatusWords } from '@/lib/manual-payouts';
+import { settlementReadiness } from '@/lib/settlement-readiness';
 import { BankAccount } from './bank-account';
 import { PayoutStatus } from './payout-status';
 import { SetupFailure } from './setup-failure';
@@ -95,6 +97,8 @@ function PayoutsInner() {
     queryKey: ['payouts', 'summary', activeOrg.id],
     queryFn: () => api.payouts.summary(activeOrg.id),
   });
+
+  const readiness = settlementReadiness(summaryQ.data, (iso) => dateOnly(iso));
 
   const generate = useMutation({
     mutationFn: () => api.payouts.generate(activeOrg.id),
@@ -195,10 +199,24 @@ function PayoutsInner() {
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-title font-semibold text-text-primary">Settlements</h2>
-          <Button loading={generate.isPending} onClick={() => setConfirmOpen(true)}>
+          <Button
+            loading={generate.isPending}
+            disabled={!readiness.canGenerate}
+            aria-describedby={readiness.reason ? 'generate-reason' : undefined}
+            onClick={() => setConfirmOpen(true)}
+          >
             Generate settlement
           </Button>
         </div>
+        {readiness.reason ? (
+          <p
+            id="generate-reason"
+            className="text-sm text-text-secondary"
+            data-testid="generate-reason"
+          >
+            {readiness.reason}
+          </p>
+        ) : null}
         {/*
           Said here rather than only in the refusal. An organizer who can see the sales on
           their dashboard and cannot settle them reads that as a fault; the holding period is
@@ -213,21 +231,66 @@ function PayoutsInner() {
         </p>
         {(summaryQ.data?.currencies ?? []).length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2" data-testid="settlement-position">
-            {summaryQ.data!.currencies.map((c) => (
-              <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                  <dt className="text-text-muted">Held</dt>
-                  <dd className="text-right">{money(c.held, c.currency)}</dd>
-                  <dt className="text-text-muted">Ready to settle</dt>
-                  <dd className="text-right">{money(Math.max(0, c.net), c.currency)}</dd>
-                  <dt className="text-text-muted">Pending approval</dt>
-                  <dd className="text-right">{money(c.pending, c.currency)}</dd>
-                  <dt className="text-text-muted">Paid</dt>
-                  <dd className="text-right font-semibold">{money(c.paid, c.currency)}</dd>
-                </dl>
-              </Card>
-            ))}
+            {summaryQ.data!.currencies.map((c) => {
+              // One decimal shape per card: "₹600" above "₹18,274.18" read as different numbers.
+              const digits = moneyFractionDigits(
+                [c.held, Math.max(0, c.net), c.pending, c.paid],
+                c.currency,
+              );
+              const cm = (minor: number) => money(minor, c.currency, undefined, digits);
+              return (
+                <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                    <dt className="text-text-muted">
+                      Held
+                      {readiness.earliestByCurrency[c.currency] && c.held > 0 ? (
+                        <span className="block text-caption">
+                          first from {dateOnly(readiness.earliestByCurrency[c.currency])}
+                        </span>
+                      ) : null}
+                    </dt>
+                    <dd className="text-right">{cm(c.held)}</dd>
+                    <dt className="text-text-muted">Ready to settle</dt>
+                    <dd className="text-right">{cm(Math.max(0, c.net))}</dd>
+                    <dt className="text-text-muted">Raised, waiting to be paid</dt>
+                    <dd className="text-right">{cm(c.pending)}</dd>
+                    <dt className="text-text-muted">Paid</dt>
+                    <dd className="text-right font-semibold">{cm(c.paid)}</dd>
+                  </dl>
+                </Card>
+              );
+            })}
           </div>
+        ) : null}
+        {/*
+          Each held event, its amount and the first day it can be settled. The organizer's
+          question is "when", and the summary already knows; this is the same list the Finance
+          page shows, put beside the button it decides.
+        */}
+        {readiness.upcoming.length > 0 ? (
+          <Card title="Coming up" padding="md">
+            <ul className="divide-y divide-border" data-testid="settlement-upcoming">
+              {readiness.upcoming.map((u) => (
+                <li
+                  key={`${u.eventId}-${u.currency}`}
+                  className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
+                >
+                  <span className="min-w-0 font-medium text-text-primary">{u.eventTitle}</span>
+                  <span className="text-text-secondary">
+                    <span className="font-semibold tabular-nums text-text-primary">
+                      {money(u.amountMinor, u.currency)}
+                    </span>{' '}
+                    can be settled from {dateOnly(u.payableFrom)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-caption text-text-muted">
+              From the day the event ends plus the holding period, if it ends as scheduled. Refunds
+              before then reduce the amount. Being paid is a separate step after you generate the
+              settlement.
+            </p>
+          </Card>
         ) : null}
         <p className="text-caption text-text-muted">
           Net is what you are paid: gross ticket sales less discounts, your platform fee and
@@ -540,8 +603,8 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
           </dl>
           <p className="text-caption text-text-muted">
             A settlement can be generated once an event has finished and its holding period has
-            passed. A member of our team who did not check your bank account pays it and records the
-            bank reference, and it then shows as Paid.
+            passed. We then pay it by bank transfer to your verified account and record the
+            bank&rsquo;s reference, and it shows here as Paid.
           </p>
         </div>
       </Card>
