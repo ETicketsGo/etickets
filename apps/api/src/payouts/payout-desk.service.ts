@@ -147,13 +147,15 @@ export class PayoutDeskService {
     const statusOf = new Map(orgs.map((o) => [o.id, o.status]));
 
     // The organizer's own settlement summary: what is payable now and what is held until when.
+    /*
+      One summary (a short transaction) per organizer, at most four at a time: all at once
+      exhausted the connection pool on QA's few dozen organizers and failed the whole page.
+    */
     const summaries = new Map(
-      await Promise.all(orgIds.map(async (id) => [id, await this.payouts.summaryFor(id)] as const)),
+      await mapLimit(orgIds, 4, async (id) => [id, await this.payouts.summaryFor(id)] as const),
     );
     const terms = new Map(
-      await Promise.all(
-        orgIds.map(async (id) => [id, await this.settings.effectiveFor(id)] as const),
-      ),
+      await mapLimit(orgIds, 4, async (id) => [id, await this.settings.effectiveFor(id)] as const),
     );
     const holds = await this.payouts.holdsFor(
       owed.map((o) => ({
@@ -386,4 +388,22 @@ export class PayoutDeskService {
       cur,
     );
   }
+}
+
+/** `Promise.all` over `items`, never more than `limit` in flight; results in input order. */
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
