@@ -5,6 +5,7 @@ import { AdminPermission, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
 import { ProviderFundsService } from './provider-funds.service';
 import { FinanceOverviewService } from './finance-overview.service';
+import { PayoutDeskService } from './payout-desk.service';
 import { PayoutSettingsService } from './payout-settings.service';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { UnifiedFinanceService } from '../finance/unified-finance.service';
@@ -287,7 +288,58 @@ export class AdminPayoutsController {
     private readonly accounts_: PayoutAccountsService,
     private readonly funds: ProviderFundsService,
     private readonly overview_: FinanceOverviewService,
+    private readonly desk: PayoutDeskService,
   ) {}
+
+  /*
+    ── THE PAYOUT DESK ────────────────────────────────────────────────────────────────────
+    Every organizer owed money, what stops each being paid, and preparing the payout without the
+    organizer. Declared before `:id` so these paths are never read as a payout id.
+  */
+  @Get('desk')
+  @ApiOperation({
+    summary: 'Organizers owed money, with what is payable and what blocks it (admin).',
+  })
+  deskList(@CurrentUser() admin: RequestUser) {
+    return this.desk.list(admin);
+  }
+
+  @Get('organizations/:organizationId')
+  @ApiOperation({ summary: "One organizer's payout position, payouts and bank accounts (admin)." })
+  deskOrganization(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+  ) {
+    return this.desk.organization(admin, organizationId);
+  }
+
+  // Read only, live from Razorpay/Stripe: has the platform been paid for this organizer's money?
+  @Get('organizations/:organizationId/provider-funds')
+  @ApiOperation({
+    summary: "Provider settlement of an organizer's unpaid money (admin, GET only).",
+  })
+  deskProviderFunds(
+    @Param('organizationId') organizationId: string,
+    @Query('currency') currency: string,
+  ) {
+    return this.desk.providerFunds(organizationId, currency || 'INR');
+  }
+
+  /**
+   * Prepare the organizer's payout: one consolidated payout per currency (or for one event),
+   * every booking traceable. The same rules as the organizer's own Generate; sends no money.
+   */
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/prepare')
+  @ApiOperation({ summary: "Prepare an organizer's payout without the organizer (admin)." })
+  deskPrepare(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(z.object({ eventId: z.string().min(1).optional() })))
+    body: { eventId?: string },
+  ) {
+    return this.payouts.adminGenerate(admin, organizationId, body.eventId);
+  }
 
   // Read only: the platform's money per currency, for the admin finance overview.
   @Get('overview')

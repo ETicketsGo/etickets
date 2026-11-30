@@ -40,6 +40,7 @@ import {
 import { MoneyStatusPill } from '@/components/money-status';
 import { ExplanationPanel, FinanceTimeline, MoneySection } from '@/components/finance-ui';
 import { FailPayoutDialog, MarkPaidDialog, destinationWords } from '@/components/payout-dialogs';
+import { Blockers, RevealBankDetails, Step, Steps } from '@/components/pay-steps';
 import { explainPayout, payoutTimeline } from '@/lib/finance-explain';
 import { missingDutyNote, useHolds } from '@/lib/capabilities';
 import { payoutRowAction } from '@/lib/payout-row-action';
@@ -214,18 +215,99 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
         </Card>
       </div>
 
+      <Card title="Pay this organizer">
+        <Steps label="Paying this payout">
+          <Step n={1} title="Prepare the payout" state="done">
+            <p>
+              Prepared {recordedAt(payout.createdAt)}: {m(payout.netMinor)} covering{' '}
+              {payout.allocations.length} booking{payout.allocations.length === 1 ? '' : 's'}{' '}
+              (listed below, with a statement to download). No money moved.
+            </p>
+          </Step>
+          <Step
+            n={2}
+            title="Transfer the money from the platform's bank"
+            state={
+              payout.status === 'PAID'
+                ? 'done'
+                : payout.status === 'FAILED'
+                  ? 'todo'
+                  : action === 'HELD'
+                    ? 'blocked'
+                    : 'current'
+            }
+          >
+            {payout.status === 'PAID' ? (
+              <p>Sent.</p>
+            ) : payout.status === 'FAILED' ? (
+              <p>
+                This transfer failed. Its money is owed again and goes into the organizer&rsquo;s
+                next payout; prepare it again from the organizer&rsquo;s payout page.
+              </p>
+            ) : (
+              <>
+                <p>
+                  Send exactly <strong className="text-text-primary">{m(payout.netMinor)}</strong>{' '}
+                  by {cur.toUpperCase() === 'INR' ? 'NEFT or IMPS' : 'ACH or wire'} to{' '}
+                  {destinationWords(dest) ?? "the organizer's verified account"}. ETicketsGo does
+                  not send it; you do, from the bank.
+                </p>
+                {payout.hold ? <Blockers items={[payout.hold]} /> : null}
+                {dest ? (
+                  <RevealBankDetails
+                    accountId={dest.id}
+                    amount={m(payout.netMinor)}
+                    disabled={action === 'HELD'}
+                  />
+                ) : null}
+              </>
+            )}
+          </Step>
+          <Step
+            n={3}
+            title="Record the transfer"
+            state={
+              payout.status === 'PAID'
+                ? 'done'
+                : action === 'PAYABLE'
+                  ? 'current'
+                  : action === 'HELD'
+                    ? 'blocked'
+                    : 'todo'
+            }
+          >
+            {payout.status === 'PAID' ? (
+              <p>
+                Recorded {payout.paidAt ? recordedAt(payout.paidAt) : ''}
+                {payout.paidReference ? ` with bank reference ${payout.paidReference}` : ''}.
+              </p>
+            ) : payout.status === 'FAILED' ? null : (
+              <>
+                <p>
+                  After the bank confirms it: the bank&rsquo;s reference (UTR), the amount typed
+                  again, and your authenticator code. Only then is the payout paid, and only once.
+                </p>
+                {action === 'PAYABLE' ? (
+                  <Button onClick={() => setPaying(true)}>Record bank transfer…</Button>
+                ) : action === 'MISSING_DUTY' ? (
+                  <p className="text-text-muted">
+                    {missingDutyNote('mark payouts paid', 'PAYOUT_EXECUTE')}
+                  </p>
+                ) : null}
+              </>
+            )}
+          </Step>
+        </Steps>
+      </Card>
+
       <ProviderFunds payoutId={payout.id} currency={cur} />
 
-      <Card title="Actions">
+      <Card title="Other actions">
         {action === 'PAYABLE' ? (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="space-y-2">
-              <Button onClick={() => setPaying(true)}>Record bank transfer…</Button>
-              <p className="max-w-prose text-caption text-text-muted">
-                Send {m(payout.netMinor)} to {destinationWords(dest) ?? 'the account above'} first.
-                Recording does not send money.
-              </p>
-            </div>
+            <p className="max-w-prose text-sm text-text-secondary">
+              Record the transfer in step 3 above once the bank has sent it.
+            </p>
             <div className="shrink-0 border-t border-border pt-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
               <Button variant="ghost" onClick={() => setFailing(true)}>
                 Record as failed…

@@ -1,0 +1,126 @@
+import { Role } from '@eticketsgo/shared-types';
+import {
+  Client,
+  World,
+  cleanWorld,
+  loadDatabaseUrl,
+  makeWorld,
+  newClient,
+  payoutsServiceFor,
+  sell,
+} from './payout-scoping.fixture';
+import { FinanceOverviewService } from './finance-overview.service';
+import { PayoutDeskService } from './payout-desk.service';
+import { ProviderFundsService } from './provider-funds.service';
+
+/**
+ * integration-real-postgres - the admin payout desk. Staff see an organizer who is owed money
+ * before any settlement exists, with the money split the way it really is, and prepare ONE
+ * consolidated payout themselves; the desk then says the next step is the bank transfer, and a
+ * second prepare is refused. Nothing here sends money.
+ */
+describe('integration-real-postgres: admin payout desk', () => {
+  const url = loadDatabaseUrl();
+  let db: Client | undefined;
+  let available = false;
+  let w: World | undefined;
+  const admin = { id: 'desk-admin', roles: [Role.SUPER_ADMIN] } as never;
+
+  beforeAll(async () => {
+    if (!url) return;
+    db = newClient(url);
+    try {
+      await db.$queryRaw`SELECT 1`;
+      available = true;
+    } catch {
+      /* skipped */
+    }
+    if (available) w = await makeWorld(db, `desk-${Date.now()}`);
+  });
+  afterAll(async () => {
+    if (db) {
+      if (w) await cleanWorld(db, w).catch(() => undefined);
+      await db.$disconnect();
+    }
+  });
+
+  const deskFor = () => {
+    const payouts = payoutsServiceFor(db!);
+    const settings = {
+      effectiveFor: async () => ({ holdDays: 0, minPayoutMinor: {}, autoGenerate: false }),
+    };
+    return {
+      payouts,
+      desk: new PayoutDeskService(
+        db as never,
+        new FinanceOverviewService(db as never),
+        payouts,
+        settings as never,
+        new ProviderFundsService(db as never, { get: () => undefined } as never),
+      ),
+    };
+  };
+
+  it('shows the organizer before any settlement, prepares one payout, then asks for the transfer', async () => {
+    if (!available) return;
+    // Stitch-shaped: 3 x Rs 249 with a 2% buyer-paid processing fee, no platform booking fee.
+    for (let i = 0; i < 3; i++) {
+      const b = await sell(db!, w!, w!.orgA, w!.a1, { subtotalMinor: 24_900 });
+      await db!.booking.update({
+        where: { id: b.id },
+        data: { feeMode: 'CUSTOMER_PAYS', paymentFeeMinor: 498, customerFeeMinor: 498 },
+      });
+    }
+    await db!.organization.update({
+      where: { id: w!.orgA },
+      data: { legalIdentityStatus: 'APPROVED' } as never,
+    });
+    const { desk, payouts } = deskFor();
+
+    const before = (await desk.list(admin, [w!.orgA])).rows;
+    expect(before).toHaveLength(1);
+    const r = before[0];
+    expect(r).toMatchObject({
+      currency: 'INR',
+      bookings: 3,
+      ticketSalesMinor: 74_700,
+      customerPlatformFeesMinor: 0,
+      customerProcessingFeesMinor: 1_494,
+      organizerDeductionsMinor: 0,
+      netEarningsMinor: 74_700,
+      availableMinor: 74_700,
+      inPayoutMinor: 0,
+      paidMinor: 0,
+      outstandingMinor: 74_700,
+    });
+    expect(r.nextStep).toBe('PREPARE');
+
+    const written = await payouts.adminGenerate(admin, w!.orgA);
+    expect(written).toHaveLength(1);
+    expect(written[0].netMinor).toBe(74_700);
+    const alloc = await db!.payoutAllocation.findMany({ where: { payoutId: written[0].id } });
+    expect(alloc).toHaveLength(3);
+
+    const after = (await desk.list(admin, [w!.orgA])).rows[0];
+    expect(after).toMatchObject({
+      availableMinor: 0,
+      inPayoutMinor: 74_700,
+      outstandingMinor: 74_700,
+      nextStep: 'RECORD_TRANSFER',
+    });
+    expect(after.openPayouts.map((p) => p.id)).toEqual([written[0].id]);
+
+    // Preparing again while that payout waits is refused: never a duplicate.
+    await expect(payouts.adminGenerate(admin, w!.orgA)).rejects.toBeTruthy();
+    expect(await db!.payout.count({ where: { organizationId: w!.orgA } })).toBe(1);
+
+    // Provider funds cover the prepared-but-unpaid money; no keys here, so unknown - never received.
+    const funds = await desk.providerFunds(w!.orgA, 'INR');
+    expect(funds.settledMinor).toBe(0);
+    expect(funds.items.every((i) => i.state !== 'SETTLED')).toBe(true);
+
+    const one = await desk.organization(admin, w!.orgA);
+    expect(one.rows).toHaveLength(1);
+    expect(one.payouts.map((p) => p.id)).toEqual([written[0].id]);
+  });
+});

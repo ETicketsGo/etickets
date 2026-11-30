@@ -1245,6 +1245,46 @@ export class PayoutsService {
   }
 
   /**
+   * Staff prepare an organizer's settlement themselves - no signing in as the organizer, no
+   * asking them to press Generate. The SAME `raise` as the organizer's button and the automatic
+   * run: one lock, the same eligibility, holds, minimum, suspension check and duplicate refusal.
+   * It prepares a payout and sends nothing; money moves only when somebody transfers it at the
+   * bank and records it.
+   */
+  async adminGenerate(admin: RequestUser, organizationId: string, eventId?: string) {
+    const written = await this.raise(organizationId, eventId, {
+      actorUserId: admin.id,
+      scheduledFor: null,
+    });
+    await this.audit.record({
+      actorUserId: admin.id,
+      organizationId,
+      action: 'PAYOUT_PREPARED_BY_ADMIN',
+      entityType: 'Organization',
+      entityId: organizationId,
+      metadata: {
+        eventId: eventId ?? null,
+        payouts: written.map((p) => ({ id: p.id, currency: p.currency, netMinor: p.netMinor })),
+      },
+    });
+    return written;
+  }
+
+  /**
+   * Why money for these organizer/currency positions could not be paid right now - the same
+   * verdict an open payout gets (bank account, identity, disputes, who may record it).
+   */
+  async holdsFor(
+    rows: Array<{ id: string; organizationId: string; currency: string; netMinor: number }>,
+    viewer?: Pick<RequestUser, 'id' | 'roles'>,
+  ) {
+    return this.withHolds(
+      rows.map((r) => ({ ...r, status: 'PENDING' })),
+      viewer,
+    );
+  }
+
+  /**
    * What this organization is owed, has been paid, and is still waiting on - read only.
    *
    * ── WHY THIS CANNOT JUST SUM BOOKINGS ──────────────────────────────────────────────
@@ -1293,7 +1333,15 @@ export class PayoutsService {
       Role.ORGANIZER_OWNER,
       Role.ORGANIZER_MANAGER,
     ]);
+    return this.summaryFor(organizationId, eventId);
+  }
 
+  /**
+   * The same figures, for staff: the admin payout desk reads every organizer's position without
+   * being a member. Membership is the caller's to check (the organizer route above, or the
+   * admin controller's PAYOUT_MANAGE).
+   */
+  async summaryFor(organizationId: string, eventId?: string): Promise<PayoutSummary> {
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const scope = await this.settlementScope(tx, organizationId, eventId);

@@ -67,7 +67,12 @@ export class FinanceOverviewService {
    * @param organizationIds Only these organizations' money. The admin page reads everything; the
    *   integration test scopes to its own world so other suites writing in parallel cannot move it.
    */
-  async overview(now = new Date(), organizationIds?: string[]): Promise<FinanceOverview> {
+  async overview(
+    now = new Date(),
+    organizationIds?: string[],
+    /** The payout desk wants every organizer with money owed or a payout waiting, not a top 10. */
+    opts: { limit?: number; includeOpenPayouts?: boolean } = {},
+  ): Promise<FinanceOverview> {
     const orgs = organizationIds ? { organizationId: { in: organizationIds } } : {};
     const sold = { paymentMethod: 'ONLINE' as const, confirmedAt: { not: null }, ...orgs };
     const [bookings, payments, unknownCost, refunds, payouts, disputes] = await Promise.all([
@@ -218,9 +223,12 @@ export class FinanceOverviewService {
           notYetInPayoutMinor: v.earned - v.paid - v.open,
         };
       })
-      .filter((r) => r.notYetInPayoutMinor > 0)
+      .filter(
+        (r) =>
+          r.notYetInPayoutMinor > 0 || (opts.includeOpenPayouts === true && r.inPayoutMinor > 0),
+      )
       .sort((a, b) => b.notYetInPayoutMinor - a.notYetInPayoutMinor)
-      .slice(0, 10);
+      .slice(0, opts.limit ?? 10);
     const names = await this.prisma.organization.findMany({
       where: { id: { in: unpaid.map((u) => u.organizationId) } },
       select: { id: true, name: true },
