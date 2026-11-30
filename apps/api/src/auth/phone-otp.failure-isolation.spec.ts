@@ -17,8 +17,8 @@ import { withTransactions } from './test-support/otp-sms-memory-store';
  * and nothing the provider said reaches the response or the log.
  */
 
-const PHONE = '+919704464007';
-const DIGITS = '9704464007';
+const PHONE = '+919000012345';
+const DIGITS = '9000012345';
 const ACCOUNT = `AC${'b'.repeat(32)}`;
 
 function setup(failure: unknown) {
@@ -130,7 +130,7 @@ describe('phone sign-in when the code cannot be sent', () => {
     expect(text).not.toContain(ACCOUNT);
     expect(text).not.toMatch(/'To' number/);
     // What IS there is enough to act on: a masked number and the failure class.
-    expect(text).toContain('••••••4007');
+    expect(text).toContain('••••••2345');
   });
 
   it.each(CASES)('%s kills the code that was never delivered', async (_name, failure) => {

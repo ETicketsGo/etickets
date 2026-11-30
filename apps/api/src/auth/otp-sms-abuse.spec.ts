@@ -134,7 +134,7 @@ function setup(
   };
 }
 
-const INDIA = '+919704464007';
+const INDIA = '+919000012345';
 const US = '+14155550132';
 
 /** Distinct, valid Indian mobile numbers. */
@@ -401,7 +401,7 @@ describe('sign-in codes: what is recorded', () => {
     );
     expect(text).toContain('etg_otp_sms_requests_total{market="IN",outcome="provider_failed"} 1');
     expect(text).toContain('etg_otp_sms_requests_total{market="IN",outcome="budget_tripped"} 1');
-    expect(text).not.toMatch(/9704464007|8765551234/);
+    expect(text).not.toMatch(/9000012345|8765551234/);
   });
 
   it('keys Redis by a keyed hash, never by the number', () => {
@@ -409,7 +409,7 @@ describe('sign-in codes: what is recorded', () => {
     void store;
     const guard = new OtpSmsGuard({ get: () => 'secret' } as never);
     const keys = Object.values(guard.keysFor(INDIA, 'IN')).join(' ');
-    expect(keys).not.toMatch(/9704464007|464007/);
+    expect(keys).not.toMatch(/9000012345|012345/);
     // Keyed: the same number under another secret is a different key.
     const other = new OtpSmsGuard({ get: () => 'another-secret' } as never);
     expect(other.destinationId(INDIA)).not.toBe(guard.destinationId(INDIA));

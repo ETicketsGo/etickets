@@ -107,7 +107,7 @@ describe('account directory: the summary', () => {
         findMany: jest
           .fn()
           .mockResolvedValue([
-            { phone: '+14695884580' },
+            { phone: '+14695550142' },
             { phone: '+14167390000' },
             { phone: '+919876543210' },
           ]),
@@ -172,8 +172,8 @@ describe('account directory: the summary', () => {
 describe('account directory: a phone-only account can be found by its number', () => {
   it.each([
     ['+91 98765 43210', '919876543210'],
-    ['469-588-4580', '4695884580'],
-    ['(469) 588 4580', '4695884580'],
+    ['469-555-0142', '4695550142'],
+    ['(469) 555 0142', '4695550142'],
   ])('searches the stored number for the digits of %p', async (typed, digits) => {
     const { service, prisma } = makeService();
 

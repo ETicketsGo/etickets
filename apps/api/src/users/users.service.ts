@@ -87,7 +87,7 @@ export class UsersService {
       /*
         A phone-only account has no name and no email, so a phone number is the only thing an
         operator can search it by - and they type it the way it is written on screen,
-        "+91 98765 43210" or "469-588-4580", never as the stored "+919876543210". So the digits
+        "+91 98765 43210" or "469-555-0142", never as the stored "+919876543210". So the digits
         are compared against the stored number's digits. Four at least: fewer matches half the
         directory and finds nobody in particular.
       */

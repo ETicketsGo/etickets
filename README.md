@@ -120,7 +120,9 @@ npm run dev -w @eticketsgo/worker         # Hold-expiry worker (health :4100)
 
 ## Seed login credentials (local only)
 
-All seed accounts use the password **`Password123!`**.
+All seed accounts use the password **`Password123!`** on a local or CI stack. Deployed environments
+(QA, UAT) are seeded with their own `SEED_USER_PASSWORD`, kept in the team secrets store, and the
+seed refuses to run there without it.
 
 | Role                | Email                       |
 | ------------------- | --------------------------- |

@@ -30,7 +30,7 @@ import { NotificationService } from '../notification.service';
 const KNOWN = new Set(['email', 'sms', 'whatsapp', 'push', 'in_app']);
 const known = (c: string) => KNOWN.has(c);
 
-const IN_PHONE = '+919704464007';
+const IN_PHONE = '+919000012345';
 const US_PHONE = '+14155550123';
 const VERIFIED = new Date('2026-10-01T00:00:00Z');
 const STARTS = '2026-11-12T14:00:00.000Z'; // 07:30 PM in Kolkata

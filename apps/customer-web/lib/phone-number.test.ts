@@ -26,9 +26,9 @@ describe('phoneCountryGuess: where the visitor is, never a hard-coded default', 
 describe('readTypedNumber', () => {
   it('takes the country out of a pasted international number', () => {
     expect(readTypedNumber('+1 415 555 0132')).toEqual({ country: 'US', national: '4155550132' });
-    expect(readTypedNumber('0091 09704 464007')).toEqual({
+    expect(readTypedNumber('0091 09000 012345')).toEqual({
       country: 'IN',
-      national: '9704464007',
+      national: '9000012345',
     });
   });
 
@@ -44,7 +44,7 @@ describe('readTypedNumber', () => {
   });
 
   it('keeps a national number national and drops the trunk zero', () => {
-    expect(readTypedNumber('097044 64007')).toEqual({ national: '9704464007' });
+    expect(readTypedNumber('090000 12345')).toEqual({ national: '9000012345' });
   });
 });
 

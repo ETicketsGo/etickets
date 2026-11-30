@@ -18,7 +18,7 @@ import { withTransactions } from './test-support/otp-sms-memory-store';
  * passing QA case means "withheld", not "the capture was broken".
  */
 
-const PHONE = '+919704464007';
+const PHONE = '+919000012345';
 
 function captureStreams() {
   const written: string[] = [];
@@ -100,7 +100,7 @@ describe('sign-in codes and the log', () => {
     const { code, body, logged } = await requestCodeIn(appEnv, nodeEnv);
     expect(logged).not.toContain(code);
     expect(logged).not.toContain(body);
-    expect(logged).not.toContain('9704464007');
+    expect(logged).not.toContain('9000012345');
     // The send is still visible as an event, with the number masked.
     expect(logged).toMatch(/content withheld/);
   });
