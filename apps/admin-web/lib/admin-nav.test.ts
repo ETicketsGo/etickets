@@ -41,6 +41,8 @@ describe('the admin menu', () => {
       '/admin/cinema-pricing/legal-types': '/admin/cinema-pricing',
       // The draft editor is opened from a schedule on the Booking fees page.
       '/admin/settings/schedule': '/admin/settings',
+      // The finance overview is opened from the "Finance overview" button on Payouts.
+      '/admin/payouts/overview': '/admin/payouts',
     };
     const missing = adminRoutes().filter(
       (r) => !hrefs.has(r) && !(FROM_PARENT[r] && hrefs.has(FROM_PARENT[r])),
