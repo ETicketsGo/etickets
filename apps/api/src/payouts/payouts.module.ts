@@ -9,6 +9,7 @@ import { PayoutSettingsService } from './payout-settings.service';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { PayoutRunService } from './payout-run.service';
 import { ProviderFundsService } from './provider-funds.service';
+import { FinanceOverviewService } from './finance-overview.service';
 import { UnifiedFinanceService } from '../finance/unified-finance.service';
 
 @Module({
@@ -25,6 +26,7 @@ import { UnifiedFinanceService } from '../finance/unified-finance.service';
     PayoutRunService,
     UnifiedFinanceService,
     ProviderFundsService,
+    FinanceOverviewService,
   ],
   // PayoutRunService is exported for the worker, which runs settlements on a schedule.
   exports: [

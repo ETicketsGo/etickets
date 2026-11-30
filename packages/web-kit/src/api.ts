@@ -3554,6 +3554,8 @@ export const api = {
       }),
     payouts: () => request<Payout[]>('/admin/payouts'),
     /** One payout with its bookings, destination (masked), hold and history. */
+    /** The platform's money per currency: collections, fees, organizer earnings, payouts. */
+    financeOverview: () => request<FinanceOverview>('/admin/payouts/overview'),
     payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
     /** Which of a payout's payments the provider has settled to the platform. Read only. */
     payoutProviderFunds: (id: string) =>
@@ -7645,6 +7647,41 @@ export interface SettlementDetail extends SettlementRow {
     paidReference: string | null;
     /** This event's share of the payout; null for a payout raised before allocations existed. */
     allocatedToEventMinor: number | null;
+  }>;
+}
+
+/** The admin finance overview. Sums of stored columns; currencies never combined. */
+export interface FinanceOverview {
+  asOf: string;
+  currencies: Array<{
+    currency: string;
+    bookings: number;
+    ticketSalesMinor: number;
+    discountMinor: number;
+    buyerFeesMinor: number;
+    organizerFeesMinor: number;
+    taxMinor: number;
+    collectedMinor: number;
+    capturedPayments: number;
+    providerCostMinor: number;
+    providerCostUnknown: number;
+    refundedToBuyersMinor: number;
+    organizerRefundShareMinor: number;
+    organizerEarningsMinor: number;
+    paidMinor: number;
+    inPayoutMinor: number;
+    notYetInPayoutMinor: number;
+    failedPayouts: number;
+    openDisputes: number;
+  }>;
+  topUnpaid: Array<{
+    organizationId: string;
+    name: string;
+    currency: string;
+    earnedMinor: number;
+    paidMinor: number;
+    inPayoutMinor: number;
+    notYetInPayoutMinor: number;
   }>;
 }
 

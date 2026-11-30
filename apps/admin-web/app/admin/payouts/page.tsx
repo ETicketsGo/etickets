@@ -9,6 +9,7 @@ import {
   Card,
   DataTable,
   Button,
+  ButtonLink,
   Select,
   SearchInput,
   Pagination,
@@ -198,6 +199,11 @@ export default function AdminPayouts() {
   return (
     <div className="space-y-6">
       <PageHeader
+        action={
+          <ButtonLink href="/admin/payouts/overview" variant="outline">
+            Finance overview
+          </ButtonLink>
+        }
         title="Payouts"
         description="Manual settlements: organizers paid by bank transfer, recorded here with the bank reference. A payout to a bank account is marked paid by someone other than the person who verified that account, or, where sole-operator controls are on, by the super admin after the organizer confirmed the account and 48 hours have passed."
       />
