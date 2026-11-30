@@ -152,7 +152,12 @@ describe('integration-real-postgres: notification rollback park / unpark', () =>
     expect(before.p).toHaveLength(2);
 
     const report = await runScript(db!, PARK);
-    expect(Number(report.find((r) => r.check.startsWith('live rows'))?.n)).toBe(0);
+    expect(
+      Number(
+        report.find((r: { check: string; n: bigint | number }) => r.check.startsWith('live rows'))
+          ?.n,
+      ),
+    ).toBe(0);
 
     // What the older release reads: no row of a type it does not know, the rest untouched.
     const live = await (
@@ -172,7 +177,7 @@ describe('integration-real-postgres: notification rollback park / unpark', () =>
     await runScript(db!, PARK);
 
     const restored = await runScript(db!, UNPARK);
-    expect(restored.every((r) => Number(r.n) === 0)).toBe(true);
+    expect(restored.every((r: { n: bigint | number }) => Number(r.n) === 0)).toBe(true);
     expect(await snapshot()).toEqual(before.n);
     expect(await deliveries()).toEqual(before.d);
     expect(await preferences()).toEqual(before.p);
