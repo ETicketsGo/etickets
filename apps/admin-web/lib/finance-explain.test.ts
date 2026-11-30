@@ -103,13 +103,14 @@ describe('explainSettlement, automatic transfers off (manual payouts)', () => {
     expect(e.when).toBe('Earliest it can be paid: 2026-12-06.');
   });
 
-  it('after the hold with nothing raised: the organizer generates it', () => {
+  it('after the hold with nothing raised: staff prepare it on the desk, or the organizer generates it', () => {
     const e = explainSettlement(
       detail({ event: { title: 'x', status: 'COMPLETED' } }),
       ctx('2026-12-07T00:00:00Z'),
     );
     expect(e.title).toBe('Ready: no payout raised yet');
-    expect(e.who).toBe('The organizer');
+    expect(e.who).toBe('A staff member with payout permission, or the organizer');
+    expect(e.action).toMatch(/Admin > Payouts/);
     expect(e.action).toMatch(/Generate settlement/);
     expect(e.when).toBeNull();
   });
@@ -261,6 +262,8 @@ describe('settlementTimeline', () => {
 
     const ready = settlementTimeline(detail(), ctx('2026-12-07T00:00:00Z'));
     expect(ready.find((s) => s.key === 'raised')?.state).toBe('current');
+    // Nothing recorded yet: the last step is the transfer still to make, not a payment made.
+    expect(ready.find((s) => s.key === 'paid')?.label).toBe('Bank transfer');
   });
 
   it('automatic: a failed transfer is the problem step', () => {
@@ -333,5 +336,36 @@ describe('explainPayout', () => {
       fmt,
     );
     expect(ready.map((s) => s.state)).toEqual(['done', 'done', 'current', 'upcoming']);
+  });
+  it('timeline never says money was sent before a payment is recorded', () => {
+    const sentWords = /sent outside|transfer sent|transferred/i;
+    for (const hold of [null, { code: 'x' }]) {
+      const step = payoutTimeline(
+        { status: 'PENDING', createdAt: '2026-12-06T10:00:00Z', hold },
+        fmt,
+      ).find((s) => s.key === 'transfer')!;
+      expect(`${step.label} ${step.detail}`).not.toMatch(sentWords);
+      expect(step.detail).toMatch(/^Not sent/);
+    }
+    const paid = payoutTimeline(
+      {
+        status: 'PAID',
+        createdAt: '2026-12-06T10:00:00Z',
+        paidAt: '2026-12-07T10:00:00Z',
+        paidReference: 'UTR123',
+        hold: null,
+      },
+      fmt,
+    ).find((s) => s.key === 'transfer')!;
+    expect(paid).toMatchObject({
+      label: 'Bank transfer sent',
+      state: 'done',
+      detail: 'UTR UTR123',
+    });
+    const failed = payoutTimeline(
+      { status: 'FAILED', createdAt: '2026-12-06T10:00:00Z', hold: null },
+      fmt,
+    ).find((s) => s.key === 'transfer')!;
+    expect(failed).toMatchObject({ label: 'Bank transfer failed', state: 'problem' });
   });
 });
