@@ -42,7 +42,7 @@ describe('integration-real-postgres: provider funds gate on every payout', () =>
         select: { id: true, amountMinor: true },
       });
       await db!.paymentProviderSettlement.createMany({
-        data: payments.map((p) => ({
+        data: payments.map((p: { id: string; amountMinor: number }) => ({
           paymentId: p.id,
           provider: 'razorpay',
           settlementRef: 'setl_gate_1',

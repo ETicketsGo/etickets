@@ -131,12 +131,12 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
       select: { bookingId: true },
     });
     const payments = await db!.payment.findMany({
-      where: { bookingId: { in: allocated.map((a) => a.bookingId) } },
+      where: { bookingId: { in: allocated.map((a: { bookingId: string }) => a.bookingId) } },
       select: { id: true, amountMinor: true },
     });
     expect(payments.length).toBeGreaterThan(0);
     await db!.paymentProviderSettlement.deleteMany({
-      where: { paymentId: { in: payments.map((p) => p.id) } },
+      where: { paymentId: { in: payments.map((p: { id: string }) => p.id) } },
     });
     // Asked again at payment, the provider still says pending (writes nothing).
     const asked: string[][] = [];
@@ -149,7 +149,7 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
       payoutsFor(db!, pending).markPaid(superAdmin, payout.id, { reference: 'UTR1' }),
     ).rejects.toMatchObject({ status: 409 });
     expect(asked).toHaveLength(1);
-    expect([...asked[0]].sort()).toEqual(payments.map((p) => p.id).sort());
+    expect([...asked[0]].sort()).toEqual(payments.map((p: { id: string }) => p.id).sort());
     const refused = audits.filter(
       (a) =>
         a.action === 'PAYOUT_PAID' && a.metadata?.reasonCode === 'EARLY_RELEASE_FUNDS_NOT_SETTLED',
@@ -166,8 +166,8 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
       refreshPayments: async (ids: string[]) => {
         await db!.paymentProviderSettlement.createMany({
           data: payments
-            .filter((p) => ids.includes(p.id))
-            .map((p) => ({
+            .filter((p: { id: string }) => ids.includes(p.id))
+            .map((p: { id: string; amountMinor: number }) => ({
               paymentId: p.id,
               provider: 'razorpay',
               settlementRef: 'setl_early_1',

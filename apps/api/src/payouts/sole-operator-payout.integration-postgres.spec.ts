@@ -1,3 +1,4 @@
+import { fundedPayout, removeFundedPayouts } from './payout-scoping.fixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -156,7 +157,7 @@ describe('integration-real-postgres: sole-operator payouts', () => {
         where: { OR: [{ actorUserId: { in: userIds } }, { organizationId: { in: orgIds } }] },
       });
       await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
-      await prisma.payout.deleteMany({ where: { organizationId: { in: orgIds } } });
+      await removeFundedPayouts(prisma, orgIds);
       await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
@@ -191,9 +192,7 @@ describe('integration-real-postgres: sole-operator payouts', () => {
     return false;
   };
   const newPayout = (o: Org, netMinor = 10_000) =>
-    prisma.payout.create({
-      data: { organizationId: orgs[o], currency: 'INR', netMinor, grossMinor: netMinor },
-    });
+    fundedPayout(prisma, { organizationId: orgs[o], currency: 'INR', netMinor });
   const payoutRow = (id: string) => prisma.payout.findUniqueOrThrow({ where: { id } });
   const account = (o: Org) =>
     prisma.organizerPayoutAccount.findUniqueOrThrow({

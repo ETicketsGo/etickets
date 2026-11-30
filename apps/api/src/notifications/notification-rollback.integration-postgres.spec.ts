@@ -79,17 +79,17 @@ describe('integration-real-postgres: notification rollback park / unpark', () =>
   const ids: Record<string, string> = {};
 
   const snapshot = async () =>
-    db!.$queryRawUnsafe<Array<{ j: unknown }>>(
+    (db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ j: unknown }>>)(
       `SELECT to_jsonb(n) AS j FROM "Notification" n WHERE n."toEmail" = $1 ORDER BY n.id`,
       `${stamp}@example.test`,
     );
   const deliveries = async () =>
-    db!.$queryRawUnsafe<Array<{ j: unknown }>>(
+    (db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ j: unknown }>>)(
       `SELECT to_jsonb(d) AS j FROM "NotificationDelivery" d WHERE d."notificationId" = ANY($1) ORDER BY d.id`,
       Object.values(ids),
     );
   const preferences = async () =>
-    db!.$queryRawUnsafe<Array<{ j: unknown }>>(
+    (db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ j: unknown }>>)(
       `SELECT to_jsonb(p) AS j FROM "NotificationPreference" p WHERE p."userId" = $1 ORDER BY p.id`,
       userId,
     );
@@ -155,16 +155,17 @@ describe('integration-real-postgres: notification rollback park / unpark', () =>
     expect(Number(report.find((r) => r.check.startsWith('live rows'))?.n)).toBe(0);
 
     // What the older release reads: no row of a type it does not know, the rest untouched.
-    const live = await db!.$queryRawUnsafe<Array<{ type: string }>>(
+    const live = await (
+      db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ type: string }>>
+    )(
       `SELECT type::text AS type FROM "Notification" WHERE "toEmail" = $1`,
       `${stamp}@example.test`,
     );
     expect(live.map((r) => r.type)).toEqual(['BOOKING_CONFIRMED']);
     expect(await deliveries()).toHaveLength(1);
-    const prefs = await db!.$queryRawUnsafe<Array<{ type: string }>>(
-      `SELECT type::text AS type FROM "NotificationPreference" WHERE "userId" = $1`,
-      userId,
-    );
+    const prefs = await (
+      db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ type: string }>>
+    )(`SELECT type::text AS type FROM "NotificationPreference" WHERE "userId" = $1`, userId);
     expect(prefs.map((r) => r.type)).toEqual(['BOOKING_CONFIRMED']);
 
     // Parking twice is harmless.

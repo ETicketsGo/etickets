@@ -266,3 +266,110 @@ export async function cleanWorld(db: Client, world: World) {
   await db.organizerPayoutAccount.deleteMany({ where: { organizationId: { in: orgs } } });
   await db.organization.deleteMany({ where: { id: { in: orgs } } });
 }
+
+/**
+ * A payout as a spec about something else (who may record it, which bank account it goes to)
+ * needs one: backed by a finished event's booking whose payment the provider has captured and
+ * settled, with the allocation that ties the two. Without that money behind it, recording the
+ * payout is refused for provider funds before any other rule is reached.
+ */
+export async function fundedPayout(
+  db: Client,
+  data: {
+    organizationId: string;
+    currency: string;
+    netMinor: number;
+    grossMinor?: number;
+    status?: string;
+  },
+) {
+  const tag = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const venue = await db.venue.create({
+    data: {
+      organizationId: data.organizationId,
+      name: `Funded ${tag}`,
+      city: 'Bengaluru',
+      country: 'India',
+    },
+  });
+  const event = await db.event.create({
+    data: {
+      organizationId: data.organizationId,
+      venueId: venue.id,
+      title: `Funded ${tag}`,
+      slug: `funded-${tag}`,
+      category: 'Music',
+      status: 'COMPLETED',
+    },
+  });
+  const session = await db.eventSession.create({
+    data: {
+      eventId: event.id,
+      startsAt: new Date(Date.now() - 90_000_000),
+      endsAt: new Date(Date.now() - 86_400_000),
+      status: 'COMPLETED',
+    },
+  });
+  const subtotal = Math.max(data.netMinor, 1);
+  const booking = await db.booking.create({
+    data: {
+      organizationId: data.organizationId,
+      eventId: event.id,
+      eventSessionId: session.id,
+      buyerName: 'Asha Rao',
+      buyerEmail: `asha+${tag}@example.test`,
+      status: 'CONFIRMED',
+      paymentMethod: 'ONLINE',
+      currency: data.currency,
+      feeMode: 'CUSTOMER_PAYS',
+      subtotalMinor: subtotal,
+      bookingFeeMinor: 0,
+      paymentFeeMinor: 0,
+      discountMinor: 0,
+      customerFeeMinor: 0,
+      organizerFeeMinor: 0,
+      taxMinor: 0,
+      totalMinor: subtotal,
+      holdExpiresAt: new Date(Date.now() - 172_800_000),
+      confirmedAt: new Date(Date.now() - 172_800_000),
+    },
+  });
+  await settledPayment(db, booking, data.currency.toUpperCase() === 'INR' ? 'razorpay' : 'stripe');
+  const payout = await db.payout.create({
+    data: {
+      organizationId: data.organizationId,
+      currency: data.currency,
+      netMinor: data.netMinor,
+      grossMinor: data.grossMinor ?? data.netMinor,
+      status: data.status ?? 'PENDING',
+      allocatedFrom: new Date(),
+    },
+  });
+  await db.payoutAllocation.create({
+    data: {
+      payoutId: payout.id,
+      bookingId: booking.id,
+      eventId: event.id,
+      currency: data.currency,
+      allocatedNetMinor: data.netMinor,
+      subtotalMinor: subtotal,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      refundShareMinor: 0,
+      bookingFeeMinor: 0,
+      paymentFeeMinor: 0,
+    },
+  });
+  return payout;
+}
+
+/** Removes what `fundedPayout` built, after the payouts themselves are gone. */
+export async function removeFundedPayouts(db: Client, organizationIds: string[]) {
+  const where = { organizationId: { in: organizationIds } };
+  await db.payoutAllocation.deleteMany({ where: { payout: where } });
+  await db.payout.deleteMany({ where });
+  await db.booking.deleteMany({ where });
+  await db.eventSession.deleteMany({ where: { event: where } });
+  await db.event.deleteMany({ where });
+  await db.venue.deleteMany({ where });
+}
