@@ -1,3 +1,4 @@
+import { withSettledFunds } from '../payouts/provider-funds.fixture';
 import 'reflect-metadata';
 import { ErrorCodes } from '../common/errors';
 import { MetricsService } from '../metrics/metrics.service';
@@ -281,7 +282,12 @@ describe('tenant isolation: payments and refunds', () => {
 
 describe('tenant isolation: payouts, finance and cash settlement', () => {
   const payouts = (w: TenantWorld) =>
-    new PayoutsService(w.prisma as never, w.access, w.audit as never, {} as never);
+    new PayoutsService(
+      withSettledFunds(w.prisma) as never,
+      w.access,
+      w.audit as never,
+      {} as never,
+    );
   const accounts = (w: TenantWorld) =>
     new PayoutAccountsService(
       w.prisma as never,

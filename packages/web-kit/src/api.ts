@@ -7111,6 +7111,25 @@ export interface Payout {
    * also recorded the payment, after the organizer's confirmation and the 48-hour wait.
    */
   soleOperator?: boolean;
+  /**
+   * An open payout that sends money: whether the payment provider has paid the platform for it,
+   * from recorded settlement evidence. A transfer is recorded only when `proven`. Null on a paid,
+   * failed or zero payout.
+   */
+  funds?: PayoutFunds | null;
+}
+
+/** What the recorded provider settlement evidence says about a payout's money. */
+export interface PayoutFunds {
+  paymentCount: number;
+  settledCount: number;
+  requiredMinor: number;
+  settledMinor: number;
+  /** Captured but not yet proven settled by the provider. */
+  waitingMinor: number;
+  /** Bookings in it with no captured payment on record at all. */
+  unbackedBookingCount: number;
+  proven: boolean;
 }
 
 /** One thing an organizer still has to complete, and what it costs them until they do. */
@@ -7462,7 +7481,7 @@ export interface PayoutDeskRow {
     holdSource: string | null;
   }>;
   openPayouts: Array<{ id: string; netMinor: number; status: string; createdAt: string }>;
-  nextStep: 'RECORD_TRANSFER' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
+  nextStep: 'RECORD_TRANSFER' | 'WAIT_FOR_FUNDS' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
   blockers: PayoutDeskBlocker[];
 }
 

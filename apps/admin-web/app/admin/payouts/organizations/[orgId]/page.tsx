@@ -122,6 +122,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
   });
   const open = r.openPayouts[0];
   const hard = r.blockers.filter((b) => b.code !== 'HELD' && b.code !== 'OPEN_DISPUTE');
+  const waitingForFunds = r.nextStep === 'WAIT_FOR_FUNDS';
   const canPrepare = r.nextStep === 'PREPARE' && mayManage;
   const account = data.accounts.find((a) => a.currency.toUpperCase() === cur);
 
@@ -177,6 +178,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
         />
       </div>
 
+      <div id="provider-funds" className="scroll-mt-24" />
       <Card
         title="Provider funds"
         action={
@@ -222,8 +224,9 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
           <p className="text-sm text-status-error">{errorMessage(funds.error)}</p>
         ) : (
           <p className="text-sm text-text-muted">
-            Ask Razorpay or Stripe whether they have paid the platform for this money yet. Read
-            only.
+            Ask Razorpay or Stripe whether they have paid the platform for this money yet. A payout
+            is prepared and recorded only once they have; what they report as settled is kept as
+            evidence.
           </p>
         )}
       </Card>
@@ -280,8 +283,14 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
             <Step
               n={2}
               title="Transfer the money from the platform's bank"
-              state={open ? 'current' : 'todo'}
+              state={open ? (waitingForFunds ? 'blocked' : 'current') : 'todo'}
             >
+              {waitingForFunds ? (
+                <p className="font-medium text-text-primary">
+                  Not yet: the payment provider has not paid the platform for all of this money.
+                  Check with the provider below; send nothing until it has.
+                </p>
+              ) : null}
               <p>
                 {account
                   ? `To ${account.holderName}, ${account.bankName} ending ${account.accountLast4}${account.verifiedAt ? ' (verified)' : ' (NOT verified)'}. `

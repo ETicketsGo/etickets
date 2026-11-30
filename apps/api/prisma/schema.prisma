@@ -2419,13 +2419,34 @@ model Payment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  attempts PaymentAttempt[]
-  disputes Dispute[]
+  attempts           PaymentAttempt[]
+  disputes           Dispute[]
+  /// The provider's own word that it has paid this payment out to the platform. See the model.
+  providerSettlement PaymentProviderSettlement?
 
   @@index([status])
   @@index([providerPaymentIntentId])
   @@index([connectedAccountId])
   @@index([settlementId])
+}
+
+/// The payment provider has paid this payment out to the platform's bank account.
+///
+/// A payout to an organizer is sent from that bank account, so it may be prepared and recorded
+/// only for money the provider has actually settled - the holding period is a policy, not
+/// evidence. This row IS the evidence: written once, when Razorpay's settlement report or
+/// Stripe's balance transaction says so, and never edited. No row means "not proven", whatever
+/// the date. Older releases never read this table, so it is safe to roll back across.
+model PaymentProviderSettlement {
+  paymentId     String   @id
+  payment       Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  provider      String
+  /// Razorpay settlement id (setl_...), or the Stripe balance transaction's available-on date.
+  settlementRef String?
+  amountMinor   Int
+  /// RAZORPAY_RECON | STRIPE_BALANCE: which answer proved it.
+  source        String
+  recordedAt    DateTime @default(now())
 }
 
 model PaymentAttempt {

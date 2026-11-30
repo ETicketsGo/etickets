@@ -1,3 +1,4 @@
+import { withSettledFunds } from './provider-funds.fixture';
 import { OrganizationStatus } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
 import { PayoutAccountsService } from './payout-accounts.service';
@@ -69,7 +70,12 @@ function payoutsFor(status: string) {
   return {
     writes,
     audit,
-    service: new PayoutsService(prisma as never, access as never, audit as never, settings),
+    service: new PayoutsService(
+      withSettledFunds(prisma) as never,
+      access as never,
+      audit as never,
+      settings,
+    ),
   };
 }
 

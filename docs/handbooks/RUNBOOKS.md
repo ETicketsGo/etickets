@@ -47,6 +47,25 @@ Migrations live in `apps/api/prisma/migrations/`. Keep every migration **additiv
 where possible (new columns/tables, nullable FKs, no drops) — that is the
 backward-compatibility rule the Experience/Movie/Seat ADRs rely on.
 
+## Roll back across a new notification type
+
+A new `NotificationType` value is additive, but an older api/worker cannot read a row that
+carries it: Prisma throws on the unknown enum value and the notification feed, delivery retries
+and the ops console fail. Before rolling the api or worker back past such a release, move those
+rows aside, then put them back once you roll forward again:
+
+```bash
+# before the rollback (database owner, errors fatal; one transaction)
+ssh <pg instance> 'psql -v ON_ERROR_STOP=1 -U postgres -d railway' < scripts/deploy/rollback/notification-types-park.sql
+# after rolling forward to a release that knows the types again
+ssh <pg instance> 'psql -v ON_ERROR_STOP=1 -U postgres -d railway' < scripts/deploy/rollback/notification-types-unpark.sql
+```
+
+Rows are moved, never changed: exact JSON copies in the `etg_rollback` schema, restored as they
+were. Each script ends with a count to paste into the release log. A migration that adds a
+`NotificationType` value must add it to the list in `notification-types-park.sql`;
+`notification-rollback.integration-postgres.spec.ts` fails until it does.
+
 ## Seed / reset the database
 
 ```bash

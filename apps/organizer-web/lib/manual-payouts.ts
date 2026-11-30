@@ -114,6 +114,33 @@ export function manualPayoutLine(
   };
 }
 
+/**
+ * A settlement row's status, with the payment provider in it. A settlement is sent from
+ * ETicketsGo's bank account, so it waits until Razorpay or Stripe has paid the buyers' money to
+ * ETicketsGo; the server says whether that has happened (`funds`, open settlements only).
+ */
+export function settlementStatusLabel(p: {
+  status: string;
+  funds?: { proven: boolean } | null;
+}): string {
+  if ((p.status === 'PENDING' || p.status === 'SCHEDULED') && p.funds && !p.funds.proven) {
+    return 'Waiting for the payment provider';
+  }
+  return settlementStatusWords(p.status);
+}
+
+/** In words, for the organizer: how much of an open settlement the provider has paid us. */
+export function settlementFundsNote(p: {
+  status: string;
+  currency: string;
+  funds?: { proven: boolean; settledCount: number; paymentCount: number } | null;
+}): string | null {
+  if (!(p.status === 'PENDING' || p.status === 'SCHEDULED') || !p.funds || p.funds.proven) {
+    return null;
+  }
+  return `${p.funds.settledCount} of ${p.funds.paymentCount} payments received from the payment provider so far. We send it once all of them are in, usually within two working days of each payment.`;
+}
+
 /** A settlement row's status, in the words of the manual process. */
 export function settlementStatusWords(status: string): string {
   switch (status) {

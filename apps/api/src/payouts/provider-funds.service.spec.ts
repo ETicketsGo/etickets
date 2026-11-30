@@ -1,8 +1,9 @@
 import { ProviderFundsService } from './provider-funds.service';
 
 /*
-  Which of a payout's payments the provider has settled. Read only (GET), never "settled" without
-  the provider saying so, and a provider that does not answer reads as unknown, not as pending.
+  Which of a payout's payments the provider has settled. GET only towards the provider, never
+  "settled" without the provider saying so, and a provider that does not answer reads as unknown,
+  not as pending. What the provider calls settled is recorded once, as evidence, and not re-asked.
 */
 function make(payments: Array<Record<string, unknown>>, config: Record<string, string> = {}) {
   const prisma = {
@@ -112,5 +113,69 @@ describe('ProviderFundsService', () => {
     ]);
     expect(r.items[1].detail).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(JSON.stringify(r)).not.toContain('sk_test_x');
+  });
+
+  it('records what the provider settled, and never asks again about a payment already proven', async () => {
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      calls.push(url);
+      return {
+        ok: true,
+        json: async () => ({
+          items: [{ type: 'payment', entity_id: 'pay_B', settled: true, settlement_id: 'setl_2' }],
+        }),
+      } as Response;
+    }) as never;
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const proven = {
+      ...rzp('pay_A', 500),
+      id: 'p_A',
+      providerSettlement: { settlementRef: 'setl_1' },
+    };
+    const unproven = { ...rzp('pay_B', 700), id: 'p_B', providerSettlement: null };
+    const svc = new ProviderFundsService(
+      {
+        payout: { findUnique: jest.fn().mockResolvedValue({ id: 'po1', currency: 'INR' }) },
+        payoutAllocation: { findMany: jest.fn().mockResolvedValue([{ bookingId: 'b1' }]) },
+        payment: { findMany: jest.fn().mockResolvedValue([proven, unproven]) },
+        paymentProviderSettlement: { createMany },
+      } as never,
+      { get: (k: string) => ({ RAZORPAY_KEY_ID: 'k', RAZORPAY_KEY_SECRET: 's' })[k] } as never,
+    );
+    const r = await svc.forPayout('po1', new Date('2026-11-29T08:00:00Z'));
+    expect(r.settledMinor).toBe(1200);
+    expect(r.items.find((i) => i.providerRef === 'pay_A')).toMatchObject({
+      state: 'SETTLED',
+      detail: 'setl_1',
+    });
+    // Only the unproven payment is written, keyed by its payment id, insert-only.
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          paymentId: 'p_B',
+          provider: 'razorpay',
+          settlementRef: 'setl_2',
+          amountMinor: 700,
+          source: 'RAZORPAY_RECON',
+        },
+      ],
+      skipDuplicates: true,
+    });
+    expect(calls.length).toBeGreaterThan(0);
+
+    // Everything proven: the provider is not called at all.
+    global.fetch = jest.fn() as never;
+    const quiet = new ProviderFundsService(
+      {
+        payout: { findUnique: jest.fn().mockResolvedValue({ id: 'po1', currency: 'INR' }) },
+        payoutAllocation: { findMany: jest.fn().mockResolvedValue([{ bookingId: 'b1' }]) },
+        payment: { findMany: jest.fn().mockResolvedValue([proven]) },
+        paymentProviderSettlement: { createMany },
+      } as never,
+      { get: () => 'x' } as never,
+    );
+    expect((await quiet.forPayout('po1')).pendingMinor).toBe(0);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

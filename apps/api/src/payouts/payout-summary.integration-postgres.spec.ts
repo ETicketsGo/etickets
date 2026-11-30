@@ -1,3 +1,4 @@
+import { settledSale } from './payout-scoping.fixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PayoutsService } from './payouts.service';
@@ -59,29 +60,32 @@ describe('integration-real-postgres: payout summary read model', () => {
     paymentFeeMinor?: number;
     organizerFeeMinor?: number;
   }) {
-    return db!.booking.create({
-      data: {
-        organizationId: orgId,
-        eventId,
-        eventSessionId: sessionId,
-        buyerName: 'Asha Rao',
-        buyerEmail: `asha+${Math.random().toString(36).slice(2)}@example.test`,
-        status: 'CONFIRMED',
-        paymentMethod: 'ONLINE',
-        currency: args.currency,
-        feeMode: 'CUSTOMER_PAYS',
-        subtotalMinor: args.subtotalMinor,
-        bookingFeeMinor: args.bookingFeeMinor ?? 0,
-        paymentFeeMinor: args.paymentFeeMinor ?? 0,
-        discountMinor: args.discountMinor ?? 0,
-        customerFeeMinor: 0,
-        organizerFeeMinor: args.organizerFeeMinor ?? 0,
-        taxMinor: 0,
-        totalMinor: args.subtotalMinor,
-        holdExpiresAt: new Date(Date.now() - 120_000),
-        confirmedAt: new Date(),
-      },
-    });
+    return settledSale(
+      db!,
+      db!.booking.create({
+        data: {
+          organizationId: orgId,
+          eventId,
+          eventSessionId: sessionId,
+          buyerName: 'Asha Rao',
+          buyerEmail: `asha+${Math.random().toString(36).slice(2)}@example.test`,
+          status: 'CONFIRMED',
+          paymentMethod: 'ONLINE',
+          currency: args.currency,
+          feeMode: 'CUSTOMER_PAYS',
+          subtotalMinor: args.subtotalMinor,
+          bookingFeeMinor: args.bookingFeeMinor ?? 0,
+          paymentFeeMinor: args.paymentFeeMinor ?? 0,
+          discountMinor: args.discountMinor ?? 0,
+          customerFeeMinor: 0,
+          organizerFeeMinor: args.organizerFeeMinor ?? 0,
+          taxMinor: 0,
+          totalMinor: args.subtotalMinor,
+          holdExpiresAt: new Date(Date.now() - 120_000),
+          confirmedAt: new Date(),
+        },
+      }),
+    );
   }
 
   /** Every financial row for this organization, as one comparable photograph. */

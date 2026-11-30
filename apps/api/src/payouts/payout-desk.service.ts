@@ -6,7 +6,11 @@ import type { RequestUser } from '../common/decorators';
 import { FinanceOverviewService } from './finance-overview.service';
 import { PayoutsService } from './payouts.service';
 import { PayoutSettingsService } from './payout-settings.service';
-import { ProviderFundsService, type ProviderFundsReport } from './provider-funds.service';
+import {
+  ProviderFundsService,
+  fundsWaitingMessage,
+  type ProviderFundsReport,
+} from './provider-funds.service';
 import { organizerShareOfRefund } from './currency-settlement.calculator';
 
 /*
@@ -59,7 +63,7 @@ export interface DeskRow {
     holdSource: string | null;
   }>;
   openPayouts: Array<{ id: string; netMinor: number; status: string; createdAt: string }>;
-  nextStep: 'RECORD_TRANSFER' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
+  nextStep: 'RECORD_TRANSFER' | 'WAIT_FOR_FUNDS' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
   blockers: DeskBlocker[];
 }
 
@@ -167,6 +171,8 @@ export class PayoutDeskService {
       viewer,
     );
     const holdBy = new Map(holds.map((h) => [h.id, h.hold]));
+    // Whether the provider has paid the platform for each prepared payout (recorded evidence).
+    const fundsBy = await this.payouts.openPayoutFunds(openPayouts);
 
     const rows: DeskRow[] = owed.map((o) => {
       const cur = o.currency.toUpperCase();
@@ -227,6 +233,18 @@ export class PayoutDeskService {
             : undefined,
         });
       }
+      const unfunded = open.filter((p) => fundsBy.get(p.id)?.proven === false);
+      if (unfunded.length > 0) {
+        const f = fundsBy.get(unfunded[0].id)!;
+        blockers.push({
+          code: 'PROVIDER_FUNDS_PENDING',
+          message: fundsWaitingMessage(cur, f),
+          action: {
+            label: 'Check with the provider',
+            href: `/admin/payouts/organizations/${o.organizationId}?currency=${cur}#provider-funds`,
+          },
+        });
+      }
       const disputeCount =
         disputes.find((d) => key(d.organizationId ?? '', d.currency) === k)?._count._all ?? 0;
       if (disputeCount > 0) {
@@ -255,12 +273,17 @@ export class PayoutDeskService {
         });
       }
 
-      const hard = blockers.some((b) => b.code !== 'HELD' && b.code !== 'OPEN_DISPUTE');
+      const hard = blockers.some(
+        (b) =>
+          b.code !== 'HELD' && b.code !== 'OPEN_DISPUTE' && b.code !== 'PROVIDER_FUNDS_PENDING',
+      );
       const nextStep: DeskRow['nextStep'] =
         open.length > 0
           ? hard
             ? 'RESOLVE'
-            : 'RECORD_TRANSFER'
+            : unfunded.length > 0
+              ? 'WAIT_FOR_FUNDS'
+              : 'RECORD_TRANSFER'
           : available > 0
             ? hard
               ? 'RESOLVE'

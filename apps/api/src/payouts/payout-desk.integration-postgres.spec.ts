@@ -114,13 +114,30 @@ describe('integration-real-postgres: admin payout desk', () => {
     await expect(payouts.adminGenerate(admin, w!.orgA)).rejects.toBeTruthy();
     expect(await db!.payout.count({ where: { organizationId: w!.orgA } })).toBe(1);
 
-    // Provider funds cover the prepared-but-unpaid money; no keys here, so unknown - never received.
+    // Provider funds cover the prepared-but-unpaid money. Each sale here carries recorded
+    // settlement evidence, which is read back as settled without asking any provider.
     const funds = await desk.providerFunds(w!.orgA, 'INR');
-    expect(funds.settledMinor).toBe(0);
-    expect(funds.items.every((i) => i.state !== 'SETTLED')).toBe(true);
+    expect(funds.items).toHaveLength(3);
+    expect(funds.items.every((i) => i.state === 'SETTLED' && i.detail === 'setl_fixture')).toBe(
+      true,
+    );
+    expect(funds.pendingMinor + funds.unknownMinor).toBe(0);
 
     const one = await desk.organization(admin, w!.orgA);
     expect(one.rows).toHaveLength(1);
     expect(one.payouts.map((p) => p.id)).toEqual([written[0].id]);
+
+    // Without the provider's settlement on record, the prepared payout waits for funds: the desk
+    // says so instead of asking for the transfer.
+    const [firstAlloc] = alloc;
+    await db!.paymentProviderSettlement.deleteMany({
+      where: { payment: { bookingId: firstAlloc.bookingId } },
+    });
+    const waiting = (await desk.list(admin, [w!.orgA])).rows[0];
+    expect(waiting.nextStep).toBe('WAIT_FOR_FUNDS');
+    expect(waiting.blockers.map((b) => b.code)).toContain('PROVIDER_FUNDS_PENDING');
+    expect(waiting.blockers.find((b) => b.code === 'PROVIDER_FUNDS_PENDING')?.message).toMatch(
+      /Waiting for provider funds: .*2 of 3 payments settled/,
+    );
   });
 });

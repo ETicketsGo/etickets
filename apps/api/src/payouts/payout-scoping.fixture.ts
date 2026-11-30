@@ -138,8 +138,10 @@ export async function sell(
   orgId: string,
   eventId: string,
   amounts: { subtotalMinor: number; discountMinor?: number; organizerFeeMinor?: number },
+  /** `false` when the spec writes this booking's payment itself. */
+  options: { payment?: boolean } = {},
 ) {
-  return db.booking.create({
+  const booking = await db.booking.create({
     data: {
       organizationId: orgId,
       eventId,
@@ -162,6 +164,56 @@ export async function sell(
       confirmedAt: new Date(),
     },
   });
+  if (options.payment !== false) await settledPayment(db, booking);
+  return booking;
+}
+
+/** A booking a spec built itself, given its captured and settled payment. */
+export async function settledSale<B extends { id: string }>(
+  db: Client,
+  created: Promise<B>,
+): Promise<B> {
+  const booking = await created;
+  await settledPayment(db, booking);
+  return booking;
+}
+
+/**
+ * The booking's payment, captured by Razorpay and already settled to the platform, with the
+ * recorded evidence a payout is prepared and paid against. A sale in these specs is money the
+ * platform has; specs about the funds check write their own payments instead.
+ */
+export async function settledPayment(
+  db: Client,
+  sale: { id: string },
+  provider: 'razorpay' | 'stripe' = 'razorpay',
+) {
+  // Read back: a spec's own create may have selected only a few columns.
+  const booking = await db.booking.findUniqueOrThrow({
+    where: { id: sale.id },
+    select: { id: true, totalMinor: true, currency: true },
+  });
+  const payment = await db.payment.create({
+    data: {
+      bookingId: booking.id,
+      provider,
+      status: 'SUCCEEDED',
+      amountMinor: booking.totalMinor,
+      currency: booking.currency,
+      providerRef: `${provider === 'stripe' ? 'pi' : 'pay'}_fx_${booking.id}`,
+      paidAt: new Date(),
+    },
+  });
+  await db.paymentProviderSettlement.create({
+    data: {
+      paymentId: payment.id,
+      provider,
+      settlementRef: 'setl_fixture',
+      amountMinor: payment.amountMinor,
+      source: provider === 'stripe' ? 'STRIPE_BALANCE' : 'RAZORPAY_RECON',
+    },
+  });
+  return payment;
 }
 
 export async function refund(db: Client, orgId: string, bookingId: string, amountMinor: number) {

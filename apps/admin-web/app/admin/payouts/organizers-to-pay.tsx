@@ -25,6 +25,11 @@ const NEXT: Record<
 > = {
   PREPARE: { label: 'Ready to prepare', tone: 'success', button: 'Pay organizer' },
   RECORD_TRANSFER: { label: 'Prepared: transfer and record', tone: 'info', button: 'Continue' },
+  WAIT_FOR_FUNDS: {
+    label: 'Prepared: waiting for provider funds',
+    tone: 'neutral',
+    button: 'Open',
+  },
   WAIT: { label: 'Held: holding period', tone: 'neutral', button: 'Open' },
   RESOLVE: { label: 'Blocked', tone: 'warning', button: 'See why' },
   NONE: { label: 'Nothing to pay', tone: 'neutral', button: 'Open' },
