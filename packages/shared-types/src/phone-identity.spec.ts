@@ -23,7 +23,7 @@ describe('phoneSignInOutcome', () => {
 describe('phoneCallingCode - a fact about the number', () => {
   it('reads IN, US and CA numbers', () => {
     expect(phoneCallingCode('+919876543210')).toBe('+91');
-    expect(phoneCallingCode('+14695884580')).toBe('+1');
+    expect(phoneCallingCode('+14695550142')).toBe('+1');
     expect(phoneCallingCode('+14167390000')).toBe('+1');
     expect(phoneCallingCode('+971501234567')).toBe('+971');
   });
@@ -34,7 +34,7 @@ describe('phoneCallingCode - a fact about the number', () => {
     expect(phoneCallingCode(null)).toBeNull();
   });
   it('labels +1 as shared, never as one country', () => {
-    expect(phoneCallingCodeLabel('+14695884580')).toBe('+1 (US/CA)');
+    expect(phoneCallingCodeLabel('+14695550142')).toBe('+1 (US/CA)');
     expect(phoneCallingCodeLabel('+919876543210')).toBe('+91 (IN)');
     expect(phoneCallingCodeLabel(undefined)).toBeNull();
   });

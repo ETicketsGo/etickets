@@ -29,19 +29,19 @@ describe('sign-in code requests record the client address', () => {
   it('uses the trusted client header, not the edge proxy in req.ip', async () => {
     const { ctl, otp } = controller({ THROTTLE_CLIENT_IP_HEADER: 'x-real-ip' });
     await ctl.requestPhoneCode(
-      { phone: '+919704464007' },
+      { phone: '+919000012345' },
       request({ headers: { 'x-real-ip': '203.0.113.7' } }),
     );
-    expect(otp.requestCode).toHaveBeenCalledWith('+919704464007', '203.0.113.7');
+    expect(otp.requestCode).toHaveBeenCalledWith('+919000012345', '203.0.113.7');
   });
 
   it('does the same on the signed-in "add a number" route', async () => {
     const { ctl, otp } = controller({ THROTTLE_CLIENT_IP_HEADER: 'x-real-ip' });
     await ctl.requestAttachCode(
-      { phone: '+919704464007' },
+      { phone: '+919000012345' },
       request({ headers: { 'x-real-ip': '198.51.100.4' } }),
     );
-    expect(otp.requestCode).toHaveBeenCalledWith('+919704464007', '198.51.100.4');
+    expect(otp.requestCode).toHaveBeenCalledWith('+919000012345', '198.51.100.4');
   });
 
   it('falls back to req.ip where no trusted header is configured (off Railway)', async () => {
@@ -51,10 +51,10 @@ describe('sign-in code requests record the client address', () => {
       const { ctl, otp } = controller({});
       // A header nobody configured is client-controlled, so it must be ignored.
       await ctl.requestPhoneCode(
-        { phone: '+919704464007' },
+        { phone: '+919000012345' },
         request({ ip: '192.0.2.10', headers: { 'x-real-ip': '203.0.113.7' } }),
       );
-      expect(otp.requestCode).toHaveBeenCalledWith('+919704464007', '192.0.2.10');
+      expect(otp.requestCode).toHaveBeenCalledWith('+919000012345', '192.0.2.10');
     } finally {
       if (saved !== undefined) process.env.RAILWAY_ENVIRONMENT_ID = saved;
     }

@@ -13,8 +13,8 @@ describe('redactProviderText', () => {
     ['Invalid To Phone Number: +1 (415) 555-0123', '(415) 555-0123'],
     ['Attempt to send to unsubscribed recipient 14155550123', '14155550123'],
     ['number 415-555-0123 is unreachable', '415-555-0123'],
-    ['Indian number 97044 64007 rejected', '97044 64007'],
-    ['mobile 919704464007 is on DND', '919704464007'],
+    ['Indian number 90000 12345 rejected', '90000 12345'],
+    ['mobile 919000012345 is on DND', '919000012345'],
   ])('removes the number from: %s', (text, number) => {
     const out = redactProviderText(text);
     expect(out).not.toContain(number);
@@ -40,7 +40,7 @@ describe('redactProviderText', () => {
   });
 
   it('removes an email address', () => {
-    expect(redactProviderText('rejected for deeptrics@gmail.com')).toBe('rejected for [email]');
+    expect(redactProviderText('rejected for organizer@example.com')).toBe('rejected for [email]');
   });
 
   it('keeps the error code, the message SID and a date, which an operator acts on', () => {

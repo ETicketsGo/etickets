@@ -779,7 +779,7 @@ model AccountInvitation {
 model PhoneOtp {
   id String @id @default(cuid())
 
-  /// E.164, normalised before storage so "+91 97044 64007" and "+919704464007" are one row.
+  /// E.164, normalised before storage so "+91 90000 12345" and "+919000012345" are one row.
   phone      String
   codeHash   String
   expiresAt  DateTime

@@ -59,7 +59,7 @@ describe('phone-only placeholder addresses', () => {
     not a mailbox: tickets, receipts or an organization's contact details sent there go nowhere.
   */
   const cuid = 'clzzzzzzzzzzzzzzzzzzzzzzzz';
-  const placeholder = 'phone+14695884580@users.eticketsgo.internal';
+  const placeholder = 'phone+14695550142@users.eticketsgo.internal';
 
   it('refuses a placeholder as the buyer email, so tickets cannot be sent nowhere', () => {
     const r = createBookingSchema.safeParse({

@@ -8,14 +8,14 @@ import {
 
 /*
   A phone-only account (signed in with an SMS code, no name, no email) was shown as
-  "phone+14695884580@users.eticketsgo.internal" with the initials "PH". These pin what it is
+  "phone+14695550142@users.eticketsgo.internal" with the initials "PH". These pin what it is
   shown as instead.
 */
-const phoneOnly = { fullName: '', email: null, phone: '+14695884580' };
+const phoneOnly = { fullName: '', email: null, phone: '+14695550142' };
 
 describe('account display', () => {
   it('names a phone-only account by its own number, never a placeholder', () => {
-    expect(accountName(phoneOnly)).toBe('+1 469-588-4580');
+    expect(accountName(phoneOnly)).toBe('+1 469-555-0142');
     expect(accountContact(phoneOnly)).toBeNull(); // not the same number twice
     expect(accountInitials(phoneOnly)).toBeNull(); // a generic avatar, not "PH"
   });
@@ -23,7 +23,7 @@ describe('account display', () => {
   it('uses the name once there is one, with the number as the contact line', () => {
     const named = { ...phoneOnly, fullName: 'Srinivas Rao' };
     expect(accountName(named)).toBe('Srinivas Rao');
-    expect(accountContact(named)).toBe('+1 469-588-4580');
+    expect(accountContact(named)).toBe('+1 469-555-0142');
     expect(accountInitials(named)).toBe('SR');
   });
 

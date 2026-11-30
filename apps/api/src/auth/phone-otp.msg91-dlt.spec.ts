@@ -90,7 +90,7 @@ describe('phone sign-in over MSG91 with DLT approved', () => {
 
   it('sends the registered template with the code as its MSG91 variable', async () => {
     const { service } = build(APPROVED);
-    await expect(service.requestCode('+919704464007')).resolves.toEqual({
+    await expect(service.requestCode('+919000012345')).resolves.toEqual({
       sent: true,
       expiresInMinutes: 5,
     });
@@ -100,7 +100,7 @@ describe('phone sign-in over MSG91 with DLT approved', () => {
     expect(body.template_id).toBe('tmpl-otp-invented');
     expect(body.sender).toBe('DPTRCS');
     const [recipient] = body.recipients;
-    expect(recipient.mobiles).toBe('919704464007');
+    expect(recipient.mobiles).toBe('919000012345');
     expect(recipient.num).toMatch(/^\d{6}$/);
     expect(Object.keys(recipient).sort()).toEqual(['mobiles', 'num']);
 
@@ -112,13 +112,13 @@ describe('phone sign-in over MSG91 with DLT approved', () => {
     // The code went to MSG91 and nowhere else; the number only masked.
     const all = logged.join('\n');
     expect(all).not.toContain(recipient.num);
-    expect(all).not.toContain('9704464007');
+    expect(all).not.toContain('9000012345');
     expect(all).toContain('req-otp-1');
   });
 
   it("keeps MSG91's request id on the code's row, so the delivery report can find it", async () => {
     const { service, updateMany } = build(APPROVED);
-    await service.requestCode('+919704464007');
+    await service.requestCode('+919000012345');
 
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: 'otp-new' },
@@ -128,12 +128,12 @@ describe('phone sign-in over MSG91 with DLT approved', () => {
     const num = JSON.parse(fetchMock.mock.calls[0][1].body).recipients[0].num;
     const all = logged.join('\n');
     expect(all).not.toContain(num);
-    expect(all).not.toContain('9704464007');
+    expect(all).not.toContain('9000012345');
   });
 
   it('refuses, consumes the code and calls nobody when the OTP template is not approved', async () => {
     const { service, updateMany } = build({ ...APPROVED, DLT_TEMPLATE_ID_OTP: undefined });
-    await expect(service.requestCode('+919704464007')).rejects.toMatchObject({
+    await expect(service.requestCode('+919000012345')).rejects.toMatchObject({
       status: 503,
       message: expect.stringContaining('email address'),
     });
@@ -144,7 +144,7 @@ describe('phone sign-in over MSG91 with DLT approved', () => {
 
   it('refuses a custom OTP text that is not the registered wording, without logging it', async () => {
     const { service } = build({ ...APPROVED, OTP_SMS_TEMPLATE: 'Your code is {code}' });
-    await expect(service.requestCode('+919704464007')).rejects.toMatchObject({ status: 503 });
+    await expect(service.requestCode('+919000012345')).rejects.toMatchObject({ status: 503 });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(logged.join('\n')).not.toMatch(/Your code is \d{6}/);
   });

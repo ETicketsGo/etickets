@@ -136,15 +136,15 @@ describe('ConsoleAccountMenu', () => {
   it('falls back to the name, then the phone number, when there is no email', async () => {
     await render(
       <ConsoleAccountMenu
-        user={{ fullName: '', email: null, phone: '+14695884580' }}
+        user={{ fullName: '', email: null, phone: '+14695550142' }}
         role={null}
         onSignOut={() => {}}
       />,
     );
-    expect(trigger().getAttribute('aria-label')).toBe('Account menu, signed in as +1 469-588-4580');
+    expect(trigger().getAttribute('aria-label')).toBe('Account menu, signed in as +1 469-555-0142');
     await click(trigger());
     expect(panel()!.querySelector('[data-testid="account-menu-email"]')!.textContent).toBe(
-      '+1 469-588-4580',
+      '+1 469-555-0142',
     );
     expect(panel()!.querySelector('[data-testid="account-menu-role"]')).toBeNull();
   });

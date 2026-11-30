@@ -55,7 +55,8 @@ npm run db:reset              # prisma migrate reset --force — DROP, re-migrat
 ```
 
 `db:reset` is destructive (drops the schema). Seed accounts use password
-`Password123!` on `@eticketsgo.test` (see the Developer Handbook).
+`Password123!` on `@eticketsgo.test` locally (see the Developer Handbook); deployed QA and UAT use
+their own `SEED_USER_PASSWORD` from the team secrets store.
 
 ## Regenerate the Prisma client
 

@@ -24,7 +24,9 @@ const CUSTOMER = 'https://customer-web-qa.up.railway.app';
 const ORGANIZER = 'https://organizer-web-qa.up.railway.app';
 const ADMIN = 'https://admin-web-qa.up.railway.app';
 const API = 'https://api-qa-f580.up.railway.app/api';
-const PW = 'Password123!';
+// Deployed QA no longer uses the published seed password: it comes from the team secrets store.
+const PW = process.env.QA_SEED_PASSWORD ?? '';
+test.skip(!PW, 'set QA_SEED_PASSWORD to run against deployed QA');
 
 /**
  * Sign in over the API and hand the tokens to the browser.
