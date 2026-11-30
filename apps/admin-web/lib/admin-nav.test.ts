@@ -43,6 +43,8 @@ describe('the admin menu', () => {
       '/admin/settings/schedule': '/admin/settings',
       // The finance overview is opened from the "Finance overview" button on Payouts.
       '/admin/payouts/overview': '/admin/payouts',
+      // One organizer's payout page is opened from "Organizers to pay" on Payouts.
+      '/admin/payouts/organizations/[orgId]': '/admin/payouts',
     };
     const missing = adminRoutes().filter(
       (r) => !hrefs.has(r) && !(FROM_PARENT[r] && hrefs.has(FROM_PARENT[r])),

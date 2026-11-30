@@ -67,8 +67,30 @@ export class ProviderFundsService {
       where: { payoutId, subtotalMinor: { gt: 0 } },
       select: { bookingId: true },
     });
+    return this.forBookings(
+      allocations.map((a) => a.bookingId),
+      payout.currency,
+      now,
+      payoutId,
+    );
+  }
+
+  /**
+   * The same question for any set of bookings - an organizer's earnings that are not in a payout
+   * yet, before anybody prepares one. Captured payments only: an abandoned or failed attempt on
+   * the same booking was never money, and counting it would leave the answer "pending" forever.
+   */
+  async forBookings(
+    bookingIds: string[],
+    currency: string,
+    now = new Date(),
+    payoutId: string | null = null,
+  ): Promise<ProviderFundsReport> {
     const payments = await this.prisma.payment.findMany({
-      where: { bookingId: { in: allocations.map((a) => a.bookingId) } },
+      where: {
+        bookingId: { in: bookingIds },
+        status: { in: ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'] as never[] },
+      },
       select: {
         provider: true,
         providerRef: true,
@@ -103,9 +125,9 @@ export class ProviderFundsService {
     const sum = (state: ProviderFundsItem['state']) =>
       items.filter((i) => i.state === state).reduce((t, i) => t + i.amountMinor, 0);
     return {
-      payoutId,
+      payoutId: payoutId ?? '',
       checkedAt: now.toISOString(),
-      currency: payout.currency,
+      currency,
       settledMinor: sum('SETTLED'),
       pendingMinor: sum('PENDING'),
       unknownMinor: sum('UNKNOWN'),

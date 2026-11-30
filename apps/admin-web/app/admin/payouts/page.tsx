@@ -23,6 +23,7 @@ import {
 import { missingDutyNote, useHolds } from '../../../lib/capabilities';
 import { SettlementTerms } from './settlement-terms';
 import { BankAccounts } from './bank-accounts';
+import { OrganizersToPay } from './organizers-to-pay';
 import { MoneyStatusPill } from '../../../components/money-status';
 import { moneyStatusLabel } from '../../../lib/money-status';
 import { payoutRowAction } from '../../../lib/payout-row-action';
@@ -205,8 +206,10 @@ export default function AdminPayouts() {
           </ButtonLink>
         }
         title="Payouts"
-        description="Manual settlements: organizers paid by bank transfer, recorded here with the bank reference. A payout to a bank account is marked paid by someone other than the person who verified that account, or, where sole-operator controls are on, by the super admin after the organizer confirmed the account and 48 hours have passed."
+        description="Pay organizers here: prepare the payout, transfer it from the platform's bank, then record the transfer with the bank's reference. Nothing is sent automatically. A payout is marked paid by someone other than the person who verified the bank account, or, where sole-operator controls are on, by the super admin after the organizer confirmed the account and 48 hours have passed."
       />
+
+      <OrganizersToPay />
 
       <Card
         title="Payouts"

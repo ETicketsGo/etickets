@@ -164,7 +164,9 @@ function CurrencyBlock({ c }: { c: Cur }) {
       {c.failedPayouts || c.openDisputes ? (
         <p className="text-sm text-status-warning">
           {c.failedPayouts
-            ? `${c.failedPayouts} failed payout${c.failedPayouts === 1 ? '' : 's'}: its money is owed again. `
+            ? c.failedPayouts === 1
+              ? '1 failed payout: its money is owed again. '
+              : `${c.failedPayouts} failed payouts: their money is owed again. `
             : ''}
           {c.openDisputes
             ? `${c.openDisputes} open dispute${c.openDisputes === 1 ? '' : 's'}: those bookings are held until decided.`
@@ -176,6 +178,17 @@ function CurrencyBlock({ c }: { c: Cur }) {
 }
 
 function TopUnpaid({ rows }: { rows: FinanceOverview['topUnpaid'] }) {
+  // One decimal shape per currency across the list, so "₹32,979" never sits above "₹19,874.18".
+  const digitsFor = new Map(
+    [...new Set(rows.map((r) => r.currency))].map((cur) => [
+      cur,
+      moneyFractionDigits(
+        rows.filter((r) => r.currency === cur).flatMap((r) => [r.notYetInPayoutMinor, r.paidMinor]),
+        cur,
+      ),
+    ]),
+  );
+  const m = (minor: number, cur: string) => money(minor, cur, undefined, digitsFor.get(cur));
   return (
     <Card
       title="Owed and not yet in a payout"
@@ -204,9 +217,9 @@ function TopUnpaid({ rows }: { rows: FinanceOverview['topUnpaid'] }) {
               </Link>
               <span className="text-text-secondary">
                 <span className="font-semibold tabular-nums text-text-primary">
-                  {money(r.notYetInPayoutMinor, r.currency)}
+                  {m(r.notYetInPayoutMinor, r.currency)}
                 </span>{' '}
-                not in a payout · {money(r.paidMinor, r.currency)} paid
+                not in a payout · {m(r.paidMinor, r.currency)} paid
               </span>
             </li>
           ))}

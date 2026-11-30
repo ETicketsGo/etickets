@@ -63,8 +63,18 @@ const OPEN_PAYOUT = ['PENDING', 'SCHEDULED'] as const;
 export class FinanceOverviewService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async overview(now = new Date()): Promise<FinanceOverview> {
-    const sold = { paymentMethod: 'ONLINE' as const, confirmedAt: { not: null } };
+  /**
+   * @param organizationIds Only these organizations' money. The admin page reads everything; the
+   *   integration test scopes to its own world so other suites writing in parallel cannot move it.
+   */
+  async overview(
+    now = new Date(),
+    organizationIds?: string[],
+    /** The payout desk wants every organizer with money owed or a payout waiting, not a top 10. */
+    opts: { limit?: number; includeOpenPayouts?: boolean } = {},
+  ): Promise<FinanceOverview> {
+    const orgs = organizationIds ? { organizationId: { in: organizationIds } } : {};
+    const sold = { paymentMethod: 'ONLINE' as const, confirmedAt: { not: null }, ...orgs };
     const [bookings, payments, unknownCost, refunds, payouts, disputes] = await Promise.all([
       this.prisma.booking.groupBy({
         by: ['organizationId', 'currency'],
@@ -80,17 +90,24 @@ export class FinanceOverviewService {
       }),
       this.prisma.payment.groupBy({
         by: ['currency'],
-        where: { status: { in: [...CAPTURED] as never[] } },
+        where: {
+          status: { in: [...CAPTURED] as never[] },
+          ...(organizationIds ? { booking: orgs } : {}),
+        },
         _count: { _all: true },
         _sum: { amountMinor: true, processingFeeMinor: true },
       }),
       this.prisma.payment.groupBy({
         by: ['currency'],
-        where: { status: { in: [...CAPTURED] as never[] }, processingFeeMinor: null },
+        where: {
+          status: { in: [...CAPTURED] as never[] },
+          processingFeeMinor: null,
+          ...(organizationIds ? { booking: orgs } : {}),
+        },
         _count: { _all: true },
       }),
       this.prisma.refund.findMany({
-        where: { status: 'COMPLETED', booking: { paymentMethod: 'ONLINE' } },
+        where: { status: 'COMPLETED', booking: { paymentMethod: 'ONLINE' }, ...orgs },
         select: {
           organizationId: true,
           amountMinor: true,
@@ -101,12 +118,13 @@ export class FinanceOverviewService {
       }),
       this.prisma.payout.groupBy({
         by: ['organizationId', 'currency', 'status'],
+        where: orgs,
         _count: { _all: true },
         _sum: { netMinor: true },
       }),
       this.prisma.dispute.groupBy({
         by: ['currency'],
-        where: { status: { in: ['NEEDS_RESPONSE', 'UNDER_REVIEW'] as never[] } },
+        where: { status: { in: ['NEEDS_RESPONSE', 'UNDER_REVIEW'] as never[] }, ...orgs },
         _count: { _all: true },
       }),
     ]);
@@ -205,9 +223,12 @@ export class FinanceOverviewService {
           notYetInPayoutMinor: v.earned - v.paid - v.open,
         };
       })
-      .filter((r) => r.notYetInPayoutMinor > 0)
+      .filter(
+        (r) =>
+          r.notYetInPayoutMinor > 0 || (opts.includeOpenPayouts === true && r.inPayoutMinor > 0),
+      )
       .sort((a, b) => b.notYetInPayoutMinor - a.notYetInPayoutMinor)
-      .slice(0, 10);
+      .slice(0, opts.limit ?? 10);
     const names = await this.prisma.organization.findMany({
       where: { id: { in: unpaid.map((u) => u.organizationId) } },
       select: { id: true, name: true },

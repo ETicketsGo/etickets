@@ -3556,6 +3556,24 @@ export const api = {
     /** One payout with its bookings, destination (masked), hold and history. */
     /** The platform's money per currency: collections, fees, organizer earnings, payouts. */
     financeOverview: () => request<FinanceOverview>('/admin/payouts/overview'),
+    /** The payout desk: every organizer owed money, what is payable and what blocks it. */
+    payoutDesk: () => request<PayoutDesk>('/admin/payouts/desk'),
+    payoutDeskOrganization: (organizationId: string) =>
+      request<PayoutDeskOrganization>(`/admin/payouts/organizations/${organizationId}`),
+    /** Live and read only: has Razorpay/Stripe paid the platform for this organizer's money? */
+    payoutDeskFunds: (organizationId: string, currency: string) =>
+      request<ProviderFundsReport>(
+        `/admin/payouts/organizations/${organizationId}/provider-funds?currency=${encodeURIComponent(currency)}`,
+      ),
+    /**
+     * Prepare the organizer's payout without the organizer: one consolidated payout per currency
+     * (or for one event). Sends no money. Asks for a fresh second factor (shared step-up handler).
+     */
+    preparePayout: (organizationId: string, eventId?: string) =>
+      request<Payout[]>(`/admin/payouts/organizations/${organizationId}/prepare`, {
+        method: 'POST',
+        body: JSON.stringify(eventId ? { eventId } : {}),
+      }),
     payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
     /** Which of a payout's payments the provider has settled to the platform. Read only. */
     payoutProviderFunds: (id: string) =>
@@ -3629,6 +3647,18 @@ export const api = {
       }),
     payoutAccountHistory: (id: string) =>
       request<AdminPayoutAccountVersion[]>(`/admin/payouts/accounts/${id}/history`),
+    /** One event's holding period and when its money becomes payable. */
+    eventHold: (eventId: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`),
+    /**
+     * Set or clear one event's holding period, with a reason. Shorter than the platform's is an
+     * early release: super admin only, under a fresh second factor (shared step-up handler).
+     */
+    setEventHold: (eventId: string, holdDays: number | null, reason: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ holdDays, reason }),
+      }),
     savePayoutSettings: (organizationId: string | null, body: PayoutSettingsInput) =>
       request<PayoutSetting>(
         organizationId ? `/admin/payout-settings/${organizationId}` : '/admin/payout-settings',
@@ -7373,6 +7403,11 @@ export interface PayoutSummary {
     currency: string;
     grossMinor: number;
     payableFrom: string;
+    /** The holding period that applies to this event and where it came from. */
+    holdDays?: number;
+    holdSource?: 'event' | 'terms';
+    /** An admin's reason for this event's own holding period, when it has one. */
+    holdReason?: string | null;
   }[];
   /** Money these figures deliberately do not account for. See the server contract. */
   excluded: { providerSettledEvents: number };
@@ -7394,6 +7429,91 @@ export interface PayoutSetting {
   organization?: { id: string; name: string } | null;
 }
 
+/** Why an organizer's money cannot be paid right now, and where to go about it. */
+export interface PayoutDeskBlocker {
+  code: string;
+  message: string;
+  action?: { label: string; href: string };
+}
+
+/** One organizer and currency on the admin payout desk. Minor units throughout. */
+export interface PayoutDeskRow {
+  organizationId: string;
+  name: string;
+  currency: string;
+  bookings: number;
+  ticketSalesMinor: number;
+  discountMinor: number;
+  customerPlatformFeesMinor: number;
+  customerProcessingFeesMinor: number;
+  organizerDeductionsMinor: number;
+  netEarningsMinor: number;
+  availableMinor: number;
+  heldMinor: number;
+  inPayoutMinor: number;
+  paidMinor: number;
+  outstandingMinor: number;
+  heldEvents: Array<{
+    eventId: string;
+    eventTitle: string;
+    amountMinor: number;
+    payableFrom: string;
+    holdDays: number | null;
+    holdSource: string | null;
+  }>;
+  openPayouts: Array<{ id: string; netMinor: number; status: string; createdAt: string }>;
+  nextStep: 'RECORD_TRANSFER' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
+  blockers: PayoutDeskBlocker[];
+}
+
+export interface PayoutDesk {
+  asOf: string;
+  rows: PayoutDeskRow[];
+}
+
+export interface PayoutDeskOrganization {
+  organization: { id: string; name: string; status: string; registeredCountry: string | null };
+  terms: { holdDays: number; autoGenerate: boolean };
+  rows: PayoutDeskRow[];
+  payouts: Array<{
+    id: string;
+    currency: string;
+    netMinor: number;
+    status: string;
+    createdAt: string;
+    paidAt: string | null;
+    paidReference: string | null;
+    eventId: string | null;
+  }>;
+  accounts: Array<{
+    id: string;
+    currency: string;
+    holderName: string;
+    bankName: string;
+    accountLast4: string;
+    verifiedAt: string | null;
+    rejectedAt: string | null;
+    disputedAt: string | null;
+    ownerConfirmedAt: string | null;
+  }>;
+}
+
+/** One event's holding period: its own, or inherited from the organizer's terms. */
+export interface EventPayoutHold {
+  eventId: string;
+  eventTitle?: string;
+  holdDays: number;
+  source: 'event' | 'terms';
+  reason: string | null;
+  setAt: string | null;
+  organizerHoldDays?: number;
+  platformHoldDays: number;
+  earlyRelease: boolean;
+  lastSessionEndsAt?: string | null;
+  payableFrom?: string | null;
+  maxHoldDays?: number;
+}
+
 export interface PayoutSettings {
   /** What applies when nothing is configured at all. */
   environmentHoldDays: number;
@@ -7410,6 +7530,8 @@ export interface PayoutSettingsInput {
   runFrequency?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | null;
   /** WEEKLY: ISO weekday 1-7. MONTHLY: day of month 1-28. */
   runAnchorDay?: number | null;
+  /** Required when an organizer's hold goes below the platform's (an early release). */
+  reason?: string | null;
 }
 
 /**

@@ -304,7 +304,7 @@ describe('PayoutsService.generate — only money the platform actually took', ()
 */
 describe('PayoutsService.generate — never pays the same revenue twice', () => {
   type Row = Record<string, unknown>;
-  const OPERATORS = new Set(['in', 'notIn', 'gt', 'lte', 'not']);
+  const OPERATORS = new Set(['in', 'notIn', 'gt', 'lte', 'not', 'equals']);
   const LIST_PREDICATES = new Set(['some', 'none', 'every']);
   const time = (v: unknown) => (v instanceof Date ? v.getTime() : v);
 
@@ -319,7 +319,8 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
       }
       const value = row[key];
       if (condition === null || typeof condition !== 'object' || condition instanceof Date) {
-        return time(value) === time(condition);
+        // A field the fake row never set reads as null, as a real column would.
+        return time(value ?? null) === time(condition);
       }
       const ops = condition as Row;
       const keys = Object.keys(ops);
@@ -346,8 +347,10 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
             return value != null && (time(value) as number) > (time(expected) as number);
           case 'lte':
             return value != null && (time(value) as number) <= (time(expected) as number);
+          case 'equals':
+            return time(value ?? null) === time(expected);
           default:
-            return time(value) !== time(expected);
+            return time(value ?? null) !== time(expected);
         }
       });
     });

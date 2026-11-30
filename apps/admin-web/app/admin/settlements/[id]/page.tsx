@@ -46,6 +46,7 @@ import {
   type SettlementPayment,
 } from '@eticketsgo/web-kit';
 import { MoneyStatusPill } from '@/components/money-status';
+import { EventHoldCard } from '@/components/event-hold';
 import { RecordHistory } from '@/components/record-history';
 import { ExplanationPanel, FinanceTimeline, MoneySection } from '@/components/finance-ui';
 import {
@@ -159,6 +160,8 @@ function SettlementView({
       <Card title="Where it is">
         <FinanceTimeline steps={steps} label="Settlement progress" />
       </Card>
+
+      <EventHoldCard eventId={detail.eventId} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <MoneySection

@@ -23,6 +23,8 @@ export interface SettlementReadiness {
     currency: string;
     amountMinor: number;
     payableFrom: string;
+    /** Why it waits, in words: the holding period and whose it is. */
+    holdNote: string | null;
   }>;
   /** Earliest `payableFrom` among held events, per currency. */
   earliestByCurrency: Record<string, string>;
@@ -41,6 +43,10 @@ export function settlementReadiness(
       currency: h.currency,
       amountMinor: h.grossMinor,
       payableFrom: h.payableFrom,
+      holdNote:
+        h.holdDays == null
+          ? null
+          : `${h.holdDays}-day holding period${h.holdSource === 'event' ? ' set for this event' : ''}`,
     }));
   const earliestByCurrency: Record<string, string> = {};
   for (const u of upcoming) earliestByCurrency[u.currency] ??= u.payableFrom;

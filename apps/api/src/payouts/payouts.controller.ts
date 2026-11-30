@@ -5,6 +5,7 @@ import { AdminPermission, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
 import { ProviderFundsService } from './provider-funds.service';
 import { FinanceOverviewService } from './finance-overview.service';
+import { PayoutDeskService } from './payout-desk.service';
 import { PayoutSettingsService } from './payout-settings.service';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { UnifiedFinanceService } from '../finance/unified-finance.service';
@@ -24,11 +25,19 @@ import { VERIFICATION_METHODS } from './payout-account-safety';
  * leaves it exactly as it was, so a screen that edits one term cannot blank the other.
  */
 const SETTINGS_BODY = z.object({
-  holdDays: z.number().int().min(0).max(365).nullable().optional(),
+  holdDays: z.number().int().min(0).max(30).nullable().optional(),
   minPayoutMinor: z.record(z.number().int().min(0)).nullable().optional(),
   autoGenerate: z.boolean().nullable().optional(),
   runFrequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).nullable().optional(),
   runAnchorDay: z.number().int().min(1).max(28).nullable().optional(),
+  /** Required (by the service) when an organizer's hold goes below the platform's. */
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+
+/** An event's own holding period. Null returns it to the organizer's terms. */
+const EVENT_HOLD_BODY = z.object({
+  holdDays: z.number().int().min(0).max(30).nullable(),
+  reason: z.string().trim().min(10).max(500),
 });
 
 /** Bank details an organizer enters. The number never comes back out of the API. */
@@ -279,7 +288,58 @@ export class AdminPayoutsController {
     private readonly accounts_: PayoutAccountsService,
     private readonly funds: ProviderFundsService,
     private readonly overview_: FinanceOverviewService,
+    private readonly desk: PayoutDeskService,
   ) {}
+
+  /*
+    ── THE PAYOUT DESK ────────────────────────────────────────────────────────────────────
+    Every organizer owed money, what stops each being paid, and preparing the payout without the
+    organizer. Declared before `:id` so these paths are never read as a payout id.
+  */
+  @Get('desk')
+  @ApiOperation({
+    summary: 'Organizers owed money, with what is payable and what blocks it (admin).',
+  })
+  deskList(@CurrentUser() admin: RequestUser) {
+    return this.desk.list(admin);
+  }
+
+  @Get('organizations/:organizationId')
+  @ApiOperation({ summary: "One organizer's payout position, payouts and bank accounts (admin)." })
+  deskOrganization(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+  ) {
+    return this.desk.organization(admin, organizationId);
+  }
+
+  // Read only, live from Razorpay/Stripe: has the platform been paid for this organizer's money?
+  @Get('organizations/:organizationId/provider-funds')
+  @ApiOperation({
+    summary: "Provider settlement of an organizer's unpaid money (admin, GET only).",
+  })
+  deskProviderFunds(
+    @Param('organizationId') organizationId: string,
+    @Query('currency') currency: string,
+  ) {
+    return this.desk.providerFunds(organizationId, currency || 'INR');
+  }
+
+  /**
+   * Prepare the organizer's payout: one consolidated payout per currency (or for one event),
+   * every booking traceable. The same rules as the organizer's own Generate; sends no money.
+   */
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/prepare')
+  @ApiOperation({ summary: "Prepare an organizer's payout without the organizer (admin)." })
+  deskPrepare(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(z.object({ eventId: z.string().min(1).optional() })))
+    body: { eventId?: string },
+  ) {
+    return this.payouts.adminGenerate(admin, organizationId, body.eventId);
+  }
 
   // Read only: the platform's money per currency, for the admin finance overview.
   @Get('overview')
@@ -476,6 +536,7 @@ export class AdminPayoutSettingsController {
     return this.settings.effectiveFor(organizationId);
   }
 
+  @RequiresRecentMfa()
   @Post()
   @ApiOperation({ summary: 'Set the platform terms (admin).' })
   updatePlatform(
@@ -485,6 +546,29 @@ export class AdminPayoutSettingsController {
     return this.settings.update(admin, null, body);
   }
 
+  /**
+   * One event's own holding period. Declared before `:organizationId` so "events" is never read
+   * as an organization id. Below the platform's hold it is an early release: super admin, a
+   * reason, a recent MFA check, audited (see PayoutSettingsService.setEventHold).
+   */
+  @Get('events/:eventId/hold')
+  @ApiOperation({ summary: "One event's holding period and when its money becomes payable." })
+  eventHold(@Param('eventId') eventId: string) {
+    return this.settings.eventHold(eventId);
+  }
+
+  @RequiresRecentMfa()
+  @Post('events/:eventId/hold')
+  @ApiOperation({ summary: "Set one event's holding period, with a reason (admin)." })
+  setEventHold(
+    @CurrentUser() admin: RequestUser,
+    @Param('eventId') eventId: string,
+    @Body(new ZodValidationPipe(EVENT_HOLD_BODY)) body: z.infer<typeof EVENT_HOLD_BODY>,
+  ) {
+    return this.settings.setEventHold(admin, eventId, body.holdDays, body.reason);
+  }
+
+  @RequiresRecentMfa()
   @Post(':organizationId')
   @ApiOperation({ summary: "Set one organization's terms (admin). Null inherits." })
   updateOrganization(

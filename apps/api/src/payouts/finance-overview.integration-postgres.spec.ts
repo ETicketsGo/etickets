@@ -13,7 +13,7 @@ import { FinanceOverviewService } from './finance-overview.service';
 
 /**
  * integration-real-postgres - the admin finance overview reconciles with what was sold, refunded
- * and paid. The overview sums the whole database, so this measures what one known world ADDS.
+ * and paid, scoped to one known world.
  */
 describe('integration-real-postgres: finance overview', () => {
   const url = loadDatabaseUrl();
@@ -41,11 +41,14 @@ describe('integration-real-postgres: finance overview', () => {
   it('adds exactly what the world sold, refunded and paid, buyer fees kept apart', async () => {
     if (!available) return;
     const svc = new FinanceOverviewService(db as never);
+    w = await makeWorld(db!, `fo-${Date.now()}`);
+    // Scoped to this world: the overview sums whole tables, and other suites write in parallel.
     const inr = async () =>
-      (await svc.overview()).currencies.find((c) => c.currency === 'INR') ?? null;
+      (await svc.overview(new Date(), [w!.orgA, w!.orgB])).currencies.find(
+        (c) => c.currency === 'INR',
+      ) ?? null;
     const before = await inr();
 
-    w = await makeWorld(db!, `fo-${Date.now()}`);
     const a = await sell(db!, w, w.orgA, w.a1, { subtotalMinor: 24_900 });
     await db!.booking.update({
       where: { id: a.id },
