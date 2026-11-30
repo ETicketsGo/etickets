@@ -237,4 +237,38 @@ describe('integration-real-postgres: the payout ledger pays each booking once', 
     expect(made[0].netMinor).toBe(8_000);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
   });
+
+  it('tells the owners a settlement is ready, after it is written, with its figures', async () => {
+    if (!available) return;
+    const w = await world();
+    await sell(db!, w, w.orgA, w.a1, { subtotalMinor: 24_900 });
+    await sell(db!, w, w.orgA, w.a2, { subtotalMinor: 69_900, organizerFeeMinor: 1_398 });
+    await tick();
+    const notify = jest.fn().mockResolvedValue(1);
+    const base = payoutsServiceFor(db!) as unknown as Record<string, unknown>;
+    const withAudience = new PayoutsService(
+      db as never,
+      base.access as never,
+      base.audit as never,
+      base.settings as never,
+      undefined,
+      undefined,
+      { notifyOrganizationOwners: notify } as never,
+    );
+    const [p] = await withAudience.generateAutomatically(w.orgA, new Date(Date.now() + 86_400_000));
+    expect(p.status).toBe('SCHEDULED');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(notify).toHaveBeenCalledTimes(1);
+    const [orgId, type, payload] = notify.mock.calls[0];
+    expect(orgId).toBe(w.orgA);
+    expect(type).toBe('PAYOUT_READY');
+    expect(payload).toMatchObject({
+      payoutId: p.id,
+      amountMinor: 24_900 + 69_900 - 1_398,
+      currency: 'INR',
+      bookingCount: 2,
+      automatic: true,
+    });
+    expect(String(payload.eventTitles)).toMatch(/Scope a1 .*Scope a2|Scope a2 .*Scope a1/);
+  });
 });

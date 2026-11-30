@@ -2788,6 +2788,8 @@ export const api = {
 
   payouts: {
     forOrg: (organizationId: string) => request<Payout[]>(`/payouts${qs({ organizationId })}`),
+    /** One settlement's statement: every booking it pays or deducts. Owners and managers. */
+    statement: (payoutId: string) => request<PayoutStatement>(`/payouts/${payoutId}/statement`),
     /** The organizer's own bank accounts, masked. */
     accounts: (organizationId: string) =>
       request<PayoutAccount[]>(`/payouts/accounts${qs({ organizationId })}`),
@@ -3553,6 +3555,9 @@ export const api = {
     payouts: () => request<Payout[]>('/admin/payouts'),
     /** One payout with its bookings, destination (masked), hold and history. */
     payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
+    /** Which of a payout's payments the provider has settled to the platform. Read only. */
+    payoutProviderFunds: (id: string) =>
+      request<ProviderFundsReport>(`/admin/payouts/${id}/provider-funds`),
     /**
      * `amountConfirmedMinor` (the amount typed again) is refused when it differs from the payout.
      * `soleOperatorAttestation` is needed only when the payer also verified the bank account and
@@ -7641,6 +7646,47 @@ export interface SettlementDetail extends SettlementRow {
     /** This event's share of the payout; null for a payout raised before allocations existed. */
     allocatedToEventMinor: number | null;
   }>;
+}
+
+/** An organizer's statement for one settlement. No staff trail, no account number. */
+export interface PayoutStatement {
+  id: string;
+  organizationId: string;
+  organization?: { name: string };
+  eventId: string | null;
+  eventTitle: string | null;
+  currency: string;
+  status: string;
+  grossMinor: number;
+  bookingFeeMinor: number;
+  paymentFeeMinor: number;
+  refundMinor: number;
+  netMinor: number;
+  createdAt: string;
+  scheduledAt: string | null;
+  paidAt: string | null;
+  paidReference?: string | null;
+  allocations: PayoutDetail['allocations'];
+  destination: { bankName: string; accountLast4: string } | null;
+}
+
+/** Which of a payout's payments the provider has settled to the platform account. */
+export interface ProviderFundsReport {
+  payoutId: string;
+  checkedAt: string;
+  currency: string;
+  settledMinor: number;
+  pendingMinor: number;
+  unknownMinor: number;
+  items: Array<{
+    bookingReference: string | null;
+    provider: string;
+    providerRef: string | null;
+    amountMinor: number;
+    state: 'SETTLED' | 'PENDING' | 'UNKNOWN';
+    detail: string | null;
+  }>;
+  notes: string[];
 }
 
 /** One manual payout on its own admin page. */

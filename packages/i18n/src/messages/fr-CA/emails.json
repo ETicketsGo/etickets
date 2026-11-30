@@ -294,7 +294,8 @@
     "notProvided": "non fourni",
     "accessLink": " Consultez vos billets ici, aucun compte requis : {link}",
     "nothingToRefund": " La réservation était gratuite : aucun montant n'a été perçu et il n'y a rien à rembourser.",
-    "accountTicketsLink": " Consultez vos billets dans votre compte : {link}"
+    "accountTicketsLink": " Consultez vos billets dans votre compte : {link}",
+    "payoutReference": " avec la référence bancaire {reference}"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -369,5 +370,16 @@
     "where": "Où",
     "code": "Votre code",
     "testBanner": "Ceci est un courriel d'essai. Il n'a pas été envoyé à votre public."
+  },
+  "PAYOUT_READY": {
+    "subject": "Règlement prêt : {amount}",
+    "body": "Nous avons préparé un règlement de {amount} pour vos ventes de billets : {bookings} pour {events}. Les frais payés par vos acheteurs en plus du prix du billet n’en sont pas déduits. Nous le versons par virement bancaire à votre compte bancaire vérifié et vous indiquerons la référence bancaire à ce moment. Ouvrez Versements pour voir chaque réservation qu’il couvre.",
+    "yourEvents": "vos événements",
+    "oneBooking": "1 réservation",
+    "manyBookings": "{count} réservations"
+  },
+  "PAYOUT_PAID": {
+    "subject": "Versé : {amount}",
+    "body": "Nous avons versé {amount} à votre compte bancaire{reference}. Il peut falloir jusqu’à un jour ouvrable pour qu’il apparaisse dans votre compte. Ouvrez Versements pour voir le règlement et chaque réservation qu’il couvre."
   }
 }

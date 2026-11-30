@@ -312,6 +312,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /payouts': 'NONE',
   'GET /payouts/finance': 'NONE',
   'GET /payouts/summary': 'NONE',
+  // One settlement's statement: owners and managers of the payout's own organization only.
+  'GET /payouts/:payoutId/statement': 'NONE',
   'GET /payouts/account-state': 'NONE',
   'GET /payouts/accounts': 'NONE',
   'GET /payouts/accounts/history': 'NONE',

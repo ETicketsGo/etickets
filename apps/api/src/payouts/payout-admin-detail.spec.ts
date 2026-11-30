@@ -15,7 +15,9 @@ const INDIVIDUAL = {
   legalEntityType: 'Individual',
 };
 
-function make(over: { account?: Record<string, unknown> | null; status?: string } = {}) {
+function make(
+  over: { account?: Record<string, unknown> | null; status?: string; member?: boolean } = {},
+) {
   const payoutRow = {
     id: 'po1',
     organizationId: 'org1',
@@ -108,14 +110,17 @@ function make(over: { account?: Record<string, unknown> | null; status?: string 
     },
     event: { findMany: jest.fn().mockResolvedValue([{ id: 'e1', title: 'Stitch and Spills' }]) },
   };
+  const assertMember = jest.fn(async () => {
+    if (over.member === false) throw new Error('TENANT_FORBIDDEN');
+  });
   const svc = new PayoutsService(
     prisma as never,
-    {} as never,
+    { assertMember } as never,
     {} as never,
     {} as never,
     { get: () => undefined } as never,
   );
-  return { svc, accountFindUnique };
+  return { svc, accountFindUnique, prisma, assertMember };
 }
 
 describe('admin payout detail', () => {
@@ -196,5 +201,25 @@ describe('admin payout detail', () => {
       svc as unknown as { prisma: { payout: { findUnique: jest.Mock } } }
     ).prisma.payout.findUnique.mockResolvedValueOnce(null);
     await expect(svc.adminGet('missing')).rejects.toThrow('Payout not found.');
+  });
+
+  it('organizer statement: refused for another organization before any money is read', async () => {
+    const { svc, prisma } = make({ member: false });
+    await expect(svc.statementForOrg({ id: 'u2', roles: [] } as never, 'po1')).rejects.toThrow(
+      'TENANT_FORBIDDEN',
+    );
+    expect(prisma.payoutAllocation.findMany).not.toHaveBeenCalled();
+    expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
+  });
+
+  it('organizer statement: bookings and figures, no staff trail, no account number', async () => {
+    const { svc, assertMember } = make();
+    const st = await svc.statementForOrg({ id: 'u1', roles: [] } as never, 'po1');
+    expect(assertMember).toHaveBeenCalledWith(expect.anything(), 'org1', expect.any(Array));
+    expect(st.allocations[0]).toMatchObject({ bookingReference: 'ETG-IND-2026-000101' });
+    expect(st.netMinor).toBe(553500);
+    expect(st.destination).toEqual({ bankName: 'HDFC Bank', accountLast4: '8083' });
+    const raw = JSON.stringify(st);
+    expect(raw).not.toMatch(/history|actorEmail|owner@example|hold|bankCode|holderName/);
   });
 });

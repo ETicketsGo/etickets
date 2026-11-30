@@ -294,7 +294,8 @@
     "notProvided": "not provided",
     "accessLink": " Open your tickets here, no account needed: {link}",
     "nothingToRefund": " The booking was free, so no money was taken and there is nothing to refund.",
-    "accountTicketsLink": " See your tickets in your account: {link}"
+    "accountTicketsLink": " See your tickets in your account: {link}",
+    "payoutReference": " with bank reference {reference}"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -369,5 +370,16 @@
     "where": "Where",
     "code": "Your code",
     "testBanner": "This is a test email. It was not sent to your audience."
+  },
+  "PAYOUT_READY": {
+    "subject": "Settlement ready: {amount}",
+    "body": "We have prepared a settlement of {amount} for your ticket sales: {bookings} from {events}. Fees your buyers paid on top of the ticket price are not deducted from it. We pay it by bank transfer to your verified bank account and will tell you the bank reference when we do. Open Payouts to see every booking it covers.",
+    "yourEvents": "your events",
+    "oneBooking": "1 booking",
+    "manyBookings": "{count} bookings"
+  },
+  "PAYOUT_PAID": {
+    "subject": "Paid: {amount}",
+    "body": "We have paid {amount} to your bank account{reference}. It can take up to one working day to appear in your account. Open Payouts to see the settlement and every booking it covers."
   }
 }
