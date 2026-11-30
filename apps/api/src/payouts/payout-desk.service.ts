@@ -220,7 +220,8 @@ export class PayoutDeskService {
       if (hold) {
         blockers.push({
           code: hold.code,
-          message: hold.message,
+          // The verdict is worded for an open payout; here there may not be one yet.
+          message: hold.message.replace(/^This payout is on hold:/, 'Payment is on hold:'),
           action: hold.code.startsWith('DESTINATION_')
             ? { label: 'Bank accounts', href: '/admin/payouts#bank-accounts' }
             : undefined,

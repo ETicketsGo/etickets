@@ -197,14 +197,8 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
                 />
               </ul>
               <p className="text-caption text-text-muted">
-                The full number is never shown here. Reveal it under{' '}
-                <Link
-                  href="/admin/payouts#bank-accounts"
-                  className="text-action-primary hover:underline"
-                >
-                  Payouts, Bank accounts
-                </Link>{' '}
-                (a reason is required and it is recorded).
+                The full number is shown only when you press &ldquo;View verified bank
+                details&rdquo; in step 2 below, with a reason; every view is recorded.
               </p>
             </div>
           ) : (
