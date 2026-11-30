@@ -1,3 +1,4 @@
+import { withSettledFunds } from './provider-funds.fixture';
 import {
   PayoutsService,
   payoutHoldMessage,
@@ -60,7 +61,7 @@ function service(
     },
   };
   const svc = new PayoutsService(
-    prisma as never,
+    withSettledFunds(prisma) as never,
     {} as never,
     {} as never,
     {} as never,

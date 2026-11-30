@@ -368,4 +368,55 @@ describe('explainPayout', () => {
     ).find((s) => s.key === 'transfer')!;
     expect(failed).toMatchObject({ label: 'Bank transfer failed', state: 'problem' });
   });
+
+  it('timeline waits for the provider before the transfer, and does not blame the bank checks', () => {
+    const steps = payoutTimeline(
+      {
+        status: 'PENDING',
+        createdAt: '2026-12-06T10:00:00Z',
+        hold: { code: 'PROVIDER_FUNDS_PENDING' },
+        funds: { proven: false, settledCount: 6, paymentCount: 15 },
+      },
+      fmt,
+    );
+    expect(steps.map((s) => s.key)).toEqual(['raised', 'checks', 'funds', 'transfer', 'recorded']);
+    expect(steps.find((s) => s.key === 'checks')).toMatchObject({ state: 'done', detail: null });
+    expect(steps.find((s) => s.key === 'funds')).toMatchObject({
+      label: 'Provider paid the platform',
+      state: 'current',
+      detail: 'Waiting: 6 of 15 payments settled',
+    });
+    expect(steps.find((s) => s.key === 'transfer')).toMatchObject({
+      state: 'upcoming',
+      detail: "Not sent: waiting for the provider's money",
+    });
+    const ready = payoutTimeline(
+      {
+        status: 'PENDING',
+        createdAt: '2026-12-06T10:00:00Z',
+        hold: null,
+        funds: { proven: true, settledCount: 15, paymentCount: 15 },
+      },
+      fmt,
+    );
+    expect(ready.find((s) => s.key === 'funds')).toMatchObject({ state: 'done' });
+    expect(ready.find((s) => s.key === 'transfer')?.detail).toBe(
+      "Not sent yet: send it from the platform's bank",
+    );
+  });
+
+  it('a funds hold is explained as waiting for the provider, not as a bank problem', () => {
+    const e = explainPayout(
+      {
+        status: 'PENDING',
+        netMinor: 553_500,
+        currency: 'INR',
+        hold: { code: 'PROVIDER_FUNDS_PENDING', message: 'Waiting for provider funds: ...' },
+      },
+      { money: (m) => String(m), fmt },
+    );
+    expect(e.tone).toBe('warning');
+    expect(e.action).toMatch(/Do not send anything yet/);
+    expect(e.who).toMatch(/payment provider/);
+  });
 });

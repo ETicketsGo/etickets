@@ -12,10 +12,10 @@
   its own audited step under Bank accounts), each booking it settles by reference, and its
   history. Recording it is the same dialog as the list, with the same checks.
 */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import {
   api,
@@ -549,17 +549,24 @@ function AllocationsTable({ payout }: { payout: PayoutDetail }) {
 
 /*
   Has the provider given the platform this money yet? A person pays the organizer from the
-  platform's bank account, so the buyers' payments should have settled there first. Asked only
-  when someone presses the button: it calls Razorpay or Stripe (read only).
+  platform's bank account, and a transfer is recorded only once they have. Asked only when
+  someone presses the button: it calls Razorpay or Stripe, and what they report as settled is kept
+  as evidence - so the payout above is read again, and its hold clears once everything is in.
 */
 function ProviderFunds({ payoutId, currency }: { payoutId: string; currency: string }) {
   const [asked, setAsked] = useState(false);
+  const qc = useQueryClient();
   const q = useQuery({
     queryKey: ['admin', 'payout', payoutId, 'provider-funds'],
     queryFn: () => api.admin.payoutProviderFunds(payoutId),
     enabled: asked,
     retry: false,
   });
+  useEffect(() => {
+    if (q.dataUpdatedAt) {
+      void qc.invalidateQueries({ queryKey: ['admin', 'payout', payoutId], exact: true });
+    }
+  }, [q.dataUpdatedAt, qc, payoutId]);
   const r = q.data;
   const pending = r ? r.items.filter((i) => i.state !== 'SETTLED') : [];
   return (

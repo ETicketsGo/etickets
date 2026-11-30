@@ -125,25 +125,57 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
       where: { organizationId: w!.orgA },
       orderBy: { createdAt: 'desc' },
     });
+    // The provider has not settled it yet: no recorded evidence for the payout's payments.
+    const allocated = await db!.payoutAllocation.findMany({
+      where: { payoutId: payout.id, subtotalMinor: { gt: 0 } },
+      select: { bookingId: true },
+    });
+    const payments = await db!.payment.findMany({
+      where: { bookingId: { in: allocated.map((a: { bookingId: string }) => a.bookingId) } },
+      select: { id: true, amountMinor: true },
+    });
+    expect(payments.length).toBeGreaterThan(0);
+    await db!.paymentProviderSettlement.deleteMany({
+      where: { paymentId: { in: payments.map((p: { id: string }) => p.id) } },
+    });
+    // Asked again at payment, the provider still says pending (writes nothing).
+    const asked: string[][] = [];
     const pending = {
-      forPayout: async () => ({ settledMinor: 0, pendingMinor: 25_398, unknownMinor: 0 }),
+      refreshPayments: async (ids: string[]) => {
+        asked.push(ids);
+      },
     };
     await expect(
       payoutsFor(db!, pending).markPaid(superAdmin, payout.id, { reference: 'UTR1' }),
     ).rejects.toMatchObject({ status: 409 });
+    expect(asked).toHaveLength(1);
+    expect([...asked[0]].sort()).toEqual(payments.map((p: { id: string }) => p.id).sort());
     const refused = audits.filter(
       (a) =>
         a.action === 'PAYOUT_PAID' && a.metadata?.reasonCode === 'EARLY_RELEASE_FUNDS_NOT_SETTLED',
     );
     expect(refused).toHaveLength(1);
-    // No funds service at all: the settlement cannot be checked, so it is refused too.
+    // No funds service at all: nothing can be checked, so it is refused too.
     await expect(payoutsFor(db!).markPaid(superAdmin, payout.id, {})).rejects.toMatchObject({
       status: 409,
     });
-    // Settled: the guard steps aside and the ordinary checks run (the fixture's account is
-    // verified), so the payout is recorded paid - once.
+    expect((await db!.payout.findUnique({ where: { id: payout.id } }))?.status).not.toBe('PAID');
+    // The provider settles: asking records the evidence, the guard steps aside and the ordinary
+    // checks run (the fixture's account is verified), so the payout is recorded paid - once.
     const settled = {
-      forPayout: async () => ({ settledMinor: 25_398, pendingMinor: 0, unknownMinor: 0 }),
+      refreshPayments: async (ids: string[]) => {
+        await db!.paymentProviderSettlement.createMany({
+          data: payments
+            .filter((p: { id: string }) => ids.includes(p.id))
+            .map((p: { id: string; amountMinor: number }) => ({
+              paymentId: p.id,
+              provider: 'razorpay',
+              settlementRef: 'setl_early_1',
+              amountMinor: p.amountMinor,
+              source: 'RAZORPAY_RECON',
+            })),
+        });
+      },
     };
     await payoutsFor(db!, settled).markPaid(superAdmin, payout.id, { reference: 'UTR-EARLY-1' });
     expect((await db!.payout.findUnique({ where: { id: payout.id } }))?.status).toBe('PAID');

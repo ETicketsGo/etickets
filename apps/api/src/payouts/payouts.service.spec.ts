@@ -1,3 +1,4 @@
+import { withSettledFunds } from './provider-funds.fixture';
 import { EventStatus, PayoutStatus, RefundStatus, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
@@ -44,6 +45,7 @@ function withTransaction<T extends object>(prisma: T) {
   if (p.payoutAllocation && !p.payoutAllocation.findMany) {
     p.payoutAllocation.findMany = jest.fn().mockResolvedValue([]);
   }
+  withSettledFunds(prisma);
   return Object.assign(prisma, {
     $executeRaw: jest.fn().mockResolvedValue(1),
     // The destination the payout would be paid into. VERIFIED unless a test says otherwise:

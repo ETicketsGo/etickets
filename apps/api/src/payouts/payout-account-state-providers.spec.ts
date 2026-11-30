@@ -1,3 +1,4 @@
+import { withSettledFunds } from './provider-funds.fixture';
 import { PayoutsService } from './payouts.service';
 
 /**
@@ -29,7 +30,7 @@ function service(f: Fixture) {
     venue: { findMany: async () => [] },
   };
   return new PayoutsService(
-    prisma as never,
+    withSettledFunds(prisma) as never,
     { assertMember: async () => undefined } as never,
     {} as never,
     {} as never,

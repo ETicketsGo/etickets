@@ -414,6 +414,11 @@ const HOLD_ACTOR: Record<string, { action: string; who: string }> = {
     action: 'Meet the conditions listed, or have someone who did not verify the account record it.',
     who: 'You (sole operator), or another staff member who may record payments',
   },
+  PROVIDER_FUNDS_PENDING: {
+    action:
+      'Do not send anything yet. Once the provider has paid the platform, press "Check with the provider" and record the transfer.',
+    who: 'Nobody yet: the payment provider (Razorpay or Stripe) settles first',
+  },
 };
 
 export function explainPayout(
@@ -501,12 +506,16 @@ export function payoutTimeline(
     createdAt: string;
     paidAt?: string | null;
     paidReference?: string | null;
-    hold?: unknown;
+    hold?: { code?: string } | null;
+    /** Recorded provider settlement evidence for an open payout (absent from older APIs). */
+    funds?: { proven: boolean; settledCount: number; paymentCount: number } | null;
   },
   fmt: Fmt,
 ): TimelineStep[] {
   const paid = p.status === 'PAID';
   const failed = p.status === 'FAILED';
+  const waitingForFunds = !paid && !failed && p.funds ? !p.funds.proven : false;
+  const otherHold = p.hold && p.hold.code !== 'PROVIDER_FUNDS_PENDING' ? p.hold : null;
   /*
     The transfer happens at the platform's bank, outside ETicketsGo, so the only evidence we hold
     is the record staff make afterwards. Until a payment is recorded, this step must not say the
@@ -530,18 +539,38 @@ export function payoutTimeline(
           key: 'transfer',
           label: 'Bank transfer',
           state: p.hold ? 'upcoming' : 'current',
-          detail: p.hold
-            ? 'Not sent: waiting for the hold to clear'
-            : "Not sent yet: send it from the platform's bank",
+          detail: waitingForFunds
+            ? "Not sent: waiting for the provider's money"
+            : p.hold
+              ? 'Not sent: waiting for the hold to clear'
+              : "Not sent yet: send it from the platform's bank",
         };
+  /*
+    The provider paying the platform is its own step: a payout is sent from the platform's bank,
+    so the buyers' money has to be there first. Shown when the API reports it (open payouts).
+  */
+  const funds: TimelineStep[] =
+    p.funds && !paid && !failed
+      ? [
+          {
+            key: 'funds',
+            label: 'Provider paid the platform',
+            state: p.funds.proven ? 'done' : 'current',
+            detail: p.funds.proven
+              ? 'Settlement recorded for every payment'
+              : `Waiting: ${p.funds.settledCount} of ${p.funds.paymentCount} payments settled`,
+          },
+        ]
+      : [];
   return [
     { key: 'raised', label: 'Payout raised', state: 'done', detail: fmt(p.createdAt) },
     {
       key: 'checks',
       label: 'Bank account and identity checks',
-      state: paid || failed ? 'done' : p.hold ? 'problem' : 'done',
-      detail: p.hold && !paid && !failed ? 'On hold' : null,
+      state: paid || failed ? 'done' : otherHold ? 'problem' : 'done',
+      detail: otherHold && !paid && !failed ? 'On hold' : null,
     },
+    ...funds,
     transfer,
     {
       key: 'recorded',

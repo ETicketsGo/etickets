@@ -138,8 +138,10 @@ export async function sell(
   orgId: string,
   eventId: string,
   amounts: { subtotalMinor: number; discountMinor?: number; organizerFeeMinor?: number },
+  /** `false` when the spec writes this booking's payment itself. */
+  options: { payment?: boolean } = {},
 ) {
-  return db.booking.create({
+  const booking = await db.booking.create({
     data: {
       organizationId: orgId,
       eventId,
@@ -162,6 +164,56 @@ export async function sell(
       confirmedAt: new Date(),
     },
   });
+  if (options.payment !== false) await settledPayment(db, booking);
+  return booking;
+}
+
+/** A booking a spec built itself, given its captured and settled payment. */
+export async function settledSale<B extends { id: string }>(
+  db: Client,
+  created: Promise<B>,
+): Promise<B> {
+  const booking = await created;
+  await settledPayment(db, booking);
+  return booking;
+}
+
+/**
+ * The booking's payment, captured by Razorpay and already settled to the platform, with the
+ * recorded evidence a payout is prepared and paid against. A sale in these specs is money the
+ * platform has; specs about the funds check write their own payments instead.
+ */
+export async function settledPayment(
+  db: Client,
+  sale: { id: string },
+  provider: 'razorpay' | 'stripe' = 'razorpay',
+) {
+  // Read back: a spec's own create may have selected only a few columns.
+  const booking = await db.booking.findUniqueOrThrow({
+    where: { id: sale.id },
+    select: { id: true, totalMinor: true, currency: true },
+  });
+  const payment = await db.payment.create({
+    data: {
+      bookingId: booking.id,
+      provider,
+      status: 'SUCCEEDED',
+      amountMinor: booking.totalMinor,
+      currency: booking.currency,
+      providerRef: `${provider === 'stripe' ? 'pi' : 'pay'}_fx_${booking.id}`,
+      paidAt: new Date(),
+    },
+  });
+  await db.paymentProviderSettlement.create({
+    data: {
+      paymentId: payment.id,
+      provider,
+      settlementRef: 'setl_fixture',
+      amountMinor: payment.amountMinor,
+      source: provider === 'stripe' ? 'STRIPE_BALANCE' : 'RAZORPAY_RECON',
+    },
+  });
+  return payment;
 }
 
 export async function refund(db: Client, orgId: string, bookingId: string, amountMinor: number) {
@@ -213,4 +265,111 @@ export async function cleanWorld(db: Client, world: World) {
   await db.organizerPayoutAccountVersion.deleteMany({ where: { organizationId: { in: orgs } } });
   await db.organizerPayoutAccount.deleteMany({ where: { organizationId: { in: orgs } } });
   await db.organization.deleteMany({ where: { id: { in: orgs } } });
+}
+
+/**
+ * A payout as a spec about something else (who may record it, which bank account it goes to)
+ * needs one: backed by a finished event's booking whose payment the provider has captured and
+ * settled, with the allocation that ties the two. Without that money behind it, recording the
+ * payout is refused for provider funds before any other rule is reached.
+ */
+export async function fundedPayout(
+  db: Client,
+  data: {
+    organizationId: string;
+    currency: string;
+    netMinor: number;
+    grossMinor?: number;
+    status?: string;
+  },
+) {
+  const tag = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const venue = await db.venue.create({
+    data: {
+      organizationId: data.organizationId,
+      name: `Funded ${tag}`,
+      city: 'Bengaluru',
+      country: 'India',
+    },
+  });
+  const event = await db.event.create({
+    data: {
+      organizationId: data.organizationId,
+      venueId: venue.id,
+      title: `Funded ${tag}`,
+      slug: `funded-${tag}`,
+      category: 'Music',
+      status: 'COMPLETED',
+    },
+  });
+  const session = await db.eventSession.create({
+    data: {
+      eventId: event.id,
+      startsAt: new Date(Date.now() - 90_000_000),
+      endsAt: new Date(Date.now() - 86_400_000),
+      status: 'COMPLETED',
+    },
+  });
+  const subtotal = Math.max(data.netMinor, 1);
+  const booking = await db.booking.create({
+    data: {
+      organizationId: data.organizationId,
+      eventId: event.id,
+      eventSessionId: session.id,
+      buyerName: 'Asha Rao',
+      buyerEmail: `asha+${tag}@example.test`,
+      status: 'CONFIRMED',
+      paymentMethod: 'ONLINE',
+      currency: data.currency,
+      feeMode: 'CUSTOMER_PAYS',
+      subtotalMinor: subtotal,
+      bookingFeeMinor: 0,
+      paymentFeeMinor: 0,
+      discountMinor: 0,
+      customerFeeMinor: 0,
+      organizerFeeMinor: 0,
+      taxMinor: 0,
+      totalMinor: subtotal,
+      holdExpiresAt: new Date(Date.now() - 172_800_000),
+      confirmedAt: new Date(Date.now() - 172_800_000),
+    },
+  });
+  await settledPayment(db, booking, data.currency.toUpperCase() === 'INR' ? 'razorpay' : 'stripe');
+  const payout = await db.payout.create({
+    data: {
+      organizationId: data.organizationId,
+      currency: data.currency,
+      netMinor: data.netMinor,
+      grossMinor: data.grossMinor ?? data.netMinor,
+      status: data.status ?? 'PENDING',
+      allocatedFrom: new Date(),
+    },
+  });
+  await db.payoutAllocation.create({
+    data: {
+      payoutId: payout.id,
+      bookingId: booking.id,
+      eventId: event.id,
+      currency: data.currency,
+      allocatedNetMinor: data.netMinor,
+      subtotalMinor: subtotal,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      refundShareMinor: 0,
+      bookingFeeMinor: 0,
+      paymentFeeMinor: 0,
+    },
+  });
+  return payout;
+}
+
+/** Removes what `fundedPayout` built, after the payouts themselves are gone. */
+export async function removeFundedPayouts(db: Client, organizationIds: string[]) {
+  const where = { organizationId: { in: organizationIds } };
+  await db.payoutAllocation.deleteMany({ where: { payout: where } });
+  await db.payout.deleteMany({ where });
+  await db.booking.deleteMany({ where });
+  await db.eventSession.deleteMany({ where: { event: where } });
+  await db.event.deleteMany({ where });
+  await db.venue.deleteMany({ where });
 }

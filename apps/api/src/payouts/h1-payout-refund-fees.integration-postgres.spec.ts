@@ -12,6 +12,7 @@ import {
   newClient,
   payoutsServiceFor,
   sell,
+  settledPayment,
 } from './payout-scoping.fixture';
 
 /**
@@ -92,12 +93,21 @@ describe('integration-real-postgres: H1 a payout deducts only the organizer shar
     eventId: string,
     amounts: { subtotalMinor: number; buyerFeesMinor: number; organizerFeeMinor?: number },
     sessionId?: string,
+    /** false: the test writes this booking's payment itself. */
+    payment = true,
   ) {
-    const b = await sell(db!, world, world.orgA, eventId, {
-      subtotalMinor: amounts.subtotalMinor,
-      organizerFeeMinor: amounts.organizerFeeMinor ?? 0,
-    });
-    return db!.booking.update({
+    const b = await sell(
+      db!,
+      world,
+      world.orgA,
+      eventId,
+      {
+        subtotalMinor: amounts.subtotalMinor,
+        organizerFeeMinor: amounts.organizerFeeMinor ?? 0,
+      },
+      { payment: false },
+    );
+    const updated = await db!.booking.update({
       where: { id: b.id },
       data: {
         bookingFeeMinor: amounts.buyerFeesMinor,
@@ -105,6 +115,8 @@ describe('integration-real-postgres: H1 a payout deducts only the organizer shar
         ...(sessionId ? { eventSessionId: sessionId } : {}),
       },
     });
+    if (payment) await settledPayment(db!, updated);
+    return updated;
   }
 
   /**
@@ -407,7 +419,13 @@ describe('integration-real-postgres: H1 a payout deducts only the organizer shar
     expectAllocationsExplain(p2);
 
     // ── Provider path, event a2: the provider settlement is released in period 1 ...
-    const providerSale = await sellWithFees(w, w.a2, { subtotalMinor, buyerFeesMinor });
+    const providerSale = await sellWithFees(
+      w,
+      w.a2,
+      { subtotalMinor, buyerFeesMinor },
+      undefined,
+      false,
+    );
     const providerPaymentId = `pay_h1_${stamp}_${seq}`;
     await db!.payment.create({
       data: {

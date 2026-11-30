@@ -1,3 +1,4 @@
+import { withSettledFunds } from './provider-funds.fixture';
 import { PayoutsService } from './payouts.service';
 
 /*
@@ -114,7 +115,7 @@ function make(
     if (over.member === false) throw new Error('TENANT_FORBIDDEN');
   });
   const svc = new PayoutsService(
-    prisma as never,
+    withSettledFunds(prisma) as never,
     { assertMember } as never,
     {} as never,
     {} as never,

@@ -10,10 +10,12 @@ import { AppException, ErrorCodes } from '../common/errors';
   Stripe when the balance becomes available. Paying an organizer before then pays them out of
   money the platform has not received.
 
-  This answers, for one payout, which of its payments the provider has settled. READ ONLY: GET
-  requests to the provider, nothing written anywhere, no key ever logged or returned. It is shown
-  on the payout's page before anyone records a transfer; a settlement can be generated (a ledger
-  record) before the funds arrive, but it is PAID only by a person, after looking at this.
+  This answers, for one payout, which of its payments the provider has settled. GET requests to
+  the provider only, no key ever logged or returned. The ONE thing it writes is the evidence: a
+  `PaymentProviderSettlement` row for each payment the provider has just said is settled, so the
+  answer is recorded once and not asked again (a settlement is final). Every payout - standard,
+  early, manual or automatic - is prepared and recorded only against that evidence: the holding
+  period is a policy, not proof that the money has arrived.
 
   Razorpay: the settlement reconciliation report, by day, from the first payment to today, matched
   on payment id. Stripe: each payment's balance transaction (available, or pending until a date).
@@ -28,6 +30,87 @@ export interface ProviderFundsItem {
   state: 'SETTLED' | 'PENDING' | 'UNKNOWN';
   /** Razorpay settlement id, or Stripe's available-on date. */
   detail: string | null;
+}
+
+/** Payments that carry money a payout depends on: captured, whatever happened to them since. */
+export const CAPTURED_PAYMENT_STATUSES = ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'] as const;
+
+/** What the recorded evidence says about a set of payments, without asking anybody. */
+export interface RecordedFunds {
+  paymentCount: number;
+  settledCount: number;
+  requiredMinor: number;
+  settledMinor: number;
+  /** Not proven settled: pending at the provider, or never answered. */
+  waitingMinor: number;
+  /** Payments with no recorded settlement, for a refresh to ask about. */
+  waitingPaymentIds: string[];
+  /** Bookings carrying money with no captured payment on record at all: nothing to prove. */
+  unbackedBookingCount: number;
+  /** Every booking has a captured payment, and the provider has settled every one of them. */
+  proven: boolean;
+}
+
+/** In words, for a person: what is still missing before this money may be paid out. */
+export function fundsWaitingMessage(
+  currency: string,
+  f: Omit<RecordedFunds, 'waitingPaymentIds'>,
+): string {
+  const cur = currency.toUpperCase();
+  const parts: string[] = [];
+  if (f.waitingMinor > 0 || f.settledCount < f.paymentCount) {
+    parts.push(
+      `the payment provider has not yet paid the platform for ${cur} ${(f.waitingMinor / 100).toFixed(2)} of it (${f.settledCount} of ${f.paymentCount} payments settled)`,
+    );
+  }
+  if (f.unbackedBookingCount > 0) {
+    parts.push(
+      `${f.unbackedBookingCount} booking(s) in it have no captured payment on record to match`,
+    );
+  }
+  if (parts.length === 0) parts.push('no captured payment on record matches it');
+  return `Waiting for provider funds: ${parts.join(', and ')}. Razorpay usually settles two working days after a payment, Stripe when the balance becomes available.`;
+}
+
+/**
+ * The recorded evidence alone, for a set of bookings: no provider is asked. Safe inside a
+ * transaction (no network) and cheap enough for every page that lists payouts. A refresh
+ * (`ProviderFundsService.forBookings` / `forPayout`) is what adds evidence.
+ */
+export async function recordedFunds(
+  client: Pick<PrismaService, 'payment'>,
+  bookingIds: string[],
+): Promise<RecordedFunds> {
+  const payments =
+    bookingIds.length === 0
+      ? []
+      : await client.payment.findMany({
+          where: {
+            bookingId: { in: bookingIds },
+            status: { in: CAPTURED_PAYMENT_STATUSES as unknown as never[] },
+          },
+          select: {
+            id: true,
+            bookingId: true,
+            amountMinor: true,
+            providerSettlement: { select: { paymentId: true } },
+          },
+        });
+  const settled = payments.filter((p) => p.providerSettlement);
+  const waiting = payments.filter((p) => !p.providerSettlement);
+  const sum = (rows: typeof payments) => rows.reduce((t, p) => t + p.amountMinor, 0);
+  const backed = new Set(payments.map((p) => p.bookingId));
+  const unbackedBookingCount = new Set(bookingIds.filter((id) => !backed.has(id))).size;
+  return {
+    paymentCount: payments.length,
+    settledCount: settled.length,
+    requiredMinor: sum(payments),
+    settledMinor: sum(settled),
+    waitingMinor: sum(waiting),
+    waitingPaymentIds: waiting.map((p) => p.id),
+    unbackedBookingCount,
+    proven: payments.length > 0 && waiting.length === 0 && unbackedBookingCount === 0,
+  };
 }
 
 export interface ProviderFundsReport {
@@ -89,26 +172,48 @@ export class ProviderFundsService {
     const payments = await this.prisma.payment.findMany({
       where: {
         bookingId: { in: bookingIds },
-        status: { in: ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'] as never[] },
+        status: { in: CAPTURED_PAYMENT_STATUSES as unknown as never[] },
       },
       select: {
+        id: true,
         provider: true,
         providerRef: true,
         providerPaymentIntentId: true,
         amountMinor: true,
         paidAt: true,
         booking: { select: { reference: true } },
+        providerSettlement: { select: { settlementRef: true } },
       },
     });
 
     const notes: string[] = [];
     const items: ProviderFundsItem[] = [];
-    const razorpay = payments.filter((p) => p.provider === 'razorpay');
-    const stripe = payments.filter((p) => p.provider === 'stripe');
-    const other = payments.filter((p) => p.provider !== 'razorpay' && p.provider !== 'stripe');
+    // Already proven: a settlement is final, so the provider is not asked again.
+    for (const p of payments.filter((x) => x.providerSettlement)) {
+      items.push({
+        bookingReference: p.booking?.reference ?? null,
+        provider: p.provider,
+        providerRef: p.providerRef,
+        amountMinor: p.amountMinor,
+        state: 'SETTLED',
+        detail: p.providerSettlement?.settlementRef ?? null,
+      });
+    }
+    const unproven = payments.filter((x) => !x.providerSettlement);
+    const razorpay = unproven.filter((p) => p.provider === 'razorpay');
+    const stripe = unproven.filter((p) => p.provider === 'stripe');
+    const other = unproven.filter((p) => p.provider !== 'razorpay' && p.provider !== 'stripe');
 
-    if (razorpay.length > 0) items.push(...(await this.razorpay(razorpay, now, notes)));
-    if (stripe.length > 0) items.push(...(await this.stripe(stripe, notes)));
+    if (razorpay.length > 0) {
+      const answers = await this.razorpay(razorpay, now, notes);
+      items.push(...answers);
+      await this.record(razorpay, answers, 'RAZORPAY_RECON');
+    }
+    if (stripe.length > 0) {
+      const answers = await this.stripe(stripe, notes);
+      items.push(...answers);
+      await this.record(stripe, answers, 'STRIPE_BALANCE');
+    }
     for (const p of other) {
       items.push({
         bookingReference: p.booking?.reference ?? null,
@@ -134,6 +239,50 @@ export class ProviderFundsService {
       items,
       notes,
     };
+  }
+
+  /** Ask the providers about exactly these payments, recording whatever they call settled. */
+  async refreshPayments(paymentIds: string[], now = new Date()): Promise<void> {
+    if (paymentIds.length === 0) return;
+    const rows = await this.prisma.payment.findMany({
+      where: { id: { in: paymentIds } },
+      select: { bookingId: true, currency: true },
+    });
+    if (rows.length === 0) return;
+    await this.forBookings(
+      rows.map((r) => r.bookingId),
+      rows[0].currency,
+      now,
+    );
+  }
+
+  /*
+    Write the evidence for what a provider has just called settled. `answers[i]` is the answer for
+    `payments[i]` (both provider readers keep the order). Insert-only and idempotent on the payment
+    id, so two refreshes racing write one row. A failure to record is logged and swallowed: the
+    answer shown is still right, and the next check simply asks again.
+  */
+  private async record(
+    payments: Array<{ id: string; provider: string }>,
+    answers: ProviderFundsItem[],
+    source: 'RAZORPAY_RECON' | 'STRIPE_BALANCE',
+  ): Promise<void> {
+    const data = payments
+      .map((p, i) => ({ p, a: answers[i] }))
+      .filter(({ a }) => a?.state === 'SETTLED')
+      .map(({ p, a }) => ({
+        paymentId: p.id,
+        provider: p.provider,
+        settlementRef: a.detail,
+        amountMinor: a.amountMinor,
+        source,
+      }));
+    if (data.length === 0) return;
+    try {
+      await this.prisma.paymentProviderSettlement.createMany({ data, skipDuplicates: true });
+    } catch (err) {
+      this.logger.warn(`provider settlement evidence not recorded: ${(err as Error).message}`);
+    }
   }
 
   private async get(url: string, auth: string): Promise<unknown> {

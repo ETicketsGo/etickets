@@ -37,7 +37,22 @@ import {
 } from './payout-account-safety';
 import { OpsAlertService } from '../ops/alerts/ops-alert.service';
 import { lockPayoutGeneration } from './payout-generate-lock';
-import { ProviderFundsService } from './provider-funds.service';
+import {
+  ProviderFundsService,
+  fundsWaitingMessage,
+  recordedFunds,
+  type RecordedFunds,
+} from './provider-funds.service';
+
+/** `RecordedFunds` as it leaves the server: totals, no payment ids. */
+export type PayoutFunds = Omit<RecordedFunds, 'waitingPaymentIds'>;
+
+/** Inside a preparation: some payments are unproven; ask the provider once, then try again. */
+class FundsRefreshNeeded extends Error {
+  constructor(readonly paymentIds: string[]) {
+    super('provider funds need a refresh');
+  }
+}
 import {
   calculateCurrencySettlement,
   organizerShareOfRefund,
@@ -429,6 +444,72 @@ export class PayoutsService {
     return events
       .map((e) => ({ id: e.id, title: e.title, holdDays: e.payoutHoldDays ?? terms.holdDays }))
       .filter((e) => e.holdDays < platformHold);
+  }
+
+  /**
+   * The recorded provider evidence for one payout's money (bookings it allocates with a
+   * subtotal). With `refresh`, payments still unproven are asked about first, which records any
+   * new settlement; without it nothing leaves the database.
+   */
+  private async fundsForPayout(
+    payoutId: string,
+    opts: { refresh: boolean } = { refresh: false },
+  ): Promise<RecordedFunds> {
+    const allocations = await this.prisma.payoutAllocation.findMany({
+      where: { payoutId, subtotalMinor: { gt: 0 } },
+      select: { bookingId: true },
+    });
+    const bookingIds = allocations.map((a) => a.bookingId);
+    const first = await recordedFunds(this.prisma, bookingIds);
+    if (!opts.refresh || first.proven || first.waitingPaymentIds.length === 0 || !this.funds) {
+      return first;
+    }
+    await this.funds.refreshPayments(first.waitingPaymentIds);
+    return recordedFunds(this.prisma, bookingIds);
+  }
+
+  /**
+   * Each open payout that sends money, with what the recorded evidence says about its funds.
+   * Totals only: the payment ids behind them stay on the server.
+   */
+  private async withFunds<P extends { id: string; status: string; netMinor: number }>(
+    payouts: P[],
+  ): Promise<Array<P & { funds: PayoutFunds | null }>> {
+    return Promise.all(
+      payouts.map(async (p) => {
+        if (!OPEN_PAYOUT_STATUSES.has(p.status) || p.netMinor <= 0) return { ...p, funds: null };
+        const { waitingPaymentIds: _ids, ...funds } = await this.fundsForPayout(p.id);
+        return { ...p, funds };
+      }),
+    );
+  }
+
+  /** The funds verdict for open payouts by id, for the desk. Recorded evidence only. */
+  async openPayoutFunds(payouts: Array<{ id: string; status: string; netMinor: number }>) {
+    const rows = await this.withFunds(payouts);
+    return new Map(rows.map((r) => [r.id, r.funds]));
+  }
+
+  /*
+    An open payout whose money the provider has not settled is ON HOLD on the admin list, in the
+    words the refusal uses, so nobody presses "Record transfer" only to be told no. Any other
+    hold (bank account, identity, who may record it) is named first: it has to be fixed too.
+  */
+  private async withFundsHold<
+    P extends { id: string; status: string; netMinor: number; currency: string; hold: unknown },
+  >(payouts: P[]) {
+    const funded = await this.withFunds(payouts);
+    return funded.map((p) =>
+      p.hold || !p.funds || p.funds.proven
+        ? p
+        : {
+            ...p,
+            hold: {
+              code: 'PROVIDER_FUNDS_PENDING',
+              message: fundsWaitingMessage(p.currency, p.funds),
+            } as unknown as P['hold'],
+          },
+    );
   }
 
   /** SOLE_OPERATOR_MODE: off unless exactly "on". */
@@ -1593,10 +1674,38 @@ export class PayoutsService {
     return this.raise(organizationId, undefined, { actorUserId: null, scheduledFor });
   }
 
+  /*
+    ── ONLY MONEY THE PROVIDER HAS PAID US ────────────────────────────────────────────
+    Every payout - the organizer's button, staff on the desk, the automatic run - is prepared
+    only from money the payment provider has settled to the platform, proven by a recorded
+    `PaymentProviderSettlement` per payment. The holding period is a policy, not evidence: a
+    short hold, a slow provider or a payment that never settled must not produce a payout that
+    looks ready to send.
+
+    The proof is read inside the payout transaction from the database alone (no network under
+    the lock). When something is unproven, the transaction writes nothing and says which payments
+    to ask about; they are asked about once, outside it, and the whole preparation runs again on
+    whatever evidence that produced.
+  */
   private async raise(
     organizationId: string,
     eventId: string | undefined,
     run: { actorUserId: string | null; scheduledFor: Date | null },
+  ) {
+    try {
+      return await this.raiseOnce(organizationId, eventId, run, false);
+    } catch (err) {
+      if (!(err instanceof FundsRefreshNeeded)) throw err;
+      if (this.funds) await this.funds.refreshPayments(err.paymentIds);
+      return this.raiseOnce(organizationId, eventId, run, true);
+    }
+  }
+
+  private async raiseOnce(
+    organizationId: string,
+    eventId: string | undefined,
+    run: { actorUserId: string | null; scheduledFor: Date | null },
+    fundsRefreshed: boolean,
   ) {
     /*
       ── ONE GENERATE AT A TIME, AND BOTH SCOPES READ TOGETHER ──────────────────────────
@@ -1705,13 +1814,48 @@ export class PayoutsService {
           payout.status === PayoutStatus.PENDING || payout.status === PayoutStatus.SCHEDULED,
       );
       const openCurrencies = new Set(open.map((payout) => payout.currency.toUpperCase()));
-      const due = overMinimum.filter((s) => !openCurrencies.has(s.currency));
-      if (due.length === 0) {
+      const unblocked = overMinimum.filter((s) => !openCurrencies.has(s.currency));
+      if (unblocked.length === 0) {
         throw new AppException(
           ErrorCodes.CONFLICT,
           'An open payout already covers every currency in this scope; finalize it before generating another.',
           HttpStatus.CONFLICT,
           { payoutIds: open.map((payout) => payout.id) },
+        );
+      }
+
+      // Provider funds (see `raise`). A clawback (net at or below zero) sends nothing, so it
+      // needs no funds and is always recorded.
+      const waiting: Array<{ currency: string; funds: RecordedFunds }> = [];
+      for (const s of unblocked) {
+        if (s.net <= 0) continue;
+        const bookingIds = (allocations.get(s.currency) ?? [])
+          .filter((d: AllocationDraft) => d.subtotalMinor > 0)
+          .map((d: AllocationDraft) => d.bookingId);
+        const funds = await recordedFunds(tx, bookingIds);
+        if (!funds.proven) waiting.push({ currency: s.currency, funds });
+      }
+      const askable = waiting.flatMap((w) => w.funds.waitingPaymentIds);
+      if (!fundsRefreshed && askable.length > 0) throw new FundsRefreshNeeded(askable);
+      const due = unblocked.filter((s) => !waiting.some((w) => w.currency === s.currency));
+      if (due.length === 0) {
+        const first = waiting[0];
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          `Nothing was prepared. ${fundsWaitingMessage(first.currency, first.funds)}`,
+          HttpStatus.CONFLICT,
+          {
+            reason: 'PROVIDER_FUNDS_PENDING',
+            waiting: waiting.map((w) => ({
+              currency: w.currency,
+              paymentCount: w.funds.paymentCount,
+              settledCount: w.funds.settledCount,
+              requiredMinor: w.funds.requiredMinor,
+              settledMinor: w.funds.settledMinor,
+              waitingMinor: w.funds.waitingMinor,
+              unbackedBookingCount: w.funds.unbackedBookingCount,
+            })),
+          },
         );
       }
 
@@ -1867,10 +2011,14 @@ export class PayoutsService {
       Role.ORGANIZER_OWNER,
       Role.ORGANIZER_MANAGER,
     ]);
-    return this.prisma.payout.findMany({
-      where: { organizationId },
-      orderBy: { createdAt: 'desc' },
-    });
+    // Each open payout says whether the provider has settled its money yet, so the organizer
+    // reads "waiting for the payment provider" instead of wondering why nothing has arrived.
+    return this.withFunds(
+      await this.prisma.payout.findMany({
+        where: { organizationId },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
   }
 
   /*
@@ -1896,7 +2044,7 @@ export class PayoutsService {
       orderBy: { createdAt: 'desc' },
       include: { organization: { select: { name: true } } },
     });
-    return this.withHolds(payouts, viewer);
+    return this.withFundsHold(await this.withHolds(payouts, viewer));
   }
 
   /*
@@ -1915,7 +2063,7 @@ export class PayoutsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Payout not found.', HttpStatus.NOT_FOUND);
     }
     const [[withHold], allocations, account, history] = await Promise.all([
-      this.withHolds([payout], viewer),
+      this.withHolds([payout], viewer).then((rows) => this.withFundsHold(rows)),
       this.prisma.payoutAllocation.findMany({
         where: { payoutId: id },
         orderBy: { createdAt: 'asc' },
@@ -2247,44 +2395,45 @@ export class PayoutsService {
     }
 
     /*
-      ── AN EARLY RELEASE WAITS FOR THE PROVIDER'S MONEY ─────────────────────────────────
-      The platform's holding period is long enough for the provider to settle every payment
-      before a payout falls due. A shorter hold (an early release a super admin approved) is
-      not: paying it before Razorpay or Stripe has settled would be the platform lending the
-      organizer its own money. So a payout holding early-released money is paid only once the
-      provider says every payment in it is settled; "unknown" is not settled.
+      ── EVERY TRANSFER WAITS FOR THE PROVIDER'S MONEY ───────────────────────────────────
+      The transfer is sent from the platform's bank account, which holds the buyers' money only
+      once Razorpay or Stripe has settled it. This used to be asked only of an early release, on
+      the theory that the standard hold is long enough; a hold is a policy, not evidence (it can
+      be set to 0, and a provider can be late). So every payout that sends money is recorded only
+      when each booking in it has a captured payment and each payment has recorded settlement
+      evidence. Unproven payments are asked about once, here; "unknown" is never settled.
     */
-    if (payout.status !== PayoutStatus.PAID) {
-      const early = await this.earlyReleasedEvents(payout);
-      if (early.length > 0) {
-        const report = this.funds ? await this.funds.forPayout(payoutId) : null;
-        if (!report || report.pendingMinor > 0 || report.unknownMinor > 0) {
-          await this.audit.record({
-            actorUserId: admin.id,
-            organizationId: payout.organizationId,
-            action: 'PAYOUT_PAID',
-            entityType: 'Payout',
-            entityId: payoutId,
-            metadata: {
-              outcome: 'REFUSED',
-              reasonCode: 'EARLY_RELEASE_FUNDS_NOT_SETTLED',
-              currency: payout.currency,
-              netMinor: payout.netMinor,
-              earlyEvents: early.map((e) => ({ eventId: e.id, holdDays: e.holdDays })),
-              settledMinor: report?.settledMinor ?? null,
-              pendingMinor: report?.pendingMinor ?? null,
-              unknownMinor: report?.unknownMinor ?? null,
-            },
-          });
-          throw new AppException(
-            ErrorCodes.CONFLICT,
-            report
-              ? `This payout includes money released early, and the payment provider has not yet settled ${payout.currency.toUpperCase()} ${((report.pendingMinor + report.unknownMinor) / 100).toFixed(2)} of the payments behind it. Nothing was recorded; try again once it has settled.`
-              : 'This payout includes money released early, and the provider settlement could not be checked. Nothing was recorded.',
-            HttpStatus.CONFLICT,
-            { reason: 'EARLY_RELEASE_FUNDS_NOT_SETTLED' },
-          );
-        }
+    if (payout.status !== PayoutStatus.PAID && payout.netMinor > 0) {
+      const funds = await this.fundsForPayout(payoutId, { refresh: true });
+      if (!funds.proven) {
+        const early = await this.earlyReleasedEvents(payout);
+        const reasonCode =
+          early.length > 0 ? 'EARLY_RELEASE_FUNDS_NOT_SETTLED' : 'PROVIDER_FUNDS_NOT_SETTLED';
+        await this.audit.record({
+          actorUserId: admin.id,
+          organizationId: payout.organizationId,
+          action: 'PAYOUT_PAID',
+          entityType: 'Payout',
+          entityId: payoutId,
+          metadata: {
+            outcome: 'REFUSED',
+            reasonCode,
+            currency: payout.currency,
+            netMinor: payout.netMinor,
+            earlyEvents: early.map((e) => ({ eventId: e.id, holdDays: e.holdDays })),
+            paymentCount: funds.paymentCount,
+            settledCount: funds.settledCount,
+            settledMinor: funds.settledMinor,
+            waitingMinor: funds.waitingMinor,
+            unbackedBookingCount: funds.unbackedBookingCount,
+          },
+        });
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          `Nothing was recorded: the money behind this payout is not settled yet. ${fundsWaitingMessage(payout.currency, funds)} Try again once it has settled.`,
+          HttpStatus.CONFLICT,
+          { reason: reasonCode },
+        );
       }
     }
 

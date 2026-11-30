@@ -42,7 +42,11 @@ import {
   type PanelMessage,
 } from '@/lib/provider-panel-messages';
 import { payoutSetupErrorMessage } from '@/lib/payout-setup-errors';
-import { settlementStatusWords } from '@/lib/manual-payouts';
+import {
+  settlementFundsNote,
+  settlementStatusLabel,
+  settlementStatusWords,
+} from '@/lib/manual-payouts';
 import { settlementReadiness } from '@/lib/settlement-readiness';
 import { downloadCsv, minorAsDecimal, toCsv, type CsvCell } from '@/lib/csv';
 import { BankAccount } from './bank-account';
@@ -148,7 +152,19 @@ function PayoutsInner() {
     {
       key: 'status',
       header: 'Status',
-      render: (p) => <StatusBadge status={p.status} label={settlementStatusWords(p.status)} />,
+      render: (p) => {
+        const note = settlementFundsNote(p);
+        return (
+          <div className="space-y-1">
+            <StatusBadge status={p.status} label={settlementStatusLabel(p)} />
+            {note ? (
+              <p className="max-w-[16rem] text-caption text-text-muted" data-testid="funds-note">
+                {note}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
     },
     { key: 'paid', header: 'Paid', render: (p) => (p.paidAt ? dateOnly(p.paidAt) : '—') },
     {
@@ -233,7 +249,9 @@ function PayoutsInner() {
           {summaryQ.data
             ? ` (${summaryQ.data.holdDays} day${summaryQ.data.holdDays === 1 ? '' : 's'})`
             : ''}{' '}
-          has passed. Refunds from that event come off the settlement that covers it.
+          has passed, and is sent once the payment provider (Razorpay or Stripe) has paid the
+          buyers&rsquo; money to ETicketsGo. Refunds from that event come off the settlement that
+          covers it.
         </p>
         {(summaryQ.data?.currencies ?? []).length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2" data-testid="settlement-position">

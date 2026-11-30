@@ -3,6 +3,8 @@ import {
   bankOwnership,
   isManualRupeePayout,
   manualPayoutLine,
+  settlementFundsNote,
+  settlementStatusLabel,
   settlementStatusWords,
 } from './manual-payouts';
 
@@ -173,5 +175,25 @@ describe('payout status while a changed legal identity waits for review', () => 
     );
     expect(view.heading).toMatch(/Correct your legal details/);
     expect(view.lines[0].payoutsTone).toBe('bad');
+  });
+});
+
+describe('settlement waiting for the payment provider', () => {
+  const waiting = {
+    status: 'PENDING',
+    currency: 'INR',
+    funds: { proven: false, settledCount: 6, paymentCount: 15 },
+  };
+  it('says the provider has not paid yet, with how many payments are in', () => {
+    expect(settlementStatusLabel(waiting)).toBe('Waiting for the payment provider');
+    expect(settlementFundsNote(waiting)).toMatch(/^6 of 15 payments received/);
+  });
+  it('falls back to the plain status once the money is in, or once paid', () => {
+    const proven = { ...waiting, funds: { ...waiting.funds, proven: true } };
+    expect(settlementStatusLabel(proven)).toBe('Waiting to be paid');
+    expect(settlementFundsNote(proven)).toBeNull();
+    expect(settlementStatusLabel({ status: 'PAID', funds: null })).toBe('Paid');
+    expect(settlementFundsNote({ status: 'PAID', currency: 'INR', funds: null })).toBeNull();
+    expect(settlementStatusLabel({ status: 'PENDING' })).toBe('Waiting to be paid');
   });
 });
