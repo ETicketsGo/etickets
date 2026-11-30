@@ -81,6 +81,18 @@ function make(over: { account?: Record<string, unknown> | null; status?: string 
           metadata: { netMinor: 553500, currency: 'INR', internal: { secret: 'x' } },
           actor: { email: 'owner@example.test' },
         },
+        {
+          action: 'PAYOUT_PAID',
+          createdAt: new Date('2026-12-06T12:00:00Z'),
+          metadata: { netMinor: 553500, currency: 'INR', paidReference: 'UTR777' },
+          actor: { email: 'admin@example.test' },
+        },
+        {
+          action: 'PAYOUT_PAID',
+          createdAt: new Date('2026-12-06T11:00:00Z'),
+          metadata: { outcome: 'REFUSED', reasonCode: 'DESTINATION_PENDING_VERIFICATION' },
+          actor: { email: 'admin@example.test' },
+        },
       ]),
     },
     booking: {
@@ -160,6 +172,20 @@ describe('admin payout detail', () => {
         at: new Date('2026-12-06T10:00:00Z'),
         actorEmail: 'owner@example.test',
         details: { netMinor: 553500, currency: 'INR' },
+      },
+      {
+        action: 'PAYOUT_PAID',
+        at: new Date('2026-12-06T12:00:00Z'),
+        actorEmail: 'admin@example.test',
+        // The payment's bank reference, audited as paidReference, reaches the page.
+        details: { reference: 'UTR777', netMinor: 553500, currency: 'INR' },
+      },
+      {
+        action: 'PAYOUT_PAID',
+        at: new Date('2026-12-06T11:00:00Z'),
+        actorEmail: 'admin@example.test',
+        // A refusal keeps its outcome, so the page never shows it as a payment.
+        details: { outcome: 'REFUSED', reasonCode: 'DESTINATION_PENDING_VERIFICATION' },
       },
     ]);
   });
