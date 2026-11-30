@@ -190,9 +190,9 @@ export function explainSettlement(
       title: 'Ready: no payout raised yet',
       why: "The holding period has passed. The organizer's earnings are payable but no bank-transfer payout has been raised for them.",
       action: ctx.autoGenerate
-        ? 'Automatic generation is on: the next settlement run raises the payout. The organizer can also generate it now.'
-        : 'The organizer generates the settlement in their console (Payouts, then Generate settlement). Automatic generation is off in Settlement terms.',
-      who: 'The organizer',
+        ? 'Automatic preparation is on: the next settlement run prepares the payout. Staff can also prepare it now on Admin > Payouts, or the organizer can Generate settlement.'
+        : 'Prepare it on Admin > Payouts (Organizers to pay), or the organizer can Generate settlement in their console. Automatic preparation is off in Settlement terms.',
+      who: 'A staff member with payout permission, or the organizer',
       when: null,
     };
   }
@@ -320,11 +320,16 @@ export function settlementTimeline(
         key: 'raised',
         label: 'Payout raised',
         state: raised ? 'done' : holdOver ? 'current' : 'upcoming',
-        detail: raised ? null : holdOver ? 'Waiting for the organizer to generate it' : null,
+        detail: raised
+          ? null
+          : holdOver
+            ? 'Waiting to be prepared (Admin > Payouts, or the organizer)'
+            : null,
       },
       {
         key: 'paid',
-        label: 'Paid by bank transfer',
+        // Only a recorded payment is evidence that money went out; until then it is still to send.
+        label: paid ? 'Paid by bank transfer' : 'Bank transfer',
         state: paid
           ? 'done'
           : ledger.failed.length > 0 && !raised
@@ -332,7 +337,12 @@ export function settlementTimeline(
             : raised
               ? 'current'
               : 'upcoming',
-        detail: paid && last?.paidAt ? ctx.fmt(last.paidAt) : null,
+        detail:
+          paid && last?.paidAt
+            ? ctx.fmt(last.paidAt)
+            : raised && !paid
+              ? 'Prepared: not sent yet'
+              : null,
       },
     );
     return steps;
@@ -486,11 +496,44 @@ export function explainPayout(
 }
 
 export function payoutTimeline(
-  p: { status: string; createdAt: string; paidAt?: string | null; hold?: unknown },
+  p: {
+    status: string;
+    createdAt: string;
+    paidAt?: string | null;
+    paidReference?: string | null;
+    hold?: unknown;
+  },
   fmt: Fmt,
 ): TimelineStep[] {
   const paid = p.status === 'PAID';
   const failed = p.status === 'FAILED';
+  /*
+    The transfer happens at the platform's bank, outside ETicketsGo, so the only evidence we hold
+    is the record staff make afterwards. Until a payment is recorded, this step must not say the
+    money was sent: a prepared payout is money still to send.
+  */
+  const transfer: TimelineStep = paid
+    ? {
+        key: 'transfer',
+        label: 'Bank transfer sent',
+        state: 'done',
+        detail: p.paidReference ? `UTR ${p.paidReference}` : 'Recorded with its bank reference',
+      }
+    : failed
+      ? {
+          key: 'transfer',
+          label: 'Bank transfer failed',
+          state: 'problem',
+          detail: 'Recorded as returned or failed',
+        }
+      : {
+          key: 'transfer',
+          label: 'Bank transfer',
+          state: p.hold ? 'upcoming' : 'current',
+          detail: p.hold
+            ? 'Not sent: waiting for the hold to clear'
+            : "Not sent yet: send it from the platform's bank",
+        };
   return [
     { key: 'raised', label: 'Payout raised', state: 'done', detail: fmt(p.createdAt) },
     {
@@ -499,12 +542,7 @@ export function payoutTimeline(
       state: paid || failed ? 'done' : p.hold ? 'problem' : 'done',
       detail: p.hold && !paid && !failed ? 'On hold' : null,
     },
-    {
-      key: 'transfer',
-      label: 'Bank transfer sent',
-      state: paid ? 'done' : failed ? 'problem' : p.hold ? 'upcoming' : 'current',
-      detail: paid ? null : failed ? 'Returned or failed' : 'Sent outside ETicketsGo',
-    },
+    transfer,
     {
       key: 'recorded',
       label: 'Recorded as paid',
