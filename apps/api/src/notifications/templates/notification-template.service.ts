@@ -641,6 +641,31 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   },
 
   [NotificationType.PAYOUT_PAID]: (l, p) => {
+    /*
+      A payment recorded as already made outside the console (PhonePe, UPI, NEFT...) carries
+      `methodCode`. It must not say "paid to your bank account ... can take a working day": it
+      has already arrived, possibly not in a bank account, and no transfer will follow.
+    */
+    const code = str(p, 'methodCode');
+    if (code || str(p, 'method')) {
+      // "Other" names nothing, so the sentence leaves the method out rather than say "by Other".
+      const known = ['UPI', 'PHONEPE', 'NEFT', 'IMPS', 'RTGS', 'BANK_TRANSFER'];
+      const method =
+        code === 'OTHER'
+          ? ''
+          : known.includes(code)
+            ? t(l, `emails.PAYOUT_PAID.methods.${code}`)
+            : str(p, 'method');
+      const values = {
+        amount: moneyValue(l, p, 'amountMinor'),
+        method: optional(l, 'payoutMethod', { method }),
+        reference: optional(l, 'externalPayoutReference', { reference: str(p, 'reference') }),
+      };
+      return {
+        subject: t(l, 'emails.PAYOUT_PAID.subject', values),
+        body: t(l, 'emails.PAYOUT_PAID.bodyExternal', values),
+      };
+    }
     const values = {
       amount: moneyValue(l, p, 'amountMinor'),
       reference: optional(l, 'payoutReference', { reference: str(p, 'reference') }),

@@ -3346,6 +3346,7 @@ export class PayoutsService {
           currency,
           reference,
           method: EXTERNAL_METHOD_LABEL[input.method],
+          methodCode: input.method,
         })
         .catch(() => undefined);
     }

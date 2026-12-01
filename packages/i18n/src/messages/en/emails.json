@@ -295,7 +295,9 @@
     "accessLink": " Open your tickets here, no account needed: {link}",
     "nothingToRefund": " The booking was free, so no money was taken and there is nothing to refund.",
     "accountTicketsLink": " See your tickets in your account: {link}",
-    "payoutReference": " with bank reference {reference}"
+    "payoutReference": " with bank reference {reference}",
+    "payoutMethod": " by {method}",
+    "externalPayoutReference": " (reference {reference})"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -380,6 +382,15 @@
   },
   "PAYOUT_PAID": {
     "subject": "Paid: {amount}",
-    "body": "We have paid {amount} to your bank account{reference}. It can take up to one working day to appear in your account. Open Payouts to see the settlement and every booking it covers."
+    "body": "We have paid {amount} to your bank account{reference}. It can take up to one working day to appear in your account. Open Payouts to see the settlement and every booking it covers.",
+    "bodyExternal": "We have recorded {amount} paid to you directly{method}{reference}. This payment has already been made, so no further transfer will follow for the bookings it covers. Open Payouts to see every booking it covers.",
+    "methods": {
+      "UPI": "UPI",
+      "PHONEPE": "PhonePe",
+      "NEFT": "NEFT",
+      "IMPS": "IMPS",
+      "RTGS": "RTGS",
+      "BANK_TRANSFER": "bank transfer"
+    }
   }
 }
