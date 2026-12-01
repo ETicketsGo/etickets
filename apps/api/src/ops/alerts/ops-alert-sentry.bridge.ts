@@ -46,6 +46,7 @@ function areaOf(kind: OpsAlertKind): string {
   if (kind === 'BILLING_PRICE_MISMATCH') return 'billing';
   if (kind === 'PILOT_AUTO_PAUSED') return 'pilot';
   if (kind === 'BACKUP_UNHEALTHY' || kind === 'BACKUP_RECOVERED') return 'backups';
+  if (kind === 'REDIS_FOREIGN_NAMESPACE') return 'infrastructure';
   return 'security';
 }
 

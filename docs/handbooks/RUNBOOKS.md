@@ -138,6 +138,26 @@ the `holds` queue:
 - Note: hold expiry also runs **lazily** inside `BookingsService.create` for the
   session being booked, so the customer flow is correct even if the worker is down.
 
+## Keys from another environment in Redis
+
+Every key is written under `etg:<app_env>:`. The worker's daily `redis-namespace-check` job
+(also run a minute after each worker start) SCANs `etg:*` and raises a `REDIS_FOREIGN_NAMESPACE`
+ops alert when it finds any other root, for example `etg:qa:` keys in production. It never
+deletes anything.
+
+1. Find the cause before touching keys. For every service in the environment, compare
+   `APP_ENV` with the Railway environment (QA = `QA`, UAT = `UAT`, PROD = `PRODUCTION`) and
+   check which Redis `REDIS_URL` resolves to. The API and worker now refuse to start when the
+   two disagree (`common/environment-consistency.ts`), so a live mismatch shows as a crashed
+   deploy whose log says `Refusing to start: APP_ENV is ...`.
+2. Check that nothing is writing them: `CLIENT LIST` shows no client named for that
+   environment, and `OBJECT IDLETIME` on the keys is days, not seconds.
+3. Export the exact key list (name, type, TTL, idle time; no values) and keep it with the
+   change record.
+4. Delete them one by one by exact name (`DEL <key>` per listed key) after owner approval.
+   Never `FLUSHDB`/`FLUSHALL`, never a pattern delete. Re-scan: the foreign root count is 0 and
+   this environment's own repeatable jobs (`etg:<env>:bull:holds:repeat`) are unchanged.
+
 ## Feature-flag toggles
 
 Flags resolve from `packages/shared-types/src/features.ts` with env overrides.

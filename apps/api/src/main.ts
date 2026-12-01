@@ -11,8 +11,16 @@ import { AppModule } from './app.module';
 import { quietBootLogger } from './common/quiet-boot-logger';
 import { applyHttpTimeouts, resolveHttpTimeouts } from './common/http-timeouts';
 import { swaggerVisibility } from './common/swagger-visibility';
+import { environmentConsistency } from './common/environment-consistency';
 
 async function bootstrap(): Promise<void> {
+  // Before anything connects: a process whose APP_ENV disagrees with the platform would use
+  // another environment's Redis namespace and queues (common/environment-consistency.ts).
+  const consistency = environmentConsistency();
+  if (!consistency.ok) {
+    new Logger('Bootstrap').error(`Refusing to start: ${consistency.reason}`);
+    process.exit(1);
+  }
   const app = await NestFactory.create(AppModule, {
     bufferLogs: false,
     rawBody: true,
