@@ -1,4 +1,4 @@
-import type { PayoutSummary } from '@eticketsgo/web-kit';
+import { summaryFigures, type PayoutSummary } from '@eticketsgo/web-kit';
 
 /*
   ── CAN I GENERATE A SETTLEMENT, AND IF NOT, WHEN? ────────────────────────────────────────
@@ -51,9 +51,32 @@ export function settlementReadiness(
   const earliestByCurrency: Record<string, string> = {};
   for (const u of upcoming) earliestByCurrency[u.currency] ??= u.payableFrom;
 
-  // Anything to settle, including money owed back (a negative net), is the API's to handle.
-  const ready = summary.currencies.some((c) => c.net !== 0);
+  // Money owed back (a negative net), or money past its hold AND settled by the payment provider.
+  const ready = summary.currencies.some(
+    (c) => c.net < 0 || (c.net > 0 && summaryFigures(c).status === 'READY'),
+  );
   if (ready) return { canGenerate: true, reason: null, upcoming, earliestByCurrency };
+
+  /*
+    Past the holding period, but the payment provider has not yet paid ETicketsGo for all of it:
+    the API refuses a settlement until it has. Say so here instead of letting the button fail.
+  */
+  const waiting = summary.currencies
+    .filter((c) => c.net > 0)
+    .map((c) => summaryFigures(c))
+    .find((f) => f.waitingForProvider);
+  if (waiting) {
+    return {
+      canGenerate: false,
+      reason: `Waiting for the payment provider: ${waiting.settledCount} of ${waiting.paymentCount} payments have reached ETicketsGo${
+        waiting.expectedBy && !waiting.overdue
+          ? `, the rest expected by about ${fmt(waiting.expectedBy)}`
+          : ''
+      }. You can generate the settlement once all of them have arrived.`,
+      upcoming,
+      earliestByCurrency,
+    };
+  }
 
   const first = upcoming[0];
   return {

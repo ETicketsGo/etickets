@@ -295,7 +295,9 @@
     "accessLink": " Consultez vos billets ici, aucun compte requis : {link}",
     "nothingToRefund": " La réservation était gratuite : aucun montant n'a été perçu et il n'y a rien à rembourser.",
     "accountTicketsLink": " Consultez vos billets dans votre compte : {link}",
-    "payoutReference": " avec la référence bancaire {reference}"
+    "payoutReference": " avec la référence bancaire {reference}",
+    "payoutMethod": " par {method}",
+    "externalPayoutReference": " (référence {reference})"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -380,6 +382,15 @@
   },
   "PAYOUT_PAID": {
     "subject": "Versé : {amount}",
-    "body": "Nous avons versé {amount} à votre compte bancaire{reference}. Il peut falloir jusqu’à un jour ouvrable pour qu’il apparaisse dans votre compte. Ouvrez Versements pour voir le règlement et chaque réservation qu’il couvre."
+    "body": "Nous avons versé {amount} à votre compte bancaire{reference}. Il peut falloir jusqu’à un jour ouvrable pour qu’il apparaisse dans votre compte. Ouvrez Versements pour voir le règlement et chaque réservation qu’il couvre.",
+    "bodyExternal": "Nous avons enregistré {amount} qui vous a été versé directement{method}{reference}. Ce paiement a déjà été effectué : aucun autre virement ne suivra pour les réservations qu’il couvre. Ouvrez Versements pour voir chaque réservation qu’il couvre.",
+    "methods": {
+      "UPI": "UPI",
+      "PHONEPE": "PhonePe",
+      "NEFT": "NEFT",
+      "IMPS": "IMPS",
+      "RTGS": "RTGS",
+      "BANK_TRANSFER": "virement bancaire"
+    }
   }
 }

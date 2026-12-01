@@ -49,6 +49,24 @@ export interface RecordedFunds {
   unbackedBookingCount: number;
   /** Every booking has a captured payment, and the provider has settled every one of them. */
   proven: boolean;
+  /**
+   * When the last waiting payment should settle, ESTIMATED from its capture date: two working
+   * days (Monday to Friday; bank holidays are not known here). Null when nothing is waiting or no
+   * capture date is on record. A guide for a person, never a reason to treat money as received.
+   */
+  expectedBy: string | null;
+}
+
+/** Capture date plus two working days (Mon-Fri), as YYYY-MM-DD. Bank holidays not known. */
+export function estimatedSettlementDate(capturedAt: Date): string {
+  const d = new Date(capturedAt.getTime());
+  let added = 0;
+  while (added < 2) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.getUTCDay();
+    if (day !== 0 && day !== 6) added += 1;
+  }
+  return d.toISOString().slice(0, 10);
 }
 
 /** In words, for a person: what is still missing before this money may be paid out. */
@@ -69,7 +87,13 @@ export function fundsWaitingMessage(
     );
   }
   if (parts.length === 0) parts.push('no captured payment on record matches it');
-  return `Waiting for provider funds: ${parts.join(', and ')}. Razorpay usually settles two working days after a payment, Stripe when the balance becomes available.`;
+  const overdue = !!f.expectedBy && f.expectedBy < new Date().toISOString().slice(0, 10);
+  const expected = !f.expectedBy
+    ? ''
+    : overdue
+      ? ` It was expected by about ${f.expectedBy} and is overdue: check with the provider.`
+      : ` Expected by about ${f.expectedBy} (estimate).`;
+  return `Waiting for provider funds: ${parts.join(', and ')}. Razorpay usually settles two working days after a payment, Stripe when the balance becomes available.${expected}`;
 }
 
 /**
@@ -93,6 +117,8 @@ export async function recordedFunds(
             id: true,
             bookingId: true,
             amountMinor: true,
+            paidAt: true,
+            createdAt: true,
             providerSettlement: { select: { paymentId: true } },
           },
         });
@@ -110,7 +136,17 @@ export async function recordedFunds(
     waitingPaymentIds: waiting.map((p) => p.id),
     unbackedBookingCount,
     proven: payments.length > 0 && waiting.length === 0 && unbackedBookingCount === 0,
+    expectedBy: latestExpected(waiting),
   };
+}
+
+function latestExpected(waiting: Array<{ paidAt?: Date | null; createdAt?: Date | null }>) {
+  let latest: Date | null = null;
+  for (const p of waiting) {
+    const at = p.paidAt ?? p.createdAt ?? null;
+    if (at && (!latest || at > latest)) latest = at;
+  }
+  return latest ? estimatedSettlementDate(latest) : null;
 }
 
 export interface ProviderFundsReport {

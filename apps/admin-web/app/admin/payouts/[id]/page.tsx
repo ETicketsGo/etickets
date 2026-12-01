@@ -41,6 +41,7 @@ import { MoneyStatusPill } from '@/components/money-status';
 import { ExplanationPanel, FinanceTimeline, MoneySection } from '@/components/finance-ui';
 import { FailPayoutDialog, MarkPaidDialog, destinationWords } from '@/components/payout-dialogs';
 import { Blockers, RevealBankDetails, Step, Steps } from '@/components/pay-steps';
+import { ExternalPaymentCard } from '@/components/external-payout';
 import { explainPayout, payoutTimeline } from '@/lib/finance-explain';
 import { missingDutyNote, useHolds } from '@/lib/capabilities';
 import { payoutRowAction } from '@/lib/payout-row-action';
@@ -125,15 +126,19 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
           <span className="flex items-center gap-2">
             <MoneyStatusPill entity="payout" status={payout.status} />
             {payout.soleOperator ? <Badge tone="warning">Sole operator</Badge> : null}
+            {payout.origin === 'EXTERNAL' ? <Badge tone="info">Paid outside</Badge> : null}
           </span>
         }
       />
 
       <ExplanationPanel explanation={explanation} />
 
-      <Card title="Where it is">
-        <FinanceTimeline steps={payoutTimeline(payout, recordedAt)} label="Payout progress" />
-      </Card>
+      {/* A payment made outside the console went by its own rail, not through these bank steps. */}
+      {payout.origin !== 'EXTERNAL' ? (
+        <Card title="Where it is">
+          <FinanceTimeline steps={payoutTimeline(payout, recordedAt)} label="Payout progress" />
+        </Card>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <MoneySection
@@ -166,133 +171,139 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
             },
           ]}
         />
-        <Card title="Paid into">
-          {dest ? (
-            <div className="space-y-3 text-sm" data-testid="payout-destination">
-              <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
-                <dt className="text-text-muted">Account holder</dt>
-                <dd className="text-text-primary">{dest.holderName}</dd>
-                <dt className="text-text-muted">Bank</dt>
-                <dd className="text-text-primary">{dest.bankName}</dd>
-                <dt className="text-text-muted">{cur === 'INR' ? 'IFSC' : 'Bank code'}</dt>
-                <dd className="font-mono text-text-primary">{dest.bankCode}</dd>
-                <dt className="text-text-muted">Account</dt>
-                <dd className="font-mono text-text-primary">ending {dest.accountLast4}</dd>
-              </dl>
-              <ul className="space-y-1 text-caption">
-                <Check
-                  ok={!!dest.verifiedAt}
-                  yes={`Verified ${dest.verifiedAt ? recordedAt(dest.verifiedAt) : ''}${dest.verificationMethod ? ` (${dest.verificationMethod.toLowerCase().replace(/_/g, ' ')})` : ''}`}
-                  no={dest.rejectedAt ? 'Rejected by staff' : 'Not verified yet'}
-                />
-                <Check
-                  ok={dest.confirmedByOrganizer}
-                  yes="Confirmed by the organizer (this version)"
-                  no="Not confirmed by the organizer for this version"
-                />
-                <Check
-                  ok={!dest.disputedAt}
-                  yes="Not disputed"
-                  no="Disputed by the organizer: nothing can be paid into it"
-                />
-              </ul>
-              <p className="text-caption text-text-muted">
-                The full number is shown only when you press &ldquo;View verified bank
-                details&rdquo; in step 2 below, with a reason; every view is recorded.
+        {payout.origin !== 'EXTERNAL' ? (
+          <Card title="Paid into">
+            {dest ? (
+              <div className="space-y-3 text-sm" data-testid="payout-destination">
+                <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
+                  <dt className="text-text-muted">Account holder</dt>
+                  <dd className="text-text-primary">{dest.holderName}</dd>
+                  <dt className="text-text-muted">Bank</dt>
+                  <dd className="text-text-primary">{dest.bankName}</dd>
+                  <dt className="text-text-muted">{cur === 'INR' ? 'IFSC' : 'Bank code'}</dt>
+                  <dd className="font-mono text-text-primary">{dest.bankCode}</dd>
+                  <dt className="text-text-muted">Account</dt>
+                  <dd className="font-mono text-text-primary">ending {dest.accountLast4}</dd>
+                </dl>
+                <ul className="space-y-1 text-caption">
+                  <Check
+                    ok={!!dest.verifiedAt}
+                    yes={`Verified ${dest.verifiedAt ? recordedAt(dest.verifiedAt) : ''}${dest.verificationMethod ? ` (${dest.verificationMethod.toLowerCase().replace(/_/g, ' ')})` : ''}`}
+                    no={dest.rejectedAt ? 'Rejected by staff' : 'Not verified yet'}
+                  />
+                  <Check
+                    ok={dest.confirmedByOrganizer}
+                    yes="Confirmed by the organizer (this version)"
+                    no="Not confirmed by the organizer for this version"
+                  />
+                  <Check
+                    ok={!dest.disputedAt}
+                    yes="Not disputed"
+                    no="Disputed by the organizer: nothing can be paid into it"
+                  />
+                </ul>
+                <p className="text-caption text-text-muted">
+                  The full number is shown only when you press &ldquo;View verified bank
+                  details&rdquo; in step 2 below, with a reason; every view is recorded.
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-status-warning">
+                No {cur} bank account on file for this organizer.
               </p>
-            </div>
-          ) : (
-            <p className="text-sm text-status-warning">
-              No {cur} bank account on file for this organizer.
-            </p>
-          )}
-        </Card>
+            )}
+          </Card>
+        ) : null}
       </div>
 
-      <Card title="Pay this organizer">
-        <Steps label="Paying this payout">
-          <Step n={1} title="Prepare the payout" state="done">
-            <p>
-              Prepared {recordedAt(payout.createdAt)}: {m(payout.netMinor)} covering{' '}
-              {payout.allocations.length} booking{payout.allocations.length === 1 ? '' : 's'}{' '}
-              (listed below, with a statement to download). No money moved.
-            </p>
-          </Step>
-          <Step
-            n={2}
-            title="Transfer the money from the platform's bank"
-            state={
-              payout.status === 'PAID'
-                ? 'done'
-                : payout.status === 'FAILED'
-                  ? 'todo'
-                  : action === 'HELD'
-                    ? 'blocked'
-                    : 'current'
-            }
-          >
-            {payout.status === 'PAID' ? (
-              <p>Sent.</p>
-            ) : payout.status === 'FAILED' ? (
+      {payout.origin === 'EXTERNAL' ? (
+        <ExternalPaymentCard payout={payout} />
+      ) : (
+        <Card title="Pay this organizer">
+          <Steps label="Paying this payout">
+            <Step n={1} title="Prepare the payout" state="done">
               <p>
-                This transfer failed. Its money is owed again and goes into the organizer&rsquo;s
-                next payout; prepare it again from the organizer&rsquo;s payout page.
+                Prepared {recordedAt(payout.createdAt)}: {m(payout.netMinor)} covering{' '}
+                {payout.allocations.length} booking{payout.allocations.length === 1 ? '' : 's'}{' '}
+                (listed below, with a statement to download). No money moved.
               </p>
-            ) : (
-              <>
+            </Step>
+            <Step
+              n={2}
+              title="Transfer the money from the platform's bank"
+              state={
+                payout.status === 'PAID'
+                  ? 'done'
+                  : payout.status === 'FAILED'
+                    ? 'todo'
+                    : action === 'HELD'
+                      ? 'blocked'
+                      : 'current'
+              }
+            >
+              {payout.status === 'PAID' ? (
+                <p>Sent.</p>
+              ) : payout.status === 'FAILED' ? (
                 <p>
-                  Send exactly <strong className="text-text-primary">{m(payout.netMinor)}</strong>{' '}
-                  by {cur.toUpperCase() === 'INR' ? 'NEFT or IMPS' : 'ACH or wire'} to{' '}
-                  {destinationWords(dest) ?? "the organizer's verified account"}. ETicketsGo does
-                  not send it; you do, from the bank.
+                  This transfer failed. Its money is owed again and goes into the organizer&rsquo;s
+                  next payout; prepare it again from the organizer&rsquo;s payout page.
                 </p>
-                {payout.hold ? <Blockers items={[payout.hold]} /> : null}
-                {dest ? (
-                  <RevealBankDetails
-                    accountId={dest.id}
-                    amount={m(payout.netMinor)}
-                    disabled={action === 'HELD'}
-                  />
-                ) : null}
-              </>
-            )}
-          </Step>
-          <Step
-            n={3}
-            title="Record the transfer"
-            state={
-              payout.status === 'PAID'
-                ? 'done'
-                : action === 'PAYABLE'
-                  ? 'current'
-                  : action === 'HELD'
-                    ? 'blocked'
-                    : 'todo'
-            }
-          >
-            {payout.status === 'PAID' ? (
-              <p>
-                Recorded {payout.paidAt ? recordedAt(payout.paidAt) : ''}
-                {payout.paidReference ? ` with bank reference ${payout.paidReference}` : ''}.
-              </p>
-            ) : payout.status === 'FAILED' ? null : (
-              <>
-                <p>
-                  After the bank confirms it: the bank&rsquo;s reference (UTR), the amount typed
-                  again, and your authenticator code. Only then is the payout paid, and only once.
-                </p>
-                {action === 'PAYABLE' ? (
-                  <Button onClick={() => setPaying(true)}>Record bank transfer…</Button>
-                ) : action === 'MISSING_DUTY' ? (
-                  <p className="text-text-muted">
-                    {missingDutyNote('mark payouts paid', 'PAYOUT_EXECUTE')}
+              ) : (
+                <>
+                  <p>
+                    Send exactly <strong className="text-text-primary">{m(payout.netMinor)}</strong>{' '}
+                    by {cur.toUpperCase() === 'INR' ? 'NEFT or IMPS' : 'ACH or wire'} to{' '}
+                    {destinationWords(dest) ?? "the organizer's verified account"}. ETicketsGo does
+                    not send it; you do, from the bank.
                   </p>
-                ) : null}
-              </>
-            )}
-          </Step>
-        </Steps>
-      </Card>
+                  {payout.hold ? <Blockers items={[payout.hold]} /> : null}
+                  {dest ? (
+                    <RevealBankDetails
+                      accountId={dest.id}
+                      amount={m(payout.netMinor)}
+                      disabled={action === 'HELD'}
+                    />
+                  ) : null}
+                </>
+              )}
+            </Step>
+            <Step
+              n={3}
+              title="Record the transfer"
+              state={
+                payout.status === 'PAID'
+                  ? 'done'
+                  : action === 'PAYABLE'
+                    ? 'current'
+                    : action === 'HELD'
+                      ? 'blocked'
+                      : 'todo'
+              }
+            >
+              {payout.status === 'PAID' ? (
+                <p>
+                  Recorded {payout.paidAt ? recordedAt(payout.paidAt) : ''}
+                  {payout.paidReference ? ` with bank reference ${payout.paidReference}` : ''}.
+                </p>
+              ) : payout.status === 'FAILED' ? null : (
+                <>
+                  <p>
+                    After the bank confirms it: the bank&rsquo;s reference (UTR), the amount typed
+                    again, and your authenticator code. Only then is the payout paid, and only once.
+                  </p>
+                  {action === 'PAYABLE' ? (
+                    <Button onClick={() => setPaying(true)}>Record bank transfer…</Button>
+                  ) : action === 'MISSING_DUTY' ? (
+                    <p className="text-text-muted">
+                      {missingDutyNote('mark payouts paid', 'PAYOUT_EXECUTE')}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </Step>
+          </Steps>
+        </Card>
+      )}
 
       <ProviderFunds payoutId={payout.id} currency={cur} />
 

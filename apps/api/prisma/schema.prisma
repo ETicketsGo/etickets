@@ -265,6 +265,34 @@ enum PayoutStatus {
   FAILED
 }
 
+/// How a payout came to exist. LEDGER: prepared from the settlement ledger and paid afterwards
+/// (organizer Generate, desk Prepare, the automatic run). EXTERNAL: a payment the platform had
+/// ALREADY made outside the console (UPI, PhonePe, a bank transfer), recorded afterwards against
+/// specific bookings with its evidence in ExternalPayoutRecord. Both live in the same ledger,
+/// so a booking is paid once whichever way it was paid.
+enum PayoutOrigin {
+  LEDGER
+  EXTERNAL
+}
+
+/// The rail an externally made payment went over.
+enum ExternalPayoutMethod {
+  UPI
+  PHONEPE
+  NEFT
+  IMPS
+  RTGS
+  BANK_TRANSFER
+  OTHER
+}
+
+/// Whose money an externally made payment was. OWNER_FUNDED is an advance from the owner's own
+/// account, tracked until the company reimburses it.
+enum ExternalPayoutFunding {
+  COMPANY
+  OWNER_FUNDED
+}
+
 // ─────────── Stripe Connect marketplace (US) ───────────
 
 // An organizer's connected-account onboarding state, synchronised from Stripe's
@@ -2437,6 +2465,81 @@ model Payment {
 /// evidence. This row IS the evidence: written once, when Razorpay's settlement report or
 /// Stripe's balance transaction says so, and never edited. No row means "not proven", whatever
 /// the date. Older releases never read this table, so it is safe to roll back across.
+/// The evidence of a payment made to an organizer OUTSIDE the console, recorded afterwards.
+///
+/// Recording is not paying: nothing here moves money. A Super Admin, with recent MFA, states a
+/// transfer that already happened, its reference and its receipt; the payout it belongs to is
+/// written PAID with allocations to the bookings it covers, so those bookings are never paid
+/// again by a prepared payout or the automatic run. The provider's own settlement of the buyers'
+/// payments is tracked separately (PaymentProviderSettlement) and is not implied by this row.
+///
+/// Immutable once written (a trigger refuses updates) except for the one-time reimbursement
+/// fields of an owner-funded advance. A record made in error is corrected by marking its payout
+/// FAILED with a reason, which returns its bookings to the unpaid pool; this row stays.
+model ExternalPayoutRecord {
+  payoutId               String                @id
+  payout                 Payout                @relation(fields: [payoutId], references: [id], onDelete: Cascade)
+  method                 ExternalPayoutMethod
+  /// What OTHER was ("Paytm", "cheque"). Null for the named methods.
+  methodDetail           String?
+  /// The transaction reference as the payer's app or bank showed it.
+  reference              String
+  /// The reference upper-cased with spaces and dashes removed: one reference records one payment.
+  referenceKey           String                @unique
+  /// When the money actually left, as the payer states it (not when it was recorded).
+  paidAt                 DateTime
+  amountMinor            Int
+  currency               String
+  fundingSource          ExternalPayoutFunding
+  /// Who received it, as named on the receipt.
+  beneficiaryName        String
+  /// The UPI id, phone or masked account it went to, as on the receipt.
+  beneficiaryAccount     String
+  reason                 String
+  receiptId              String                @unique
+  receipt                ExternalPayoutReceipt @relation(fields: [receiptId], references: [id])
+  recordedById           String
+  recordedAt             DateTime              @default(now())
+  /// Owner-funded only: when, how and by whom the company paid the owner back. Set once.
+  reimbursedAt           DateTime?
+  reimbursementReference String?
+  reimbursedById         String?
+
+  @@index([fundingSource, reimbursedAt])
+}
+
+/// A payment receipt (screenshot or PDF) uploaded before an external payout is recorded. Kept in
+/// Postgres: a few per month, small, and never public. Immutable (trigger).
+model ExternalPayoutReceipt {
+  id           String                @id @default(cuid())
+  uploadedById String
+  fileName     String
+  /// Detected from the file's own bytes, never taken from the upload's claim.
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  bytes        Bytes
+  createdAt    DateTime              @default(now())
+  record       ExternalPayoutRecord?
+}
+
+/// The latest answer the payment provider gave about an organizer's unpaid money, per currency,
+/// so the console shows the verified state after a reload instead of asking again. The per-payment
+/// proof is PaymentProviderSettlement; this is only the summary of the last check.
+model ProviderFundsCheck {
+  organizationId String
+  currency       String
+  checkedAt      DateTime
+  checkedById    String?
+  paymentCount   Int
+  settledCount   Int
+  settledMinor   Int
+  pendingMinor   Int
+  unknownMinor   Int
+
+  @@id([organizationId, currency])
+}
+
 model PaymentProviderSettlement {
   paymentId     String   @id
   payment       Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
@@ -2598,7 +2701,11 @@ model Payout {
   /// Recorded paid under founder-operated controls: the person who verified the bank account
   /// also recorded the payment (organizer confirmation, 48 h, evidence, attestation). Shown as
   /// "Sole operator" in admin payout history and audited as PAYOUT_PAID_SOLE_OPERATOR.
-  soleOperator  Boolean @default(false)
+  soleOperator  Boolean               @default(false)
+  /// LEDGER unless this records a payment already made outside the console (see PayoutOrigin).
+  origin        PayoutOrigin          @default(LEDGER)
+  /// The evidence of an EXTERNAL payout; null for every LEDGER payout.
+  external      ExternalPayoutRecord?
 
   allocations   PayoutAllocation[]
   /// When this payout started recording which bookings it is made of.

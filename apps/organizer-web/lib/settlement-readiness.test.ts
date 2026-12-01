@@ -62,6 +62,30 @@ describe('settlementReadiness', () => {
     );
   });
 
+  it('turns Generate off while the payment provider has not paid for all of it', () => {
+    const waiting = {
+      ...currency(553500),
+      ready: 0,
+      funds: {
+        paymentCount: 15,
+        settledCount: 6,
+        requiredMinor: 564570,
+        settledMinor: 244188,
+        waitingMinor: 320382,
+        unbackedBookingCount: 0,
+        proven: false,
+        expectedBy: '2099-12-02',
+      },
+    };
+    const r = settlementReadiness(summary({ currencies: [waiting] }), fmt);
+    expect(r.canGenerate).toBe(false);
+    expect(r.reason).toBe(
+      'Waiting for the payment provider: 6 of 15 payments have reached ETicketsGo, the rest expected by about 2099-12-02. You can generate the settlement once all of them have arrived.',
+    );
+    const settled = { ...waiting, ready: 553500, funds: { ...waiting.funds, proven: true } };
+    expect(settlementReadiness(summary({ currencies: [settled] }), fmt).canGenerate).toBe(true);
+  });
+
   it('says there is nothing to settle when nothing is held either', () => {
     const r = settlementReadiness(summary({ heldRevenue: [] }), fmt);
     expect(r.canGenerate).toBe(false);

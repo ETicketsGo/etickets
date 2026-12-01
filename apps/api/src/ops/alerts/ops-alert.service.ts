@@ -51,6 +51,8 @@ export type OpsAlertKind =
   | 'SOLE_OPERATOR_PAYOUT'
   /** An organizer owner disputed a payout bank account: every payout into it is held. */
   | 'PAYOUT_ACCOUNT_DISPUTED'
+  /** A payment already made outside the console (UPI, PhonePe, a bank transfer) was recorded. */
+  | 'EXTERNAL_PAYOUT_RECORDED'
   /*
     Database backups (ops/backup-alert.service.ts). The monitor decides WHEN to mail from the
     state it records (a change, a daily reminder, a recovery); the throttle is only the backstop.
@@ -140,6 +142,8 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   SOLE_OPERATOR_PAYOUT: PER_ENTITY_THROTTLE_MS,
   // Keyed by account version: one email per dispute.
   PAYOUT_ACCOUNT_DISPUTED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by payout: one email per recorded external payment.
+  EXTERNAL_PAYOUT_RECORDED: PER_ENTITY_THROTTLE_MS,
   // Keyed by the set of problems. Fifteen minutes so an undelivered email is retried at the
   // monitor's next check; duplicates are prevented by the monitor's recorded state, not this.
   BACKUP_UNHEALTHY: DEFAULT_THROTTLE_MS,

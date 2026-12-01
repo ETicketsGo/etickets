@@ -147,6 +147,11 @@ function SettlementView({
         description={`${detail.organization?.name ?? 'Organizer'} · event earnings in ${cur.toUpperCase()}`}
         breadcrumbs={[{ label: 'Settlements', href: '/admin/settlements' }, { label: title }]}
         meta={<MoneyStatusPill entity="settlement" status={detail.status} />}
+        action={
+          <ButtonLink href={`/admin/payouts/organizations/${detail.organizationId}`} size="sm">
+            Pay organizer
+          </ButtonLink>
+        }
       />
 
       <ExplanationPanel explanation={explanation}>

@@ -23,6 +23,8 @@ import {
   PageHeader,
   Skeleton,
   errorMessage,
+  EXTERNAL_PAYOUT_METHOD_LABEL,
+  deskFigures,
   money,
   moneyFractionDigits,
   recordedAt,
@@ -35,6 +37,7 @@ import { MoneyStatusPill } from '@/components/money-status';
 import { Blockers, Step, Steps } from '@/components/pay-steps';
 import { EventHoldCard } from '@/components/event-hold';
 import { useHolds } from '@/lib/capabilities';
+import { useMayRecordExternal } from '@/components/external-payout';
 
 export default function OrganizerPayoutPage() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -71,6 +74,7 @@ function OrganizerPayoutView({ data }: { data: PayoutDeskOrganization }) {
       ) : (
         data.rows.map((r) => <CurrencyDesk key={r.currency} row={r} data={data} />)
       )}
+      <EventHolds data={data} />
       <PayoutHistory data={data} />
     </div>
   );
@@ -120,8 +124,17 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
       void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] });
     },
   });
+  // A provider check records any new settlement evidence: re-read the desk so the status follows.
+  const checkFunds = async () => {
+    await funds.refetch();
+    void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] });
+  };
   const open = r.openPayouts[0];
-  const hard = r.blockers.filter((b) => b.code !== 'HELD' && b.code !== 'OPEN_DISPUTE');
+  const mayRecordExternal = useMayRecordExternal();
+  const fig = deskFigures(r);
+  const hard = r.blockers.filter(
+    (b) => b.code !== 'HELD' && b.code !== 'OPEN_DISPUTE' && b.code !== 'PROVIDER_FUNDS_PENDING',
+  );
   const waitingForFunds = r.nextStep === 'WAIT_FOR_FUNDS';
   const canPrepare = r.nextStep === 'PREPARE' && mayManage;
   const account = data.accounts.find((a) => a.currency.toUpperCase() === cur);
@@ -169,11 +182,41 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
           title="Where it stands"
           testId={`desk-position-${cur}`}
           lines={[
-            { label: 'Available for payout', value: m(r.availableMinor), strong: true },
-            { label: 'Held (holding period)', value: m(r.heldMinor) },
-            { label: 'Prepared, waiting for the transfer', value: m(r.inPayoutMinor) },
+            { label: 'Organizer earnings (net)', value: m(r.netEarningsMinor) },
             { label: 'Already paid', value: m(r.paidMinor) },
+            ...(fig.paidExternally
+              ? [
+                  {
+                    label: 'of which paid outside the console',
+                    value: m(fig.paidExternally),
+                    note: 'Recorded from a payment already made (UPI, PhonePe, bank transfer).',
+                  },
+                ]
+              : []),
             { label: 'Outstanding balance', value: m(r.outstandingMinor), strong: true },
+            { label: 'Held (holding period)', value: m(r.heldMinor) },
+            {
+              label: 'Past the holding period',
+              value: m(r.availableMinor),
+              note: 'Eligible by the holding period. Paid only once the provider has paid the platform.',
+            },
+            ...(fig.waitingForProvider
+              ? [
+                  {
+                    label: 'Waiting for provider funds',
+                    value: `${fig.settledCount} of ${fig.paymentCount} payments settled`,
+                    note: `Customer payments not yet settled: ${money(fig.waitingMinor, cur)}.${
+                      fig.expectedBy
+                        ? fig.overdue
+                          ? ` Expected by about ${fig.expectedBy}: overdue, check with the provider.`
+                          : ` Expected by about ${fig.expectedBy} (estimate).`
+                        : ''
+                    }`,
+                  },
+                ]
+              : []),
+            { label: 'Ready to prepare now', value: m(fig.ready), strong: true },
+            { label: 'Prepared, waiting for the transfer', value: m(r.inPayoutMinor) },
           ]}
         />
       </div>
@@ -186,9 +229,9 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
             size="sm"
             variant="outline"
             loading={funds.isFetching}
-            onClick={() => void funds.refetch()}
+            onClick={() => void checkFunds()}
           >
-            {funds.data ? 'Refresh' : 'Check with the provider'}
+            {funds.data || r.lastFundsCheck ? 'Check again' : 'Check with the provider'}
           </Button>
         }
       >
@@ -222,6 +265,34 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
           </div>
         ) : funds.isError ? (
           <p className="text-sm text-status-error">{errorMessage(funds.error)}</p>
+        ) : r.lastFundsCheck ? (
+          <div className="space-y-2 text-sm" data-testid={`desk-funds-last-${cur}`}>
+            <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-3">
+              <div>
+                <dt className="text-caption text-text-muted">Received by the platform</dt>
+                <dd className="font-semibold tabular-nums text-text-primary">
+                  {money(r.lastFundsCheck.settledMinor, cur)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-caption text-text-muted">Pending with the provider</dt>
+                <dd className="font-semibold tabular-nums text-text-primary">
+                  {money(r.lastFundsCheck.pendingMinor, cur)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-caption text-text-muted">Not confirmed</dt>
+                <dd className="font-semibold tabular-nums text-text-primary">
+                  {money(r.lastFundsCheck.unknownMinor, cur)}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-caption text-text-muted">
+              Last verified {recordedAt(r.lastFundsCheck.checkedAt)}:{' '}
+              {r.lastFundsCheck.settledCount} of {r.lastFundsCheck.paymentCount} payments settled.
+              Settled payments are kept as evidence; check again for the rest.
+            </p>
+          </div>
         ) : (
           <p className="text-sm text-text-muted">
             Ask Razorpay or Stripe whether they have paid the platform for this money yet. A payout
@@ -250,7 +321,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                   ? 'done'
                   : r.nextStep === 'PREPARE'
                     ? 'current'
-                    : hard.length
+                    : hard.length || fig.waitingForProvider
                       ? 'blocked'
                       : 'todo'
               }
@@ -267,10 +338,23 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                 </p>
               ) : (
                 <>
-                  <p>
-                    One payout of everything available ({m(r.availableMinor)}), every booking listed
-                    on its statement. No money moves.
-                  </p>
+                  {fig.waitingForProvider ? (
+                    <p className="font-medium text-text-primary" data-testid={`desk-wait-${cur}`}>
+                      Waiting for provider funds: {fig.settledCount} of {fig.paymentCount} payments
+                      settled, {money(fig.waitingMinor, cur)} still with the provider
+                      {fig.expectedBy
+                        ? fig.overdue
+                          ? ` (expected by about ${fig.expectedBy}: overdue, check with the provider)`
+                          : ` (expected by about ${fig.expectedBy})`
+                        : ''}
+                      . A payout can be prepared once all of them have settled.
+                    </p>
+                  ) : (
+                    <p>
+                      One payout of everything ready ({m(fig.ready || r.availableMinor)}), every
+                      booking listed on its statement. No money moves.
+                    </p>
+                  )}
                   <Button disabled={!canPrepare} onClick={() => setConfirm(true)}>
                     Prepare payout…
                   </Button>
@@ -305,6 +389,28 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
               </p>
             </Step>
           </Steps>
+          {!open && r.outstandingMinor > 0 ? (
+            <div className="space-y-1 border-t border-border pt-3 text-sm">
+              <p className="text-text-secondary">
+                Already paid this organizer outside ETicketsGo (UPI, PhonePe, a bank transfer)?
+                Record it against the bookings it covered so they are not paid again. Nothing is
+                sent.
+              </p>
+              {mayRecordExternal ? (
+                <ButtonLink
+                  href={`/admin/payouts/organizations/${r.organizationId}/external?currency=${cur}`}
+                  variant="outline"
+                  size="sm"
+                >
+                  Record a payment already made…
+                </ButtonLink>
+              ) : (
+                <p className="text-caption text-text-muted">
+                  Recording one needs a Super Admin with the payout-execute duty.
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       </Card>
 
@@ -333,7 +439,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
       <Dialog
         open={confirm}
         onClose={() => setConfirm(false)}
-        title={`Prepare a payout of ${m(r.availableMinor)}?`}
+        title={`Prepare a payout of ${m(fig.ready || r.availableMinor)}?`}
         footer={
           <>
             <Button
@@ -390,7 +496,22 @@ function PayoutHistory({ data }: { data: PayoutDeskOrganization }) {
                 {money(p.netMinor, p.currency)} · {recordedAt(p.createdAt)}
               </Link>
               <span className="flex items-center gap-2 text-text-secondary">
-                {p.paidReference ? <span>UTR {p.paidReference}</span> : null}
+                {p.origin === 'EXTERNAL' ? (
+                  <Badge tone="info">
+                    Paid outside
+                    {p.external ? ` · ${EXTERNAL_PAYOUT_METHOD_LABEL[p.external.method]}` : ''}
+                  </Badge>
+                ) : null}
+                {p.external?.fundingSource === 'OWNER_FUNDED' ? (
+                  <Badge tone={p.external.reimbursedAt ? 'success' : 'warning'}>
+                    {p.external.reimbursedAt ? 'Owner reimbursed' : 'Owner advance'}
+                  </Badge>
+                ) : null}
+                {p.paidReference ? (
+                  <span>
+                    {p.origin === 'EXTERNAL' ? 'Ref' : 'UTR'} {p.paidReference}
+                  </span>
+                ) : null}
                 <MoneyStatusPill entity="payout" status={p.status} />
               </span>
             </li>
@@ -418,5 +539,31 @@ function PayoutHistory({ data }: { data: PayoutDeskOrganization }) {
         </p>
       ) : null}
     </Card>
+  );
+}
+
+/** Every event with its own holding period: the terms that actually apply to it. */
+function EventHolds({ data }: { data: PayoutDeskOrganization }) {
+  const holds = data.eventHolds ?? [];
+  if (holds.length === 0) return null;
+  return (
+    <div data-testid="desk-event-holds">
+      <Card title="Event holding periods">
+        <ul className="divide-y divide-border text-sm">
+          {holds.map((h) => (
+            <li
+              key={h.eventId}
+              className="flex flex-wrap items-baseline justify-between gap-2 py-2"
+            >
+              <span className="text-text-primary">{h.eventTitle}</span>
+              <span className="text-text-secondary">
+                {h.holdDays} day{h.holdDays === 1 ? '' : 's'} (organizer terms {data.terms.holdDays}
+                ){h.reason ? ` · ${h.reason}` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
   );
 }

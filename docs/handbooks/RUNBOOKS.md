@@ -196,6 +196,36 @@ the signed-webhook path only.
 
 ---
 
+## Record a payment already made to an organizer
+
+Use this only when money has ALREADY left outside ETicketsGo (UPI, PhonePe, NEFT, IMPS, RTGS or
+another bank transfer) and you hold the receipt. Recording sends nothing.
+
+1. Admin > Payouts > the organizer's "Pay organizer" page > "Record a payment already made…".
+2. Choose the bookings the payment covered (all of them for a full payment, a subset for a partial
+   one). The amount you type must equal what those bookings are owed, to the paisa.
+3. Enter the method, the transaction reference exactly as on the receipt, when it was paid, whose
+   money it was (company, or the owner's own as an advance), who received it, why, and attach the
+   receipt (PDF or picture, 5 MB). Confirm it was already paid; your authenticator code is asked.
+
+What it does: writes a PAID payout (origin EXTERNAL) with allocations to those bookings, an
+immutable evidence row and an audit entry `PAYOUT_RECORDED_EXTERNAL`; mails the ops inbox
+(`EXTERNAL_PAYOUT_RECORDED`) and tells the organizer. Those bookings are never prepared again,
+by hand or by the automatic run. The payment provider's own settlement of the buyers' payments
+is NOT marked received; it is still tracked per payment and shown on the payout.
+
+Refused: anyone but a Super Admin with PAYOUT_EXECUTE; the organizer's own members; a reference
+or receipt already used; bookings already paid, in a prepared payout or under an open chargeback;
+an amount above (or not equal to) what the chosen bookings are owed; a future payment date.
+
+Mistakes: the record cannot be edited. If it was wrong, record the payout as failed ("Returned by
+the bank…") with the reason; its bookings return to the unpaid pool and the record stays as
+history. An owner-funded advance shows as owed to the owner until "Record reimbursement to the
+owner…" is used on the payout (once).
+
+Rollback: migration `20261202120000_external_payout` is additive. An older release reads an
+EXTERNAL payout as an ordinary PAID payout with allocations, so nobody is paid twice.
+
 ## Planned — not yet built
 
 These are **not** implemented; documented so their absence is a decision, not a

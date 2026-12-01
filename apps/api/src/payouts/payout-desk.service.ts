@@ -47,8 +47,35 @@ export interface DeskRow {
   /** Fees the organizer bore plus their share of refunds and lost chargebacks. */
   organizerDeductionsMinor: number;
   netEarningsMinor: number;
-  /** Payable now: finished, past its holding period, not in a payout. */
+  /** Past the holding period and not in a payout (provider funds aside). */
   availableMinor: number;
+  /**
+   * What may actually be prepared now: `availableMinor` once the provider has settled every
+   * payment in it, else 0. "Available" is a holding-period fact; "ready" also needs the money.
+   */
+  readyMinor: number;
+  /** The recorded provider evidence for `availableMinor`. Null when nothing is available. */
+  availableFunds: {
+    paymentCount: number;
+    settledCount: number;
+    requiredMinor: number;
+    settledMinor: number;
+    waitingMinor: number;
+    unbackedBookingCount: number;
+    proven: boolean;
+    expectedBy: string | null;
+  } | null;
+  /** The last time somebody asked the provider (persisted), with its answer. */
+  lastFundsCheck: {
+    checkedAt: string;
+    paymentCount: number;
+    settledCount: number;
+    settledMinor: number;
+    pendingMinor: number;
+    unknownMinor: number;
+  } | null;
+  /** Of `paidMinor`, paid outside the console and recorded afterwards. */
+  paidExternallyMinor: number;
   heldMinor: number;
   inPayoutMinor: number;
   paidMinor: number;
@@ -90,7 +117,7 @@ export class PayoutDeskService {
     if (owed.length === 0) return { asOf: ov.asOf, rows: [] as DeskRow[] };
     const orgIds = [...new Set(owed.map((o) => o.organizationId))];
 
-    const [fees, refunds, orgs, disputes, openPayouts] = await Promise.all([
+    const [fees, refunds, orgs, disputes, openPayouts, checks] = await Promise.all([
       this.prisma.booking.groupBy({
         by: ['organizationId', 'currency', 'feeMode'],
         where: {
@@ -146,8 +173,10 @@ export class PayoutDeskService {
         },
         orderBy: { createdAt: 'asc' },
       }),
+      this.prisma.providerFundsCheck.findMany({ where: { organizationId: { in: orgIds } } }),
     ]);
     const key = (o: string, c: string) => `${o}|${c.toUpperCase()}`;
+    const checkBy = new Map(checks.map((c) => [key(c.organizationId, c.currency), c]));
     const statusOf = new Map(orgs.map((o) => [o.id, o.status]));
 
     // The organizer's own settlement summary: what is payable now and what is held until when.
@@ -233,6 +262,19 @@ export class PayoutDeskService {
             : undefined,
         });
       }
+      // Nothing prepared yet: the money past its hold is ready only once the provider has paid.
+      const availableFunds = available > 0 ? (sc?.funds ?? null) : null;
+      const awaitingFunds = open.length === 0 && availableFunds !== null && !availableFunds.proven;
+      if (awaitingFunds) {
+        blockers.push({
+          code: 'PROVIDER_FUNDS_PENDING',
+          message: fundsWaitingMessage(cur, availableFunds),
+          action: {
+            label: 'Check with the provider',
+            href: `/admin/payouts/organizations/${o.organizationId}?currency=${cur}#provider-funds`,
+          },
+        });
+      }
       const unfunded = open.filter((p) => fundsBy.get(p.id)?.proven === false);
       if (unfunded.length > 0) {
         const f = fundsBy.get(unfunded[0].id)!;
@@ -287,7 +329,9 @@ export class PayoutDeskService {
           : available > 0
             ? hard
               ? 'RESOLVE'
-              : 'PREPARE'
+              : awaitingFunds
+                ? 'WAIT_FOR_FUNDS'
+                : 'PREPARE'
             : heldMinor > 0
               ? 'WAIT'
               : 'NONE';
@@ -304,6 +348,22 @@ export class PayoutDeskService {
         organizerDeductionsMinor: organizerFee + refundShare,
         netEarningsMinor: o.earnedMinor,
         availableMinor: available,
+        readyMinor: open.length === 0 && !hard && !awaitingFunds ? available : 0,
+        availableFunds,
+        lastFundsCheck: (() => {
+          const c = checkBy.get(k);
+          return c
+            ? {
+                checkedAt: c.checkedAt.toISOString(),
+                paymentCount: c.paymentCount,
+                settledCount: c.settledCount,
+                settledMinor: c.settledMinor,
+                pendingMinor: c.pendingMinor,
+                unknownMinor: c.unknownMinor,
+              }
+            : null;
+        })(),
+        paidExternallyMinor: sc?.paidExternally ?? 0,
         heldMinor,
         inPayoutMinor: inPayout,
         paidMinor: o.paidMinor,
@@ -338,7 +398,7 @@ export class PayoutDeskService {
     if (!org) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Organizer not found.', HttpStatus.NOT_FOUND);
     }
-    const [{ rows }, payouts, accounts, terms] = await Promise.all([
+    const [{ rows }, payouts, accounts, terms, eventHolds] = await Promise.all([
       this.list(viewer, [organizationId]),
       this.prisma.payout.findMany({
         where: { organizationId },
@@ -353,6 +413,16 @@ export class PayoutDeskService {
           paidAt: true,
           paidReference: true,
           eventId: true,
+          origin: true,
+          external: {
+            select: {
+              method: true,
+              methodDetail: true,
+              fundingSource: true,
+              paidAt: true,
+              reimbursedAt: true,
+            },
+          },
         },
       }),
       this.prisma.organizerPayoutAccount.findMany({
@@ -370,10 +440,23 @@ export class PayoutDeskService {
         },
       }),
       this.settings.effectiveFor(organizationId),
+      // Every event with its own holding period, so the effective terms are on the page.
+      this.prisma.event.findMany({
+        where: { organizationId, payoutHoldDays: { not: null } },
+        select: { id: true, title: true, payoutHoldDays: true, payoutHoldReason: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
     ]);
     return {
       organization: org,
       terms: { holdDays: terms.holdDays, autoGenerate: terms.autoGenerate },
+      eventHolds: eventHolds.map((e) => ({
+        eventId: e.id,
+        eventTitle: e.title,
+        holdDays: e.payoutHoldDays,
+        reason: e.payoutHoldReason ?? null,
+      })),
       rows,
       payouts,
       accounts,
@@ -385,7 +468,11 @@ export class PayoutDeskService {
    * out yet (available, held, or prepared and waiting). Asked live, read only; unknown is never
    * "received".
    */
-  async providerFunds(organizationId: string, currency: string): Promise<ProviderFundsReport> {
+  async providerFunds(
+    organizationId: string,
+    currency: string,
+    checkedById?: string,
+  ): Promise<ProviderFundsReport> {
     const cur = currency.toUpperCase();
     const paid = await this.prisma.payoutAllocation.findMany({
       where: {
@@ -407,10 +494,28 @@ export class PayoutDeskService {
       },
       select: { id: true },
     });
-    return this.funds.forBookings(
+    const report = await this.funds.forBookings(
       bookings.map((b) => b.id),
       cur,
     );
+    // Remembered, so the page shows the verified answer after a reload without asking again.
+    const counts = {
+      checkedAt: new Date(report.checkedAt),
+      checkedById: checkedById ?? null,
+      paymentCount: report.items.length,
+      settledCount: report.items.filter((i) => i.state === 'SETTLED').length,
+      settledMinor: report.settledMinor,
+      pendingMinor: report.pendingMinor,
+      unknownMinor: report.unknownMinor,
+    };
+    await this.prisma.providerFundsCheck
+      .upsert({
+        where: { organizationId_currency: { organizationId, currency: cur } },
+        create: { organizationId, currency: cur, ...counts },
+        update: counts,
+      })
+      .catch(() => undefined);
+    return report;
   }
 }
 

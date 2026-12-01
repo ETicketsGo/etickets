@@ -94,6 +94,8 @@ describe('integration-real-postgres: admin payout desk', () => {
       outstandingMinor: 74_700,
     });
     expect(r.nextStep).toBe('PREPARE');
+    expect(r.readyMinor).toBe(74_700);
+    expect(r.availableFunds).toMatchObject({ proven: true, settledCount: 3, paymentCount: 3 });
 
     const written = await payouts.adminGenerate(admin, w!.orgA);
     expect(written).toHaveLength(1);
@@ -139,5 +141,33 @@ describe('integration-real-postgres: admin payout desk', () => {
     expect(waiting.blockers.find((b) => b.code === 'PROVIDER_FUNDS_PENDING')?.message).toMatch(
       /Waiting for provider funds: .*2 of 3 payments settled/,
     );
+  });
+
+  it('says WAIT_FOR_FUNDS, not PREPARE, while the provider has not paid for money past its hold', async () => {
+    if (!available) return;
+    // Org B: one settled sale and one the provider has not settled - nothing prepared yet.
+    await sell(db!, w!, w!.orgB, w!.b1, { subtotalMinor: 24_900 });
+    const pending = await sell(db!, w!, w!.orgB, w!.b1, { subtotalMinor: 69_900 });
+    await db!.paymentProviderSettlement.deleteMany({
+      where: { payment: { bookingId: pending.id } },
+    });
+    const { desk, payouts } = deskFor();
+    const [row] = (await desk.list(admin, [w!.orgB])).rows;
+    expect(row).toMatchObject({
+      availableMinor: 94_800,
+      readyMinor: 0,
+      nextStep: 'WAIT_FOR_FUNDS',
+      availableFunds: { proven: false, settledCount: 1, paymentCount: 2, waitingMinor: 69_900 },
+    });
+    expect(row.blockers.map((b) => b.code)).toContain('PROVIDER_FUNDS_PENDING');
+    // The organizer's summary agrees: earned and past the hold, but not ready.
+    const inr = (await payouts.summaryFor(w!.orgB)).currencies.find((c) => c.currency === 'INR');
+    expect(inr).toMatchObject({ net: 94_800, ready: 0, funds: { proven: false } });
+
+    // A provider check is remembered: the page shows it after a reload without asking again.
+    await desk.providerFunds(w!.orgB, 'INR', 'desk-admin');
+    const [again] = (await desk.list(admin, [w!.orgB])).rows;
+    expect(again.lastFundsCheck).toMatchObject({ paymentCount: 2, settledCount: 1 });
+    await db!.providerFundsCheck.deleteMany({ where: { organizationId: w!.orgB } });
   });
 });

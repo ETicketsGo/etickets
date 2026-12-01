@@ -52,7 +52,8 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
   },
   [NotificationType.PAYOUT_PAID]: {
     required: ['amountMinor', 'currency'],
-    optional: ['reference', 'payoutId'],
+    // method/methodCode: a payment recorded as already made outside the console (PhonePe...).
+    optional: ['reference', 'payoutId', 'method', 'methodCode'],
   },
 
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: {

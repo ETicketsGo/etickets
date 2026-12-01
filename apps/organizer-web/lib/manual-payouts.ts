@@ -141,6 +141,34 @@ export function settlementFundsNote(p: {
   return `${p.funds.settledCount} of ${p.funds.paymentCount} payments received from the payment provider so far. We send it once all of them are in, usually within two working days of each payment.`;
 }
 
+const PAID_OUTSIDE_METHOD: Record<string, string> = {
+  UPI: 'UPI',
+  PHONEPE: 'PhonePe',
+  NEFT: 'NEFT',
+  IMPS: 'IMPS',
+  RTGS: 'RTGS',
+  BANK_TRANSFER: 'bank transfer',
+};
+
+/**
+ * A payment ETicketsGo made to you directly (UPI, PhonePe, a bank transfer) and recorded here
+ * afterwards, in words: how and when. Null for every other settlement.
+ */
+export function settlementPaidOutsideNote(
+  p: {
+    origin?: string;
+    external?: { method: string; methodDetail?: string | null; paidAt: string } | null;
+  },
+  fmt: (iso: string) => string,
+): string | null {
+  if (p.origin !== 'EXTERNAL' || !p.external) return null;
+  const how =
+    p.external.method === 'OTHER'
+      ? (p.external.methodDetail ?? 'another method')
+      : (PAID_OUTSIDE_METHOD[p.external.method] ?? p.external.method);
+  return `Paid to you directly by ${how} on ${fmt(p.external.paidAt)}. These bookings are settled.`;
+}
+
 /** A settlement row's status, in the words of the manual process. */
 export function settlementStatusWords(status: string): string {
   switch (status) {

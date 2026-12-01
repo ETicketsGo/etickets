@@ -45,6 +45,8 @@ describe('the admin menu', () => {
       '/admin/payouts/overview': '/admin/payouts',
       // One organizer's payout page is opened from "Organizers to pay" on Payouts.
       '/admin/payouts/organizations/[orgId]': '/admin/payouts',
+      // Recording a payment already made is opened from that organizer's payout page.
+      '/admin/payouts/organizations/[orgId]/external': '/admin/payouts',
     };
     const missing = adminRoutes().filter(
       (r) => !hrefs.has(r) && !(FROM_PARENT[r] && hrefs.has(FROM_PARENT[r])),
