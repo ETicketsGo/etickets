@@ -19,6 +19,7 @@ import {
   type Column,
   type OrganizerAnalytics,
   type PayoutSummary,
+  summaryFigures,
   type PayoutSummaryCurrency,
   type TileTone,
 } from '@eticketsgo/web-kit';
@@ -153,6 +154,11 @@ function CurrencyBlock({
 }) {
   const bridge = overviewBridge(analytics, row);
   const digits = blockDigits(row);
+  // Past the holding period is not the same as ready: the payment provider must have paid too.
+  const fig = summaryFigures(row);
+  const readyLabel = fig.waitingForProvider
+    ? 'Waiting for the payment provider'
+    : 'Ready to pay out now';
   // Shadows the module's `money`: every amount in this block shares one decimal shape.
   const money = (minor: number, currency: string) =>
     formatMoney(minor, currency, undefined, digits);
@@ -171,9 +177,11 @@ function CurrencyBlock({
       tile: 'amber',
     },
     {
-      label: 'Ready to pay out now',
+      label: readyLabel,
       value: row.net,
-      hint: 'Payable, not in a payout yet. After fees and refunds.',
+      hint: fig.waitingForProvider
+        ? `Past the holding period, but only ${fig.settledCount} of ${fig.paymentCount} payments have reached ETicketsGo from the payment provider${fig.expectedBy ? ` (rest by about ${fig.expectedBy})` : ''}. Payable once all have.`
+        : 'Payable, not in a payout yet. After fees and refunds.',
       icon: Wallet,
       tile: 'teal',
     },
@@ -238,7 +246,7 @@ function CurrencyBlock({
               </div>
             ))}
             <div className="flex items-baseline justify-between gap-4 rounded-b-md bg-background-subtle px-4 py-3">
-              <dt className="font-semibold text-text-primary">Ready to pay out now</dt>
+              <dt className="font-semibold text-text-primary">{readyLabel}</dt>
               <dd className="font-display text-title font-bold tabular-nums text-text-primary">
                 {money(row.net, row.currency)}
               </dd>

@@ -43,6 +43,16 @@ import {
   recordedFunds,
   type RecordedFunds,
 } from './provider-funds.service';
+import {
+  EXTERNAL_METHOD_LABEL,
+  RECEIPT_MAX_BYTES,
+  detectReceiptType,
+  maskBeneficiaryAccount,
+  referenceKey,
+  safeFileName,
+  sha256Hex,
+  type ExternalPayoutInput,
+} from './external-payout';
 
 /** `RecordedFunds` as it leaves the server: totals, no payment ids. */
 export type PayoutFunds = Omit<RecordedFunds, 'waitingPaymentIds'>;
@@ -132,6 +142,18 @@ export interface PayoutSummaryCurrency {
   refund: number;
   /** What a payout raised right now would come to. May be negative. */
   net: number;
+  /**
+   * Whether the payment provider has paid the platform for the money in `net` (recorded
+   * evidence only; nothing is asked). Null when `net` sends nothing.
+   */
+  funds: PayoutFunds | null;
+  /**
+   * What may actually be prepared now: `net` once the provider has settled every payment in it,
+   * otherwise 0. Earned, past the holding period and READY are three different things.
+   */
+  ready: number;
+  /** Of `paid`, what was paid outside the console and recorded afterwards. */
+  paidExternally: number;
   /** Already paid out, from Payout rows in PAID. */
   paid: number;
   /** Committed but not yet paid, from Payout rows in PENDING or SCHEDULED. */
@@ -472,12 +494,18 @@ export class PayoutsService {
    * Each open payout that sends money, with what the recorded evidence says about its funds.
    * Totals only: the payment ids behind them stay on the server.
    */
-  private async withFunds<P extends { id: string; status: string; netMinor: number }>(
-    payouts: P[],
-  ): Promise<Array<P & { funds: PayoutFunds | null }>> {
+  private async withFunds<
+    P extends { id: string; status: string; netMinor: number; origin?: string },
+  >(payouts: P[]): Promise<Array<P & { funds: PayoutFunds | null }>> {
     return Promise.all(
       payouts.map(async (p) => {
-        if (!OPEN_PAYOUT_STATUSES.has(p.status) || p.netMinor <= 0) return { ...p, funds: null };
+        /*
+          An EXTERNAL payout was paid before (or regardless of) the provider settling: its funds
+          say how much of that money the provider still owes the platform, tracked until it lands.
+        */
+        const tracked =
+          OPEN_PAYOUT_STATUSES.has(p.status) || (p.origin === 'EXTERNAL' && p.status === 'PAID');
+        if (!tracked || p.netMinor <= 0) return { ...p, funds: null };
         const { waitingPaymentIds: _ids, ...funds } = await this.fundsForPayout(p.id);
         return { ...p, funds };
       }),
@@ -496,11 +524,18 @@ export class PayoutsService {
     hold (bank account, identity, who may record it) is named first: it has to be fixed too.
   */
   private async withFundsHold<
-    P extends { id: string; status: string; netMinor: number; currency: string; hold: unknown },
+    P extends {
+      id: string;
+      status: string;
+      netMinor: number;
+      currency: string;
+      hold: unknown;
+      origin?: string;
+    },
   >(payouts: P[]) {
     const funded = await this.withFunds(payouts);
     return funded.map((p) =>
-      p.hold || !p.funds || p.funds.proven
+      p.hold || !p.funds || p.funds.proven || !OPEN_PAYOUT_STATUSES.has(p.status)
         ? p
         : {
             ...p,
@@ -531,6 +566,17 @@ export class PayoutsService {
    * CANCELLED is excluded on purpose, and not because it is unfinished: that money is owed
    * back to customers, and paying it to the organizer is the one outcome nobody can undo.
    */
+  /**
+   * The show is over, whatever the holding period says: every event an EXTERNAL payment may be
+   * recorded against. Never used to prepare a payout - the hold still decides those.
+   */
+  private finishedEventFilter(until: Date): Prisma.EventWhereInput {
+    return {
+      status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
+      sessions: { none: { endsAt: { gt: until } } },
+    };
+  }
+
   private payableEventFilter(until: Date, holdDays: number): Prisma.EventWhereInput {
     const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
     return {
@@ -729,7 +775,17 @@ export class PayoutsService {
     /** Events whose money a provider transfer has already claimed. See the constant. */
     transferredEventIds: string[],
     holdDays: number,
+    /**
+     * Only for recording a payment already made outside the console (`recordExternal`):
+     * `ignoreHold` counts every FINISHED event whatever its holding period (an advance), and
+     * `onlyBookingIds` keeps the bookings the payment was for. Every other rule - paid once,
+     * deductions once, open disputes held, provider transfers excluded - is unchanged.
+     */
+    opts: { ignoreHold?: boolean; onlyBookingIds?: ReadonlySet<string> } = {},
   ): Promise<SettleResult> {
+    const eventFilter = opts.ignoreHold
+      ? this.finishedEventFilter(until)
+      : this.payableEventFilter(until, holdDays);
     const settledCurrencies = [...settledUntil.keys()];
     const bookingWindows: Prisma.BookingWhereInput[] = [
       ...[...settledUntil].map(([currency, after]) => ({
@@ -772,7 +828,7 @@ export class PayoutsService {
         where: payableBookingWhere({
           organizationId,
           eventId,
-          eventFilter: this.payableEventFilter(until, holdDays),
+          eventFilter,
           transferredEventIds,
           bookingWindows,
           eventSettled,
@@ -801,7 +857,7 @@ export class PayoutsService {
           booking: {
             paymentMethod: 'ONLINE',
             ...eventIdFilter(eventId, transferredEventIds),
-            event: this.payableEventFilter(until, holdDays),
+            event: eventFilter,
           },
           OR: refundWindows,
           ...(eventSettled.length > 0
@@ -891,7 +947,10 @@ export class PayoutsService {
       );
     };
 
-    const revenue = paid.filter((b) => !ledger.revenuePaid.has(b.id) && !disputes.open.has(b.id));
+    const only = opts.onlyBookingIds;
+    const revenue = paid.filter(
+      (b) => !ledger.revenuePaid.has(b.id) && !disputes.open.has(b.id) && (!only || only.has(b.id)),
+    );
     const revenueNow = new Map(revenue.map((b) => [b.id, b]));
 
     // Each booking's deductions, from the refunds above and its lost disputes.
@@ -932,6 +991,7 @@ export class PayoutsService {
     }> = [];
     for (const [id, info] of where) {
       if (disputes.open.has(id)) continue;
+      if (only && !only.has(id)) continue;
       const now = revenueNow.get(id);
       if (!info.paidBefore && !now) continue;
       const before = ledger.byBooking.get(id);
@@ -1437,7 +1497,7 @@ export class PayoutsService {
           now,
           scope.transferredEventIds,
           scope.terms.holdDays,
-        ).then((result) => result.settlements),
+        ),
         this.heldRevenue(
           tx,
           organizationId,
@@ -1452,7 +1512,7 @@ export class PayoutsService {
             ...(eventId ? { OR: [{ eventId }, { eventId: null }] } : {}),
             status: { in: [...STANDING_PAYOUT_STATUSES] },
           },
-          select: { currency: true, netMinor: true, status: true },
+          select: { currency: true, netMinor: true, status: true, origin: true },
         }),
         this.notPaidOut(
           tx,
@@ -1468,8 +1528,18 @@ export class PayoutsService {
         Every currency any of the sources mentions, so a currency that is only paid, only held, or
         only sold for cash is not silently dropped from a finance screen.
       */
+      // The provider evidence behind each currency's payable money (recorded rows, no network).
+      const fundsBy = new Map<string, PayoutFunds>();
+      for (const s of eligible.settlements) {
+        if (s.net <= 0) continue;
+        const ids = (eligible.allocations.get(s.currency) ?? [])
+          .filter((d: AllocationDraft) => d.subtotalMinor > 0)
+          .map((d: AllocationDraft) => d.bookingId);
+        const { waitingPaymentIds: _ids, ...funds } = await recordedFunds(tx, ids);
+        fundsBy.set(s.currency, funds);
+      }
       const codes = new Set<string>([
-        ...eligible.map((e) => e.currency),
+        ...eligible.settlements.map((e) => e.currency),
         ...held.map((h) => h.currency.toUpperCase()),
         ...payouts.map((p) => p.currency.toUpperCase()),
         ...[...outside]
@@ -1478,7 +1548,9 @@ export class PayoutsService {
       ]);
 
       const currencies = [...codes].sort().map((currency) => {
-        const settlement = eligible.find((e) => e.currency === currency);
+        const settlement = eligible.settlements.find((e) => e.currency === currency);
+        const funds = fundsBy.get(currency) ?? null;
+        const net = settlement?.net ?? 0;
         const mine = payouts.filter((p) => p.currency.toUpperCase() === currency);
         const sumWhere = (match: (status: PayoutStatus) => boolean) =>
           mine.filter((p) => match(p.status)).reduce((total, p) => total + p.netMinor, 0);
@@ -1490,8 +1562,13 @@ export class PayoutsService {
           paymentFee: settlement?.paymentFee ?? 0,
           organizerFee: settlement?.organizerFee ?? 0,
           refund: settlement?.refund ?? 0,
-          net: settlement?.net ?? 0,
+          net,
+          funds,
+          ready: net > 0 && funds?.proven ? net : 0,
           paid: sumWhere((status) => status === PayoutStatus.PAID),
+          paidExternally: mine
+            .filter((p) => p.status === PayoutStatus.PAID && p.origin === 'EXTERNAL')
+            .reduce((total, p) => total + p.netMinor, 0),
           pending: sumWhere(
             (status) => status === PayoutStatus.PENDING || status === PayoutStatus.SCHEDULED,
           ),
@@ -2013,12 +2090,15 @@ export class PayoutsService {
     ]);
     // Each open payout says whether the provider has settled its money yet, so the organizer
     // reads "waiting for the payment provider" instead of wondering why nothing has arrived.
-    return this.withFunds(
+    const rows = await this.withFunds(
       await this.prisma.payout.findMany({
         where: { organizationId },
         orderBy: { createdAt: 'desc' },
+        include: { external: { select: { method: true, methodDetail: true, paidAt: true } } },
       }),
     );
+    // Provider funds of a payment already made are the platform's business, not the organizer's.
+    return rows.map((p) => (p.origin === 'EXTERNAL' ? { ...p, funds: null } : p));
   }
 
   /*
@@ -2042,7 +2122,18 @@ export class PayoutsService {
   async adminList(viewer?: Pick<RequestUser, 'id' | 'roles'>) {
     const payouts = await this.prisma.payout.findMany({
       orderBy: { createdAt: 'desc' },
-      include: { organization: { select: { name: true } } },
+      include: {
+        organization: { select: { name: true } },
+        external: {
+          select: {
+            method: true,
+            methodDetail: true,
+            paidAt: true,
+            fundingSource: true,
+            reimbursedAt: true,
+          },
+        },
+      },
     });
     return this.withFundsHold(await this.withHolds(payouts, viewer));
   }
@@ -2057,7 +2148,30 @@ export class PayoutsService {
   async adminGet(id: string, viewer?: Pick<RequestUser, 'id' | 'roles'>) {
     const payout = await this.prisma.payout.findUnique({
       where: { id },
-      include: { organization: { select: { name: true } } },
+      include: {
+        organization: { select: { name: true } },
+        // The evidence of a payment made outside the console; the receipt's bytes stay behind.
+        external: {
+          select: {
+            method: true,
+            methodDetail: true,
+            reference: true,
+            paidAt: true,
+            amountMinor: true,
+            currency: true,
+            fundingSource: true,
+            beneficiaryName: true,
+            beneficiaryAccount: true,
+            reason: true,
+            recordedAt: true,
+            reimbursedAt: true,
+            reimbursementReference: true,
+            receipt: {
+              select: { fileName: true, contentType: true, sizeBytes: true, sha256: true },
+            },
+          },
+        },
+      },
     });
     if (!payout) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Payout not found.', HttpStatus.NOT_FOUND);
@@ -2149,6 +2263,12 @@ export class PayoutsService {
         'netMinor',
         'currency',
         'soleOperator',
+        'method',
+        'fundingSource',
+        'paidAt',
+        'providerPendingMinor',
+        'amountMinor',
+        'reimbursedAt',
       ]) {
         if (m[key] !== undefined && m[key] !== null) keep[key] = m[key];
       }
@@ -2232,6 +2352,14 @@ export class PayoutsService {
       scheduledAt: full.scheduledAt,
       paidAt: full.paidAt,
       paidReference: full.paidReference,
+      origin: full.origin,
+      paidOutside: full.external
+        ? {
+            method: full.external.method,
+            methodDetail: full.external.methodDetail,
+            paidAt: full.external.paidAt,
+          }
+        : null,
       allocations: full.allocations,
       destination: full.destination
         ? { bankName: full.destination.bankName, accountLast4: full.destination.accountLast4 }
@@ -2783,6 +2911,558 @@ export class PayoutsService {
    * A PAID payout can be failed too: that is exactly the case a bank return produces, and it
    * is the only honest way to record one. It is audited with the reason.
    */
+  /*
+    ── PAYMENTS ALREADY MADE OUTSIDE THE CONSOLE ────────────────────────────────────────────
+    See external-payout.ts for why. Three rules decide everything here:
+    - The candidates are the SAME ledger rows a prepared payout would be built from (`settle`),
+      with two differences only: the holding period is not applied (an advance), and nothing is
+      asked of the provider (the money has already left). Paid-once, deductions-once, open
+      disputes and provider-transfer claims are unchanged.
+    - The amount stated must equal what the chosen bookings are owed, to the paisa. A payment
+      that covers more than is owed is refused (overpayment); a partial payment names the
+      bookings it is for.
+    - The payout, its allocations, its evidence and its audit row are written in one transaction
+      under the organization's payout lock, so two recordings - or a recording and a prepare -
+      can never claim the same booking.
+  */
+
+  /** What an external payment may be recorded against, booking by booking, for one currency. */
+  async externalCandidates(organizationId: string, currency: string) {
+    const cur = currency.toUpperCase();
+    const now = new Date();
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, name: true },
+    });
+    if (!org) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Organizer not found.', HttpStatus.NOT_FOUND);
+    }
+    const { drafts, payableNow } = await this.prisma.$transaction((tx) =>
+      this.externalDrafts(tx, organizationId, cur, now),
+    );
+    const bookingIds = drafts.map((d) => d.bookingId);
+    const [bookings, payments] = await Promise.all([
+      this.prisma.booking.findMany({
+        where: { id: { in: bookingIds } },
+        select: {
+          id: true,
+          reference: true,
+          confirmedAt: true,
+          event: { select: { id: true, title: true, payoutHoldDays: true } },
+        },
+      }),
+      this.prisma.payment.findMany({
+        where: {
+          bookingId: { in: bookingIds },
+          status: { in: ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'] as never[] },
+        },
+        select: {
+          bookingId: true,
+          provider: true,
+          amountMinor: true,
+          paidAt: true,
+          providerSettlement: { select: { settlementRef: true } },
+        },
+      }),
+    ]);
+    const bookingBy = new Map(bookings.map((b) => [b.id, b]));
+    const lines = drafts.map((d) => {
+      const b = bookingBy.get(d.bookingId);
+      const pays = payments.filter((p) => p.bookingId === d.bookingId);
+      const isSale = d.subtotalMinor > 0;
+      const providerFunds = !isSale
+        ? 'NOT_NEEDED'
+        : pays.length === 0
+          ? 'NO_PAYMENT'
+          : pays.every((p) => p.providerSettlement)
+            ? 'SETTLED'
+            : 'PENDING';
+      return {
+        bookingId: d.bookingId,
+        reference: b?.reference ?? null,
+        eventId: d.eventId,
+        eventTitle: b?.event.title ?? null,
+        confirmedAt: b?.confirmedAt?.toISOString() ?? null,
+        kind: isSale ? ('SALE' as const) : ('DEDUCTION' as const),
+        netMinor: d.allocatedNetMinor,
+        saleMinor: d.subtotalMinor - d.discountMinor - d.organizerFeeMinor,
+        deductionMinor: d.refundShareMinor,
+        /** Past its holding period: a prepared payout could include it (provider funds aside). */
+        holdPassed: payableNow.has(d.bookingId),
+        providerFunds,
+        settlementRef:
+          pays.find((p) => p.providerSettlement)?.providerSettlement?.settlementRef ?? null,
+      };
+    });
+    const sum = (pick: (l: (typeof lines)[number]) => boolean) =>
+      lines.filter(pick).reduce((t, l) => t + l.netMinor, 0);
+    return {
+      organizationId,
+      organizationName: org.name,
+      currency: cur,
+      asOf: now.toISOString(),
+      outstandingMinor: sum(() => true),
+      holdPassedMinor: sum((l) => l.holdPassed),
+      inHoldMinor: sum((l) => !l.holdPassed),
+      providerSettledMinor: sum((l) => l.providerFunds === 'SETTLED'),
+      providerPendingMinor: sum(
+        (l) => l.providerFunds === 'PENDING' || l.providerFunds === 'NO_PAYMENT',
+      ),
+      lines,
+    };
+  }
+
+  /** The ledger rows an external payment may claim, and which of them are past their hold. */
+  private async externalDrafts(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    currency: string,
+    now: Date,
+    onlyBookingIds?: ReadonlySet<string>,
+  ) {
+    const scope = await this.settlementScope(tx, organizationId, undefined);
+    const args = [
+      tx,
+      organizationId,
+      undefined,
+      scope.settledUntil,
+      scope.eventSettled,
+      now,
+      scope.transferredEventIds,
+      scope.terms.holdDays,
+    ] as const;
+    const [advance, payable] = await Promise.all([
+      this.settle(...args, { ignoreHold: true, onlyBookingIds }),
+      this.settle(...args),
+    ]);
+    const drafts = advance.allocations.get(currency) ?? [];
+    const settlement = advance.settlements.find((s) => s.currency === currency) ?? null;
+    const payableNow = new Set(
+      (payable.allocations.get(currency) ?? []).map((d: AllocationDraft) => d.bookingId),
+    );
+    return { drafts, settlement, payableNow };
+  }
+
+  /** Upload the receipt first; recording names it. Bytes checked, never trusted from the claim. */
+  async uploadExternalReceipt(
+    admin: RequestUser,
+    file: { buffer?: Buffer; originalname?: string; size?: number } | undefined,
+  ) {
+    this.assertSuperAdmin(admin);
+    const bytes = file?.buffer;
+    if (!bytes || bytes.length === 0) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Attach the payment receipt (a screenshot or PDF).',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (bytes.length > RECEIPT_MAX_BYTES) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'The receipt is larger than 5 MB.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const contentType = detectReceiptType(bytes);
+    if (!contentType) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'The receipt must be a PDF, PNG, JPEG or WebP file.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const row = await this.prisma.externalPayoutReceipt.create({
+      data: {
+        uploadedById: admin.id,
+        fileName: safeFileName(file?.originalname, contentType),
+        contentType,
+        sizeBytes: bytes.length,
+        sha256: sha256Hex(bytes),
+        bytes,
+      },
+      select: { id: true, fileName: true, contentType: true, sizeBytes: true, sha256: true },
+    });
+    return row;
+  }
+
+  /** The stored receipt of an external payout, for staff. */
+  async externalReceipt(payoutId: string) {
+    const record = await this.prisma.externalPayoutRecord.findUnique({
+      where: { payoutId },
+      select: {
+        receipt: { select: { fileName: true, contentType: true, bytes: true, sha256: true } },
+      },
+    });
+    if (!record) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Receipt not found.', HttpStatus.NOT_FOUND);
+    }
+    return record.receipt;
+  }
+
+  private assertSuperAdmin(admin: Pick<RequestUser, 'roles'>) {
+    if (!admin.roles?.includes(Role.SUPER_ADMIN)) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'Only a Super Admin may record a payment made outside the console.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+  }
+
+  /** Record a payment that has ALREADY been made. Sends nothing. */
+  async recordExternal(admin: RequestUser, organizationId: string, input: ExternalPayoutInput) {
+    this.assertSuperAdmin(admin);
+    const bad = (message: string, details?: Record<string, unknown>) =>
+      new AppException(ErrorCodes.VALIDATION_FAILED, message, HttpStatus.BAD_REQUEST, details);
+    if (input.attestation !== true) {
+      throw bad('Confirm that this payment has already been made and you are only recording it.');
+    }
+    const currency = input.currency.trim().toUpperCase();
+    const reference = input.reference.trim();
+    const key = referenceKey(reference);
+    if (key.length < 4)
+      throw bad('Enter the transaction reference exactly as the receipt shows it.');
+    const paidAt = new Date(input.paidAt);
+    const now = new Date();
+    if (Number.isNaN(paidAt.getTime())) throw bad('Enter the date the payment was made.');
+    if (paidAt.getTime() > now.getTime() + 10 * 60 * 1000) {
+      throw bad('The payment date is in the future. Record a payment only after it has been made.');
+    }
+    if (paidAt.getTime() < now.getTime() - 400 * DAY_MS) {
+      throw bad('The payment date is more than 400 days ago.');
+    }
+    if (input.method === 'OTHER' && !input.methodDetail?.trim()) {
+      throw bad('Say which payment method "Other" was.');
+    }
+    const bookingIds = [...new Set(input.bookingIds)];
+    if (bookingIds.length === 0) throw bad('Choose the bookings this payment was for.');
+    if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) {
+      throw bad('Enter the amount that was paid.');
+    }
+
+    // The organizer's own people never record a payment to themselves.
+    const member = await this.prisma.organizationMember.findFirst({
+      where: { organizationId, userId: admin.id },
+      select: { id: true },
+    });
+    if (member) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'You are a member of this organizer, so you may not record a payment to it.',
+        HttpStatus.FORBIDDEN,
+        { rule: 'MEMBER_CANNOT_PAY' },
+      );
+    }
+
+    const receipt = await this.prisma.externalPayoutReceipt.findUnique({
+      where: { id: input.receiptId },
+      select: {
+        id: true,
+        uploadedById: true,
+        sha256: true,
+        record: { select: { payoutId: true } },
+      },
+    });
+    if (!receipt || receipt.uploadedById !== admin.id) {
+      throw bad('Upload the payment receipt again: the one named was not found.');
+    }
+    if (receipt.record) throw bad('That receipt already belongs to another recorded payment.');
+
+    const duplicate = await this.prisma.externalPayoutRecord.findUnique({
+      where: { referenceKey: key },
+      select: { payoutId: true },
+    });
+    if (duplicate) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'A payment with this transaction reference has already been recorded.',
+        HttpStatus.CONFLICT,
+        { reason: 'DUPLICATE_REFERENCE', payoutId: duplicate.payoutId },
+      );
+    }
+
+    let written;
+    try {
+      written = await this.prisma.$transaction(async (tx) => {
+        await lockPayoutGeneration(tx, organizationId);
+        const { drafts, settlement } = await this.externalDrafts(
+          tx,
+          organizationId,
+          currency,
+          now,
+          new Set(bookingIds),
+        );
+        const covered = new Set(drafts.map((d: AllocationDraft) => d.bookingId));
+        const gone = bookingIds.filter((id) => !covered.has(id));
+        if (gone.length > 0) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            `${gone.length} of the chosen bookings ${gone.length === 1 ? 'is' : 'are'} no longer owed (already paid, in a prepared payout, under an open chargeback, or not finished). Reload and choose again.`,
+            HttpStatus.CONFLICT,
+            { reason: 'BOOKINGS_NOT_OUTSTANDING', bookingIds: gone },
+          );
+        }
+        const owed = allocatedNet(drafts);
+        if (!settlement || owed !== settlement.net) {
+          throw new AppException(
+            ErrorCodes.PAYOUT_ALLOCATION_MISMATCH,
+            'This payment could not be explained by the bookings it was for, so it was not recorded.',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+        if (owed !== input.amountMinor) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            input.amountMinor > owed
+              ? `The amount paid is more than the chosen bookings are owed (${currency} ${(owed / 100).toFixed(2)}). Nothing was recorded.`
+              : `The amount paid does not match the chosen bookings (${currency} ${(owed / 100).toFixed(2)}). For a partial payment, choose only the bookings it covers.`,
+            HttpStatus.CONFLICT,
+            {
+              reason: input.amountMinor > owed ? 'OVERPAYMENT' : 'AMOUNT_MISMATCH',
+              owedMinor: owed,
+              amountMinor: input.amountMinor,
+            },
+          );
+        }
+        if (owed <= 0) {
+          throw bad('The chosen bookings are owed nothing, so there is no payment to record.');
+        }
+        const eventIds = [...new Set(drafts.map((d: AllocationDraft) => d.eventId))];
+        const payout = await tx.payout.create({
+          data: {
+            organizationId,
+            eventId: eventIds.length === 1 ? eventIds[0] : null,
+            currency,
+            periodStart: null,
+            periodEnd: now,
+            grossMinor: settlement.gross,
+            bookingFeeMinor: settlement.bookingFee,
+            paymentFeeMinor: settlement.paymentFee,
+            refundMinor: settlement.refund,
+            netMinor: settlement.net,
+            status: PayoutStatus.PAID,
+            paidAt,
+            paidReference: reference,
+            note: input.reason.trim(),
+            origin: 'EXTERNAL',
+            allocatedFrom: now,
+          },
+        });
+        await tx.payoutAllocation.createMany({
+          data: drafts.map((draft: AllocationDraft) => ({
+            payoutId: payout.id,
+            bookingId: draft.bookingId,
+            eventId: draft.eventId,
+            currency: draft.currency,
+            allocatedNetMinor: draft.allocatedNetMinor,
+            subtotalMinor: draft.subtotalMinor,
+            discountMinor: draft.discountMinor,
+            organizerFeeMinor: draft.organizerFeeMinor,
+            refundShareMinor: draft.refundShareMinor,
+            bookingFeeMinor: draft.bookingFeeMinor,
+            paymentFeeMinor: draft.paymentFeeMinor,
+          })),
+        });
+        await tx.externalPayoutRecord.create({
+          data: {
+            payoutId: payout.id,
+            method: input.method,
+            methodDetail: input.method === 'OTHER' ? input.methodDetail!.trim() : null,
+            reference,
+            referenceKey: key,
+            paidAt,
+            amountMinor: input.amountMinor,
+            currency,
+            fundingSource: input.fundingSource,
+            beneficiaryName: input.beneficiaryName.trim(),
+            beneficiaryAccount: maskBeneficiaryAccount(input.beneficiaryAccount.trim()),
+            reason: input.reason.trim(),
+            receiptId: receipt.id,
+            recordedById: admin.id,
+          },
+        });
+        const funds = await recordedFunds(
+          tx,
+          drafts.filter((d: AllocationDraft) => d.subtotalMinor > 0).map((d) => d.bookingId),
+        );
+        // In the transaction: the payment and its audit entry exist together or not at all.
+        await this.audit.recordInTransaction(tx, {
+          actorUserId: admin.id,
+          organizationId,
+          action: 'PAYOUT_RECORDED_EXTERNAL',
+          entityType: 'Payout',
+          entityId: payout.id,
+          metadata: {
+            netMinor: payout.netMinor,
+            currency,
+            method: input.method,
+            paidReference: reference,
+            paidAt: paidAt.toISOString(),
+            fundingSource: input.fundingSource,
+            bookingCount: drafts.length,
+            receiptSha256: receipt.sha256,
+            // What the provider had not yet paid the platform when this was recorded.
+            providerPendingMinor: funds.waitingMinor,
+            providerSettledMinor: funds.settledMinor,
+            attestation: 'Already paid outside the console; recorded, not sent.',
+          },
+        });
+        return { payout, funds };
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'A payment with this transaction reference or receipt has already been recorded.',
+          HttpStatus.CONFLICT,
+          { reason: 'DUPLICATE_REFERENCE' },
+        );
+      }
+      throw err;
+    }
+
+    const { payout, funds } = written;
+    void this.alerts?.notify({
+      kind: 'EXTERNAL_PAYOUT_RECORDED',
+      key: payout.id,
+      summary: 'A payment made outside the console was recorded against an organizer',
+      facts: {
+        payoutId: payout.id,
+        organizationId,
+        currency,
+        netMinor: payout.netMinor,
+        method: input.method,
+        fundingSource: input.fundingSource,
+        providerPendingMinor: funds.waitingMinor,
+      },
+      where: 'Admin > Payouts (row marked Paid outside); audit PAYOUT_RECORDED_EXTERNAL',
+    });
+    if (this.audience) {
+      void this.audience
+        .notifyOrganizationOwners(organizationId, NotificationType.PAYOUT_PAID, {
+          payoutId: payout.id,
+          amountMinor: payout.netMinor,
+          currency,
+          reference,
+          method: EXTERNAL_METHOD_LABEL[input.method],
+        })
+        .catch(() => undefined);
+    }
+    return this.adminGet(payout.id, admin);
+  }
+
+  /** An owner-funded advance has been paid back to the owner by the company. Once. */
+  async recordExternalReimbursement(
+    admin: RequestUser,
+    payoutId: string,
+    body: { reference: string; reimbursedAt: string },
+  ) {
+    this.assertSuperAdmin(admin);
+    const reference = body.reference?.trim();
+    const at = new Date(body.reimbursedAt);
+    if (!reference || reference.length < 3 || Number.isNaN(at.getTime())) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Enter the reimbursement reference and date.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (at.getTime() > Date.now() + 10 * 60 * 1000) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'The reimbursement date is in the future.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const record = await this.prisma.externalPayoutRecord.findUnique({
+      where: { payoutId },
+      select: {
+        fundingSource: true,
+        reimbursedAt: true,
+        amountMinor: true,
+        currency: true,
+        payout: { select: { organizationId: true } },
+      },
+    });
+    if (!record) {
+      throw new AppException(
+        ErrorCodes.NOT_FOUND,
+        'Recorded payment not found.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (record.fundingSource !== 'OWNER_FUNDED') {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'Only an owner-funded advance is reimbursed.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const claim = await this.prisma.externalPayoutRecord.updateMany({
+      where: { payoutId, reimbursedAt: null },
+      data: { reimbursedAt: at, reimbursementReference: reference, reimbursedById: admin.id },
+    });
+    if (claim.count !== 1) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This advance has already been recorded as reimbursed.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    await this.audit.record({
+      actorUserId: admin.id,
+      organizationId: record.payout.organizationId,
+      action: 'PAYOUT_EXTERNAL_REIMBURSED',
+      entityType: 'Payout',
+      entityId: payoutId,
+      metadata: {
+        amountMinor: record.amountMinor,
+        currency: record.currency,
+        reference,
+        reimbursedAt: at.toISOString(),
+      },
+    });
+    return this.adminGet(payoutId, admin);
+  }
+
+  /** Owner-funded advances, and how much of them the company still owes the owner. */
+  async ownerAdvances() {
+    const rows = await this.prisma.externalPayoutRecord.findMany({
+      where: { fundingSource: 'OWNER_FUNDED', payout: { status: PayoutStatus.PAID } },
+      orderBy: { paidAt: 'desc' },
+      select: {
+        payoutId: true,
+        amountMinor: true,
+        currency: true,
+        paidAt: true,
+        method: true,
+        reimbursedAt: true,
+        reimbursementReference: true,
+        payout: { select: { organizationId: true, organization: { select: { name: true } } } },
+      },
+    });
+    const outstanding = new Map<string, number>();
+    for (const r of rows) {
+      if (r.reimbursedAt) continue;
+      outstanding.set(r.currency, (outstanding.get(r.currency) ?? 0) + r.amountMinor);
+    }
+    return {
+      outstanding: [...outstanding].map(([currency, amountMinor]) => ({ currency, amountMinor })),
+      advances: rows.map((r) => ({
+        payoutId: r.payoutId,
+        organizationId: r.payout.organizationId,
+        organizationName: r.payout.organization.name,
+        amountMinor: r.amountMinor,
+        currency: r.currency,
+        paidAt: r.paidAt.toISOString(),
+        method: r.method,
+        reimbursedAt: r.reimbursedAt?.toISOString() ?? null,
+        reimbursementReference: r.reimbursementReference,
+      })),
+    };
+  }
+
   async markFailed(admin: RequestUser, payoutId: string, reason: string) {
     const trimmedReason = reason?.trim();
     if (!trimmedReason) {

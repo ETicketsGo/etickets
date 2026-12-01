@@ -3593,6 +3593,59 @@ export const api = {
       } = {},
     ) =>
       request<Payout>(`/admin/payouts/${id}/pay`, { method: 'POST', body: JSON.stringify(body) }),
+    /**
+     * Bookings an external payment (already made by UPI, PhonePe, a bank transfer) can be recorded
+     * against, with their holding-period and provider-funds state. Read only.
+     */
+    externalPayoutCandidates: (organizationId: string, currency: string) =>
+      request<ExternalPayoutCandidates>(
+        `/admin/payouts/organizations/${organizationId}/external-candidates?currency=${encodeURIComponent(currency)}`,
+      ),
+    /** Upload the receipt first (PDF, PNG, JPEG or WebP, 5 MB). Super Admin, fresh MFA. */
+    uploadExternalPayoutReceipt: (file: Blob, filename = 'receipt') => {
+      const form = new FormData();
+      form.append('file', file, filename);
+      return request<ExternalPayoutReceiptUpload>('/admin/payouts/external/receipts', {
+        method: 'POST',
+        body: form,
+      });
+    },
+    /** Record a payment that has ALREADY been made. Sends nothing. Super Admin, fresh MFA. */
+    recordExternalPayout: (organizationId: string, body: ExternalPayoutInput) =>
+      request<PayoutDetail>(`/admin/payouts/organizations/${organizationId}/external`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** An owner-funded advance was paid back by the company. Once. */
+    recordExternalReimbursement: (
+      payoutId: string,
+      body: { reference: string; reimbursedAt: string },
+    ) =>
+      request<PayoutDetail>(`/admin/payouts/${payoutId}/external/reimbursed`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** Owner-funded advances and what the company still owes the owner. */
+    ownerAdvances: () => request<OwnerAdvances>('/admin/payouts/external/advances'),
+    /** Download an external payment's receipt (authed). */
+    downloadExternalPayoutReceipt: async (payoutId: string): Promise<void> => {
+      const res = await fetch(`${apiUrl()}/admin/payouts/${payoutId}/external/receipt`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok)
+        throw new ApiRequestError('RECEIPT_DOWNLOAD_FAILED', 'Could not open the receipt.');
+      const blob = await res.blob();
+      if (typeof window === 'undefined') return;
+      const named = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = named ?? 'receipt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
     markPayoutFailed: (id: string, reason: string) =>
       request<Payout>(`/admin/payouts/${id}/fail`, {
         method: 'POST',
@@ -7117,6 +7170,99 @@ export interface Payout {
    * failed or zero payout.
    */
   funds?: PayoutFunds | null;
+  /** LEDGER (prepared, then paid) or EXTERNAL (a payment already made, recorded afterwards). */
+  origin?: 'LEDGER' | 'EXTERNAL';
+  /**
+   * How an EXTERNAL payout was paid. The organizer's list carries method and date only; the admin
+   * detail adds the rest of the evidence.
+   */
+  external?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    paidAt: string;
+    fundingSource?: 'COMPANY' | 'OWNER_FUNDED';
+    reimbursedAt?: string | null;
+  } | null;
+}
+
+export type ExternalPayoutMethod =
+  'UPI' | 'PHONEPE' | 'NEFT' | 'IMPS' | 'RTGS' | 'BANK_TRANSFER' | 'OTHER';
+
+export const EXTERNAL_PAYOUT_METHOD_LABEL: Record<ExternalPayoutMethod, string> = {
+  UPI: 'UPI',
+  PHONEPE: 'PhonePe',
+  NEFT: 'NEFT',
+  IMPS: 'IMPS',
+  RTGS: 'RTGS',
+  BANK_TRANSFER: 'Bank transfer',
+  OTHER: 'Other',
+};
+
+/** What the console sends to record a payment already made. Minor units. */
+export interface ExternalPayoutInput {
+  currency: string;
+  bookingIds: string[];
+  amountMinor: number;
+  method: ExternalPayoutMethod;
+  methodDetail?: string | null;
+  reference: string;
+  paidAt: string;
+  fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+  beneficiaryName: string;
+  beneficiaryAccount: string;
+  reason: string;
+  receiptId: string;
+  attestation: true;
+}
+
+export interface ExternalPayoutReceiptUpload {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+/** The bookings an external payment may be recorded against, one currency. */
+export interface ExternalPayoutCandidates {
+  organizationId: string;
+  organizationName: string;
+  currency: string;
+  asOf: string;
+  outstandingMinor: number;
+  holdPassedMinor: number;
+  inHoldMinor: number;
+  providerSettledMinor: number;
+  providerPendingMinor: number;
+  lines: Array<{
+    bookingId: string;
+    reference: string | null;
+    eventId: string;
+    eventTitle: string | null;
+    confirmedAt: string | null;
+    kind: 'SALE' | 'DEDUCTION';
+    netMinor: number;
+    saleMinor: number;
+    deductionMinor: number;
+    holdPassed: boolean;
+    providerFunds: 'SETTLED' | 'PENDING' | 'NO_PAYMENT' | 'NOT_NEEDED';
+    settlementRef: string | null;
+  }>;
+}
+
+export interface OwnerAdvances {
+  outstanding: Array<{ currency: string; amountMinor: number }>;
+  advances: Array<{
+    payoutId: string;
+    organizationId: string;
+    organizationName: string;
+    amountMinor: number;
+    currency: string;
+    paidAt: string;
+    method: ExternalPayoutMethod;
+    reimbursedAt: string | null;
+    reimbursementReference: string | null;
+  }>;
 }
 
 /** What the recorded provider settlement evidence says about a payout's money. */
@@ -7130,6 +7276,8 @@ export interface PayoutFunds {
   /** Bookings in it with no captured payment on record at all. */
   unbackedBookingCount: number;
   proven: boolean;
+  /** Estimated date the last waiting payment settles (capture + 2 working days). */
+  expectedBy?: string | null;
 }
 
 /** One thing an organizer still has to complete, and what it costs them until they do. */
@@ -7382,6 +7530,15 @@ export interface PayoutSummaryCurrency {
   refund: number;
   /** What a payout raised right now would come to. May be negative. */
   net: number;
+  /**
+   * Whether the payment provider has paid the platform for `net` (recorded evidence). Null when
+   * `net` sends nothing. Optional only because an older API does not send it.
+   */
+  funds?: PayoutFunds | null;
+  /** `net` once every payment in it is settled by the provider, else 0: what may be prepared. */
+  ready?: number;
+  /** Of `paid`, what was paid outside the console and recorded afterwards. */
+  paidExternally?: number;
   /** Already paid out. */
   paid: number;
   /** Committed but not yet paid. */
@@ -7467,7 +7624,22 @@ export interface PayoutDeskRow {
   customerProcessingFeesMinor: number;
   organizerDeductionsMinor: number;
   netEarningsMinor: number;
+  /** Past the holding period, not in a payout (provider funds aside). */
   availableMinor: number;
+  /** What may actually be prepared now: available AND settled by the provider. */
+  readyMinor?: number;
+  availableFunds?: PayoutFunds | null;
+  /** The last provider check (remembered across reloads). */
+  lastFundsCheck?: {
+    checkedAt: string;
+    paymentCount: number;
+    settledCount: number;
+    settledMinor: number;
+    pendingMinor: number;
+    unknownMinor: number;
+  } | null;
+  /** Of paidMinor, paid outside the console and recorded afterwards. */
+  paidExternallyMinor?: number;
   heldMinor: number;
   inPayoutMinor: number;
   paidMinor: number;
@@ -7493,6 +7665,13 @@ export interface PayoutDesk {
 export interface PayoutDeskOrganization {
   organization: { id: string; name: string; status: string; registeredCountry: string | null };
   terms: { holdDays: number; autoGenerate: boolean };
+  /** Events with their own holding period (the effective override). */
+  eventHolds?: Array<{
+    eventId: string;
+    eventTitle: string;
+    holdDays: number | null;
+    reason: string | null;
+  }>;
   rows: PayoutDeskRow[];
   payouts: Array<{
     id: string;
@@ -7503,6 +7682,14 @@ export interface PayoutDeskOrganization {
     paidAt: string | null;
     paidReference: string | null;
     eventId: string | null;
+    origin?: 'LEDGER' | 'EXTERNAL';
+    external?: {
+      method: ExternalPayoutMethod;
+      methodDetail: string | null;
+      fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+      paidAt: string;
+      reimbursedAt: string | null;
+    } | null;
   }>;
   accounts: Array<{
     id: string;
@@ -7844,6 +8031,13 @@ export interface PayoutStatement {
   scheduledAt: string | null;
   paidAt: string | null;
   paidReference?: string | null;
+  origin?: 'LEDGER' | 'EXTERNAL';
+  /** Paid outside the console (UPI, PhonePe, a bank transfer) and recorded afterwards. */
+  paidOutside?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    paidAt: string;
+  } | null;
   allocations: PayoutDetail['allocations'];
   destination: { bankName: string; accountLast4: string } | null;
 }
@@ -7868,8 +8062,25 @@ export interface ProviderFundsReport {
 }
 
 /** One manual payout on its own admin page. */
-export interface PayoutDetail extends Payout {
+export interface PayoutDetail extends Omit<Payout, 'external'> {
   eventTitle: string | null;
+  /** The evidence of an EXTERNAL payout. Null for a prepared one. */
+  external?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    reference: string;
+    paidAt: string;
+    amountMinor: number;
+    currency: string;
+    fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+    beneficiaryName: string;
+    beneficiaryAccount: string;
+    reason: string;
+    recordedAt: string;
+    reimbursedAt: string | null;
+    reimbursementReference: string | null;
+    receipt: { fileName: string; contentType: string; sizeBytes: number; sha256: string };
+  } | null;
   allocations: Array<{
     bookingId: string;
     bookingReference: string | null;

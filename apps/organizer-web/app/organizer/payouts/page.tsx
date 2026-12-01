@@ -27,6 +27,7 @@ import {
   money,
   moneyFractionDigits,
   dateOnly,
+  summaryFigures,
   titleCase,
   useToast,
   errorMessage,
@@ -44,6 +45,7 @@ import {
 import { payoutSetupErrorMessage } from '@/lib/payout-setup-errors';
 import {
   settlementFundsNote,
+  settlementPaidOutsideNote,
   settlementStatusLabel,
   settlementStatusWords,
 } from '@/lib/manual-payouts';
@@ -153,7 +155,7 @@ function PayoutsInner() {
       key: 'status',
       header: 'Status',
       render: (p) => {
-        const note = settlementFundsNote(p);
+        const note = settlementFundsNote(p) ?? settlementPaidOutsideNote(p, dateOnly);
         return (
           <div className="space-y-1">
             <StatusBadge status={p.status} label={settlementStatusLabel(p)} />
@@ -262,6 +264,7 @@ function PayoutsInner() {
                 c.currency,
               );
               const cm = (minor: number) => money(minor, c.currency, undefined, digits);
+              const fig = summaryFigures(c);
               return (
                 <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -274,11 +277,37 @@ function PayoutsInner() {
                       ) : null}
                     </dt>
                     <dd className="text-right">{cm(c.held)}</dd>
-                    <dt className="text-text-muted">Ready to settle</dt>
+                    <dt className="text-text-muted">Past the holding period</dt>
                     <dd className="text-right">{cm(Math.max(0, c.net))}</dd>
+                    {fig.waitingForProvider ? (
+                      <>
+                        <dt className="text-text-muted">
+                          Waiting for the payment provider
+                          <span className="block text-caption">
+                            {fig.settledCount} of {fig.paymentCount} payments received
+                            {fig.expectedBy ? `, rest by about ${dateOnly(fig.expectedBy)}` : ''}
+                          </span>
+                        </dt>
+                        <dd className="text-right" data-testid="provider-waiting">
+                          {fig.paymentCount - fig.settledCount} payment
+                          {fig.paymentCount - fig.settledCount === 1 ? '' : 's'}
+                        </dd>
+                      </>
+                    ) : null}
+                    <dt className="text-text-muted">Ready to settle</dt>
+                    <dd className="text-right" data-testid="ready-to-settle">
+                      {cm(fig.ready)}
+                    </dd>
                     <dt className="text-text-muted">Raised, waiting to be paid</dt>
                     <dd className="text-right">{cm(c.pending)}</dd>
-                    <dt className="text-text-muted">Paid</dt>
+                    <dt className="text-text-muted">
+                      Paid
+                      {fig.paidExternally ? (
+                        <span className="block text-caption">
+                          {cm(fig.paidExternally)} paid to you directly
+                        </span>
+                      ) : null}
+                    </dt>
                     <dd className="text-right font-semibold">{cm(c.paid)}</dd>
                   </dl>
                 </Card>

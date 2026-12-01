@@ -14,6 +14,7 @@ import {
   Card,
   ErrorState,
   Skeleton,
+  deskFigures,
   money,
   moneyFractionDigits,
   type PayoutDeskRow,
@@ -26,7 +27,7 @@ const NEXT: Record<
   PREPARE: { label: 'Ready to prepare', tone: 'success', button: 'Pay organizer' },
   RECORD_TRANSFER: { label: 'Prepared: transfer and record', tone: 'info', button: 'Continue' },
   WAIT_FOR_FUNDS: {
-    label: 'Prepared: waiting for provider funds',
+    label: 'Waiting for provider funds',
     tone: 'neutral',
     button: 'Open',
   },
@@ -77,6 +78,7 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
   );
   const m = (minor: number) => money(minor, r.currency, undefined, digits);
   const next = NEXT[r.nextStep];
+  const fig = deskFigures(r);
   const why = r.blockers.find((b) => b.code !== 'OPEN_DISPUTE') ?? r.blockers[0];
   return (
     <li className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -86,10 +88,18 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
         </p>
         <p className="text-sm text-text-secondary">
           Outstanding{' '}
-          <strong className="tabular-nums text-text-primary">{m(r.outstandingMinor)}</strong> ·
-          available {m(r.availableMinor)} · held {m(r.heldMinor)}
+          <strong className="tabular-nums text-text-primary">{m(r.outstandingMinor)}</strong> · past
+          holding period {m(r.availableMinor)} · ready{' '}
+          <span data-testid="desk-ready">{m(fig.ready)}</span> · held {m(r.heldMinor)}
           {r.inPayoutMinor ? ` · prepared ${m(r.inPayoutMinor)}` : ''} · paid {m(r.paidMinor)}
+          {fig.paidExternally ? ` (outside the console ${m(fig.paidExternally)})` : ''}
         </p>
+        {fig.waitingForProvider ? (
+          <p className="text-caption text-text-secondary" data-testid="desk-provider-wait">
+            Provider funds: {fig.settledCount} of {fig.paymentCount} payments settled
+            {fig.expectedBy ? `, rest expected by about ${fig.expectedBy}` : ''}.
+          </p>
+        ) : null}
         {why && r.nextStep !== 'PREPARE' ? (
           <p className="text-caption text-text-muted">{why.message}</p>
         ) : null}

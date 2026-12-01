@@ -6,6 +6,7 @@ import { useState } from 'react';
 import {
   api,
   Badge,
+  EXTERNAL_PAYOUT_METHOD_LABEL,
   Card,
   DataTable,
   Button,
@@ -24,6 +25,7 @@ import { missingDutyNote, useHolds } from '../../../lib/capabilities';
 import { SettlementTerms } from './settlement-terms';
 import { BankAccounts } from './bank-accounts';
 import { OrganizersToPay } from './organizers-to-pay';
+import { OwnerAdvancesCard } from '@/components/external-payout';
 import { MoneyStatusPill } from '../../../components/money-status';
 import { moneyStatusLabel } from '../../../lib/money-status';
 import { payoutRowAction } from '../../../lib/payout-row-action';
@@ -175,6 +177,15 @@ export default function AdminPayouts() {
               <Badge tone="warning">Sole operator</Badge>
             </p>
           ) : null}
+          {/* Recorded from a payment already made outside the console (UPI, PhonePe, bank). */}
+          {p.origin === 'EXTERNAL' ? (
+            <p className="mt-0.5" data-testid="payout-paid-outside">
+              <Badge tone="info">
+                Paid outside
+                {p.external ? ` · ${EXTERNAL_PAYOUT_METHOD_LABEL[p.external.method]}` : ''}
+              </Badge>
+            </p>
+          ) : null}
           {/* The reference is what reconciles this row to a bank statement. */}
           {p.paidReference ? (
             <p className="text-caption text-text-muted">{p.paidReference}</p>
@@ -210,6 +221,7 @@ export default function AdminPayouts() {
       />
 
       <OrganizersToPay />
+      <OwnerAdvancesCard />
 
       <Card
         title="Payouts"

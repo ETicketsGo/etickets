@@ -1,4 +1,17 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
@@ -19,6 +32,29 @@ import {
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrganizerOnly } from '../tenancy/organizer-only.guard';
 import { VERIFICATION_METHODS } from './payout-account-safety';
+import {
+  EXTERNAL_PAYOUT_FUNDING,
+  EXTERNAL_PAYOUT_METHODS,
+  RECEIPT_MAX_BYTES,
+  type ExternalPayoutInput,
+} from './external-payout';
+
+/** Recording a payment ALREADY made outside the console. See external-payout.ts. */
+const EXTERNAL_PAYOUT_BODY = z.object({
+  currency: z.string().trim().length(3),
+  bookingIds: z.array(z.string().min(1).max(64)).min(1).max(5000),
+  amountMinor: z.number().int().positive(),
+  method: z.enum(EXTERNAL_PAYOUT_METHODS),
+  methodDetail: z.string().trim().max(60).nullable().optional(),
+  reference: z.string().trim().min(4).max(120),
+  paidAt: z.string().trim().min(10).max(40),
+  fundingSource: z.enum(EXTERNAL_PAYOUT_FUNDING),
+  beneficiaryName: z.string().trim().min(2).max(140),
+  beneficiaryAccount: z.string().trim().min(3).max(140),
+  reason: z.string().trim().min(10).max(500),
+  receiptId: z.string().min(1).max(64),
+  attestation: z.literal(true),
+});
 
 /**
  * What an admin may write. `null` clears an override back to inherited; an absent field
@@ -319,10 +355,11 @@ export class AdminPayoutsController {
     summary: "Provider settlement of an organizer's unpaid money (admin, GET only).",
   })
   deskProviderFunds(
+    @CurrentUser() admin: RequestUser,
     @Param('organizationId') organizationId: string,
     @Query('currency') currency: string,
   ) {
-    return this.desk.providerFunds(organizationId, currency || 'INR');
+    return this.desk.providerFunds(organizationId, currency || 'INR', admin.id);
   }
 
   /**
@@ -339,6 +376,56 @@ export class AdminPayoutsController {
     body: { eventId?: string },
   ) {
     return this.payouts.adminGenerate(admin, organizationId, body.eventId);
+  }
+
+  /*
+    ── PAYMENTS ALREADY MADE OUTSIDE THE CONSOLE ─────────────────────────────────────────────
+    Recording, never sending. Super Admin with PAYOUT_EXECUTE and recent MFA for every write;
+    the service checks the role again and refuses an organizer's own member.
+  */
+  @Get('organizations/:organizationId/external-candidates')
+  @ApiOperation({
+    summary: 'Bookings an already-made external payment can be recorded against (admin).',
+  })
+  externalCandidates(
+    @Param('organizationId') organizationId: string,
+    @Query('currency') currency: string,
+  ) {
+    return this.payouts.externalCandidates(organizationId, currency || 'INR');
+  }
+
+  @RequiresRecentMfa()
+  @Post('external/receipts')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: RECEIPT_MAX_BYTES, files: 1 } }))
+  @ApiOperation({ summary: 'Upload the receipt of an external payment (PDF or image, 5 MB).' })
+  uploadExternalReceipt(
+    @CurrentUser() admin: RequestUser,
+    @UploadedFile() file?: { buffer?: Buffer; originalname?: string; size?: number },
+  ) {
+    return this.payouts.uploadExternalReceipt(admin, file);
+  }
+
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/external')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({
+    summary: 'Record a payment already made to the organizer outside the console (admin).',
+  })
+  recordExternal(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(EXTERNAL_PAYOUT_BODY)) body: ExternalPayoutInput,
+  ) {
+    return this.payouts.recordExternal(admin, organizationId, body);
+  }
+
+  @Get('external/advances')
+  @ApiOperation({ summary: 'Owner-funded advances and what the company still owes back (admin).' })
+  ownerAdvances() {
+    return this.payouts.ownerAdvances();
   }
 
   // Read only: the platform's money per currency, for the admin finance overview.
@@ -490,6 +577,38 @@ export class AdminPayoutsController {
     body: { reason: string },
   ) {
     return this.payouts.markFailed(admin, id, body.reason);
+  }
+
+  @RequiresRecentMfa()
+  @Post(':id/external/reimbursed')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({ summary: 'Record that an owner-funded advance was paid back (admin).' })
+  externalReimbursed(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          reference: z.string().trim().min(3).max(120),
+          reimbursedAt: z.string().trim().min(10).max(40),
+        }),
+      ),
+    )
+    body: { reference: string; reimbursedAt: string },
+  ) {
+    return this.payouts.recordExternalReimbursement(admin, id, body);
+  }
+
+  @Get(':id/external/receipt')
+  @ApiOperation({ summary: 'Download the receipt of an external payment (admin).' })
+  async externalReceipt(@Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const receipt = await this.payouts.externalReceipt(id);
+    res.setHeader('Content-Type', receipt.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${receipt.fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(Buffer.from(receipt.bytes));
   }
 
   // Read only: which of this payout's payments the provider has settled to the platform account.
