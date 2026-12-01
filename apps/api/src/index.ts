@@ -35,6 +35,13 @@ export { BillingSweepService } from './billing/billing-sweep.service';
 export { BillingPriceReconcileService } from './billing/billing-price-reconcile.service';
 // Database backup failure / staleness / recovery emails (the worker's backup-alert-check job).
 export { BackupAlertService } from './ops/backup-alert.service';
+// Daily check for another environment's keys in this environment's Redis (worker job).
+export { RedisNamespaceMonitorService } from './ops/redis-namespace-monitor.service';
+// Startup refusal when APP_ENV disagrees with the platform's environment (api + worker).
+export {
+  assertEnvironmentConsistency,
+  environmentConsistency,
+} from './common/environment-consistency';
 export { CampaignDispatchService, RetryableSendError } from './campaigns/campaign-dispatch.service';
 export { campaignSendingConfig } from './campaigns/campaign-sending-config';
 export {

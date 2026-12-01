@@ -60,7 +60,9 @@ export type OpsAlertKind =
   /** A local backup or off-platform upload failed, or the newest one is older than allowed. */
   | 'BACKUP_UNHEALTHY'
   /** Every backup problem previously alerted has cleared. */
-  | 'BACKUP_RECOVERED';
+  | 'BACKUP_RECOVERED'
+  /** This environment's Redis holds keys under another environment's namespace. */
+  | 'REDIS_FOREIGN_NAMESPACE';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;
@@ -148,6 +150,8 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   // monitor's next check; duplicates are prevented by the monitor's recorded state, not this.
   BACKUP_UNHEALTHY: DEFAULT_THROTTLE_MS,
   BACKUP_RECOVERED: DEFAULT_THROTTLE_MS,
+  // Keyed by the set of foreign roots; checked daily, so one email a day while it persists.
+  REDIS_FOREIGN_NAMESPACE: PER_DAY_THROTTLE_MS,
 };
 
 /**

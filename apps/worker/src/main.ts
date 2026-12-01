@@ -11,6 +11,8 @@ import {
   BillingSweepService,
   BillingPriceReconcileService,
   BackupAlertService,
+  RedisNamespaceMonitorService,
+  assertEnvironmentConsistency,
   BookingsService,
   LocalBookingOrchestrator,
   EventsService,
@@ -210,6 +212,9 @@ function log(
 
 async function main(): Promise<void> {
   // Before anything else, so a refusal is logged and captured through main()'s catch below.
+  // A worker whose APP_ENV disagrees with the platform would run another environment's
+  // scheduled jobs against this environment's database (common/environment-consistency.ts).
+  assertEnvironmentConsistency();
   const REDIS_URL = redisUrlForEnvironment();
   /*
     ── WHY NOT `logger: false` ──────────────────────────────────────────────────────
@@ -261,6 +266,7 @@ async function main(): Promise<void> {
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
   const backupAlerts = app.get(BackupAlertService);
+  const redisNamespace = app.get(RedisNamespaceMonitorService);
   const seatOverrides = app.get(SeatOverridesService);
   const syncProcessor = app.get(SyncEventProcessor);
   const syncPolling = app.get(SyncPollingService);
@@ -314,6 +320,18 @@ async function main(): Promise<void> {
     Number.isFinite(RAW_BACKUP_ALERT_CHECK_MS) && RAW_BACKUP_ALERT_CHECK_MS >= 60_000
       ? RAW_BACKUP_ALERT_CHECK_MS
       : 15 * 60_000;
+  /*
+    The Redis namespace check (ops/redis-namespace-monitor.service.ts): read-only SCAN for keys
+    under another environment's `etg:<env>` root. Daily, plus once a minute after start so a
+    deploy reports a problem the same hour. Never deletes.
+  */
+  const RAW_REDIS_NAMESPACE_CHECK_MS = Number(
+    process.env.REDIS_NAMESPACE_CHECK_INTERVAL_MS ?? DAY_MS,
+  );
+  const REDIS_NAMESPACE_CHECK_MS =
+    Number.isFinite(RAW_REDIS_NAMESPACE_CHECK_MS) && RAW_REDIS_NAMESPACE_CHECK_MS >= 60_000
+      ? RAW_REDIS_NAMESPACE_CHECK_MS
+      : DAY_MS;
   const RAW_BILLING_PRICE_CHECK_MS = Number(process.env.BILLING_PRICE_CHECK_INTERVAL_MS ?? DAY_MS);
   const BILLING_PRICE_CHECK_MS =
     Number.isFinite(RAW_BILLING_PRICE_CHECK_MS) && RAW_BILLING_PRICE_CHECK_MS > 0
@@ -666,9 +684,39 @@ async function main(): Promise<void> {
     },
   );
 
+  await queue.add(
+    'redis-namespace-check',
+    {},
+    {
+      repeat: { every: REDIS_NAMESPACE_CHECK_MS },
+      jobId: 'redis-namespace-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+    },
+  );
+  // Once shortly after start as well; a plain delayed job, removed when done.
+  await queue.add(
+    'redis-namespace-check',
+    {},
+    { delay: 60_000, removeOnComplete: true, removeOnFail: 20 },
+  );
+
   const worker = new Worker(
     QUEUE_NAME,
     async (job) => {
+      if (job.name === 'redis-namespace-check') {
+        const report = await redisNamespace.check();
+        if (report.action !== 'clean' && report.action !== 'disabled') {
+          log('warn', 'redis namespace check', {
+            action: report.action,
+            foreign: Object.entries(report.foreign)
+              .map(([root, n]) => `${root}=${n}`)
+              .join(','),
+            scanned: report.scanned,
+          });
+        }
+        return report;
+      }
       if (job.name === 'backup-alert-check') {
         const report = await backupAlerts.check();
         // Quiet when healthy; one line whenever it mailed, held back, or could not read.
