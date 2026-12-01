@@ -148,7 +148,14 @@ describe('integration-real-postgres: external payouts', () => {
     expect(mine).toHaveLength(3);
     expect(mine.filter((l) => l.providerFunds === 'PENDING')).toHaveLength(2);
 
-    const evidenceBefore = await db!.paymentProviderSettlement.count();
+    // Counted for THIS test's bookings only: other suites write evidence to the same database
+    // concurrently, and a global count moved under them.
+    const evidence = () =>
+      db!.paymentProviderSettlement.count({
+        where: { payment: { bookingId: { in: [b1.id, b2.id, b3.id] } } },
+      });
+    const evidenceBefore = await evidence();
+    expect(evidenceBefore).toBe(1);
     audits.length = 0;
     const recorded = await service().recordExternal(
       superAdmin,
@@ -163,7 +170,7 @@ describe('integration-real-postgres: external payouts', () => {
     });
     expect(recorded.allocations).toHaveLength(3);
     // Recording is not settlement: the provider still owes the platform the pending two.
-    expect(await db!.paymentProviderSettlement.count()).toBe(evidenceBefore);
+    expect(await evidence()).toBe(evidenceBefore);
     expect(recorded.funds).toMatchObject({ proven: false, waitingMinor: 94_800 });
     expect(audits.map((a) => a.action)).toContain('PAYOUT_RECORDED_EXTERNAL');
 
