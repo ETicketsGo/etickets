@@ -27,6 +27,8 @@ export interface ReadinessFigures {
   /** Buyer payments (provider amounts, fees included) not yet settled. */
   waitingMinor: number;
   expectedBy: string | null;
+  /** The estimate has passed and the money has still not settled: worth asking the provider. */
+  overdue: boolean;
   paidExternally: number;
 }
 
@@ -37,6 +39,11 @@ function fromFunds(funds: PayoutFunds | null | undefined) {
     paymentCount: funds?.paymentCount ?? 0,
     waitingMinor: funds?.waitingMinor ?? 0,
     expectedBy: funds?.expectedBy ?? null,
+    overdue:
+      !!funds &&
+      !funds.proven &&
+      !!funds.expectedBy &&
+      funds.expectedBy < new Date().toISOString().slice(0, 10),
   };
 }
 

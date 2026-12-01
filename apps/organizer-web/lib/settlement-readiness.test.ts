@@ -74,13 +74,13 @@ describe('settlementReadiness', () => {
         waitingMinor: 320382,
         unbackedBookingCount: 0,
         proven: false,
-        expectedBy: '2026-12-02',
+        expectedBy: '2099-12-02',
       },
     };
     const r = settlementReadiness(summary({ currencies: [waiting] }), fmt);
     expect(r.canGenerate).toBe(false);
     expect(r.reason).toBe(
-      'Waiting for the payment provider: 6 of 15 payments have reached ETicketsGo, the rest expected by about 2026-12-02. You can generate the settlement once all of them have arrived.',
+      'Waiting for the payment provider: 6 of 15 payments have reached ETicketsGo, the rest expected by about 2099-12-02. You can generate the settlement once all of them have arrived.',
     );
     const settled = { ...waiting, ready: 553500, funds: { ...waiting.funds, proven: true } };
     expect(settlementReadiness(summary({ currencies: [settled] }), fmt).canGenerate).toBe(true);

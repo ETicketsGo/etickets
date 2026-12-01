@@ -87,7 +87,12 @@ export function fundsWaitingMessage(
     );
   }
   if (parts.length === 0) parts.push('no captured payment on record matches it');
-  const expected = f.expectedBy ? ` Expected by about ${f.expectedBy} (estimate).` : '';
+  const overdue = !!f.expectedBy && f.expectedBy < new Date().toISOString().slice(0, 10);
+  const expected = !f.expectedBy
+    ? ''
+    : overdue
+      ? ` It was expected by about ${f.expectedBy} and is overdue: check with the provider.`
+      : ` Expected by about ${f.expectedBy} (estimate).`;
   return `Waiting for provider funds: ${parts.join(', and ')}. Razorpay usually settles two working days after a payment, Stripe when the balance becomes available.${expected}`;
 }
 

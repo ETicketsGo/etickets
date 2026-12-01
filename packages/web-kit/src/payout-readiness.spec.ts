@@ -10,7 +10,7 @@ const funds = (proven: boolean) => ({
   waitingMinor: proven ? 0 : 320_382,
   unbackedBookingCount: 0,
   proven,
-  expectedBy: proven ? null : '2026-12-02',
+  expectedBy: proven ? null : '2099-12-02',
 });
 
 const row = (over: Partial<PayoutDeskRow>): PayoutDeskRow =>
@@ -34,8 +34,15 @@ describe('payout readiness', () => {
       settledCount: 6,
       paymentCount: 15,
       waitingMinor: 320_382,
-      expectedBy: '2026-12-02',
+      expectedBy: '2099-12-02',
     });
+  });
+
+  it('calls an estimate that has passed overdue, never received', () => {
+    const late = { ...funds(false), expectedBy: '2020-01-02' };
+    const f = deskFigures(row({ nextStep: 'WAIT_FOR_FUNDS', readyMinor: 0, availableFunds: late }));
+    expect(f).toMatchObject({ status: 'WAITING_FOR_PROVIDER', overdue: true, ready: 0 });
+    expect(deskFigures(row({ readyMinor: 0, availableFunds: funds(false) })).overdue).toBe(false);
   });
 
   it('is ready once every payment is settled', () => {

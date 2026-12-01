@@ -97,7 +97,12 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
         {fig.waitingForProvider ? (
           <p className="text-caption text-text-secondary" data-testid="desk-provider-wait">
             Provider funds: {fig.settledCount} of {fig.paymentCount} payments settled
-            {fig.expectedBy ? `, rest expected by about ${fig.expectedBy}` : ''}.
+            {fig.expectedBy
+              ? fig.overdue
+                ? `, rest expected by about ${fig.expectedBy} (overdue: check with the provider)`
+                : `, rest expected by about ${fig.expectedBy}`
+              : ''}
+            .
           </p>
         ) : null}
         {why && r.nextStep !== 'PREPARE' ? (

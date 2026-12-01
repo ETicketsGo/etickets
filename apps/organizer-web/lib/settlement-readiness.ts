@@ -69,7 +69,9 @@ export function settlementReadiness(
     return {
       canGenerate: false,
       reason: `Waiting for the payment provider: ${waiting.settledCount} of ${waiting.paymentCount} payments have reached ETicketsGo${
-        waiting.expectedBy ? `, the rest expected by about ${fmt(waiting.expectedBy)}` : ''
+        waiting.expectedBy && !waiting.overdue
+          ? `, the rest expected by about ${fmt(waiting.expectedBy)}`
+          : ''
       }. You can generate the settlement once all of them have arrived.`,
       upcoming,
       earliestByCurrency,

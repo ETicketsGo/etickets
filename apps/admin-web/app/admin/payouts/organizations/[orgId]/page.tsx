@@ -205,9 +205,13 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                   {
                     label: 'Waiting for provider funds',
                     value: `${fig.settledCount} of ${fig.paymentCount} payments settled`,
-                    note: fig.expectedBy
-                      ? `Customer payments not yet settled: ${money(fig.waitingMinor, cur)}. Expected by about ${fig.expectedBy} (estimate).`
-                      : `Customer payments not yet settled: ${money(fig.waitingMinor, cur)}.`,
+                    note: `Customer payments not yet settled: ${money(fig.waitingMinor, cur)}.${
+                      fig.expectedBy
+                        ? fig.overdue
+                          ? ` Expected by about ${fig.expectedBy}: overdue, check with the provider.`
+                          : ` Expected by about ${fig.expectedBy} (estimate).`
+                        : ''
+                    }`,
                   },
                 ]
               : []),
@@ -338,8 +342,12 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                     <p className="font-medium text-text-primary" data-testid={`desk-wait-${cur}`}>
                       Waiting for provider funds: {fig.settledCount} of {fig.paymentCount} payments
                       settled, {money(fig.waitingMinor, cur)} still with the provider
-                      {fig.expectedBy ? ` (expected by about ${fig.expectedBy})` : ''}. A payout can
-                      be prepared once all of them have settled.
+                      {fig.expectedBy
+                        ? fig.overdue
+                          ? ` (expected by about ${fig.expectedBy}: overdue, check with the provider)`
+                          : ` (expected by about ${fig.expectedBy})`
+                        : ''}
+                      . A payout can be prepared once all of them have settled.
                     </p>
                   ) : (
                     <p>
