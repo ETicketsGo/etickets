@@ -133,9 +133,12 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
 
       <ExplanationPanel explanation={explanation} />
 
-      <Card title="Where it is">
-        <FinanceTimeline steps={payoutTimeline(payout, recordedAt)} label="Payout progress" />
-      </Card>
+      {/* A payment made outside the console went by its own rail, not through these bank steps. */}
+      {payout.origin !== 'EXTERNAL' ? (
+        <Card title="Where it is">
+          <FinanceTimeline steps={payoutTimeline(payout, recordedAt)} label="Payout progress" />
+        </Card>
+      ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <MoneySection
@@ -168,47 +171,49 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
             },
           ]}
         />
-        <Card title="Paid into">
-          {dest ? (
-            <div className="space-y-3 text-sm" data-testid="payout-destination">
-              <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
-                <dt className="text-text-muted">Account holder</dt>
-                <dd className="text-text-primary">{dest.holderName}</dd>
-                <dt className="text-text-muted">Bank</dt>
-                <dd className="text-text-primary">{dest.bankName}</dd>
-                <dt className="text-text-muted">{cur === 'INR' ? 'IFSC' : 'Bank code'}</dt>
-                <dd className="font-mono text-text-primary">{dest.bankCode}</dd>
-                <dt className="text-text-muted">Account</dt>
-                <dd className="font-mono text-text-primary">ending {dest.accountLast4}</dd>
-              </dl>
-              <ul className="space-y-1 text-caption">
-                <Check
-                  ok={!!dest.verifiedAt}
-                  yes={`Verified ${dest.verifiedAt ? recordedAt(dest.verifiedAt) : ''}${dest.verificationMethod ? ` (${dest.verificationMethod.toLowerCase().replace(/_/g, ' ')})` : ''}`}
-                  no={dest.rejectedAt ? 'Rejected by staff' : 'Not verified yet'}
-                />
-                <Check
-                  ok={dest.confirmedByOrganizer}
-                  yes="Confirmed by the organizer (this version)"
-                  no="Not confirmed by the organizer for this version"
-                />
-                <Check
-                  ok={!dest.disputedAt}
-                  yes="Not disputed"
-                  no="Disputed by the organizer: nothing can be paid into it"
-                />
-              </ul>
-              <p className="text-caption text-text-muted">
-                The full number is shown only when you press &ldquo;View verified bank
-                details&rdquo; in step 2 below, with a reason; every view is recorded.
+        {payout.origin !== 'EXTERNAL' ? (
+          <Card title="Paid into">
+            {dest ? (
+              <div className="space-y-3 text-sm" data-testid="payout-destination">
+                <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
+                  <dt className="text-text-muted">Account holder</dt>
+                  <dd className="text-text-primary">{dest.holderName}</dd>
+                  <dt className="text-text-muted">Bank</dt>
+                  <dd className="text-text-primary">{dest.bankName}</dd>
+                  <dt className="text-text-muted">{cur === 'INR' ? 'IFSC' : 'Bank code'}</dt>
+                  <dd className="font-mono text-text-primary">{dest.bankCode}</dd>
+                  <dt className="text-text-muted">Account</dt>
+                  <dd className="font-mono text-text-primary">ending {dest.accountLast4}</dd>
+                </dl>
+                <ul className="space-y-1 text-caption">
+                  <Check
+                    ok={!!dest.verifiedAt}
+                    yes={`Verified ${dest.verifiedAt ? recordedAt(dest.verifiedAt) : ''}${dest.verificationMethod ? ` (${dest.verificationMethod.toLowerCase().replace(/_/g, ' ')})` : ''}`}
+                    no={dest.rejectedAt ? 'Rejected by staff' : 'Not verified yet'}
+                  />
+                  <Check
+                    ok={dest.confirmedByOrganizer}
+                    yes="Confirmed by the organizer (this version)"
+                    no="Not confirmed by the organizer for this version"
+                  />
+                  <Check
+                    ok={!dest.disputedAt}
+                    yes="Not disputed"
+                    no="Disputed by the organizer: nothing can be paid into it"
+                  />
+                </ul>
+                <p className="text-caption text-text-muted">
+                  The full number is shown only when you press &ldquo;View verified bank
+                  details&rdquo; in step 2 below, with a reason; every view is recorded.
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm text-status-warning">
+                No {cur} bank account on file for this organizer.
               </p>
-            </div>
-          ) : (
-            <p className="text-sm text-status-warning">
-              No {cur} bank account on file for this organizer.
-            </p>
-          )}
-        </Card>
+            )}
+          </Card>
+        ) : null}
       </div>
 
       {payout.origin === 'EXTERNAL' ? (
