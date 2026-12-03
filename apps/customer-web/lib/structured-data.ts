@@ -330,3 +330,116 @@ export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]): J
     })),
   };
 }
+
+/**
+ * An image URL a crawler can fetch: a stored path made absolute on the API, and an absolute
+ * URL pointing at OUR image routes moved onto the current API host (a stored poster URL can name
+ * an API host that no longer exists; see `portableImageUrl` in web-kit). Anything else as given.
+ */
+function portableImage(apiUrl: string, url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (!/^https?:\/\//i.test(url)) return absolute(apiUrl, url);
+  const at = url.search(/\/api\/public\/(events|movies)\//);
+  return at >= 0 ? absolute(apiUrl, url.slice(at + '/api'.length)) : url;
+}
+
+/** The https URLs among `urls`, once each. An organizer's typed "instagram.com/x" is left out. */
+function httpsUrls(urls: (string | null | undefined)[]): string[] {
+  return [...new Set(urls.filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u))))];
+}
+
+/** The parts of `GET /public/movies/:slug` the Movie markup reads. */
+export interface MovieForStructuredData {
+  title: string;
+  posterUrl?: string | null;
+  synopsis?: string | null;
+  genres?: string[] | null;
+  runtimeMinutes?: number | null;
+  certificate?: string | null;
+  language?: string | null;
+  director?: string | null;
+  cast?: string[] | null;
+  releaseDate?: string | null;
+}
+
+/**
+ * Movie markup for a film page, from the catalogue's own fields. No rating: the stars on the
+ * page are our buyers', and this file never states a rating (see THE RULE above).
+ */
+export function buildMovieJsonLd(
+  movie: MovieForStructuredData,
+  ctx: { pageUrl: string; apiUrl: string },
+): JsonLd | null {
+  const name = movie.title?.trim();
+  if (!name) return null;
+  const image = portableImage(ctx.apiUrl, movie.posterUrl);
+  const description = movie.synopsis?.trim();
+  const genres = (movie.genres ?? []).map((g) => g.trim()).filter(Boolean);
+  const cast = (movie.cast ?? []).map((c) => c.trim()).filter(Boolean);
+  const runtime =
+    movie.runtimeMinutes && movie.runtimeMinutes > 0
+      ? `PT${Math.round(movie.runtimeMinutes)}M`
+      : null;
+  const released =
+    movie.releaseDate && !Number.isNaN(new Date(movie.releaseDate).getTime())
+      ? movie.releaseDate.slice(0, 10)
+      : null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Movie',
+    name,
+    url: ctx.pageUrl,
+    ...(image ? { image } : {}),
+    ...(description ? { description } : {}),
+    ...(genres.length ? { genre: genres } : {}),
+    ...(runtime ? { duration: runtime } : {}),
+    ...(movie.certificate?.trim() ? { contentRating: movie.certificate.trim() } : {}),
+    ...(movie.language?.trim() ? { inLanguage: movie.language.trim() } : {}),
+    ...(movie.director?.trim()
+      ? { director: { '@type': 'Person', name: movie.director.trim() } }
+      : {}),
+    ...(cast.length ? { actor: cast.map((n) => ({ '@type': 'Person', name: n })) } : {}),
+    ...(released ? { datePublished: released } : {}),
+  };
+}
+
+/** The parts of `GET /public/organizers/:id` the Organization markup reads. */
+export interface OrganizerForStructuredData {
+  name: string;
+  description?: string | null;
+  logoUrl?: string | null;
+  website?: string | null;
+  twitterUrl?: string | null;
+  instagramUrl?: string | null;
+  facebookUrl?: string | null;
+}
+
+/**
+ * Organization markup for an organizer's page. `sameAs` holds only the links the organizer
+ * entered themselves, and only real https URLs. No address, no contact details, no rating.
+ */
+export function buildOrganizerJsonLd(
+  organizer: OrganizerForStructuredData,
+  ctx: { pageUrl: string; apiUrl: string },
+): JsonLd | null {
+  const name = organizer.name?.trim();
+  if (!name) return null;
+  const logo = portableImage(ctx.apiUrl, organizer.logoUrl);
+  const description = organizer.description?.trim();
+  const sameAs = httpsUrls([
+    organizer.website,
+    organizer.instagramUrl,
+    organizer.twitterUrl,
+    organizer.facebookUrl,
+  ]);
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    '@id': `${ctx.pageUrl}#organization`,
+    name,
+    url: ctx.pageUrl,
+    ...(logo ? { logo } : {}),
+    ...(description ? { description } : {}),
+    ...(sameAs.length ? { sameAs } : {}),
+  };
+}

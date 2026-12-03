@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { sectionTitle } from '@/lib/page-title';
 
 /*
   A screen with a name.
@@ -12,7 +13,8 @@ import type { Metadata } from 'next';
   server export. It renders its children and nothing else.
 */
 export const metadata: Metadata = {
-  title: 'Organizer',
+  // With the template, so an organizer's own page reads "<Name> - ETicketsGo" like a film's.
+  title: sectionTitle('Organizer'),
   description: 'About this organizer.',
 };
 

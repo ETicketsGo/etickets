@@ -216,3 +216,31 @@ export const showOffersQuery = (sessionId: string) => ({
   queryKey: ['offers', sessionId] as const,
   queryFn: () => wk.bookingQuote.offers(sessionId),
 });
+
+/** An organizer's public page: who they are and their events. */
+export const organizerQuery = (id: string) => ({
+  queryKey: ['organizer', id] as const,
+  queryFn: () => wk.publicEvents.organizer(id),
+});
+
+/** The API's ceiling. One request holds every screening a film page can show. */
+export const MOVIE_SHOW_LIMIT = 200;
+
+/**
+ * A film's screenings in the visitor's place: a chosen city, else the visitor's country. The
+ * film page and its server render ask for the same key, so the first paint is the list.
+ */
+export const movieShowsQuery = (slug: string, place: ScopeInput) => {
+  const scope = cityScope(place);
+  const city = scope.city ?? null;
+  const country = scope.country ?? null;
+  return {
+    queryKey: ['movie-shows', slug, city, country] as const,
+    queryFn: () =>
+      wk.publicMovies.shows(slug, {
+        city: city ?? undefined,
+        country: country ?? undefined,
+        limit: MOVIE_SHOW_LIMIT,
+      }),
+  };
+};
