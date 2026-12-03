@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEventJsonLd,
+  buildItemListJsonLd,
   buildOrganizationJsonLd,
   buildWebSiteJsonLd,
   isoWithOffset,
@@ -256,5 +257,18 @@ describe('buildEventJsonLd', () => {
   it('serialized output is valid JSON', () => {
     const out = serializeJsonLd(buildEventJsonLd(event({ description: 'a < b' }), ctx));
     expect(() => JSON.parse(out)).not.toThrow();
+  });
+});
+
+describe('buildItemListJsonLd', () => {
+  it('lists the URLs in the order shown, and nothing else', () => {
+    expect(buildItemListJsonLd([`${SITE}/events/a`, `${SITE}/events/b`])).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, url: `${SITE}/events/a` },
+        { '@type': 'ListItem', position: 2, url: `${SITE}/events/b` },
+      ],
+    });
   });
 });

@@ -136,6 +136,50 @@ describe('buildSitemap', () => {
   });
 });
 
+describe('city pages in the sitemap', () => {
+  it('lists a city only while an in-person event is on there', async () => {
+    const venue = (city: string, country: string) => ({ name: 'Hall', city, country });
+    const fetcher = async (url: string) => {
+      if (url.startsWith(`${API}/public/events?page=1`)) {
+        return json({
+          data: [
+            {
+              slug: 'a',
+              venue: venue('Hyderabad', 'India'),
+              nextSessionAt: '2027-01-01T10:00:00Z',
+            },
+            {
+              slug: 'b',
+              venue: venue('Hyderabad', 'India'),
+              nextSessionAt: '2027-01-02T10:00:00Z',
+            },
+            {
+              slug: 'c',
+              venue: venue('Online', 'India'),
+              attendanceMode: 'ONLINE',
+              nextSessionAt: '2027-01-02T10:00:00Z',
+            },
+            {
+              slug: 'd',
+              venue: venue('Meridian', 'United States'),
+              nextSessionAt: '2027-01-03T10:00:00Z',
+              contentLabel: 'TEST',
+            },
+          ],
+          meta: { totalPages: 1 },
+        });
+      }
+      return json([], 200);
+    };
+    const list = urls(await buildSitemap({ indexable: true, siteUrl: SITE, apiUrl: API, fetcher }));
+    expect(list).toContain(`${SITE}/events/in/india/hyderabad`);
+    // Online only: no city. Labelled test content: not listed, and neither is its city.
+    expect(list.filter((u) => u.includes('/events/in/'))).toEqual([
+      `${SITE}/events/in/india/hyderabad`,
+    ]);
+  });
+});
+
 describe('publicEventSlugs', () => {
   it('stops at the page cap even if the API reports more pages', async () => {
     const fetcher = vi.fn(async (url: string) => {

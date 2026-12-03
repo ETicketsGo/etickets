@@ -330,3 +330,16 @@ export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]): J
     })),
   };
 }
+
+/**
+ * The events a list page shows, in the order it shows them, as an ItemList of their URLs.
+ * Each URL is an event page with its own Event markup; nothing about the events is repeated
+ * here, so this can never disagree with them.
+ */
+export function buildItemListJsonLd(urls: string[]): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    itemListElement: urls.map((url, i) => ({ '@type': 'ListItem', position: i + 1, url })),
+  };
+}
