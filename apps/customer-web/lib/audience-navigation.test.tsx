@@ -98,7 +98,13 @@ function labels(el: Element): string[] {
     .filter(Boolean);
 }
 
-const MARKETING_LINKS = ['Features', 'Solutions', 'Pricing & Fees', 'For organizers', 'For attendees'];
+const MARKETING_LINKS = [
+  'Features',
+  'Solutions',
+  'Pricing & Fees',
+  'For organizers',
+  'For attendees',
+];
 const APP_LINKS = ['Explore', 'Movies', 'Tickets'];
 /*
   The copyright line names no company and is the same for every reader. The operator line is
