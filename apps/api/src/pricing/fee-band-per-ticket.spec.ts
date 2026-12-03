@@ -3,6 +3,7 @@ import { calculateFees, feeTierFromRule, type FeeTier } from './fee-calculator';
 import { calculateFeesWithPolicy, policyFeeTiers } from './fee-policy';
 import { PricingService } from './pricing.service';
 import { PublicFeesService } from './public-fees.service';
+import type { TaxRuleInput } from './tax-calculator';
 
 /*
   Owner decision 2026-12-03: the platform fee band is chosen by EACH TICKET'S price, not by
@@ -306,6 +307,152 @@ describe('organizer and event fee policies', () => {
     const o = withPolicy({ kind: 'FIXED', feeMinor: 2_000 });
     expect(o.fees.bookingFeeMinor).toBe(2_000);
     expect(o.baseBookingFeeMinor).toBe(4_500);
+  });
+});
+
+/*
+  Owner decision 2026-12-03 (second approval): "Standard flat booking fees must apply per
+  ticket, not once per order. Preserve explicitly configured per-order fee types."
+  In the configuration a fixed amount comes in two types, and the admin console names both:
+    FIXED_PER_TICKET - "A fixed amount per ticket": the standard flat fee, per paid ticket.
+    FLAT             - "A fixed amount per order": the explicit per-order type, once per order.
+  Every active production band is FIXED_PER_TICKET or COMBINED (per ticket), so production
+  charges every flat amount per ticket; FLAT stays per order only where an admin chose it.
+*/
+describe('flat fees: per ticket by default, per order only when configured so', () => {
+  it('a standard flat fee (FIXED_PER_TICKET) is charged for every paid ticket', () => {
+    expect(fees(INR, [{ unitPriceMinor: 8_000, quantity: 5 }]).bookingFeeMinor).toBe(5 * 500);
+    expect(fees(USD, [{ unitPriceMinor: 2_000, quantity: 7 }]).bookingFeeMinor).toBe(7 * 149);
+  });
+
+  it('a band explicitly configured per order (FLAT) is charged once, whatever the count', () => {
+    const perOrder: FeeTier[] = [{ minMinor: 0, maxMinor: null, feeMinor: 2_500, type: 'FLAT' }];
+    expect(fees(perOrder, [{ unitPriceMinor: 8_000, quantity: 1 }]).bookingFeeMinor).toBe(2_500);
+    expect(fees(perOrder, [{ unitPriceMinor: 8_000, quantity: 9 }]).bookingFeeMinor).toBe(2_500);
+  });
+
+  it('per-order and per-ticket bands in one cart: the per-order amount once, the rest per ticket', () => {
+    const mixed: FeeTier[] = [
+      { minMinor: 0, maxMinor: 9_999, feeMinor: 700, type: 'FLAT' },
+      { minMinor: 10_000, maxMinor: null, feeMinor: 1_000, type: 'FIXED_PER_TICKET' },
+    ];
+    const f = fees(mixed, [
+      { unitPriceMinor: 5_000, quantity: 3 }, // per order: Rs 7 once
+      { unitPriceMinor: 20_000, quantity: 2 }, // per ticket: Rs 10 x 2
+    ]);
+    expect(f.bookingFeeMinor).toBe(700 + 2_000);
+  });
+
+  it('the stored default type of an old row is still per order (nothing configured changes)', () => {
+    const legacy = feeTierFromRule({
+      minMinor: 0,
+      maxMinor: null,
+      feeMinor: 900,
+      feePercentBps: null,
+      feeType: null as never,
+      minFeeMinor: null,
+      maxFeeMinor: null,
+    });
+    expect(fees([legacy], [{ unitPriceMinor: 8_000, quantity: 4 }]).bookingFeeMinor).toBe(900);
+  });
+});
+
+describe('combined percentage and per-ticket fees in mixed carts', () => {
+  it('each COMBINED band takes its percentage of its own tickets plus its fixed part per ticket', () => {
+    const twoCombined: FeeTier[] = [
+      { minMinor: 0, maxMinor: 49_999, feeMinor: 300, type: 'COMBINED', percentBps: 200 },
+      { minMinor: 50_000, maxMinor: null, feeMinor: 500, type: 'COMBINED', percentBps: 300 },
+    ];
+    const f = fees(twoCombined, [
+      { unitPriceMinor: 25_000, quantity: 2 }, // 2% of Rs 500 = Rs 10, + Rs 3 x 2
+      { unitPriceMinor: 120_000, quantity: 3 }, // 3% of Rs 3,600 = Rs 108, + Rs 5 x 3
+    ]);
+    expect(f.bookingFeeMinor).toBe(1_000 + 600 + 10_800 + 1_500);
+    expect(f.feeBands?.map((b) => b.feeMinor)).toEqual([1_600, 12_300]);
+  });
+
+  it('the production schedule: Rs 80 x 2 + Rs 1,200 x 2 + $ example agree with hand arithmetic', () => {
+    const f = fees(INR, [
+      { unitPriceMinor: 8_000, quantity: 2 }, // Rs 5 x 2
+      { unitPriceMinor: 120_000, quantity: 2 }, // 3% of Rs 2,400 = Rs 72, + Rs 5 x 2
+    ]);
+    expect(f.bookingFeeMinor).toBe(1_000 + 7_200 + 1_000);
+    const g = fees(USD, [
+      { unitPriceMinor: 1_000, quantity: 1 }, // $0.99
+      { unitPriceMinor: 4_000, quantity: 2 }, // $1.99 x 2
+      { unitPriceMinor: 6_000, quantity: 1 }, // 3% of $60 = $1.80, + $0.99
+    ]);
+    expect(g.bookingFeeMinor).toBe(99 + 398 + 180 + 99);
+  });
+});
+
+describe('band edges after a discount share', () => {
+  it('a ticket whose discounted price falls between two bands stays in the lower band', () => {
+    // Rs 100 x 2 with a Rs 0.01 coupon: Rs 99.995 each - below the Rs 100 band, so Rs 5 each.
+    const f = fees(INR, [{ unitPriceMinor: 10_000, quantity: 2 }], { discountMinor: 1 });
+    expect(f.bookingFeeMinor).toBe(2 * 500);
+  });
+
+  it('exactly on a band start is in that band', () => {
+    expect(fees(INR, [{ unitPriceMinor: 10_000, quantity: 1 }]).bookingFeeMinor).toBe(1_000);
+    expect(fees(INR, [{ unitPriceMinor: 9_999, quantity: 1 }]).bookingFeeMinor).toBe(500);
+    expect(fees(USD, [{ unitPriceMinor: 5_000, quantity: 1 }]).bookingFeeMinor).toBe(150 + 99);
+    expect(fees(USD, [{ unitPriceMinor: 4_999, quantity: 1 }]).bookingFeeMinor).toBe(199);
+  });
+});
+
+describe('policies on mixed carts', () => {
+  const lines = [
+    { unitPriceMinor: 8_000, quantity: 2 },
+    { unitPriceMinor: 100_000, quantity: 1 },
+  ];
+  const run = (terms: Parameters<typeof policyFeeTiers>[0]) =>
+    calculateFeesWithPolicy({
+      subtotalMinor: subtotalOf(lines),
+      feeMode: FeeMode.CUSTOMER_PAYS,
+      lines,
+      ticketCount: 3,
+      baseTiers: INR,
+      policy: { ...terms, applied: { id: 'p1' } as never },
+    });
+
+  it('a per-ticket policy charges every paid ticket, whatever its price', () => {
+    const o = run({ kind: 'FIXED_PER_TICKET', feeMinor: 300 });
+    expect(o.fees.bookingFeeMinor).toBe(3 * 300);
+  });
+
+  it('a combined policy takes its percentage once of the whole order plus a fixed part per ticket', () => {
+    const o = run({ kind: 'COMBINED', percentBps: 100, feeMinor: 100 });
+    // 1% of Rs 1,160 = Rs 11.60, + Rs 1 x 3
+    expect(o.fees.bookingFeeMinor).toBe(1_160 + 300);
+  });
+
+  it('a per-order fixed policy is charged once (its configured meaning)', () => {
+    const o = run({ kind: 'FIXED', feeMinor: 1_500 });
+    expect(o.fees.bookingFeeMinor).toBe(1_500);
+  });
+});
+
+describe('tax on the per-ticket fee', () => {
+  const gst = [
+    { label: 'GST on fees', rateBasisPoints: 1_800, appliesTo: 'FEES', active: true },
+  ] as TaxRuleInput[];
+
+  it('tax on fees is levied on the per-ticket fee actually charged plus processing', () => {
+    const f = fees(INR, [{ unitPriceMinor: 8_000, quantity: 2 }], { taxRules: gst });
+    expect(f.bookingFeeMinor).toBe(1_000);
+    const expectedTax = Math.round((1_800 * (f.bookingFeeMinor + f.paymentFeeMinor)) / 10_000);
+    expect(f.taxMinor).toBe(expectedTax);
+    expect(f.totalMinor).toBe(f.netSubtotalMinor + f.customerFeeMinor + f.taxMinor);
+  });
+
+  it('an organizer-absorbed fee is not taxed to the customer', () => {
+    const f = fees(INR, [{ unitPriceMinor: 8_000, quantity: 2 }], {
+      taxRules: gst,
+      feeMode: FeeMode.ORGANIZER_PAYS,
+    });
+    expect(f.customerFeeMinor).toBe(0);
+    expect(f.taxMinor).toBe(0);
   });
 });
 
