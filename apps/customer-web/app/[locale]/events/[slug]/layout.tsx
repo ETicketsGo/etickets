@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/json-ld';
 import { alternatesFor, localizedPath, shareCards, type ShareImage } from '@/lib/seo';
+import { endedEventRobots } from '@/lib/ended-event-indexing';
 import {
   buildBreadcrumbJsonLd,
   buildEventJsonLd,
@@ -27,6 +28,11 @@ import { runtimeValue } from '@eticketsgo/web-kit/runtime-config';
  * metadata and the layout share the one cached answer), so the cost is one request per event
  * per hour rather than one per visit.
  *
+ * An event that has ended answers 200 with `ended: true` (it used to be a 404, so every old
+ * link and search result for a past event led to "Event not found"). The page says it has
+ * ended and sells nothing; the metadata lets search engines index it only when it has genuine
+ * content (lib/ended-event-indexing.ts).
+ *
  * A definite 404 from the API is a 404 here too, so a mistyped or unpublished event is not a
  * "soft 404" page answering 200. A network failure is NOT a 404: the page falls back to a
  * generic title and renders, because a missing title is a smaller problem than a blank screen
@@ -36,8 +42,11 @@ const BUILD_API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api'
 /** The running environment's API base (runtime-config.ts), else this build's. */
 const apiBase = () => runtimeValue('API_URL', BUILD_API) ?? BUILD_API;
 
+/** What the layout reads: the markup fields, and when an ended event's last date finished. */
+type LayoutEvent = EventForStructuredData & { endedAt?: string | null };
+
 const loadEvent = (slug: string) =>
-  loadPublic<EventForStructuredData>(`${apiBase()}/public/events/${encodeURIComponent(slug)}`);
+  loadPublic<LayoutEvent>(`${apiBase()}/public/events/${encodeURIComponent(slug)}`);
 
 /** The event's own picture for a sharing card, when the organizer uploaded one. */
 function eventShareImage(event: EventForStructuredData): ShareImage[] | undefined {
@@ -70,6 +79,12 @@ export async function generateMetadata({
   return {
     title: event.title,
     ...(description ? { description } : {}),
+    /*
+      An ended event: indexed only when it has genuine content, otherwise kept out of search
+      results with its links still followed. The canonical stays this page. See
+      `endedEventIndexable`.
+    */
+    ...(event.ended ? { robots: endedEventRobots(event) } : {}),
     alternates: alternatesFor(locale, path),
     ...shareCards({
       locale,

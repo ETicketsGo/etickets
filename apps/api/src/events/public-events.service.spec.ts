@@ -344,7 +344,13 @@ describe('PublicEventsService.getBySlug', () => {
       organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
       sessions: [],
     });
-    const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+    const service = new PublicEventsService(
+      {
+        event: { findUnique },
+        eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+      } as never,
+      advertised,
+    );
 
     await service.getBySlug('e1');
 
@@ -370,7 +376,13 @@ describe('PublicEventsService.getBySlug', () => {
       organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
       sessions: [],
     });
-    const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+    const service = new PublicEventsService(
+      {
+        event: { findUnique },
+        eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+      } as never,
+      advertised,
+    );
     const before = new Date();
 
     await service.getBySlug('e1');
@@ -415,7 +427,13 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Meridian', country: 'United States', timezone: 'America/Denver' },
         [session({ cinema: { timezone: 'Asia/Kolkata' } })],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(findUnique.mock.calls[0][0].include.sessions.include.screen).toEqual({
         select: {
@@ -432,7 +450,13 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Chicago', country: 'United States', timezone: null },
         [session({ cinema: { timezone: 'America/Chicago' } })],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(event.sessions[0].timeZone).toBe('America/Chicago');
     });
@@ -442,7 +466,13 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Hyderabad', country: 'India', timezone: null },
         [session(null)],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(event.timeZone).toBe('Asia/Kolkata');
       expect(event.sessions[0].timeZone).toBe('Asia/Kolkata');
@@ -455,11 +485,130 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Boise', country: 'United States', timezone: null },
         [session(null)],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(event.timeZone).toBeNull();
       expect(event.sessions[0].timeZone).toBeNull();
     });
+  });
+});
+
+describe('PublicEventsService.getBySlug for an event that has ended', () => {
+  const base = {
+    id: 'e1',
+    slug: 'e1',
+    title: 'Gig',
+    isFree: true,
+    images: [],
+    venue: null,
+    publishedAt: new Date('2026-01-01T00:00:00Z'),
+    pausedByAdminAt: null,
+    organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
+    sessions: [],
+  };
+  const endedAt = new Date('2026-02-01T22:00:00Z');
+  function serviceFor(event: unknown, last: { endsAt: Date } | null = { endsAt: endedAt }) {
+    const findUnique = jest.fn().mockResolvedValue(event);
+    const findFirst = jest.fn().mockResolvedValue(last);
+    const service = new PublicEventsService(
+      { event: { findUnique }, eventSession: { findFirst } } as never,
+      advertised,
+    );
+    return { service, findFirst };
+  }
+
+  it('answers for a COMPLETED event that was published, marked as ended with nothing to buy', async () => {
+    const { service, findFirst } = serviceFor({ ...base, status: 'COMPLETED' });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(true);
+    expect(event.endedAt).toEqual(endedAt);
+    expect(event.sessions).toEqual([]);
+    // The last date that actually happened: a cancelled one is not when the event ended.
+    expect(findFirst.mock.calls[0][0].where).toEqual({
+      eventId: 'e1',
+      status: { not: 'CANCELLED' },
+    });
+  });
+
+  it('marks a PUBLISHED event whose last date is over as ended before the worker does', async () => {
+    const { service } = serviceFor({ ...base, status: 'PUBLISHED' });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(true);
+  });
+
+  it('does not call an event with nothing scheduled yet ended', async () => {
+    const { service } = serviceFor({ ...base, status: 'PUBLISHED' }, null);
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(false);
+    expect(event.endedAt).toBeNull();
+  });
+
+  it.each([
+    ['never published', { status: 'COMPLETED', publishedAt: null }],
+    ['paused by an admin', { status: 'COMPLETED', pausedByAdminAt: new Date() }],
+    [
+      'from a suspended organizer',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'SUSPENDED' } },
+    ],
+    [
+      'from an organizer still pending review',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'PENDING' } },
+    ],
+    [
+      'from a rejected organizer',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'REJECTED' } },
+    ],
+    ['cancelled', { status: 'CANCELLED' }],
+    ['cancelled before it was ever published', { status: 'CANCELLED', publishedAt: null }],
+    ['a draft', { status: 'DRAFT', publishedAt: null }],
+    ['under review', { status: 'UNDER_REVIEW', publishedAt: null }],
+    ['paused', { status: 'PAUSED' }],
+    ['sold out (status)', { status: 'SOLD_OUT' }],
+    ['archived', { status: 'ARCHIVED' }],
+  ])('still answers 404 for an event %s', async (_label, patch) => {
+    const { service } = serviceFor({ ...base, ...patch });
+    await expect(service.getBySlug('e1')).rejects.toMatchObject({ code: 'EVENT_NOT_PUBLISHED' });
+  });
+
+  it.each([
+    ['its organizer is suspended', { organization: { ...base.organization, status: 'SUSPENDED' } }],
+    ['an admin paused it', { pausedByAdminAt: new Date() }],
+    ['it was never published', { publishedAt: null }],
+  ])(
+    'answers 404 for a PUBLISHED event that is over when %s, before the worker marks it',
+    async (_label, patch) => {
+      const { service } = serviceFor({ ...base, status: 'PUBLISHED', ...patch });
+      await expect(service.getBySlug('e1')).rejects.toMatchObject({
+        code: 'EVENT_NOT_PUBLISHED',
+      });
+    },
+  );
+
+  it('keeps showing an upcoming PUBLISHED event as before (the ended rule does not apply)', async () => {
+    const upcoming = {
+      id: 's1',
+      startsAt: new Date(Date.now() + 86_400_000),
+      endsAt: new Date(Date.now() + 90_000_000),
+      status: 'SCHEDULED',
+      ticketTypes: [],
+      showZones: [],
+      screen: null,
+    };
+    const { service, findFirst } = serviceFor({
+      ...base,
+      status: 'PUBLISHED',
+      sessions: [upcoming],
+    });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(false);
+    expect(event.sessions).toHaveLength(1);
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });
 

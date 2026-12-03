@@ -79,6 +79,16 @@ export const recommendationsQuery = (eventId: string | undefined) => ({
   queryFn: () => wk.recommendations({ eventId: eventId!, limit: 4 }),
 });
 
+/**
+ * For an event that has ended: up to four upcoming events to go to instead, by the same
+ * organizer first, then in the same city, then in the same category. Empty when there is none.
+ */
+export const upcomingAlternativesQuery = (eventId: string | undefined) => ({
+  queryKey: ['upcoming-alternatives', eventId] as const,
+  queryFn: () =>
+    wk.recommendations({ eventId: eventId!, limit: 4, strategy: 'upcoming-alternatives' }),
+});
+
 export const addOnsQuery = (eventId: string | undefined) => ({
   queryKey: ['public-addons', eventId] as const,
   queryFn: () => wk.commerce.publicAddOns(eventId!),
