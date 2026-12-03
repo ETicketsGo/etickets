@@ -232,12 +232,22 @@ export class PricingService {
       feeMode,
       discountMinor,
       currency,
-      // Only a per-ticket band or policy (COMBINED, FIXED_PER_TICKET) reads this.
       ticketCount: paidTicketCount(admissionLines),
+      // Each paid ticket's fee band is chosen by its own price (fee-calculator.ts).
+      ...(admissionLines
+        ? {
+            lines: admissionLines.map((l) => ({
+              unitPriceMinor: l.unitPriceMinor,
+              quantity: l.quantity,
+            })),
+          }
+        : {}),
       baseTiers: tiers,
       policy: feePolicyRow ? { ...feePolicyRow, applied: appliedFeePolicy(feePolicyRow) } : null,
     });
-    const uncapped = override.fees;
+    // The per-band detail stays inside pricing: checkout reports the fee lines it always has.
+    const { feeBands: _feeBands, ...uncapped } = override.fees;
+    void _feeBands;
 
     /*
       ── A JURISDICTION MAY LIMIT OR FORBID THE PLATFORM'S FEE ────────────────────────

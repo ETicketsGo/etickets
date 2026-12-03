@@ -67,7 +67,7 @@ describe('PublicFeesService', () => {
       country: 'IN',
       currency: 'INR',
       configured: true,
-      bandBasis: 'ORDER_SUBTOTAL_AFTER_DISCOUNT',
+      bandBasis: 'TICKET_PRICE',
       paymentProcessingBps: 200,
       operator: 'DeepTrics Software Solutions Private Limited',
       hasRegionalBands: false,
@@ -145,10 +145,13 @@ describe('PublicFeesService', () => {
       expect((await fee(one(100_000, 3))).platformFeeMinor).toBe(10_500);
     });
 
-    it('the band is chosen by the ORDER total: two Rs 80 tickets fall in the Rs 100 band', async () => {
+    it('each ticket is banded by its own price: two Rs 80 tickets pay Rs 5 each', async () => {
       const e = await fee(one(8_000, 2));
-      expect(e.band?.minMinor).toBe(10_000);
-      expect(e.platformFeeMinor).toBe(2_000); // Rs 10 x 2, not Rs 5 x 2
+      expect(e.band?.minMinor).toBe(100);
+      expect(e.platformFeeMinor).toBe(1_000); // Rs 5 x 2 (the order-total rule charged Rs 20)
+      expect(e.bands).toEqual([
+        { band: expect.objectContaining({ minMinor: 100 }), ticketCount: 2, feeMinor: 1_000 },
+      ]);
     });
 
     it('a free ticket in a mixed cart is not charged the per-ticket part', async () => {

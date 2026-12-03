@@ -106,20 +106,33 @@ describe('COMBINED fee arithmetic', () => {
     expect(paidTicketCount(undefined)).toBe(1);
   });
 
-  it('a mixed cart falls in ONE band, chosen by the order total (unchanged behaviour)', () => {
+  it('each ticket is banded by its own price, not by the order total (owner 2026-12-03)', () => {
     const schedule: FeeTier[] = [
       { minMinor: 0, maxMinor: RS(999), feeMinor: RS(10) }, // FLAT Rs 10 below Rs 1,000
       { ...COMBINED_3_5, minMinor: RS(1_000) }, // 3% + Rs 5 per ticket from Rs 1,000
     ];
-    // Rs 600 + Rs 600 = Rs 1,200: the order is in the COMBINED band, both tickets pay Rs 5.
+    // Rs 600 + Rs 600 = Rs 1,200, but each ticket is Rs 600: the FLAT band, charged once.
+    // (The order-total rule this replaced charged 3% + Rs 5 x 2 = Rs 46.)
     const f = calculateFees({
       subtotalMinor: RS(1_200),
       ticketCount: 2,
+      lines: [{ unitPriceMinor: RS(600), quantity: 2 }],
       feeMode: FeeMode.CUSTOMER_PAYS,
       tiers: schedule,
       paymentFeeBps: 0,
     });
-    expect(f.bookingFeeMinor).toBe(3_600 + 1_000);
+    expect(f.bookingFeeMinor).toBe(RS(10));
+    expect(f.platformFeeBreakdown).toBeUndefined();
+    // The same answer from a caller that gives only the count (equal-priced tickets).
+    expect(
+      calculateFees({
+        subtotalMinor: RS(1_200),
+        ticketCount: 2,
+        feeMode: FeeMode.CUSTOMER_PAYS,
+        tiers: schedule,
+        paymentFeeBps: 0,
+      }).bookingFeeMinor,
+    ).toBe(RS(10));
     // One Rs 600 ticket alone is in the FLAT band.
     const one = calculateFees({
       subtotalMinor: RS(600),
@@ -185,9 +198,14 @@ describe('COMBINED fee arithmetic', () => {
       feeMode: FeeMode.CUSTOMER_PAYS,
       tiers: [flat],
     });
-    expect(r).toEqual(
-      calculateFees({ subtotalMinor: RS(1_000), feeMode: FeeMode.CUSTOMER_PAYS, tiers: [flat] }),
-    );
+    const once = calculateFees({
+      subtotalMinor: RS(1_000),
+      feeMode: FeeMode.CUSTOMER_PAYS,
+      tiers: [flat],
+    });
+    expect(r.bookingFeeMinor).toBe(once.bookingFeeMinor);
+    expect(r.paymentFeeMinor).toBe(once.paymentFeeMinor);
+    expect(r.totalMinor).toBe(once.totalMinor);
     expect(r.platformFeeBreakdown).toBeUndefined();
   });
 
