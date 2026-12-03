@@ -670,6 +670,42 @@ describe('integration-real-postgres: payments that arrive after the booking ende
     },
   );
 
+  maybe(
+    'stock gone, refund processed at once: ONE message, refund completed, never started-then-done',
+    async () => {
+      const f = await expiredBooking({ stock: 0 });
+      await lateWebhook(f);
+      const r = await row(f.bookingId);
+      fake.refundMode = 'processed';
+
+      await late.advance(r.id);
+      expect(fake.refundCalls).toEqual([
+        { providerRef: f.payId, amountMinor: 71298, key: `etg-lc-${r.id}` },
+      ]);
+      const now = await row(f.bookingId);
+      expect(now).toMatchObject({
+        state: 'REFUND_PROCESSED',
+        providerRefundStatus: 'processed',
+        refundedMinor: 71298,
+      });
+      expect(now.refundProcessedAt).not.toBeNull();
+      // The immediate path tells the customer once; the delayed path above tells them twice.
+      expect(await stagesSent(f.email)).toEqual(['REFUND_COMPLETED']);
+      expect(now.notifiedStages).toContain('REFUND_COMPLETED');
+      expect(now.notifiedStages).not.toContain('REFUND_INITIATED');
+
+      // Re-running the worker sends nothing more and refunds nothing more.
+      await db!.lateCapture.update({ where: { id: r.id }, data: { nextAttemptAt: new Date() } });
+      await late.advance(r.id);
+      expect(fake.refundCalls).toHaveLength(1);
+      expect(await stagesSent(f.email)).toEqual(['REFUND_COMPLETED']);
+      const d = await db!.reconciliationDiscrepancy.findUniqueOrThrow({
+        where: { id: r.discrepancyId! },
+      });
+      expect(d.status).toBe('RESOLVED');
+    },
+  );
+
   maybe('a refund the provider refused can be retried by an admin under a NEW key', async () => {
     const f = await expiredBooking({ stock: 0 });
     await lateWebhook(f);
