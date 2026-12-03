@@ -129,21 +129,27 @@ function ScheduleTable({ schedule: s }: { schedule: PublicFeeSchedule }) {
         role="region"
         aria-label={`Platform fee bands in ${s.countryName}`}
       >
-        <table className="w-full min-w-[480px] border-collapse text-left">
+        <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-brand-line">
-              <th scope="col" className="px-5 py-3 text-brand-meta font-semibold text-brand-ink-3">
+              <th
+                scope="col"
+                className="px-4 py-3 sm:px-5 text-brand-meta font-semibold text-brand-ink-3"
+              >
                 Ticket total of the order
               </th>
-              <th scope="col" className="px-5 py-3 text-brand-meta font-semibold text-brand-ink-3">
+              <th
+                scope="col"
+                className="px-4 py-3 sm:px-5 text-brand-meta font-semibold text-brand-ink-3"
+              >
                 Platform fee
               </th>
             </tr>
           </thead>
           <tbody>
             <tr className="border-b border-brand-line">
-              <td className="px-5 py-3 text-brand-ui text-brand-ink">Free events</td>
-              <td className="px-5 py-3 text-brand-ui font-semibold text-brand-ink">
+              <td className="px-4 py-3 sm:px-5 text-brand-ui text-brand-ink">Free events</td>
+              <td className="px-4 py-3 sm:px-5 text-brand-ui font-semibold text-brand-ink">
                 No platform fee
               </td>
             </tr>
@@ -152,10 +158,10 @@ function ScheduleTable({ schedule: s }: { schedule: PublicFeeSchedule }) {
                 key={`${b.minMinor}-${b.maxMinor}`}
                 className="border-b border-brand-line last:border-0"
               >
-                <td className="px-5 py-3 text-brand-ui text-brand-ink">
+                <td className="px-4 py-3 sm:px-5 text-brand-ui text-brand-ink">
                   {bandRangeText(b, s.currency)}
                 </td>
-                <td className="px-5 py-3 text-brand-ui font-semibold text-brand-ink">
+                <td className="px-4 py-3 sm:px-5 text-brand-ui font-semibold text-brand-ink">
                   {bandFeeText(b, s.currency)}
                 </td>
               </tr>
