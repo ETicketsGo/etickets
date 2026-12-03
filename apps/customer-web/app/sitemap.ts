@@ -1,5 +1,4 @@
 import type { MetadataRoute } from 'next';
-import { POSTS } from '@/lib/blog';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { isIndexable } from '@/lib/seo';
 import { buildSitemap } from '@/lib/sitemap-entries';
@@ -20,6 +19,7 @@ export default function sitemap(): Promise<MetadataRoute.Sitemap> {
     apiUrl: apiBase(),
     fetcher: (url) =>
       fetch(url, { next: { revalidate }, signal: AbortSignal.timeout(10_000) } as RequestInit),
-    blogPosts: POSTS,
+    // The posts are sample content (lib/blog.ts) and are noindex until real ones replace them.
+    blogPosts: [],
   });
 }

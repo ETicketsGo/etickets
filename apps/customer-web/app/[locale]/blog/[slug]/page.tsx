@@ -6,7 +6,7 @@ import { NoticeBanner } from '@/components/marketing/blocks';
 import { POSTS, getPost, relatedPosts, formatDate } from '@/lib/blog';
 import { Link } from '@/i18n/navigation';
 import { BrandPage } from '@/components/storefront-brand';
-import { alternatesFor, shareCards } from '@/lib/seo';
+import { alternatesFor, PRIVATE_ROBOTS, shareCards } from '@/lib/seo';
 
 export function generateStaticParams() {
   return POSTS.map((p) => ({ slug: p.slug }));
@@ -32,6 +32,8 @@ export async function generateMetadata({
   return {
     title: post.title,
     description: post.excerpt,
+    // Sample content (lib/blog.ts): readable, never indexed.
+    robots: PRIVATE_ROBOTS,
     alternates: alternatesFor(locale, path),
     ...shareCards({
       locale,

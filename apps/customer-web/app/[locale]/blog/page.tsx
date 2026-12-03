@@ -1,4 +1,4 @@
-import { localizedMetadata } from '@/lib/seo';
+import { localizedMetadata, PRIVATE_ROBOTS } from '@/lib/seo';
 import { Clock, ArrowRight } from 'lucide-react';
 import { Container, Section } from '@/components/marketing/kit';
 import { PageHero, NoticeBanner } from '@/components/marketing/blocks';
@@ -9,6 +9,8 @@ import { BrandPage } from '@/components/storefront-brand';
 export const generateMetadata = localizedMetadata('/blog', {
   title: 'Blog',
   description: 'Guides, growth ideas, and perspectives on running better events with ETicketsGo.',
+  // Sample content (lib/blog.ts): readable, never indexed.
+  robots: PRIVATE_ROBOTS,
 });
 
 export default function BlogPage() {
