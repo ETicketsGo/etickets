@@ -874,7 +874,7 @@ export interface PublicFeeSchedule {
   countryName: string;
   currency: string;
   configured: boolean;
-  bandBasis: 'ORDER_SUBTOTAL_AFTER_DISCOUNT';
+  bandBasis: 'TICKET_PRICE';
   bands: PublicFeeBand[];
   hasRegionalBands: boolean;
   paymentProcessingBps: number;
@@ -891,7 +891,10 @@ export interface PublicFeeEstimate {
   platformFeeMinor: number;
   paymentProcessingMinor: number;
   totalBeforeTaxMinor: number;
+  /** The band that priced it when one band priced every ticket; null otherwise. */
   band: PublicFeeBand | null;
+  /** Every band that priced part of the order (each ticket is banded by its own price). */
+  bands: { band: PublicFeeBand; ticketCount: number; feeMinor: number }[];
   scheduleVersion: string;
   excludes: string[];
 }
@@ -4435,6 +4438,13 @@ export interface PublicEvent extends EventDetails {
   cashAccepted?: boolean;
   /** False while paid tickets cannot be paid for yet (organizer still finishing payout setup). */
   paidSalesReady?: boolean;
+  /**
+   * The event is over: its last date has finished. The page says so and offers nothing to
+   * buy (`sessions` is empty). Absent on an older API, which answered 404 instead.
+   */
+  ended?: boolean;
+  /** When the last date that was not cancelled finished. Null unless `ended`. */
+  endedAt?: string | null;
   venue: {
     name: string;
     city: string;

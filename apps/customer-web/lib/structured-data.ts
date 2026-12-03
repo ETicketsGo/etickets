@@ -101,6 +101,8 @@ export interface EventForStructuredData {
   slug: string;
   description?: string | null;
   isFree?: boolean;
+  /** The event is over. Its page has no Event markup: nothing there is on sale. */
+  ended?: boolean;
   imagePath?: string | null;
   imageVariants?: Partial<Record<string, string>> | null;
   venue?: {
@@ -243,7 +245,8 @@ export function buildEventJsonLd(
   ctx: { pageUrl: string; apiUrl: string; maxSessions?: number },
 ): JsonLd[] {
   const sessions = (event.sessions ?? []).slice(0, ctx.maxSessions ?? 10);
-  if (!event.title || sessions.length === 0) return [];
+  // An ended event gets none: Event markup there would read as a date you can still go to.
+  if (!event.title || event.ended || sessions.length === 0) return [];
 
   const images = [
     ...new Set(

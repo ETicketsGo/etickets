@@ -143,6 +143,12 @@ describe('majorUnits', () => {
 });
 
 describe('buildEventJsonLd', () => {
+  it('gives an event that has ended no Event markup, whatever sessions it carries', () => {
+    // Event markup on a past event would be read as a date somebody can still go to.
+    expect(buildEventJsonLd(event({ ended: true }), ctx)).toEqual([]);
+    expect(buildEventJsonLd(event({ ended: true, sessions: [] }), ctx)).toEqual([]);
+  });
+
   it('builds an Event from the API fields only', () => {
     const [ld] = buildEventJsonLd(event(), ctx);
     expect(ld).toEqual({
