@@ -14,8 +14,9 @@ import { languageAlternates } from './seo';
  *   date still to come and only films with a bookable show, so unpublished, paused, private
  *   or finished items never reach this file. An item the API labels as DEMO or TEST content
  *   (outside production only) is left out too.
- * - A city page with nothing on. City pages are listed from the same event rows, so a city
- *   is listed only while at least one published, upcoming, in-person event is there.
+ * - A city page that is not indexed. City pages are listed from the same event rows, so a
+ *   city is listed only while at least three published, upcoming, in-person events are there
+ *   (MIN_INDEXABLE_CITY_EVENTS in city-pages.ts); below that its page is noindex.
  * - A `lastModified` we do not know. It used to be "now" for every page on every request,
  *   which tells a crawler everything changed all the time and so means nothing.
  */
@@ -113,7 +114,7 @@ export async function publicEventSlugs(apiUrl: string, fetcher: Fetcher): Promis
   return [...new Set((await publicEventRows(apiUrl, fetcher)).map((r) => r.slug!))];
 }
 
-/** The city pages that have something on, from the same rows. */
+/** The city pages worth indexing (three or more upcoming events), from the same rows. */
 export function cityPathsFrom(rows: EventRow[]): string[] {
   return cityPagePaths(
     rows.filter((r): r is EventRow & CityEvent =>

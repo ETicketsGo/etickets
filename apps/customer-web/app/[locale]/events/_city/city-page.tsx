@@ -12,27 +12,32 @@ import { MK_SECONDARY } from '@/components/marketing/kit';
 import { loadPublic } from '@/lib/public-api';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { alternatesFor, isIndexable, localizedPath, shareCards, siteRobots } from '@/lib/seo';
+import type { CityPageCountryCode } from '@/lib/city-page-routes';
 import { buildBreadcrumbJsonLd, buildItemListJsonLd } from '@/lib/structured-data';
 import {
+  cityPageVerdict,
   eventsInCity,
   isCitySlug,
-  marketFromSlug,
+  marketForCode,
   nameFromSlug,
   placeSlug,
   summarizeCity,
+  type CityPageVerdict,
 } from '@/lib/city-pages';
 
 /**
- * Events in one city: `/events/in/india/hyderabad`.
+ * Events in one city: `/events/in/hyderabad`, `/events/us/boise`, `/events/ca/montreal`.
+ *
+ * One page for every country: `app/[locale]/events/<code>/[city]/page.tsx` re-exports it with
+ * its country code (the address and its redirects: `lib/city-page-routes.ts`).
  *
  * Server-rendered from the public catalogue, so the whole page (the list and the facts above
  * it) is in the HTML a crawler reads. What it says, and what it leaves out, is in
  * `lib/city-pages.ts`. It does not read the visitor's location or cookies: the same URL shows
  * the same city to everybody, crawlers included.
  *
- * A city with nothing on still answers (a link to it should not break), but says noindex and
- * is never in the sitemap. A country that is not one of ours, or a segment that cannot be a
- * city name, is a 404.
+ * A city with no venue on the platform is a 404. A known city with fewer than three upcoming
+ * events answers 200 but says noindex, follow, and is never in the sitemap (`cityPageVerdict`).
  */
 /*
   The page gutters, as `BRAND_WRAP` in storefront-brand. Spelled out because that module is a
@@ -46,7 +51,7 @@ const apiBase = () => runtimeValue('API_URL', BUILD_API) ?? BUILD_API;
 /** The API's page-size ceiling. A city with more shows the first this many, and says so. */
 const PAGE_SIZE = 100;
 
-type Params = Promise<{ locale: string; country: string; city: string }>;
+type Params = Promise<{ locale: string; city: string }>;
 
 interface CityData {
   city: string;
@@ -59,6 +64,8 @@ interface CityData {
   loaded: boolean;
   /** More events matched than one page holds. */
   truncated: boolean;
+  /** 404, or noindex, or indexed: see `cityPageVerdict`. */
+  verdict: CityPageVerdict;
 }
 
 /** The country's name in the page's language: "India" in English, "Inde" in French. */
@@ -70,20 +77,39 @@ function countryName(code: string, english: string, locale: string): string {
   }
 }
 
-async function loadCity(countrySlug: string, citySlug: string): Promise<CityData | null> {
-  const market = marketFromSlug(countrySlug);
-  if (!market || !isCitySlug(citySlug)) return null;
+interface KnownCity {
+  city: string;
+}
+
+async function loadCity(code: CityPageCountryCode, citySlug: string): Promise<CityData | null> {
+  if (!isCitySlug(citySlug)) return null;
+  const market = marketForCode(code);
   const api = apiBase();
 
-  // The city's own spelling, from the cities that have something on in this country.
-  const cities = await loadPublic<{ city: string }[]>(
-    `${api}/public/location/cities?country=${encodeURIComponent(market.code)}&limit=50`,
+  /*
+    The cities with a venue on the platform, and with them the city's own spelling. A city that
+    is not there is a 404 - unless the list could not be read at all, when the page still
+    renders (noindex) rather than calling a real city missing because of a network fault.
+  */
+  const known = await loadPublic<KnownCity[]>(
+    `${api}/public/location/known-cities?country=${encodeURIComponent(market.code)}`,
   );
-  const known =
-    cities.kind === 'ok' && Array.isArray(cities.data)
-      ? cities.data.find((c) => placeSlug(c.city) === citySlug)?.city
-      : undefined;
-  const city = known ?? nameFromSlug(citySlug);
+  const knownList = known.kind === 'ok' && Array.isArray(known.data) ? known.data : null;
+  const match = knownList?.find((c) => placeSlug(c.city) === citySlug);
+  if (knownList && !match) return null;
+  if (!match) {
+    // The list was unreadable: say nothing we cannot back, and keep it out of the index.
+    return {
+      city: nameFromSlug(citySlug),
+      countryCode: market.code,
+      country: market.name,
+      events: [],
+      loaded: false,
+      truncated: false,
+      verdict: 'noindex',
+    };
+  }
+  const city = match.city;
 
   const listing = await loadPublic<{ data?: PublicEventCard[]; meta?: { totalPages?: number } }>(
     `${api}/public/events?city=${encodeURIComponent(city)}&cityCountry=${encodeURIComponent(
@@ -91,22 +117,30 @@ async function loadCity(countrySlug: string, citySlug: string): Promise<CityData
     )}&page=1&pageSize=${PAGE_SIZE}`,
   );
   const rows = listing.kind === 'ok' && Array.isArray(listing.data?.data) ? listing.data.data : [];
+  const events = eventsInCity(rows, citySlug);
+  const loaded = listing.kind === 'ok';
+  const verdict = cityPageVerdict({ known: true, upcomingCount: events.length });
   return {
     city,
     countryCode: market.code,
     country: market.name,
-    events: eventsInCity(rows, citySlug),
-    loaded: listing.kind === 'ok',
-    truncated: listing.kind === 'ok' && Number(listing.data.meta?.totalPages ?? 1) > 1,
+    events,
+    loaded,
+    truncated: loaded && Number(listing.data.meta?.totalPages ?? 1) > 1,
+    // An unreadable listing is never indexed: the page could not show what it is about.
+    verdict: loaded ? verdict : 'noindex',
   };
 }
 
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale, country, city: citySlug } = await params;
-  const data = await loadCity(country, citySlug);
+export async function cityPageMetadata(
+  code: CityPageCountryCode,
+  { params }: { params: Params },
+): Promise<Metadata> {
+  const { locale, city: citySlug } = await params;
+  const data = await loadCity(code, citySlug);
   if (!data) return { title: 'Page not found', alternates: {} };
   const t = await getTranslations({ locale, namespace: 'storefront.cityPage' });
-  const path = `/events/in/${country}/${citySlug}`;
+  const path = `/events/${code}/${citySlug}`;
   const summary = summarizeCity(data.events);
   const title = t('metaTitle', {
     city: data.city,
@@ -130,16 +164,23 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return {
     title,
     description,
-    // Nothing on (or the catalogue unreadable): kept out of search results, links followed.
-    robots: summary.count > 0 ? siteRobots() : { index: false, follow: isIndexable() },
+    // Fewer than three upcoming events (or the catalogue unreadable): kept out of search
+    // results, its links still followed. Off production every page is noindex, nofollow.
+    robots: data.verdict === 'index' ? siteRobots() : { index: false, follow: isIndexable() },
     alternates: alternatesFor(locale, path),
     ...shareCards({ locale, path, title: `${title} - ETicketsGo`, description }),
   };
 }
 
-export default async function CityEventsPage({ params }: { params: Params }) {
-  const { locale, country, city: citySlug } = await params;
-  const data = await loadCity(country, citySlug);
+export async function CityEventsPage({
+  code,
+  params,
+}: {
+  code: CityPageCountryCode;
+  params: Params;
+}) {
+  const { locale, city: citySlug } = await params;
+  const data = await loadCity(code, citySlug);
   if (!data) notFound();
   const t = await getTranslations({ locale, namespace: 'storefront.cityPage' });
   const summary = summarizeCity(data.events);
@@ -148,7 +189,9 @@ export default async function CityEventsPage({ params }: { params: Params }) {
   const day = (iso: string) => fmt.dateOnly(iso, undefined, zone ?? undefined);
 
   const site = canonicalSiteUrl();
-  const pageUrl = `${site}${localizedPath(locale, `/events/in/${country}/${citySlug}`)}`;
+  const pageUrl = `${site}${localizedPath(locale, `/events/${code}/${citySlug}`)}`;
+  // A US city: each card names its state, so two places of the same name can be told apart.
+  const showRegion = code === 'us';
   const jsonLd = [
     buildBreadcrumbJsonLd([
       { name: 'Home', url: `${site}${localizedPath(locale, '/')}` },
@@ -240,7 +283,7 @@ export default async function CityEventsPage({ params }: { params: Params }) {
               <ul className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
                 {data.events.map((event, index) => (
                   <li key={event.id} className="min-w-0">
-                    <BrandEventCard event={event} priority={index < 4} />
+                    <BrandEventCard event={event} priority={index < 4} showRegion={showRegion} />
                   </li>
                 ))}
               </ul>

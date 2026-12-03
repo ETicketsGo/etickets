@@ -1,17 +1,28 @@
-import { MARKETS, marketFor, type Market } from '@eticketsgo/shared-types';
+import { marketFor, type Market } from '@eticketsgo/shared-types';
+import { CITY_PAGE_COUNTRIES, placeSlug, type CityPageCountryCode } from './city-page-routes';
+
+export { placeSlug } from './city-page-routes';
 
 /**
- * City landing pages: `/events/in/<country>/<city>`, e.g. `/events/in/india/hyderabad`.
+ * City landing pages: `/events/<country code>/<city>`, e.g. `/events/in/hyderabad`,
+ * `/events/us/boise`, `/events/ca/montreal`. The address and its redirects are in
+ * `city-page-routes.ts`.
  *
  * -- WHAT IS ON THE PAGE ------------------------------------------------------------------
  * Only facts from the public catalogue: the published, upcoming, in-person events in that
  * city, and what can be counted from them (how many, which categories, which venues, the
  * first and last date). No sentence is written about a city that the data does not say.
  *
- * -- WHY THE COUNTRY IS IN THE PATH ----------------------------------------------------
- * Two places can share a name (Hyderabad is in India and in Pakistan), and the public API
- * tells cities apart by country. With the country in the URL a city's address never changes
- * when another city of the same name gets its first event.
+ * -- WHICH CITIES HAVE A PAGE, AND WHICH ARE INDEXED --------------------------------------
+ * Owner rule (SEO review, 2026-12): "Do not create thousands of empty or thin city pages."
+ * See `cityPageVerdict`:
+ *  - a city with no venue on the platform (no venue that ever hosted a published, in-person
+ *    event; `GET /public/location/known-cities`) has no page: 404;
+ *  - a known city with fewer than MIN_INDEXABLE_CITY_EVENTS upcoming events answers 200 but
+ *    `noindex, follow`, and is not in the sitemap;
+ *  - a known city with at least that many is indexed and in the sitemap.
+ * Three is the smallest list that reads as a page about a city rather than a page about one
+ * or two events, which already have their own pages.
  *
  * -- WHAT IS LEFT OUT -------------------------------------------------------------------
  * Online events. The browse listing shows them in every city of their country, which is
@@ -20,31 +31,33 @@ import { MARKETS, marketFor, type Market } from '@eticketsgo/shared-types';
  * Pure functions, so the tests can pin exactly that.
  */
 
-/** A path segment from a place name: lower case, ASCII, words joined by hyphens. */
-export function placeSlug(name: string): string {
-  return name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+/** Below this many upcoming in-person events a city page is `noindex, follow`. */
+export const MIN_INDEXABLE_CITY_EVENTS = 3;
+
+export type CityPageVerdict = 'not-found' | 'noindex' | 'index';
+
+/** The rule above. `known`: the city has a venue on the platform. */
+export function cityPageVerdict(input: { known: boolean; upcomingCount: number }): CityPageVerdict {
+  if (!input.known) return 'not-found';
+  return input.upcomingCount >= MIN_INDEXABLE_CITY_EVENTS ? 'index' : 'noindex';
 }
 
-/** The market a country segment names (`india`, `united-states`), or null. */
-export function marketFromSlug(slug: string): Market | null {
-  return MARKETS.find((m) => placeSlug(m.name) === slug) ?? null;
+/** The market behind a city-page country code (`in` -> India). */
+export function marketForCode(code: CityPageCountryCode): Market {
+  const market = marketFor(code.toUpperCase());
+  if (!market) throw new Error(`No market for city-page country ${code}`);
+  return market;
 }
 
 /**
  * The city page's path, without a locale, for a city and its country as the API spells
- * them. Null when the country is not one of ours or a name has nothing usable in it.
+ * them. Null when the country has no city pages or a name has nothing usable in it.
  */
 export function cityPagePath(city: string, country: string | null | undefined): string | null {
-  const market = marketFor(country);
+  const code = marketFor(country)?.code.toLowerCase();
   const citySlug = placeSlug(city);
-  if (!market || !citySlug) return null;
-  return `/events/in/${placeSlug(market.name)}/${citySlug}`;
+  if (!code || !citySlug || !CITY_PAGE_COUNTRIES.some((c) => c.code === code)) return null;
+  return `/events/${code}/${citySlug}`;
 }
 
 /** The name to print for a city segment nobody spelled for us: `new-delhi` is "New Delhi". */
@@ -124,15 +137,22 @@ export function summarizeCity(events: CityEvent[]): CitySummary {
 }
 
 /**
- * The city pages with something on, from rows of the public listing: one path per city.
- * This is what the sitemap lists. A city whose page would be empty is never in it.
+ * The city pages worth indexing, from rows of the public listing: one path per city with at
+ * least `min` upcoming in-person events. This is what the sitemap lists; a city below the
+ * threshold (noindex) or with nothing on is never in it.
  */
-export function cityPagePaths(events: CityEvent[]): string[] {
-  const paths = new Set<string>();
+export function cityPagePaths(
+  events: CityEvent[],
+  min: number = MIN_INDEXABLE_CITY_EVENTS,
+): string[] {
+  const counts = new Map<string, number>();
   for (const e of events) {
     if (e.attendanceMode === 'ONLINE' || !e.nextSessionAt) continue;
     const path = cityPagePath(e.venue.city, e.venue.country);
-    if (path) paths.add(path);
+    if (path) counts.set(path, (counts.get(path) ?? 0) + 1);
   }
-  return [...paths].sort();
+  return [...counts]
+    .filter(([, count]) => count >= min)
+    .map(([path]) => path)
+    .sort();
 }

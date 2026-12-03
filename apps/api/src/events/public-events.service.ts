@@ -120,6 +120,9 @@ export function cardVenue(venue: {
     city: venue.city,
     country: market?.name ?? venue.country,
     countryCode: market?.code ?? null,
+    // The state or province, so a card can tell Springfield, IL from Springfield, MO. Optional
+    // in the type, so the card fixtures written before it still describe a valid card.
+    ...(venue.region ? { region: venue.region } : {}),
     timezone: venueZone(venue.timezone, venue.country),
   };
 }

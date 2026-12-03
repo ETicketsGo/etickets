@@ -38,10 +38,13 @@ type ListedEvent = PaginatedEvents['data'][number];
 export function BrandEventCard({
   event,
   priority = false,
+  showRegion = false,
 }: {
   event: ListedEvent;
   /** The first cards on a page are fetched at once; the rest stay lazy. */
   priority?: boolean;
+  /** Name the venue's state too (a US city page, where two cities can share a name). */
+  showRegion?: boolean;
 }) {
   const place = useEventPlace();
   const { dateTime, zoneAbbrev } = useFormat();
@@ -111,7 +114,7 @@ export function BrandEventCard({
         </p>
         <p className="mt-1 flex items-start gap-1.5 text-brand-meta text-brand-ink-3">
           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>{place(event).full}</span>
+          <span>{place(event, { withRegion: showRegion }).full}</span>
         </p>
         <p className="mt-auto pt-2">
           <FromPrice event={event} />

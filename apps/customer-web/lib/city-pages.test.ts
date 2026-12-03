@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MIN_INDEXABLE_CITY_EVENTS,
   cityPagePath,
   cityPagePaths,
+  cityPageVerdict,
   eventsInCity,
   isCitySlug,
-  marketFromSlug,
+  marketForCode,
   nameFromSlug,
   placeSlug,
   summarizeCity,
@@ -33,25 +35,45 @@ describe('placeSlug', () => {
   });
 });
 
-describe('marketFromSlug / cityPagePath', () => {
-  it('knows our markets by their slug and nothing else', () => {
-    expect(marketFromSlug('india')?.code).toBe('IN');
-    expect(marketFromSlug('united-states')?.code).toBe('US');
-    expect(marketFromSlug('in')).toBeNull();
-    expect(marketFromSlug('atlantis')).toBeNull();
+describe('cityPagePath', () => {
+  it('builds /events/<iso2>/<city> from any spelling of the country', () => {
+    expect(cityPagePath('Hyderabad', 'India')).toBe('/events/in/hyderabad');
+    expect(cityPagePath('Hyderabad', 'IN')).toBe('/events/in/hyderabad');
+    expect(cityPagePath('Boise', 'United States')).toBe('/events/us/boise');
+    expect(cityPagePath('Boise', 'USA')).toBe('/events/us/boise');
+    expect(cityPagePath('Montréal', 'Canada')).toBe('/events/ca/montreal');
   });
 
-  it('builds the same path from any spelling of the country', () => {
-    expect(cityPagePath('Hyderabad', 'India')).toBe('/events/in/india/hyderabad');
-    expect(cityPagePath('Hyderabad', 'IN')).toBe('/events/in/india/hyderabad');
-    expect(cityPagePath('Boise', 'United States')).toBe('/events/in/united-states/boise');
-    expect(cityPagePath('Boise', 'USA')).toBe('/events/in/united-states/boise');
-  });
-
-  it('gives no path for a country that is not ours or a name with nothing in it', () => {
+  it('gives no path for a country without city pages or a name with nothing in it', () => {
     expect(cityPagePath('Lahore', 'Pakistan')).toBeNull();
+    // A market, but not one with city pages (discovery covers IN, US, CA).
+    expect(cityPagePath('London', 'United Kingdom')).toBeNull();
     expect(cityPagePath('Somewhere', null)).toBeNull();
     expect(cityPagePath('---', 'India')).toBeNull();
+  });
+
+  it('maps each code to its market', () => {
+    expect(marketForCode('in').name).toBe('India');
+    expect(marketForCode('us').code).toBe('US');
+    expect(marketForCode('ca').code).toBe('CA');
+  });
+});
+
+describe('cityPageVerdict', () => {
+  it('is a 404 for a city with no venue on the platform, whatever else is true', () => {
+    expect(cityPageVerdict({ known: false, upcomingCount: 0 })).toBe('not-found');
+    expect(cityPageVerdict({ known: false, upcomingCount: 10 })).toBe('not-found');
+  });
+
+  it('is noindex for a known city below the threshold, including one with nothing on', () => {
+    expect(MIN_INDEXABLE_CITY_EVENTS).toBe(3);
+    expect(cityPageVerdict({ known: true, upcomingCount: 0 })).toBe('noindex');
+    expect(cityPageVerdict({ known: true, upcomingCount: 2 })).toBe('noindex');
+  });
+
+  it('is indexed from the threshold up', () => {
+    expect(cityPageVerdict({ known: true, upcomingCount: 3 })).toBe('index');
+    expect(cityPageVerdict({ known: true, upcomingCount: 40 })).toBe('index');
   });
 });
 
@@ -123,19 +145,42 @@ describe('summarizeCity', () => {
 });
 
 describe('cityPagePaths', () => {
-  it('lists each city with an in-person event once, and no city with only online events', () => {
+  const at = (slug: string, city: string, country = 'India') =>
+    ev({ slug, venue: { name: 'X', city, country } });
+
+  it('lists only cities with at least three upcoming in-person events, once each', () => {
     expect(
       cityPagePaths([
-        ev({ slug: 'a' }),
-        ev({ slug: 'b', venue: { name: 'X', city: 'hyderabad', country: 'IN' } }),
-        ev({ slug: 'c', venue: { name: 'Y', city: 'Boise', country: 'United States' } }),
+        at('a', 'Hyderabad'),
+        at('b', 'hyderabad', 'IN'),
+        at('c', 'Hyderabad'),
+        // Two in Boise: below the threshold, not listed.
+        at('d', 'Boise', 'United States'),
+        at('e', 'Boise', 'USA'),
         ev({
-          slug: 'd',
+          slug: 'f',
           attendanceMode: 'ONLINE',
           venue: { name: 'Online', city: 'Online', country: 'India' },
         }),
-        ev({ slug: 'e', venue: { name: 'Z', city: 'Lahore', country: 'Pakistan' } }),
+        at('g', 'Lahore', 'Pakistan'),
+        at('h', 'Lahore', 'Pakistan'),
+        at('i', 'Lahore', 'Pakistan'),
       ]),
-    ).toEqual(['/events/in/india/hyderabad', '/events/in/united-states/boise']);
+    ).toEqual(['/events/in/hyderabad']);
+  });
+
+  it('does not count online events or events with no date toward the threshold', () => {
+    expect(
+      cityPagePaths([
+        at('a', 'Boise', 'US'),
+        at('b', 'Boise', 'US'),
+        ev({
+          slug: 'c',
+          attendanceMode: 'ONLINE',
+          venue: { name: 'X', city: 'Boise', country: 'US' },
+        }),
+        ev({ slug: 'd', nextSessionAt: null, venue: { name: 'X', city: 'Boise', country: 'US' } }),
+      ]),
+    ).toEqual([]);
   });
 });
