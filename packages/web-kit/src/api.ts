@@ -6008,6 +6008,11 @@ export interface PublicMovie extends PublicMovieCard {
   cast: string[];
   director: string | null;
   releaseDate: string | null;
+  /**
+   * At least one screening can be booked now (scheduled, still to come). The page says nothing
+   * about tickets to a search engine without it. Absent on an older API: treated as false.
+   */
+  bookable?: boolean;
   /** Bookable show listings for this film (movie experiences). */
   shows: {
     eventId: string;
@@ -9568,6 +9573,10 @@ export interface OrganizerProfile {
   facebookUrl?: string | null;
   /** How many people follow this organizer. A count only; never who. */
   followerCount?: number;
+  /** The platform approved them (false while pending, rejected or suspended). Older API: absent. */
+  approved?: boolean;
+  /** Events of theirs that went out to the public, upcoming or over. Older API: absent. */
+  publishedEventCount?: number;
   events: PublicEventCard[];
 }
 

@@ -1,5 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
-import { API, CUSTOMER } from './helpers';
+import { API, CUSTOMER, browserFetchesStorefrontData } from './helpers';
 
 /**
  * The film page's showtime picker: a date strip, client-side filters, and pills that are links
@@ -54,6 +54,15 @@ async function openFilm(page: Page, slug: string) {
 }
 
 test.describe('movie showtimes', () => {
+  /*
+    These journeys edit the API's answers in the browser (page.route). The film page now reads
+    its screenings on the server when it knows the visitor's place, which a stand-in cannot
+    reach, so the reads are left to the browser here.
+  */
+  test.beforeEach(async ({ context }) => {
+    await browserFetchesStorefrontData(context);
+  });
+
   // A `route.fetch()` below can still be waiting on the API when the test ends; without this its
   // rejection fails whichever test the worker runs next (see cinema-workspace.spec.ts).
   test.afterEach(async ({ page }) => {

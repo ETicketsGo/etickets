@@ -319,7 +319,7 @@ describe('PublicEventsService only lists dates that are still on', () => {
       organization: {
         findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Org', createdAt: new Date() }),
       },
-      event: { findMany },
+      event: { findMany, count: jest.fn().mockResolvedValue(0) },
     };
     const service = new PublicEventsService(prisma as never, advertised);
     await service.organizer('o1');
@@ -633,7 +633,7 @@ describe('PublicEventsService cards carry the venue zone', () => {
       organization: {
         findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Org', createdAt: new Date() }),
       },
-      event: { findMany },
+      event: { findMany, count: jest.fn().mockResolvedValue(0) },
     };
     const service = new PublicEventsService(prisma as never, advertised);
 
@@ -694,4 +694,45 @@ describe('PublicEventsService.list by id', () => {
     expect(where.sessions.some.startsAt.gte).toBeInstanceOf(Date);
     expect(where.sessions.some.status).toEqual({ in: ['SCHEDULED', 'PAUSED'] });
   });
+});
+
+describe('PublicEventsService.organizer: what decides whether the profile is indexed', () => {
+  function serviceFor(status: string, published: number) {
+    const count = jest.fn().mockResolvedValue(published);
+    const prisma = {
+      organization: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'o1', name: 'Org', status, createdAt: new Date() }),
+      },
+      event: { findMany: jest.fn().mockResolvedValue([]), count },
+    };
+    return { service: new PublicEventsService(prisma as never, advertised), count };
+  }
+
+  it('counts every event that went out to the public, upcoming or over', async () => {
+    const { service, count } = serviceFor('APPROVED', 4);
+    const org = await service.organizer('o1');
+    expect(org.publishedEventCount).toBe(4);
+    expect(count.mock.calls[0][0].where).toEqual({
+      organizationId: 'o1',
+      publishedAt: { not: null },
+      status: { in: ['PUBLISHED', 'COMPLETED'] },
+    });
+  });
+
+  it.each([
+    ['APPROVED', true],
+    ['PENDING', false],
+    ['REJECTED', false],
+    ['SUSPENDED', false],
+  ])(
+    'an organizer %s is approved: %s, and the status itself is not exposed',
+    async (status, approved) => {
+      const { service } = serviceFor(status, 1);
+      const org = await service.organizer('o1');
+      expect(org.approved).toBe(approved);
+      expect(org).not.toHaveProperty('status');
+    },
+  );
 });

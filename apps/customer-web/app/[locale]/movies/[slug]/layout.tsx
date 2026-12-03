@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { alternatesFor, shareCards } from '@/lib/seo';
-import { loadPublic } from '@/lib/public-api';
-import { runtimeValue } from '@eticketsgo/web-kit/runtime-config';
+import { JsonLd } from '@/components/json-ld';
+import { alternatesFor, localizedPath, shareCards } from '@/lib/seo';
+import { canonicalSiteUrl } from '@/lib/site-url';
+import { buildMovieJsonLd } from '@/lib/structured-data';
+import { movieMetaDescription } from '@/lib/movie-metadata';
+import { apiBase, loadMovie } from './load-movie';
 
 /**
  * A film page named after its film: "<Film> - ETicketsGo", with its own canonical URL.
@@ -17,18 +20,6 @@ import { runtimeValue } from '@eticketsgo/web-kit/runtime-config';
  * The sharing card keeps the site's own picture: a stored poster URL can carry an API host
  * that no longer exists (see `portableImageUrl` in web-kit), and a broken image is worse than none.
  */
-const BUILD_API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
-/** The running environment's API base (runtime-config.ts), else this build's. */
-const apiBase = () => runtimeValue('API_URL', BUILD_API) ?? BUILD_API;
-
-interface PublicMovieResponse {
-  title?: string;
-  synopsis?: string | null;
-}
-
-const loadMovie = (slug: string) =>
-  loadPublic<PublicMovieResponse>(`${apiBase()}/public/movies/${encodeURIComponent(slug)}`);
-
 export async function generateMetadata({
   params,
 }: {
@@ -41,7 +32,12 @@ export async function generateMetadata({
   if (result.kind === 'not-found') return { title: 'Film not found', alternates: {} };
   const movie = result.kind === 'ok' ? result.data : null;
   if (!movie?.title) return { alternates: alternatesFor(locale, path) };
-  const description = movie.synopsis?.trim().slice(0, 200) || undefined;
+  /*
+    The film's own synopsis, trimmed. Without one, its catalogue facts (language, genres,
+    certificate) rather than a sentence made up about a film we have not seen, and a word about
+    tickets only when a screening can really be booked (`lib/movie-metadata.ts`).
+  */
+  const description = movieMetaDescription(movie);
   return {
     title: movie.title,
     ...(description ? { description } : {}),
@@ -55,9 +51,23 @@ export default async function MovieLayout({
   params,
 }: {
   children: React.ReactNode;
-  params: Promise<{ slug: string }>;
+  params: Promise<{ locale: string; slug: string }>;
 }) {
-  const { slug } = await params;
-  if ((await loadMovie(slug)).kind === 'not-found') notFound();
-  return <>{children}</>;
+  const { locale, slug } = await params;
+  const result = await loadMovie(slug);
+  if (result.kind === 'not-found') notFound();
+  // Movie markup from the catalogue's own fields, on the server so a crawler reads it.
+  const jsonLd =
+    result.kind === 'ok'
+      ? buildMovieJsonLd(result.data, {
+          pageUrl: `${canonicalSiteUrl()}${localizedPath(locale, `/movies/${slug}`)}`,
+          apiUrl: apiBase(),
+        })
+      : null;
+  return (
+    <>
+      {jsonLd ? <JsonLd data={jsonLd} /> : null}
+      {children}
+    </>
+  );
 }
