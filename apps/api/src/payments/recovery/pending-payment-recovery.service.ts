@@ -21,8 +21,23 @@ export type ExpiryGuardOutcome = 'release' | 'recovered' | 'hold_back';
 /** The booking fields the guard needs; a subset of the sweep's candidate rows. */
 export interface GuardableBooking {
   id: string;
+  /** When the hold lapsed; bounds how long an in-flight attempt may keep the seats. */
+  holdExpiresAt?: Date;
   payment: { provider: string; status: string; providerOrderId: string | null } | null;
 }
+
+/**
+ * How long past its hold a booking keeps its seats while the provider shows a payment attempt
+ * that may still succeed (a UPI request awaiting the buyer, or an authorization awaiting
+ * capture).
+ *
+ * Razorpay marks an unanswered attempt failed after about 10 minutes, and its Checkout closes
+ * 30 seconds before the hold (`checkout-window.ts`), so 15 minutes covers a buyer who is
+ * mid-approval in their UPI app when the hold runs out. Bounded so one stuck attempt cannot
+ * hold stock for ever; a capture that lands later still is handled by `LateCaptureService`,
+ * which restores or refunds it.
+ */
+export const IN_FLIGHT_GRACE_MS = 15 * 60_000;
 
 /**
  * Stops a captured payment being discarded as an abandoned cart.
@@ -93,10 +108,49 @@ export class PendingPaymentRecoveryService {
     const payment = booking.payment as NonNullable<GuardableBooking['payment']>;
     const orderId = payment.providerOrderId as string;
 
+    /*
+      Close the checkout first, then ask what happened on it. A checkout still open after the
+      hold lapses can be paid at any moment - including after the seat is resold - so it is
+      shut before the seat goes back. If it cannot be shut (the provider is unreachable, or
+      refuses because the buyer is mid-payment) nothing is released: the next sweep tries again.
+    */
+    const closed = await this.closeCheckout(payment.provider, orderId);
+    if (closed !== true) {
+      this.logger.warn(
+        `Holding back expiry of booking ${booking.id}: ${payment.provider} checkout ${orderId} ` +
+          `could not be closed (${closed}). Stock stays held; will retry.`,
+      );
+      this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_close_failed');
+      return 'hold_back';
+    }
+
     const verdict = await this.classifyOrder(payment.provider, orderId);
 
     if (verdict.kind === 'none') {
       this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_no_capture');
+      return 'release';
+    }
+
+    if (verdict.kind === 'in_progress') {
+      const lapsed = booking.holdExpiresAt?.getTime() ?? 0;
+      if (Date.now() < lapsed + IN_FLIGHT_GRACE_MS) {
+        this.logger.warn(
+          `Holding back expiry of booking ${booking.id}: ${payment.provider} order ${orderId} ` +
+            `has an attempt in flight (${verdict.providerRef}: ${verdict.reason}). Seats stay ` +
+            'held so the buyer can finish paying.',
+        );
+        this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_attempt_in_flight');
+        return 'hold_back';
+      }
+      /*
+        Past the grace: released. If the attempt is captured after all, that capture reaches
+        `recordUnappliedCapture` and the late-capture workflow restores or refunds it.
+      */
+      this.logger.warn(
+        `Releasing booking ${booking.id} past its in-flight grace: ${payment.provider} attempt ` +
+          `${verdict.providerRef} is still unfinished (${verdict.reason}).`,
+      );
+      this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_in_flight_grace_over');
       return 'release';
     }
 
@@ -137,6 +191,9 @@ export class PendingPaymentRecoveryService {
         bookingId: booking.id,
         providerRef: verdict.providerRef,
         amountMinor: verdict.amountMinor,
+        // So the confirm path checks the currency charged, not just the number.
+        currency: verdict.currency,
+        checkoutSessionId: orderId,
       });
     } catch (err) {
       /*
@@ -163,6 +220,28 @@ export class PendingPaymentRecoveryService {
     */
     void this.alerts?.notify(expiryFoundCaptureAlert({ ...captured, outcome: 'recovered' }));
     return 'recovered';
+  }
+
+  /**
+   * Shut the provider checkout so it can no longer be paid. `true` when it is shut or was
+   * never open; otherwise the reason it could not be. An adapter without `closeOrder` (its
+   * orders cannot be paid after the fact, or it has no way to shut them) counts as shut, and
+   * the order lookup that follows still decides.
+   */
+  private async closeCheckout(providerName: string, orderId: string): Promise<true | string> {
+    let provider: { closeOrder?: (id: string) => Promise<unknown> };
+    try {
+      provider = this.resolver.get(providerName) as never;
+    } catch {
+      return `provider ${providerName} unavailable`;
+    }
+    if (!provider.closeOrder) return true;
+    try {
+      await provider.closeOrder(orderId);
+      return true;
+    } catch (err) {
+      return (err as Error)?.message ?? 'unknown error';
+    }
   }
 
   /** The provider question, with every failure mode collapsed to `unverifiable`. */

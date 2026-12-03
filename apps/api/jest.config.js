@@ -38,6 +38,20 @@ module.exports = {
     Jest would have chosen anyway.
   */
   maxWorkers: Math.max(2, require('node:os').cpus().length - 1),
+  /*
+    Restart a worker between test files once it holds more than this.
+
+    A worker runs file after file in one Node process and its heap grows as it goes: it sits at
+    ~1.1-1.3 GB after a file and climbs from there (open application handles, ts-jest's compiled
+    modules). Node's default heap limit follows the machine's RAM - 2,240 MB on the 2-CPU / 7.9 GB
+    runner a private repository gets - and workers crossed it mid-suite ("allocation failure",
+    then SIGTERM for their siblings and 5 s timeouts wherever they were). CI raises the ceiling
+    to 3 GB (NODE_OPTIONS in ci.yml) and this recycles a worker once it passes 2 GB, so a grown
+    worker is replaced between files long before any ceiling. 1 GB was tried first and is BELOW
+    a worker's resting size: it restarted a worker after nearly every file and was far slower.
+    Every test still runs; nothing is skipped and no timeout is raised.
+  */
+  workerIdleMemoryLimit: '2GB',
   moduleNameMapper: {
     '^@eticketsgo/shared-types$': '<rootDir>/../../../packages/shared-types/src/index.ts',
     '^@eticketsgo/validation$': '<rootDir>/../../../packages/validation/src/index.ts',

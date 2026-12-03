@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import * as ReactDOM from 'react-dom';
 import { useTranslations } from 'next-intl';
+
 import {
   BRAND_FOCUS,
   BrandStatusPill,
@@ -11,12 +13,26 @@ import {
   portableImageUrl,
   type PublicEventCard,
   type PublicMovieCard,
+  whenAlreadyFailed,
 } from '@eticketsgo/web-kit';
 import { Link } from '@/i18n/navigation';
 import { ContentLabelBadge } from '../content-label-badge';
 import { useFormat } from '@/lib/format';
 import { eventZone } from '@/lib/event-when';
+import { useReaderZone } from '@/lib/reader-zone';
 import { priceSlot, type Buyability } from '@/lib/home-feed';
+import { useEventPlace } from '@/lib/event-place';
+import { eventKind } from '@/lib/event-kind';
+
+/*
+  React 19's resource hint (the app router runs React 19; this package's types are still 18's).
+  Absent - React 18 under unit tests - it is a no-op.
+*/
+type PreloadImage = (
+  href: string,
+  options: { as: 'image'; fetchPriority?: 'high'; imageSrcSet?: string; imageSizes?: string },
+) => void;
+const preload = (ReactDOM as unknown as { preload?: PreloadImage }).preload ?? (() => undefined);
 
 /*
   ── THE HOME PAGE'S PIECES (docs/design/DESIGN-SYSTEM.md) ─────────────────────────────
@@ -32,17 +48,10 @@ import { priceSlot, type Buyability } from '@/lib/home-feed';
  * day of the week is what people plan around. The zone is the audit's C4: an unzoned time on
  * an international platform is a missed show waiting to happen.
  */
-/** The reader's own zone; undefined where Intl cannot say, which then names every zone. */
-function readerZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-}
-
 export function useVenueWhen() {
   const fmt = useFormat();
+  // The same on the server and while hydrating: see `lib/reader-zone.tsx`. Undefined names every zone.
+  const readerZone = useReaderZone();
   const locale = fmt.locale ?? 'en-IN';
   return (iso: string | null, timeZone?: string | null) => {
     if (!iso) return null;
@@ -73,7 +82,7 @@ export function useVenueWhen() {
       on every Indian card for an Indian reader.
     */
     const venueZone = zone ? fmt.zoneAbbrev(at, zone) : null;
-    const named = venueZone && venueZone !== fmt.zoneAbbrev(at, readerZone()) ? venueZone : null;
+    const named = venueZone && venueZone !== fmt.zoneAbbrev(at, readerZone) ? venueZone : null;
     return { day, time: named ? `${time} ${named}` : time };
   };
 }
@@ -224,6 +233,7 @@ function RowThumb({ event }: { event: PublicEventCard }) {
           height={300}
           loading="lazy"
           decoding="async"
+          ref={whenAlreadyFailed(() => setFailed(true))}
           onError={() => setFailed(true)}
           className="absolute inset-0 h-full w-full object-cover"
         />
@@ -236,6 +246,7 @@ function RowThumb({ event }: { event: PublicEventCard }) {
 
 /** The 16:9 lead of an editorial section. */
 export function FeatureCard({ event, state }: { event: PublicEventCard; state?: Buyability }) {
+  const place = useEventPlace();
   const when = useVenueWhen()(event.nextSessionAt, eventZone(event));
   const image = cardImage(event, 'banner');
   return (
@@ -251,13 +262,13 @@ export function FeatureCard({ event, state }: { event: PublicEventCard; state?: 
             sizes="(min-width: 1024px) 58vw, 100vw"
             alt=""
             title={event.title}
-            eyebrow={event.category}
+            eyebrow={eventKind(event)}
             ratio="16:9"
           />
         </div>
       </div>
       <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-brand-eyebrow uppercase text-brand-gold-text">
-        {event.category}
+        {eventKind(event)}
         <ContentLabelBadge label={event.contentLabel} />
       </p>
       <h3 className="mt-1 line-clamp-3 text-balance font-brand-display text-brand-d3 text-brand-ink">
@@ -271,7 +282,7 @@ export function FeatureCard({ event, state }: { event: PublicEventCard; state?: 
         )}
         <span className="text-brand-ink-2">
           {when ? ' - ' : ''}
-          {event.venue.name}, {event.venue.city}
+          {place(event).full}
         </span>
       </p>
       <p className="mt-2">
@@ -283,6 +294,7 @@ export function FeatureCard({ event, state }: { event: PublicEventCard; state?: 
 
 /** One row of the 4:3 list beside the feature. */
 export function EventRow({ event, state }: { event: PublicEventCard; state?: Buyability }) {
+  const place = useEventPlace();
   const when = useVenueWhen()(event.nextSessionAt, eventZone(event));
   return (
     <Link
@@ -294,7 +306,7 @@ export function EventRow({ event, state }: { event: PublicEventCard; state?: Buy
       </div>
       <div className="min-w-0 self-end sm:self-center">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-brand-eyebrow uppercase text-brand-gold-text">
-          {event.category}
+          {eventKind(event)}
           <ContentLabelBadge label={event.contentLabel} />
         </p>
         <h3 className="mt-1 line-clamp-2 font-brand-display text-brand-card text-brand-ink">
@@ -302,7 +314,7 @@ export function EventRow({ event, state }: { event: PublicEventCard; state?: Buy
         </h3>
         <p className="mt-1 line-clamp-2 text-brand-meta text-brand-ink-3">
           {when ? `${when.day}, ${when.time} - ` : ''}
-          {event.venue.name}, {event.venue.city}
+          {place(event).full}
         </p>
       </div>
       {/*
@@ -327,6 +339,7 @@ export function EventTile({
   showCity?: boolean;
   state?: Buyability;
 }) {
+  const place = useEventPlace();
   const when = useVenueWhen()(event.nextSessionAt, eventZone(event));
   const image = cardImage(event, 'card');
   return (
@@ -342,15 +355,15 @@ export function EventTile({
             sizes="(min-width: 1024px) 25vw, 72vw"
             alt=""
             title={event.title}
-            eyebrow={event.category}
+            eyebrow={eventKind(event)}
             ratio="4:3"
           />
         </div>
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-brand-eyebrow uppercase text-brand-gold-text">
         <span>
-          {event.category}
-          {showCity ? ` / ${event.venue.city}` : ''}
+          {eventKind(event)}
+          {showCity ? ` / ${place(event).city}` : ''}
         </span>
         <ContentLabelBadge label={event.contentLabel} />
       </p>
@@ -455,12 +468,27 @@ export function RailItem({ children }: { children: ReactNode }) {
 
 /** The hero: one real event, its photo, and the one action on the page. */
 export function StageHero({ event }: { event: PublicEventCard }) {
+  const place = useEventPlace();
   const h = useTranslations('home.hero');
   const nav = useTranslations('home.chips');
   const when = useVenueWhen()(event.nextSessionAt, eventZone(event));
   const image = cardImage(event, 'banner');
   const [failed, setFailed] = useState(false);
   const today = isTodayAt(event.nextSessionAt, eventZone(event));
+  /*
+    The hero photo is the page's largest paint on every screen size. Declared here, React puts
+    `<link rel="preload" as="image">` in the server-rendered <head>, so the phone starts it
+    with the first bytes instead of after the body and its scripts (Lighthouse, QA 2026-11-08:
+    3.0-3.3 s of the 5.3 s mobile LCP was the photo waiting to be discovered). Same URL set as
+    the <img>, so it is one download, not two.
+  */
+  if (image && !failed) {
+    preload(image.src, {
+      as: 'image',
+      fetchPriority: 'high',
+      ...(image.srcSet ? { imageSrcSet: image.srcSet, imageSizes: '100vw' } : {}),
+    });
+  }
   return (
     <section
       data-brand-tone="stage"
@@ -480,6 +508,7 @@ export function StageHero({ event }: { event: PublicEventCard }) {
             loading="eager"
             fetchPriority="high"
             decoding="async"
+            ref={whenAlreadyFailed(() => setFailed(true))}
             onError={() => setFailed(true)}
             className="h-full w-full object-cover"
           />
@@ -499,7 +528,7 @@ export function StageHero({ event }: { event: PublicEventCard }) {
           <div className="flex flex-wrap items-center gap-3">
             {today && <BrandStatusPill status="live">{nav('today')}</BrandStatusPill>}
             <span className="text-brand-eyebrow uppercase text-brand-gold-text">
-              {event.category} / {event.venue.city}
+              {eventKind(event)} / {place(event).city}
             </span>
             <ContentLabelBadge label={event.contentLabel} />
           </div>
@@ -513,7 +542,14 @@ export function StageHero({ event }: { event: PublicEventCard }) {
               </li>
             )}
             <li>
-              <b className="font-semibold text-brand-ink">{event.venue.name}</b> {event.venue.city}
+              {event.attendanceMode === 'ONLINE' ? (
+                <b className="font-semibold text-brand-ink">{place(event).full}</b>
+              ) : (
+                <>
+                  <b className="font-semibold text-brand-ink">{event.venue.name}</b>{' '}
+                  {place(event).city}
+                </>
+              )}
             </li>
             {event.organizer && <li>{h('by', { name: event.organizer })}</li>}
           </ul>

@@ -147,9 +147,14 @@ describe('each list applies it in the database, beside the group scope', () => {
   });
 
   it('events: by the venue country', async () => {
-    const count = jest.fn();
+    // The event list picks its page in SQL (`events/admin-event-list.ts`), on the same column
+    // and comparison the grouped summary uses.
+    const $queryRawUnsafe = jest.fn().mockReturnValue('sql');
     const service = new EventsService(
-      prismaMock({ event: { count, findMany: jest.fn() } }) as never,
+      prismaMock({
+        $queryRawUnsafe,
+        $transaction: jest.fn().mockResolvedValue([[{ count: 0n }], []]),
+      }) as never,
       {} as never,
       {} as never,
       {} as never,
@@ -158,11 +163,11 @@ describe('each list applies it in the database, beside the group scope', () => {
       {} as never,
     );
 
-    await service.adminList(undefined, 1, 15, undefined, {}, 'CA');
+    await service.adminList({ page: 1, pageSize: 15, country: 'CA' });
 
-    expect(whereOf(count).AND).toEqual([
-      { venue: { country: { in: expect.arrayContaining(['canada']), mode: 'insensitive' } } },
-    ]);
+    const [sql, ...params] = $queryRawUnsafe.mock.calls[0];
+    expect(sql).toContain('LOWER(v.country) = ANY($1::text[])');
+    expect(params).toEqual([expect.arrayContaining(['canada'])]);
   });
 
   it('organizers: by the registered country', async () => {

@@ -197,6 +197,31 @@ describe('redelivery cannot be processed twice', () => {
   );
 });
 
+describe('two copies of one delivery arriving at the same moment', () => {
+  /*
+    With two API replicas, Razorpay's retry can land on one while the first copy is still on
+    the other. Both read "no row"; the second insert hits the unique key. That copy is a
+    duplicate and is answered 200, not 500 - a 500 makes the provider retry and pages someone.
+  */
+  it('answers the losing insert as a duplicate and does not process it', async () => {
+    const { service, prisma, processed } = makeService(null);
+    prisma.webhookEvent.create.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+    );
+    const result = await service.ingest(BODY, sign(BODY), 'evt_race');
+    expect(result).toEqual({ received: true, duplicate: true });
+    expect(processed).toEqual([]);
+  });
+
+  it('still fails loudly for any other database error', async () => {
+    const { service, prisma } = makeService(null);
+    prisma.webhookEvent.create.mockRejectedValueOnce(
+      Object.assign(new Error('connection lost'), { code: 'P1001' }),
+    );
+    await expect(service.ingest(BODY, sign(BODY), 'evt_x')).rejects.toThrow('connection lost');
+  });
+});
+
 describe('ingestion survives a processor that fails', () => {
   it('still reports the event as received', async () => {
     /*
@@ -211,5 +236,41 @@ describe('ingestion survives a processor that fails', () => {
 
     expect(result).toEqual({ received: true, duplicate: false });
     expect(h.created).toHaveLength(1);
+  });
+});
+
+describe('the payer is not stored', () => {
+  it('stores the event without email, phone, UPI address or card, and keeps the raw-body hash', async () => {
+    const { service, created } = makeService();
+    const raw = JSON.stringify({
+      event: 'payment.captured',
+      created_at: 1_700_000_000,
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_9',
+            amount: 1000,
+            currency: 'INR',
+            status: 'captured',
+            email: 'buyer@example.com',
+            contact: '+919800000000',
+            vpa: 'buyer@okaxis',
+            card: { last4: '4242', name: 'Asha' },
+            notes: { bookingId: 'bk_9' },
+          },
+        },
+      },
+    });
+
+    await service.ingest(raw, sign(raw), 'evt_pii');
+
+    const stored = JSON.stringify(created[0].payload);
+    expect(stored).not.toMatch(/buyer@example\.com|\+919800000000|okaxis|4242|Asha/);
+    expect(stored).toContain('pay_9');
+    expect(stored).toContain('bk_9');
+    // Tamper-evidence still covers exactly the bytes the provider signed.
+    expect(created[0].payloadHash).toBe(
+      require('node:crypto').createHash('sha256').update(raw).digest('hex'),
+    );
   });
 });

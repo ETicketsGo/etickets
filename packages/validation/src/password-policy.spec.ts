@@ -65,7 +65,7 @@ describe('common passwords, however they are dressed up', () => {
 
 describe('predictable patterns', () => {
   it.each([
-    ['a phone number', '9704464007'],
+    ['a phone number', '9000012345'],
     ['one character repeated', 'aaaaaaaaaaaa'],
     ['two characters alternating', 'abababababab'],
     ['the alphabet', 'abcdefghijk'],
@@ -108,7 +108,7 @@ describe('strength', () => {
 
   it('never rates a password the policy refuses as acceptable', () => {
     // The meter and the server must not disagree, in either direction.
-    for (const refused of ['Password123!', '9704464007', 'short', 'abababababab']) {
+    for (const refused of ['Password123!', '9000012345', 'short', 'abababababab']) {
       expect(passwordProblems(refused).length).toBeGreaterThan(0);
       expect(passwordStrength(refused).score).toBe(0);
     }
@@ -147,14 +147,14 @@ describe('the registration schema', () => {
   });
 
   it('refuses an address in the phone sign-in domain', () => {
-    const result = registerSchema.safeParse(form({ email: phoneOnlyEmail('+919704464007') }));
+    const result = registerSchema.safeParse(form({ email: phoneOnlyEmail('+919000012345') }));
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((i) => i.path.join('.'))).toContain('email');
   });
 
   it('does the same for team invitations', () => {
     const result = inviteMemberSchema.safeParse({
-      email: phoneOnlyEmail('+919704464007'),
+      email: phoneOnlyEmail('+919000012345'),
       role: 'CHECKIN_STAFF',
     });
     expect(result.success).toBe(false);
@@ -167,8 +167,8 @@ describe('the registration schema', () => {
 
 describe('the reserved domain', () => {
   it('recognises the placeholder shape existing phone-only accounts already use', () => {
-    expect(phoneOnlyEmail('+919704464007')).toBe('phone+919704464007@users.eticketsgo.internal');
-    expect(isReservedEmail('phone+919704464007@users.eticketsgo.internal')).toBe(true);
+    expect(phoneOnlyEmail('+919000012345')).toBe('phone+919000012345@users.eticketsgo.internal');
+    expect(isReservedEmail('phone+919000012345@users.eticketsgo.internal')).toBe(true);
     expect(isReservedEmail('x@deep.users.eticketsgo.internal')).toBe(true);
   });
 

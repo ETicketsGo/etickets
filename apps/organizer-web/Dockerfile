@@ -16,7 +16,7 @@ ARG NEXT_PUBLIC_STOREFRONT_URL=
 ARG NEXT_PUBLIC_ADMIN_URL=
 
 # ---------- Stage 1: deps ----------
-FROM node:20-alpine AS deps
+FROM node:24.22.2-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
@@ -39,6 +39,11 @@ RUN npm ci
 FROM deps AS build
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# Report-only Content-Security-Policy is baked into the build (next.config headers): on only where set.
+ARG CSP_REPORT_ONLY=
+ENV CSP_REPORT_ONLY=${CSP_REPORT_ONLY}
+ARG CSP_IMG_ORIGINS=
+ENV CSP_IMG_ORIGINS=${CSP_IMG_ORIGINS}
 ARG NEXT_PUBLIC_STOREFRONT_URL
 ENV NEXT_PUBLIC_STOREFRONT_URL=${NEXT_PUBLIC_STOREFRONT_URL}
 ARG NEXT_PUBLIC_ADMIN_URL
@@ -49,7 +54,7 @@ COPY . .
 RUN npx turbo run build --filter=@eticketsgo/organizer-web
 
 # ---------- Stage 3: runtime (standalone) ----------
-FROM node:20-alpine AS runtime
+FROM node:24.22.2-alpine AS runtime
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app

@@ -20,7 +20,9 @@ test.skip(!QA_VALIDATE, QA_SKIP_REASON);
  * Set QA_ARENA_SESSION to a show scheduled on a sectioned layout in QA.
  */
 const CUSTOMER = 'https://customer-web-qa.up.railway.app';
-const PW = 'Password123!';
+// Deployed QA no longer uses the published seed password: it comes from the team secrets store.
+const PW = process.env.QA_SEED_PASSWORD ?? '';
+test.skip(!PW, 'set QA_SEED_PASSWORD to run against deployed QA');
 const SESSION_ID = process.env.QA_ARENA_SESSION ?? '';
 
 const uniqueEmail = () => `venue_${Date.now()}_${Math.floor(Math.random() * 1000)}@e2e.test`;

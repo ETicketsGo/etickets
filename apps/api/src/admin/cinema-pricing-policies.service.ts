@@ -1,4 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { marketFor, regionFor } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -95,6 +97,83 @@ export function editablePolicyFields<T extends object>(input: T): Partial<Policy
   return input as Partial<PolicyInput>;
 }
 
+type CinemaPricingPolicyRecord = Prisma.CinemaPricingPolicyGetPayload<object>;
+
+/** The jurisdiction an admin is looking at, and which page of it. Blank means "any". */
+export interface PolicyListQuery {
+  country?: string | null;
+  region?: string | null;
+  city?: string | null;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface PolicyListFacets {
+  /** Cities to offer for the selected state. Empty until a state is chosen. */
+  cities: string[];
+  /** Whether any policy, in any status, applies in the selected country at all. */
+  countryHasPolicies: boolean;
+  /** Which classification questions a policy in this country actually asks. */
+  classifications: {
+    localBodyType: boolean;
+    cinemaFormat: boolean;
+    climateType: boolean;
+    seatCategories: string[];
+  };
+}
+
+export interface PolicyListPage {
+  data: CinemaPricingPolicyRecord[];
+  meta: { page: number; pageSize: number; total: number; totalPages: number };
+  facets: PolicyListFacets;
+}
+
+const WILDCARD = '*';
+
+const clean = (v: string | null | undefined): string | null => v?.trim() || null;
+
+const sameText = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  Boolean(a?.trim() && b?.trim() && a.trim().toLowerCase() === b.trim().toLowerCase());
+
+/** Case-insensitively distinct, first spelling kept, alphabetical. */
+function distinctSorted(values: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const v of values) {
+    const key = v.trim().toLowerCase();
+    if (key && !seen.has(key)) seen.set(key, v.trim());
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * The policies that apply somewhere in the selected jurisdiction.
+ *
+ * ── THE SAME TEST THE RESOLVER MAKES ──────────────────────────────────────────────
+ * A scope field matches when it is the wildcard or equals the chosen value case-insensitively,
+ * which is exactly `scopeMatches` in the resolver. So a nationwide India policy is listed under
+ * Telangana (it applies there), an Andhra Pradesh one is not, and a United States filter lists
+ * nothing at all when nothing claims the United States. The list used to ignore the filters
+ * entirely and showed Andhra Pradesh policies under every country.
+ *
+ * District is not filtered: the form does not ask for one, so a district-wide policy in the
+ * chosen state is shown rather than hidden on a guess about which district a city is in.
+ */
+export function policyListWhere(q: PolicyListQuery): Prisma.CinemaPricingPolicyWhereInput {
+  const and: Prisma.CinemaPricingPolicyWhereInput[] = [];
+  const scope = [
+    ['country', clean(q.country)],
+    ['region', clean(q.region)],
+    ['city', clean(q.city)],
+  ] as const;
+  for (const [field, value] of scope) {
+    if (!value) continue;
+    and.push({
+      OR: [{ [field]: WILDCARD }, { [field]: { equals: value, mode: 'insensitive' } }],
+    });
+  }
+  return and.length > 0 ? { AND: and } : {};
+}
+
 @Injectable()
 export class CinemaPricingPoliciesService {
   constructor(
@@ -102,11 +181,144 @@ export class CinemaPricingPoliciesService {
     private readonly audit: AuditService,
   ) {}
 
-  /** Newest first, all statuses — an admin needs to see history, not only what is live. */
-  async list() {
-    return this.prisma.cinemaPricingPolicy.findMany({
-      orderBy: [{ country: 'asc' }, { region: 'asc' }, { effectiveFrom: 'desc' }],
+  /**
+   * Newest first, all statuses — an admin needs to see history, not only what is live.
+   *
+   * With no `page` this is every policy in the jurisdiction as an array, which is what the
+   * overview summary counts. With a `page` it is one page of them, plus what the filter form
+   * needs to offer only valid choices for that jurisdiction.
+   */
+  async list(q?: PolicyListQuery & { page?: undefined }): Promise<CinemaPricingPolicyRecord[]>;
+  async list(q: PolicyListQuery & { page: number }): Promise<PolicyListPage>;
+  async list(q?: PolicyListQuery): Promise<CinemaPricingPolicyRecord[] | PolicyListPage>;
+  async list(q: PolicyListQuery = {}): Promise<CinemaPricingPolicyRecord[] | PolicyListPage> {
+    const where = policyListWhere(q);
+    const orderBy: Prisma.CinemaPricingPolicyOrderByWithRelationInput[] = [
+      { country: 'asc' },
+      { region: 'asc' },
+      { effectiveFrom: 'desc' },
+      { id: 'asc' },
+    ];
+    if (q.page == null) return this.prisma.cinemaPricingPolicy.findMany({ where, orderBy });
+
+    const page = Math.max(1, Math.floor(q.page));
+    const pageSize = Math.min(100, Math.max(1, Math.floor(q.pageSize ?? 20)));
+    const [rows, total, facets] = await Promise.all([
+      this.prisma.cinemaPricingPolicy.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.cinemaPricingPolicy.count({ where }),
+      this.facets(q),
+    ]);
+    return {
+      data: rows,
+      meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+      facets,
+    };
+  }
+
+  /**
+   * What the filter form may offer for the selected jurisdiction, read from data we already
+   * hold rather than from a list somebody typed.
+   *
+   * ── CITIES ────────────────────────────────────────────────────────────────────────
+   * There is no master list of cities per state on this platform. The cities that mean
+   * something here are the ones a cinema is in and the ones a policy names. Offered only once a
+   * state is chosen: a city name alone is not a place, and the old free-text box accepted
+   * "Vijayawada" under Telangana and then answered for a place that does not exist.
+   *
+   * ── CLASSIFICATION ────────────────────────────────────────────────────────────────
+   * Local body, format, climate and seat class only change the answer where a policy in the
+   * country prices by them. Elsewhere they ask about a regulation that does not exist there,
+   * so the form hides them. It is the same test the resolver makes before it asks for a cinema
+   * to be classified.
+   */
+  private async facets(q: PolicyListQuery): Promise<PolicyListFacets> {
+    const country = clean(q.country);
+    const region = clean(q.region);
+    const none: PolicyListFacets = {
+      cities: [],
+      countryHasPolicies: false,
+      classifications: {
+        localBodyType: false,
+        cinemaFormat: false,
+        climateType: false,
+        seatCategories: [],
+      },
+    };
+    if (!country) return none;
+
+    const inCountry = await this.prisma.cinemaPricingPolicy.findMany({
+      where: policyListWhere({ country }),
+      select: {
+        region: true,
+        city: true,
+        localBodyType: true,
+        cinemaFormat: true,
+        climateType: true,
+        seatCategory: true,
+      },
     });
+
+    const cities: string[] = [];
+    if (region) {
+      for (const p of inCountry) {
+        if (p.city !== WILDCARD && sameText(p.region, region)) cities.push(p.city);
+      }
+      cities.push(...(await this.cinemaCities(country, region)));
+    }
+
+    return {
+      cities: distinctSorted(cities),
+      countryHasPolicies: inCountry.length > 0,
+      classifications: {
+        localBodyType: inCountry.some((p) => p.localBodyType != null),
+        cinemaFormat: inCountry.some((p) => p.cinemaFormat != null),
+        climateType: inCountry.some((p) => p.climateType != null),
+        seatCategories: distinctSorted(
+          inCountry.map((p) => p.seatCategory ?? '').filter((c) => c.trim() !== ''),
+        ),
+      },
+    };
+  }
+
+  /**
+   * The cities cinemas are in, in one state. Read the way the legal-type screen reads a
+   * cinema's place: the venue is the place record and the cinema's own columns only fill a gap
+   * in an old row. Compared through the market table, so "IN", "india" and "India" are one
+   * country and "AP" is Andhra Pradesh.
+   */
+  private async cinemaCities(country: string, region: string): Promise<string[]> {
+    const market = marketFor(country);
+    const wantRegion = regionFor(country, region)?.name ?? region;
+    const cinemas = await this.prisma.cinema.findMany({
+      select: {
+        city: true,
+        country: true,
+        region: true,
+        venue: { select: { city: true, region: true, country: true } },
+      },
+      // A bound, not a page: there are a few hundred cinemas at most, and a facet that quietly
+      // stopped at a page boundary would offer an incomplete list without saying so.
+      take: 5000,
+    });
+    const out: string[] = [];
+    for (const c of cinemas) {
+      const cCountry = c.venue?.country ?? c.country;
+      const cRegion = c.venue?.region ?? c.region;
+      const cCity = c.venue?.city ?? c.city;
+      if (!cCity?.trim() || !cCountry || !cRegion) continue;
+      const countryOk = market
+        ? marketFor(cCountry)?.code === market.code
+        : sameText(cCountry, country);
+      if (!countryOk) continue;
+      const placeRegion = regionFor(cCountry, cRegion)?.name ?? cRegion;
+      if (sameText(placeRegion, wantRegion)) out.push(cCity.trim());
+    }
+    return out;
   }
 
   /** Always DRAFT. A policy that arrives ACTIVE prices orders nobody decided to price. */

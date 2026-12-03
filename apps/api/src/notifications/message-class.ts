@@ -41,10 +41,15 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   */
   [NotificationType.PASSWORD_RESET_REQUESTED]: 'TRANSACTIONAL',
   [NotificationType.PASSWORD_CHANGED]: 'TRANSACTIONAL',
+  [NotificationType.EMAIL_VERIFICATION_CODE]: 'TRANSACTIONAL',
+  // Somebody asked this address to join their team. A marketing opt-out must never swallow it.
+  [NotificationType.TEAM_INVITATION]: 'TRANSACTIONAL',
 
   // ── The customer's own transaction ──────────────────────────────────────────────
   [NotificationType.BOOKING_CONFIRMED]: 'TRANSACTIONAL',
   [NotificationType.PAYMENT_FAILED]: 'TRANSACTIONAL',
+  // About the buyer's own money: never marketing, never suppressible by a preference.
+  [NotificationType.LATE_PAYMENT_UPDATE]: 'TRANSACTIONAL',
   [NotificationType.BOOKING_CANCELLED]: 'TRANSACTIONAL',
   [NotificationType.SHOW_CANCELLED]: 'TRANSACTIONAL',
   [NotificationType.REFUND_COMPLETED]: 'TRANSACTIONAL',
@@ -102,12 +107,22 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   // The platform stopped (or restarted) their sales. About their own listing, never optional.
   [NotificationType.EVENT_PAUSED_BY_ADMIN]: 'TRANSACTIONAL',
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: 'TRANSACTIONAL',
+  /*
+    Their organization's plan payment failed. About a contract they entered into with the
+    platform; the consequence of not reading it is losing the plan. Never optional.
+  */
+  [NotificationType.BILLING_PAYMENT_FAILED]: 'TRANSACTIONAL',
 
   // ── Operational messages to organizers and admins about their own money ─────────
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: 'TRANSACTIONAL',
   // A queue item for the staff who verify bank accounts. Work, never marketing.
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: 'TRANSACTIONAL',
+  // The fee-schedule approval queue and its decisions. Work for staff, never marketing.
+  [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'TRANSACTIONAL',
+  [NotificationType.FEE_SCHEDULE_DECIDED]: 'TRANSACTIONAL',
   [NotificationType.SETTLEMENT_RELEASED]: 'TRANSACTIONAL',
+  [NotificationType.PAYOUT_READY]: 'TRANSACTIONAL',
+  [NotificationType.PAYOUT_PAID]: 'TRANSACTIONAL',
   // About a transaction they entered into: the show they bought a ticket for has moved.
   [NotificationType.SHOW_CHANGED]: 'TRANSACTIONAL',
   [NotificationType.PAYMENT_DISPUTE_OPENED]: 'TRANSACTIONAL',
@@ -170,10 +185,14 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   */
   [NotificationType.PASSWORD_RESET_REQUESTED]: 'CUSTOMER',
   [NotificationType.PASSWORD_CHANGED]: 'CUSTOMER',
+  [NotificationType.EMAIL_VERIFICATION_CODE]: 'CUSTOMER',
+  // The invitee is not on any team yet: the message is to the account holder about their account.
+  [NotificationType.TEAM_INVITATION]: 'CUSTOMER',
 
   // ── The person who bought, holds, or was given a ticket ─────────────────────────
   [NotificationType.BOOKING_CONFIRMED]: 'CUSTOMER',
   [NotificationType.PAYMENT_FAILED]: 'CUSTOMER',
+  [NotificationType.LATE_PAYMENT_UPDATE]: 'CUSTOMER',
   [NotificationType.BOOKING_CANCELLED]: 'CUSTOMER',
   [NotificationType.SHOW_CANCELLED]: 'CUSTOMER',
   [NotificationType.REFUND_COMPLETED]: 'CUSTOMER',
@@ -195,6 +214,8 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // ── Somebody running events: their money, their applications ────────────────────
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: 'ORGANIZER',
   [NotificationType.SETTLEMENT_RELEASED]: 'ORGANIZER',
+  [NotificationType.PAYOUT_READY]: 'ORGANIZER',
+  [NotificationType.PAYOUT_PAID]: 'ORGANIZER',
   [NotificationType.SHOW_CHANGED]: 'CUSTOMER',
   [NotificationType.PAYMENT_DISPUTE_OPENED]: 'ORGANIZER',
   [NotificationType.PAYMENT_DISPUTE_CLOSED]: 'ORGANIZER',
@@ -206,11 +227,14 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   [NotificationType.EVENT_REJECTED]: 'ORGANIZER',
   [NotificationType.EVENT_PAUSED_BY_ADMIN]: 'ORGANIZER',
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: 'ORGANIZER',
+  [NotificationType.BILLING_PAYMENT_FAILED]: 'ORGANIZER',
 
   // ── The platform's own moderation queue ─────────────────────────────────────────
   [NotificationType.ORGANIZATION_REGISTERED]: 'ADMIN',
   [NotificationType.EVENT_SUBMITTED]: 'ADMIN',
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: 'ADMIN',
+  [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'ADMIN',
+  [NotificationType.FEE_SCHEDULE_DECIDED]: 'ADMIN',
   // The copy for the support mailbox. It has no account behind it and goes to email only.
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'ADMIN',
   // The acknowledgement goes back to whoever wrote, in whatever role they wrote.

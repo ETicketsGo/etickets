@@ -33,7 +33,7 @@ export function AccountContact({
 }
 
 /**
- * The same, as plain text, for places that take a string: "+1 469-588-4580 (phone sign-in)".
+ * The same, as plain text, for places that take a string: "+1 469-555-0142 (phone sign-in)".
  * Null when there is no honest contact to show.
  */
 export function accountContactText(

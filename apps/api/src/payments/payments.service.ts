@@ -17,6 +17,7 @@ import { NotificationService } from '../notifications/notification.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { AddOnInventoryService } from '../commerce/addon-inventory.service';
 import { MockPaymentProvider } from './provider/mock-payment.provider';
+import { checkoutExpiry } from './checkout-expiry';
 import {
   PAYMENT_PROVIDER,
   type PaymentEvent,
@@ -45,6 +46,7 @@ import { FinanceReconciliationService } from './finance/finance-reconciliation.s
 import { OpsAlertService } from '../ops/alerts/ops-alert.service';
 import { PilotGuardService } from '../pilot/pilot-guard.service';
 import { captureNotAppliedAlert, confirmationFailedAlert } from '../ops/alerts/ops-alert-messages';
+import { recordLateCapture } from './recovery/late-capture-record';
 
 /** Payment statuses that mean a capture has been applied to its booking. */
 const APPLIED_PAYMENT_STATUSES: string[] = [
@@ -113,6 +115,21 @@ export class PaymentsService {
    * switch says, so the capability question has to be asked of the provider that will
    * actually take the money.
    */
+  /** The named adapter, when it can resume an open checkout; otherwise null. */
+  private resumableProvider(name: string): PaymentProvider | null {
+    try {
+      const adapter = this.resolver.get(name) as PaymentProvider;
+      return typeof adapter.resumeCheckout === 'function' ? adapter : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** `returnTo: 'app'` is honoured only where an environment opts in; off unless set. */
+  private appReturnEnabled(): boolean {
+    return this.config.get<string>('APP_CHECKOUT_RETURN_ENABLED') === 'true';
+  }
+
   private marketplaceProviderFor(booking: {
     currency: string;
     event?: { venue?: { country?: string | null } | null } | null;
@@ -189,8 +206,71 @@ export class PaymentsService {
     isDummyAllowed(resolvePaymentEnv(process.env.APP_ENV)) &&
     (process.env.PAYMENT_PROVIDER_NAME ?? 'mock') === 'mock';
 
+  /**
+   * Whether this booking could be paid for right now, and if not, why - asked BEFORE the buyer
+   * presses Pay. The same gates `createIntent` applies, in the same order, with nothing created.
+   *
+   * ── WHY ──────────────────────────────────────────────────────────────────────────────
+   * The checkout learned that payments were unavailable only from a refused Pay: it then showed
+   * "Online payment is being activated" beside a Pay button that was still enabled, so a buyer
+   * could press it again and again. Asked up front, the page can disable the button and say
+   * which of three different things is true.
+   *
+   * Returns no buyer or organizer data, only a reason code: the booking id is an unguessable
+   * cuid, and whether an organizer can take card payments is shown to every buyer anyway.
+   */
+  async paymentAvailability(bookingId: string): Promise<{
+    available: boolean;
+    reason?: 'platform_not_configured' | 'organizer_not_onboarded' | 'not_payable';
+    provider?: string;
+  }> {
+    const booking = await this.prisma.booking.findUnique({
+      where: { id: bookingId },
+      select: {
+        status: true,
+        totalMinor: true,
+        currency: true,
+        paymentMethod: true,
+        event: { select: { organizationId: true, venue: { select: { country: true } } } },
+      },
+    });
+    if (!booking || booking.status !== BookingStatus.PENDING_PAYMENT || booking.totalMinor <= 0) {
+      return { available: false, reason: 'not_payable' };
+    }
+    const country = booking.event?.venue?.country ?? undefined;
+    // India: Razorpay is used when it is routed and configured, exactly as in createIntent.
+    if (
+      routeProviderForBooking({ currency: booking.currency, country }) === 'razorpay' &&
+      this.config.get<string>('RAZORPAY_KEY_ID')
+    ) {
+      return { available: true, provider: 'razorpay' };
+    }
+    const marketplace = this.marketplaceProviderFor(booking);
+    const organizationId = booking.event?.organizationId;
+    if (marketplace && organizationId) {
+      const account = await this.prisma.organizerPaymentAccount.findUnique({
+        where: { organizationId_provider: { organizationId, provider: marketplace.name } },
+        select: { providerAccountId: true, chargesEnabled: true },
+      });
+      if (!account?.providerAccountId || !account.chargesEnabled) {
+        return { available: false, reason: 'organizer_not_onboarded' };
+      }
+    }
+    const routed = await this.orchestrator.providerAvailable({
+      currency: booking.currency,
+      country,
+    });
+    return routed.available
+      ? { available: true, provider: routed.provider }
+      : { available: false, reason: 'platform_not_configured' };
+  }
+
   /** Create a payment intent for a pending booking (the buyer only). */
-  async createIntent(bookingId: string, user?: RequestUser) {
+  async createIntent(
+    bookingId: string,
+    user?: RequestUser,
+    options: { returnToApp?: boolean } = {},
+  ) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
       include: {
@@ -345,6 +425,7 @@ export class PaymentsService {
           buyerName: booking.buyerName,
           buyerEmail: booking.buyerEmail,
           userId: booking.userId,
+          holdExpiresAt: booking.holdExpiresAt,
         },
         split,
         metadata,
@@ -354,6 +435,39 @@ export class PaymentsService {
     // For a Connect provider (Stripe) a paid booking requires the organizer to have a
     // charges-enabled connected account — otherwise there is nowhere to settle proceeds.
     // Non-Connect providers (mock/dev) skip this gate, preserving the existing flow.
+    /*
+      ── ONE PAYABLE CHECKOUT PER BOOKING ───────────────────────────────────────────────
+      A second "pay" (a retry, a second tab, the app and the website) must not open a second
+      payable checkout for the same hold: two open sessions are two ways to be charged once
+      each. When the booking already has a checkout the provider can resume, and it is still
+      open, the same one is handed back. If the provider cannot be asked, nothing new is
+      opened either - the buyer retries in a moment rather than risk a duplicate.
+    */
+    const existingOrder = booking.payment?.providerOrderId;
+    if (existingOrder && booking.payment?.status === PaymentStatus.PROCESSING) {
+      const adapter = this.resumableProvider(booking.payment.provider);
+      if (adapter) {
+        let url: string | null;
+        try {
+          url = await adapter.resumeCheckout!(existingOrder);
+        } catch {
+          throw new AppException(
+            ErrorCodes.PAYMENT_PROVIDER_UNAVAILABLE,
+            'The payment provider could not be reached. Please try again in a moment.',
+            HttpStatus.SERVICE_UNAVAILABLE,
+          );
+        }
+        if (url) {
+          return {
+            providerRef: booking.payment.providerRef ?? existingOrder,
+            clientActionUrl: url,
+            status: 'REQUIRES_PAYMENT' as const,
+            providerOrderId: existingOrder,
+          };
+        }
+      }
+    }
+
     let connectedAccountId: string | undefined;
     const marketplace = this.marketplaceProviderFor(booking);
     if (marketplace && booking.totalMinor > 0 && organizationId) {
@@ -364,7 +478,7 @@ export class PaymentsService {
       });
       if (!account?.providerAccountId || !account.chargesEnabled) {
         throw new AppException(
-          ErrorCodes.PAYMENT_PROVIDER_UNAVAILABLE,
+          ErrorCodes.ORGANIZER_PAYMENTS_NOT_READY,
           'This organizer has not finished payment setup yet and cannot accept payments.',
           HttpStatus.CONFLICT,
           { organizationId },
@@ -394,6 +508,11 @@ export class PaymentsService {
             }
           : {}),
         metadata,
+        // The shortest checkout lifetime the provider accepts that still covers the hold; the
+        // hold itself is enforced by closing the checkout at expiry (checkout-expiry.ts).
+        expiresAt: checkoutExpiry(booking.holdExpiresAt),
+        // App return only where the environment opts in (APP_CHECKOUT_RETURN_ENABLED).
+        returnToApp: options.returnToApp === true && this.appReturnEnabled(),
       },
     );
     await this.prisma.payment.update({
@@ -405,6 +524,8 @@ export class PaymentsService {
         ...(provider ? { provider } : {}),
         // Snapshot the split + Connect linkage for reconciliation and settlement.
         providerPaymentIntentId: intent.providerRef,
+        // The checkout to close and consult when the hold lapses (Stripe: the Session id).
+        ...(intent.providerOrderId ? { providerOrderId: intent.providerOrderId } : {}),
         connectedAccountId: connectedAccountId ?? null,
         idempotencyKey: booking.id,
         subtotalMinor: split.subtotalMinor,
@@ -414,7 +535,8 @@ export class PaymentsService {
         metadata,
       },
     });
-    return intent;
+    // Which gateway took it, so the checkout never treats a real gateway's answer as the mock's.
+    return { ...intent, provider: provider ?? 'mock' };
   }
 
   /**
@@ -706,6 +828,8 @@ export class PaymentsService {
             screen: { select: SHOW_ZONE_SCREEN_SELECT },
           },
         },
+        // The checkout this booking opened, to tie a provider event to it (below).
+        payment: { select: { providerOrderId: true } },
       },
     });
     if (!booking)
@@ -793,6 +917,74 @@ export class PaymentsService {
       throw new AppException(
         ErrorCodes.PAYMENT_WEBHOOK_INVALID,
         `Paid amount ${event.amountMinor} does not match booking total ${booking.totalMinor}.`,
+        HttpStatus.CONFLICT,
+        { bookingId: booking.id },
+      );
+    }
+
+    /*
+      The same check for the currency. Razorpay reports the currency it charged in, and the
+      amount check alone would accept 50000 of the wrong currency as 50000 paise. A route or
+      order bug that opened a USD order for an INR booking would then confirm it. Refused
+      exactly like an amount mismatch: an audit entry, no tickets, and the webhook fails, so it
+      retries, dead-letters and raises CONFIRMATION_FAILED_AFTER_PAYMENT for a person to settle.
+      A provider that does not report a currency (the mock, cash and free) is unchecked,
+      as before.
+    */
+    if (
+      !options.skipAmountCheck &&
+      event.currency &&
+      event.currency.toUpperCase() !== booking.currency.toUpperCase()
+    ) {
+      await this.audit.record({
+        organizationId: booking.organizationId,
+        action: 'PAYMENT_CURRENCY_MISMATCH',
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: {
+          expectedCurrency: booking.currency,
+          receivedCurrency: event.currency,
+          amountMinor: event.amountMinor,
+          providerRef: event.providerRef,
+        },
+      });
+      throw new AppException(
+        ErrorCodes.PAYMENT_WEBHOOK_INVALID,
+        `Paid currency ${event.currency} does not match booking currency ${booking.currency}.`,
+        HttpStatus.CONFLICT,
+        { bookingId: booking.id },
+      );
+    }
+
+    /*
+      And the checkout. The booking id in a session's metadata is set by us, but a payment
+      for a checkout this booking did not open (a stale session from a replaced attempt, or
+      metadata copied onto another session) must not confirm it. Refused like a currency
+      mismatch. Only checked when both sides know the session: a provider that reports none
+      (the mock, Razorpay, a bare payment_intent event) is unchecked, as before.
+    */
+    const ownOrder = booking.payment?.providerOrderId;
+    if (
+      !options.withoutPayment &&
+      event.checkoutSessionId &&
+      ownOrder &&
+      event.checkoutSessionId !== ownOrder
+    ) {
+      await this.audit.record({
+        organizationId: booking.organizationId,
+        action: 'PAYMENT_SESSION_MISMATCH',
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: {
+          expectedSession: ownOrder,
+          receivedSession: event.checkoutSessionId,
+          amountMinor: event.amountMinor,
+          providerRef: event.providerRef,
+        },
+      });
+      throw new AppException(
+        ErrorCodes.PAYMENT_WEBHOOK_INVALID,
+        'Payment belongs to a different checkout than this booking opened.',
         HttpStatus.CONFLICT,
         { bookingId: booking.id },
       );
@@ -1079,6 +1271,11 @@ export class PaymentsService {
           timeZone: showTimezone(booking.eventSession?.screen, booking.event?.venue) ?? '',
           seats: issuedSeatLabels.join(', '),
           tickets: ticketCount,
+          /*
+            The booking's currency, so the email footer names the company that took the
+            payment (INR the Indian company, USD the US one). Not printed in the message.
+          */
+          currency: booking.currency,
         },
       });
     });
@@ -1192,10 +1389,12 @@ export class PaymentsService {
     const detail = unpayable
       ? `Provider captured ${event.amountMinor} ${booking.currency} (${event.providerRef}) for booking ` +
         `${booking.id} (${reason ?? `status ${booking.status}`}), which cannot be paid. No tickets ` +
-        'were issued; refund the customer manually.'
+        'were issued. The late-payment workflow verifies it with the provider, then restores the ' +
+        'booking or refunds the customer in full; this item resolves itself with that evidence.'
       : `Provider captured ${event.amountMinor} ${booking.currency} (${event.providerRef}) for booking ` +
         `${booking.id}, which was already paid under ${payment?.providerRef ?? 'another reference'}. ` +
-        'The customer was charged twice; refund this capture manually.';
+        'The customer was charged twice; the late-payment workflow verifies it and refunds this ' +
+        'capture in full, and this item resolves itself with that evidence.';
 
     if (payment) {
       await this.prisma.paymentAttempt.create({
@@ -1225,6 +1424,50 @@ export class PaymentsService {
       currency: booking.currency,
       detail,
     });
+    /*
+      The durable record the worker puts right: verified with the provider, then the booking
+      restored or the money refunded in full, and the refund followed to completion
+      (`LateCaptureService`). Before 2026-11-25 the discrepancy above was the whole response,
+      and pressing Resolve on it closed the item with the customer's money still held.
+
+      Only with a real provider payment id (a refund needs one) and unless switched OFF. Never
+      allowed to fail the webhook: the discrepancy and audit entry already record the money.
+    */
+    if (
+      payment &&
+      event.providerRef &&
+      !event.providerRef.startsWith('order_') &&
+      this.lateCaptureMode() !== 'OFF'
+    ) {
+      try {
+        const discrepancy = await this.prisma.reconciliationDiscrepancy.findFirst({
+          where: {
+            entityRef: event.providerRef,
+            type: unpayable ? 'PAYMENT_MISSING_INTERNALLY' : 'DUPLICATE_CAPTURE',
+            status: { in: ['OPEN', 'ASSIGNED'] },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+        await recordLateCapture(this.prisma, {
+          env: resolvePaymentEnv(this.config.get<string>('APP_ENV')),
+          kind: unpayable ? 'UNPAYABLE_BOOKING' : 'DUPLICATE_CAPTURE',
+          provider: payment.provider,
+          providerPaymentId: event.providerRef,
+          providerOrderId: event.checkoutSessionId ?? payment.providerOrderId ?? null,
+          bookingId: booking.id,
+          organizationId: booking.organizationId,
+          amountMinor: event.amountMinor,
+          currency: event.currency ?? booking.currency,
+          discrepancyId: discrepancy?.id ?? null,
+        });
+      } catch (err) {
+        this.logger.error(
+          `Late capture ${event.providerRef} could not be recorded for recovery; the finance ` +
+            `discrepancy stands. ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     await this.audit.record({
       organizationId: booking.organizationId,
       action: unpayable ? 'PAYMENT_CAPTURED_ON_UNPAYABLE_BOOKING' : 'PAYMENT_DUPLICATE_CAPTURE',
@@ -1253,6 +1496,12 @@ export class PaymentsService {
       }),
     );
     return 'recorded';
+  }
+
+  /** See `LATE_CAPTURE_MODE` in configuration.ts. */
+  private lateCaptureMode(): 'AUTO' | 'MANUAL' | 'OFF' {
+    const v = this.config.get<string>('LATE_CAPTURE_MODE');
+    return v === 'AUTO' || v === 'OFF' ? v : 'MANUAL';
   }
 
   private async fail(event: PaymentEvent) {

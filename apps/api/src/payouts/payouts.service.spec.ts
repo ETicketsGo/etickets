@@ -1,3 +1,4 @@
+import { withSettledFunds } from './provider-funds.fixture';
 import { EventStatus, PayoutStatus, RefundStatus, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
@@ -37,6 +38,14 @@ const openPayout = (id: string, currency: string) => ({
 
 /** `$transaction` runs its callback against the same mock, behind a recorded advisory lock. */
 function withTransaction<T extends object>(prisma: T) {
+  const p = prisma as Record<string, Record<string, unknown> | undefined>;
+  // The ledger reads (what allocated payouts already paid, which bookings are disputed). Empty
+  // unless a test models them: no earlier allocated payouts, no chargebacks.
+  p.dispute ??= { findMany: jest.fn().mockResolvedValue([]) };
+  if (p.payoutAllocation && !p.payoutAllocation.findMany) {
+    p.payoutAllocation.findMany = jest.fn().mockResolvedValue([]);
+  }
+  withSettledFunds(prisma);
   return Object.assign(prisma, {
     $executeRaw: jest.fn().mockResolvedValue(1),
     // The destination the payout would be paid into. VERIFIED unless a test says otherwise:
@@ -49,10 +58,16 @@ function withTransaction<T extends object>(prisma: T) {
 function makeService(
   overrides: Record<string, unknown> = {},
   paid: object[] = [paidRow('INR', 10_000)],
-  refunds: { currency: string; amountMinor: number }[] = [],
+  refunds: { currency: string; amountMinor: number; bookingId?: string }[] = [],
 ) {
   let created = 0;
   const prisma = withTransaction({
+    // An approved organizer: a SUSPENDED one may not raise payouts (suspended-organization-money.spec.ts).
+    organization: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ status: 'APPROVED', legalIdentityStatus: 'APPROVED' }),
+    },
     // Read by `generate` to leave out events a provider transfer has already claimed, and by
     // the "why is nothing due" path. Empty is the ordinary case: no transfers, nothing held.
     settlement: { findMany: jest.fn().mockResolvedValue([]) },
@@ -68,11 +83,19 @@ function makeService(
           amountMinor: r.amountMinor,
           taxAddedMinor: 0,
           // A refund has to name the booking it returns, or it cannot be attributed.
-          booking: { id: `rbk${i + 1}`, eventId: 'e1', currency: r.currency },
+          booking: {
+            id: r.bookingId ?? `rbk${i + 1}`,
+            eventId: 'e1',
+            currency: r.currency,
+          },
         })),
       ),
     },
-    payoutAllocation: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    payoutAllocation: {
+      createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      // Read by `markPaid` to find the events a period payout covers. None by default.
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     payout: {
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({
@@ -155,10 +178,12 @@ describe('PayoutsService (double-payout guards)', () => {
 */
 describe('PayoutsService.generate — one payout per currency', () => {
   it('settles each currency on its own, in its own currency', async () => {
+    const usd = paidRow('USD', 3_000, 100);
+    // The refund returns part of a booking this payout pays: only then is it the organizer's to bear.
     const { service, prisma } = makeService(
       {},
-      [paidRow('INR', 49_900, 1_000), paidRow('USD', 3_000, 100)],
-      [{ currency: 'USD', amountMinor: 500 }],
+      [paidRow('INR', 49_900, 1_000), usd],
+      [{ currency: 'USD', amountMinor: 500, bookingId: usd.id }],
     );
     const payouts = await service.generate(user, 'o1');
     expect(payouts).toHaveLength(2);
@@ -281,7 +306,7 @@ describe('PayoutsService.generate — only money the platform actually took', ()
 */
 describe('PayoutsService.generate — never pays the same revenue twice', () => {
   type Row = Record<string, unknown>;
-  const OPERATORS = new Set(['in', 'notIn', 'gt', 'lte', 'not']);
+  const OPERATORS = new Set(['in', 'notIn', 'gt', 'lte', 'not', 'equals']);
   const LIST_PREDICATES = new Set(['some', 'none', 'every']);
   const time = (v: unknown) => (v instanceof Date ? v.getTime() : v);
 
@@ -296,7 +321,8 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
       }
       const value = row[key];
       if (condition === null || typeof condition !== 'object' || condition instanceof Date) {
-        return time(value) === time(condition);
+        // A field the fake row never set reads as null, as a real column would.
+        return time(value ?? null) === time(condition);
       }
       const ops = condition as Row;
       const keys = Object.keys(ops);
@@ -323,8 +349,10 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
             return value != null && (time(value) as number) > (time(expected) as number);
           case 'lte':
             return value != null && (time(value) as number) <= (time(expected) as number);
+          case 'equals':
+            return time(value ?? null) === time(expected);
           default:
-            return time(value) !== time(expected);
+            return time(value ?? null) !== time(expected);
         }
       });
     });
@@ -337,6 +365,12 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
     const settlements: Row[] = [];
     const allocations: Row[] = [];
     const prisma = withTransaction({
+      // An approved organizer: a SUSPENDED one may not raise payouts (suspended-organization-money.spec.ts).
+      organization: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ status: 'APPROVED', legalIdentityStatus: 'APPROVED' }),
+      },
       settlement: {
         findMany: jest.fn(async ({ where }: { where: Row }) =>
           settlements.filter((row) => matches(row, where)),
@@ -401,6 +435,13 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
           allocations.push(...data);
           return { count: data.length };
         }),
+        // Read by `markPaid` to find the events a period payout covers.
+        findMany: jest.fn(async ({ where }: { where: Row }) =>
+          allocations
+            // The ledger read filters on the allocation's payout (status, allocatedFrom).
+            .map((row) => ({ ...row, payout: payouts.find((p) => p.id === row.payoutId) }))
+            .filter((row) => matches(row, where)),
+        ),
       },
       payout: {
         findMany: jest.fn(async ({ where }: { where: Row }) =>
@@ -835,6 +876,41 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
     expect(payout.netMinor).toBe(70_000);
   });
 
+  it('will not mark a payout paid once a transfer has claimed an event it covers (AR-55)', async () => {
+    /*
+      The payout was raised while the event's settlement was only APPROVED, so it rightly
+      included the event. A release then claimed the same event. Marking the payout paid now
+      would pay the organizer through both systems.
+    */
+    const { book, event, settlements, payouts, generateAt, payAt } = ledger(0);
+    event('ready', { lastEndsAt: '2026-09-01T20:00:00Z' });
+    book('INR', 70_000, '2026-08-20T10:00:00Z', 'ready');
+    const settlement = { id: 's1', organizationId: 'o1', eventId: 'ready', status: 'APPROVED' };
+    settlements.push(settlement);
+    const [payout] = await generateAt('2026-09-05T10:00:00Z');
+    expect(payout.eventId).toBeNull();
+
+    settlement.status = 'TRANSFER_PROCESSING';
+    await expect(payAt(payout.id as string, '2026-09-06T10:00:00Z')).rejects.toMatchObject({
+      code: ErrorCodes.CONFLICT,
+      response: expect.objectContaining({
+        details: { hold: 'CLAIMED_BY_TRANSFER', settlementIds: ['s1'] },
+      }),
+    });
+    expect(payouts[0].status).toBe(PayoutStatus.PENDING);
+  });
+
+  it('still marks paid a payout whose events no transfer has claimed', async () => {
+    const { book, event, settlements, payouts, generateAt, payAt } = ledger(0);
+    event('ready', { lastEndsAt: '2026-09-01T20:00:00Z' });
+    book('INR', 70_000, '2026-08-20T10:00:00Z', 'ready');
+    settlements.push({ id: 's1', organizationId: 'o1', eventId: 'ready', status: 'APPROVED' });
+    const [payout] = await generateAt('2026-09-05T10:00:00Z');
+
+    await payAt(payout.id as string, '2026-09-06T10:00:00Z');
+    expect(payouts[0].status).toBe(PayoutStatus.PAID);
+  });
+
   /*
     ── WHOSE MONEY A REFUND RETURNS ───────────────────────────────────────────────────
     The ledger deducted the WHOLE refund from the organizer. A refund returns the ticket
@@ -1089,6 +1165,53 @@ describe('PayoutsService (markPaid)', () => {
     );
   });
 
+  it("refuses an event's payout once a transfer has claimed that event, under the generate lock (AR-55)", async () => {
+    const { service, prisma, audit } = makeService({
+      payout: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'p1',
+          status: PayoutStatus.PENDING,
+          organizationId: 'o1',
+          eventId: 'e1',
+          currency: 'INR',
+          netMinor: 10_000,
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    });
+    const order: string[] = [];
+    prisma.$executeRaw.mockImplementation(async (...args: unknown[]) => {
+      order.push(`lock:${args.slice(1).join()}`);
+      return 1;
+    });
+    prisma.settlement.findMany.mockImplementation(async () => {
+      order.push('read');
+      return [{ id: 's1', eventId: 'e1' }];
+    });
+
+    await expect(service.markPaid(user, 'p1')).rejects.toMatchObject({
+      code: ErrorCodes.CONFLICT,
+      response: expect.objectContaining({
+        details: { hold: 'CLAIMED_BY_TRANSFER', settlementIds: ['s1'] },
+      }),
+    });
+    expect(order).toEqual(['lock:payout-generate:o1', 'read']);
+    expect(prisma.settlement.findMany.mock.calls[0][0].where).toMatchObject({
+      organizationId: 'o1',
+      eventId: { in: ['e1'] },
+    });
+    expect(prisma.payout.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PAYOUT_PAID',
+        metadata: expect.objectContaining({
+          outcome: 'REFUSED',
+          reasonCode: 'CLAIMED_BY_TRANSFER',
+        }),
+      }),
+    );
+  });
+
   it('stores an empty reference as none rather than as an empty string', async () => {
     const { service, prisma } = makeService();
     await service.markPaid(user, 'p1', { reference: '   ' });
@@ -1129,6 +1252,147 @@ describe('PayoutsService (markPaid hold on an unverified destination)', () => {
   it('pays when the account is verified', async () => {
     const { service, prisma } = makeService();
     prisma.$queryRaw.mockResolvedValue(accountRow({ verifiedAt: new Date() }));
+    await service.markPaid(user, 'p1');
+    expect(prisma.payout.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  /*
+    Whose account it is. Verification says somebody checked the account; it did not say the
+    account belongs to the business being paid. Seen in PROD: a private limited company whose
+    verified rupee account is held by a person.
+  */
+  const company = {
+    legalIdentityStatus: 'APPROVED',
+    approvedLegalName: 'DeepTrics Software Solutions Pvt Ltd',
+    approvedLegalEntityType: 'Private limited company',
+  };
+
+  it('holds a payout into a verified PERSONAL account of a company, and audits it', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({ status: 'APPROVED', ...company });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({ verifiedAt: new Date(), holderName: 'Srinivasa Rao M' }),
+    );
+    await expect(service.markPaid(user, 'p1')).rejects.toMatchObject({
+      response: expect.objectContaining({ details: { hold: 'DESTINATION_OWNERSHIP_MISMATCH' } }),
+    });
+    expect(prisma.payout.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'PAYOUT_PAID',
+        metadata: expect.objectContaining({
+          outcome: 'REFUSED',
+          reasonCode: 'DESTINATION_OWNERSHIP_MISMATCH',
+        }),
+      }),
+    );
+  });
+
+  it("pays a company into a verified account in the company's own name", async () => {
+    const { service, prisma } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({ status: 'APPROVED', ...company });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({
+        verifiedAt: new Date(),
+        holderName: 'DEEPTRICS SOFTWARE SOLUTIONS PRIVATE LIMITED',
+      }),
+    );
+    await service.markPaid(user, 'p1');
+    expect(prisma.payout.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds every payout while a changed legal identity waits for review', async () => {
+    const { service, prisma, audit } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({
+      status: 'APPROVED',
+      legalIdentityStatus: 'PENDING_REVIEW',
+      approvedLegalName: 'DeepTrics Software Solutions Pvt Ltd',
+      approvedLegalEntityType: 'Private limited company',
+    });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({
+        verifiedAt: new Date(),
+        holderName: 'DEEPTRICS SOFTWARE SOLUTIONS PRIVATE LIMITED',
+      }),
+    );
+    await expect(service.markPaid(user, 'p1')).rejects.toMatchObject({
+      response: expect.objectContaining({ details: { hold: 'DESTINATION_IDENTITY_NOT_APPROVED' } }),
+    });
+    expect(prisma.payout.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          outcome: 'REFUSED',
+          reasonCode: 'DESTINATION_IDENTITY_NOT_APPROVED',
+        }),
+      }),
+    );
+  });
+
+  it('ignores an unapproved switch to "Individual": the approved company still needs a company account', async () => {
+    // The 2026-11-10 bypass: the editable fields now say a person, the approved snapshot a company.
+    const { service, prisma } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({
+      status: 'APPROVED',
+      legalIdentityStatus: 'APPROVED',
+      legalName: 'Srinivasa Rao M',
+      legalEntityType: 'Individual',
+      approvedLegalName: 'DeepTrics Software Solutions Pvt Ltd',
+      approvedLegalEntityType: 'Private limited company',
+    });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({ verifiedAt: new Date(), holderName: 'Srinivasa Rao M' }),
+    );
+    await expect(service.markPaid(user, 'p1')).rejects.toMatchObject({
+      response: expect.objectContaining({ details: { hold: 'DESTINATION_OWNERSHIP_MISMATCH' } }),
+    });
+  });
+
+  it('an organization never reviewed (seeded) is judged on the identity on file', async () => {
+    const { service, prisma } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({
+      status: 'APPROVED',
+      legalIdentityStatus: 'UNREVIEWED',
+      legalName: 'DeepTrics Software Solutions Pvt Ltd',
+      legalEntityType: 'Private limited company',
+      approvedLegalName: null,
+      approvedLegalEntityType: null,
+    });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({ verifiedAt: new Date(), holderName: 'Srinivasa Rao M' }),
+    );
+    await expect(service.markPaid(user, 'p1')).rejects.toMatchObject({
+      response: expect.objectContaining({ details: { hold: 'DESTINATION_OWNERSHIP_MISMATCH' } }),
+    });
+  });
+
+  it('changes requested holds the payout too', async () => {
+    const { service, prisma } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({
+      status: 'APPROVED',
+      legalIdentityStatus: 'CHANGES_REQUESTED',
+      approvedLegalName: 'Asha Events',
+      approvedLegalEntityType: 'Sole proprietorship',
+    });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({ verifiedAt: new Date(), holderName: 'Asha Rao' }),
+    );
+    await expect(service.markPaid(user, 'p1')).rejects.toMatchObject({
+      response: expect.objectContaining({ details: { hold: 'DESTINATION_IDENTITY_NOT_APPROVED' } }),
+    });
+  });
+
+  it('pays a sole proprietor into their own personal account', async () => {
+    const { service, prisma } = makeService();
+    prisma.organization.findUnique.mockResolvedValue({
+      status: 'APPROVED',
+      legalIdentityStatus: 'APPROVED',
+      approvedLegalName: 'Asha Events',
+      approvedLegalEntityType: 'Sole proprietorship',
+    });
+    prisma.$queryRaw.mockResolvedValue(
+      accountRow({ verifiedAt: new Date(), holderName: 'Asha Rao' }),
+    );
     await service.markPaid(user, 'p1');
     expect(prisma.payout.updateMany).toHaveBeenCalledTimes(1);
   });

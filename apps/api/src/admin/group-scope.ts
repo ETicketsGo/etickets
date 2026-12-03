@@ -87,6 +87,14 @@ const SCOPES: Record<string, Record<string, ScopeBuilder>> = {
   events: {
     country: (k) => ({ venue: { country: countryKeyMatch(k) } }),
     organizer: (k) => ({ organizationId: k }),
+    // The SQL path (admin-event-list.ts) compares the trimmed, lower-cased name; this is the
+    // Prisma form for a caller that still scopes with a `where`.
+    city: (k) =>
+      k === null
+        ? { venue: { city: '' } }
+        : { venue: { city: { equals: k, mode: 'insensitive' } } },
+    category: (k) => (k === null ? { category: '' } : { category: k }),
+    status: (k) => ({ status: k as never }),
   },
   organizers: {
     country: (k) => ({ registeredCountry: countryKeyMatch(k) }),

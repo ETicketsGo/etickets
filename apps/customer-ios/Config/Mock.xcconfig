@@ -1,0 +1,23 @@
+// MOCK — the default. Reads bundled fixtures only; makes no network calls at all.
+#include "Base.xcconfig"
+
+APP_ENV = mock
+API_BASE_URL =
+ALLOW_MUTATIONS = NO
+QA_TEST_ACCOUNTS =
+ALLOW_BOOKING_WRITES = NO
+// Hosted checkout from the app. Off until real QA checkout is certified.
+NATIVE_CHECKOUT = NO
+WEB_HOST = 
+// Payment-return links when universal links aren't available. Distinct from the Expo app's
+// `etickets` scheme so the two apps never claim each other's links.
+APP_URL_SCHEME = etgnative-mock
+APP_DISPLAY_NAME = ETicketsGo Mock
+PRODUCT_BUNDLE_IDENTIFIER = com.eticketsgo.customer.native.mock
+
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG
+SWIFT_OPTIMIZATION_LEVEL = -Onone
+GCC_OPTIMIZATION_LEVEL = 0
+ONLY_ACTIVE_ARCH = YES
+ENABLE_TESTABILITY = YES
+DEBUG_INFORMATION_FORMAT = dwarf

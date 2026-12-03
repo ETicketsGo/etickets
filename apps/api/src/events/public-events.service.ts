@@ -1,4 +1,6 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { organizerPaymentsGap, stripeConfiguredIn } from '../payments/organizer-payment-readiness';
 import {
   EventStatus,
   ExperienceType,
@@ -6,7 +8,7 @@ import {
   marketFor,
   venueZone,
 } from '@eticketsgo/shared-types';
-import { Prisma } from '@prisma/client';
+import { AttendanceMode, Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdvertisedPriceService } from '../pricing/advertised-price.service';
@@ -142,6 +144,7 @@ export class PublicEventsService {
     // What a LISTING advertises, per PRICE_DISPLAY_MODE. Returns prices unchanged in the
     // default `itemised` mode without touching the database.
     private readonly advertised: AdvertisedPriceService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async list(filters: PublicEventFilters) {
@@ -171,21 +174,54 @@ export class PublicEventsService {
               Hyderabad is in India and in Pakistan, so a city sent with ITS OWN country
               (`cityCountry`) and, when known, its state is filtered by them. The visitor's
               scope `country` is still ignored here: a city picked by hand wins over it.
+
+              ── ONLINE EVENTS ─────────────────────────────────────────────────────────
+              An online (or hybrid) event is attended from anywhere, so it is listed in every
+              city of ITS country: a buyer who chose Meridian saw nothing, because the event's
+              venue city ("Online") never equals "Meridian". Only with the city's country
+              known, so a US online event never reaches an Indian city or the reverse. Inside
+              AND, so the free-text `q` filter's own OR above is not overwritten.
             */
-            venue: {
-              city: { equals: filters.city, mode: 'insensitive' },
-              ...(filters.cityCountry
-                ? { country: { in: countryAliases(filters.cityCountry), mode: 'insensitive' } }
-                : {}),
-              ...(filters.region
-                ? {
-                    OR: [
-                      { region: { equals: filters.region, mode: 'insensitive' } },
-                      { region: null },
-                    ],
-                  }
-                : {}),
-            },
+            AND: [
+              {
+                OR: [
+                  {
+                    venue: {
+                      city: { equals: filters.city, mode: 'insensitive' },
+                      ...(filters.cityCountry
+                        ? {
+                            country: {
+                              in: countryAliases(filters.cityCountry),
+                              mode: 'insensitive',
+                            },
+                          }
+                        : {}),
+                      ...(filters.region
+                        ? {
+                            OR: [
+                              { region: { equals: filters.region, mode: 'insensitive' } },
+                              { region: null },
+                            ],
+                          }
+                        : {}),
+                    },
+                  },
+                  ...(filters.cityCountry
+                    ? [
+                        {
+                          attendanceMode: { in: [AttendanceMode.ONLINE, AttendanceMode.HYBRID] },
+                          venue: {
+                            country: {
+                              in: countryAliases(filters.cityCountry),
+                              mode: 'insensitive' as const,
+                            },
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ],
           }
         : filters.country
           ? {
@@ -318,7 +354,10 @@ export class PublicEventsService {
           title: e.title,
           slug: e.slug,
           category: e.category,
+          typeLabel: e.typeLabel ?? null,
           venue: cardVenue(e.venue),
+          // So a card says "Online" rather than naming a venue nobody goes to.
+          attendanceMode: e.attendanceMode,
           organizer: e.organization.name,
           imagePath: coverImagePath(e.id, e.images),
           imageVariants: coverImageVariants(e.id, e.images),
@@ -328,6 +367,7 @@ export class PublicEventsService {
             e.feeMode as FeeMode,
             currency,
             { country: e.venue.country, region: e.venue.region },
+            { eventId: e.id, organizationId: e.organizationId },
           ),
           currency,
         };
@@ -361,6 +401,28 @@ export class PublicEventsService {
       .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
   }
 
+  private async paidSalesReady(event: {
+    isFree: boolean;
+    organizationId: string;
+    sessions: { ticketTypes: { priceMinor: number; currency: string | null }[] }[];
+  }): Promise<boolean> {
+    if (event.isFree || !this.config) return true;
+    const stripeConfigured = stripeConfiguredIn((k) => this.config?.get<string>(k));
+    const currencies = new Set(
+      event.sessions.flatMap((s) =>
+        s.ticketTypes.filter((t) => t.priceMinor > 0).map((t) => t.currency),
+      ),
+    );
+    for (const currency of currencies) {
+      if (
+        await organizerPaymentsGap(this.prisma, stripeConfigured, event.organizationId, currency)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   async getBySlug(slug: string) {
     const event = await this.prisma.event.findUnique({
       where: { slug },
@@ -388,6 +450,18 @@ export class PublicEventsService {
             description: true,
             website: true,
             instagramUrl: true,
+            /*
+              The seller's legal identity, shown BEFORE payment (pilot walk 2026-11-07: it
+              appeared only on the receipt). Approval requires these, and the receipt already
+              prints them, so nothing here is new to the public. Returned only for an
+              approved organizer (below).
+            */
+            status: true,
+            legalName: true,
+            legalEntityType: true,
+            registeredCity: true,
+            registeredRegion: true,
+            registeredCountry: true,
           },
         },
         sessions: {
@@ -439,11 +513,13 @@ export class PublicEventsService {
       images: eventImagesView(event.id, event.images),
       experienceType: event.experienceType,
       category: event.category,
+      typeLabel: event.typeLabel ?? null,
       description: event.description,
       refundPolicy: event.refundPolicy,
       feeMode: event.feeMode,
       // So the buyer is told "Free" rather than "₹0.00", and the checkout can skip itself.
       isFree: event.isFree,
+      attendanceMode: event.attendanceMode,
       venue: event.venue,
       /*
         The zone the event's times are printed in when no session says otherwise: the venue's,
@@ -459,6 +535,16 @@ export class PublicEventsService {
         description: event.organization.description,
         website: event.organization.website,
         instagramUrl: event.organization.instagramUrl,
+        seller:
+          event.organization.status === 'APPROVED' && event.organization.legalName
+            ? {
+                legalName: event.organization.legalName,
+                legalEntityType: event.organization.legalEntityType ?? null,
+                city: event.organization.registeredCity ?? null,
+                region: event.organization.registeredRegion ?? null,
+                country: event.organization.registeredCountry ?? null,
+              }
+            : null,
       },
       // What a buyer checks before paying. Null when the organizer has not said.
       ageLimit: event.ageLimit,
@@ -467,6 +553,12 @@ export class PublicEventsService {
       // Surfaced on the event rather than nested in `organizer`, because it is a fact about
       // how you can pay for THIS event, not a detail of who is running it.
       cashAccepted: event.organization.cashPaymentsEnabled && !event.isFree,
+      /*
+        False when paid tickets cannot be paid for yet (a US organizer still finishing Stripe
+        payout setup). The storefront then shows paid tickets as not on sale instead of letting
+        a buyer reserve seats the payment step will refuse. Free tickets are unaffected.
+      */
+      paidSalesReady: await this.paidSalesReady(event),
       sessions: event.sessions.map((s) => ({
         id: s.id,
         startsAt: s.startsAt,
@@ -542,6 +634,8 @@ export class PublicEventsService {
         instagramUrl: true,
         facebookUrl: true,
         verified: true,
+        // A count only. Who follows an organizer is never part of a public response.
+        _count: { select: { followers: true } },
       },
     });
     if (!org) {
@@ -588,6 +682,7 @@ export class PublicEventsService {
                 e.feeMode as FeeMode,
                 e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
                 { country: e.venue.country, region: e.venue.region },
+                { eventId: e.id, organizationId: e.organizationId },
               ),
             ] as const,
         ),
@@ -600,6 +695,7 @@ export class PublicEventsService {
       verified: org.verified,
       memberSince: org.createdAt,
       eventCount: events.length,
+      followerCount: org._count?.followers ?? 0,
       description: org.description,
       logoUrl: org.logoUrl,
       coverImageUrl: org.coverImageUrl,
@@ -615,6 +711,7 @@ export class PublicEventsService {
         title: e.title,
         slug: e.slug,
         category: e.category,
+        typeLabel: e.typeLabel ?? null,
         venue: cardVenue(e.venue),
         organizer: org.name,
         imagePath: coverImagePath(e.id, e.images),

@@ -32,6 +32,7 @@ export interface ReplaySummary {
 interface LedgerRow {
   id: string;
   provider: string;
+  providerEventId?: string | null;
   processingStatus: string;
   createdAt: Date;
   updatedAt: Date;
@@ -161,6 +162,7 @@ export class ProviderEventReplayService {
       const outcome = await this.recorder.applyProviderEvent({
         provider,
         providerMessageId: event.providerMessageId,
+        eventId: row.providerEventId ?? null,
         state: event.state,
         providerStatus: event.providerStatus,
         failureCode: event.failureCode,
@@ -218,13 +220,17 @@ export class ProviderEventReplayService {
       return 'unknown';
     }
     const hash = event.destinationRef?.hashes?.sms;
+    // A later keyword may have been stored in the other fingerprint form (old or keyed).
+    const forms = hash ? SuppressionService.matchStored(hash).in : [];
     const newer = hash
       ? await this.prisma.webhookEvent.findFirst({
           where: {
             provider: ledgerKey(TWILIO_INBOUND),
             processingStatus: WebhookProcessingStatus.PROCESSED,
             createdAt: { gt: row.createdAt },
-            payload: { path: ['destinationRef', 'hashes', 'sms'], equals: hash },
+            OR: forms.map((h) => ({
+              payload: { path: ['destinationRef', 'hashes', 'sms'], equals: h },
+            })),
           },
           select: { id: true },
         })
@@ -239,6 +245,7 @@ export class ProviderEventReplayService {
 const ROW_SELECT = {
   id: true,
   provider: true,
+  providerEventId: true,
   processingStatus: true,
   createdAt: true,
   updatedAt: true,

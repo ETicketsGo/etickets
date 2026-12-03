@@ -18,11 +18,51 @@ export type OpsAlertKind =
   | 'WEBHOOK_SIGNATURE_REJECTED'
   | 'CAPTURE_NOT_APPLIED'
   | 'EXPIRY_FOUND_CAPTURE'
+  /** A late or duplicate capture could not be put right automatically; a person must act. */
+  | 'LATE_CAPTURE_ATTENTION'
   | 'FINANCE_DISCREPANCY_OPENED'
   | 'CONFIRMATION_FAILED_AFTER_PAYMENT'
   | 'WEBHOOK_DEAD_LETTERED'
   | 'NOTIFICATION_FAILED'
-  | 'PILOT_AUTO_PAUSED';
+  | 'PILOT_AUTO_PAUSED'
+  /** The daily sign-in-code SMS budget was reached (or neared). See auth/otp-sms-guard.ts. */
+  | 'OTP_SMS_BUDGET'
+  /*
+    Security signals (security-audit-alerts.ts, auth/login-backoff.ts). Not money, but each one
+    is a moment where somebody may be inside an account, or changing who holds power, and the
+    audit log alone is read only after the fact.
+  */
+  /** A spent refresh token was presented again: a session secret is in two places. */
+  | 'AUTH_REFRESH_TOKEN_REUSE'
+  /** A back-office account was locked after too many wrong second-factor codes. */
+  | 'ADMIN_MFA_LOCKOUT'
+  /** Back-office duties granted, changed or removed, or a back-office account suspended. */
+  | 'ADMIN_ACCESS_CHANGED'
+  /** Many different accounts started a sign-in wait in one window: password guessing at scale. */
+  | 'LOGIN_BACKOFF_BURST'
+  /** A plan price in the admin catalogue no longer matches its price at the billing provider. */
+  | 'BILLING_PRICE_MISMATCH'
+  /*
+    Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Not failures: the
+    exception to "the verifier may not pay" is never used without the ops inbox hearing of it,
+    and an organizer saying a bank account is not theirs is read the same day.
+  */
+  /** A payout was recorded paid by the person who verified its bank account. */
+  | 'SOLE_OPERATOR_PAYOUT'
+  /** An organizer owner disputed a payout bank account: every payout into it is held. */
+  | 'PAYOUT_ACCOUNT_DISPUTED'
+  /** A payment already made outside the console (UPI, PhonePe, a bank transfer) was recorded. */
+  | 'EXTERNAL_PAYOUT_RECORDED'
+  /*
+    Database backups (ops/backup-alert.service.ts). The monitor decides WHEN to mail from the
+    state it records (a change, a daily reminder, a recovery); the throttle is only the backstop.
+  */
+  /** A local backup or off-platform upload failed, or the newest one is older than allowed. */
+  | 'BACKUP_UNHEALTHY'
+  /** Every backup problem previously alerted has cleared. */
+  | 'BACKUP_RECOVERED'
+  /** This environment's Redis holds keys under another environment's namespace. */
+  | 'REDIS_FOREIGN_NAMESPACE';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;
@@ -72,16 +112,46 @@ export const DEFAULT_THROTTLE_MS = 15 * 60 * 1000;
  * hours is enough to start a person on it.
  */
 const PER_ENTITY_THROTTLE_MS = 6 * 60 * 60 * 1000;
+/**
+ * The SMS budget alert is keyed by phase, budget and UTC day, so each distinct event already
+ * has its own key. A day-long window means an attack that keeps hitting a spent budget (or a
+ * Postgres fallback that cannot share the "already alerted" flag) is still ONE email that day.
+ */
+const PER_DAY_THROTTLE_MS = 24 * 60 * 60 * 1000;
 const THROTTLE_MS: Record<OpsAlertKind, number> = {
   WEBHOOK_SIGNATURE_REJECTED: DEFAULT_THROTTLE_MS,
   CAPTURE_NOT_APPLIED: PER_ENTITY_THROTTLE_MS,
   EXPIRY_FOUND_CAPTURE: PER_ENTITY_THROTTLE_MS,
+  LATE_CAPTURE_ATTENTION: PER_ENTITY_THROTTLE_MS,
   FINANCE_DISCREPANCY_OPENED: DEFAULT_THROTTLE_MS,
   CONFIRMATION_FAILED_AFTER_PAYMENT: PER_ENTITY_THROTTLE_MS,
   WEBHOOK_DEAD_LETTERED: DEFAULT_THROTTLE_MS,
   NOTIFICATION_FAILED: DEFAULT_THROTTLE_MS,
   // Grouped by trigger. Each pause is written to the audit log; the email is the nudge.
   PILOT_AUTO_PAUSED: DEFAULT_THROTTLE_MS,
+  OTP_SMS_BUDGET: PER_DAY_THROTTLE_MS,
+  // Grouped as one kind: a replay storm is one email with a count, not one per account.
+  AUTH_REFRESH_TOKEN_REUSE: DEFAULT_THROTTLE_MS,
+  // Keyed by account: each locked account is named at once, then counted.
+  ADMIN_MFA_LOCKOUT: DEFAULT_THROTTLE_MS,
+  // Keyed by the account changed: role, duties and suspension of one person in one email.
+  ADMIN_ACCESS_CHANGED: DEFAULT_THROTTLE_MS,
+  // Keyed by window, and raised once per window by the counter itself (login-backoff.ts).
+  LOGIN_BACKOFF_BURST: DEFAULT_THROTTLE_MS,
+  // Keyed by key mode; the check runs daily, so one email a day while the drift lasts.
+  BILLING_PRICE_MISMATCH: PER_DAY_THROTTLE_MS,
+  // Keyed by payout: one email per use, and a payout can be paid only once.
+  SOLE_OPERATOR_PAYOUT: PER_ENTITY_THROTTLE_MS,
+  // Keyed by account version: one email per dispute.
+  PAYOUT_ACCOUNT_DISPUTED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by payout: one email per recorded external payment.
+  EXTERNAL_PAYOUT_RECORDED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by the set of problems. Fifteen minutes so an undelivered email is retried at the
+  // monitor's next check; duplicates are prevented by the monitor's recorded state, not this.
+  BACKUP_UNHEALTHY: DEFAULT_THROTTLE_MS,
+  BACKUP_RECOVERED: DEFAULT_THROTTLE_MS,
+  // Keyed by the set of foreign roots; checked daily, so one email a day while it persists.
+  REDIS_FOREIGN_NAMESPACE: PER_DAY_THROTTLE_MS,
 };
 
 /**

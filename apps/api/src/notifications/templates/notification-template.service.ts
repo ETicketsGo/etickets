@@ -3,6 +3,7 @@ import {
   NotificationType,
   isPaymentFailureReason,
   money as formatMoney,
+  zoneAbbrev,
 } from '@eticketsgo/shared-types';
 import { DEFAULT_LOCALE, isLocale, t, type Locale } from '@eticketsgo/i18n';
 import { supportRequestText } from './support-request';
@@ -84,10 +85,13 @@ function clockClause(locale: Locale, iso: string, timeZoneRaw: string): string {
   const opts: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit', timeZone };
   try {
     const time = at.toLocaleTimeString(FORMAT_LOCALE[locale], opts);
+    // English: the platform's one zone name (MST, IST), as the storefront and console print it.
     const zone =
-      new Intl.DateTimeFormat(FORMAT_LOCALE[locale], { timeZone, timeZoneName: 'short' })
-        .formatToParts(at)
-        .find((part) => part.type === 'timeZoneName')?.value ?? timeZone;
+      locale === 'en'
+        ? zoneAbbrev(at, timeZone)
+        : (new Intl.DateTimeFormat(FORMAT_LOCALE[locale], { timeZone, timeZoneName: 'short' })
+            .formatToParts(at)
+            .find((part) => part.type === 'timeZoneName')?.value ?? timeZone);
     return `${time} (${zone})`;
   } catch {
     return `${at.toLocaleTimeString(FORMAT_LOCALE[locale], { ...opts, timeZone: 'UTC' })} (UTC)`;
@@ -177,9 +181,11 @@ export function whenValue(locale: Locale, p: Payload): string {
   try {
     when = at.toLocaleString(FORMAT_LOCALE[locale], opts);
     zone =
-      new Intl.DateTimeFormat(FORMAT_LOCALE[locale], { timeZone, timeZoneName: 'short' })
-        .formatToParts(at)
-        .find((part) => part.type === 'timeZoneName')?.value ?? timeZone;
+      locale === 'en'
+        ? zoneAbbrev(at, timeZone)
+        : (new Intl.DateTimeFormat(FORMAT_LOCALE[locale], { timeZone, timeZoneName: 'short' })
+            .formatToParts(at)
+            .find((part) => part.type === 'timeZoneName')?.value ?? timeZone);
   } catch {
     // An unresolvable zone must not cost the customer their confirmation.
     when = at.toLocaleString(FORMAT_LOCALE[locale], { ...opts, timeZone: 'UTC' });
@@ -258,6 +264,44 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     body: t(l, 'emails.PASSWORD_RESET_REQUESTED.body', {
       link: str(p, 'link'),
       minutes: str(p, 'minutes'),
+    }),
+  }),
+
+  /*
+    A code proving an address. Like the reset link it is a live credential, so it is in the BODY
+    only - never the subject, which a locked screen shows.
+  */
+  [NotificationType.EMAIL_VERIFICATION_CODE]: (l, p) => ({
+    subject: t(l, 'emails.EMAIL_VERIFICATION_CODE.subject'),
+    /*
+      Two purposes, one code: ADDING an address to a phone-only account, or CONFIRMING the
+      address an account already has (asked before a team invitation can be accepted).
+    */
+    body: t(
+      l,
+      str(p, 'purpose') === 'confirm'
+        ? 'emails.EMAIL_VERIFICATION_CODE.confirmBody'
+        : 'emails.EMAIL_VERIFICATION_CODE.body',
+      { code: str(p, 'code'), minutes: str(p, 'minutes') },
+    ),
+  }),
+
+  /*
+    An invitation to join a team. The link is a credential, so it is in the BODY only - never
+    the subject, which a locked screen shows. It is useless without signing in as this address,
+    and the message says so, so a person who did not expect it knows nothing happens if they
+    ignore it.
+  */
+  [NotificationType.TEAM_INVITATION]: (l, p) => ({
+    subject: t(l, 'emails.TEAM_INVITATION.subject', {
+      organizationName: str(p, 'organizationName'),
+    }),
+    body: t(l, 'emails.TEAM_INVITATION.body', {
+      inviterName: str(p, 'inviterName'),
+      organizationName: str(p, 'organizationName'),
+      role: str(p, 'role'),
+      link: str(p, 'link'),
+      days: str(p, 'days'),
     }),
   }),
 
@@ -396,13 +440,32 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
-  [NotificationType.REFUND_COMPLETED]: (l, p) => ({
-    subject: t(l, 'emails.REFUND_COMPLETED.subject'),
-    body: t(l, 'emails.REFUND_COMPLETED.body', {
-      amount: moneyValue(l, p, 'amountMinor'),
-      reference: bookingName(l, p),
-    }),
-  }),
+  /*
+    One notice per refund, sent when the provider accepts it. Razorpay often answers "processing"
+    rather than "processed", and nothing later sends a second notice when the bank finishes, so
+    the wording follows the stage the refund was really in: "sent to your bank" while it is
+    processing, "complete" only when the provider said so. Telling somebody their refund is
+    complete while it is still moving is the message they forward to support a week later.
+  */
+  [NotificationType.REFUND_COMPLETED]: (l, p) => {
+    const processing = p.stage === 'processing';
+    return {
+      subject: t(
+        l,
+        processing
+          ? 'emails.REFUND_COMPLETED.subjectProcessing'
+          : 'emails.REFUND_COMPLETED.subject',
+      ),
+      body: t(
+        l,
+        processing ? 'emails.REFUND_COMPLETED.bodyProcessing' : 'emails.REFUND_COMPLETED.body',
+        {
+          amount: moneyValue(l, p, 'amountMinor'),
+          reference: bookingName(l, p),
+        },
+      ),
+    };
+  },
 
   /*
     A refund has been ASKED for, which is not the same as paid — and this one may not have been
@@ -557,9 +620,67 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     Built from MASKED fields only (bank, last four digits, currency, the names of the fields that
     changed). The payload never holds a full number, so no template here can print one.
   */
+  /*
+    A settlement is ready, and later, paid. The buyer-paid fees are said not to be deducted
+    because that is the question an organizer asks first when the figure is lower than the
+    total their buyers paid.
+  */
+  [NotificationType.PAYOUT_READY]: (l, p) => {
+    const values = {
+      amount: moneyValue(l, p, 'amountMinor'),
+      bookings:
+        Number(str(p, 'bookingCount', '0')) === 1
+          ? t(l, 'emails.PAYOUT_READY.oneBooking')
+          : t(l, 'emails.PAYOUT_READY.manyBookings', { count: str(p, 'bookingCount', '0') }),
+      events: str(p, 'eventTitles', t(l, 'emails.PAYOUT_READY.yourEvents')),
+    };
+    return {
+      subject: t(l, 'emails.PAYOUT_READY.subject', values),
+      body: t(l, 'emails.PAYOUT_READY.body', values),
+    };
+  },
+
+  [NotificationType.PAYOUT_PAID]: (l, p) => {
+    /*
+      A payment recorded as already made outside the console (PhonePe, UPI, NEFT...) carries
+      `methodCode`. It must not say "paid to your bank account ... can take a working day": it
+      has already arrived, possibly not in a bank account, and no transfer will follow.
+    */
+    const code = str(p, 'methodCode');
+    if (code || str(p, 'method')) {
+      // "Other" names nothing, so the sentence leaves the method out rather than say "by Other".
+      const known = ['UPI', 'PHONEPE', 'NEFT', 'IMPS', 'RTGS', 'BANK_TRANSFER'];
+      const method =
+        code === 'OTHER'
+          ? ''
+          : known.includes(code)
+            ? t(l, `emails.PAYOUT_PAID.methods.${code}`)
+            : str(p, 'method');
+      const values = {
+        amount: moneyValue(l, p, 'amountMinor'),
+        method: optional(l, 'payoutMethod', { method }),
+        reference: optional(l, 'externalPayoutReference', { reference: str(p, 'reference') }),
+      };
+      return {
+        subject: t(l, 'emails.PAYOUT_PAID.subject', values),
+        body: t(l, 'emails.PAYOUT_PAID.bodyExternal', values),
+      };
+    }
+    const values = {
+      amount: moneyValue(l, p, 'amountMinor'),
+      reference: optional(l, 'payoutReference', { reference: str(p, 'reference') }),
+    };
+    return {
+      subject: t(l, 'emails.PAYOUT_PAID.subject', values),
+      body: t(l, 'emails.PAYOUT_PAID.body', values),
+    };
+  },
+
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: (l, p) => {
     const change = str(p, 'change', 'SAVED').toLowerCase();
-    const kind = change === 'verified' || change === 'rejected' ? change : 'saved';
+    const kind = ['verified', 'rejected', 'confirmed', 'disputed'].includes(change)
+      ? change
+      : 'saved';
     const raw = p.changedFields;
     const names = Array.isArray(raw) ? raw.map(String) : [];
     const changes = names.map((n) => t(l, `emails.PAYOUT_ACCOUNT_UPDATED.fields.${n}`)).join(', ');
@@ -602,6 +723,65 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   },
 
   /*
+    A fee schedule waits for a second person, or was rolled back alone and waits for review.
+    Names the person who may not approve it, like the bank-account queue.
+  */
+  [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: (l, p) => {
+    const kind =
+      (
+        {
+          EMERGENCY_ROLLBACK: 'rollback',
+          // Event and organizer fee overrides (platform fee policies) use the same queue.
+          POLICY_SUBMITTED: 'policySubmitted',
+          POLICY_DEACTIVATION: 'policyDeactivation',
+          POLICY_EMERGENCY_DEACTIVATED: 'policyEmergency',
+        } as Record<string, string>
+      )[str(p, 'kind')] ?? 'submitted';
+    const note = str(p, 'note');
+    const values = {
+      currency: str(p, 'currency'),
+      target: str(p, 'target', t(l, 'emails.fragments.notProvided')),
+      actor: str(p, 'actorEmail', t(l, 'emails.fragments.notProvided')),
+      version: str(p, 'version', ''),
+      restored: str(p, 'restoredVersion', ''),
+      note: note ? t(l, 'emails.FEE_SCHEDULE_AWAITING_APPROVAL.note', { note }) : '',
+    };
+    return {
+      subject: t(l, `emails.FEE_SCHEDULE_AWAITING_APPROVAL.${kind}.subject`, values),
+      body: t(l, `emails.FEE_SCHEDULE_AWAITING_APPROVAL.${kind}.body`, values),
+    };
+  },
+
+  [NotificationType.FEE_SCHEDULE_DECIDED]: (l, p) => {
+    const approved = str(p, 'decision') === 'APPROVED';
+    const subject = str(p, 'subject');
+    const decision =
+      subject === 'POLICY'
+        ? approved
+          ? 'policyApproved'
+          : 'policyRejected'
+        : subject === 'POLICY_DEACTIVATION'
+          ? approved
+            ? 'deactivationApproved'
+            : 'deactivationRejected'
+          : approved
+            ? 'approved'
+            : 'rejected';
+    const note = str(p, 'note');
+    const values = {
+      currency: str(p, 'currency'),
+      target: str(p, 'target', t(l, 'emails.fragments.notProvided')),
+      decider: str(p, 'deciderEmail', t(l, 'emails.fragments.notProvided')),
+      version: str(p, 'version', ''),
+      note: note ? t(l, 'emails.FEE_SCHEDULE_DECIDED.note', { note }) : '',
+    };
+    return {
+      subject: t(l, `emails.FEE_SCHEDULE_DECIDED.${decision}.subject`, values),
+      body: t(l, `emails.FEE_SCHEDULE_DECIDED.${decision}.body`, values),
+    };
+  },
+
+  /*
     The reason is the admin's own words and is the whole point of the message: "paused" alone
     sends the organizer straight to support to ask why. It is required by the console, but an
     older caller may omit it, so it is optional here like the rejection note.
@@ -627,6 +807,46 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   },
 
   /*
+    Dunning. One type, three stages: the first failure (features kept while the provider
+    retries), retries over (grace, with the date the plan ends), and grace about to end. The
+    deadline is a date, pre-formatted by the producer, because it is the one fact to act on.
+  */
+  [NotificationType.BILLING_PAYMENT_FAILED]: (l, p) => {
+    const raw = str(p, 'stage', 'PAST_DUE');
+    const stage = raw === 'GRACE' || raw === 'GRACE_ENDING' ? raw : 'PAST_DUE';
+    const values = {
+      plan: str(p, 'planName', t(l, 'emails.BILLING_PAYMENT_FAILED.yourPlan')),
+      deadline: str(p, 'deadline', '-'),
+    };
+    return {
+      subject: t(l, `emails.BILLING_PAYMENT_FAILED.${stage}.subject`, values),
+      body: t(l, `emails.BILLING_PAYMENT_FAILED.${stage}.body`, values),
+    };
+  },
+
+  /*
+    Money that reached us after its booking ended (2026-11-25). One type, four stages; the
+    refund reference is printed whenever there is one, because it is what a bank traces.
+  */
+  [NotificationType.LATE_PAYMENT_UPDATE]: (l, p) => {
+    const raw = str(p, 'stage', 'RECEIVED');
+    const stage =
+      raw === 'REFUND_INITIATED' || raw === 'REFUND_COMPLETED' || raw === 'REFUND_DELAYED'
+        ? raw
+        : 'RECEIVED';
+    const refundId = str(p, 'refundId').trim();
+    const values = {
+      event: str(p, 'eventTitle', '-'),
+      amount: moneyValue(l, p, 'amountMinor'),
+      refund: refundId ? t(l, 'emails.LATE_PAYMENT_UPDATE.refundRef', { refundId }) : '',
+    };
+    return {
+      subject: t(l, `emails.LATE_PAYMENT_UPDATE.${stage}.subject`, values),
+      body: t(l, `emails.LATE_PAYMENT_UPDATE.${stage}.body`, values),
+    };
+  },
+
+  /*
     The support mailbox's copy of a form message. Composed in support-request.ts, which the
     email view also reads, so the text part and the HTML part name the same facts.
   */
@@ -638,7 +858,9 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     stranger send any text they liked to anybody, under our name.
   */
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: (l, p) => ({
-    subject: t(l, 'emails.SUPPORT_REQUEST_ACKNOWLEDGED.subject'),
+    subject: t(l, 'emails.SUPPORT_REQUEST_ACKNOWLEDGED.subject', {
+      reference: str(p, 'reference'),
+    }),
     body: t(l, 'emails.SUPPORT_REQUEST_ACKNOWLEDGED.body', {
       email: str(p, 'email'),
       reference: str(p, 'reference'),

@@ -4,7 +4,15 @@ import {
   destructiveAuthorisationUntil,
   destructiveAuthorisationVerdict,
 } from './destructive-authorisation';
-import { BACKUP_DIR, listBackups, prune, restoreDrill, takeBackup } from './backup';
+import {
+  BACKUP_DIR,
+  classifyBackupFailure,
+  listBackups,
+  prune,
+  recordBackupFailure,
+  restoreDrill,
+  takeBackup,
+} from './backup';
 import { uploadOffsite, type OffsiteResult } from './backup-offsite';
 import { evidenceLine, resolveOperation } from './scheduled-operation';
 /**
@@ -30,6 +38,7 @@ import { evidenceLine, resolveOperation } from './scheduled-operation';
  *   SEED_OPERATION=india-cinema              write AP + TG policies, all DRAFT, idempotent
  *   SEED_OPERATION=payment-routes            match payment routes to this env's real credentials
  *   SEED_OPERATION=backfill-objects          move images from the database into object storage
+ *   SEED_OPERATION=rekey-fingerprints        key stored recipient fingerprints (dry run unless applied)
  *   SEED_OPERATION=full-reset                EMPTY EVERY TABLE and reseed demo data
  *
  * `full-reset` additionally requires SEED_ALLOW_DESTRUCTIVE=yes-until-<ISO timestamp>, no more
@@ -69,6 +78,14 @@ console.log(`  source           ${resolved.source} - ${resolved.reason}`);
 
 if (!resolved.allowed) {
   console.error(`REFUSED: ${resolved.reason}`);
+  /*
+    On the backup service a refusal IS a missed nightly backup (a left-behind SEED_OPERATION
+    once replaced it for five nights). Leave failure evidence so the alert monitor mails the
+    same morning instead of when freshness goes stale. Reason code only; best effort.
+  */
+  if ((process.env.SEED_DEFAULT_OPERATION ?? '').trim() === 'backup') {
+    recordBackupFailure('RUN_REFUSED');
+  }
   console.log(
     evidenceLine({
       requested: resolved.requested,
@@ -119,7 +136,14 @@ switch (operation) {
       deletes an unverified dump rather than keeping it. So reaching the next line IS the
       verification result, and there is no path where this branch completes without one.
     */
-    const b = takeBackup();
+    let b: ReturnType<typeof takeBackup>;
+    try {
+      b = takeBackup();
+    } catch (e) {
+      // Evidence for the alert monitor (reason code only), then fail the run exactly as before.
+      recordBackupFailure(classifyBackupFailure(e));
+      throw e;
+    }
     const pruned = prune();
     artifact = { name: b.name, bytes: b.bytes, verified: true };
     console.log(`  backup written   ${b.name}`);
@@ -244,6 +268,21 @@ switch (operation) {
     break;
   }
 
+  case 'db-roles': {
+    /*
+      Creates or refreshes the least-privilege logins etg_app and etg_readonly (db-roles.ts).
+      DRY RUN unless DB_ROLES_APPLY=true. Adds roles and grants only; no service changes
+      credentials until its DATABASE_URL is pointed at the new role.
+    */
+    const { applyDbRoles } = require('./apply-db-roles');
+    const { PrismaClient } = require('@prisma/client');
+    const db = new PrismaClient();
+    afterwards = applyDbRoles(db, (process.env.DB_ROLES_APPLY ?? '').trim() === 'true')
+      .then(() => undefined)
+      .finally(() => db.$disconnect());
+    break;
+  }
+
   case 'review-catalogue': {
     /*
       A small, real catalogue for a production environment that has nothing in it yet. Additive
@@ -264,6 +303,34 @@ switch (operation) {
       is, and it is long-running by nature - which is exactly why it is not a migration.
     */
     require('./backfill-object-storage');
+    break;
+  }
+
+  case 'redact-webhooks': {
+    /*
+      Removes payer email, phone, UPI address and card details from payment webhook rows stored
+      before redaction-on-write. Counts only in the log. DRY RUN unless WEBHOOK_REDACT_APPLY=true,
+      and never deletes a row. See redact-webhook-payloads.ts.
+    */
+    const { redactStoredWebhookPayloads } = require('./redact-webhook-payloads');
+    const { PrismaClient } = require('@prisma/client');
+    const db = new PrismaClient();
+    const apply = (process.env.WEBHOOK_REDACT_APPLY ?? '').trim() === 'true';
+    afterwards = redactStoredWebhookPayloads(db, apply)
+      .then((s: unknown) => console.log(`REDACT_WEBHOOKS_JSON ${JSON.stringify(s)}`))
+      .finally(() => db.$disconnect());
+    break;
+  }
+
+  case 'rekey-fingerprints': {
+    /*
+      Converts stored recipient fingerprints (suppressions, consent evidence, campaign
+      recipients, delivery receipts) to the keyed HMAC form. Counts only in the log. DRY RUN
+      unless RECIPIENT_FINGERPRINT_REKEY_APPLY=true; needs RECIPIENT_FINGERPRINT_KEY. Never
+      deletes a row. See rekey-recipient-fingerprints.ts.
+    */
+    const { runRekey } = require('./rekey-recipient-fingerprints');
+    afterwards = runRekey((process.env.RECIPIENT_FINGERPRINT_REKEY_APPLY ?? '').trim() === 'true');
     break;
   }
 
@@ -350,7 +417,7 @@ ABORTING: could not take a recovery point, so nothing has been touched.
 
   default:
     console.error(
-      `Unknown SEED_OPERATION "${operation}". Expected one of: status, backups, backup, restore-drill, india-gst, india-gst-activate, india-cinema, payment-routes, payment-providers, review-catalogue, backfill-objects, full-reset.`,
+      `Unknown SEED_OPERATION "${operation}". Expected one of: status, backups, backup, restore-drill, india-gst, india-gst-activate, india-cinema, payment-routes, payment-providers, review-catalogue, backfill-objects, redact-webhooks, rekey-fingerprints, full-reset.`,
     );
     process.exit(1);
 }

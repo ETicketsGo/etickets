@@ -1,3 +1,4 @@
+import { settledSale } from './payout-scoping.fixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PayoutsService } from './payouts.service';
@@ -123,30 +124,33 @@ describe('integration-real-postgres: payout allocations account for the payout',
       paymentFeeMinor?: number;
     },
   ): Promise<{ id: string }> {
-    return db!.booking.create({
-      data: {
-        organizationId: orgId,
-        eventId: where.eventId,
-        eventSessionId: where.sessionId,
-        buyerName: 'Asha Rao',
-        buyerEmail: `asha+${Math.random().toString(36).slice(2)}@example.test`,
-        status: 'CONFIRMED',
-        paymentMethod: 'ONLINE',
-        currency: money.currency,
-        feeMode: 'CUSTOMER_PAYS',
-        subtotalMinor: money.subtotalMinor,
-        discountMinor: money.discountMinor ?? 0,
-        bookingFeeMinor: money.bookingFeeMinor ?? 0,
-        paymentFeeMinor: money.paymentFeeMinor ?? 0,
-        organizerFeeMinor: money.organizerFeeMinor ?? 0,
-        customerFeeMinor: 0,
-        taxMinor: 0,
-        totalMinor: money.subtotalMinor,
-        holdExpiresAt: new Date(Date.now() - 120_000),
-        confirmedAt: new Date(),
-      },
-      select: { id: true },
-    });
+    return settledSale(
+      db!,
+      db!.booking.create({
+        data: {
+          organizationId: orgId,
+          eventId: where.eventId,
+          eventSessionId: where.sessionId,
+          buyerName: 'Asha Rao',
+          buyerEmail: `asha+${Math.random().toString(36).slice(2)}@example.test`,
+          status: 'CONFIRMED',
+          paymentMethod: 'ONLINE',
+          currency: money.currency,
+          feeMode: 'CUSTOMER_PAYS',
+          subtotalMinor: money.subtotalMinor,
+          discountMinor: money.discountMinor ?? 0,
+          bookingFeeMinor: money.bookingFeeMinor ?? 0,
+          paymentFeeMinor: money.paymentFeeMinor ?? 0,
+          organizerFeeMinor: money.organizerFeeMinor ?? 0,
+          customerFeeMinor: 0,
+          taxMinor: 0,
+          totalMinor: money.subtotalMinor,
+          holdExpiresAt: new Date(Date.now() - 120_000),
+          confirmedAt: new Date(),
+        },
+        select: { id: true },
+      }),
+    );
   }
 
   async function refundFully(bookingId: string, amountMinor: number, taxAddedMinor = 0) {
@@ -280,29 +284,32 @@ describe('integration-real-postgres: payout allocations account for the payout',
     ];
     // A cash booking: its money is already in the organizer's till, so it is not payable and
     // must not appear in the explanation either.
-    await db!.booking.create({
-      data: {
-        organizationId: orgId,
-        eventId: e.eventId,
-        eventSessionId: e.sessionId,
-        buyerName: 'Cash Buyer',
-        buyerEmail: `cash+${Math.random().toString(36).slice(2)}@example.test`,
-        status: 'CONFIRMED',
-        paymentMethod: 'CASH',
-        currency: 'INR',
-        feeMode: 'CUSTOMER_PAYS',
-        subtotalMinor: 99_000,
-        discountMinor: 0,
-        bookingFeeMinor: 0,
-        paymentFeeMinor: 0,
-        organizerFeeMinor: 0,
-        customerFeeMinor: 0,
-        taxMinor: 0,
-        totalMinor: 99_000,
-        holdExpiresAt: new Date(Date.now() - 120_000),
-        confirmedAt: new Date(),
-      },
-    });
+    await settledSale(
+      db!,
+      db!.booking.create({
+        data: {
+          organizationId: orgId,
+          eventId: e.eventId,
+          eventSessionId: e.sessionId,
+          buyerName: 'Cash Buyer',
+          buyerEmail: `cash+${Math.random().toString(36).slice(2)}@example.test`,
+          status: 'CONFIRMED',
+          paymentMethod: 'CASH',
+          currency: 'INR',
+          feeMode: 'CUSTOMER_PAYS',
+          subtotalMinor: 99_000,
+          discountMinor: 0,
+          bookingFeeMinor: 0,
+          paymentFeeMinor: 0,
+          organizerFeeMinor: 0,
+          customerFeeMinor: 0,
+          taxMinor: 0,
+          totalMinor: 99_000,
+          holdExpiresAt: new Date(Date.now() - 120_000),
+          confirmedAt: new Date(),
+        },
+      }),
+    );
 
     const [raised] = await payouts.generate(owner, orgId);
     const { rows, payout, allocated } = await committed(raised.id);

@@ -9,17 +9,32 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 const scanSchema = z.object({
   token: z.string().min(1),
   expectedSessionId: z.string().cuid().optional(),
+  /** The event whose check-in page is open: another event's ticket is refused. */
+  expectedEventId: z.string().cuid().optional(),
   deviceInfo: z.string().max(200).optional(),
 });
 const reverseSchema = z.object({ ticketId: z.string().cuid() });
 const visualSchema = z.object({
   ticketId: z.string().cuid(),
   expectedSessionId: z.string().cuid().optional(),
+  /** The event whose check-in page is open: another event's ticket is refused. */
+  expectedEventId: z.string().cuid().optional(),
   deviceInfo: z.string().max(200).optional(),
 });
 const findBookingsSchema = z.object({
   organizationId: z.string().cuid(),
   q: z.string().trim().min(3).max(80),
+});
+const recentBookingsSchema = z.object({
+  organizationId: z.string().cuid(),
+  cursor: z.string().cuid().optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  eventId: z.string().cuid().optional(),
+  /** Comma-separated booking statuses; abandoned holds are left out by default. */
+  status: z.string().trim().max(200).optional(),
+  q: z.string().trim().max(80).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
 });
 const gateSessionsSchema = z.object({ organizationId: z.string().cuid() });
 const rosterSchema = z.object({
@@ -49,6 +64,7 @@ export class CheckinsController {
   ) {
     return this.checkins.scan(staff, body.token, {
       expectedSessionId: body.expectedSessionId,
+      expectedEventId: body.expectedEventId,
       deviceInfo: body.deviceInfo,
     });
   }
@@ -91,6 +107,30 @@ export class CheckinsController {
     return this.checkins.findBookings(staff, q.organizationId, q.q);
   }
 
+  @Get('bookings/recent')
+  @ApiOperation({
+    summary: "The organization's bookings, newest first, a page at a time (no contact details).",
+  })
+  recentBookings(
+    @CurrentUser() staff: RequestUser,
+    @Query(new ZodValidationPipe(recentBookingsSchema)) q: z.infer<typeof recentBookingsSchema>,
+  ) {
+    const allowed = new Set([
+      'PENDING_PAYMENT',
+      'CONFIRMED',
+      'PARTIALLY_REFUNDED',
+      'REFUNDED',
+      'CANCELLED',
+      'EXPIRED',
+      'DISPUTED',
+    ]);
+    const status = q.status
+      ?.split(',')
+      .map((v) => v.trim().toUpperCase())
+      .filter((v) => allowed.has(v));
+    return this.checkins.listRecentBookings(staff, q.organizationId, { ...q, status });
+  }
+
   @Post('visual')
   @ApiOperation({
     summary: 'Admit a ticket identified by eye rather than scanned. Recorded as a visual check.',
@@ -106,6 +146,7 @@ export class CheckinsController {
     */
     return this.checkins.admitVisually(staff, body.ticketId, {
       expectedSessionId: body.expectedSessionId,
+      expectedEventId: body.expectedEventId,
       deviceInfo: body.deviceInfo,
     });
   }

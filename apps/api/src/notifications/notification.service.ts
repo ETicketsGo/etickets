@@ -24,10 +24,11 @@ import { ChannelKey, RenderedNotification } from './channels/notification-channe
 import { isCritical, permittedChannels } from './policy/channel-policy';
 import { NotificationPolicyResolver } from './policy/notification-policy.resolver';
 import { dedupeKeyFor, intentKeyFor } from './policy/dedupe-key';
+import { smsConsentRefusal } from './policy/sms-consent';
 import { MetricsService } from '../metrics/metrics.service';
 import { TransportError } from './channels/transports/transport-http';
 import { DeliveryRecorderService, LOG_MODE_REASON } from './delivery/delivery-recorder.service';
-import { SuppressionService } from './delivery/suppression.service';
+import { SuppressionService, type SendPurpose } from './delivery/suppression.service';
 import { resolvePhoneDestination } from './channels/phone-destination';
 import { redactProviderText } from './channels/transports/provider-text';
 import { ProviderEventReplayService } from './delivery/webhook/provider-event-replay.service';
@@ -239,7 +240,13 @@ export class NotificationService {
    * lose the message. Callers without a transaction are unchanged.
    */
   async send(input: NotifyInput, tx?: Prisma.TransactionClient): Promise<void> {
-    if (isCritical(input.type) && !tx) {
+    /*
+      A FALLBACK is exempt: it re-delivers an intent whose original rows already committed with
+      their domain change, minutes or hours earlier, so there is no transaction for it to join.
+      Without this, every fallback sweep logged this error once per intent, every minute
+      (QA worker, 2026-11), burying the real cases the guard exists to surface.
+    */
+    if (isCritical(input.type) && !tx && input.sendReason !== SendKind.FALLBACK) {
       /*
         Loud, and then it writes the row anyway.
 
@@ -441,7 +448,7 @@ export class NotificationService {
       between silently rewrite messages that were already composed.
     */
     const locale = await this.localeFor(input);
-    const resolved = await this.resolveChannelKeys(input);
+    const { channels: resolved, smsNotSent } = await this.resolveChannelKeys(input);
     const db = tx ?? this.prisma;
     const recipientRef = input.userId ?? input.toEmail ?? '';
 
@@ -495,6 +502,50 @@ export class NotificationService {
       // actually written, and the dedupe key is unique, so this finds exactly it.
       const row = await db.notification.findFirst({ where: { dedupeKey }, select: { id: true } });
       if (row) ids.push(row.id);
+    }
+
+    /*
+      ── WHY NO TEXT WAS SENT, ON THE BOOKING ─────────────────────────────────────────────
+      A booking whose SMS was not sent (switch off for the type, market not enabled, no
+      verified phone, the customer turned it off) used to leave no row at all: the reason was
+      at most a log line, and support could not answer "why did I get no text?". It is now a
+      SKIPPED row on the booking with the reason, under the same dedupe key a real SMS row
+      would carry, so a redelivered event cannot write two. No phone number is stored.
+    */
+    const bookingId = input.bookingId ?? bookingIdFrom(input.payload);
+    if (smsNotSent && bookingId) {
+      const dedupeKey = dedupeKeyFor({
+        type: input.type,
+        channel: 'sms',
+        recipientRef,
+        payload: input.payload,
+        explicitIntent: input.intentKey,
+      });
+      await db.notification.createMany({
+        data: [
+          {
+            type: input.type,
+            userId: input.userId ?? null,
+            toEmail: null,
+            payload: input.payload as Prisma.InputJsonValue,
+            channel: 'sms',
+            locale,
+            status: NotificationStatus.SKIPPED,
+            scheduledFor: state.scheduledFor,
+            lastError: `not_sent: ${smsNotSent}`,
+            dedupeKey,
+            intentKey: intentKeyFor({
+              type: input.type,
+              recipientRef,
+              payload: input.payload,
+              explicitIntent: input.intentKey,
+            }),
+            bookingId,
+            sendReason: input.sendReason ?? SendKind.PRIMARY,
+          },
+        ],
+        skipDuplicates: true,
+      });
     }
     return ids;
   }
@@ -572,6 +623,14 @@ export class NotificationService {
     });
 
     const summary: DispatchSummary = { sent: 0, failed: 0, retried: 0 };
+    /*
+      Every per-row write below is `updateMany` on the row id, not `update`. A row can vanish
+      between the read above and the write (an account deletion purging its notifications, or
+      another process): `update` then throws "Record to update not found" and ABORTED THE WHOLE
+      SWEEP, so every other due message waited for the next tick. `updateMany` writes the same
+      data and simply matches nothing. Seen as a flaky CI failure (notification-atomicity), the
+      same race a busy worker can hit.
+    */
     for (const row of due) {
       const key = row.channel as ChannelKey;
       const channel = this.channels.resolve(row.channel);
@@ -612,8 +671,17 @@ export class NotificationService {
           bounce in between. Suppression is about whether the address WORKS, so unlike
           consent it stops transactional messages too: continuing to email an address that
           hard-bounces is what gets a sending domain throttled by SES.
+
+          The message's class decides which suppressions apply. A TRANSACTIONAL message
+          (ticket, confirmation, receipt, sign-in code, refund) is stopped only by an address
+          that does not work; a complaint or a marketing unsubscribe never withholds it. A
+          MARKETING message is stopped by those as well (owner decision 2026-10-27).
         */
-        const suppressed = await this.isSuppressed(key, rendered);
+        const suppressed = await this.isSuppressed(
+          key,
+          rendered,
+          isTransactional(row.type) ? 'transactional' : 'marketing',
+        );
         if (suppressed) {
           /*
             SKIPPED, with an attempt that says why. This was FAILED with no attempt row at
@@ -626,13 +694,49 @@ export class NotificationService {
               ?.notAttempted(skipId, OutcomeClass.POLICY_SUPPRESSED, 'destination_suppressed')
               .catch(() => undefined);
           }
-          await this.prisma.notification.update({
+          await this.prisma.notification.updateMany({
             where: { id: row.id },
             data: { status: NotificationStatus.SKIPPED, lastError: 'destination_suppressed' },
           });
           summary.failed += 1;
           this.metrics?.recordNotification(key, 'none', 'suppressed');
           continue;
+        }
+
+        /*
+          ── TEXT-MESSAGE CONSENT, AGAIN, AT THE LAST MOMENT ───────────────────────────────
+          The resolver checked it when the row was written, and that is not enough: a booking
+          confirmed this morning and a reminder queued for Friday leave days in which the
+          person can withdraw. So the rule is applied again here, to the number about to be
+          dialled, immediately before the provider is called.
+
+          Inside the dispatch lock, so no other sweep can send this row meanwhile. What the
+          lock cannot cover is a withdrawal committed in the milliseconds between this read
+          and the provider call; for a STOP, Twilio's own opt-out list refuses that send.
+
+          SKIPPED, never retried: the next attempt would read the same answer, and a person
+          who withdrew must not be texted because a retry raced their next decision. A lookup
+          that THROWS is different -- it falls through to the catch below and is retried, so
+          "we could not tell" is never read as consent.
+        */
+        if (key === 'sms') {
+          const refusal = await this.smsConsentRefusalAtSend(row, rendered);
+          if (refusal) {
+            const skipId = await this.openAttempt(row.id, key, row.attempts + 1, kind);
+            if (skipId) {
+              await this.deliveries
+                ?.notAttempted(skipId, OutcomeClass.POLICY_SUPPRESSED, `not_sent: ${refusal}`)
+                .catch(() => undefined);
+            }
+            await this.prisma.notification.updateMany({
+              where: { id: row.id, status: { in: ['PENDING', 'SCHEDULED'] } },
+              data: { status: NotificationStatus.SKIPPED, lastError: `not_sent: ${refusal}` },
+            });
+            this.logger.log(`[sms:${row.type}] notification ${row.id} not sent: ${refusal}`);
+            summary.failed += 1;
+            this.metrics?.recordNotification(key, 'none', 'suppressed');
+            continue;
+          }
         }
 
         /*
@@ -706,7 +810,7 @@ export class NotificationService {
           : logged
             ? NotificationStatus.LOGGED
             : NotificationStatus.SENT;
-        await this.prisma.notification.update({
+        await this.prisma.notification.updateMany({
           where: { id: row.id },
           data: {
             status,
@@ -771,7 +875,7 @@ export class NotificationService {
         */
         const permanent = !isRetryableFailure(failureClass);
         const failed = permanent || attempts >= maxAttempts;
-        await this.prisma.notification.update({
+        await this.prisma.notification.updateMany({
           where: { id: row.id },
           data: {
             attempts,
@@ -825,12 +929,37 @@ export class NotificationService {
   private async isSuppressed(
     channel: ChannelKey,
     rendered: RenderedNotification,
+    purpose: SendPurpose,
   ): Promise<boolean> {
     if (!this.suppression) return false;
-    if (channel === 'email') return this.suppression.isSuppressed('email', rendered.toEmail);
+    if (channel === 'email') {
+      return this.suppression.isSuppressed('email', rendered.toEmail, purpose);
+    }
     if (channel !== 'sms' && channel !== 'whatsapp') return false;
     const addressed = await resolvePhoneDestination(rendered, this.prisma);
-    return this.suppression.isSuppressed(channel, addressed.destination);
+    return this.suppression.isSuppressed(channel, addressed.destination, purpose);
+  }
+
+  /**
+   * Why this SMS may not go out for lack of consent, or null when it may.
+   *
+   * Transactional types only. A marketing SMS answers to its own `sms` marketing consent at
+   * enqueue, and the transactional consent read here must never stand in for it. The number
+   * is resolved exactly as the channel will resolve it, so the market checked is the market
+   * of the number that will actually be dialled. The phone number is never logged.
+   */
+  private async smsConsentRefusalAtSend(
+    row: { type: NotificationType | string; userId: string | null; toEmail: string | null },
+    rendered: RenderedNotification,
+  ): Promise<string | null> {
+    if (!isTransactional(row.type as NotificationType)) return null;
+    const addressed = await resolvePhoneDestination(rendered, this.prisma);
+    return smsConsentRefusal({
+      phone: addressed.destination ?? null,
+      hasSubject: Boolean(row.userId || row.toEmail),
+      readConsent: (dialled) =>
+        this.consent.smsTransactionalConsent({ userId: row.userId, email: row.toEmail }, dialled),
+    });
   }
 
   /** Open a delivery attempt, tolerating the recorder being absent in unit fixtures. */
@@ -970,7 +1099,9 @@ export class NotificationService {
     return res.count;
   }
 
-  private async resolveChannelKeys(input: NotifyInput): Promise<ChannelKey[]> {
+  private async resolveChannelKeys(
+    input: NotifyInput,
+  ): Promise<{ channels: ChannelKey[]; smsNotSent?: string }> {
     /*
       One resolver answers the whole product question -- policy, then preference, then
       consent -- and knows no provider names. Which vendor carries the resulting channel is
@@ -983,8 +1114,10 @@ export class NotificationService {
         requested: input.channels,
         known: (c) => this.channels.has(c),
         allowDeferred: input.allowDeferredChannel === true,
+        payload: input.payload,
       });
-      return resolved.channels;
+      const sms = resolved.removed?.find((r) => r.channel === 'sms');
+      return { channels: resolved.channels, smsNotSent: sms?.reason };
     }
 
     /*
@@ -1015,7 +1148,7 @@ export class NotificationService {
       ticket. Filtering here rather than at each call site means a new marketing message
       cannot forget to ask.
     */
-    if (isTransactional(input.type)) return known;
+    if (isTransactional(input.type)) return { channels: known };
 
     const allowed: ChannelKey[] = [];
     for (const channel of known) {
@@ -1031,7 +1164,7 @@ export class NotificationService {
           `${known.length - allowed.length} channel(s): no consent on file`,
       );
     }
-    return allowed;
+    return { channels: allowed };
   }
 
   /** Renders a template for a single channel into a RenderedNotification. */

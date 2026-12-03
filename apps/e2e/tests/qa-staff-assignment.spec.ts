@@ -23,7 +23,9 @@ test.skip(!QA_VALIDATE, QA_SKIP_REASON);
  */
 const ADMIN = 'https://admin-web-qa.up.railway.app';
 const API = 'https://api-qa-f580.up.railway.app/api';
-const PW = 'Password123!';
+// Deployed QA no longer uses the published seed password: it comes from the team secrets store.
+const PW = process.env.QA_SEED_PASSWORD ?? '';
+test.skip(!PW, 'set QA_SEED_PASSWORD to run against deployed QA');
 
 /** Seeded, ordinary, and not a member of any back-office group to begin with. */
 const CANDIDATE = 'customer1@eticketsgo.test';

@@ -14,16 +14,18 @@
 
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api
 ARG NEXT_PUBLIC_ORGANIZER_URL=http://localhost:3001
-ARG NEXT_PUBLIC_SITE_URL=https://eticketsgo.com
+ARG NEXT_PUBLIC_SITE_URL=https://www.eticketsgo.com
 # Empty by default: absent means production, where the test-environment notice must not
 # appear. QA and UAT pass their own value.
 ARG NEXT_PUBLIC_APP_ENV=
 # Optional: the admin console's address, for the link a back-office account is shown on the
 # storefront's sign-in page. Empty = derived from this site's host (qa. -> admin-qa.).
 ARG NEXT_PUBLIC_ADMIN_URL=
+# The native app's return scheme (etgnative-qa in QA). Empty = no app return (production).
+ARG NEXT_PUBLIC_APP_RETURN_SCHEME=
 
 # ---------- Stage 1: deps ----------
-FROM node:20-alpine AS deps
+FROM node:24.22.2-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
@@ -49,11 +51,18 @@ ARG NEXT_PUBLIC_ORGANIZER_URL
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_APP_ENV
 ARG NEXT_PUBLIC_ADMIN_URL
+ARG NEXT_PUBLIC_APP_RETURN_SCHEME
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# Report-only Content-Security-Policy is baked into the build (next.config headers): on only where set.
+ARG CSP_REPORT_ONLY=
+ENV CSP_REPORT_ONLY=${CSP_REPORT_ONLY}
+ARG CSP_IMG_ORIGINS=
+ENV CSP_IMG_ORIGINS=${CSP_IMG_ORIGINS}
 ENV NEXT_PUBLIC_ORGANIZER_URL=${NEXT_PUBLIC_ORGANIZER_URL}
 ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
 ENV NEXT_PUBLIC_APP_ENV=${NEXT_PUBLIC_APP_ENV}
 ENV NEXT_PUBLIC_ADMIN_URL=${NEXT_PUBLIC_ADMIN_URL}
+ENV NEXT_PUBLIC_APP_RETURN_SCHEME=${NEXT_PUBLIC_APP_RETURN_SCHEME}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY . .
@@ -61,7 +70,7 @@ COPY . .
 RUN npx turbo run build --filter=@eticketsgo/customer-web
 
 # ---------- Stage 3: runtime (standalone) ----------
-FROM node:20-alpine AS runtime
+FROM node:24.22.2-alpine AS runtime
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app

@@ -14,7 +14,7 @@ Related: [INFRASTRUCTURE.md](INFRASTRUCTURE.md) (secrets, backups, rollback deta
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Code                                | api d57f62c (redeployed same commit 18:46 UTC for the admin bootstrap), customer-web d57f62c, worker 94a969d, organizer-web and admin-web c82f3cf, db-seed 311ebb7 |
 | Migrations                          | 112 applied, last `20261006210000_consent_evidence`                                                                                                                |
-| Admins                              | 1: srinivas@deeptrics.com (SUPER_ADMIN, bootstrap audited 18:46:26 UTC). 0 admin grants                                                                            |
+| Admins                              | 1: super-admin@example.com (SUPER_ADMIN, bootstrap audited 18:46:26 UTC). 0 admin grants                                                                           |
 | `ADMIN_BOOTSTRAP_EMAIL`             | Still set on api (removing it by itself would deploy the head of main; see step R9)                                                                                |
 | Events                              | 2 test events, PAUSED by the admin (audited 19:16 UTC). No tickets, no confirmed bookings, no refunds                                                              |
 | Payments                            | Razorpay LIVE enabled; secret references `payments/razorpay/live/secret-key` and `.../webhook-secret`; 4 unresolved orders (reconciliation worksheet)              |

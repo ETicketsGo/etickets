@@ -4,6 +4,7 @@ import { messageClassOf } from '../message-class';
 import { moneyValue, whenValue } from './notification-template.service';
 import { safeHref, type EmailRow, type EmailView } from './email-html';
 import { supportMessage, supportReplyLine, supportRequestRows } from './support-request';
+import { entityForPayload, operatorLine } from '../../common/operator-line';
 
 /**
  * What each email SHOWS, as opposed to what it says.
@@ -55,6 +56,22 @@ function field(p: Payload, key: string): string {
 const ROW_FIELDS: Partial<Record<NotificationType, readonly string[]>> = {
   [NotificationType.BOOKING_CONFIRMED]: ['eventTitle', 'when', 'seats', 'reference'],
   [NotificationType.EVENT_REMINDER]: ['eventTitle', 'when', 'seats', 'reference'],
+  /*
+    The review page. Its sentence named the organizer in running text, and an organizer called
+    "Crochett.and.co" reads to Gmail as a web address: the name became a link to a domain that
+    does not resolve, and the reviewer's one click from the mail went nowhere. As rows, each
+    name is OUR link - the event and the organizer in the admin console - and nothing in the
+    mail points at a website the organizer typed.
+  */
+  [NotificationType.EVENT_SUBMITTED]: ['eventTitle', 'organizationName'],
+};
+
+/**
+ * The payload field holding the link for a row, where a row is a link. Producers build these
+ * from this deployment's own console URL; `safeHref` is still the last check.
+ */
+const ROW_LINK_FIELDS: Partial<Record<NotificationType, Readonly<Record<string, string>>>> = {
+  [NotificationType.EVENT_SUBMITTED]: { eventTitle: 'link', organizationName: 'organizationLink' },
 };
 
 /**
@@ -79,13 +96,16 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.ORGANIZATION_REGISTERED]: 'openConsole',
   [NotificationType.ORGANIZATION_APPROVED]: 'openConsole',
   [NotificationType.ORGANIZATION_REJECTED]: 'openConsole',
-  [NotificationType.EVENT_SUBMITTED]: 'openConsole',
+  [NotificationType.EVENT_SUBMITTED]: 'reviewEvent',
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: 'openConsole',
+  [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'openConsole',
+  [NotificationType.FEE_SCHEDULE_DECIDED]: 'openConsole',
   [NotificationType.EVENT_APPROVED]: 'openConsole',
   [NotificationType.EVENT_REJECTED]: 'openConsole',
   [NotificationType.EVENT_NOT_SELLABLE]: 'openConsole',
   [NotificationType.EVENT_PAUSED_BY_ADMIN]: 'openConsole',
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: 'openConsole',
+  [NotificationType.BILLING_PAYMENT_FAILED]: 'openConsole',
   [NotificationType.ATTENDEE_INVITED]: 'openInvitation',
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'openSupportItem',
 };
@@ -167,10 +187,12 @@ export function buildEmailView(input: {
   // A panel type is a lead type: the panel is what replaces the sentence.
   const lead = ROW_FIELDS[input.type] ? t(locale, `emails.leads.${input.type}`) : null;
 
+  const rowLinks = ROW_LINK_FIELDS[input.type] ?? {};
   let rows: EmailRow[] = (ROW_FIELDS[input.type] ?? [])
     .map((key) => ({
       label: t(locale, `emails.labels.${key}`),
       value: rowValue(locale, payload, key),
+      ...(rowLinks[key] ? { url: safeHref(field(payload, rowLinks[key]!)) } : {}),
     }))
     .filter((row) => row.value !== '');
   let paragraphs = lead ? [lead] : text ? [text] : [];
@@ -231,5 +253,10 @@ export function buildEmailView(input: {
         }
       : null,
     legal: t(locale, 'emails.layout.legal', { year: new Date().getFullYear() }),
+    /*
+      The company, from what the message is about: its currency, else a country a producer
+      set. A message about neither (a password reset) names both companies rather than guess.
+    */
+    operator: operatorLine(locale, entityForPayload(payload)),
   };
 }

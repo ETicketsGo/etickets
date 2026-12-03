@@ -1,6 +1,7 @@
 import * as bcrypt from 'bcryptjs';
 import { PhoneOtpService } from './phone-otp.service';
 import { normalisePhone, maskPhone } from './phone';
+import { withTransactions } from './test-support/otp-sms-memory-store';
 
 /**
  * Signing in with a six-digit code.
@@ -38,7 +39,7 @@ function setup(
     if (row && data.consumedAt) row.consumedAt = data.consumedAt;
   };
 
-  const prisma = {
+  const prisma = withTransactions({
     phoneOtp: {
       count: jest.fn().mockResolvedValue(over.recentSends ?? 0),
       updateMany: jest.fn(async (args: Write) => {
@@ -74,7 +75,7 @@ function setup(
         ...data,
       })),
     },
-  };
+  });
   const sms = {
     deliver: jest.fn(async (msg: { body: string; payload: Record<string, unknown> }) => {
       sent.push(msg);
@@ -85,7 +86,12 @@ function setup(
     }),
   };
   const config = {
-    get: (key: string) => (key === 'APP_ENV' ? 'PRODUCTION' : (over.template ?? undefined)),
+    get: (key: string) =>
+      key === 'APP_ENV'
+        ? 'PRODUCTION'
+        : key === 'OTP_SMS_TEMPLATE'
+          ? (over.template ?? undefined)
+          : undefined,
   };
   const service = new PhoneOtpService(prisma as never, sms as never, config as never);
   return { service, prisma, sms, sent, created, updates, row };
@@ -99,14 +105,14 @@ describe('normalisePhone', () => {
   */
   it('folds every way a person types one Indian number into one value', () => {
     for (const typed of [
-      '+91 97044 64007',
-      '+919704464007',
-      '0091-9704464007',
+      '+91 90000 12345',
+      '+919000012345',
+      '0091-9000012345',
       // The trunk zero somebody keeps when writing the number out in full.
-      '+91 097044 64007',
-      ' +91 97044-64007 ',
+      '+91 090000 12345',
+      ' +91 90000-12345 ',
     ]) {
-      expect(normalisePhone(typed)).toBe('+919704464007');
+      expect(normalisePhone(typed)).toBe('+919000012345');
     }
   });
 
@@ -123,8 +129,8 @@ describe('normalisePhone', () => {
       stranger's sign-in code. Both of these must be refused, not guessed at.
     */
     expect(() => normalisePhone('4155550132')).toThrow(/country code/i);
-    expect(() => normalisePhone('9704464007')).toThrow(/country code/i);
-    expect(() => normalisePhone('09704464007')).toThrow(/country code/i);
+    expect(() => normalisePhone('9000012345')).toThrow(/country code/i);
+    expect(() => normalisePhone('09000012345')).toThrow(/country code/i);
   });
 
   it('refuses something that cannot be a phone number', () => {
@@ -135,8 +141,8 @@ describe('normalisePhone', () => {
   });
 
   it('masks to the last four, for telling somebody where a code went', () => {
-    expect(maskPhone('+919704464007')).toMatch(/4007$/);
-    expect(maskPhone('+919704464007')).not.toContain('9704464');
+    expect(maskPhone('+919000012345')).toMatch(/2345$/);
+    expect(maskPhone('+919000012345')).not.toContain('9704464');
   });
 });
 
@@ -148,7 +154,7 @@ describe('PhoneOtpService.requestCode', () => {
       the platform, and nobody can rotate a code they never knew existed.
     */
     const { service, created, sent } = setup();
-    await service.requestCode('+919704464007');
+    await service.requestCode('+919000012345');
 
     const row = created[0];
     const codeInMessage = /(\d{6})/.exec(sent[0].body)![1];
@@ -158,15 +164,15 @@ describe('PhoneOtpService.requestCode', () => {
 
   it('sends to the normalised number, so one person gets one code', async () => {
     const { service, sent } = setup();
-    await service.requestCode('+91 097044 64007');
-    expect(sent[0].payload.phone).toBe('+919704464007');
+    await service.requestCode('+91 090000 12345');
+    expect(sent[0].payload.phone).toBe('+919000012345');
   });
 
   it('kills any outstanding code when a new one is asked for', async () => {
     // Two live codes double an attacker's odds and help nobody who simply pressed the
     // button twice.
     const { service, prisma } = setup();
-    await service.requestCode('+919704464007');
+    await service.requestCode('+919000012345');
     expect(prisma.phoneOtp.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { consumedAt: expect.any(Date) } }),
     );
@@ -176,7 +182,7 @@ describe('PhoneOtpService.requestCode', () => {
     // The edge throttle counts requests from one CALLER. This counts messages to one
     // RECIPIENT, which is the unit that matters when the cost is somebody else's.
     const { service } = setup({ recentSends: 5 });
-    await expect(service.requestCode('+919704464007')).rejects.toThrow(/too many/i);
+    await expect(service.requestCode('+919000012345')).rejects.toThrow(/too many/i);
   });
 
   it('renders the body from a CONFIGURED template, so India can be made compliant', async () => {
@@ -188,20 +194,20 @@ describe('PhoneOtpService.requestCode', () => {
     const { service, sent } = setup({
       template: 'Your ETicketsGo code is {code}. Valid {minutes} min. Do not share.',
     });
-    await service.requestCode('+919704464007');
-    expect(sent[0].body).toMatch(/^Your ETicketsGo code is \d{6}\. Valid 10 min\. Do not share\.$/);
+    await service.requestCode('+919000012345');
+    expect(sent[0].body).toMatch(/^Your ETicketsGo code is \d{6}\. Valid 5 min\. Do not share\.$/);
   });
 
   it('falls back to a readable default when no template is configured', async () => {
     const { service, sent } = setup();
-    await service.requestCode('+919704464007');
+    await service.requestCode('+919000012345');
     expect(sent[0].body).toMatch(/\d{6}/);
-    expect(sent[0].body).toMatch(/never share/i);
+    expect(sent[0].body).toMatch(/do not share/i);
   });
 
   it('never returns the code to the caller', async () => {
     const { service } = setup();
-    const result = await service.requestCode('+919704464007');
+    const result = await service.requestCode('+919000012345');
     expect(JSON.stringify(result)).not.toMatch(/\d{6}/);
   });
 
@@ -213,7 +219,7 @@ describe('PhoneOtpService.requestCode', () => {
       is what stops somebody "tidying" it back.
     */
     const { service, sms } = setup();
-    await service.requestCode('+919704464007');
+    await service.requestCode('+919000012345');
     expect(sms.deliver).toHaveBeenCalledTimes(1);
   });
 });
@@ -221,7 +227,7 @@ describe('PhoneOtpService.requestCode', () => {
 describe('PhoneOtpService.verifyCode', () => {
   const liveOtp = async (code: string, over: Record<string, unknown> = {}) => ({
     id: 'otp-1',
-    phone: '+919704464007',
+    phone: '+919000012345',
     codeHash: await bcrypt.hash(code, 10),
     expiresAt: new Date(Date.now() + 60_000),
     consumedAt: null,
@@ -234,7 +240,7 @@ describe('PhoneOtpService.verifyCode', () => {
       otpRow: await liveOtp('123456'),
       existingUser: { id: 'user-1' },
     });
-    const result = await service.verifyCode('+919704464007', '123456');
+    const result = await service.verifyCode('+919000012345', '123456');
     expect(result).toEqual({ id: 'user-1', isNewAccount: false });
   });
 
@@ -245,11 +251,11 @@ describe('PhoneOtpService.verifyCode', () => {
       a password at all, only with a code, until somebody sets one.
     */
     const { service, prisma } = setup({ otpRow: await liveOtp('123456') });
-    const result = await service.verifyCode('+919704464007', '123456');
+    const result = await service.verifyCode('+919000012345', '123456');
 
     expect(result.isNewAccount).toBe(true);
     const created = prisma.user.create.mock.calls[0][0].data;
-    expect(created.phone).toBe('+919704464007');
+    expect(created.phone).toBe('+919000012345');
     expect(created.passwordHash).toMatch(/^phone-only\$/);
     expect(created.phoneVerifiedAt).toBeInstanceOf(Date);
   });
@@ -259,7 +265,7 @@ describe('PhoneOtpService.verifyCode', () => {
       otpRow: await liveOtp('123456'),
       existingUser: { id: 'user-1' },
     });
-    await service.verifyCode('+919704464007', '123456');
+    await service.verifyCode('+919000012345', '123456');
     expect(updates.some((u) => (u.data as Record<string, unknown>).consumedAt)).toBe(true);
   });
 
@@ -267,7 +273,7 @@ describe('PhoneOtpService.verifyCode', () => {
     // A request throttle counts requests; this counts wrong answers against ONE code, so it
     // dies after a handful however the guesses arrive — several IPs, several sessions.
     const { service, updates, row } = setup({ otpRow: await liveOtp('123456') });
-    await expect(service.verifyCode('+919704464007', '000000')).rejects.toThrow(/not valid/i);
+    await expect(service.verifyCode('+919000012345', '000000')).rejects.toThrow(/not valid/i);
     expect(updates[0].data).toEqual({ attempts: { increment: 1 } });
     expect(row!.attempts).toBe(1);
   });
@@ -275,7 +281,7 @@ describe('PhoneOtpService.verifyCode', () => {
   // A cheap hash: the tests below fire several verifications at once, and cost 10 is slow.
   const burstOtp = async (code: string) => ({
     id: 'otp-1',
-    phone: '+919704464007',
+    phone: '+919000012345',
     codeHash: await bcrypt.hash(code, 4),
     expiresAt: new Date(Date.now() + 60_000),
     consumedAt: null,
@@ -296,7 +302,7 @@ describe('PhoneOtpService.verifyCode', () => {
     const guesses = [...Array.from({ length: 11 }, (_, i) => String(100000 + i)), '123456'];
 
     const results = await Promise.allSettled(
-      guesses.map((guess) => service.verifyCode('+919704464007', guess)),
+      guesses.map((guess) => service.verifyCode('+919000012345', guess)),
     );
 
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(0);
@@ -309,15 +315,15 @@ describe('PhoneOtpService.verifyCode', () => {
     // A double tap. The code is single-use, so the second must not mint a second session.
     const { service } = setup({ otpRow: await burstOtp('123456'), existingUser: { id: 'user-1' } });
     const results = await Promise.allSettled([
-      service.verifyCode('+919704464007', '123456'),
-      service.verifyCode('+919704464007', '123456'),
+      service.verifyCode('+919000012345', '123456'),
+      service.verifyCode('+919000012345', '123456'),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   });
 
   it('burns a code that has been guessed at too many times', async () => {
     const { service, updates } = setup({ otpRow: await liveOtp('123456', { attempts: 5 }) });
-    await expect(service.verifyCode('+919704464007', '123456')).rejects.toThrow(/not valid/i);
+    await expect(service.verifyCode('+919000012345', '123456')).rejects.toThrow(/not valid/i);
     // Even the RIGHT code no longer works, and the row is spent rather than left to be
     // ground down further.
     expect(updates.some((u) => (u.data as Record<string, unknown>).consumedAt)).toBe(true);
@@ -332,8 +338,8 @@ describe('PhoneOtpService.verifyCode', () => {
     const none = setup({ otpRow: null });
     const wrong = setup({ otpRow: await liveOtp('123456') });
 
-    const a = await none.service.verifyCode('+919704464007', '111111').catch((e) => e.message);
-    const b = await wrong.service.verifyCode('+919704464007', '000000').catch((e) => e.message);
+    const a = await none.service.verifyCode('+919000012345', '111111').catch((e) => e.message);
+    const b = await wrong.service.verifyCode('+919000012345', '000000').catch((e) => e.message);
     expect(a).toBe(b);
   });
 
@@ -341,7 +347,7 @@ describe('PhoneOtpService.verifyCode', () => {
     // The query itself excludes expired rows, so an expired code is indistinguishable from
     // no code at all — which is the same answer, deliberately.
     const { service, prisma } = setup({ otpRow: null });
-    await expect(service.verifyCode('+919704464007', '123456')).rejects.toThrow();
+    await expect(service.verifyCode('+919000012345', '123456')).rejects.toThrow();
     expect(prisma.phoneOtp.findFirst.mock.calls[0][0].where.expiresAt).toEqual({
       gt: expect.any(Date),
     });
@@ -359,7 +365,7 @@ describe('PhoneOtpService.verifyCode', () => {
 describe('one mobile number, one account', () => {
   const liveCode = async (code: string) => ({
     id: 'otp-1',
-    phone: '+919704464007',
+    phone: '+919000012345',
     codeHash: await bcrypt.hash(code, 10),
     expiresAt: new Date(Date.now() + 60_000),
     consumedAt: null,
@@ -367,11 +373,11 @@ describe('one mobile number, one account', () => {
   });
 
   it.each([
-    '+919704464007',
-    '+91 97044 64007',
-    '+91 097044 64007',
-    '0091 9704464007',
-    ' +91 97044-64007 ',
+    '+919000012345',
+    '+91 90000 12345',
+    '+91 090000 12345',
+    '0091 9000012345',
+    ' +91 90000-12345 ',
   ])('reaches the same account when the number is typed as %s', async (typed) => {
     const { service, prisma } = setup({
       otpRow: await liveCode('123456'),
@@ -381,7 +387,7 @@ describe('one mobile number, one account', () => {
       id: 'user-1',
       isNewAccount: false,
     });
-    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { phone: '+919704464007' } });
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { phone: '+919000012345' } });
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
@@ -399,7 +405,7 @@ describe('one mobile number, one account', () => {
       }),
     );
 
-    await expect(service.verifyCode('+919704464007', '123456')).resolves.toEqual({
+    await expect(service.verifyCode('+919000012345', '123456')).resolves.toEqual({
       id: 'user-winner',
       isNewAccount: false,
     });
@@ -411,7 +417,7 @@ describe('one mobile number, one account', () => {
     prisma.user.findUnique.mockResolvedValue(null);
     prisma.user.create.mockRejectedValueOnce(Object.assign(new Error('Unique'), { code: 'P2002' }));
 
-    await expect(service.verifyCode('+919704464007', '123456')).rejects.toMatchObject({
+    await expect(service.verifyCode('+919000012345', '123456')).rejects.toMatchObject({
       code: 'CONFLICT',
     });
   });
@@ -419,7 +425,7 @@ describe('one mobile number, one account', () => {
   it('does not disguise an unrelated database failure as a duplicate', async () => {
     const { service, prisma } = setup({ otpRow: await liveCode('123456') });
     prisma.user.create.mockRejectedValueOnce(Object.assign(new Error('down'), { code: 'P1001' }));
-    await expect(service.verifyCode('+919704464007', '123456')).rejects.toMatchObject({
+    await expect(service.verifyCode('+919000012345', '123456')).rejects.toMatchObject({
       code: 'P1001',
     });
   });
@@ -427,9 +433,9 @@ describe('one mobile number, one account', () => {
   it('keeps the placeholder address in exactly the shape existing accounts already have', async () => {
     // Changing it would orphan every phone-only account created before this change.
     const { service, prisma } = setup({ otpRow: await liveCode('123456') });
-    await service.verifyCode('+919704464007', '123456');
+    await service.verifyCode('+919000012345', '123456');
     expect(prisma.user.create.mock.calls[0][0].data.email).toBe(
-      'phone+919704464007@users.eticketsgo.internal',
+      'phone+919000012345@users.eticketsgo.internal',
     );
   });
 });
@@ -451,7 +457,7 @@ describe('one mobile number, one account', () => {
 describe('PhoneOtpService.attachToAccount', () => {
   const liveOtp = async (code: string, over: Record<string, unknown> = {}) => ({
     id: 'otp-1',
-    phone: '+919704464007',
+    phone: '+919000012345',
     codeHash: await bcrypt.hash(code, 10),
     expiresAt: new Date(Date.now() + 60_000),
     consumedAt: null,
@@ -462,14 +468,14 @@ describe('PhoneOtpService.attachToAccount', () => {
   it('attaches the proven number to the signed-in account and marks it verified', async () => {
     const { service, prisma } = setup({ otpRow: await liveOtp('123456') });
 
-    await expect(service.attachToAccount('user-1', '+91 97044 64007', '123456')).resolves.toEqual({
-      phone: '+919704464007',
+    await expect(service.attachToAccount('user-1', '+91 90000 12345', '123456')).resolves.toEqual({
+      phone: '+919000012345',
     });
 
     const update = (prisma.user.update as jest.Mock).mock.calls[0][0];
     expect(update.where).toEqual({ id: 'user-1' });
-    // Normalised on the way in, so "+91 97044 64007" and "+919704464007" are one number.
-    expect(update.data.phone).toBe('+919704464007');
+    // Normalised on the way in, so "+91 90000 12345" and "+919000012345" are one number.
+    expect(update.data.phone).toBe('+919000012345');
     expect(update.data.phoneVerifiedAt).toBeInstanceOf(Date);
     // Never creates: the account is the one the caller is already in.
     expect(prisma.user.create).not.toHaveBeenCalled();
@@ -488,7 +494,7 @@ describe('PhoneOtpService.attachToAccount', () => {
     });
 
     await expect(
-      service.attachToAccount('user-1', '+919704464007', '123456'),
+      service.attachToAccount('user-1', '+919000012345', '123456'),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
@@ -500,22 +506,22 @@ describe('PhoneOtpService.attachToAccount', () => {
       existingUser: { id: 'user-1' },
     });
 
-    await expect(service.attachToAccount('user-1', '+919704464007', '123456')).resolves.toEqual({
-      phone: '+919704464007',
+    await expect(service.attachToAccount('user-1', '+919000012345', '123456')).resolves.toEqual({
+      phone: '+919000012345',
     });
     expect(prisma.user.update).toHaveBeenCalled();
   });
 
   it('spends the code, so it cannot be used a second time', async () => {
     const { service, row } = setup({ otpRow: await liveOtp('123456') });
-    await service.attachToAccount('user-1', '+919704464007', '123456');
+    await service.attachToAccount('user-1', '+919000012345', '123456');
     expect((row as { consumedAt: Date | null }).consumedAt).toBeInstanceOf(Date);
   });
 
   it('refuses a wrong code with the same answer every other caller gets', async () => {
     const { service, prisma } = setup({ otpRow: await liveOtp('123456') });
     await expect(
-      service.attachToAccount('user-1', '+919704464007', '000000'),
+      service.attachToAccount('user-1', '+919000012345', '000000'),
     ).rejects.toMatchObject({ message: expect.stringMatching(/not valid/i) });
     expect(prisma.user.update).not.toHaveBeenCalled();
   });

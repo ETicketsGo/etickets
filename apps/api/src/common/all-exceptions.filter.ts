@@ -11,6 +11,7 @@ import { ErrorCodes } from './errors';
 import { captureException } from '../observability/sentry';
 import { PaymentProviderError, PaymentErrorCode } from '../payments/domain/payment-errors';
 import { safeRequestPath } from './request-path';
+import { isPersonalKey } from '../payments/webhooks/payload-redaction';
 
 interface ErrorEnvelope {
   code: string;
@@ -39,7 +40,15 @@ interface ErrorEnvelope {
  * hold the request that produced it. Anything whose key looks like a credential is replaced
  * before it reaches a log line that ships to a log service.
  */
-const SENSITIVE = /key|secret|token|password|authorization|signature|cvv|card/i;
+const SENSITIVE = /key|secret|token|password|authorization|signature|cvv|card|cookie/i;
+/**
+ * Personal data, which is not a credential but must not ship to a log service either: a
+ * provider error can echo the buyer's email, phone, UPI address or the OTP that was sent.
+ * Field names only, so an error `code` or a `reason` still reads normally.
+ */
+const PERSONAL =
+  /otp|passcode|email|phone|mobile|contact|vpa|upi|holder|buyer|full_?name|first_?name|last_?name/i;
+const hidden = (k: string) => SENSITIVE.test(k) || PERSONAL.test(k) || isPersonalKey(k);
 
 function redact(value: unknown, depth = 0): unknown {
   if (value === null || typeof value !== 'object') return value;
@@ -48,7 +57,7 @@ function redact(value: unknown, depth = 0): unknown {
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .slice(0, 40)
-      .map(([k, v]) => [k, SENSITIVE.test(k) ? '[redacted]' : redact(v, depth + 1)]),
+      .map(([k, v]) => [k, hidden(k) ? '[redacted]' : redact(v, depth + 1)]),
   );
 }
 
@@ -144,6 +153,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
         method: req.method,
         // The redacted path, not the raw one: this leaves the estate entirely.
         path,
+        // Which money path failed, so alert rules can page on checkout and payments alone.
+        area: requestArea(path),
+        status: String(status),
+        ...(exception instanceof PaymentProviderError
+          ? { provider: exception.provider, provider_reason: exception.code }
+          : {}),
       });
     } else {
       this.logger.warn(`[${correlationId}] ${req.method} ${path} -> ${status} ${body.code}`);
@@ -151,6 +166,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     res.status(status).json(body);
   }
+}
+
+/**
+ * The product area of a request path, for grouping and alert routing in Sentry. Checked most
+ * specific first; anything else is `other`. Paths arrive already redacted and without a query.
+ */
+export function requestArea(path: string): string {
+  const p = path.replace(/^\/api(\/v\d+)?/, '');
+  if (/^\/payments\/webhooks\//.test(p)) return 'payments.webhook';
+  if (/^\/(refunds|bookings\/[^/]+\/refund)/.test(p) || /\/refunds?(\/|$)/.test(p))
+    return 'refunds';
+  if (/^\/payments\//.test(p)) return 'payments';
+  if (/^\/(bookings|checkout|holds)(\/|$)/.test(p)) return 'checkout';
+  if (/^\/(payouts|admin\/payouts|settlements)(\/|$)/.test(p)) return 'payouts';
+  if (/^\/auth(\/|$)/.test(p)) return 'auth';
+  if (/^\/admin(\/|$)/.test(p)) return 'admin';
+  return 'other';
 }
 
 /** Maps a normalized payment error to an HTTP status + safe client envelope. */

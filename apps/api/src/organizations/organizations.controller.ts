@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseInterceptors,
@@ -17,7 +18,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AdminPermission, OrganizationStatus, Role } from '@eticketsgo/shared-types';
 import {
-  acceptInvitationSchema,
+  claimInvitedAccountSchema,
   changeMemberRoleSchema,
   createOrganizationSchema,
   inviteMemberSchema,
@@ -25,7 +26,7 @@ import {
   reviewDecisionSchema,
   updateOrganizationLegalIdentitySchema,
   updateOrganizationProfileSchema,
-  type AcceptInvitationInput,
+  type ClaimInvitedAccountInput,
   type ChangeMemberRoleInput,
   type CreateOrganizationInput,
   type InviteMemberInput,
@@ -33,15 +34,25 @@ import {
   type UpdateOrganizationLegalIdentityInput,
   type UpdateOrganizationProfileInput,
 } from '@eticketsgo/validation';
-import { OrganizationsService } from './organizations.service';
+import { ACTIVE_ORGANIZERS, OrganizationsService } from './organizations.service';
 import { OrganizationLifecycleService } from './organization-lifecycle.service';
 import { ORG_REGISTRATION_THROTTLE } from './organization-limits';
-import { RequiresAdmin, CurrentUser, Public, Roles, type RequestUser } from '../common/decorators';
+import {
+  RequiresAdmin,
+  RequiresRecentMfa,
+  CurrentUser,
+  Public,
+  Roles,
+  type RequestUser,
+} from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { RequiresHumanCheck } from '../human-check/human-check.guard';
 import { groupScopeFields, type GroupScope } from '../admin/group-scope';
 import { countryFilterField } from '../admin/country-filter';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { AUTH_THROTTLE } from '../common/throttle';
+import { requestClientIp } from '../common/client-ip';
 import {
   ORG_COVER_MAX_BYTES,
   ORG_LOGO_MAX_BYTES,
@@ -65,6 +76,7 @@ export class OrganizationsController {
     approval queue slowly; this stops a burst. Accounts themselves are throttled at sign-up.
   */
   @Throttle(ORG_REGISTRATION_THROTTLE)
+  @RequiresHumanCheck('organization')
   @Post()
   @ApiOperation({ summary: 'Register a new organization (organizer onboarding).' })
   register(
@@ -129,6 +141,40 @@ export class OrganizationsController {
     @UploadedFile() file?: UploadedImageFile,
   ) {
     return this.logos.upload(user, id, 'LOGO', file);
+  }
+
+  /*
+    The stored picture's bytes for the console's crop dialog ("Adjust"). The public route may
+    redirect to a CDN that sends no CORS headers, which the browser cannot read pixels from.
+  */
+  @Get(':id/logo/source')
+  @ApiOperation({ summary: 'The stored profile picture bytes, for re-cropping (members only).' })
+  async logoSource(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    return this.sendSource(res, await this.logos.readSource(user, id, 'LOGO'));
+  }
+
+  @Get(':id/cover/source')
+  @ApiOperation({ summary: 'The stored cover image bytes, for re-cropping (members only).' })
+  async coverSource(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Res() res: Response,
+  ) {
+    return this.sendSource(res, await this.logos.readSource(user, id, 'COVER'));
+  }
+
+  private sendSource(res: Response, image: { bytes: Uint8Array; contentType: string } | null) {
+    if (!image) {
+      res.status(404).json({ code: 'NOT_FOUND', message: 'No picture is stored.' });
+      return;
+    }
+    res.setHeader('Content-Type', image.contentType);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.end(Buffer.from(image.bytes));
   }
 
   @Delete(':id/logo')
@@ -260,15 +306,19 @@ export class OrganizationsController {
 }
 
 /**
- * Accepting an invitation, without being signed in.
+ * A team invitation, as its link reaches the invitee.
  *
- * Its own controller because the whole point is that the invitee may have NO ACCOUNT — the
- * organizations controller carries `@ApiBearerAuth()` and sits behind the global auth guard,
- * and an invite path that requires a session is a door that only opens from inside.
+ * Under `public/` for history and for the log redaction (the segment after
+ * `public/invitations` is a credential and is never logged). Not every route here is public:
  *
- * The token is the credential here. It is single-use, hashed at rest, and expires; and an
- * unknown token is answered exactly like a spent one, so the endpoint cannot be used to
- * discover which invitations exist.
+ *   - describe (public): what the link is for, so the page can render before sign-in;
+ *   - account/request-code and account (public): an account the invitation CREATED is claimed
+ *     with a code sent to the invited address - the person cannot sign in yet;
+ *   - accept (SIGNED IN): only the invited account's own session, with its email proved, can
+ *     accept. The link alone is never enough (owner decision, 2026-10-26).
+ *
+ * The token is single-use, hashed at rest, and expires; an unknown token is answered exactly
+ * like a spent one, so these routes cannot be used to discover which invitations exist.
  */
 @ApiTags('invitations')
 @Controller('public/invitations')
@@ -282,14 +332,42 @@ export class PublicInvitationsController {
     return this.orgs.describeInvitation(token);
   }
 
+  /*
+    Sends mail, so human-checked like every other code route, and throttled. The code goes only
+    to the invited address; the per-account email-code limits apply on top.
+  */
   @Public()
-  @Post(':token/accept')
-  @ApiOperation({ summary: 'Accept an invitation. The only route from INVITED to ACTIVE.' })
-  accept(
+  @Throttle(AUTH_THROTTLE)
+  @RequiresHumanCheck('otp')
+  @Post(':token/account/request-code')
+  @ApiOperation({ summary: 'Send a code to the invited address, to claim the account it made.' })
+  requestAccountCode(@Param('token') token: string, @Req() req: Request) {
+    return this.orgs.requestInvitationAccountCode(token, { ip: requestClientIp(req) });
+  }
+
+  @Public()
+  @Throttle(AUTH_THROTTLE)
+  @Post(':token/account')
+  @ApiOperation({ summary: 'Claim the account an invitation made: the code, a name, a password.' })
+  claimAccount(
     @Param('token') token: string,
-    @Body(new ZodValidationPipe(acceptInvitationSchema)) body: AcceptInvitationInput,
+    @Body(new ZodValidationPipe(claimInvitedAccountSchema)) body: ClaimInvitedAccountInput,
+    @Req() req: Request,
   ) {
-    return this.orgs.acceptInvitation(token, body);
+    return this.orgs.claimInvitedAccount(token, body, { ip: requestClientIp(req) });
+  }
+
+  /*
+    NOT @Public: the global auth guard requires a session, and the service requires it to be the
+    invited account's own, with its email proved. Any body is ignored - nothing the link holder
+    can type changes the answer.
+  */
+  @ApiBearerAuth()
+  @Throttle(AUTH_THROTTLE)
+  @Post(':token/accept')
+  @ApiOperation({ summary: 'Accept an invitation, signed in as the invited account.' })
+  accept(@CurrentUser() user: RequestUser, @Param('token') token: string, @Req() req: Request) {
+    return this.orgs.acceptInvitation(user, token, { ip: requestClientIp(req) });
   }
 }
 
@@ -310,7 +388,10 @@ export class AdminOrganizationsController {
     @Query(
       new ZodValidationPipe(
         paginationSchema.extend({
-          status: z.nativeEnum(OrganizationStatus).optional(),
+          // ACTIVE = every status except SUSPENDED (the admin console's default list).
+          status: z
+            .union([z.nativeEnum(OrganizationStatus), z.literal(ACTIVE_ORGANIZERS)])
+            .optional(),
           // Searched in the DATABASE. The console used to filter the fetched page.
           q: z.string().trim().optional(),
           // Scope to one row of the grouped summary. See `admin/group-scope.ts`.
@@ -323,7 +404,7 @@ export class AdminOrganizationsController {
     q: {
       page: number;
       pageSize: number;
-      status?: OrganizationStatus;
+      status?: OrganizationStatus | typeof ACTIVE_ORGANIZERS;
       q?: string;
       country?: string;
     } & GroupScope,
@@ -366,6 +447,8 @@ export class AdminOrganizationsController {
     answer in that case, and it stops new sales the moment it is set - see the booking path.
   */
   @Post(':id/suspension')
+  // Step-up: it stops (or restarts) every sale an organizer makes, and their payouts with it.
+  @RequiresRecentMfa()
   @ApiOperation({ summary: 'Suspend an organizer, or reinstate one (admin).' })
   setSuspension(
     @CurrentUser() admin: RequestUser,
@@ -395,6 +478,7 @@ export class AdminOrganizationsController {
   }
 
   @Delete(':id')
+  @RequiresRecentMfa()
   @ApiOperation({ summary: 'Delete an organizer that never traded (admin).' })
   removeOrganization(@CurrentUser() admin: RequestUser, @Param('id') id: string) {
     return this.lifecycle.remove(admin, id);
@@ -417,6 +501,31 @@ export class AdminOrganizationsController {
     body: UpdateOrganizationLegalIdentityInput,
   ) {
     return this.orgs.adminUpdateLegalIdentity(admin, id, body);
+  }
+
+  /*
+    An independent decision on a changed legal identity. Until it is approved the
+    organizer's payouts are on hold (markPaid and settlement release both refuse); their
+    sales and events are untouched. The reviewer may not be whoever made the change or a
+    member of the organization (checked in the service).
+  */
+  @Post(':id/legal-identity/review')
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Approve a changed legal identity, or ask for changes (admin).' })
+  reviewLegalIdentity(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          decision: z.enum(['APPROVE', 'REQUEST_CHANGES']),
+          note: z.string().trim().max(500).optional(),
+        }),
+      ),
+    )
+    body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+  ) {
+    return this.orgs.reviewLegalIdentity(admin, id, body);
   }
 
   @Patch(':id/auto-approve')

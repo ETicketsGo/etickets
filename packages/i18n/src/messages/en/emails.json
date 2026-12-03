@@ -41,7 +41,9 @@
   },
   "REFUND_COMPLETED": {
     "subject": "Your refund is complete",
-    "body": "A refund of {amount} for booking {reference} has been completed. It usually reaches your account within a few working days."
+    "body": "A refund of {amount} for booking {reference} has been completed. It usually reaches your account within a few working days.",
+    "subjectProcessing": "Your refund has been sent to your bank",
+    "bodyProcessing": "We have sent a refund of {amount} for booking {reference}. Your bank is now processing it. It usually reaches your account within 5 to 7 working days."
   },
   "REFUND_REQUESTED": {
     "subject": "A refund was requested for your booking",
@@ -117,9 +119,43 @@
     "subject": "'{event}' is on sale again",
     "body": "ETicketsGo lifted the pause on '{event}'. Tickets are on sale again."
   },
+  "BILLING_PAYMENT_FAILED": {
+    "yourPlan": "paid",
+    "PAST_DUE": {
+      "subject": "The payment for your {plan} plan did not go through",
+      "body": "We could not take the payment for your {plan} plan. Your plan still works while the payment is tried again. To keep it, check your payment method in Billing & plans in your organizer console."
+    },
+    "GRACE": {
+      "subject": "Action needed: your {plan} plan ends on {deadline}",
+      "body": "We could not take the payment for your {plan} plan after several tries. Your plan works until {deadline}. After that date, your organization moves to the Free plan. To keep your plan, update your payment method in Billing & plans in your organizer console."
+    },
+    "GRACE_ENDING": {
+      "subject": "Reminder: your {plan} plan ends on {deadline}",
+      "body": "The payment for your {plan} plan is still not complete. Your plan works until {deadline}. After that date, your organization moves to the Free plan. To keep your plan, update your payment method in Billing & plans in your organizer console."
+    }
+  },
+  "LATE_PAYMENT_UPDATE": {
+    "RECEIVED": {
+      "subject": "We received your payment for {event}",
+      "body": "We received your payment of {amount} for {event}, but it reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you as soon as the refund is on its way. You do not need to do anything."
+    },
+    "REFUND_INITIATED": {
+      "subject": "Your refund of {amount} has started",
+      "body": "Your payment of {amount} for {event} reached us after your booking had ended, so no tickets were issued. We have refunded the full amount, including all fees.{refund} Refunds to UPI usually arrive within 5 to 7 working days, and to cards within 5 to 10 working days."
+    },
+    "REFUND_COMPLETED": {
+      "subject": "Your refund of {amount} is complete",
+      "body": "Your refund of {amount} for {event} has been processed by our payment provider.{refund} If you do not see it within a few working days, your bank can trace it with this reference."
+    },
+    "REFUND_DELAYED": {
+      "subject": "Your refund of {amount} needs our attention",
+      "body": "Your refund of {amount} for {event} is taking longer than it should.{refund} Our team has been told and is sorting it out. Reply to this email or contact support if you have any questions, and quote this reference."
+    },
+    "refundRef": " Refund reference: {refundId}."
+  },
   "SUPPORT_REQUEST_RECEIVED": {
-    "subject": "New {kind} message: {topic}",
-    "subjectNoTopic": "New {kind} message from {sender}",
+    "subject": "New {kind} message [{reference}]: {topic}",
+    "subjectNoTopic": "New {kind} message [{reference}] from {sender}",
     "intro": "New {kind} message from {sender}.",
     "lead": "A message came in through a support form.",
     "replyHint": "Reply to this email to answer the sender. Your reply goes to {email}.",
@@ -146,12 +182,62 @@
     }
   },
   "SUPPORT_REQUEST_ACKNOWLEDGED": {
-    "subject": "We have your message",
+    "subject": "We have your message [{reference}]",
     "body": "Thank you for writing to ETicketsGo. We have your message and we will reply to {email}. Your reference is {reference}. If you write to us again about this, please give this reference."
   },
   "PAYOUT_ACCOUNT_AWAITING_VERIFICATION": {
     "subject": "Bank account waiting for verification: {organization}",
     "body": "{organization} saved a {currency} payout bank account at {bank}, ending {last4} (version {version}). Changed: {changes}. Entered by {savedBy}. No payout can go to it until it is verified. A staff member other than the person who entered these details must verify them: {savedBy} cannot, and nor can anyone who belongs to {organization}. Open Payouts > Bank accounts in the admin console to check it."
+  },
+  "FEE_SCHEDULE_AWAITING_APPROVAL": {
+    "submitted": {
+      "subject": "Fee schedule waiting for approval: {currency}",
+      "body": "{actor} submitted a change to the {currency} booking-fee schedule. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not work on this draft: {actor} cannot. Open Settings > Booking fees in the admin console to compare the old and new fees and decide."
+    },
+    "rollback": {
+      "subject": "Emergency fee rollback to review: {currency}",
+      "body": "{actor} used the emergency rollback on the {currency} booking-fee schedule. Version {version} is now live and charges what version {restored} charged. This was done by one person, without a second approval.{note} Open Settings > Booking fees in the admin console to review it."
+    },
+    "note": " Note: \"{note}\"",
+    "policySubmitted": {
+      "subject": "Fee override waiting for approval: {target}",
+      "body": "{actor} created a booking-fee override for {target}. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not create it: {actor} cannot. Open Fee policies in the admin console to see the terms and the estimated effect, and decide."
+    },
+    "policyDeactivation": {
+      "subject": "Fee override switch-off waiting for approval: {target}",
+      "body": "{actor} asked to switch off the booking-fee override for {target}. It is still live. When it is switched off, buyers pay the normal booking-fee schedule again.{note} You can approve this only if you did not ask for it: {actor} cannot. Open Fee policies in the admin console to decide."
+    },
+    "policyEmergency": {
+      "subject": "Emergency fee override switch-off to review: {target}",
+      "body": "{actor} used the emergency switch-off on the booking-fee override for {target}. Buyers now pay the normal booking-fee schedule. This was done by one person, without a second approval.{note} Open Fee policies in the admin console to review it."
+    }
+  },
+  "FEE_SCHEDULE_DECIDED": {
+    "approved": {
+      "subject": "Fee schedule approved: {currency} version {version}",
+      "body": "{decider} approved your {currency} booking-fee schedule. It is live now as version {version}. Bookings already made keep the fees they were charged.{note}"
+    },
+    "rejected": {
+      "subject": "Fee schedule not approved: {currency}",
+      "body": "{decider} did not approve your {currency} booking-fee schedule. Nothing changed for buyers. The draft is open again so you can fix it and submit it again.{note}"
+    },
+    "note": " Reason: \"{note}\"",
+    "policyApproved": {
+      "subject": "Fee override approved: {target}",
+      "body": "{decider} approved your booking-fee override for {target}. It is live from its start time. Bookings already made keep the fees they were charged.{note}"
+    },
+    "policyRejected": {
+      "subject": "Fee override not approved: {target}",
+      "body": "{decider} did not approve your booking-fee override for {target}. Nothing changed for buyers. To try again, create a new override.{note}"
+    },
+    "deactivationApproved": {
+      "subject": "Fee override switched off: {target}",
+      "body": "{decider} approved your request to switch off the booking-fee override for {target}. Buyers now pay the normal booking-fee schedule. Bookings already made keep the fees they were charged.{note}"
+    },
+    "deactivationRejected": {
+      "subject": "Fee override switch-off not approved: {target}",
+      "body": "{decider} did not approve your request to switch off the booking-fee override for {target}. It is still live and nothing changed for buyers.{note}"
+    }
   },
   "PAYOUT_ACCOUNT_UPDATED": {
     "saved": {
@@ -160,11 +246,19 @@
     },
     "verified": {
       "subject": "Your {currency} payout bank account was verified",
-      "body": "ETicketsGo staff verified the {currency} payout bank account at {bank}, ending {last4} (version {version}). If you did not expect this, contact support now."
+      "body": "ETicketsGo staff verified the {currency} payout bank account at {bank}, ending {last4} (version {version}). Sign in and open Payouts to confirm this account is yours: settlements may wait for your confirmation. If it is not your account, choose Report a problem there, which stops every payout to it at once."
     },
     "rejected": {
       "subject": "Your {currency} payout bank account was not accepted",
       "body": "ETicketsGo staff could not verify the {currency} payout bank account at {bank}, ending {last4} (version {version}).{reason} Check the details and save the account again."
+    },
+    "confirmed": {
+      "subject": "Your {currency} payout bank account was confirmed",
+      "body": "An owner of your organization confirmed the {currency} payout bank account at {bank}, ending {last4} (version {version}). If this was not you, sign in and report it under Payouts now."
+    },
+    "disputed": {
+      "subject": "Payouts to your {currency} bank account are on hold",
+      "body": "An owner of your organization reported that the {currency} payout bank account at {bank}, ending {last4} (version {version}), is not theirs or is wrong.{reason} Nothing will be paid into it. Save the correct bank details under Payouts to start a new check."
     },
     "fields": {
       "initial": "a new account",
@@ -200,7 +294,10 @@
     "notProvided": "not provided",
     "accessLink": " Open your tickets here, no account needed: {link}",
     "nothingToRefund": " The booking was free, so no money was taken and there is nothing to refund.",
-    "accountTicketsLink": " See your tickets in your account: {link}"
+    "accountTicketsLink": " See your tickets in your account: {link}",
+    "payoutReference": " with bank reference {reference}",
+    "payoutMethod": " by {method}",
+    "externalPayoutReference": " (reference {reference})"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -209,6 +306,15 @@
   "PASSWORD_RESET_REQUESTED": {
     "subject": "Reset your ETicketsGo password",
     "body": "Open this link to choose a new password: {link}. It works once and expires in {minutes} minutes. If you did not ask for this, ignore this message - your password has not changed."
+  },
+  "EMAIL_VERIFICATION_CODE": {
+    "subject": "Your ETicketsGo email code",
+    "body": "Your code is {code}. Type it on ETicketsGo to add this email address to your account. It expires in {minutes} minutes. If you did not ask for this, ignore this message - nothing has changed.",
+    "confirmBody": "Your code is {code}. Type it on ETicketsGo to confirm that this email address is yours. It expires in {minutes} minutes. If you did not ask for this, ignore this message - nothing has changed."
+  },
+  "TEAM_INVITATION": {
+    "subject": "You are invited to join {organizationName} on ETicketsGo",
+    "body": "{inviterName} invited you to join {organizationName} on ETicketsGo as {role}. To accept, open this link and sign in with this email address: {link}. The link works once and expires in {days} days. Only you can accept it. If you did not expect this, ignore this message - nothing changes."
   },
   "PASSWORD_CHANGED": {
     "subject": "Your ETicketsGo password was changed",
@@ -230,6 +336,7 @@
     "resetPassword": "Set a new password",
     "completePayment": "Complete the payment",
     "openConsole": "Open the console",
+    "reviewEvent": "Review the event",
     "openInvitation": "Open the invitation",
     "openLink": "Open ETicketsGo",
     "openSupportItem": "Open in the admin console"
@@ -245,6 +352,45 @@
   },
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
-    "EVENT_REMINDER": "Your show is coming up."
+    "EVENT_REMINDER": "Your show is coming up.",
+    "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it."
+  },
+  "campaign": {
+    "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
+    "topic": {
+      "ORGANIZER_UPDATES": "their events",
+      "EARLY_ACCESS": "early access and presales",
+      "OFFERS": "offers"
+    },
+    "unsubscribe": "Unsubscribe from {organizer}",
+    "unsubscribePrompt": "Do not want these emails?",
+    "unsubscribeAll": "Unsubscribe from all marketing email",
+    "sentBy": "Sent by {organizer} with ETicketsGo.",
+    "operator": "ETicketsGo is operated by {legalName}.",
+    "book": "Book tickets",
+    "when": "When",
+    "where": "Where",
+    "code": "Your code",
+    "testBanner": "This is a test email. It was not sent to your audience."
+  },
+  "PAYOUT_READY": {
+    "subject": "Settlement ready: {amount}",
+    "body": "We have prepared a settlement of {amount} for your ticket sales: {bookings} from {events}. Fees your buyers paid on top of the ticket price are not deducted from it. We pay it by bank transfer to your verified bank account and will tell you the bank reference when we do. Open Payouts to see every booking it covers.",
+    "yourEvents": "your events",
+    "oneBooking": "1 booking",
+    "manyBookings": "{count} bookings"
+  },
+  "PAYOUT_PAID": {
+    "subject": "Paid: {amount}",
+    "body": "We have paid {amount} to your bank account{reference}. It can take up to one working day to appear in your account. Open Payouts to see the settlement and every booking it covers.",
+    "bodyExternal": "We have recorded {amount} paid to you directly{method}{reference}. This payment has already been made, so no further transfer will follow for the bookings it covers. Open Payouts to see every booking it covers.",
+    "methods": {
+      "UPI": "UPI",
+      "PHONEPE": "PhonePe",
+      "NEFT": "NEFT",
+      "IMPS": "IMPS",
+      "RTGS": "RTGS",
+      "BANK_TRANSFER": "bank transfer"
+    }
   }
 }

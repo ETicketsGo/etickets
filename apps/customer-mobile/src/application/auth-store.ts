@@ -14,14 +14,32 @@ interface AuthState {
   hydrate: () => Promise<void>;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
+  /**
+   * Sign in (or sign up, for a new number) with a texted code. `signUp` carries the sign-up
+   * form's name; `isNewAccount: false` means the number already had an account and the session
+   * is for THAT account.
+   */
+  loginWithPhone: (
+    phone: string,
+    code: string,
+    signUp?: { fullName: string },
+  ) => Promise<{ isNewAccount: boolean }>;
   logout: () => Promise<void>;
-  /** Called by the API client when a refresh fails — force logout. */
-  expire: () => void;
+  /**
+   * Called when the server ended this device's session - force logout. `notice` is why, in a
+   * plain sentence, when it was not the ordinary expiry (see api-client.ts).
+   */
+  expire: (notice?: string | null) => void;
+  /** Why the last session ended, for the sign-in screen to say once. */
+  signedOutNotice: string | null;
+  /** Read and forget `signedOutNotice`. */
+  takeSignedOutNotice: () => string | null;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   status: 'loading',
   user: null,
+  signedOutNotice: null,
 
   /**
    * Resolve the session on launch.
@@ -103,7 +121,25 @@ export const useAuthStore = create<AuthState>((set) => ({
     await sessionUserStore.set(user);
   },
 
+  loginWithPhone: async (phone, code, signUp) => {
+    const result = await authRepository.verifyPhoneCode(phone, code, signUp);
+    if (!result.accessToken || !result.refreshToken) {
+      // A second-factor challenge: back-office accounts sign in on the website, which has it.
+      throw new Error('This account signs in on the ETicketsGo website.');
+    }
+    await tokenStore.set({ accessToken: result.accessToken, refreshToken: result.refreshToken });
+    const user = result.user ?? (await authRepository.me());
+    set({ status: 'authenticated', user });
+    await sessionUserStore.set(user);
+    return { isNewAccount: result.isNewAccount === true };
+  },
+
   logout: async () => {
+    // While the session still exists, so the server accepts it. Imported lazily: the push
+    // module reaches the API client, which reads this store.
+    await import('@/services/push-registration')
+      .then((m) => m.forgetPushDevice())
+      .catch(() => undefined);
     const tokens = await tokenStore.get();
     if (tokens) await authRepository.logout(tokens.refreshToken).catch(() => undefined);
     await tokenStore.clear();
@@ -113,8 +149,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ status: 'unauthenticated', user: null });
   },
 
-  expire: () => {
+  takeSignedOutNotice: () => {
+    const notice = get().signedOutNotice;
+    if (notice) set({ signedOutNotice: null });
+    return notice;
+  },
+
+  expire: (notice) => {
     void tokenStore.clear();
+    if (notice) set({ signedOutNotice: notice });
     // A session that expired is not a deliberate sign-out, so the cached tickets are
     // deliberately KEPT: the common cause is a phone that has been offline for a while,
     // and that is exactly when someone needs to show a ticket they already downloaded.

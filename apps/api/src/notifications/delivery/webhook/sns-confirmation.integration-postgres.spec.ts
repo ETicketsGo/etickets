@@ -132,6 +132,12 @@ describe('integration-real-postgres: automatic SNS confirmation (APP_ENV=PRODUCT
     */
     const loser = await Promise.race([a, b]);
     expect(loser).toEqual({ kind: 'in_progress' });
+    /*
+      The winner holds the lease, but on a busy runner it may not have reached Amazon yet when the
+      loser returns (CI 2026-11-25 saw 0 calls at this instant). Wait for its call - the winner is
+      then parked at the gate - and the count must be exactly one: the loser never called.
+    */
+    for (let i = 0; i < 100 && calls.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
     expect(calls).toHaveLength(1);
     release();
     const outcomes = (await Promise.all([a, b])).map((o) => o.kind).sort();

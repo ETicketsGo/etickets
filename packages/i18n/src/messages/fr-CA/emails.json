@@ -41,7 +41,9 @@
   },
   "REFUND_COMPLETED": {
     "subject": "Votre remboursement est effectué",
-    "body": "Un remboursement de {amount} pour la réservation {reference} a été effectué. Il parvient habituellement à votre compte en quelques jours ouvrables."
+    "body": "Un remboursement de {amount} pour la réservation {reference} a été effectué. Il parvient habituellement à votre compte en quelques jours ouvrables.",
+    "subjectProcessing": "Votre remboursement a été envoyé à votre banque",
+    "bodyProcessing": "Nous avons envoyé un remboursement de {amount} pour la réservation {reference}. Votre banque le traite maintenant. Il parvient habituellement à votre compte en 5 à 7 jours ouvrables."
   },
   "REFUND_REQUESTED": {
     "subject": "Un remboursement a été demandé pour votre réservation",
@@ -117,9 +119,43 @@
     "subject": "« {event} » est de nouveau en vente",
     "body": "ETicketsGo a levé la suspension de « {event} ». Les billets sont de nouveau en vente."
   },
+  "BILLING_PAYMENT_FAILED": {
+    "yourPlan": "payant",
+    "PAST_DUE": {
+      "subject": "Le paiement de votre forfait {plan} n'a pas abouti",
+      "body": "Nous n'avons pas pu prélever le paiement de votre forfait {plan}. Votre forfait reste actif pendant que le paiement est tenté de nouveau. Pour le conserver, vérifiez votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur."
+    },
+    "GRACE": {
+      "subject": "Action requise : votre forfait {plan} prend fin le {deadline}",
+      "body": "Nous n'avons pas pu prélever le paiement de votre forfait {plan} après plusieurs tentatives. Votre forfait reste actif jusqu'au {deadline}. Après cette date, votre organisation passe au forfait Gratuit. Pour conserver votre forfait, mettez à jour votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur."
+    },
+    "GRACE_ENDING": {
+      "subject": "Rappel : votre forfait {plan} prend fin le {deadline}",
+      "body": "Le paiement de votre forfait {plan} n'est toujours pas réglé. Votre forfait reste actif jusqu'au {deadline}. Après cette date, votre organisation passe au forfait Gratuit. Pour conserver votre forfait, mettez à jour votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur."
+    }
+  },
+  "LATE_PAYMENT_UPDATE": {
+    "RECEIVED": {
+      "subject": "Nous avons recu votre paiement pour {event}",
+      "body": "Nous avons recu votre paiement de {amount} pour {event}, mais il nous est parvenu apres la fin de votre reservation : aucun billet n'a donc ete emis. Votre argent est en securite. Nous vous remboursons le montant total, frais compris, et vous ecrirons des que le remboursement sera en route. Vous n'avez rien a faire."
+    },
+    "REFUND_INITIATED": {
+      "subject": "Votre remboursement de {amount} est en cours",
+      "body": "Votre paiement de {amount} pour {event} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Nous avons rembourse le montant total, frais compris.{refund} Un remboursement arrive habituellement en 5 a 10 jours ouvrables."
+    },
+    "REFUND_COMPLETED": {
+      "subject": "Votre remboursement de {amount} est termine",
+      "body": "Votre remboursement de {amount} pour {event} a ete traite par notre prestataire de paiement.{refund} Si vous ne le voyez pas d'ici quelques jours ouvrables, votre banque peut le retrouver avec cette reference."
+    },
+    "REFUND_DELAYED": {
+      "subject": "Votre remboursement de {amount} demande notre attention",
+      "body": "Votre remboursement de {amount} pour {event} prend plus de temps que prevu.{refund} Notre equipe est informee et s'en occupe. Repondez a ce courriel ou contactez le soutien si vous avez des questions, en citant cette reference."
+    },
+    "refundRef": " Reference du remboursement : {refundId}."
+  },
   "SUPPORT_REQUEST_RECEIVED": {
-    "subject": "Nouveau message ({kind}) : {topic}",
-    "subjectNoTopic": "Nouveau message ({kind}) de {sender}",
+    "subject": "Nouveau message ({kind}) [{reference}] : {topic}",
+    "subjectNoTopic": "Nouveau message ({kind}) [{reference}] de {sender}",
     "intro": "Nouveau message ({kind}) de {sender}.",
     "lead": "Un message est arrivé par un formulaire de soutien.",
     "replyHint": "Répondez à ce courriel pour répondre à l'expéditeur. Votre réponse ira à {email}.",
@@ -146,12 +182,62 @@
     }
   },
   "SUPPORT_REQUEST_ACKNOWLEDGED": {
-    "subject": "Nous avons bien reçu votre message",
+    "subject": "Nous avons bien reçu votre message [{reference}]",
     "body": "Merci d'avoir écrit à ETicketsGo. Nous avons bien reçu votre message et nous répondrons à {email}. Votre référence est {reference}. Si vous nous écrivez de nouveau à ce sujet, indiquez cette référence."
   },
   "PAYOUT_ACCOUNT_AWAITING_VERIFICATION": {
     "subject": "Compte bancaire en attente de vérification : {organization}",
     "body": "{organization} a enregistré un compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Modifié : {changes}. Saisi par {savedBy}. Aucun versement ne peut y être envoyé avant sa vérification. Un membre du personnel autre que la personne qui a saisi ces coordonnées doit les vérifier : {savedBy} ne le peut pas, ni personne qui fait partie de {organization}. Ouvrez Versements > Comptes bancaires dans la console d'administration pour le vérifier."
+  },
+  "FEE_SCHEDULE_AWAITING_APPROVAL": {
+    "submitted": {
+      "subject": "Grille de frais en attente d'approbation : {currency}",
+      "body": "{actor} a soumis une modification de la grille des frais de réservation en {currency}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous n'avez pas travaillé sur ce brouillon : {actor} ne le peut pas. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour comparer les anciens et les nouveaux frais et décider."
+    },
+    "rollback": {
+      "subject": "Retour d'urgence de la grille de frais à vérifier : {currency}",
+      "body": "{actor} a utilisé le retour d'urgence sur la grille des frais de réservation en {currency}. La version {version} est maintenant en vigueur et facture ce que facturait la version {restored}. Cela a été fait par une seule personne, sans deuxième approbation.{note} Ouvrez Paramètres > Frais de réservation dans la console d'administration pour le vérifier."
+    },
+    "note": " Note : « {note} »",
+    "policySubmitted": {
+      "subject": "Dérogation de frais en attente d'approbation : {target}",
+      "body": "{actor} a créé une dérogation aux frais de réservation pour {target}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas créée : {actor} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour voir les conditions et l'effet estimé, et décider."
+    },
+    "policyDeactivation": {
+      "subject": "Désactivation d'une dérogation de frais en attente d'approbation : {target}",
+      "body": "{actor} a demandé de désactiver la dérogation aux frais de réservation pour {target}. Elle est toujours en vigueur. Une fois désactivée, les acheteurs paient de nouveau la grille normale des frais de réservation.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas demandée : {actor} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour décider."
+    },
+    "policyEmergency": {
+      "subject": "Désactivation d'urgence d'une dérogation de frais à vérifier : {target}",
+      "body": "{actor} a utilisé la désactivation d'urgence sur la dérogation aux frais de réservation pour {target}. Les acheteurs paient maintenant la grille normale des frais de réservation. Cela a été fait par une seule personne, sans deuxième approbation.{note} Ouvrez Politiques de frais dans la console d'administration pour la vérifier."
+    }
+  },
+  "FEE_SCHEDULE_DECIDED": {
+    "approved": {
+      "subject": "Grille de frais approuvée : {currency} version {version}",
+      "body": "{decider} a approuvé votre grille des frais de réservation en {currency}. Elle est en vigueur maintenant, version {version}. Les réservations déjà faites gardent les frais facturés.{note}"
+    },
+    "rejected": {
+      "subject": "Grille de frais non approuvée : {currency}",
+      "body": "{decider} n'a pas approuvé votre grille des frais de réservation en {currency}. Rien n'a changé pour les acheteurs. Le brouillon est de nouveau ouvert pour que vous puissiez le corriger et le soumettre de nouveau.{note}"
+    },
+    "note": " Motif : « {note} »",
+    "policyApproved": {
+      "subject": "Dérogation de frais approuvée : {target}",
+      "body": "{decider} a approuvé votre dérogation aux frais de réservation pour {target}. Elle est en vigueur à partir de son heure de début. Les réservations déjà faites gardent les frais facturés.{note}"
+    },
+    "policyRejected": {
+      "subject": "Dérogation de frais non approuvée : {target}",
+      "body": "{decider} n'a pas approuvé votre dérogation aux frais de réservation pour {target}. Rien n'a changé pour les acheteurs. Pour réessayer, créez une nouvelle dérogation.{note}"
+    },
+    "deactivationApproved": {
+      "subject": "Dérogation de frais désactivée : {target}",
+      "body": "{decider} a approuvé votre demande de désactiver la dérogation aux frais de réservation pour {target}. Les acheteurs paient maintenant la grille normale des frais de réservation. Les réservations déjà faites gardent les frais facturés.{note}"
+    },
+    "deactivationRejected": {
+      "subject": "Désactivation de la dérogation de frais non approuvée : {target}",
+      "body": "{decider} n'a pas approuvé votre demande de désactiver la dérogation aux frais de réservation pour {target}. Elle est toujours en vigueur et rien n'a changé pour les acheteurs.{note}"
+    }
   },
   "PAYOUT_ACCOUNT_UPDATED": {
     "saved": {
@@ -160,11 +246,19 @@
     },
     "verified": {
       "subject": "Votre compte bancaire de versement en {currency} a été vérifié",
-      "body": "L'équipe ETicketsGo a vérifié le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Si vous ne vous y attendiez pas, communiquez avec le soutien maintenant."
+      "body": "L'équipe ETicketsGo a vérifié le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte."
     },
     "rejected": {
       "subject": "Votre compte bancaire de versement en {currency} n'a pas été accepté",
       "body": "L'équipe ETicketsGo n'a pas pu vérifier le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}).{reason} Vérifiez les renseignements et enregistrez de nouveau le compte."
+    },
+    "confirmed": {
+      "subject": "Votre compte bancaire de versement en {currency} a été confirmé",
+      "body": "Un propriétaire de votre organisation a confirmé le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Si ce n'était pas vous, connectez-vous et signalez-le sous Versements maintenant."
+    },
+    "disputed": {
+      "subject": "Les versements vers votre compte bancaire en {currency} sont suspendus",
+      "body": "Un propriétaire de votre organisation a signalé que le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}), n'est pas le sien ou est erroné.{reason} Aucun versement n'y sera fait. Enregistrez les bons renseignements bancaires sous Versements pour lancer une nouvelle vérification."
     },
     "fields": {
       "initial": "un nouveau compte",
@@ -200,7 +294,10 @@
     "notProvided": "non fourni",
     "accessLink": " Consultez vos billets ici, aucun compte requis : {link}",
     "nothingToRefund": " La réservation était gratuite : aucun montant n'a été perçu et il n'y a rien à rembourser.",
-    "accountTicketsLink": " Consultez vos billets dans votre compte : {link}"
+    "accountTicketsLink": " Consultez vos billets dans votre compte : {link}",
+    "payoutReference": " avec la référence bancaire {reference}",
+    "payoutMethod": " par {method}",
+    "externalPayoutReference": " (référence {reference})"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -209,6 +306,15 @@
   "PASSWORD_RESET_REQUESTED": {
     "subject": "Réinitialisez votre mot de passe ETicketsGo",
     "body": "Ouvrez ce lien pour choisir un nouveau mot de passe : {link}. Il ne fonctionne qu'une fois et expire dans {minutes} minutes. Si vous n'avez rien demandé, ignorez ce message - votre mot de passe n'a pas changé."
+  },
+  "EMAIL_VERIFICATION_CODE": {
+    "subject": "Votre code courriel ETicketsGo",
+    "body": "Votre code est {code}. Saisissez-le sur ETicketsGo pour ajouter cette adresse courriel à votre compte. Il expire dans {minutes} minutes. Si vous n'avez rien demandé, ignorez ce message - rien n'a changé.",
+    "confirmBody": "Votre code est {code}. Saisissez-le sur ETicketsGo pour confirmer que cette adresse courriel est la vôtre. Il expire dans {minutes} minutes. Si vous n'avez rien demandé, ignorez ce message - rien n'a changé."
+  },
+  "TEAM_INVITATION": {
+    "subject": "Invitation à rejoindre {organizationName} sur ETicketsGo",
+    "body": "{inviterName} vous invite à rejoindre {organizationName} sur ETicketsGo comme {role}. Pour accepter, ouvrez ce lien et connectez-vous avec cette adresse courriel : {link}. Le lien ne fonctionne qu'une fois et expire dans {days} jours. Vous seul pouvez l'accepter. Si vous ne vous y attendiez pas, ignorez ce message - rien ne change."
   },
   "PASSWORD_CHANGED": {
     "subject": "Votre mot de passe ETicketsGo a été modifié",
@@ -230,6 +336,7 @@
     "resetPassword": "Créer un nouveau mot de passe",
     "completePayment": "Terminer le paiement",
     "openConsole": "Ouvrir la console",
+    "reviewEvent": "Examiner l'événement",
     "openInvitation": "Ouvrir l'invitation",
     "openLink": "Ouvrir ETicketsGo",
     "openSupportItem": "Ouvrir dans la console d'administration"
@@ -245,6 +352,45 @@
   },
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
-    "EVENT_REMINDER": "Votre représentation approche."
+    "EVENT_REMINDER": "Votre représentation approche.",
+    "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve."
+  },
+  "campaign": {
+    "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
+    "topic": {
+      "ORGANIZER_UPDATES": "ses événements",
+      "EARLY_ACCESS": "l'accès anticipé et des préventes",
+      "OFFERS": "ses offres"
+    },
+    "unsubscribe": "Se désabonner de {organizer}",
+    "unsubscribePrompt": "Vous ne voulez plus recevoir ces courriels ?",
+    "unsubscribeAll": "Se désabonner de tous les courriels de marketing",
+    "sentBy": "Envoyé par {organizer} avec ETicketsGo.",
+    "operator": "ETicketsGo est exploité par {legalName}.",
+    "book": "Réserver des billets",
+    "when": "Quand",
+    "where": "Où",
+    "code": "Votre code",
+    "testBanner": "Ceci est un courriel d'essai. Il n'a pas été envoyé à votre public."
+  },
+  "PAYOUT_READY": {
+    "subject": "Règlement prêt : {amount}",
+    "body": "Nous avons préparé un règlement de {amount} pour vos ventes de billets : {bookings} pour {events}. Les frais payés par vos acheteurs en plus du prix du billet n’en sont pas déduits. Nous le versons par virement bancaire à votre compte bancaire vérifié et vous indiquerons la référence bancaire à ce moment. Ouvrez Versements pour voir chaque réservation qu’il couvre.",
+    "yourEvents": "vos événements",
+    "oneBooking": "1 réservation",
+    "manyBookings": "{count} réservations"
+  },
+  "PAYOUT_PAID": {
+    "subject": "Versé : {amount}",
+    "body": "Nous avons versé {amount} à votre compte bancaire{reference}. Il peut falloir jusqu’à un jour ouvrable pour qu’il apparaisse dans votre compte. Ouvrez Versements pour voir le règlement et chaque réservation qu’il couvre.",
+    "bodyExternal": "Nous avons enregistré {amount} qui vous a été versé directement{method}{reference}. Ce paiement a déjà été effectué : aucun autre virement ne suivra pour les réservations qu’il couvre. Ouvrez Versements pour voir chaque réservation qu’il couvre.",
+    "methods": {
+      "UPI": "UPI",
+      "PHONEPE": "PhonePe",
+      "NEFT": "NEFT",
+      "IMPS": "IMPS",
+      "RTGS": "RTGS",
+      "BANK_TRANSFER": "virement bancaire"
+    }
   }
 }

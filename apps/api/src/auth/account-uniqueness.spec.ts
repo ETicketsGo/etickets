@@ -85,7 +85,7 @@ describe('registering an account', () => {
   it('refuses the phone sign-in domain before looking anything up', async () => {
     const { service, prisma } = build();
     await expect(
-      service.register(signUp({ email: 'phone+919704464007@users.eticketsgo.internal' }), {}),
+      service.register(signUp({ email: 'phone+919000012345@users.eticketsgo.internal' }), {}),
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
     expect(prisma.user.findFirst).not.toHaveBeenCalled();
   });

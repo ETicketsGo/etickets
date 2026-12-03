@@ -37,3 +37,33 @@ describe('describeDiscrepancy', () => {
     expect(describeDiscrepancy('Something new happened.', 'INR')).toBe('Something new happened.');
   });
 });
+
+/*
+  2026-11-25: the stored sentence ended "refund the customer manually", and the item was closed by
+  hand while the money was still held. The workflow now does the refund; the screen must not
+  still tell a person to.
+*/
+describe('a capture no booking could take', () => {
+  const legacy =
+    'Provider captured 71298 INR (pay_U4RrIIi0rnq4FI) for booking cmww8dwk300gn12jgmi7myi11 (status EXPIRED), which cannot be paid. No tickets were issued; refund the customer manually.';
+  const current =
+    'Provider captured 71298 INR (pay_X) for booking b1 (status EXPIRED), which cannot be paid. No tickets were issued. The late-payment workflow verifies it with the provider, then restores the booking or refunds the customer in full; this item resolves itself with that evidence.';
+  const twice =
+    'Provider captured 5000 INR (pay_2) for booking b2, which was already paid under pay_1. The customer was charged twice; refund this capture manually.';
+
+  it('never shows the obsolete manual-refund instruction, old or new wording', () => {
+    for (const d of [legacy, current, twice]) {
+      expect(describeDiscrepancy(d, 'INR')).not.toMatch(/manually/i);
+    }
+  });
+  it('names the amount, payment, booking and why', () => {
+    const t = describeDiscrepancy(legacy, 'INR');
+    expect(t).toContain('pay_U4RrIIi0rnq4FI');
+    expect(t).toContain('cmww8dwk300gn12jgmi7myi11');
+    expect(t).toContain('status EXPIRED');
+    expect(t).toMatch(/712\.98/);
+  });
+  it('says plainly when the customer was charged twice', () => {
+    expect(describeDiscrepancy(twice, 'INR')).toMatch(/charged twice/);
+  });
+});

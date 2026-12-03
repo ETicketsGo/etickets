@@ -15,9 +15,12 @@ export { ShowCancellationFanoutService } from './notifications/producers/show-ca
 export { CancellationRefundsService } from './refunds/cancellation-refunds.service';
 export { ShowReminderService } from './notifications/producers/show-reminder.service';
 export { AuthService } from './auth/auth.service';
+export { AuthRecordRetentionService } from './auth/auth-record-retention.service';
+export { ReceiptRetentionService } from './notifications/delivery/receipt-retention.service';
 export { FinanceReconciliationService } from './payments/finance/finance-reconciliation.service';
 export { StripeWebhookProcessor } from './payments/webhooks/stripe/stripe-webhook.processor';
 export { RazorpayWebhookProcessor } from './payments/razorpay/razorpay-webhook.processor';
+export { LateCaptureService } from './payments/recovery/late-capture.service';
 export { SettlementService } from './payments/settlement/settlement.service';
 export { ReversalReconciliationService } from './payments/settlement/reversal-reconciliation.service';
 export { PayoutRunService } from './payouts/payout-run.service';
@@ -27,6 +30,20 @@ export { SyncEventProcessor } from './inventory/sync/sync-event.processor';
 export { SyncPollingService } from './inventory/sync/sync-polling.service';
 export { OutboxDispatcher } from './common/domain-events/outbox/outbox-dispatcher.service';
 export { OutboxRetentionService } from './common/domain-events/outbox/outbox-retention.service';
+// The organizer billing clock (trial/period/grace ends, dunning, webhook retries).
+export { BillingSweepService } from './billing/billing-sweep.service';
+export { BillingPriceReconcileService } from './billing/billing-price-reconcile.service';
+// Database backup failure / staleness / recovery emails (the worker's backup-alert-check job).
+export { BackupAlertService } from './ops/backup-alert.service';
+// Daily check for another environment's keys in this environment's Redis (worker job).
+export { RedisNamespaceMonitorService } from './ops/redis-namespace-monitor.service';
+// Startup refusal when APP_ENV disagrees with the platform's environment (api + worker).
+export {
+  assertEnvironmentConsistency,
+  environmentConsistency,
+} from './common/environment-consistency';
+export { CampaignDispatchService, RetryableSendError } from './campaigns/campaign-dispatch.service';
+export { campaignSendingConfig } from './campaigns/campaign-sending-config';
 export {
   bullConnectionFromUrl,
   bullPrefix,
@@ -35,3 +52,11 @@ export {
   redisEnvRoot,
 } from './common/redis-namespace';
 export type { BullConnectionOptions } from './common/redis-namespace';
+// One Sentry initialisation and scrub for the api and the worker.
+export {
+  initSentry,
+  captureException,
+  captureOperationalEvent,
+  scrubSensitiveData,
+  scrubBreadcrumb,
+} from './observability/sentry';
