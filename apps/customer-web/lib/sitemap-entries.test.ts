@@ -136,6 +136,44 @@ describe('buildSitemap', () => {
   });
 });
 
+describe('city pages in the sitemap', () => {
+  it('lists a city only while it has at least three upcoming in-person events', async () => {
+    const venue = (city: string, country: string) => ({ name: 'Hall', city, country });
+    const row = (slug: string, city: string, country: string, extra: object = {}) => ({
+      slug,
+      venue: venue(city, country),
+      nextSessionAt: '2027-01-01T10:00:00Z',
+      ...extra,
+    });
+    const fetcher = async (url: string) => {
+      if (url.startsWith(`${API}/public/events?page=1`)) {
+        return json({
+          data: [
+            row('a', 'Hyderabad', 'India'),
+            row('b', 'Hyderabad', 'India'),
+            row('c', 'Hyderabad', 'IN'),
+            // Two in Boise: a real page, but noindex, so not in the sitemap.
+            row('d', 'Boise', 'United States'),
+            row('e', 'Boise', 'US'),
+            row('f', 'Online', 'India', { attendanceMode: 'ONLINE' }),
+            row('g', 'Online', 'India', { attendanceMode: 'ONLINE' }),
+            row('h', 'Online', 'India', { attendanceMode: 'ONLINE' }),
+            // Labelled test content is not listed, and does not count toward its city.
+            row('i', 'Meridian', 'United States', { contentLabel: 'TEST' }),
+            row('j', 'Meridian', 'United States', { contentLabel: 'TEST' }),
+            row('k', 'Meridian', 'United States', { contentLabel: 'TEST' }),
+          ],
+          meta: { totalPages: 1 },
+        });
+      }
+      return json([], 200);
+    };
+    const list = urls(await buildSitemap({ indexable: true, siteUrl: SITE, apiUrl: API, fetcher }));
+    const cityUrls = list.filter((u) => /\/events\/(in|us|ca)\//.test(u));
+    expect(cityUrls).toEqual([`${SITE}/events/in/hyderabad`]);
+  });
+});
+
 describe('publicEventSlugs', () => {
   it('stops at the page cap even if the API reports more pages', async () => {
     const fetcher = vi.fn(async (url: string) => {

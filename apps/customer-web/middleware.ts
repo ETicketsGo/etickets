@@ -4,6 +4,7 @@ import { routing } from './i18n/routing';
 import { isIndexableDeployment, robotsTagFor } from './lib/indexability.mjs';
 import { signedOutRedirect } from './lib/signed-out-redirect';
 import { canonicalHostRedirect } from './lib/canonical-host';
+import { cityPageRedirect } from './lib/city-page-routes';
 
 /** The prefixes a URL can carry: every locale but the default, which has none (`as-needed`). */
 const PREFIXED_LOCALES = routing.locales.filter((l) => l !== routing.defaultLocale);
@@ -43,6 +44,17 @@ export default function middleware(request: NextRequest) {
     pathAndQuery: `${request.nextUrl.pathname}${request.nextUrl.search}`,
   });
   if (canonical) return NextResponse.redirect(canonical, 301);
+  /*
+    A city page asked for by any address but its own - the old `/events/in/india/hyderabad`,
+    another case, another spelling of the city - goes to the one address, permanently
+    (`lib/city-page-routes.ts`). The query string is kept.
+  */
+  const cityPage = cityPageRedirect(request.nextUrl.pathname, PREFIXED_LOCALES);
+  if (cityPage) {
+    const url = request.nextUrl.clone();
+    url.pathname = cityPage;
+    return NextResponse.redirect(url, 308);
+  }
   /*
     A signed-out visitor on an account page that only redirects to sign in goes there now,
     instead of seeing the account page first (`lib/signed-out-redirect.ts`). The cookie is the

@@ -511,4 +511,52 @@ describe('LocationService', () => {
       expect(result.topCities).toHaveLength(8);
     });
   });
+
+  describe('knownCities', () => {
+    /*
+      A city landing page exists only for a city with a venue on the platform. These rows are
+      what the venue query returns; the query itself is pinned below.
+    */
+    type KnownRow = { city: string; country: string | null; region: string | null };
+    const svc = (rows: KnownRow[]) => {
+      const prisma = { venue: { findMany: jest.fn().mockResolvedValue(rows) } };
+      return { prisma, service: new LocationService(prisma as never, passthroughCache()) };
+    };
+
+    it('counts only venues that hosted a published, not online-only, event', async () => {
+      const { prisma, service } = svc([]);
+      await service.knownCities('IN');
+      expect(prisma.venue.findMany.mock.calls[0][0].where).toEqual({
+        events: {
+          some: { publishedAt: { not: null }, attendanceMode: { not: 'ONLINE' } },
+        },
+      });
+    });
+
+    it('groups venues by city within the asked country, and lists their states', async () => {
+      const { service } = svc([
+        { city: 'Springfield', country: 'US', region: 'MO' },
+        { city: 'springfield ', country: 'United States', region: 'IL' },
+        { city: 'Boise', country: 'US', region: 'ID' },
+        { city: 'Hyderabad', country: 'India', region: 'Telangana' },
+        { city: 'Nowhere', country: null, region: null },
+      ]);
+      expect(await service.knownCities('US')).toEqual([
+        { city: 'Boise', country: 'United States', countryCode: 'US', regions: ['ID'] },
+        {
+          city: 'Springfield',
+          country: 'United States',
+          countryCode: 'US',
+          regions: ['IL', 'MO'],
+        },
+      ]);
+      expect((await service.knownCities('india')).map((c) => c.city)).toEqual(['Hyderabad']);
+    });
+
+    it('answers nothing for a country discovery does not cover', async () => {
+      const { prisma, service } = svc([{ city: 'London', country: 'GB', region: null }]);
+      expect(await service.knownCities('GB')).toEqual([]);
+      expect(prisma.venue.findMany).not.toHaveBeenCalled();
+    });
+  });
 });

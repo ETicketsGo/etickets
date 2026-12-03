@@ -78,7 +78,13 @@ function paginate(page: number, pageSize: number, total: number) {
   return { page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
 }
 
-function slugify(title: string): string {
+/**
+ * An event's slug: the title made URL-safe, then a hyphen and six random hex digits. The
+ * suffix means a slug is never shorter than seven characters, so it can never be one of the
+ * storefront's two-letter country segments (`/events/in/<city>`, `/events/us/<city>`); see
+ * event-slug.spec.ts.
+ */
+export function slugify(title: string): string {
   return `${title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')

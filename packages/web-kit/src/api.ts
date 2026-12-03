@@ -4377,6 +4377,8 @@ export interface PublicEventCard {
     country: string;
     /** ISO alpha-2 of the venue's country when it is a declared market. Absent on an older API. */
     countryCode?: string | null;
+    /** The venue's state or province. Absent on an older API. */
+    region?: string | null;
     /**
      * The venue's IANA zone, so the card's date is the time at the venue rather than in the
      * reader's browser. Optional: an older API and cards saved before it do not carry one.
