@@ -2,7 +2,11 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/json-ld';
 import { alternatesFor, localizedPath, shareCards, type ShareImage } from '@/lib/seo';
-import { buildEventJsonLd, type EventForStructuredData } from '@/lib/structured-data';
+import {
+  buildBreadcrumbJsonLd,
+  buildEventJsonLd,
+  type EventForStructuredData,
+} from '@/lib/structured-data';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { loadPublic } from '@/lib/public-api';
 import { runtimeValue } from '@eticketsgo/web-kit/runtime-config';
@@ -94,6 +98,17 @@ export default async function EventLayout({
           apiUrl: apiBase(),
         })
       : [];
+  // Home > Events > the event, only beside a real Event block (never for a page with no sessions).
+  if (result.kind === 'ok' && jsonLd.length > 0 && result.data.title) {
+    const site = canonicalSiteUrl();
+    jsonLd.push(
+      buildBreadcrumbJsonLd([
+        { name: 'Home', url: `${site}${localizedPath(locale, '/')}` },
+        { name: 'Events', url: `${site}${localizedPath(locale, '/events')}` },
+        { name: result.data.title, url: `${site}${localizedPath(locale, `/events/${slug}`)}` },
+      ]),
+    );
+  }
   return (
     <>
       {jsonLd.length > 0 ? <JsonLd data={jsonLd.length === 1 ? jsonLd[0] : jsonLd} /> : null}

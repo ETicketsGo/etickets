@@ -19,10 +19,15 @@ import { TITLE_TEMPLATE } from './page-title';
 
 export const SITE_NAME = 'ETicketsGo';
 
-/** The home page's title and description, exactly as the owner set them. */
-export const HOME_TITLE = 'ETicketsGo | Discover & Book Movies, Events and Experiences';
+/**
+ * The home page's title and description.
+ *
+ * They name the two markets (owner request, 2026-12-02): the old pair never said where the
+ * brand sells, so nothing on the page a search engine reads tied "ETicketsGo" to India.
+ */
+export const HOME_TITLE = 'ETicketsGo | Event & Movie Tickets in India and the USA';
 export const HOME_DESCRIPTION =
-  'Discover and book tickets for movies, concerts, comedy shows, sports, workshops and events with ETicketsGo.';
+  'Discover and book tickets for concerts, comedy, workshops, sports, movies and events in Hyderabad and across India and the United States with ETicketsGo.';
 
 /** The sharing card drawn by `app/opengraph-image.tsx` and `app/twitter-image.tsx`. */
 export const SHARE_IMAGE = {

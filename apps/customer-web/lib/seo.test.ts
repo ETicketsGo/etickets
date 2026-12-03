@@ -97,15 +97,15 @@ describe('localizedMetadata', () => {
     expect(meta.openGraph).toMatchObject({ title: 'Pricing - ETicketsGo', description: 'Fees.' });
   });
 
-  it('the home page title and description are exactly the owner text', () => {
+  it('the home page title and description name the brand and both markets', () => {
     const meta = publicPageMetadata('en', '/', {
       title: { absolute: HOME_TITLE },
       description: HOME_DESCRIPTION,
     });
-    expect(HOME_TITLE).toBe('ETicketsGo | Discover & Book Movies, Events and Experiences');
-    expect(HOME_DESCRIPTION).toBe(
-      'Discover and book tickets for movies, concerts, comedy shows, sports, workshops and events with ETicketsGo.',
-    );
+    // Both markets by name: a search engine must be able to tie the brand to India and the USA.
+    expect(HOME_TITLE).toBe('ETicketsGo | Event & Movie Tickets in India and the USA');
+    expect(HOME_DESCRIPTION).toMatch(/India/);
+    expect(HOME_DESCRIPTION).toMatch(/United States/);
     expect(meta.alternates?.canonical).toBe('/');
     expect(meta.openGraph).toMatchObject({ title: HOME_TITLE, url: '/' });
   });

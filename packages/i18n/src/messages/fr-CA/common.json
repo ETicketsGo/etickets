@@ -91,7 +91,7 @@
     "navLabel": "Plateforme",
     "features": "Fonctionnalités",
     "solutions": "Solutions",
-    "pricing": "Tarifs",
+    "pricing": "Tarifs et frais",
     "forOrganizers": "Pour les organisateurs",
     "forAttendees": "Pour le public",
     "docs": "Documentation",
@@ -108,7 +108,7 @@
     },
     "links": {
       "features": "Fonctionnalités",
-      "pricing": "Tarifs",
+      "pricing": "Tarifs et frais",
       "solutions": "Solutions",
       "changelog": "Nouveautés",
       "browseEvents": "Parcourir les événements",

@@ -61,6 +61,8 @@ const COLUMNS: {
     title: 'resources',
     links: [
       { href: '/help', label: 'help' },
+      // What a ticket costs on top of its price, for a buyer as much as an organizer.
+      { href: '/pricing', label: 'pricing' },
       { href: '/faq', label: 'faq' },
       { href: '/contact', label: 'contact' },
     ],

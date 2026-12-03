@@ -16,7 +16,7 @@ const GROUPS: FaqGroup[] = [
     items: [
       {
         q: 'What is ETicketsGo?',
-        a: 'Software for selling tickets, checking guests in at the door, and seeing how an event did. The door app works with or without a network.',
+        a: 'An event ticketing platform for India and the United States. People find and book tickets for events and movies; organizers sell tickets, check guests in at the door and see how an event did. The door app works with or without a network.',
       },
       {
         q: 'Is it free to start?',
@@ -63,7 +63,7 @@ const GROUPS: FaqGroup[] = [
     items: [
       {
         q: 'Which payment providers are supported?',
-        a: 'We route each payment by country and currency, and try another provider if one is down. Stripe, Razorpay, PayPal and Square are supported.',
+        a: "Each payment goes to the provider for the event's country and currency: Razorpay in India and Stripe in the United States.",
       },
       {
         q: 'Is my card data stored?',
@@ -119,7 +119,7 @@ const GROUPS: FaqGroup[] = [
     items: [
       {
         q: 'How much does it cost?',
-        a: 'Starter is free. Professional and Enterprise add more tools. The figures on the pricing page are placeholders for now.',
+        a: 'Free events have no platform fee. For paid tickets there is a platform fee per order, set by the ticket total, plus a payment processing fee. The current amounts for India and the United States are on the Pricing & Fees page, and checkout shows every fee before payment. Selling tickets needs no paid plan.',
       },
       {
         q: 'Who pays the fees?',

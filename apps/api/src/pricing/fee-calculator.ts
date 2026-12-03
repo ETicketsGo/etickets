@@ -394,7 +394,7 @@ export interface FeeCalcResult {
  * the list happened to be sorted by amount. Once bands are ordered by scope it is not, and
  * "last in the list" charged a Rs 100 order under a band written for orders above Rs 2,000.
  */
-function resolveBookingTier(amountMinor: number, tiers: FeeTier[]): FeeTier | null {
+export function resolveBookingTier(amountMinor: number, tiers: FeeTier[]): FeeTier | null {
   for (const tier of tiers) {
     const underMax = tier.maxMinor === null || amountMinor <= tier.maxMinor;
     if (amountMinor >= tier.minMinor && underMax) return tier;

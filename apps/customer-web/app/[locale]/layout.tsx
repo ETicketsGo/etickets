@@ -29,7 +29,11 @@ import {
   siteRobots,
 } from '@/lib/seo';
 import { TITLE_TEMPLATE } from '@/lib/page-title';
-import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '@/lib/structured-data';
+import {
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd,
+  socialProfileUrls,
+} from '@/lib/structured-data';
 import { JsonLd } from '@/components/json-ld';
 
 const SITE_URL = canonicalSiteUrl();
@@ -111,6 +115,9 @@ const SITE_JSON_LD = [
     siteUrl: SITE_URL,
     operators: operatingEntitiesForJsonLd(),
     email: PUBLISHED_SUPPORT_EMAIL,
+    description: HOME_DESCRIPTION,
+    areaServed: ['India', 'United States'],
+    sameAs: socialProfileUrls(process.env.SOCIAL_PROFILE_URLS),
   }),
   buildWebSiteJsonLd({ siteUrl: SITE_URL }),
 ];

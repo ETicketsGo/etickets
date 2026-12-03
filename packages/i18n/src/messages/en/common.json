@@ -91,7 +91,7 @@
     "navLabel": "Platform",
     "features": "Features",
     "solutions": "Solutions",
-    "pricing": "Pricing",
+    "pricing": "Pricing & Fees",
     "forOrganizers": "For organizers",
     "forAttendees": "For attendees",
     "docs": "Docs",
@@ -108,7 +108,7 @@
     },
     "links": {
       "features": "Features",
-      "pricing": "Pricing",
+      "pricing": "Pricing & Fees",
       "solutions": "Solutions",
       "changelog": "Changelog",
       "browseEvents": "Browse events",
