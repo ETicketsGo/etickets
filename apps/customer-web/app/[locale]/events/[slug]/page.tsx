@@ -23,6 +23,14 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
   const { slug } = await params;
   const state = await prefetchPublic(async (client) => {
     const event = await client.fetchQuery(eventQuery(slug));
+    // An ended event sells nothing, so its add-ons and bundles are never asked for.
+    if (event.ended) {
+      await Promise.allSettled([
+        client.prefetchQuery(reviewsQuery(event.id)),
+        client.prefetchQuery(recommendationsQuery(event.id)),
+      ]);
+      return;
+    }
     await Promise.allSettled([
       client.prefetchQuery(addOnsQuery(event.id)),
       client.prefetchQuery(bundlesQuery(event.id)),

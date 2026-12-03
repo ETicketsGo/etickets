@@ -137,6 +137,30 @@ export function ticketSaleWindow(
   return { saleState: 'ON_SALE', salesStartAt: null };
 }
 
+/**
+ * Whether the event page may show this event at all.
+ *
+ * PUBLISHED, as before. And COMPLETED, which the worker sets on a published event once its
+ * last date is over, so a past event keeps its page (shown as ended, nothing for sale). A
+ * COMPLETED event stays hidden when it was never published, when an admin had paused it, or
+ * when its organizer is suspended: an event an admin took down must not come back on its own
+ * because its date passed. Draft, cancelled, paused and archived events stay hidden.
+ */
+export function publicOrEnded(event: {
+  status: string;
+  publishedAt?: Date | null;
+  pausedByAdminAt?: Date | null;
+  organization?: { status?: string | null } | null;
+}): boolean {
+  if (event.status === EventStatus.PUBLISHED) return true;
+  return (
+    event.status === EventStatus.COMPLETED &&
+    Boolean(event.publishedAt) &&
+    !event.pausedByAdminAt &&
+    event.organization?.status !== 'SUSPENDED'
+  );
+}
+
 @Injectable()
 export class PublicEventsService {
   constructor(
@@ -494,13 +518,36 @@ export class PublicEventsService {
         },
       },
     });
-    if (!event || event.status !== EventStatus.PUBLISHED) {
+    if (!event || !publicOrEnded(event)) {
       throw new AppException(
         ErrorCodes.EVENT_NOT_PUBLISHED,
         'Event not found or not available.',
         HttpStatus.NOT_FOUND,
       );
     }
+
+    /*
+      ── AN EVENT THAT HAS ENDED ───────────────────────────────────────────────────
+      The worker moves a published event to COMPLETED once its last date is over, and this
+      used to answer 404 for it: every shared link and every search result for last month's
+      gig became "Event not found", as if it had never existed. It now answers with the event
+      and `ended: true`, so the page can say "This event has ended" and offer nothing to buy.
+
+      A PUBLISHED event whose last date is over but which the worker has not reached yet is
+      ended too. `endedAt` is when its last date that was not cancelled finished.
+    */
+    const completed = event.status === EventStatus.COMPLETED;
+    const lastDate =
+      completed || event.sessions.length === 0
+        ? await this.prisma.eventSession.findFirst({
+            where: { eventId: event.id, status: { not: SessionStatus.CANCELLED } },
+            orderBy: { endsAt: 'desc' },
+            select: { endsAt: true },
+          })
+        : null;
+    const ended = completed || Boolean(lastDate && lastDate.endsAt < new Date());
+    // Nothing is offered for an ended event, whatever the sessions query found.
+    const sessions = ended ? [] : event.sessions;
 
     return {
       id: event.id,
@@ -559,7 +606,9 @@ export class PublicEventsService {
         a buyer reserve seats the payment step will refuse. Free tickets are unaffected.
       */
       paidSalesReady: await this.paidSalesReady(event),
-      sessions: event.sessions.map((s) => ({
+      ended,
+      endedAt: ended && lastDate ? lastDate.endsAt : null,
+      sessions: sessions.map((s) => ({
         id: s.id,
         startsAt: s.startsAt,
         endsAt: s.endsAt,

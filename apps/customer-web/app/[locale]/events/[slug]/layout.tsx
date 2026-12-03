@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/json-ld';
-import { alternatesFor, localizedPath, shareCards, type ShareImage } from '@/lib/seo';
+import { alternatesFor, endedRobots, localizedPath, shareCards, type ShareImage } from '@/lib/seo';
 import {
   buildBreadcrumbJsonLd,
   buildEventJsonLd,
@@ -26,6 +26,10 @@ import { runtimeValue } from '@eticketsgo/web-kit/runtime-config';
  * and the title is only knowable by asking. The fetch is cached by Next for an hour (and the
  * metadata and the layout share the one cached answer), so the cost is one request per event
  * per hour rather than one per visit.
+ *
+ * An event that has ended answers 200 with `ended: true` (it used to be a 404, so every old
+ * link and search result for a past event led to "Event not found"). The page says it has
+ * ended and sells nothing; the metadata asks search engines not to index it.
  *
  * A definite 404 from the API is a 404 here too, so a mistyped or unpublished event is not a
  * "soft 404" page answering 200. A network failure is NOT a 404: the page falls back to a
@@ -70,6 +74,8 @@ export async function generateMetadata({
   return {
     title: event.title,
     ...(description ? { description } : {}),
+    // An ended event: kept out of search results, its links still followed. See `endedRobots`.
+    ...(event.ended ? { robots: endedRobots() } : {}),
     alternates: alternatesFor(locale, path),
     ...shareCards({
       locale,
