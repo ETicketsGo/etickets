@@ -318,20 +318,20 @@ function Calculator({ schedule: s }: { schedule: PublicFeeSchedule }) {
                 value={m(result.paymentProcessingMinor)}
                 testId="fee-processing"
               />
-              <div className="border-t border-brand-line pt-2">
-                <Row
-                  label="Total before tax"
-                  value={m(result.totalBeforeTaxMinor)}
-                  strong
-                  testId="fee-total"
-                />
-              </div>
-              <p className="pt-2 text-brand-meta text-brand-ink-3">
-                An estimate from the published schedule. Taxes, a regional band, or a fee the
-                organizer absorbs or has reduced can change the amount; checkout shows the exact
-                total before you pay.
-              </p>
+              <Row
+                label="Total before tax"
+                value={m(result.totalBeforeTaxMinor)}
+                strong
+                testId="fee-total"
+              />
             </dl>
+          )}
+          {result && !error && (
+            <p className="pt-3 text-brand-meta text-brand-ink-3">
+              An estimate from the published schedule. Taxes, a regional band, or a fee the
+              organizer absorbs or has reduced can change the amount; checkout shows the exact total
+              before you pay.
+            </p>
           )}
         </div>
       </div>
@@ -351,7 +351,10 @@ function Row({
   testId?: string;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-4">
+    // One <div> per pair, directly inside the <dl>: the only grouping a description list allows.
+    <div
+      className={`flex items-baseline justify-between gap-4 ${strong ? 'border-t border-brand-line pt-2' : ''}`}
+    >
       <dt className={strong ? 'font-semibold text-brand-ink' : 'text-brand-ink-2'}>{label}</dt>
       <dd
         className={`tabular-nums ${strong ? 'font-semibold text-brand-ink' : 'text-brand-ink'}`}
