@@ -178,8 +178,8 @@ export default async function PricingPage({
                 'Yes. An order with nothing to pay has no platform fee and no payment processing fee. In an order that mixes free and paid tickets, the per-ticket part of the fee counts paid tickets only.',
               ],
               [
-                'Why does the band depend on the order, not each ticket?',
-                'The platform fee band is chosen by the total of the tickets in the order after any discount, and a per-ticket amount is then charged for each paid ticket. The calculator above shows how a given order is charged.',
+                'Is the fee worked out per ticket or per order?',
+                'Per ticket. Each paid ticket falls in the band for its own price, after its share of any discount, so an order with tickets at different prices can use more than one band. A percentage is taken only of the tickets in its band. The calculator above shows how a given order is charged.',
               ],
               [
                 "Which country's fees apply to me?",

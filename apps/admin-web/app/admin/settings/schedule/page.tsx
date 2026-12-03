@@ -662,8 +662,9 @@ export default function FeeScheduleDraftPage() {
             <Card title={`Fee preview - ${draft.preview.place}`}>
               <p className="mb-2 text-sm text-text-secondary">
                 The booking fee for sample orders, worked out by the same calculation checkout uses.
-                Payment processing and tax are not included. A fee policy for one event or organizer
-                still replaces these where it applies.
+                Each paid ticket is banded by its own price; a sample order is read as tickets of
+                equal price. Payment processing and tax are not included. A fee policy for one event
+                or organizer still replaces these where it applies.
               </p>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">

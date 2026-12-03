@@ -119,8 +119,8 @@ function ScheduleTable({ schedule: s }: { schedule: PublicFeeSchedule }) {
           Platform fee in {s.countryName} ({s.currency})
         </h3>
         <p className="mt-1 text-brand-meta text-brand-ink-3">
-          The band is chosen by the order&apos;s ticket total after any discount. Free events have
-          no platform fee.
+          Each paid ticket is charged by the band for its own price, after any discount. Free
+          tickets and free events have no platform fee.
         </p>
       </div>
       <div
@@ -136,7 +136,7 @@ function ScheduleTable({ schedule: s }: { schedule: PublicFeeSchedule }) {
                 scope="col"
                 className="px-4 py-3 sm:px-5 text-brand-meta font-semibold text-brand-ink-3"
               >
-                Ticket total of the order
+                Ticket price
               </th>
               <th
                 scope="col"
