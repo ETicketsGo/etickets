@@ -37,6 +37,9 @@ const CUSTOMER_PUBLIC = [
   '/docs',
   '/docs/api',
   '/events',
+  // City landing pages: one that may have events, and one that has none (the noindex state).
+  '/events/in/india/bengaluru',
+  '/events/in/united-states/nowhere-city',
   '/explore',
   '/faq',
   '/features',

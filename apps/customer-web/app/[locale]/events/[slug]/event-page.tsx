@@ -87,6 +87,7 @@ import {
 } from '@/components/booking-brand';
 import { useEventPlace } from '@/lib/event-place';
 import { eventKind } from '@/lib/event-kind';
+import { cityPagePath } from '@/lib/city-pages';
 
 export function EventDetailPage() {
   // `tx` is the shared vocabulary (Free, Sold out); `sf` is storefront copy.
@@ -572,6 +573,9 @@ export function EventDetailPage() {
     clock, printed the reader's own time here and the venue's on the confirmation.
   */
   const zone = sessionZone(session, event);
+  // Not for an online event: its venue is a time zone, not a city to go to.
+  const cityPath =
+    event.attendanceMode === 'ONLINE' ? null : cityPagePath(event.venue.city, event.venue.country);
 
   /*
     Every image the organizer gave, cover first — or just the cover from an API that predates
@@ -1072,6 +1076,17 @@ export function EventDetailPage() {
                   {sf('event.getDirections')}
                   <span className="sr-only">{sf('event.opensInNewTab')}</span>
                 </a>
+                {/* The city's own page of events, for an event that happens in one. */}
+                {cityPath ? (
+                  <p className="mt-4">
+                    <Link
+                      href={cityPath}
+                      className={`text-brand-ui font-semibold text-brand-ink underline decoration-brand-line-strong underline-offset-4 hover:text-brand-gold-text ${BRAND_FOCUS}`}
+                    >
+                      {sf('event.moreInCity', { city: event.venue.city })}
+                    </Link>
+                  </p>
+                ) : null}
               </section>
               <OrganizerCard organizer={event.organizer} />
             </div>

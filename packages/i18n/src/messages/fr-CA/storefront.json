@@ -43,6 +43,7 @@
     "venueHeading": "Lieu",
     "organizerHeading": "Organisateur",
     "getDirections": "Itinéraire",
+    "moreInCity": "Plus d'événements à {city}",
     "selectTickets": "Choisir vos billets",
     "platformFee": "Frais de service",
     "platformFeeInclusive": "Frais de service (TPS de {rate} incluse)",
@@ -1304,5 +1305,25 @@
       "body": "Votre remboursement de {amount} prend plus de temps que prevu. Notre equipe est informee et s'en occupe. Contactez le soutien si vous avez des questions, en citant la reference ci-dessous."
     },
     "refundRef": "Reference du remboursement : {refundId}"
+  },
+  "cityPage": {
+    "eyebrow": "Événements par ville",
+    "heading": "Événements à {city}",
+    "metaTitle": "Événements à {city}, {country}",
+    "summary": "{count, plural, one {# événement à venir} other {# événements à venir}} à {city}, {country}.",
+    "metaDescription": "{count, plural, one {# événement à venir} other {# événements à venir}} à {city}, {country} : {categories}. Consultez les dates et les lieux et réservez vos billets sur ETicketsGo.",
+    "metaDescriptionEmpty": "Il n'y a aucun événement à venir à {city}, {country} sur ETicketsGo pour le moment.",
+    "factsLabel": "Les événements à {city} en bref",
+    "countLabel": "Événements à venir",
+    "datesLabel": "Dates",
+    "dateRange": "du {from} au {to}",
+    "categoriesLabel": "Catégories",
+    "venuesLabel": "Lieux",
+    "tally": "{name} ({count})",
+    "listHeading": "Événements à venir à {city}",
+    "emptyTitle": "Aucun événement à venir à {city}",
+    "emptyHint": "Rien n'est en vente à {city} pour le moment. Consultez les événements ailleurs.",
+    "browseAll": "Voir tous les événements",
+    "moreShown": "Affichage des {shown} premiers événements."
   }
 }
