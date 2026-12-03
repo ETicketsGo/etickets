@@ -13,7 +13,6 @@ import {
   calculateFees,
   DEFAULT_PAYMENT_FEE_BPS,
   feeTierFromRule,
-  resolveBookingTier,
   type FeeTierType,
 } from './fee-calculator';
 import { scheduleFingerprint } from './fee-schedule-fingerprint';
@@ -64,8 +63,8 @@ export interface PublicFeeSchedule {
   currency: string;
   /** False when no band is published for this market; the page then says so and estimates nothing. */
   configured: boolean;
-  /** Which amount picks the band. The engine has only ever used the order's net subtotal. */
-  bandBasis: 'ORDER_SUBTOTAL_AFTER_DISCOUNT';
+  /** Which amount picks the band: each ticket's own price (since 2026-12-03). */
+  bandBasis: 'TICKET_PRICE';
   bands: PublicFeeBand[];
   /** Bands for a single state or region exist, and win over these where they apply. */
   hasRegionalBands: boolean;
@@ -88,8 +87,10 @@ export interface PublicFeeEstimate {
   paymentProcessingMinor: number;
   /** What the attendee pays before tax when the event passes fees on. */
   totalBeforeTaxMinor: number;
-  /** The band that priced it, or null for an order with nothing to pay. */
+  /** The band that priced it when one band priced every ticket; null otherwise. */
   band: PublicFeeBand | null;
+  /** Every band that priced part of the order, with its tickets and what it charged. */
+  bands: { band: PublicFeeBand; ticketCount: number; feeMinor: number }[];
   scheduleVersion: string;
   excludes: ('TAX' | 'EVENT_OR_ORGANIZER_FEE_POLICY' | 'REGIONAL_BAND' | 'REGULATED_CINEMA_CAP')[];
 }
@@ -154,7 +155,7 @@ export class PublicFeesService {
       countryName: market.name,
       currency: market.currency,
       configured: national.length > 0,
-      bandBasis: 'ORDER_SUBTOTAL_AFTER_DISCOUNT',
+      bandBasis: 'TICKET_PRICE',
       bands: [...national].sort((a, b) => a.minMinor - b.minMinor).map(publicBand),
       hasRegionalBands,
       paymentProcessingBps: DEFAULT_PAYMENT_FEE_BPS,
@@ -188,10 +189,13 @@ export class PublicFeesService {
       tiers,
       ticketCount: paidTickets,
       currency: market.currency,
+      lines: input.lines,
     });
-    // The band `calculateFees` charged: the same resolver, nearest-band fallback included.
-    const band =
-      fees.netSubtotalMinor === 0 ? null : resolveBookingTier(fees.netSubtotalMinor, tiers);
+    const bands = (fees.feeBands ?? []).map((p) => ({
+      band: publicBand({ ...p.tier, feeType: p.tier.type, feePercentBps: p.tier.percentBps }),
+      ticketCount: p.ticketCount,
+      feeMinor: p.feeMinor,
+    }));
     return {
       country: market.code,
       currency: market.currency,
@@ -202,9 +206,8 @@ export class PublicFeesService {
       platformFeeMinor: fees.bookingFeeMinor,
       paymentProcessingMinor: fees.paymentFeeMinor,
       totalBeforeTaxMinor: fees.netSubtotalMinor + fees.customerFeeMinor,
-      band: band
-        ? publicBand({ ...band, feeType: band.type, feePercentBps: band.percentBps })
-        : null,
+      band: bands.length === 1 ? bands[0].band : null,
+      bands,
       scheduleVersion: scheduleFingerprint(rows),
       excludes: ['TAX', 'EVENT_OR_ORGANIZER_FEE_POLICY', 'REGIONAL_BAND', 'REGULATED_CINEMA_CAP'],
     };

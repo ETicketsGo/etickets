@@ -874,7 +874,7 @@ export interface PublicFeeSchedule {
   countryName: string;
   currency: string;
   configured: boolean;
-  bandBasis: 'ORDER_SUBTOTAL_AFTER_DISCOUNT';
+  bandBasis: 'TICKET_PRICE';
   bands: PublicFeeBand[];
   hasRegionalBands: boolean;
   paymentProcessingBps: number;
@@ -891,7 +891,10 @@ export interface PublicFeeEstimate {
   platformFeeMinor: number;
   paymentProcessingMinor: number;
   totalBeforeTaxMinor: number;
+  /** The band that priced it when one band priced every ticket; null otherwise. */
   band: PublicFeeBand | null;
+  /** Every band that priced part of the order (each ticket is banded by its own price). */
+  bands: { band: PublicFeeBand; ticketCount: number; feeMinor: number }[];
   scheduleVersion: string;
   excludes: string[];
 }

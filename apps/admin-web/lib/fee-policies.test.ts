@@ -75,7 +75,7 @@ describe('the terms in words', () => {
   it('says what each kind of policy does', () => {
     expect(termsLabel({ ...terms, kind: 'WAIVE' })).toBe('Fee waived');
     expect(termsLabel({ ...terms, kind: 'FIXED', feeMinor: 1000, currency: 'INR' })).toBe(
-      'Fixed fee 10.00 INR',
+      'Fixed fee 10.00 INR per order',
     );
     expect(termsLabel({ ...terms, kind: 'PERCENT', percentBps: 500 })).toBe('5%');
     expect(
