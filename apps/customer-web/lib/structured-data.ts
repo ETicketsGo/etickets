@@ -309,28 +309,6 @@ export function buildEventJsonLd(
   });
 }
 
-/** `SOCIAL_PROFILE_URLS`: comma-separated https URLs of the brand's own profiles. */
-export function socialProfileUrls(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((u) => u.trim())
-    .filter((u) => /^https:\/\/[^\s,]+$/.test(u));
-}
-
-/** Home > Events > the event: the trail a search result can show instead of a bare URL. */
-export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]): JsonLd {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: items.map((item, i) => ({
-      '@type': 'ListItem',
-      position: i + 1,
-      name: item.name,
-      item: item.url,
-    })),
-  };
-}
-
 /**
  * An image URL a crawler can fetch: a stored path made absolute on the API, and an absolute
  * URL pointing at OUR image routes moved onto the current API host (a stored poster URL can name
@@ -441,5 +419,27 @@ export function buildOrganizerJsonLd(
     ...(logo ? { logo } : {}),
     ...(description ? { description } : {}),
     ...(sameAs.length ? { sameAs } : {}),
+  };
+}
+
+/** `SOCIAL_PROFILE_URLS`: comma-separated https URLs of the brand's own profiles. */
+export function socialProfileUrls(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter((u) => /^https:\/\/[^\s,]+$/.test(u));
+}
+
+/** Home > Events > the event: the trail a search result can show instead of a bare URL. */
+export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: item.name,
+      item: item.url,
+    })),
   };
 }
