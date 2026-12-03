@@ -27,7 +27,8 @@ const ROOT = join(__dirname, '..');
 const BRAND_FILES = [
   'app/[locale]/explore/explore-page.tsx',
   'app/[locale]/movies/movies-page.tsx',
-  'app/[locale]/movies/[slug]/page.tsx',
+  // The client half; `page.tsx` beside it only reads the film on the server and renders this.
+  'app/[locale]/movies/[slug]/movie-page.tsx',
   'app/[locale]/account/tickets/page.tsx',
   'app/[locale]/account/tickets/[ticketId]/page.tsx',
   'components/storefront-brand.tsx',
@@ -82,7 +83,6 @@ const BRAND_FILES = [
     'sell',
     'customers',
     'organizers',
-    'organizers/[id]',
     'faq',
     'changelog',
     'blog',
@@ -102,6 +102,8 @@ const BRAND_FILES = [
     'help/contact',
     'help/feature',
   ].map((route) => `app/[locale]/${route}/page.tsx`),
+  // The organizer profile's client half (`page.tsx` beside it reads it on the server).
+  'app/[locale]/organizers/[id]/organizer-page.tsx',
   'components/marketing/kit.tsx',
   'components/marketing/blocks.tsx',
   'components/marketing/landing.tsx',

@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { CUSTOMER, apiLogin, seedBrowserAuth } from './helpers';
+import { CUSTOMER, apiLogin, browserFetchesStorefrontData, seedBrowserAuth } from './helpers';
 
 /**
  * Film ratings: the poster strip, the hero chip, the ratings section and the rate panel.
@@ -70,6 +70,15 @@ async function openFilm(page: Page) {
 }
 
 test.describe('film ratings', () => {
+  /*
+    These journeys edit the API's answers in the browser (page.route). The film page now reads
+    its screenings on the server when it knows the visitor's place, which a stand-in cannot
+    reach, so the reads are left to the browser here.
+  */
+  test.beforeEach(async ({ context }) => {
+    await browserFetchesStorefrontData(context);
+  });
+
   // The storefront refetches its lists; a rewrite still in flight when a test ends must not fail the next one.
   test.afterEach(async ({ page }) => {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
