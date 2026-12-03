@@ -349,7 +349,7 @@ export function termsLabel(
   >,
 ): string {
   if (p.kind === 'WAIVE') return 'Fee waived';
-  if (p.kind === 'FIXED') return `Fixed fee ${plainAmount(p.feeMinor ?? 0, p.currency)}`;
+  if (p.kind === 'FIXED') return `Fixed fee ${plainAmount(p.feeMinor ?? 0, p.currency)} per order`;
   const pct = `${bpsToPercent(p.percentBps ?? 0)}%`;
   const exp = currencyExponent(p.currency);
   const n = (minor: number) => (minor / 10 ** exp).toFixed(exp);
@@ -406,7 +406,7 @@ export const STATUS_TONE: Record<
 
 export const KIND_LABEL: Record<FeePolicyKind, string> = {
   WAIVE: 'Waive the booking fee',
-  FIXED: 'Fixed booking fee',
+  FIXED: 'Fixed booking fee per order',
   PERCENT: 'Percentage booking fee',
   COMBINED: 'Percentage plus a fixed fee per ticket',
   FIXED_PER_TICKET: 'Fixed fee per ticket',

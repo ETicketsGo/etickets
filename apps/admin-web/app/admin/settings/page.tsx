@@ -189,8 +189,9 @@ export default function AdminSettings() {
       <Card title="How booking fees resolve">
         <ul className="list-disc space-y-1 pl-5 text-xs text-text-muted">
           <li>
-            Fees are matched per <strong>currency</strong>, then by the first band whose range
-            contains the order subtotal.
+            Fees are matched per <strong>currency</strong>, then each paid ticket by the first band
+            whose range contains <strong>that ticket&apos;s price</strong> (after its share of any
+            discount). A percentage is taken only of the tickets in its band.
           </li>
           <li>
             To change a schedule, start a <strong>draft</strong>. A draft can have gaps and overlaps
