@@ -24,7 +24,7 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: ETGSpace.md) {
                         Text("You're browsing as a guest").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
                         if container.auth.sessionExpired {
-                            Text("Your session ended. Please sign in again.")
+                            Text(container.auth.sessionEndNotice ?? "Your session ended. Please sign in again.")
                                 .font(ETGFont.subheadline).foregroundStyle(ETGColor.critical)
                         }
                         Button("Sign in or create account") { container.auth.isPresentingSignIn = true }

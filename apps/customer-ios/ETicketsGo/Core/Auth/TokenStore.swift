@@ -20,6 +20,9 @@ struct StoredSession: Codable, Equatable, Sendable, CustomStringConvertible {
     let tokens: TokenPair
     let identity: String
     var user: AuthenticatedUser?
+    /// When `tokens.refreshToken` was sent to /auth/refresh with no answer recorded (see
+    /// AuthSession). Optional, so a session saved by an older build still decodes.
+    var refreshPendingSince: Date? = nil
 
     var description: String { "StoredSession(identity: <redacted>, tokens: <redacted>)" }
 }
