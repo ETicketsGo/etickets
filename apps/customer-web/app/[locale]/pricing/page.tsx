@@ -1,220 +1,197 @@
+import { cookies } from 'next/headers';
+import { marketFor } from '@eticketsgo/shared-types';
+import { api as wk } from '@eticketsgo/web-kit/server';
+import type { PublicFeeSchedule } from '@eticketsgo/web-kit';
+import { Link } from '@/i18n/navigation';
 import { localizedMetadata } from '@/lib/seo';
-import { Check, Minus } from 'lucide-react';
+import { serverCitySeed } from '@/lib/city-seed';
 import {
   Container,
   Section,
   SectionHeading,
-  CheckItem,
   CtaBand,
-  MK_PRIMARY,
-  MK_SECONDARY,
+  MK_LINK,
+  MK_PANEL,
 } from '@/components/marketing/kit';
-import { PageHero, NoticeBanner } from '@/components/marketing/blocks';
+import { PageHero } from '@/components/marketing/blocks';
 import { BrandPage } from '@/components/storefront-brand';
+import { FeesExplorer } from './fees-explorer';
 
 export const generateMetadata = localizedMetadata('/pricing', {
-  title: 'Pricing',
+  title: 'Pricing & Fees',
   description:
-    'Starter, Professional and Enterprise plans for event organizers. The figures are placeholders while we set the real prices.',
+    'Ticket fees on ETicketsGo in India (INR) and the United States (USD): no platform fee on free events, the current platform fee bands, payment processing, taxes, and who pays them.',
 });
 
-const PLANS = [
-  {
-    name: 'Starter',
-    price: 'Free',
-    note: 'to get started',
-    blurb: 'For your first events and small on-sales.',
-    features: [
-      'Unlimited events',
-      'Core ticketing',
-      'QR check-in',
-      'Basic reports',
-      'Email support',
-    ],
-    cta: { href: '/register?intent=organizer', label: 'Start free' },
-  },
-  {
-    name: 'Professional',
-    price: 'From 2%',
-    note: 'per ticket',
-    blurb: 'For organizers who sell regularly.',
-    features: [
-      'Everything in Starter',
-      'Reserved seating',
-      'Coupons and promotions',
-      'Offline check-in',
-      'Full analytics + CSV export',
-      'Priority support',
-    ],
-    cta: { href: '/register?intent=organizer', label: 'Choose Professional' },
-    featured: true,
-  },
-  {
-    name: 'Enterprise',
-    price: 'Custom',
-    note: 'talk to us',
-    blurb: 'For venues, chains, and high-volume sellers.',
-    features: [
-      'Everything in Professional',
-      'Multi-provider payment routing',
-      'Dedicated onboarding',
-      'SLA and priority support',
-      'Advanced controls and audit log',
-    ],
-    cta: { href: '/contact', label: 'Contact sales' },
-  },
-];
+/** Written only when the reader picked a city (web-kit `rememberSelectedMarket`). */
+const SELECTED_MARKET_COOKIE = 'etg_selected_market';
 
-const MATRIX: {
-  label: string;
-  starter: boolean | string;
-  pro: boolean | string;
-  ent: boolean | string;
-}[] = [
-  { label: 'Unlimited events', starter: true, pro: true, ent: true },
-  { label: 'Tiered ticket types', starter: true, pro: true, ent: true },
-  { label: 'QR check-in', starter: true, pro: true, ent: true },
-  { label: 'Reserved seating', starter: false, pro: true, ent: true },
-  { label: 'Coupons and promotions', starter: false, pro: true, ent: true },
-  { label: 'Offline gate check-in', starter: false, pro: true, ent: true },
-  { label: 'Analytics + CSV export', starter: 'Basic', pro: 'Full', ent: 'Full' },
-  { label: 'Multi-provider payments', starter: false, pro: false, ent: true },
-  { label: 'Dedicated onboarding', starter: false, pro: false, ent: true },
-  { label: 'Support', starter: 'Email', pro: 'Priority', ent: 'SLA' },
-];
-
-function Cell({ v }: { v: boolean | string }) {
-  if (v === true)
-    return <Check className="mx-auto h-4 w-4 text-brand-positive" aria-label="Included" />;
-  if (v === false)
-    return <Minus className="mx-auto h-4 w-4 text-brand-ink-3" aria-label="Not included" />;
-  return <span className="text-brand-meta font-medium text-brand-ink-2">{v}</span>;
+/**
+ * Which market to show first: the URL, then a city the reader chose, then where the storefront
+ * placed them (cookie or first-visit guess), then the first published market. Informational
+ * only - checkout prices in the EVENT's market, never this one.
+ */
+async function initialMarket(
+  explicit: string | undefined,
+  codes: string[],
+): Promise<{ code: string; explicit: boolean }> {
+  const pick = (v: string | null | undefined) => {
+    const code = v ? marketFor(decodeURIComponent(v))?.code : undefined;
+    return code && codes.includes(code) ? code : null;
+  };
+  const fromUrl = pick(explicit);
+  if (fromUrl) return { code: fromUrl, explicit: true };
+  let chosen: string | null = null;
+  try {
+    chosen = pick((await cookies()).get(SELECTED_MARKET_COOKIE)?.value);
+  } catch {
+    /* no cookie store here */
+  }
+  if (chosen) return { code: chosen, explicit: false };
+  const seeded = pick((await serverCitySeed()).country);
+  return { code: seeded ?? codes[0] ?? 'IN', explicit: false };
 }
 
-export default function PricingPage() {
+async function loadSchedules(): Promise<PublicFeeSchedule[] | null> {
+  try {
+    return await wk.request<PublicFeeSchedule[]>('/public/fees', { auth: false });
+  } catch {
+    return null;
+  }
+}
+
+const CHARGES: { title: string; body: string }[] = [
+  {
+    title: 'Platform fee',
+    body: "What ETicketsGo charges for selling and delivering a ticket. It follows the published bands above, for the event's country and currency, and is never charged on a free event.",
+  },
+  {
+    title: 'Payment processing',
+    body: 'Covers taking the payment by card, UPI or wallet. It is its own line at checkout and is not part of the platform fee. A platform fee waiver does not remove it.',
+  },
+  {
+    title: 'Taxes',
+    body: "Added where the law requires, based on the event's location and the type of ticket, and shown as separate lines at checkout. In India, GST can apply to the ticket and to the fees.",
+  },
+  {
+    title: 'Organizer plans',
+    body: 'Selling tickets needs no paid plan. The optional Pro and Premium plans add marketing tools; organizers see their prices in the organizer console before subscribing. A plan is paid by the organizer and is never added to a ticket.',
+  },
+];
+
+const WHO_PAYS: { title: string; body: string }[] = [
+  {
+    title: 'The attendee pays',
+    body: 'The fees are added on top of the ticket price. The buyer sees each one, by name, before paying.',
+  },
+  {
+    title: 'The organizer absorbs them',
+    body: "The buyer pays the ticket price only. The fees come out of the organizer's payout instead.",
+  },
+  {
+    title: 'Split',
+    body: "The fees are shared 50/50 between the buyer and the organizer. Checkout shows the buyer's half.",
+  },
+  {
+    title: 'Reduced or waived',
+    body: 'By agreement, ETicketsGo can lower or waive the platform fee for an organizer or an event. A reduction only ever lowers the fee, and checkout shows the amount that applies.',
+  },
+];
+
+export default async function PricingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ country?: string | string[] }>;
+}) {
+  const sp = await searchParams;
+  const asked = Array.isArray(sp.country) ? sp.country[0] : sp.country;
+  const schedules = await loadSchedules();
+  const start = await initialMarket(
+    asked,
+    (schedules ?? []).map((s) => s.country),
+  );
+
   return (
     <BrandPage>
       <PageHero
-        eyebrow="Pricing"
-        title="Plans and prices"
-        lead="Start on the free plan. Move up when you need reserved seating or offline check-in."
+        eyebrow="Pricing & Fees"
+        title="What a ticket costs, before you pay"
+        lead="Free events are free. On paid tickets, every fee is shown by name before payment. These are the fees we charge today in India and the United States."
       />
 
       <Section>
-        <Container>
-          <div className="mx-auto max-w-4xl">
-            <NoticeBanner>
-              The figures below are <strong>placeholders</strong>. We have not set the real plans or
-              rates yet.
-            </NoticeBanner>
-          </div>
-          <div className="mx-auto mt-12 grid max-w-5xl gap-6 lg:grid-cols-3">
-            {PLANS.map((p) => (
-              <div
-                key={p.name}
-                className={`relative flex flex-col rounded-brand-card border p-7 ${
-                  p.featured
-                    ? 'border-brand-ink bg-brand-surface ring-1 ring-brand-ink'
-                    : 'border-brand-line bg-brand-surface'
-                }`}
-              >
-                {p.featured && (
-                  <span className="absolute -top-3 left-7 rounded-full bg-brand-action px-3 py-1 text-brand-meta font-semibold text-brand-on-action">
-                    Most popular
-                  </span>
-                )}
-                <h2 className="font-brand-display text-brand-d3 text-brand-ink">{p.name}</h2>
-                <div className="mt-3 flex items-baseline gap-1.5">
-                  <span className="font-brand-display text-brand-figure text-brand-ink">
-                    {p.price}
-                  </span>
-                  <span className="text-brand-meta text-brand-ink-3">{p.note}</span>
-                </div>
-                <p className="mt-2 text-brand-ui text-brand-ink-2">{p.blurb}</p>
-                <ul className="mt-6 flex-1 space-y-2.5">
-                  {p.features.map((f) => (
-                    <CheckItem key={f}>{f}</CheckItem>
-                  ))}
-                </ul>
-                <a href={p.cta.href} className={`mt-7 ${p.featured ? MK_PRIMARY : MK_SECONDARY}`}>
-                  {p.cta.label}
-                </a>
+        <Container className="max-w-5xl">
+          {schedules ? (
+            <FeesExplorer
+              schedules={schedules}
+              initialCountry={start.code}
+              explicit={start.explicit}
+            />
+          ) : (
+            <div className={`${MK_PANEL} p-6 text-brand-ui text-brand-ink-2`} role="status">
+              The current fee schedule could not be loaded. Every fee on an order is shown in full
+              at checkout before you pay.
+            </div>
+          )}
+        </Container>
+      </Section>
+
+      <Section className="border-t border-brand-line bg-brand-sunken">
+        <Container className="max-w-5xl">
+          <SectionHeading eyebrow="On your receipt" title="What each charge is" />
+          <div className="mt-10 grid gap-5 sm:grid-cols-2">
+            {CHARGES.map((c) => (
+              <div key={c.title} className={`${MK_PANEL} p-6`}>
+                <h3 className="font-brand-display text-brand-d3 text-brand-ink">{c.title}</h3>
+                <p className="mt-2 text-brand-ui leading-relaxed text-brand-ink-2">{c.body}</p>
               </div>
             ))}
           </div>
         </Container>
       </Section>
 
-      <Section className="border-t border-brand-line bg-brand-sunken">
-        <Container>
-          <SectionHeading eyebrow="Compare" title="Compare plans" />
-          {/*
-            Focusable and named, because on a phone the table scrolls sideways inside this box
-            and a keyboard user could not reach the columns past the edge (axe
-            scrollable-region-focusable).
-          */}
-          <div
-            className="mx-auto mt-10 max-w-4xl overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-focus"
-            tabIndex={0}
-            role="region"
-            aria-label="Compare plans"
-          >
-            <table className="w-full min-w-[560px] border-collapse text-left">
-              <thead>
-                <tr className="border-b border-brand-line">
-                  <th className="py-3 pr-4 text-brand-ui font-semibold text-brand-ink">Feature</th>
-                  <th className="px-4 py-3 text-center text-brand-ui font-semibold text-brand-ink">
-                    Starter
-                  </th>
-                  <th className="px-4 py-3 text-center text-brand-ui font-semibold text-brand-ink">
-                    Professional
-                  </th>
-                  <th className="px-4 py-3 text-center text-brand-ui font-semibold text-brand-ink">
-                    Enterprise
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {MATRIX.map((row) => (
-                  <tr key={row.label} className="border-b border-brand-line">
-                    <td className="py-3 pr-4 text-brand-ui text-brand-ink-2">{row.label}</td>
-                    <td className="px-4 py-3 text-center">
-                      <Cell v={row.starter} />
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Cell v={row.pro} />
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <Cell v={row.ent} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <Section className="border-t border-brand-line">
+        <Container className="max-w-5xl">
+          <SectionHeading
+            eyebrow="For organizers"
+            title="Who pays the fees"
+            lead="The organizer decides for each event."
+          />
+          <div className="mt-10 grid gap-5 sm:grid-cols-2">
+            {WHO_PAYS.map((c) => (
+              <div key={c.title} className={`${MK_PANEL} p-6`}>
+                <h3 className="font-brand-display text-brand-d3 text-brand-ink">{c.title}</h3>
+                <p className="mt-2 text-brand-ui leading-relaxed text-brand-ink-2">{c.body}</p>
+              </div>
+            ))}
           </div>
         </Container>
       </Section>
 
       <Section className="border-t border-brand-line">
         <Container className="max-w-3xl">
-          <SectionHeading eyebrow="Pricing FAQ" title="Common questions" />
+          <SectionHeading eyebrow="Questions" title="Fee questions" />
           <div className="mt-10 divide-y divide-brand-line rounded-brand-card border border-brand-line bg-brand-surface">
             {[
               [
-                'How are fees charged?',
-                'A booking fee and a payment-processing fee can apply. Which ones depends on your plan and the fee mode you chose for the event. The buyer always sees the full total before paying.',
+                'Are free events really free?',
+                'Yes. An order with nothing to pay has no platform fee and no payment processing fee. In an order that mixes free and paid tickets, the per-ticket part of the fee counts paid tickets only.',
               ],
               [
-                'Who pays the fees?',
-                'You choose per event. The customer pays them, you absorb them, or you split them.',
+                'Why does the band depend on the order, not each ticket?',
+                'The platform fee band is chosen by the total of the tickets in the order after any discount, and a per-ticket amount is then charged for each paid ticket. The calculator above shows how a given order is charged.',
               ],
               [
-                'When do I get paid?',
-                'Your money settles to your verified merchant account on your payout schedule. Fees, refunds and chargebacks come off first.',
+                "Which country's fees apply to me?",
+                "The event's. An event in India is priced in rupees under the India fees, and an event in the United States in dollars under the US fees, wherever you are browsing from.",
               ],
               [
-                'Is there a contract?',
-                'Starter and Professional are self-serve, with no long-term contract. Enterprise terms are agreed with our team.',
+                'Can the fee at checkout differ from the calculator?',
+                'Yes, and checkout is always the amount you pay. Taxes, a state or regional fee band, a regulated cap on cinema booking fees, or a fee the organizer absorbs or has had reduced are applied there.',
+              ],
+              [
+                'Do I get the fees back with a refund?',
+                'If you ask for a refund, you get back the ticket price and the tax on it; the fees are not refunded. If the event is cancelled, you get back everything you paid, fees included. The refund policy has the details.',
               ],
             ].map(([q, a]) => (
               <details
@@ -234,17 +211,32 @@ export default function PricingPage() {
               </details>
             ))}
           </div>
+          <p className="mt-6 text-brand-ui text-brand-ink-2">
+            Read the{' '}
+            <Link className={MK_LINK} href="/refunds">
+              refund policy
+            </Link>
+            , the{' '}
+            <Link className={MK_LINK} href="/terms">
+              terms
+            </Link>{' '}
+            and the{' '}
+            <Link className={MK_LINK} href="/faq">
+              FAQ
+            </Link>
+            .
+          </p>
         </Container>
       </Section>
 
       <Section className="border-t border-brand-line">
         <CtaBand
-          title="Start free, upgrade when you're ready"
-          lead="You do not need a card to look around."
-          primaryHref="/register"
-          primaryLabel="Create your account"
+          title="Sell your first event"
+          lead="Create an account and set up an event. You only pay fees when you sell paid tickets."
+          primaryHref="/register?intent=organizer"
+          primaryLabel="Get started"
           secondaryHref="/contact"
-          secondaryLabel="Talk to sales"
+          secondaryLabel="Talk to us"
         />
       </Section>
     </BrandPage>

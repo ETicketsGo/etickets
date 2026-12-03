@@ -32,7 +32,6 @@ export const STATIC_ROUTES = [
   '/contact',
   '/faq',
   '/docs',
-  '/blog',
   '/changelog',
   '/legal',
   '/cookies',

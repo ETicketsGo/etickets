@@ -27,6 +27,15 @@ export function buildOrganizationJsonLd(input: {
    * `legalName` where the page cannot know which market the reader is in.
    */
   operators?: { legalName: string; country: string }[];
+  /** What the brand is, in one sentence (the home page description). */
+  description?: string | null;
+  /** The countries the brand sells in, by name. */
+  areaServed?: string[];
+  /**
+   * The brand's own profiles elsewhere (Instagram and the like). Only URLs the owner supplied
+   * (`SOCIAL_PROFILE_URLS`); never guessed, because a wrong sameAs ties the brand to a stranger.
+   */
+  sameAs?: string[];
 }): JsonLd {
   const id = `${input.siteUrl}/#organization`;
   return {
@@ -36,6 +45,11 @@ export function buildOrganizationJsonLd(input: {
     name: 'ETicketsGo',
     url: `${input.siteUrl}/`,
     logo: `${input.siteUrl}/icon-512.png`,
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.areaServed?.length
+      ? { areaServed: input.areaServed.map((name) => ({ '@type': 'Country', name })) }
+      : {}),
+    ...(input.sameAs?.length ? { sameAs: input.sameAs } : {}),
     ...(input.legalName ? { legalName: input.legalName } : {}),
     ...(input.operators?.length
       ? {
@@ -293,4 +307,26 @@ export function buildEventJsonLd(
       },
     ];
   });
+}
+
+/** `SOCIAL_PROFILE_URLS`: comma-separated https URLs of the brand's own profiles. */
+export function socialProfileUrls(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter((u) => /^https:\/\/[^\s,]+$/.test(u));
+}
+
+/** Home > Events > the event: the trail a search result can show instead of a bare URL. */
+export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: item.name,
+      item: item.url,
+    })),
+  };
 }

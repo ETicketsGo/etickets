@@ -52,7 +52,6 @@ const COLUMNS: { title: string; links: { href: string; label: string; external?:
     title: 'resources',
     links: [
       { href: '/docs', label: 'documentation' },
-      { href: '/blog', label: 'blog' },
       { href: '/faq', label: 'faq' },
       { href: '/contact', label: 'contact' },
     ],

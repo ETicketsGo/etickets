@@ -3,6 +3,7 @@ import createMiddleware from 'next-intl/middleware';
 import { routing } from './i18n/routing';
 import { isIndexableDeployment, robotsTagFor } from './lib/indexability.mjs';
 import { signedOutRedirect } from './lib/signed-out-redirect';
+import { canonicalHostRedirect } from './lib/canonical-host';
 
 /** The prefixes a URL can carry: every locale but the default, which has none (`as-needed`). */
 const PREFIXED_LOCALES = routing.locales.filter((l) => l !== routing.defaultLocale);
@@ -35,6 +36,13 @@ const INDEXABLE = isIndexableDeployment({
  * response itself (redirect, rewrite or pass-through) is returned unchanged otherwise.
  */
 export default function middleware(request: NextRequest) {
+  // The apex and the .in names, once they point here: one 301 to www, path kept.
+  const canonical = canonicalHostRedirect({
+    indexable: INDEXABLE,
+    host: request.headers.get('x-forwarded-host') ?? request.headers.get('host'),
+    pathAndQuery: `${request.nextUrl.pathname}${request.nextUrl.search}`,
+  });
+  if (canonical) return NextResponse.redirect(canonical, 301);
   /*
     A signed-out visitor on an account page that only redirects to sign in goes there now,
     instead of seeing the account page first (`lib/signed-out-redirect.ts`). The cookie is the

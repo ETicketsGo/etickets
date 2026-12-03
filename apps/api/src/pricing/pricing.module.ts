@@ -11,10 +11,15 @@ import {
 import { PricingStrategiesService } from './pricing-strategies.service';
 import { CinemaPricingPolicyService } from './cinema-policy/cinema-pricing-policy.service';
 import { SaleEligibilityService } from './cinema-policy/sale-eligibility.service';
+import { PublicFeesService } from './public-fees.service';
+import { PublicFeesController } from './public-fees.controller';
 
 @Module({
   imports: [TaxModule],
+  // The public Pricing & Fees page: the published schedule and an estimate from it.
+  controllers: [PublicFeesController],
   providers: [
+    PublicFeesService,
     PricingService, // fee calculation (unchanged)
     FeePolicyResolver, // platform fee overrides and waivers, for live and advertised prices
     AdvertisedPriceService, // what a LISTING advertises, per PRICE_DISPLAY_MODE

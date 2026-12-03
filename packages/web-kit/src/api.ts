@@ -859,6 +859,43 @@ export interface MfaEnrollment {
   qrSvg: string;
 }
 
+export type PublicFeeBandType = 'FLAT' | 'PERCENT' | 'COMBINED' | 'FIXED_PER_TICKET';
+export interface PublicFeeBand {
+  minMinor: number;
+  maxMinor: number | null;
+  type: PublicFeeBandType;
+  feeMinor: number;
+  percentBps: number | null;
+  minFeeMinor: number | null;
+  maxFeeMinor: number | null;
+}
+export interface PublicFeeSchedule {
+  country: string;
+  countryName: string;
+  currency: string;
+  configured: boolean;
+  bandBasis: 'ORDER_SUBTOTAL_AFTER_DISCOUNT';
+  bands: PublicFeeBand[];
+  hasRegionalBands: boolean;
+  paymentProcessingBps: number;
+  scheduleVersion: string;
+  operator: string;
+}
+export interface PublicFeeEstimate {
+  country: string;
+  currency: string;
+  subtotalMinor: number;
+  discountMinor: number;
+  netSubtotalMinor: number;
+  paidTickets: number;
+  platformFeeMinor: number;
+  paymentProcessingMinor: number;
+  totalBeforeTaxMinor: number;
+  band: PublicFeeBand | null;
+  scheduleVersion: string;
+  excludes: string[];
+}
+
 export const api = {
   request,
 
@@ -1123,6 +1160,24 @@ export const api = {
   /** Published-event categories with counts (for a richer category experience). */
   publicCategories: () =>
     request<{ category: string; count: number }[]>('/public/categories', { auth: false }),
+
+  /**
+   * The published platform fee schedule per market, and an estimate from it (Pricing & Fees
+   * page). Same rows and same calculator as checkout; no event, no tax, no fee policy.
+   */
+  publicFees: {
+    schedules: () => request<PublicFeeSchedule[]>('/public/fees', { auth: false }),
+    estimate: (body: {
+      country: string;
+      lines: { unitPriceMinor: number; quantity: number }[];
+      discountMinor?: number;
+    }) =>
+      request<PublicFeeEstimate>('/public/fees/estimate', {
+        method: 'POST',
+        auth: false,
+        body: JSON.stringify(body),
+      }),
+  },
 
   /** Resolved platform feature flags (drives capability-gated UI). */
   capabilities: () => request<PlatformCapabilities>('/capabilities', { auth: false }),
