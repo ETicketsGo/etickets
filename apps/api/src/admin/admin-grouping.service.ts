@@ -39,7 +39,7 @@ export const GROUPABLE = {
   bookings: ['country', 'organizer', 'event'],
   payments: ['country', 'organizer', 'event', 'currency'],
   refunds: ['country', 'organizer', 'event', 'currency'],
-  events: ['country', 'organizer'],
+  events: ['organizer', 'country', 'city', 'category', 'status'],
   organizers: ['country'],
   settlements: ['country', 'organizer', 'event', 'currency'],
 } as const;
@@ -67,6 +67,8 @@ export interface GroupFilters {
   eventId?: string;
   from?: string;
   to?: string;
+  /** The event list's city, matched whole, ignoring case and surrounding spaces. */
+  city?: string;
 }
 
 /*
@@ -113,7 +115,8 @@ const REFUND_FROM =
   'JOIN "Venue" v ON v.id = e."venueId" ' +
   'JOIN "Organization" o ON o.id = r."organizationId"';
 
-const EVENT_FROM =
+/** Exported for the admin event list, which selects its page from the same rows. */
+export const EVENT_FROM =
   '"Event" e ' +
   'JOIN "Venue" v ON v.id = e."venueId" ' +
   'JOIN "Organization" o ON o.id = e."organizationId"';
@@ -229,6 +232,18 @@ const SHAPES: Record<
   'events:country': { from: EVENT_FROM, key: 'v.country', label: 'v.country', country: true },
   'events:organizer': { from: EVENT_FROM, key: 'o.id', label: 'o.name' },
   /*
+    City by its whole name, ignoring case and stray spaces - the same comparison the list's city
+    filter makes - so "Hyderabad" and "hyderabad " are one group. An empty city is "not recorded".
+  */
+  'events:city': {
+    from: EVENT_FROM,
+    key: `NULLIF(LOWER(TRIM(v.city)), '')`,
+    label: `INITCAP(NULLIF(LOWER(TRIM(v.city)), ''))`,
+  },
+  'events:category': { from: EVENT_FROM, key: 'e.category', label: 'e.category' },
+  // Compared and returned as text: the column is a Postgres enum.
+  'events:status': { from: EVENT_FROM, key: 'e.status::text', label: 'e.status::text' },
+  /*
     An organization's country is `registeredCountry` - where the business is registered, which is
     the answer an operator wants and the one the approval flow collects. It is nullable, because an
     organization that has not been through approval has not been asked yet, and those rows are a
@@ -301,9 +316,22 @@ const SHAPES: Record<
   each names the column that list filters on: the payment ledger's organizer is its booking's, a
   refund's is its own. A summary filtering a column its list does not would disagree with it.
 */
+/*
+  `city` and `sessionsOf` exist only on the event queue. `sessionsOf` names the event id column:
+  the event list's date window is "has at least one show starting inside it", which is a question
+  about the event's sessions, not about a column on the event row - see `admin-event-list.ts`.
+*/
 const FILTERS: Record<
   string,
-  { status: string; search: string[]; organizer?: string; event?: string; created?: string }
+  {
+    status: string;
+    search: string[];
+    organizer?: string;
+    event?: string;
+    created?: string;
+    city?: string;
+    sessionsOf?: string;
+  }
 > = {
   bookings: {
     status: 'b.status',
@@ -326,7 +354,13 @@ const FILTERS: Record<
     event: 'b."eventId"',
     created: 'r."createdAt"',
   },
-  events: { status: 'e.status', search: ['e.title', 'o.name', 'v.city'] },
+  events: {
+    status: 'e.status',
+    search: ['e.title', 'o.name', 'v.city'],
+    organizer: 'e."organizationId"',
+    city: 'v.city',
+    sessionsOf: 'e.id',
+  },
   organizers: { status: 'o.status', search: ['o.name', 'o.slug', 'o."legalName"'] },
   // The settlement queue has no search box; it filters by status, organization, event and date.
   settlements: {
@@ -345,18 +379,42 @@ const FILTERS: Record<
  * Postgres enums and the value arrives as a string - comparing an enum to an untyped parameter is
  * an "operator does not exist" error, which is the raw-SQL trap this codebase has hit before.
  */
-function filterClause(resource: string, filters: GroupFilters): { sql: string; params: unknown[] } {
+export function filterClause(
+  resource: string,
+  filters: GroupFilters,
+): { sql: string; params: unknown[] } {
+  const params: unknown[] = [];
+  const conditions = filterConditions(resource, filters, params);
+  return { sql: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '', params };
+}
+
+/**
+ * The same conditions as a list, pushing their values onto `params`.
+ *
+ * For a caller that adds conditions of its own after these - the admin event list adds the
+ * grouped scope - and so must number its parameters after them.
+ */
+export function filterConditions(
+  resource: string,
+  filters: GroupFilters,
+  params: unknown[],
+): string[] {
   const spec = FILTERS[resource];
   const conditions: string[] = [];
-  const params: unknown[] = [];
-  if (!spec) return { sql: '', params };
+  if (!spec) return conditions;
 
-  if (filters.status) {
+  if (filters.status === 'ACTIVE' && resource === 'organizers') {
+    // The organizer list's default: every organizer except suspended ones (see
+    // `organizerStatusWhere`). Without this the summary counted nothing above a full list.
+    conditions.push(`${spec.status}::text <> 'SUSPENDED'`);
+  } else if (filters.status) {
     params.push(filters.status);
     conditions.push(`${spec.status}::text = $${params.length}`);
   }
   if (filters.q && spec.search.length > 0) {
-    params.push(`%${filters.q}%`);
+    // `%`, `_` and `\` in what was typed are matched as themselves, like Prisma's `contains`:
+    // a search for "100%" is about that text, not "100 followed by anything".
+    params.push(`%${filters.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     const at = params.length;
     /*
       ILIKE, to match the lists' `mode: 'insensitive'`. A case-sensitive summary over a
@@ -387,8 +445,24 @@ function filterClause(resource: string, filters: GroupFilters): { sql: string; p
   if (spec.created) {
     conditions.push(...dayRangeSql(spec.created, filters.from, filters.to, params));
   }
+  if (filters.city?.trim() && spec.city) {
+    /*
+      The whole name, ignoring case and stray spaces: "hyderabad " is Hyderabad. Not a substring,
+      because the search box already is one, and a city filter for Delhi that also returned New
+      Delhi would be a second search box with a different label.
+    */
+    params.push(filters.city.trim());
+    conditions.push(`LOWER(TRIM(${spec.city})) = LOWER($${params.length})`);
+  }
+  if (spec.sessionsOf && (filters.from || filters.to)) {
+    // Any session, cancelled or not: the same sessions the list's "When" column is read from.
+    const window = dayRangeSql('es."startsAt"', filters.from, filters.to, params);
+    conditions.push(
+      `EXISTS (SELECT 1 FROM "EventSession" es WHERE es."eventId" = ${spec.sessionsOf} AND ${window.join(' AND ')})`,
+    );
+  }
 
-  return { sql: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '', params };
+  return conditions;
 }
 
 /**
@@ -408,11 +482,20 @@ export class AdminGroupingService {
     resource: string,
     groupBy: string,
     filters: GroupFilters = {},
+    /**
+     * A page of groups, for a grouping that can have hundreds (events by organizer or city).
+     * Without it the summary returns the largest MAX_GROUPS, as it always has.
+     */
+    paging?: { page: number; pageSize: number },
   ): Promise<{
     resource: string;
     groupBy: string;
     groups: GroupRow[];
     truncated: boolean;
+    /** Present only when a page was asked for. */
+    page?: number;
+    pageSize?: number;
+    totalGroups?: number;
   }> {
     const allowed = (GROUPABLE as Record<string, readonly string[]>)[resource];
     if (!allowed) {
@@ -465,16 +548,33 @@ export class AdminGroupingService {
       together below. Summing mixed currencies into one number is the defect this shape exists
       to make impossible; see the payouts that once added INR and USD as rupees.
     */
+    /*
+      Largest first, then by name, then by key: a total order, so a group never appears on two
+      pages or on none when the groups are paged.
+    */
+    const take = paging ? paging.pageSize : MAX_GROUPS + 1;
+    const skip = paging ? (paging.page - 1) * paging.pageSize : 0;
     const counts = await this.prisma.$queryRawUnsafe<
       { key: string | null; label: string | null; count: bigint }[]
     >(
       `SELECT ${keySql} AS key, ${labelSql} AS label, COUNT(*)::bigint AS count
          FROM ${shape.from}${where.sql}
         GROUP BY 1, 2
-        ORDER BY COUNT(*) DESC
-        LIMIT ${MAX_GROUPS + 1}`,
+        ORDER BY COUNT(*) DESC, 2 ASC NULLS LAST, 1 ASC NULLS LAST
+        LIMIT ${Number(take)} OFFSET ${Number(skip)}`,
       ...params,
     );
+    const totalGroups = paging
+      ? Number(
+          (
+            await this.prisma.$queryRawUnsafe<{ n: bigint }[]>(
+              `SELECT COUNT(*)::bigint AS n FROM (SELECT ${keySql} AS key, ${labelSql} AS label
+                 FROM ${shape.from}${where.sql} GROUP BY 1, 2) g`,
+              ...params,
+            )
+          )[0]?.n ?? 0,
+        )
+      : undefined;
 
     const money = shape.money
       ? await this.prisma.$queryRawUnsafe<
@@ -488,8 +588,8 @@ export class AdminGroupingService {
         )
       : [];
 
-    const truncated = counts.length > MAX_GROUPS;
-    const kept = counts.slice(0, MAX_GROUPS);
+    const truncated = paging ? false : counts.length > MAX_GROUPS;
+    const kept = paging ? counts : counts.slice(0, MAX_GROUPS);
 
     const byKey = new Map<string, { currency: string; totalMinor: number }[]>();
     for (const row of money) {
@@ -512,6 +612,7 @@ export class AdminGroupingService {
         ),
       })),
       truncated,
+      ...(paging ? { page: paging.page, pageSize: paging.pageSize, totalGroups } : {}),
     };
   }
 }

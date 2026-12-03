@@ -157,13 +157,89 @@ Sign-in is needed for checkout, Your tickets and Account. Use email sign-in:
 2. Email: <reviewer email>   Password: <reviewer password>
 Phone sign-in sends a one-time code by SMS and cannot be used by reviewers.
 
-Payment opens Razorpay (India) or Stripe (US) on the provider's own page. Please do not
-complete a payment: it charges a real card.
+To book without paying, open the free event "<free event title>" (city: <city>), tap
+"Get my tickets", and open the ticket under Tickets. "Cancel tickets" gives it back.
+
+Payment for paid events opens Razorpay (India) or Stripe (US) on the provider's own page.
+Please do not complete a payment: it charges a real card.
 
 Account deletion: Account > Delete account. This permanently deletes the reviewer account;
 we will recreate it if needed. The same is available at
 https://www.eticketsgo.com/delete-account
 ```
+
+## Submission checklist (2026-11-12, build 8)
+
+Status words: DONE = proven; OWNER = needs Play Console or a business decision; BLOCKED = waits on
+something outside engineering. Nothing here is marked done without the evidence named.
+
+| Item                                                                  | Status          | Evidence / action                                                                                                                                                               |
+| --------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organization developer account (DeepTrics Software Solutions Pvt Ltd) | BLOCKED         | D-U-N-S pending, then Google's organization verification. Never a personal account.                                                                                             |
+| Package `com.eticketsgo.customer`, versionName 1.0.0                  | DONE            | Built and checked with bundletool; versionCode comes from EAS (remote, auto-increment).                                                                                         |
+| Target API 36 (required for new apps from 2026-08-31)                 | DONE            | `targetSdkVersion` 36 in the bundle manifest.                                                                                                                                   |
+| Signing                                                               | DONE / OWNER    | Upload key on EAS (SHA-256 `86:D8:AE:...:E3:2A`). The owner turns on Play App Signing when creating the app.                                                                    |
+| Permissions                                                           | DONE            | No camera, location, storage, contacts or draw-over-apps; `POST_NOTIFICATIONS` only asked in a build with push (push is off).                                                   |
+| Privacy policy URL                                                    | DONE            | `https://www.eticketsgo.com/privacy` (v2, live).                                                                                                                                |
+| Account deletion URL + in-app path                                    | DONE            | `https://www.eticketsgo.com/delete-account` (live); Account > Delete account (verified on QA).                                                                                  |
+| Data safety                                                           | OWNER           | Draft above; no SDK added since it was written (Expo 57 patch versions only). The owner submits it.                                                                             |
+| Content rating (IARC)                                                 | OWNER           | Inputs above.                                                                                                                                                                   |
+| Target audience, ads, financial features                              | OWNER           | Inputs below.                                                                                                                                                                   |
+| Store listing text, icon, feature graphic, 7 screenshots              | DONE / OWNER    | In this folder. Screenshots are labelled demonstration content from QA; retake on production once real events exist, or keep the "Sample event" label.                          |
+| Release notes                                                         | DONE            | Above.                                                                                                                                                                          |
+| App access (reviewer)                                                 | OWNER + BLOCKED | Reviewer account on production, and a published event (see next section).                                                                                                       |
+| Countries                                                             | OWNER           | India and the United States (where the platform sells). Do not list other countries: the app has no catalogue or payment route there.                                           |
+| App Links (website links open the app)                                | OWNER           | After the app exists: Play's app-signing SHA-256 into `ANDROID_APP_LINKS` on production customer-web (owner-approved change). Until then links open the website, which is safe. |
+
+## How a reviewer can test without paying
+
+Production lists **no public events** today (checked 2026-11-11: India 0, United States 0), so a
+reviewer would open an empty app. Google may reject an app whose core function cannot be
+reached. Before submitting for review:
+
+1. Publish at least one real **free** event on production (any city in India or the US). A free
+   event confirms without payment, so the reviewer can complete: browse > event > Get my tickets
+   > ticket with QR code > Cancel tickets. No card is needed and no money moves.
+2. Optionally publish real paid events; the reviewer is told not to pay (App access text).
+3. Create the reviewer account on production with email sign-in and put it under App access.
+
+A QA or test environment is not an option for review: the Play build talks only to production.
+
+## Play Console setup steps (owner)
+
+**1. Organization account (DeepTrics Software Solutions Pvt Ltd).** Needs the D-U-N-S number,
+the legal name and address exactly as on the D-U-N-S record, a website
+(`https://www.eticketsgo.com`), a verified developer email and phone, and a Google payments
+profile in the same legal name. Google then verifies the organization. Never a personal account.
+
+**2. Create the app.** All apps > Create app: name `ETicketsGo`, default language English
+(United States), App, Free. Package is set by the first upload: `com.eticketsgo.customer`
+(it can never change).
+
+**3. Play App Signing.** On the first release, accept "Use a Google-generated app signing key"
+(recommended). The bundle from EAS is signed with the UPLOAD key (SHA-256
+`86:D8:AE:AD:09:E7:46:5B:A8:3B:DC:79:56:A9:97:79:17:AD:A5:64:FE:56:78:7D:57:01:71:BC:F5:D5:E3:2A`); Play
+re-signs installs with its own key. Keep the upload key on EAS and its backup (section 6.4 of
+`docs/PLAY-RELEASE.md`). If it is ever lost, request an upload-key reset in the Console.
+
+**4. Internal testing first.** Testing > Internal testing > Create new release > upload the AAB
+from `Documents/ETicketsGo-Releases/` after `sha256sum -c SHA256SUMS`; paste the release notes;
+add testers by email; install from the opt-in link on a phone.
+
+**5. App content.** Privacy policy URL, App access (reviewer text above), Ads: none, Content
+rating (IARC inputs above), Target audience 18+, Data safety (table above), Financial features:
+none, Government app: no, Account deletion URL. Countries: India and United States only.
+
+**6. App Links fingerprint (after step 3).** Setup > App integrity > App signing > copy the
+"App signing key certificate" SHA-256. With the owner's approval, set on production
+customer-web: `ANDROID_APP_LINKS=com.eticketsgo.customer:<that SHA-256>` (add
+`,com.eticketsgo.customer:<upload SHA-256>` only if testers install builds outside Play). Then
+check `https://www.eticketsgo.com/.well-known/assetlinks.json` returns it, and on a phone with the
+Play build: `adb shell pm verify-app-links --re-verify com.eticketsgo.customer` followed by
+`adb shell pm get-app-links com.eticketsgo.customer` shows `www.eticketsgo.com: verified`.
+
+**7. Production review.** Only after: a real free event is published on production, the
+reviewer account exists, and internal testing passed on a physical phone.
 
 ## Release notes (1.0.0)
 

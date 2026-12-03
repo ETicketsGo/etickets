@@ -355,6 +355,10 @@ export const NotificationType = {
   /** The approver's decision on a submitted fee schedule, sent to whoever submitted it. */
   FEE_SCHEDULE_DECIDED: 'FEE_SCHEDULE_DECIDED',
   SETTLEMENT_RELEASED: 'SETTLEMENT_RELEASED',
+  /** A manual (bank-transfer) settlement was raised for the organizer: what it comes to and what it covers. */
+  PAYOUT_READY: 'PAYOUT_READY',
+  /** A manual settlement was recorded as paid, with the bank's reference. */
+  PAYOUT_PAID: 'PAYOUT_PAID',
   PAYMENT_DISPUTE_OPENED: 'PAYMENT_DISPUTE_OPENED',
   PAYMENT_DISPUTE_CLOSED: 'PAYMENT_DISPUTE_CLOSED',
   TRANSFER_FAILED: 'TRANSFER_FAILED',
@@ -450,6 +454,14 @@ export const NotificationType = {
    * about what their organization pays the platform, and losing the plan is the consequence.
    */
   BILLING_PAYMENT_FAILED: 'BILLING_PAYMENT_FAILED',
+  /**
+   * A payment arrived for a booking that could no longer take it (2026-11-25: a UPI payment
+   * approved after the hold lapsed). `payload.stage` says which of four things the buyer is
+   * being told: RECEIVED (money safe, being sorted out), REFUND_INITIATED, REFUND_COMPLETED,
+   * REFUND_DELAYED. Never sent for a booking that was restored: that buyer gets the ordinary
+   * BOOKING_CONFIRMED, from the confirmation itself.
+   */
+  LATE_PAYMENT_UPDATE: 'LATE_PAYMENT_UPDATE',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

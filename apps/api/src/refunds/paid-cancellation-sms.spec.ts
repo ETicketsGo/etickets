@@ -206,7 +206,7 @@ describe('what the SMS-only request becomes in the policy', () => {
       {
         user: {
           findUnique: jest.fn(async () => ({
-            phone: '+919704464007',
+            phone: '+919000012345',
             phoneVerifiedAt: new Date('2026-10-01T00:00:00Z'),
           })),
         },

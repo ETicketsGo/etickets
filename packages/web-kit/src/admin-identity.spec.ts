@@ -15,8 +15,8 @@ describe('admin contact line', () => {
   });
 
   it('shows a placeholder as the phone number it was made from, flagged', () => {
-    expect(adminContact('phone+14695884580@users.eticketsgo.internal')).toEqual({
-      text: '+1 469-588-4580',
+    expect(adminContact('phone+14695550142@users.eticketsgo.internal')).toEqual({
+      text: '+1 469-555-0142',
       phoneSignIn: true,
     });
     expect(adminContact('PHONE+919876543210@USERS.ETICKETSGO.INTERNAL')).toEqual({
@@ -26,8 +26,8 @@ describe('admin contact line', () => {
   });
 
   it('prefers the stored number when the response carries it', () => {
-    expect(adminContact('phone+14695884580@users.eticketsgo.internal', '+14695884580')).toEqual({
-      text: '+1 469-588-4580',
+    expect(adminContact('phone+14695550142@users.eticketsgo.internal', '+14695550142')).toEqual({
+      text: '+1 469-555-0142',
       phoneSignIn: true,
     });
   });
@@ -43,11 +43,11 @@ describe('admin contact line', () => {
   });
 
   it('reads the number out of a placeholder only', () => {
-    expect(phoneFromPlaceholderEmail('phone+14695884580@users.eticketsgo.internal')).toBe(
-      '+14695884580',
+    expect(phoneFromPlaceholderEmail('phone+14695550142@users.eticketsgo.internal')).toBe(
+      '+14695550142',
     );
     // A real address that happens to look like one is somebody's mailbox, not a phone number.
-    expect(phoneFromPlaceholderEmail('phone+14695884580@gmail.com')).toBeNull();
+    expect(phoneFromPlaceholderEmail('phone+14695550142@gmail.com')).toBeNull();
   });
 });
 

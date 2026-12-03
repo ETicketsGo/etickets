@@ -10,13 +10,23 @@ import type { RequestUser } from '../common/decorators';
 import { AUDIENCE_PRIVACY_THRESHOLD, applyPrivacyThreshold } from '../engagement/audience-privacy';
 import { ORGANIZER_PURPOSES } from '../engagement/consent-purpose';
 import { ACCEPTED_RECIPIENT_STATUSES, type RecipientCounts } from './campaign-state';
+import {
+  canonicalStoredSql,
+  emailFingerprintSql,
+  legacyEmailFingerprintSql,
+} from '../notifications/delivery/recipient-fingerprint';
 
 const MANAGERS = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 const DAY_MS = 24 * 3600_000;
 const MAX_RANGE_DAYS = 366;
 const PAID = Prisma.sql`('CONFIRMED', 'PARTIALLY_REFUNDED')`;
-const hashOf = (col: Prisma.Sql) =>
-  Prisma.sql`encode(sha256(convert_to('email:' || lower(btrim(${col})), 'UTF8')), 'hex')`;
+/** Distinct-counting addresses only; never compared with a stored fingerprint. */
+const hashOf = (col: Prisma.Sql) => legacyEmailFingerprintSql(col);
+/** Both stored forms (old, keyed) of an address column; a stored value matches `IN (...)`. */
+const formsOf = (col: Prisma.Sql) => {
+  const fp = emailFingerprintSql(col);
+  return Prisma.sql`(${fp.legacy}, ${fp.keyed})`;
+};
 
 /** Money in one currency. Never summed across currencies. */
 export interface CurrencyAmount {
@@ -204,7 +214,7 @@ export class CampaignAnalyticsService {
                k."campaignId"
         FROM "Booking" b
         JOIN clicks k
-          ON (b."userId" = k."userId" OR ${hashOf(Prisma.sql`b."buyerEmail"`)} = k."emailHash")
+          ON (b."userId" = k."userId" OR k."emailHash" IN ${formsOf(Prisma.sql`b."buyerEmail"`)})
          AND b."confirmedAt" >= k.at
          AND b."confirmedAt" < k.at + ${window}
         WHERE b."organizationId" = ${organizationId}
@@ -325,18 +335,26 @@ export class CampaignAnalyticsService {
   /** Current subscribers per purpose: newest consent row granted, and not suppressed. */
   private async subscribers(organizationId: string) {
     const rows = await this.prisma.$queryRaw<{ purpose: string; n: number }[]>(Prisma.sql`
-      WITH latest AS (
-        SELECT DISTINCT ON (c.purpose, c."subjectHash") c.purpose, c."subjectHash" AS h, c.granted
+      WITH consent AS (
+        -- One canonical form per person, so an old row and a keyed row of the same address
+        -- are the same subject.
+        SELECT c.purpose, ${canonicalStoredSql(Prisma.sql`c."subjectHash"`)} AS h, c.granted,
+               c."createdAt", c.id
         FROM "CommunicationConsent" c
         WHERE c."organizationId" = ${organizationId} AND c.channel = 'email'
-        ORDER BY c.purpose, c."subjectHash", c."createdAt" DESC, c.id DESC
+      ),
+      latest AS (
+        SELECT DISTINCT ON (c.purpose, c.h) c.purpose, c.h, c.granted
+        FROM consent c
+        ORDER BY c.purpose, c.h, c."createdAt" DESC, c.id DESC
       )
       SELECT l.purpose, count(*)::int AS n FROM latest l
       WHERE l.granted
         AND NOT EXISTS (SELECT 1 FROM "OrganizerSuppression" s WHERE s."organizationId" = ${organizationId}
-          AND s.channel = 'email' AND s."destinationHash" = l.h AND s."liftedAt" IS NULL)
+          AND s.channel = 'email' AND ${canonicalStoredSql(Prisma.sql`s."destinationHash"`)} = l.h
+          AND s."liftedAt" IS NULL)
         AND NOT EXISTS (SELECT 1 FROM "SuppressedDestination" g WHERE g.channel = 'email'
-          AND g."destinationHash" = l.h AND g."liftedAt" IS NULL
+          AND ${canonicalStoredSql(Prisma.sql`g."destinationHash"`)} = l.h AND g."liftedAt" IS NULL
           AND (g."expiresAt" IS NULL OR g."expiresAt" > now()))
       GROUP BY l.purpose
     `);

@@ -29,7 +29,22 @@ import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
-const SEED_PASSWORD = 'Password123!';
+/*
+  The seeded accounts' password. `Password123!` is published in this repository, so it is only
+  acceptable where nobody else can reach the accounts: a developer's machine and CI. A deployed
+  environment (qa, uat, anything else) must bring its own through SEED_USER_PASSWORD, or the
+  seed refuses before writing a single account.
+*/
+const LOCAL_SEED_ENVS = new Set(['local', 'development', 'dev', 'test', 'ci']);
+const SEED_PASSWORD = (() => {
+  const own = process.env.SEED_USER_PASSWORD;
+  if (own) return own;
+  const env = (process.env.APP_ENV ?? 'local').toLowerCase();
+  if (LOCAL_SEED_ENVS.has(env)) return 'Password123!';
+  throw new Error(
+    `refusing to seed APP_ENV=${env} with the published local password: set SEED_USER_PASSWORD`,
+  );
+})();
 
 /**
  * Booking-fee bands per currency. Amounts are integer MINOR units throughout (paise, cents),
@@ -1013,7 +1028,11 @@ async function main() {
     ],
   });
 
-  console.log('\nSeed complete. Login with password: ' + SEED_PASSWORD);
+  console.log(
+    process.env.SEED_USER_PASSWORD
+      ? '\nSeed complete. Login with the password in SEED_USER_PASSWORD.'
+      : '\nSeed complete. Login with password: ' + SEED_PASSWORD,
+  );
   console.table([
     { role: 'ADMIN / SUPER_ADMIN', email: admin.email },
     { role: 'ORGANIZER_OWNER', email: owner.email },

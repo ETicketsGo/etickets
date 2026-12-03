@@ -38,6 +38,17 @@ enum OrganizationStatus {
   SUSPENDED
 }
 
+/// Whether the payout-critical legal identity on file is the one staff approved.
+/// UNREVIEWED until the organization is approved; PENDING_REVIEW after an approved
+/// organization changes a payout-critical field; CHANGES_REQUESTED when staff turned the
+/// change down. Payouts move only while APPROVED.
+enum LegalIdentityStatus {
+  UNREVIEWED
+  APPROVED
+  PENDING_REVIEW
+  CHANGES_REQUESTED
+}
+
 enum MemberStatus {
   INVITED
   ACTIVE
@@ -254,6 +265,34 @@ enum PayoutStatus {
   FAILED
 }
 
+/// How a payout came to exist. LEDGER: prepared from the settlement ledger and paid afterwards
+/// (organizer Generate, desk Prepare, the automatic run). EXTERNAL: a payment the platform had
+/// ALREADY made outside the console (UPI, PhonePe, a bank transfer), recorded afterwards against
+/// specific bookings with its evidence in ExternalPayoutRecord. Both live in the same ledger,
+/// so a booking is paid once whichever way it was paid.
+enum PayoutOrigin {
+  LEDGER
+  EXTERNAL
+}
+
+/// The rail an externally made payment went over.
+enum ExternalPayoutMethod {
+  UPI
+  PHONEPE
+  NEFT
+  IMPS
+  RTGS
+  BANK_TRANSFER
+  OTHER
+}
+
+/// Whose money an externally made payment was. OWNER_FUNDED is an advance from the owner's own
+/// account, tracked until the company reimburses it.
+enum ExternalPayoutFunding {
+  COMPANY
+  OWNER_FUNDED
+}
+
 // ─────────── Stripe Connect marketplace (US) ───────────
 
 // An organizer's connected-account onboarding state, synchronised from Stripe's
@@ -371,6 +410,8 @@ enum NotificationType {
   // Marketplace / Stripe ops (admin + organizer directed).
   PAYOUT_ACCOUNT_UPDATED
   SETTLEMENT_RELEASED
+  PAYOUT_READY
+  PAYOUT_PAID
   PAYMENT_DISPUTE_OPENED
   PAYMENT_DISPUTE_CLOSED
   TRANSFER_FAILED
@@ -429,6 +470,9 @@ enum NotificationType {
   /// The organization's plan payment failed (PAST_DUE), or its retries are over (GRACE), or
   /// grace is about to end. To the owners, about what their organization pays the platform.
   BILLING_PAYMENT_FAILED
+  /// A payment arrived for a booking that could not take it (the hold had lapsed). One type,
+  /// four stages in the payload: received, refund started, refund completed, refund delayed.
+  LATE_PAYMENT_UPDATE
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).
@@ -763,7 +807,7 @@ model AccountInvitation {
 model PhoneOtp {
   id String @id @default(cuid())
 
-  /// E.164, normalised before storage so "+91 97044 64007" and "+919704464007" are one row.
+  /// E.164, normalised before storage so "+91 90000 12345" and "+919000012345" are one row.
   phone      String
   codeHash   String
   expiresAt  DateTime
@@ -1003,6 +1047,24 @@ model Organization {
   /// Registrations beyond the main one above: [{ kind, number }], e.g. a second state's sales tax ID
   /// or a PAN beside a GSTIN. Recorded only; documents print the main registration.
   additionalTaxRegistrations Json?
+
+  /// ── THE APPROVED IDENTITY (payout-critical fields as staff last approved them) ────
+  /// The fields above are editable by the organizer at any time and print on documents.
+  /// Payouts are judged against THESE, which only an independent staff decision writes.
+  /// Changing from a company to an individual (or renaming the business) therefore cannot
+  /// make a personal bank account payable: the change waits for review, and payouts with it.
+  legalIdentityStatus           LegalIdentityStatus @default(UNREVIEWED)
+  approvedLegalName             String?
+  approvedLegalEntityType       String?
+  approvedRegisteredCountry     String?
+  approvedTaxRegistrationKind   String?
+  approvedTaxRegistrationNumber String?
+  legalIdentityApprovedAt       DateTime?
+  legalIdentityApprovedByUserId String?
+  /// Who last changed a payout-critical field, so the reviewer can be someone else.
+  legalIdentityChangedAt        DateTime?
+  legalIdentityChangedByUserId  String?
+  legalIdentityReviewNote       String?
 
   /// Registered address, structured because an invoice needs the parts separately.
   registeredAddressLine1 String?
@@ -1558,6 +1620,18 @@ model Event {
   description    String?
   status         EventStatus    @default(DRAFT)
   feeMode        FeeMode        @default(CUSTOMER_PAYS)
+
+  /// Days after this event's last show before its revenue may be settled, overriding the
+  /// organizer's and the platform's holding period. Null inherits. 0 to 30.
+  ///
+  /// Set only by an admin, with a reason, under a recent MFA check; shortening it below the
+  /// platform's holding period is an early release and needs a super admin. It changes WHEN the
+  /// money may be settled, never whether: bank verification, event completion, open disputes,
+  /// duplicate protection and (for an early release) the provider's own settlement still apply.
+  payoutHoldDays    Int?
+  payoutHoldReason  String?
+  payoutHoldSetById String?
+  payoutHoldSetAt   DateTime?
 
   /// This event costs nothing, and nothing about it touches money.
   ///
@@ -2373,13 +2447,109 @@ model Payment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  attempts PaymentAttempt[]
-  disputes Dispute[]
+  attempts           PaymentAttempt[]
+  disputes           Dispute[]
+  /// The provider's own word that it has paid this payment out to the platform. See the model.
+  providerSettlement PaymentProviderSettlement?
 
   @@index([status])
   @@index([providerPaymentIntentId])
   @@index([connectedAccountId])
   @@index([settlementId])
+}
+
+/// The payment provider has paid this payment out to the platform's bank account.
+///
+/// A payout to an organizer is sent from that bank account, so it may be prepared and recorded
+/// only for money the provider has actually settled - the holding period is a policy, not
+/// evidence. This row IS the evidence: written once, when Razorpay's settlement report or
+/// Stripe's balance transaction says so, and never edited. No row means "not proven", whatever
+/// the date. Older releases never read this table, so it is safe to roll back across.
+/// The evidence of a payment made to an organizer OUTSIDE the console, recorded afterwards.
+///
+/// Recording is not paying: nothing here moves money. A Super Admin, with recent MFA, states a
+/// transfer that already happened, its reference and its receipt; the payout it belongs to is
+/// written PAID with allocations to the bookings it covers, so those bookings are never paid
+/// again by a prepared payout or the automatic run. The provider's own settlement of the buyers'
+/// payments is tracked separately (PaymentProviderSettlement) and is not implied by this row.
+///
+/// Immutable once written (a trigger refuses updates) except for the one-time reimbursement
+/// fields of an owner-funded advance. A record made in error is corrected by marking its payout
+/// FAILED with a reason, which returns its bookings to the unpaid pool; this row stays.
+model ExternalPayoutRecord {
+  payoutId               String                @id
+  payout                 Payout                @relation(fields: [payoutId], references: [id], onDelete: Cascade)
+  method                 ExternalPayoutMethod
+  /// What OTHER was ("Paytm", "cheque"). Null for the named methods.
+  methodDetail           String?
+  /// The transaction reference as the payer's app or bank showed it.
+  reference              String
+  /// The reference upper-cased with spaces and dashes removed: one reference records one payment.
+  referenceKey           String                @unique
+  /// When the money actually left, as the payer states it (not when it was recorded).
+  paidAt                 DateTime
+  amountMinor            Int
+  currency               String
+  fundingSource          ExternalPayoutFunding
+  /// Who received it, as named on the receipt.
+  beneficiaryName        String
+  /// The UPI id, phone or masked account it went to, as on the receipt.
+  beneficiaryAccount     String
+  reason                 String
+  receiptId              String                @unique
+  receipt                ExternalPayoutReceipt @relation(fields: [receiptId], references: [id])
+  recordedById           String
+  recordedAt             DateTime              @default(now())
+  /// Owner-funded only: when, how and by whom the company paid the owner back. Set once.
+  reimbursedAt           DateTime?
+  reimbursementReference String?
+  reimbursedById         String?
+
+  @@index([fundingSource, reimbursedAt])
+}
+
+/// A payment receipt (screenshot or PDF) uploaded before an external payout is recorded. Kept in
+/// Postgres: a few per month, small, and never public. Immutable (trigger).
+model ExternalPayoutReceipt {
+  id           String                @id @default(cuid())
+  uploadedById String
+  fileName     String
+  /// Detected from the file's own bytes, never taken from the upload's claim.
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  bytes        Bytes
+  createdAt    DateTime              @default(now())
+  record       ExternalPayoutRecord?
+}
+
+/// The latest answer the payment provider gave about an organizer's unpaid money, per currency,
+/// so the console shows the verified state after a reload instead of asking again. The per-payment
+/// proof is PaymentProviderSettlement; this is only the summary of the last check.
+model ProviderFundsCheck {
+  organizationId String
+  currency       String
+  checkedAt      DateTime
+  checkedById    String?
+  paymentCount   Int
+  settledCount   Int
+  settledMinor   Int
+  pendingMinor   Int
+  unknownMinor   Int
+
+  @@id([organizationId, currency])
+}
+
+model PaymentProviderSettlement {
+  paymentId     String   @id
+  payment       Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  provider      String
+  /// Razorpay settlement id (setl_...), or the Stripe balance transaction's available-on date.
+  settlementRef String?
+  amountMinor   Int
+  /// RAZORPAY_RECON | STRIPE_BALANCE: which answer proved it.
+  source        String
+  recordedAt    DateTime @default(now())
 }
 
 model PaymentAttempt {
@@ -2528,6 +2698,14 @@ model Payout {
   /// representation: the ledger said the organizer had been paid and the money was back in the
   /// platform's account. A FAILED payout returns its revenue to the unsettled pool.
   failureReason String?
+  /// Recorded paid under founder-operated controls: the person who verified the bank account
+  /// also recorded the payment (organizer confirmation, 48 h, evidence, attestation). Shown as
+  /// "Sole operator" in admin payout history and audited as PAYOUT_PAID_SOLE_OPERATOR.
+  soleOperator  Boolean               @default(false)
+  /// LEDGER unless this records a payment already made outside the console (see PayoutOrigin).
+  origin        PayoutOrigin          @default(LEDGER)
+  /// The evidence of an EXTERNAL payout; null for every LEDGER payout.
+  external      ExternalPayoutRecord?
 
   allocations   PayoutAllocation[]
   /// When this payout started recording which bookings it is made of.
@@ -4141,12 +4319,108 @@ model ReconciliationDiscrepancy {
   assignedToUserId String?
   resolutionNotes  String?
   resolvedAt       DateTime?
+  /// Where a person has got to with it, short of resolving it: ACKNOWLEDGED, INVESTIGATING,
+  /// RECOVERY_PENDING, REFUND_PENDING, FINANCIALLY_RESOLVED. Text, not an enum, so a rollback
+  /// to a release that does not know these values can still read every row.
+  ///
+  /// It exists because "Resolve" was the only button. On a captured payment it was pressed to
+  /// mean "seen", and the queue then said the customer's money was dealt with when nothing had
+  /// been refunded (2026-11-25, pay_U4RrIIi0rnq4FI).
+  workflowState    String?
+  /// The provider facts a money discrepancy was resolved on (refund id and status, or the
+  /// booking it was applied to). Null on every row resolved before evidence was required,
+  /// which is how the audit of past resolutions finds them.
+  evidence         Json?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
   @@index([status])
   @@index([env, type])
   @@index([entityRef])
+}
+
+/// Why a captured payment was not applied to its booking.
+enum LateCaptureKind {
+  /// The booking could no longer be paid: the hold lapsed, it was cancelled, or its show was.
+  UNPAYABLE_BOOKING
+  /// The booking was already paid under another provider payment: the buyer paid twice.
+  DUPLICATE_CAPTURE
+}
+
+/// Where the platform has got to with a captured payment no booking applied.
+enum LateCaptureState {
+  /// Recorded; not yet verified with the provider.
+  DETECTED
+  /// Verified; automatic handling is off, so a person decides.
+  AWAITING_DECISION
+  /// The booking was put back and confirmed with this payment. Tickets issued.
+  RESTORED
+  /// A refund is being sent, or its answer was lost and is being settled by lookup.
+  REFUND_SENDING
+  /// The provider accepted the refund; the money has not reached the customer yet.
+  REFUND_PENDING
+  /// The provider reports the refund processed. Financially resolved.
+  REFUND_PROCESSED
+  /// The provider could not pay the refund. A person must act.
+  REFUND_FAILED
+  /// Something did not add up (amount, currency, order, a partial refund made elsewhere).
+  /// Nothing is sent; the provider is still watched for a refund made by hand.
+  MANUAL_REVIEW
+}
+
+/// A provider capture that no booking applied, and the durable record of putting it right.
+///
+/// One row per provider payment. The worker advances it (verify, restore or refund, track the
+/// refund to completion), so a restart or a provider outage delays it and never loses it.
+/// Deliberately NOT a `Refund` row: a Refund returns tickets and is charged to the organizer's
+/// settlement, and this money never reached a settlement or issued a ticket. Writing it there
+/// would debit an organizer for a sale that did not happen.
+model LateCapture {
+  id                   String           @id @default(cuid())
+  env                  PaymentEnv
+  kind                 LateCaptureKind
+  provider             String
+  providerPaymentId    String
+  providerOrderId      String?
+  bookingId            String
+  organizationId       String
+  amountMinor          Int
+  currency             String
+  state                LateCaptureState @default(DETECTED)
+  /// The finance queue item this belongs to; resolved from here with provider evidence.
+  discrepancyId        String?
+  /// Why it is where it is, in words a person can act on.
+  stateReason          String?
+  /// AUTO when the worker decided; otherwise the admin who did.
+  decidedBy            String?
+  attempts             Int              @default(0)
+  nextAttemptAt        DateTime         @default(now())
+  /// A worker holds the row until then; another worker skips it.
+  leaseUntil           DateTime?
+  lastError            String?
+  /// The key the refund call carries (Razorpay `receipt` + `notes`). Set before the call and
+  /// reused after a lost answer, so a resend cannot make a second refund.
+  refundKey            String?          @unique
+  refundGeneration     Int              @default(0)
+  refundCallStartedAt  DateTime?
+  providerRefundId     String?
+  /// The provider's own word for the refund (processed / pending / failed).
+  providerRefundStatus String?
+  refundedMinor        Int              @default(0)
+  refundInitiatedAt    DateTime?
+  refundProcessedAt    DateTime?
+  restoredAt           DateTime?
+  /// Customer messages already sent, by stage, so a retry never repeats one.
+  notifiedStages       String[]         @default([])
+  /// When finance was last alerted about this row, so an alert is not repeated every tick.
+  alertedAt            DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@unique([provider, providerPaymentId])
+  @@index([state, nextAttemptAt])
+  @@index([bookingId])
+  @@index([discrepancyId])
 }
 
 // Sandbox certification of a merchant/provider combination (ADR-027). Records the
@@ -5010,19 +5284,33 @@ model OrganizerPayoutAccount {
   accountCipher String
 
   /// Somebody has checked this against a document or a penny transfer.
-  verifiedAt       DateTime?
-  verifiedByUserId String?
+  verifiedAt             DateTime?
+  verifiedByUserId       String?
   /// Who SAVED the details now on this row (the maker). Verification must come from somebody else.
-  updatedByUserId  String?
+  updatedByUserId        String?
   /// Staff turned these details down. Cleared by the next save, like verifiedAt.
-  rejectedAt       DateTime?
-  rejectedByUserId String?
-  rejectionReason  String?
+  rejectedAt             DateTime?
+  rejectedByUserId       String?
+  rejectionReason        String?
+  /// How the verifier checked the account (PENNY_DROP, BANK_LETTER, CANCELLED_CHEQUE,
+  /// BANK_STATEMENT) and their reference for that evidence. Cleared by the next save.
+  verificationMethod     String?
+  verificationEvidence   String?
+  /// An organization OWNER, signed in to their own console, re-typed the full account number
+  /// and bank code of THIS version and confirmed it is theirs. Cleared by the next save.
+  ownerConfirmedAt       DateTime?
+  ownerConfirmedByUserId String?
+  ownerConfirmedVersion  Int?
+  /// An owner said these details are not theirs or are wrong. Holds every payout into the
+  /// account until an owner saves the details again (a new version, checked from scratch).
+  disputedAt             DateTime?
+  disputedByUserId       String?
+  disputeReason          String?
   /// Counts saves. A verification names the version it checked, so details swapped after a
   /// reviewer looked at them can never be verified by that earlier look.
-  version          Int       @default(1)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  version                Int       @default(1)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   versions OrganizerPayoutAccountVersion[]
 
@@ -6391,6 +6679,11 @@ model PlatformFeePolicy {
   deactivationRequestReason     String?
   /// Switched off by one person through the emergency path, without a second approval.
   emergencyDeactivation         Boolean                 @default(false)
+  /// A Super Admin approved their own policy (with MFA, confirmation and a reason). The
+  /// database accepts approver = creator only with this set; see migration 20261118120000.
+  selfApproved                  Boolean                 @default(false)
+  /// A Super Admin approved a switch-off they had themselves requested.
+  deactivationSelfApproved      Boolean                 @default(false)
   version                       Int                     @default(1)
   createdAt                     DateTime                @default(now())
   updatedAt                     DateTime                @updatedAt

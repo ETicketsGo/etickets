@@ -50,6 +50,8 @@ export function SettlementTerms({
   const [autoGenerate, setAutoGenerate] = useState('');
   const [runFrequency, setRunFrequency] = useState('');
   const [runAnchorDay, setRunAnchorDay] = useState('');
+  // Why. Asked for when an organizer's hold goes below the platform's (an early release).
+  const [reason, setReason] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'payout-settings'],
@@ -84,10 +86,12 @@ export function SettlementTerms({
         autoGenerate: autoGenerate === '' ? null : autoGenerate === 'on',
         runFrequency: runFrequency === '' ? null : (runFrequency as 'DAILY' | 'WEEKLY' | 'MONTHLY'),
         runAnchorDay: runAnchorDay.trim() === '' ? null : Number(runAnchorDay),
+        reason: reason.trim() === '' ? null : reason.trim(),
       }),
     onSuccess: () => {
       toast.push('Settlement terms saved.', 'success');
       setEditing(null);
+      setReason('');
       void qc.invalidateQueries({ queryKey: ['admin', 'payout-settings'] });
     },
     onError: (e) => toast.push(errorMessage(e), 'error'),
@@ -221,12 +225,22 @@ export function SettlementTerms({
             label="Hold for (days after the last show)"
             type="number"
             min={0}
-            max={365}
+            max={30}
             value={holdDays}
             placeholder={editing?.organizationId ? 'Inherit the platform default' : ''}
-            hint="Leave empty to inherit. Zero means payable as soon as the event is over."
+            hint="0 to 30 days. Leave empty to inherit. Zero means payable as soon as the event is over."
             onChange={(e) => setHoldDays(e.target.value)}
           />
+          {editing?.organizationId &&
+          holdDays.trim() !== '' &&
+          Number(holdDays) < (data?.platform?.holdDays ?? data?.environmentHoldDays ?? 7) ? (
+            <Input
+              label="Reason for the early release"
+              value={reason}
+              hint="A hold shorter than the platform's is an early release: super admin only, kept in the audit log. Payouts holding this money are recorded paid only after the payment provider has settled it."
+              onChange={(e) => setReason(e.target.value)}
+            />
+          ) : null}
           <Input
             label="Minimum payout"
             value={minimums}

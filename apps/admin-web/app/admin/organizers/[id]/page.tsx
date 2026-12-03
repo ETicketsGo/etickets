@@ -19,8 +19,11 @@ import {
 import { StatusBadge } from '@/components/status-badge';
 import { AccountContact, accountContactText } from '../../../../components/account-contact';
 import { LegalIdentityCard } from '@/components/legal-identity-card';
+import { LegalIdentityReviewCard } from '@/components/legal-identity-review-card';
 import { OrganizerStandingCard } from '@/components/organizer-standing-card';
 import { OrganizerReviewCard } from '@/components/organizer-review-card';
+import { OrganizerEventsCard } from '@/components/organizer-events-card';
+import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { roleWords } from '@/lib/words';
 
 export default function OrganizerDetail() {
@@ -130,10 +133,18 @@ export default function OrganizerDetail() {
         </Card>
       </div>
 
+      {/*
+        What they run and what they are charged, on their own page: the events list scoped to
+        them, and the platform fee their new sales pay (inherited or overridden).
+      */}
+      <OrganizerEventsCard organizationId={id} />
+      <PlatformFeeCard scope="ORGANIZATION" targetId={id} />
+
       {/* Beside Review and Publishing, because recording a seller's registration is part of
           onboarding them — not a settings detail to be found later. */}
       <OrganizerStandingCard organizationId={id} name={org.name} status={org.status} />
 
+      <LegalIdentityReviewCard organizationId={id} />
       <LegalIdentityCard organizationId={id} />
 
       <Card title="Team">

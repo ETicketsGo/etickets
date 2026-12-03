@@ -38,6 +38,8 @@ jobs:
         with:
           name: npm-audit
           path: npm-audit.json
+          # A week is enough to read a PR's report; the weekly scheduled run produces a fresh one.
+          retention-days: 7
 
   dependency-review:
     name: Dependency review (PR)

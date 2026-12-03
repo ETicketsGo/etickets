@@ -3,14 +3,27 @@ name: CI
 on:
   push:
     # The promotion flow is: feature -> develop (QA) -> release/* (UAT) -> main (Production).
-    # Every branch that can trigger a deployment must run this gate on push, so the commit
-    # that reaches an environment is the commit that was verified.
-    branches: [main, develop, 'release/**']
+    # develop and release/** run this gate on push, so the commit that reaches QA/UAT is the
+    # commit that was verified.
+    #
+    # main does NOT run it on push any more: every commit on main arrives through a pull request
+    # whose merge result this gate already verified (required check, branch protection), and
+    # running the whole suite again on the merge commit doubled CI minutes for no new
+    # information. Instead main gets a full nightly run (schedule below), anyone can run it by
+    # hand (workflow_dispatch), and every deployment runs it first (deploy-railway.yml and
+    # build-images.yml call this file through workflow_call) - so a release candidate is
+    # always fully verified at the moment it ships.
+    branches: [develop, 'release/**']
   pull_request:
     branches: [main, develop, 'release/**']
+    # ready_for_review: a draft skips the suite (see `verify`), so it runs when the draft is
+    # marked ready. GitHub refuses to merge a draft, so a skipped check never lets one in.
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: '30 2 * * *' # nightly full run on main, 02:30 UTC
+  workflow_dispatch:
   # Allow the deploy pipelines (.github/workflows/deploy.yml, deploy-railway.yml) to reuse
-  # this exact gate via `uses: ./.github/workflows/ci.yml`. Additive — existing push/PR
-  # triggers and all jobs below are unchanged.
+  # this exact gate via `uses: ./.github/workflows/ci.yml`.
   workflow_call:
 
 # Cancel superseded in-progress runs for the same ref (saves CI minutes on rapid pushes).
@@ -19,7 +32,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether the full suite has anything to verify. Only a pull request that changes
+  # documentation and nothing else is skipped; every other event (nightly, manual, a deploy
+  # calling this gate, a push to develop/release) always runs the suite.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Anything outside docs/ and Markdown counts as code, including workflows and scripts.
+          if git diff --name-only "$BASE...$HEAD" | grep -qvE '^docs/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only change: the full suite is skipped."
+          fi
+
   verify:
+    needs: changes
+    # Skipped (which a required check accepts) for a draft PR and for a docs-only PR.
+    if: >-
+      needs.changes.outputs.code == 'true' &&
+      !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     runs-on: ubuntu-latest
 
     services:
@@ -166,9 +211,28 @@ jobs:
       # only a timeout wrapped around silence.
       #
       # Invoked directly, jest streams its progress, and a slow suite names itself.
+      # What this runner actually has. The API suite's worker count (jest.config.js) and Node's
+      # default heap limit both follow from these, so a slower or failing run can be read
+      # against them instead of guessed at.
+      - name: Runner resources
+        run: |
+          echo "cpus: $(nproc)"
+          free -m
+          node -e "console.log('node heap limit MB:', Math.round(require('v8').getHeapStatistics().heap_size_limit / 1048576))"
+
+      # `/usr/bin/time -v` reports the largest resident set of any test process (the peak), and
+      # --logHeapUsage prints each file's heap, so a memory problem names its file.
       - name: Unit tests (api)
         timeout-minutes: 20
-        run: npx jest --config apps/api/jest.config.js --ci
+        # Jest's processes may grow to 3 GB instead of Node's RAM-derived default (2,240 MB on
+        # the 2-CPU / 7.9 GB runner); jest.config.js recycles a worker past 2 GB. Two workers
+        # fit in the runner's RAM with room for Postgres and Redis.
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
+        run: |
+          # GNU time when the image has it; the suite runs exactly the same either way.
+          if [ -x /usr/bin/time ]; then TIMER="/usr/bin/time -v"; else TIMER=""; fi
+          $TIMER npx jest --config apps/api/jest.config.js --ci --logHeapUsage
 
       - name: Unit tests (packages and web)
         timeout-minutes: 10

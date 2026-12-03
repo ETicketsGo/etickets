@@ -32,6 +32,12 @@ const currencySchema = z.object({ currency: z.string().trim().toUpperCase().leng
 type CurrencyBody = z.infer<typeof currencySchema>;
 const noteSchema = z.object({ note: z.string().trim().max(1000).optional() });
 type NoteBody = z.infer<typeof noteSchema>;
+/** An approval; a Super Admin approving their own draft also confirms it and says why. */
+const approveSchema = noteSchema.extend({
+  selfApproval: z.boolean().optional(),
+  reason: z.string().trim().max(1000).optional(),
+});
+type ApproveBody = z.infer<typeof approveSchema>;
 const rejectSchema = z.object({ note: z.string().trim().min(5).max(1000) });
 type RejectBody = z.infer<typeof rejectSchema>;
 const rollbackSchema = z.object({
@@ -137,9 +143,12 @@ export class FeeSchedulesController {
   approve(
     @CurrentUser() user: { id: string },
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(noteSchema)) body: NoteBody,
+    @Body(new ZodValidationPipe(approveSchema)) body: ApproveBody,
   ) {
-    return this.schedules.approve(user.id, id, body.note);
+    return this.schedules.approve(user.id, id, body.note, {
+      selfApproval: body.selfApproval,
+      reason: body.reason,
+    });
   }
 
   @Post('drafts/:id/reject')

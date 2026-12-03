@@ -1,8 +1,24 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  Res,
+  StreamableFile,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
 import { PayoutsService } from './payouts.service';
+import { ProviderFundsService } from './provider-funds.service';
+import { FinanceOverviewService } from './finance-overview.service';
+import { PayoutDeskService } from './payout-desk.service';
 import { PayoutSettingsService } from './payout-settings.service';
 import { PayoutAccountsService } from './payout-accounts.service';
 import { UnifiedFinanceService } from '../finance/unified-finance.service';
@@ -15,17 +31,49 @@ import {
 } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { OrganizerOnly } from '../tenancy/organizer-only.guard';
+import { VERIFICATION_METHODS } from './payout-account-safety';
+import {
+  EXTERNAL_PAYOUT_FUNDING,
+  EXTERNAL_PAYOUT_METHODS,
+  RECEIPT_MAX_BYTES,
+  type ExternalPayoutInput,
+} from './external-payout';
+
+/** Recording a payment ALREADY made outside the console. See external-payout.ts. */
+const EXTERNAL_PAYOUT_BODY = z.object({
+  currency: z.string().trim().length(3),
+  bookingIds: z.array(z.string().min(1).max(64)).min(1).max(5000),
+  amountMinor: z.number().int().positive(),
+  method: z.enum(EXTERNAL_PAYOUT_METHODS),
+  methodDetail: z.string().trim().max(60).nullable().optional(),
+  reference: z.string().trim().min(4).max(120),
+  paidAt: z.string().trim().min(10).max(40),
+  fundingSource: z.enum(EXTERNAL_PAYOUT_FUNDING),
+  beneficiaryName: z.string().trim().min(2).max(140),
+  beneficiaryAccount: z.string().trim().min(3).max(140),
+  reason: z.string().trim().min(10).max(500),
+  receiptId: z.string().min(1).max(64),
+  attestation: z.literal(true),
+});
 
 /**
  * What an admin may write. `null` clears an override back to inherited; an absent field
  * leaves it exactly as it was, so a screen that edits one term cannot blank the other.
  */
 const SETTINGS_BODY = z.object({
-  holdDays: z.number().int().min(0).max(365).nullable().optional(),
+  holdDays: z.number().int().min(0).max(30).nullable().optional(),
   minPayoutMinor: z.record(z.number().int().min(0)).nullable().optional(),
   autoGenerate: z.boolean().nullable().optional(),
   runFrequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).nullable().optional(),
   runAnchorDay: z.number().int().min(1).max(28).nullable().optional(),
+  /** Required (by the service) when an organizer's hold goes below the platform's. */
+  reason: z.string().trim().max(500).nullable().optional(),
+});
+
+/** An event's own holding period. Null returns it to the organizer's terms. */
+const EVENT_HOLD_BODY = z.object({
+  holdDays: z.number().int().min(0).max(30).nullable(),
+  reason: z.string().trim().min(10).max(500),
 });
 
 /** Bank details an organizer enters. The number never comes back out of the API. */
@@ -188,6 +236,65 @@ export class PayoutsController {
     return this.accounts_.save(user, organizationId, rest);
   }
 
+  /**
+   * An owner confirms, in their own console, that the CURRENT version of the account is
+   * theirs, by typing the full number and bank code again. Organizer-only: platform staff can
+   * never confirm on an organizer's behalf. Required before the founder-operated exception
+   * may pay into an account the same person verified.
+   */
+  @Post('accounts/:id/confirm')
+  @Roles(Role.ORGANIZER_OWNER)
+  @OrganizerOnly('payout.account.confirm')
+  @ApiOperation({ summary: 'Owner confirms the current bank account version is theirs.' })
+  confirmAccount(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          version: z.number().int().min(1),
+          accountNumber: z.string().trim().min(6).max(34),
+          bankCode: z.string().trim().min(4).max(34),
+        }),
+      ),
+    )
+    body: { version: number; accountNumber: string; bankCode: string },
+  ) {
+    return this.accounts_.confirm(user, id, body);
+  }
+
+  /** An owner reports the details are not theirs or are wrong. Holds every payout into it. */
+  @Post('accounts/:id/dispute')
+  @Roles(Role.ORGANIZER_OWNER)
+  @OrganizerOnly('payout.account.dispute')
+  @ApiOperation({ summary: 'Owner reports the bank account is not theirs (holds payouts).' })
+  disputeAccount(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          version: z.number().int().min(1),
+          reason: z.string().trim().min(1).max(300),
+        }),
+      ),
+    )
+    body: { version: number; reason: string },
+  ) {
+    return this.accounts_.dispute(user, id, body);
+  }
+
+  /*
+    One settlement's statement for the organizer: every booking it pays or deducts, by reference,
+    with the fees their buyers paid shown apart from anything taken from them. Owners and managers
+    of the payout's own organization only (checked in the service, before anything is read).
+  */
+  @Get(':payoutId/statement')
+  @ApiOperation({ summary: 'A settlement statement: every booking it covers (organizer).' })
+  statement(@CurrentUser() user: RequestUser, @Param('payoutId') payoutId: string) {
+    return this.payouts.statementForOrg(user, payoutId);
+  }
+
   @Post('generate')
   @Roles(Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER)
   // Staff do not raise an organizer's payouts; settlement runs and /admin/payouts do.
@@ -215,12 +322,126 @@ export class AdminPayoutsController {
   constructor(
     private readonly payouts: PayoutsService,
     private readonly accounts_: PayoutAccountsService,
+    private readonly funds: ProviderFundsService,
+    private readonly overview_: FinanceOverviewService,
+    private readonly desk: PayoutDeskService,
   ) {}
+
+  /*
+    ── THE PAYOUT DESK ────────────────────────────────────────────────────────────────────
+    Every organizer owed money, what stops each being paid, and preparing the payout without the
+    organizer. Declared before `:id` so these paths are never read as a payout id.
+  */
+  @Get('desk')
+  @ApiOperation({
+    summary: 'Organizers owed money, with what is payable and what blocks it (admin).',
+  })
+  deskList(@CurrentUser() admin: RequestUser) {
+    return this.desk.list(admin);
+  }
+
+  @Get('organizations/:organizationId')
+  @ApiOperation({ summary: "One organizer's payout position, payouts and bank accounts (admin)." })
+  deskOrganization(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+  ) {
+    return this.desk.organization(admin, organizationId);
+  }
+
+  // Read only, live from Razorpay/Stripe: has the platform been paid for this organizer's money?
+  @Get('organizations/:organizationId/provider-funds')
+  @ApiOperation({
+    summary: "Provider settlement of an organizer's unpaid money (admin, GET only).",
+  })
+  deskProviderFunds(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Query('currency') currency: string,
+  ) {
+    return this.desk.providerFunds(organizationId, currency || 'INR', admin.id);
+  }
+
+  /**
+   * Prepare the organizer's payout: one consolidated payout per currency (or for one event),
+   * every booking traceable. The same rules as the organizer's own Generate; sends no money.
+   */
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/prepare')
+  @ApiOperation({ summary: "Prepare an organizer's payout without the organizer (admin)." })
+  deskPrepare(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(z.object({ eventId: z.string().min(1).optional() })))
+    body: { eventId?: string },
+  ) {
+    return this.payouts.adminGenerate(admin, organizationId, body.eventId);
+  }
+
+  /*
+    ── PAYMENTS ALREADY MADE OUTSIDE THE CONSOLE ─────────────────────────────────────────────
+    Recording, never sending. Super Admin with PAYOUT_EXECUTE and recent MFA for every write;
+    the service checks the role again and refuses an organizer's own member.
+  */
+  @Get('organizations/:organizationId/external-candidates')
+  @ApiOperation({
+    summary: 'Bookings an already-made external payment can be recorded against (admin).',
+  })
+  externalCandidates(
+    @Param('organizationId') organizationId: string,
+    @Query('currency') currency: string,
+  ) {
+    return this.payouts.externalCandidates(organizationId, currency || 'INR');
+  }
+
+  @RequiresRecentMfa()
+  @Post('external/receipts')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: RECEIPT_MAX_BYTES, files: 1 } }))
+  @ApiOperation({ summary: 'Upload the receipt of an external payment (PDF or image, 5 MB).' })
+  uploadExternalReceipt(
+    @CurrentUser() admin: RequestUser,
+    @UploadedFile() file?: { buffer?: Buffer; originalname?: string; size?: number },
+  ) {
+    return this.payouts.uploadExternalReceipt(admin, file);
+  }
+
+  @RequiresRecentMfa()
+  @Post('organizations/:organizationId/external')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({
+    summary: 'Record a payment already made to the organizer outside the console (admin).',
+  })
+  recordExternal(
+    @CurrentUser() admin: RequestUser,
+    @Param('organizationId') organizationId: string,
+    @Body(new ZodValidationPipe(EXTERNAL_PAYOUT_BODY)) body: ExternalPayoutInput,
+  ) {
+    return this.payouts.recordExternal(admin, organizationId, body);
+  }
+
+  @Get('external/advances')
+  @ApiOperation({ summary: 'Owner-funded advances and what the company still owes back (admin).' })
+  ownerAdvances() {
+    return this.payouts.ownerAdvances();
+  }
+
+  // Read only: the platform's money per currency, for the admin finance overview.
+  @Get('overview')
+  @ApiOperation({
+    summary: 'Finance overview per currency: collections, fees, earnings, payouts (admin).',
+  })
+  overview() {
+    return this.overview_.overview();
+  }
 
   @Get()
   @ApiOperation({ summary: 'List all payouts (admin).' })
-  list() {
-    return this.payouts.adminList();
+  list(@CurrentUser() admin: RequestUser) {
+    // The viewer decides one hold: an account they verified themselves (see adminList).
+    return this.payouts.adminList(admin);
   }
 
   @RequiresRecentMfa()
@@ -238,10 +459,19 @@ export class AdminPayoutsController {
           // hand may have none, and refusing would leave money paid and the ledger disagreeing.
           reference: z.string().trim().max(120).optional(),
           note: z.string().trim().max(500).optional(),
+          // The amount typed again, in minor units. Refused when it differs from the payout.
+          amountConfirmedMinor: z.number().int().min(0).optional(),
+          // Founder-operated payouts: the operator's attestation (see FOUNDER-OPERATED-CONTROLS).
+          soleOperatorAttestation: z.boolean().optional(),
         }),
       ),
     )
-    body: { reference?: string; note?: string } = {},
+    body: {
+      reference?: string;
+      note?: string;
+      amountConfirmedMinor?: number;
+      soleOperatorAttestation?: boolean;
+    } = {},
   ) {
     return this.payouts.markPaid(admin, id, body);
   }
@@ -288,10 +518,33 @@ export class AdminPayoutsController {
   verifyAccount(
     @CurrentUser() admin: RequestUser,
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(z.object({ version: z.number().int().min(1) })))
-    body: { version: number },
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          version: z.number().int().min(1),
+          // How the account was checked and a reference for that evidence. Required for the
+          // founder-operated exception; the console always asks for them.
+          method: z.enum(VERIFICATION_METHODS).optional(),
+          evidenceReference: z.string().trim().min(3).max(200).optional(),
+          accountLast4: z
+            .string()
+            .regex(/^[0-9]{4}$/)
+            .optional(),
+        }),
+      ),
+    )
+    body: {
+      version: number;
+      method?: (typeof VERIFICATION_METHODS)[number];
+      evidenceReference?: string;
+      accountLast4?: string;
+    },
   ) {
-    return this.accounts_.markVerified(admin, id, body.version);
+    return this.accounts_.markVerified(admin, id, body.version, {
+      method: body.method,
+      reference: body.evidenceReference,
+      accountLast4: body.accountLast4,
+    });
   }
 
   @RequiresRecentMfa()
@@ -325,6 +578,54 @@ export class AdminPayoutsController {
   ) {
     return this.payouts.markFailed(admin, id, body.reason);
   }
+
+  @RequiresRecentMfa()
+  @Post(':id/external/reimbursed')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
+  @ApiOperation({ summary: 'Record that an owner-funded advance was paid back (admin).' })
+  externalReimbursed(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          reference: z.string().trim().min(3).max(120),
+          reimbursedAt: z.string().trim().min(10).max(40),
+        }),
+      ),
+    )
+    body: { reference: string; reimbursedAt: string },
+  ) {
+    return this.payouts.recordExternalReimbursement(admin, id, body);
+  }
+
+  @Get(':id/external/receipt')
+  @ApiOperation({ summary: 'Download the receipt of an external payment (admin).' })
+  async externalReceipt(@Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const receipt = await this.payouts.externalReceipt(id);
+    res.setHeader('Content-Type', receipt.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${receipt.fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(Buffer.from(receipt.bytes));
+  }
+
+  // Read only: which of this payout's payments the provider has settled to the platform account.
+  @Get(':id/provider-funds')
+  @ApiOperation({ summary: "Which of a payout's payments the provider has settled (admin)." })
+  providerFunds(@Param('id') id: string) {
+    return this.funds.forPayout(id);
+  }
+
+  // Declared last: `accounts` and every other literal path above must win over `:id`.
+  @Get(':id')
+  @ApiOperation({
+    summary: 'One payout: its bookings, destination (masked), hold and history (admin).',
+  })
+  get(@CurrentUser() admin: RequestUser, @Param('id') id: string) {
+    return this.payouts.adminGet(id, admin);
+  }
 }
 
 /**
@@ -354,6 +655,7 @@ export class AdminPayoutSettingsController {
     return this.settings.effectiveFor(organizationId);
   }
 
+  @RequiresRecentMfa()
   @Post()
   @ApiOperation({ summary: 'Set the platform terms (admin).' })
   updatePlatform(
@@ -363,6 +665,29 @@ export class AdminPayoutSettingsController {
     return this.settings.update(admin, null, body);
   }
 
+  /**
+   * One event's own holding period. Declared before `:organizationId` so "events" is never read
+   * as an organization id. Below the platform's hold it is an early release: super admin, a
+   * reason, a recent MFA check, audited (see PayoutSettingsService.setEventHold).
+   */
+  @Get('events/:eventId/hold')
+  @ApiOperation({ summary: "One event's holding period and when its money becomes payable." })
+  eventHold(@Param('eventId') eventId: string) {
+    return this.settings.eventHold(eventId);
+  }
+
+  @RequiresRecentMfa()
+  @Post('events/:eventId/hold')
+  @ApiOperation({ summary: "Set one event's holding period, with a reason (admin)." })
+  setEventHold(
+    @CurrentUser() admin: RequestUser,
+    @Param('eventId') eventId: string,
+    @Body(new ZodValidationPipe(EVENT_HOLD_BODY)) body: z.infer<typeof EVENT_HOLD_BODY>,
+  ) {
+    return this.settings.setEventHold(admin, eventId, body.holdDays, body.reason);
+  }
+
+  @RequiresRecentMfa()
   @Post(':organizationId')
   @ApiOperation({ summary: "Set one organization's terms (admin). Null inherits." })
   updateOrganization(

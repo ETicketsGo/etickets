@@ -25,13 +25,21 @@ interface AuthState {
     signUp?: { fullName: string },
   ) => Promise<{ isNewAccount: boolean }>;
   logout: () => Promise<void>;
-  /** Called by the API client when a refresh fails — force logout. */
-  expire: () => void;
+  /**
+   * Called when the server ended this device's session - force logout. `notice` is why, in a
+   * plain sentence, when it was not the ordinary expiry (see api-client.ts).
+   */
+  expire: (notice?: string | null) => void;
+  /** Why the last session ended, for the sign-in screen to say once. */
+  signedOutNotice: string | null;
+  /** Read and forget `signedOutNotice`. */
+  takeSignedOutNotice: () => string | null;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   status: 'loading',
   user: null,
+  signedOutNotice: null,
 
   /**
    * Resolve the session on launch.
@@ -141,8 +149,15 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ status: 'unauthenticated', user: null });
   },
 
-  expire: () => {
+  takeSignedOutNotice: () => {
+    const notice = get().signedOutNotice;
+    if (notice) set({ signedOutNotice: null });
+    return notice;
+  },
+
+  expire: (notice) => {
     void tokenStore.clear();
+    if (notice) set({ signedOutNotice: notice });
     // A session that expired is not a deliberate sign-out, so the cached tickets are
     // deliberately KEPT: the common cause is a phone that has been offline for a while,
     // and that is exactly when someone needs to show a ticket they already downloaded.

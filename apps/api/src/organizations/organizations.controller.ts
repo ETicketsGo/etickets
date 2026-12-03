@@ -34,7 +34,7 @@ import {
   type UpdateOrganizationLegalIdentityInput,
   type UpdateOrganizationProfileInput,
 } from '@eticketsgo/validation';
-import { OrganizationsService } from './organizations.service';
+import { ACTIVE_ORGANIZERS, OrganizationsService } from './organizations.service';
 import { OrganizationLifecycleService } from './organization-lifecycle.service';
 import { ORG_REGISTRATION_THROTTLE } from './organization-limits';
 import {
@@ -388,7 +388,10 @@ export class AdminOrganizationsController {
     @Query(
       new ZodValidationPipe(
         paginationSchema.extend({
-          status: z.nativeEnum(OrganizationStatus).optional(),
+          // ACTIVE = every status except SUSPENDED (the admin console's default list).
+          status: z
+            .union([z.nativeEnum(OrganizationStatus), z.literal(ACTIVE_ORGANIZERS)])
+            .optional(),
           // Searched in the DATABASE. The console used to filter the fetched page.
           q: z.string().trim().optional(),
           // Scope to one row of the grouped summary. See `admin/group-scope.ts`.
@@ -401,7 +404,7 @@ export class AdminOrganizationsController {
     q: {
       page: number;
       pageSize: number;
-      status?: OrganizationStatus;
+      status?: OrganizationStatus | typeof ACTIVE_ORGANIZERS;
       q?: string;
       country?: string;
     } & GroupScope,
@@ -498,6 +501,31 @@ export class AdminOrganizationsController {
     body: UpdateOrganizationLegalIdentityInput,
   ) {
     return this.orgs.adminUpdateLegalIdentity(admin, id, body);
+  }
+
+  /*
+    An independent decision on a changed legal identity. Until it is approved the
+    organizer's payouts are on hold (markPaid and settlement release both refuse); their
+    sales and events are untouched. The reviewer may not be whoever made the change or a
+    member of the organization (checked in the service).
+  */
+  @Post(':id/legal-identity/review')
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Approve a changed legal identity, or ask for changes (admin).' })
+  reviewLegalIdentity(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          decision: z.enum(['APPROVE', 'REQUEST_CHANGES']),
+          note: z.string().trim().max(500).optional(),
+        }),
+      ),
+    )
+    body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+  ) {
+    return this.orgs.reviewLegalIdentity(admin, id, body);
   }
 
   @Patch(':id/auto-approve')

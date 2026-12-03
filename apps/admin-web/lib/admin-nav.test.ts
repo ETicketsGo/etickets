@@ -41,6 +41,12 @@ describe('the admin menu', () => {
       '/admin/cinema-pricing/legal-types': '/admin/cinema-pricing',
       // The draft editor is opened from a schedule on the Booking fees page.
       '/admin/settings/schedule': '/admin/settings',
+      // The finance overview is opened from the "Finance overview" button on Payouts.
+      '/admin/payouts/overview': '/admin/payouts',
+      // One organizer's payout page is opened from "Organizers to pay" on Payouts.
+      '/admin/payouts/organizations/[orgId]': '/admin/payouts',
+      // Recording a payment already made is opened from that organizer's payout page.
+      '/admin/payouts/organizations/[orgId]/external': '/admin/payouts',
     };
     const missing = adminRoutes().filter(
       (r) => !hrefs.has(r) && !(FROM_PARENT[r] && hrefs.has(FROM_PARENT[r])),
@@ -207,7 +213,7 @@ describe('the menu lists only what the operator can open', () => {
   });
 
   it('keeps each surviving page under its own group heading', () => {
-    // A group's first link can be the one that goes: Approval queue and Refunds both need
+    // A group's first link can be the one that goes: Events and Refunds both need
     // more than BOOKING_READ, so Movies and Support carry their groups' names instead. And
     // Platform configuration is gone entirely: none of it opens with BOOKING_READ.
     const items = visibleNav(adminNavItems(), {

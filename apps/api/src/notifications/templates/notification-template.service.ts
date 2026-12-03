@@ -620,9 +620,67 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     Built from MASKED fields only (bank, last four digits, currency, the names of the fields that
     changed). The payload never holds a full number, so no template here can print one.
   */
+  /*
+    A settlement is ready, and later, paid. The buyer-paid fees are said not to be deducted
+    because that is the question an organizer asks first when the figure is lower than the
+    total their buyers paid.
+  */
+  [NotificationType.PAYOUT_READY]: (l, p) => {
+    const values = {
+      amount: moneyValue(l, p, 'amountMinor'),
+      bookings:
+        Number(str(p, 'bookingCount', '0')) === 1
+          ? t(l, 'emails.PAYOUT_READY.oneBooking')
+          : t(l, 'emails.PAYOUT_READY.manyBookings', { count: str(p, 'bookingCount', '0') }),
+      events: str(p, 'eventTitles', t(l, 'emails.PAYOUT_READY.yourEvents')),
+    };
+    return {
+      subject: t(l, 'emails.PAYOUT_READY.subject', values),
+      body: t(l, 'emails.PAYOUT_READY.body', values),
+    };
+  },
+
+  [NotificationType.PAYOUT_PAID]: (l, p) => {
+    /*
+      A payment recorded as already made outside the console (PhonePe, UPI, NEFT...) carries
+      `methodCode`. It must not say "paid to your bank account ... can take a working day": it
+      has already arrived, possibly not in a bank account, and no transfer will follow.
+    */
+    const code = str(p, 'methodCode');
+    if (code || str(p, 'method')) {
+      // "Other" names nothing, so the sentence leaves the method out rather than say "by Other".
+      const known = ['UPI', 'PHONEPE', 'NEFT', 'IMPS', 'RTGS', 'BANK_TRANSFER'];
+      const method =
+        code === 'OTHER'
+          ? ''
+          : known.includes(code)
+            ? t(l, `emails.PAYOUT_PAID.methods.${code}`)
+            : str(p, 'method');
+      const values = {
+        amount: moneyValue(l, p, 'amountMinor'),
+        method: optional(l, 'payoutMethod', { method }),
+        reference: optional(l, 'externalPayoutReference', { reference: str(p, 'reference') }),
+      };
+      return {
+        subject: t(l, 'emails.PAYOUT_PAID.subject', values),
+        body: t(l, 'emails.PAYOUT_PAID.bodyExternal', values),
+      };
+    }
+    const values = {
+      amount: moneyValue(l, p, 'amountMinor'),
+      reference: optional(l, 'payoutReference', { reference: str(p, 'reference') }),
+    };
+    return {
+      subject: t(l, 'emails.PAYOUT_PAID.subject', values),
+      body: t(l, 'emails.PAYOUT_PAID.body', values),
+    };
+  },
+
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: (l, p) => {
     const change = str(p, 'change', 'SAVED').toLowerCase();
-    const kind = change === 'verified' || change === 'rejected' ? change : 'saved';
+    const kind = ['verified', 'rejected', 'confirmed', 'disputed'].includes(change)
+      ? change
+      : 'saved';
     const raw = p.changedFields;
     const names = Array.isArray(raw) ? raw.map(String) : [];
     const changes = names.map((n) => t(l, `emails.PAYOUT_ACCOUNT_UPDATED.fields.${n}`)).join(', ');
@@ -763,6 +821,28 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     return {
       subject: t(l, `emails.BILLING_PAYMENT_FAILED.${stage}.subject`, values),
       body: t(l, `emails.BILLING_PAYMENT_FAILED.${stage}.body`, values),
+    };
+  },
+
+  /*
+    Money that reached us after its booking ended (2026-11-25). One type, four stages; the
+    refund reference is printed whenever there is one, because it is what a bank traces.
+  */
+  [NotificationType.LATE_PAYMENT_UPDATE]: (l, p) => {
+    const raw = str(p, 'stage', 'RECEIVED');
+    const stage =
+      raw === 'REFUND_INITIATED' || raw === 'REFUND_COMPLETED' || raw === 'REFUND_DELAYED'
+        ? raw
+        : 'RECEIVED';
+    const refundId = str(p, 'refundId').trim();
+    const values = {
+      event: str(p, 'eventTitle', '-'),
+      amount: moneyValue(l, p, 'amountMinor'),
+      refund: refundId ? t(l, 'emails.LATE_PAYMENT_UPDATE.refundRef', { refundId }) : '',
+    };
+    return {
+      subject: t(l, `emails.LATE_PAYMENT_UPDATE.${stage}.subject`, values),
+      body: t(l, `emails.LATE_PAYMENT_UPDATE.${stage}.body`, values),
     };
   },
 

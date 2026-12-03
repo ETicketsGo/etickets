@@ -18,6 +18,9 @@ import { MetricsService } from '../metrics/metrics.service';
  * A paid booking that is given back does not end CANCELLED: it is REFUNDED, and its buyer hears
  * REFUND_REQUESTED / REFUND_COMPLETED. So this suite asserts it gets no BOOKING_CANCELLED.
  */
+/** A month away: the 48-hour refund cutoff must not close on this suite as the calendar moves. */
+const STARTS = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
 function setup(opts: { userId?: string | null; totalMinor?: number; remaining?: number } = {}) {
   const userId = opts.userId === undefined ? 'u1' : opts.userId;
   const tickets = ['tk1', 'tk2'].slice(0, opts.remaining ? 2 : 1).map((id, i) => ({
@@ -41,7 +44,7 @@ function setup(opts: { userId?: string | null; totalMinor?: number; remaining?: 
     discountMinor: 0,
     eventSessionId: 'sess-1',
     seatBased: true,
-    eventSession: { startsAt: new Date('2026-12-01T14:30:00.000Z') },
+    eventSession: { startsAt: STARTS },
     event: { refundsEnabled: true, refundCutoffHours: 48 },
     tickets,
     taxLines: [],
@@ -68,7 +71,7 @@ function setup(opts: { userId?: string | null; totalMinor?: number; remaining?: 
         buyerEmail: 'buyer@t.test',
         reference: 'ETG-IND-2026-000042',
         event: { title: 'Walk Show', venue: { timezone: 'Asia/Kolkata', country: 'India' } },
-        eventSession: { startsAt: new Date('2026-12-01T14:30:00.000Z'), screen: null },
+        eventSession: { startsAt: STARTS, screen: null },
       }),
     },
   };
@@ -121,7 +124,7 @@ describe('a buyer ending their own free booking', () => {
         bookingId: 'b1',
         reference: 'ETG-IND-2026-000042',
         eventTitle: 'Walk Show',
-        startsAt: '2026-12-01T14:30:00.000Z',
+        startsAt: STARTS.toISOString(),
         timeZone: 'Asia/Kolkata',
         refundStatus: 'NOTHING_TO_REFUND',
       },

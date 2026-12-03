@@ -376,6 +376,19 @@ export class AuthService {
    * The cost, accepted: somebody who has stolen a refresh token and presents it within ten
    * seconds of its owner is refused without the family being burned. They still get nothing, and
    * any later presentation burns it.
+   *
+   * The allowance is narrower than "rotated recently": the token's REPLACEMENT must still be the
+   * live session, untouched. Two tabs sharing one token always look like that. A replacement that
+   * has already been rotated again, signed out or burned inside ten seconds does not, so that
+   * presentation is treated as a replay at once (see refuseSpentToken).
+   *
+   * ── WHY THE REFUSAL SAYS WHICH KIND IT IS ─────────────────────────────────────────
+   * Every refusal is the same 401 INVALID_REFRESH_TOKEN it always was (installed apps read only
+   * that), with `details.reason`: SUPERSEDED (another request spent this token moments ago; that
+   * request holds the session), REUSE_DETECTED (every session was ended) or SESSION_ENDED
+   * (expired, signed out, unknown or an account that cannot sign in). The browser and app use it
+   * to keep a newer token another tab already saved, and to tell the person plainly what happened.
+   * It reveals nothing a token holder could use: each answer comes with nothing usable.
    */
   async refresh(refreshToken: string, meta: RequestMeta): Promise<AuthTokens> {
     const tokenHash = this.hashToken(refreshToken);
@@ -383,7 +396,7 @@ export class AuthService {
       where: { tokenHash },
       include: { mfa: true },
     });
-    if (!record || record.expiresAt < new Date()) throw sessionExpired();
+    if (!record || record.expiresAt < new Date()) throw sessionExpired('SESSION_ENDED');
     if (record.revokedAt) {
       await this.refuseSpentToken(record.id, record.userId, meta);
     }
@@ -394,6 +407,7 @@ export class AuthService {
         ErrorCodes.INVALID_REFRESH_TOKEN,
         'Session invalid.',
         HttpStatus.UNAUTHORIZED,
+        { reason: 'SESSION_ENDED' satisfies RefreshRefusalReason },
       );
     }
 
@@ -455,7 +469,23 @@ export class AuthService {
       spent.replacedByTokenId &&
       Date.now() - spent.revokedAt.getTime() <= REFRESH_REUSE_GRACE_MS,
     );
-    if (rotatedRecently) {
+    /*
+      The allowance exists for ONE shape: a sibling request (another tab, the app and its
+      background task) spent this token a moment ago and its replacement is now the live session.
+      If that replacement is already gone - rotated again, signed out, or burned - within ten
+      seconds, no sibling request explains it: somebody is moving fast with a copy of this chain.
+      That is handled as the replay it is.
+    */
+    const replacementLive =
+      rotatedRecently && spent?.replacedByTokenId
+        ? await this.prisma.refreshToken
+            .findUnique({
+              where: { id: spent.replacedByTokenId },
+              select: { revokedAt: true, expiresAt: true },
+            })
+            .then((r) => Boolean(r && !r.revokedAt && r.expiresAt > new Date()))
+        : false;
+    if (rotatedRecently && replacementLive) {
       await this.audit.record({
         actorUserId: userId,
         action: 'AUTH_REFRESH_SUPERSEDED',
@@ -464,7 +494,7 @@ export class AuthService {
         metadata: { familyRevoked: false, graceMs: REFRESH_REUSE_GRACE_MS },
         ip: meta.ip ?? null,
       });
-      throw sessionExpired();
+      throw sessionExpired('SUPERSEDED');
     }
     // Reuse detection: a recognized-but-already-revoked token is a token that was
     // already rotated (or explicitly logged out). Presenting it again is a replay
@@ -480,10 +510,10 @@ export class AuthService {
       action: 'AUTH_TOKEN_REUSE_DETECTED',
       entityType: 'RefreshToken',
       entityId: recordId,
-      metadata: { familyRevoked: true },
+      metadata: { familyRevoked: true, withinGraceWindow: rotatedRecently },
       ip: meta.ip ?? null,
     });
-    throw sessionExpired();
+    throw sessionExpired('REUSE_DETECTED');
   }
 
   async logout(refreshToken: string): Promise<void> {
@@ -1011,11 +1041,20 @@ function parseTtlDays(ttl: string): number {
   return match ? Number(match[1]) : 30;
 }
 
-function sessionExpired(): AppException {
+/**
+ * Why a refresh was refused, in `details.reason` of the 401 (see AuthService.refresh). The code
+ * and status never change, so a client that reads only those behaves exactly as before.
+ */
+export type RefreshRefusalReason = 'SUPERSEDED' | 'REUSE_DETECTED' | 'SESSION_ENDED';
+
+function sessionExpired(reason: RefreshRefusalReason): AppException {
   return new AppException(
     ErrorCodes.INVALID_REFRESH_TOKEN,
-    'Your session has expired. Please sign in again.',
+    reason === 'REUSE_DETECTED'
+      ? 'For your security we signed you out on all your devices. Please sign in again.'
+      : 'Your session has expired. Please sign in again.',
     HttpStatus.UNAUTHORIZED,
+    { reason },
   );
 }
 

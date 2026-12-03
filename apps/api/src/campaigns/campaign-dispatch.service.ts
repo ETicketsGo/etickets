@@ -29,6 +29,7 @@ import {
   sendErrorSummary,
   type CampaignTransport,
 } from './campaign-transport';
+import { SuppressionService } from '../notifications/delivery/suppression.service';
 
 const QUOTA_KEY = EntitlementKey.CAMPAIGNS_MONTHLY_EMAIL_QUOTA;
 /** Written before the provider is called. Seen again on a rerun, it means "outcome unknown". */
@@ -458,7 +459,10 @@ export class CampaignDispatchService {
         organizationId: c.organizationId,
         purpose: c.purpose,
         channel: 'email',
-        OR: [...(r.userId ? [{ userId: r.userId }] : []), { subjectHash: r.emailHash }],
+        OR: [
+          ...(r.userId ? [{ userId: r.userId }] : []),
+          { subjectHash: SuppressionService.matchStored(r.emailHash) },
+        ],
       },
       select: {
         purpose: true,
@@ -476,7 +480,7 @@ export class CampaignDispatchService {
         where: {
           organizationId: c.organizationId,
           channel: 'email',
-          destinationHash: r.emailHash,
+          destinationHash: SuppressionService.matchStored(r.emailHash),
           liftedAt: null,
         },
         select: { id: true },
@@ -484,7 +488,7 @@ export class CampaignDispatchService {
       this.prisma.suppressedDestination.findFirst({
         where: {
           channel: 'email',
-          destinationHash: r.emailHash,
+          destinationHash: SuppressionService.matchStored(r.emailHash),
           liftedAt: null,
           OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
         },

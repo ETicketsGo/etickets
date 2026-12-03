@@ -13,11 +13,13 @@ import {
   Skeleton,
   SkeletonCard,
   StatCard,
-  money,
+  money as formatMoney,
+  moneyFractionDigits,
   dateOnly,
   type Column,
   type OrganizerAnalytics,
   type PayoutSummary,
+  summaryFigures,
   type PayoutSummaryCurrency,
   type TileTone,
 } from '@eticketsgo/web-kit';
@@ -82,6 +84,23 @@ const BUYER_FEES: { key: keyof PayoutSummaryCurrency; label: string }[] = [
 ];
 
 /** "India - INR", from the market list, so a block names its market and not only its unit. */
+/** Outside a currency block, an amount decides its own decimals. */
+const money = (minor: number, currency: string) => formatMoney(minor, currency);
+
+/*
+  Inside a currency block, one decimal shape for every amount in it: "₹600" beside "₹18,274.18",
+  and "₹25,672" above "- ₹55.82", read as different kinds of number.
+*/
+function blockDigits(row: PayoutSummaryCurrency): number {
+  const values = Object.values(row).filter((v): v is number => typeof v === 'number');
+  return moneyFractionDigits(values, row.currency);
+}
+
+/** Every figure is zero: the currency has nothing to show but a row of ₹0 tiles. */
+function emptyCurrency(row: PayoutSummaryCurrency): boolean {
+  return Object.values(row).every((v) => typeof v !== 'number' || v === 0);
+}
+
 function currencyTitle(currency: string): string {
   const names = MARKETS.filter((m) => m.currency === currency).map((m) => m.name);
   return names.length ? `${names.join(' / ')} - ${currency}` : currency;
@@ -92,15 +111,17 @@ function Amount({
   value,
   currency,
   negative,
+  digits,
 }: {
   value: number;
   currency: string;
   negative?: boolean;
+  digits?: number;
 }) {
   return (
     <>
       {negative && value !== 0 ? '- ' : ''}
-      {money(Math.abs(value), currency)}
+      {formatMoney(Math.abs(value), currency, undefined, digits)}
     </>
   );
 }
@@ -132,6 +153,15 @@ function CurrencyBlock({
   providerSettledEvents: number;
 }) {
   const bridge = overviewBridge(analytics, row);
+  const digits = blockDigits(row);
+  // Past the holding period is not the same as ready: the payment provider must have paid too.
+  const fig = summaryFigures(row);
+  const readyLabel = fig.waitingForProvider
+    ? 'Waiting for the payment provider'
+    : 'Ready to pay out now';
+  // Shadows the module's `money`: every amount in this block shares one decimal shape.
+  const money = (minor: number, currency: string) =>
+    formatMoney(minor, currency, undefined, digits);
   const stages: {
     label: string;
     value: number;
@@ -147,9 +177,11 @@ function CurrencyBlock({
       tile: 'amber',
     },
     {
-      label: 'Ready to pay out now',
+      label: readyLabel,
       value: row.net,
-      hint: 'Payable, not in a payout yet. After fees and refunds.',
+      hint: fig.waitingForProvider
+        ? `Past the holding period, but only ${fig.settledCount} of ${fig.paymentCount} payments have reached ETicketsGo from the payment provider${fig.expectedBy ? ` (rest by about ${fig.expectedBy})` : ''}. Payable once all have.`
+        : 'Payable, not in a payout yet. After fees and refunds.',
       icon: Wallet,
       tile: 'teal',
     },
@@ -204,12 +236,17 @@ function CurrencyBlock({
               <div key={key} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
                 <dt className="text-text-secondary">{label}</dt>
                 <dd className="tabular-nums text-text-primary">
-                  <Amount value={row[key] as number} currency={row.currency} negative={negative} />
+                  <Amount
+                    digits={digits}
+                    value={row[key] as number}
+                    currency={row.currency}
+                    negative={negative}
+                  />
                 </dd>
               </div>
             ))}
             <div className="flex items-baseline justify-between gap-4 rounded-b-md bg-background-subtle px-4 py-3">
-              <dt className="font-semibold text-text-primary">Ready to pay out now</dt>
+              <dt className="font-semibold text-text-primary">{readyLabel}</dt>
               <dd className="font-display text-title font-bold tabular-nums text-text-primary">
                 {money(row.net, row.currency)}
               </dd>
@@ -266,6 +303,7 @@ function CurrencyBlock({
                   <dt className="text-text-secondary">{line.label}</dt>
                   <dd className="whitespace-nowrap tabular-nums text-text-primary">
                     <Amount
+                      digits={digits}
                       value={line.amountMinor}
                       currency={bridge.currency}
                       negative={line.negative}
@@ -292,6 +330,7 @@ function CurrencyBlock({
                   <dt className="text-text-secondary">{line.label}</dt>
                   <dd className="whitespace-nowrap tabular-nums text-text-primary">
                     <Amount
+                      digits={digits}
                       value={line.amountMinor}
                       currency={bridge.currency}
                       negative={line.negative}
@@ -464,14 +503,26 @@ export default function FinancePage() {
               and a dashboard that summed them was a real defect in this product once.
             */
             <div className="space-y-10">
-              {data.currencies.map((row) => (
-                <CurrencyBlock
-                  key={row.currency}
-                  row={row}
-                  analytics={analyticsQ.data}
-                  providerSettledEvents={data.excluded.providerSettledEvents}
-                />
-              ))}
+              {data.currencies
+                .filter((row) => !emptyCurrency(row) || overviewBridge(analyticsQ.data, row))
+                .map((row) => (
+                  <CurrencyBlock
+                    key={row.currency}
+                    row={row}
+                    analytics={analyticsQ.data}
+                    providerSettledEvents={data.excluded.providerSettledEvents}
+                  />
+                ))}
+              {(() => {
+                const quiet = data.currencies.filter(
+                  (row) => emptyCurrency(row) && !overviewBridge(analyticsQ.data, row),
+                );
+                return quiet.length > 0 ? (
+                  <p className="text-sm text-text-muted" data-testid="finance-quiet-currencies">
+                    Nothing to settle in {quiet.map((r) => currencyTitle(r.currency)).join(', ')}.
+                  </p>
+                ) : null;
+              })()}
             </div>
           )}
 

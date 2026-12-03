@@ -42,6 +42,20 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
     A bank account notice that does not say which account is no use to an owner deciding whether
     it was them. Masked fields only; there is deliberately no field here that could hold a number.
   */
+  /*
+    The manual ledger. Amount and currency always; what it covers and the bank reference when
+    known. Never a bank account number: the destination is named by its last four at most.
+  */
+  [NotificationType.PAYOUT_READY]: {
+    required: ['amountMinor', 'currency', 'bookingCount'],
+    optional: ['eventTitles', 'automatic', 'payoutId'],
+  },
+  [NotificationType.PAYOUT_PAID]: {
+    required: ['amountMinor', 'currency'],
+    // method/methodCode: a payment recorded as already made outside the console (PhonePe...).
+    optional: ['reference', 'payoutId', 'method', 'methodCode'],
+  },
+
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: {
     required: ['change', 'currency', 'bankName', 'accountLast4'],
     optional: ['version', 'changedFields', 'reason'],
@@ -151,6 +165,12 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
     What did not get paid for, and how much. NOT the reference: a booking only gets one when it
     is paid, so requiring it declared a variable this message can never have.
   */
+  /* Which stage, about which event, and how much: without those the message says nothing. */
+  [NotificationType.LATE_PAYMENT_UPDATE]: {
+    required: ['stage', 'eventTitle', 'amountMinor', 'currency'],
+    optional: ['refundId', 'startsAt', 'kind'],
+  },
+
   [NotificationType.PAYMENT_FAILED]: {
     required: ['eventTitle', 'amountMinor', 'currency'],
     optional: ['startsAt', 'timeZone', 'reason', 'heldUntil'],

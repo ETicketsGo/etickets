@@ -134,6 +134,25 @@
       "body": "The payment for your {plan} plan is still not complete. Your plan works until {deadline}. After that date, your organization moves to the Free plan. To keep your plan, update your payment method in Billing & plans in your organizer console."
     }
   },
+  "LATE_PAYMENT_UPDATE": {
+    "RECEIVED": {
+      "subject": "We received your payment for {event}",
+      "body": "We received your payment of {amount} for {event}, but it reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you as soon as the refund is on its way. You do not need to do anything."
+    },
+    "REFUND_INITIATED": {
+      "subject": "Your refund of {amount} has started",
+      "body": "Your payment of {amount} for {event} reached us after your booking had ended, so no tickets were issued. We have refunded the full amount, including all fees.{refund} Refunds to UPI usually arrive within 5 to 7 working days, and to cards within 5 to 10 working days."
+    },
+    "REFUND_COMPLETED": {
+      "subject": "Your refund of {amount} is complete",
+      "body": "Your refund of {amount} for {event} has been processed by our payment provider.{refund} If you do not see it within a few working days, your bank can trace it with this reference."
+    },
+    "REFUND_DELAYED": {
+      "subject": "Your refund of {amount} needs our attention",
+      "body": "Your refund of {amount} for {event} is taking longer than it should.{refund} Our team has been told and is sorting it out. Reply to this email or contact support if you have any questions, and quote this reference."
+    },
+    "refundRef": " Refund reference: {refundId}."
+  },
   "SUPPORT_REQUEST_RECEIVED": {
     "subject": "New {kind} message [{reference}]: {topic}",
     "subjectNoTopic": "New {kind} message [{reference}] from {sender}",
@@ -227,11 +246,19 @@
     },
     "verified": {
       "subject": "Your {currency} payout bank account was verified",
-      "body": "ETicketsGo staff verified the {currency} payout bank account at {bank}, ending {last4} (version {version}). If you did not expect this, contact support now."
+      "body": "ETicketsGo staff verified the {currency} payout bank account at {bank}, ending {last4} (version {version}). Sign in and open Payouts to confirm this account is yours: settlements may wait for your confirmation. If it is not your account, choose Report a problem there, which stops every payout to it at once."
     },
     "rejected": {
       "subject": "Your {currency} payout bank account was not accepted",
       "body": "ETicketsGo staff could not verify the {currency} payout bank account at {bank}, ending {last4} (version {version}).{reason} Check the details and save the account again."
+    },
+    "confirmed": {
+      "subject": "Your {currency} payout bank account was confirmed",
+      "body": "An owner of your organization confirmed the {currency} payout bank account at {bank}, ending {last4} (version {version}). If this was not you, sign in and report it under Payouts now."
+    },
+    "disputed": {
+      "subject": "Payouts to your {currency} bank account are on hold",
+      "body": "An owner of your organization reported that the {currency} payout bank account at {bank}, ending {last4} (version {version}), is not theirs or is wrong.{reason} Nothing will be paid into it. Save the correct bank details under Payouts to start a new check."
     },
     "fields": {
       "initial": "a new account",
@@ -267,7 +294,10 @@
     "notProvided": "not provided",
     "accessLink": " Open your tickets here, no account needed: {link}",
     "nothingToRefund": " The booking was free, so no money was taken and there is nothing to refund.",
-    "accountTicketsLink": " See your tickets in your account: {link}"
+    "accountTicketsLink": " See your tickets in your account: {link}",
+    "payoutReference": " with bank reference {reference}",
+    "payoutMethod": " by {method}",
+    "externalPayoutReference": " (reference {reference})"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -306,6 +336,7 @@
     "resetPassword": "Set a new password",
     "completePayment": "Complete the payment",
     "openConsole": "Open the console",
+    "reviewEvent": "Review the event",
     "openInvitation": "Open the invitation",
     "openLink": "Open ETicketsGo",
     "openSupportItem": "Open in the admin console"
@@ -321,7 +352,8 @@
   },
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
-    "EVENT_REMINDER": "Your show is coming up."
+    "EVENT_REMINDER": "Your show is coming up.",
+    "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -340,5 +372,25 @@
     "where": "Where",
     "code": "Your code",
     "testBanner": "This is a test email. It was not sent to your audience."
+  },
+  "PAYOUT_READY": {
+    "subject": "Settlement ready: {amount}",
+    "body": "We have prepared a settlement of {amount} for your ticket sales: {bookings} from {events}. Fees your buyers paid on top of the ticket price are not deducted from it. We pay it by bank transfer to your verified bank account and will tell you the bank reference when we do. Open Payouts to see every booking it covers.",
+    "yourEvents": "your events",
+    "oneBooking": "1 booking",
+    "manyBookings": "{count} bookings"
+  },
+  "PAYOUT_PAID": {
+    "subject": "Paid: {amount}",
+    "body": "We have paid {amount} to your bank account{reference}. It can take up to one working day to appear in your account. Open Payouts to see the settlement and every booking it covers.",
+    "bodyExternal": "We have recorded {amount} paid to you directly{method}{reference}. This payment has already been made, so no further transfer will follow for the bookings it covers. Open Payouts to see every booking it covers.",
+    "methods": {
+      "UPI": "UPI",
+      "PHONEPE": "PhonePe",
+      "NEFT": "NEFT",
+      "IMPS": "IMPS",
+      "RTGS": "RTGS",
+      "BANK_TRANSFER": "bank transfer"
+    }
   }
 }

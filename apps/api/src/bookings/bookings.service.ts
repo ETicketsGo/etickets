@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { organizerPaymentsGap, stripeConfiguredIn } from '../payments/organizer-payment-readiness';
 import { Prisma } from '@prisma/client';
 import { feeTaxSummary } from '../pricing/fee-tax';
 import {
@@ -64,6 +65,7 @@ import {
   ticketTaxCategory,
 } from './sale-tax-place';
 import type { PolicyEffect } from '../pricing/cinema-policy/apply-policy';
+import { latePaymentForBooking } from '../payments/recovery/late-capture-record';
 import {
   BUYER_SALE_NOT_OPEN,
   SALE_NOT_OPEN_REASON,
@@ -715,6 +717,29 @@ export class BookingsService {
         'This organizer does not accept cash at the venue.',
         HttpStatus.CONFLICT,
       );
+    }
+
+    /*
+      An online paid order the organizer cannot be paid for (US organizer still finishing
+      Stripe setup). The payment step refuses it anyway; refusing here means no seats are held
+      for an order that can never be paid. Cash at the venue and counter sales take no card.
+      India (Razorpay) is never gated: see organizerPaymentsGap.
+    */
+    if (!wantsCash && !opts?.counterSale && fees.totalMinor > 0 && this.config) {
+      const gap = await organizerPaymentsGap(
+        this.prisma,
+        stripeConfiguredIn((k) => this.config?.get<string>(k)),
+        session.event.organizationId,
+        currency,
+      );
+      if (gap) {
+        throw new AppException(
+          ErrorCodes.ORGANIZER_PAYMENTS_NOT_READY,
+          'This organizer has not finished payment setup yet, so paid tickets are not on sale.',
+          HttpStatus.CONFLICT,
+          { organizationId: session.event.organizationId },
+        );
+      }
     }
 
     /*
@@ -2624,6 +2649,9 @@ export class BookingsService {
             refundsEnabled: true,
             refundCutoffHours: true,
             refundPolicy: true,
+            // IN_PERSON, ONLINE or HYBRID: an ONLINE event's venue is a placeholder, and the
+            // booking page must say "Online" rather than print it.
+            attendanceMode: true,
             // Who ran it: the confirmation offers to follow them. Public profile fields only.
             organization: { select: { id: true, name: true } },
             // The venue's clock, for events that are not cinema showings — which is most
@@ -2696,6 +2724,12 @@ export class BookingsService {
         sends somebody with two bookings in one city to the wrong one.
       */
       place: bookingPlace(booking),
+      /*
+        A payment that reached us after this booking ended, and what became of it (restored, or
+        refunded with a reference). The payment page reads it so a buyer whose money arrived
+        late is told it is safe, instead of only "your booking expired".
+      */
+      latePayment: await latePaymentForBooking(this.prisma, booking.id),
       tickets: booking.tickets.map((t) => ({
         ...t,
         seatLabel: t.seatLabel ?? (t.seat ? `${t.seat.row.label}${t.seat.label}` : null),

@@ -2,6 +2,34 @@ import { ReceiptsService } from './receipts.service';
 import { renderReceiptHtml, resolveInclusiveLines } from './receipt-html';
 import type { ReceiptDocument } from './receipt-document';
 
+/*
+  A receipt number carries the year it is issued in (CRN-2026-...). The fixtures below are from
+  October 2026, so the suite runs on a clock pinned there: only Date is faked, timers stay real.
+  Without this it fails every 1 January.
+*/
+beforeAll(() =>
+  jest.useFakeTimers({
+    now: new Date('2026-10-16T10:00:00.000Z'),
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'requestIdleCallback',
+      'cancelIdleCallback',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  }),
+);
+afterAll(() => jest.useRealTimers());
+
 /**
  * The credit note that reverses a counter cash sale whose show was cancelled (F1).
  *

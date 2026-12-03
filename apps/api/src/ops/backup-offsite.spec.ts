@@ -6,14 +6,24 @@ import { join } from 'node:path';
 import type { PutObjectCommand } from '@aws-sdk/client-s3';
 import {
   OFFSITE_BACKUP_EVIDENCE_ACTION as PRISMA_ACTION,
+  OFFSITE_FAILED_CODE,
+  classifyOffsiteFailure,
+  isR2Endpoint,
   makeClient,
   offsiteConfig,
   offsiteKey,
   sha256OfFile,
   uploadOffsite,
 } from '../../prisma/backup-offsite';
-import { OFFSITE_BACKUP_EVIDENCE_ACTION } from './backup-freshness';
+import {
+  BACKUP_FAILED_EVIDENCE_ACTION,
+  OFFSITE_BACKUP_EVIDENCE_ACTION,
+  OFFSITE_FAILED_EVIDENCE_ACTION,
+} from './backup-freshness';
 import * as backup from '../../prisma/backup';
+import { decryptFile, parseBackupKey } from '../../prisma/backup-crypto';
+
+const BACKUP_KEY = Buffer.alloc(32, 7).toString('base64');
 
 /*
   recordOpsEvidence shells out to psql against DATABASE_URL, which on a developer machine is the
@@ -66,6 +76,99 @@ describe('configuration', () => {
     expect(kms.sse).toBe('aws:kms');
     expect(kms.kmsKeyId).toBe('alias/etg');
     expect(offsiteConfig({ ...ENV, BACKUP_OFFSITE_SSE: 'none' })!.sse).toBeNull();
+  });
+});
+
+describe('Cloudflare R2', () => {
+  const ACCOUNT = 'a'.repeat(32);
+  const R2 = {
+    ...ENV,
+    BACKUP_OFFSITE_ENDPOINT: `https://${ACCOUNT}.r2.cloudflarestorage.com`,
+  } as unknown as NodeJS.ProcessEnv;
+
+  it('signs with region auto: R2 rejects an AWS region name with a bare 400', () => {
+    expect(isR2Endpoint(`https://${ACCOUNT}.r2.cloudflarestorage.com`)).toBe(true);
+    expect(isR2Endpoint(`https://${ACCOUNT}.eu.r2.cloudflarestorage.com`)).toBe(true);
+    expect(offsiteConfig(R2)!.region).toBe('auto');
+  });
+
+  it('never inherits AWS_REGION (the SES region on the api) for R2', () => {
+    expect(offsiteConfig({ ...R2, AWS_REGION: 'ap-south-1' })!.region).toBe('auto');
+  });
+
+  it('an explicit BACKUP_OFFSITE_REGION still wins', () => {
+    expect(offsiteConfig({ ...R2, BACKUP_OFFSITE_REGION: 'us-east-1' })!.region).toBe('us-east-1');
+  });
+
+  it('other S3-compatible endpoints keep the previous region rule', () => {
+    const other = { ...ENV, BACKUP_OFFSITE_ENDPOINT: 'https://s3.example.test' };
+    expect(isR2Endpoint('https://s3.example.test')).toBe(false);
+    expect(offsiteConfig(other)!.region).toBe('ap-south-1');
+    expect(offsiteConfig({ ...other, AWS_REGION: 'us-west-2' })!.region).toBe('us-west-2');
+  });
+
+  it('a pasted bucket URL is reduced to the account endpoint (no bucket twice in the path)', () => {
+    const c = offsiteConfig({
+      ...ENV,
+      BACKUP_OFFSITE_ENDPOINT: `https://${ACCOUNT}.r2.cloudflarestorage.com/etg-backups/`,
+    })!;
+    expect(c.endpoint).toBe(`https://${ACCOUNT}.r2.cloudflarestorage.com`);
+    expect(c.region).toBe('auto');
+  });
+
+  it('builds a path-style client on the R2 endpoint', async () => {
+    const client = makeClient(offsiteConfig(R2)!, R2);
+    expect(await client.config.region()).toBe('auto');
+    expect(client.config.forcePathStyle).toBe(true);
+    const ep = await client.config.endpoint!();
+    expect(ep.hostname).toBe(`${ACCOUNT}.r2.cloudflarestorage.com`);
+  });
+
+  it('a failure message never carries the account host, key id or secret', async () => {
+    const logged: string[] = [];
+    const err = jest.spyOn(console, 'error').mockImplementation((m: string) => void logged.push(m));
+    const keyId = 'b'.repeat(32);
+    const secret = 'c'.repeat(64);
+    const send = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(
+          new Error(
+            `getaddrinfo ENOTFOUND ${ACCOUNT}.r2.cloudflarestorage.com key ${keyId} sig ${secret}`,
+          ),
+          { name: 'Error' },
+        ),
+      );
+    const r = await uploadOffsite(dump, { env: R2, client: { send }, retryDelayMs: 1 });
+    expect(r.status).toBe('failed');
+    for (const text of [r.error!, ...logged]) {
+      expect(text).not.toContain(ACCOUNT);
+      expect(text).not.toContain(keyId);
+      expect(text).not.toContain(secret);
+    }
+    expect(r.error).toContain('[r2-host]');
+    expect(logged.join('\n')).toContain('BACKUP_OFFSITE_FAILED');
+    err.mockRestore();
+  });
+
+  it("R2's region-mismatch answer (400 UnknownError) is permanent: one attempt, local dump kept", async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const send = jest.fn().mockRejectedValue(
+      Object.assign(new Error('UnknownError'), {
+        name: 'Unknown',
+        $metadata: { httpStatusCode: 400 },
+      }),
+    );
+    const r = await uploadOffsite(dump, { env: R2, client: { send }, retryDelayMs: 1 });
+    expect(r.status).toBe('failed');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(readFileSync(dump.path).equals(CONTENT)).toBe(true);
+    // No success row; one failure row carrying the reason code only.
+    expect(recordEvidence).toHaveBeenCalledTimes(1);
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'HTTP_400',
+    });
+    err.mockRestore();
   });
 });
 
@@ -160,7 +263,12 @@ describe('failure keeps the local dump', () => {
     // The local recovery point is untouched, byte for byte.
     expect(readdirSync(dir)).toEqual(['x.dump']);
     expect(readFileSync(dump.path).equals(CONTENT)).toBe(true);
-    expect(recordEvidence).not.toHaveBeenCalled();
+    // No success row; one failure row for the alert monitor, a reason code and nothing else.
+    expect(recordEvidence).toHaveBeenCalledTimes(1);
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'HTTP_503',
+    });
+    expect(JSON.stringify(recordEvidence.mock.calls)).not.toMatch(/secret.example|AKIA|boom/);
     err.mockRestore();
   });
 
@@ -175,6 +283,9 @@ describe('failure keeps the local dump', () => {
     const r = await uploadOffsite(dump, { env: ENV, client: { send }, retryDelayMs: 1 });
     expect(r.status).toBe('failed');
     expect(send).toHaveBeenCalledTimes(1);
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'ACCESS_DENIED',
+    });
     err.mockRestore();
   });
 
@@ -182,20 +293,67 @@ describe('failure keeps the local dump', () => {
     const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const r = await uploadOffsite({ name: dump.name, path: join(dir, 'gone.dump') }, { env: ENV });
     expect(r.status).toBe('failed');
+    expect(recordEvidence).toHaveBeenCalledWith('BACKUP_OFFSITE_FAILED', dump.name, {
+      reason: 'UPLOAD_EXCEPTION',
+    });
     err.mockRestore();
+  });
+
+  it('a failure row that cannot be written never turns into a rejected upload', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    recordEvidence.mockImplementationOnce(() => {
+      throw new Error('psql missing');
+    });
+    const send = jest.fn().mockRejectedValue(
+      Object.assign(new Error('denied'), {
+        name: 'AccessDenied',
+        $metadata: { httpStatusCode: 403 },
+      }),
+    );
+    await expect(
+      uploadOffsite(dump, { env: ENV, client: { send }, retryDelayMs: 1 }),
+    ).resolves.toMatchObject({ status: 'failed' });
+    expect(readFileSync(dump.path).equals(CONTENT)).toBe(true);
+    err.mockRestore();
+  });
+
+  it('classifies failures into codes that carry no message text', () => {
+    expect(classifyOffsiteFailure({ $metadata: { httpStatusCode: 403 } })).toBe('ACCESS_DENIED');
+    expect(classifyOffsiteFailure({ $metadata: { httpStatusCode: 401 } })).toBe('ACCESS_DENIED');
+    expect(classifyOffsiteFailure({ name: 'NoSuchBucket' })).toBe('BUCKET_NOT_FOUND');
+    expect(classifyOffsiteFailure({ name: 'BadDigest', $metadata: { httpStatusCode: 400 } })).toBe(
+      'CHECKSUM_REJECTED',
+    );
+    expect(classifyOffsiteFailure({ $metadata: { httpStatusCode: 503 } })).toBe('HTTP_503');
+    expect(classifyOffsiteFailure({ name: 'TimeoutError' })).toBe('NETWORK_ERROR');
   });
 });
 
 describe('the db-seed image constraints', () => {
   it('the two copies of the evidence constant agree', () => {
     expect(PRISMA_ACTION).toBe(OFFSITE_BACKUP_EVIDENCE_ACTION);
+    // The failure rows the alert monitor reads, written by the db-seed image.
+    expect(OFFSITE_FAILED_CODE).toBe(OFFSITE_FAILED_EVIDENCE_ACTION);
+    expect(backup.BACKUP_FAILED_EVIDENCE_ACTION).toBe(BACKUP_FAILED_EVIDENCE_ACTION);
+  });
+
+  it('prisma/backup-crypto.ts imports only node built-ins', () => {
+    const src = readFileSync(join(__dirname, '../../prisma/backup-crypto.ts'), 'utf8');
+    const imports = [...src.matchAll(/^import [^;]*? from '([^']+)'/gm)].map((m) => m[1]);
+    expect(imports.length).toBeGreaterThan(0);
+    for (const i of imports) expect(i.startsWith('node:')).toBe(true);
   });
 
   it('prisma/backup-offsite.ts imports nothing from src/ (the runtime image has no apps/api/src)', () => {
     const src = readFileSync(join(__dirname, '../../prisma/backup-offsite.ts'), 'utf8');
     const imports = [...src.matchAll(/^import [^;]*? from '([^']+)'/gm)].map((m) => m[1]);
     for (const i of imports) {
-      expect(i.startsWith('node:') || i.startsWith('@aws-sdk/') || i === './backup').toBe(true);
+      expect(
+        i.startsWith('node:') ||
+          i.startsWith('@aws-sdk/') ||
+          i === './backup' ||
+          i === './backup-crypto',
+      ).toBe(true);
     }
   });
 });
@@ -285,6 +443,41 @@ describe('real SDK against an in-process S3-compatible server', () => {
     const r = await uploadOffsite(d2, { env: e, client: corrupting, retryDelayMs: 1 });
     expect(r.status).toBe('failed');
     expect([...store.keys()].some((k) => k.includes('2026-10-13'))).toBe(false);
+    err.mockRestore();
+  });
+
+  it('encrypted: the store holds only ciphertext, and the key restores the exact dump', async () => {
+    const e = { ...env(), BACKUP_OFFSITE_ENCRYPTION_KEY: BACKUP_KEY } as NodeJS.ProcessEnv;
+    const d3 = { name: 'etg-production-2026-10-14T02-00-00-000Z.dump', path: dump.path };
+    const r = await uploadOffsite(d3, { env: e, client: makeClient(offsiteConfig(e)!, e) });
+    expect(r.status).toBe('uploaded');
+    expect(r.key!.endsWith('.dump.enc')).toBe(true);
+    const stored = store.get(`/etg-backups/${r.key}`)!;
+    expect(stored.includes(CONTENT.subarray(0, 32))).toBe(false); // no plaintext on the store
+    const h = seen[seen.length - 1];
+    expect(h['x-amz-meta-encryption']).toBe('aes-256-gcm');
+    expect(h['x-amz-meta-source-sha256']).toBe(SHA);
+    // Round trip: download (here: the stored bytes) and decrypt with the same key.
+    const enc = join(dir, 'down.enc');
+    const plain = join(dir, 'restored.dump');
+    writeFileSync(enc, stored);
+    await decryptFile(enc, plain, parseBackupKey(BACKUP_KEY)!);
+    expect(readFileSync(plain).equals(CONTENT)).toBe(true);
+    // The temporary ciphertext is gone from the machine that made it.
+    expect(
+      readdirSync(tmpdir()).some((f) => f.startsWith('etg-offsite-') && f.endsWith('.enc')),
+    ).toBe(false);
+  });
+
+  it('production without a key: nothing is sent, and the run says why', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const before = seen.length;
+    const e = { ...env(), APP_ENV: 'PRODUCTION' } as NodeJS.ProcessEnv;
+    const r = await uploadOffsite(dump, { env: e, client: makeClient(offsiteConfig(e)!, e) });
+    expect(r.status).toBe('failed');
+    expect(r.error).toMatch(/never uploaded unencrypted/);
+    expect(seen.length).toBe(before);
+    expect(readFileSync(dump.path).length).toBeGreaterThan(0); // local dump untouched
     err.mockRestore();
   });
 });

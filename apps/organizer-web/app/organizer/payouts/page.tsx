@@ -25,7 +25,9 @@ import {
   ErrorState,
   PageHeader,
   money,
+  moneyFractionDigits,
   dateOnly,
+  summaryFigures,
   titleCase,
   useToast,
   errorMessage,
@@ -41,6 +43,14 @@ import {
   type PanelMessage,
 } from '@/lib/provider-panel-messages';
 import { payoutSetupErrorMessage } from '@/lib/payout-setup-errors';
+import {
+  settlementFundsNote,
+  settlementPaidOutsideNote,
+  settlementStatusLabel,
+  settlementStatusWords,
+} from '@/lib/manual-payouts';
+import { settlementReadiness } from '@/lib/settlement-readiness';
+import { downloadCsv, minorAsDecimal, toCsv, type CsvCell } from '@/lib/csv';
 import { BankAccount } from './bank-account';
 import { PayoutStatus } from './payout-status';
 import { SetupFailure } from './setup-failure';
@@ -84,6 +94,18 @@ function PayoutsInner() {
     queryKey: ['payouts', activeOrg.id],
     queryFn: () => api.payouts.forOrg(activeOrg.id),
   });
+
+  /*
+    Where the money stands, in the four steps of a manual settlement: held (the event has not
+    finished or its holding period has not passed), ready to settle, waiting for our team to pay,
+    paid. Read from the same summary the Finance page uses; one figure per currency.
+  */
+  const summaryQ = useQuery({
+    queryKey: ['payouts', 'summary', activeOrg.id],
+    queryFn: () => api.payouts.summary(activeOrg.id),
+  });
+
+  const readiness = settlementReadiness(summaryQ.data, (iso) => dateOnly(iso));
 
   const generate = useMutation({
     mutationFn: () => api.payouts.generate(activeOrg.id),
@@ -129,8 +151,29 @@ function PayoutsInner() {
       header: 'Net',
       render: (p) => <span className="font-semibold">{money(p.netMinor, p.currency)}</span>,
     },
-    { key: 'status', header: 'Status', render: (p) => <StatusBadge status={p.status} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (p) => {
+        const note = settlementFundsNote(p) ?? settlementPaidOutsideNote(p, dateOnly);
+        return (
+          <div className="space-y-1">
+            <StatusBadge status={p.status} label={settlementStatusLabel(p)} />
+            {note ? (
+              <p className="max-w-[16rem] text-caption text-text-muted" data-testid="funds-note">
+                {note}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
+    },
     { key: 'paid', header: 'Paid', render: (p) => (p.paidAt ? dateOnly(p.paidAt) : '—') },
+    {
+      key: 'statement',
+      header: 'Statement',
+      render: (p) => <StatementButton payout={p} />,
+    },
   ];
 
   return (
@@ -180,10 +223,24 @@ function PayoutsInner() {
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-title font-semibold text-text-primary">Settlements</h2>
-          <Button loading={generate.isPending} onClick={() => setConfirmOpen(true)}>
+          <Button
+            loading={generate.isPending}
+            disabled={!readiness.canGenerate}
+            aria-describedby={readiness.reason ? 'generate-reason' : undefined}
+            onClick={() => setConfirmOpen(true)}
+          >
             Generate settlement
           </Button>
         </div>
+        {readiness.reason ? (
+          <p
+            id="generate-reason"
+            className="text-sm text-text-secondary"
+            data-testid="generate-reason"
+          >
+            {readiness.reason}
+          </p>
+        ) : null}
         {/*
           Said here rather than only in the refusal. An organizer who can see the sales on
           their dashboard and cannot settle them reads that as a fault; the holding period is
@@ -191,8 +248,106 @@ function PayoutsInner() {
         */}
         <p className="text-caption text-text-muted">
           An event&rsquo;s revenue can be settled once the event has finished and its holding period
-          has passed. Refunds from that event come off the settlement that covers it.
+          {summaryQ.data
+            ? ` (${summaryQ.data.holdDays} day${summaryQ.data.holdDays === 1 ? '' : 's'})`
+            : ''}{' '}
+          has passed, and is sent once the payment provider (Razorpay or Stripe) has paid the
+          buyers&rsquo; money to ETicketsGo. Refunds from that event come off the settlement that
+          covers it.
         </p>
+        {(summaryQ.data?.currencies ?? []).length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2" data-testid="settlement-position">
+            {summaryQ.data!.currencies.map((c) => {
+              // One decimal shape per card: "₹600" above "₹18,274.18" read as different numbers.
+              const digits = moneyFractionDigits(
+                [c.held, Math.max(0, c.net), c.pending, c.paid],
+                c.currency,
+              );
+              const cm = (minor: number) => money(minor, c.currency, undefined, digits);
+              const fig = summaryFigures(c);
+              return (
+                <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                    <dt className="text-text-muted">
+                      Held
+                      {readiness.earliestByCurrency[c.currency] && c.held > 0 ? (
+                        <span className="block text-caption">
+                          first from {dateOnly(readiness.earliestByCurrency[c.currency])}
+                        </span>
+                      ) : null}
+                    </dt>
+                    <dd className="text-right">{cm(c.held)}</dd>
+                    <dt className="text-text-muted">Past the holding period</dt>
+                    <dd className="text-right">{cm(Math.max(0, c.net))}</dd>
+                    {fig.waitingForProvider ? (
+                      <>
+                        <dt className="text-text-muted">
+                          Waiting for the payment provider
+                          <span className="block text-caption">
+                            {fig.settledCount} of {fig.paymentCount} payments received
+                            {fig.expectedBy ? `, rest by about ${dateOnly(fig.expectedBy)}` : ''}
+                          </span>
+                        </dt>
+                        <dd className="text-right" data-testid="provider-waiting">
+                          {fig.paymentCount - fig.settledCount} payment
+                          {fig.paymentCount - fig.settledCount === 1 ? '' : 's'}
+                        </dd>
+                      </>
+                    ) : null}
+                    <dt className="text-text-muted">Ready to settle</dt>
+                    <dd className="text-right" data-testid="ready-to-settle">
+                      {cm(fig.ready)}
+                    </dd>
+                    <dt className="text-text-muted">Raised, waiting to be paid</dt>
+                    <dd className="text-right">{cm(c.pending)}</dd>
+                    <dt className="text-text-muted">
+                      Paid
+                      {fig.paidExternally ? (
+                        <span className="block text-caption">
+                          {cm(fig.paidExternally)} paid to you directly
+                        </span>
+                      ) : null}
+                    </dt>
+                    <dd className="text-right font-semibold">{cm(c.paid)}</dd>
+                  </dl>
+                </Card>
+              );
+            })}
+          </div>
+        ) : null}
+        {/*
+          Each held event, its amount and the first day it can be settled. The organizer's
+          question is "when", and the summary already knows; this is the same list the Finance
+          page shows, put beside the button it decides.
+        */}
+        {readiness.upcoming.length > 0 ? (
+          <Card title="Coming up" padding="md">
+            <ul className="divide-y divide-border" data-testid="settlement-upcoming">
+              {readiness.upcoming.map((u) => (
+                <li
+                  key={`${u.eventId}-${u.currency}`}
+                  className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
+                >
+                  <span className="min-w-0 font-medium text-text-primary">{u.eventTitle}</span>
+                  <span className="text-text-secondary">
+                    <span className="font-semibold tabular-nums text-text-primary">
+                      {money(u.amountMinor, u.currency)}
+                    </span>{' '}
+                    can be settled from {dateOnly(u.payableFrom)}
+                    {u.holdNote ? (
+                      <span className="block text-caption text-text-muted">{u.holdNote}</span>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-caption text-text-muted">
+              From the day the event ends plus the holding period, if it ends as scheduled. Refunds
+              before then reduce the amount. Being paid is a separate step after you generate the
+              settlement.
+            </p>
+          </Card>
+        ) : null}
         <p className="text-caption text-text-muted">
           Net is what you are paid: gross ticket sales less discounts, your platform fee and
           refunds. Buyer fees are the booking and payment fees your buyers paid on top of the ticket
@@ -477,6 +632,41 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
 
   const canLink = status.routeEnabled && !status.hasAccount;
 
+  /*
+    Route off: rupee payouts are manual settlements, which work. The card used to show the
+    automatic-transfer account instead - "Payout not ready", Charges and Payouts switched off,
+    "Payouts are settled via Razorpay Route" - none of which is how this organizer is paid.
+  */
+  if (!status.routeEnabled) {
+    return (
+      <Card
+        title="Payouts (India, rupees)"
+        action={<Badge tone="neutral">Manual settlements</Badge>}
+      >
+        <div className="space-y-3" data-testid="razorpay-manual">
+          <PanelNotice message={razorpayPanelMessage(status, scope)} />
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-caption text-text-muted">How you are paid</dt>
+              <dd className="mt-1 text-[0.9375rem] text-text-primary">
+                Bank transfer from ETicketsGo, for each settlement you generate below
+              </dd>
+            </div>
+            <div>
+              <dt className="text-caption text-text-muted">Automatic payouts</dt>
+              <dd className="mt-1 text-[0.9375rem] text-text-primary">Not enabled</dd>
+            </div>
+          </dl>
+          <p className="text-caption text-text-muted">
+            A settlement can be generated once an event has finished and its holding period has
+            passed. We then pay it by bank transfer to your verified account and record the
+            bank&rsquo;s reference, and it shows here as Paid.
+          </p>
+        </div>
+      </Card>
+    );
+  }
+
   return (
     <Card
       title="Payouts (Razorpay · India)"
@@ -581,5 +771,71 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
         </p>
       </div>
     </Card>
+  );
+}
+
+/*
+  A settlement's statement as a spreadsheet: every booking it pays or deducts, by reference,
+  with the fees buyers paid shown apart from anything taken from the organizer, and the totals at
+  the end. Built from the statement the API returns for this organization only.
+*/
+function StatementButton({ payout }: { payout: Payout }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const st = await api.payouts.statement(payout.id);
+      const rows: CsvCell[][] = st.allocations.map((a) => [
+        a.bookingReference ?? '',
+        a.eventTitle ?? '',
+        a.confirmedAt ?? '',
+        a.ticketCount,
+        minorAsDecimal(a.subtotalMinor),
+        minorAsDecimal(a.discountMinor),
+        minorAsDecimal(a.organizerFeeMinor),
+        minorAsDecimal(a.refundShareMinor),
+        minorAsDecimal(a.bookingFeeMinor + a.paymentFeeMinor),
+        minorAsDecimal(a.allocatedNetMinor),
+      ]);
+      rows.push([]);
+      rows.push(['Total paid to you', '', '', '', '', '', '', '', '', minorAsDecimal(st.netMinor)]);
+      rows.push(['Status', settlementStatusWords(st.status)]);
+      if (st.paidAt) rows.push(['Paid on', st.paidAt]);
+      if (st.paidReference) rows.push(['Bank reference', st.paidReference]);
+      if (st.destination)
+        rows.push([
+          'Paid into',
+          `${st.destination.bankName}, account ending ${st.destination.accountLast4}`,
+        ]);
+      const csv = toCsv(
+        [
+          'Booking reference',
+          'Event',
+          'Confirmed at (UTC)',
+          'Tickets',
+          `Ticket sales (${st.currency})`,
+          'Discount',
+          'Your fees',
+          'Refunds (your share)',
+          'Fees paid by buyers (not deducted)',
+          'Paid to you',
+        ],
+        rows,
+      );
+      downloadCsv(
+        `settlement-${dateOnly(st.createdAt).replace(/\s+/g, '-')}-${st.currency}.csv`,
+        csv,
+      );
+    } catch (e) {
+      toast.push(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="ghost" size="sm" loading={busy} onClick={download}>
+      Download
+    </Button>
   );
 }

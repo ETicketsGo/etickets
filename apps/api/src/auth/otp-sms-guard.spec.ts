@@ -82,7 +82,7 @@ describe('RedisOtpSmsCounterStore', () => {
     } as unknown as RedisService;
     const config = { get: (k: string) => ({ APP_ENV: 'QA', JWT_ACCESS_SECRET: 's' })[k] };
     const guard = new OtpSmsGuard(config as never, redis);
-    await expect(guard.reserve('+919704464007', 'IN')).resolves.toEqual({ status: 'allowed' });
+    await expect(guard.reserve('+919000012345', 'IN')).resolves.toEqual({ status: 'allowed' });
 
     expect(evalCalls).toHaveLength(1);
     const [script, numKeys, ...rest] = evalCalls[0];
@@ -91,7 +91,7 @@ describe('RedisOtpSmsCounterStore', () => {
     const keys = rest.slice(0, 9) as string[];
     for (const key of keys) {
       expect(key.startsWith('etg:qa:otp-sms:')).toBe(true);
-      expect(key).not.toMatch(/9704464007|464007/);
+      expect(key).not.toMatch(/9000012345|012345/);
     }
     // cooldown, hour cap, day cap, total, market (IN default 1500), warn at 80% of each, ttl.
     expect(rest.slice(9)).toEqual([
@@ -116,7 +116,7 @@ describe('RedisOtpSmsCounterStore', () => {
       client: { eval: jest.fn().mockRejectedValue(new Error('Connection is closed.')) },
     } as unknown as RedisService;
     const guard = new OtpSmsGuard({ get: () => undefined } as never, redis);
-    await expect(guard.reserve('+919704464007', 'IN')).resolves.toEqual({
+    await expect(guard.reserve('+919000012345', 'IN')).resolves.toEqual({
       status: 'store_unavailable',
     });
   });
@@ -124,7 +124,7 @@ describe('RedisOtpSmsCounterStore', () => {
   it('treats an answer it does not recognise as store_unavailable, not as permission', async () => {
     const store = { reserve: jest.fn().mockResolvedValue([9, 0, 0, 0, 0]) };
     const guard = new OtpSmsGuard({ get: () => undefined } as never, undefined, undefined, store);
-    await expect(guard.reserve('+919704464007', 'IN')).resolves.toEqual({
+    await expect(guard.reserve('+919000012345', 'IN')).resolves.toEqual({
       status: 'store_unavailable',
     });
   });

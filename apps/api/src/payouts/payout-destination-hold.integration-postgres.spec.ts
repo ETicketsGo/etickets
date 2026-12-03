@@ -1,3 +1,4 @@
+import { fundedPayout, removeFundedPayouts } from './payout-scoping.fixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -137,7 +138,7 @@ describe('integration-real-postgres: payout destination hold', () => {
         where: { OR: [{ actorUserId: { in: userIds } }, { organizationId: orgId }] },
       });
       await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
-      await prisma.payout.deleteMany({ where: { organizationId: orgId } });
+      await removeFundedPayouts(prisma, [orgId]);
       await prisma.organization.deleteMany({ where: { id: orgId } });
       await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     }
@@ -165,14 +166,11 @@ describe('integration-real-postgres: payout destination hold', () => {
   }
 
   const payout = (currency: string, netMinor: number) =>
-    prisma.payout.create({
-      data: {
-        organizationId: orgId,
-        currency,
-        netMinor,
-        grossMinor: Math.max(netMinor, 0),
-        status: 'PENDING',
-      },
+    fundedPayout(prisma, {
+      organizationId: orgId,
+      currency,
+      netMinor,
+      grossMinor: Math.max(netMinor, 0),
     });
   const statusOf = async (id: string) =>
     (await prisma.payout.findUniqueOrThrow({ where: { id } })).status;

@@ -14,6 +14,8 @@
     "soldOutEventHint": "Il ne reste plus de billets. Consultez d'autres événements ou revenez plus tard.",
     "soldOutDateTitle": "Cette date est complète",
     "soldOutDateHint": "Il ne reste plus de billets pour cette date. Choisissez une autre date.",
+    "paidNotOnSaleTitle": "Les billets payants ne sont pas encore en vente",
+    "paidNotOnSaleHint": "L'organisateur finalise la configuration des paiements. Revenez bientôt. Les billets gratuits, s'il y en a, peuvent toujours être réservés.",
     "getMyTickets": "Obtenir mes billets",
     "holdingTickets": "Réservation des billets...",
     "couldNotBook": "Impossible de créer la réservation.",
@@ -33,6 +35,7 @@
     "totalSeats": "{count, plural, one {Total (# siège)} other {Total (# sièges)}}",
     "freeLabel": "Gratuit",
     "priceIsFinal": "C'est le montant total que vous paierez.",
+    "feesNotRefunded": "Si vous annulez, les frais ne sont pas remboursés. Si l'organisateur annule l'événement, vous êtes remboursé en entier.",
     "priceWorking": "Calcul des frais...",
     "priceAddOne": "Les frais s'affichent dès que vous ajoutez un billet.",
     "priceAddSeat": "Les frais s'affichent dès que vous choisissez un siège.",
@@ -114,6 +117,7 @@
     "dateRange": "du {from} au {to}",
     "artistsHeading": "Artistes",
     "organizerVerified": "Organisateur vérifié",
+    "soldBy": "Vendu par {legalName}",
     "organizerWebsite": "Site Web",
     "organizerInstagram": "Instagram",
     "termsHeading": "Conditions générales",
@@ -332,7 +336,9 @@
     "paymentsActivatingBodyGeneric": "Le paiement en ligne sera bientot disponible ici. Vos places ne sont pas facturees et aucun paiement n'a ete pris.",
     "paymentsActivatingOperator": "ETicketsGo est exploité en Inde par {entity}, Hyderabad, Telangana, Inde. Notre demande de passerelle de paiement est en cours.",
     "paymentsOrganizerNotReadyTitle": "Cet organisateur ne peut pas encore accepter les paiements par carte",
-    "paymentsOrganizerNotReadyBody": "L'organisateur configure encore les paiements pour cet evenement. Vos places ne sont pas facturees et aucun paiement n'a ete pris. Annulez la reservation pour liberer les places, ou reessayez plus tard."
+    "paymentsOrganizerNotReadyBody": "L'organisateur configure encore les paiements pour cet evenement. Vos places ne sont pas facturees et aucun paiement n'a ete pris. Annulez la reservation pour liberer les places, ou reessayez plus tard.",
+    "checkoutTimedOut": "Le delai pour payer est ecoule avant la liberation de vos places. Si de l'argent a quitte votre compte, il est en securite : nous confirmerons votre reservation ou vous rembourserons en totalite, et vous ecrirons dans les deux cas.",
+    "holdTooShort": "Il ne reste pas assez de temps sur votre retenue pour payer. Recommencez pour retenir vos places de nouveau."
   },
   "confirmation": {
     "steps": {
@@ -413,6 +419,7 @@
     "contactOrganizer": "Communiquez directement avec lui en cas de problème.",
     "reportProblem": "Signaler un problème avec cette réservation",
     "refundEligibility": "L'admissibilité suit la politique de remboursement de l'événement. Nous examinerons votre demande.",
+    "refundFeesNote": "Si l'organisateur accepte, le prix des billets vous est remboursé. Les frais ne sont pas remboursés. Si l'organisateur annule l'événement, vous êtes remboursé en entier.",
     "refundReasonPlaceholder": "Raison du remboursement...",
     "requestRefundButton": "Demander le remboursement",
     "refundRequestedToast": "Remboursement demandé. Nous l'examinerons sous peu.",
@@ -518,6 +525,8 @@
     "createOne": "En créer un",
     "haveAccount": "Vous avez déjà un compte?",
     "loginFailed": "La connexion a échoué.",
+    "signedOutLostReply": "Nous n'avons pas pu confirmer votre session après un problème de connexion. Nous vous avons donc déconnecté sur cet appareil. Veuillez vous reconnecter.",
+    "signedOutForSafety": "Pour votre sécurité, nous vous avons déconnecté sur tous vos appareils. Veuillez vous reconnecter.",
     "backOfficeSignIn": "Ce compte est un compte d'administration. Il se connecte à la console d'administration, avec son code d'authentification.",
     "backOfficeOpenConsole": "Aller à la console d'administration",
     "createAccount": "Créer un compte",
@@ -1132,6 +1141,7 @@
     "invoiceRedo": "Utiliser une autre adresse courriel",
     "refundTitle": "Demander un remboursement",
     "refundBody": "L'organisateur lit chaque demande et décide. Nous vous envoyons la réponse par courriel.",
+    "refundFeesNote": "Si l'organisateur accepte, le prix des billets vous est remboursé. Les frais ne sont pas remboursés. Si l'organisateur annule l'événement, vous êtes remboursé en entier.",
     "refundReasonLabel": "Raison (facultatif)",
     "refundReasonHint": "Dites à l'organisateur pourquoi vous ne pouvez pas venir.",
     "refundSubmit": "Envoyer ma demande",
@@ -1264,5 +1274,30 @@
     "invalidTitle": "Ce lien ne fonctionne pas",
     "invalidLead": "Utilisez le lien de votre dernier courriel, ou changez vos réglages de courriel dans votre compte.",
     "error": "Nous n'avons pas pu le faire. Veuillez réessayer."
+  },
+  "latePayment": {
+    "verifyingTitle": "Verification de votre paiement",
+    "verifyingBody": "Votre application de paiement indique que vous avez paye. Nous le confirmons aupres du prestataire de paiement, ce qui prend habituellement moins d'une minute. Ne payez pas une deuxieme fois.",
+    "RECEIVED": {
+      "title": "Nous avons recu votre paiement",
+      "body": "Votre paiement de {amount} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Votre argent est en securite. Nous vous remboursons le montant total, frais compris, et vous ecrirons quand le remboursement sera en route. Vous n'avez rien a faire."
+    },
+    "CONFIRMED": {
+      "title": "Votre reservation est confirmee",
+      "body": "Votre paiement de {amount} est arrive apres la fin de votre retenue, et vos billets etaient encore disponibles : votre reservation est confirmee."
+    },
+    "REFUND_INITIATED": {
+      "title": "Votre remboursement est en cours",
+      "body": "Votre paiement de {amount} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Nous avons rembourse le montant total, frais compris. Un remboursement arrive habituellement en 5 a 10 jours ouvrables."
+    },
+    "REFUND_COMPLETED": {
+      "title": "Votre remboursement est termine",
+      "body": "Votre remboursement de {amount} a ete traite. Si vous ne le voyez pas d'ici quelques jours ouvrables, votre banque peut le retrouver avec la reference ci-dessous."
+    },
+    "REFUND_DELAYED": {
+      "title": "Votre remboursement demande notre attention",
+      "body": "Votre remboursement de {amount} prend plus de temps que prevu. Notre equipe est informee et s'en occupe. Contactez le soutien si vous avez des questions, en citant la reference ci-dessous."
+    },
+    "refundRef": "Reference du remboursement : {refundId}"
   }
 }

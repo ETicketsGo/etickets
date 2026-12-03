@@ -246,3 +246,35 @@ describe('the Razorpay contact prefill', () => {
     expect(out.razorpay.prefill).not.toHaveProperty('contact');
   });
 });
+
+/*
+  2026-11-25: Checkout was opened with no timeout and paid 3.5 minutes after the hold lapsed.
+  It now carries the hold's remaining time, and no order is created with too little left.
+*/
+describe('RazorpayOrderService: the checkout closes before the seats do', () => {
+  it('passes the remaining hold, less the safety margin, as Checkout timeout', async () => {
+    const { service } = makeService({ payment: { status: 'REQUIRES_PAYMENT' } });
+    const holdExpiresAt = new Date(Date.now() + 600_000);
+    const out = await service.createOrder({ ...booking, holdExpiresAt }, split, {});
+    expect(out.razorpay.timeoutSeconds).toBeGreaterThanOrEqual(568);
+    expect(out.razorpay.timeoutSeconds).toBeLessThanOrEqual(570);
+    expect(out.razorpay.holdExpiresAt).toBe(holdExpiresAt.toISOString());
+  });
+
+  it('refuses to open an order with under a minute and a half left, before any provider call', async () => {
+    const { service, createPayment } = makeService({ payment: { status: 'REQUIRES_PAYMENT' } });
+    await expect(
+      service.createOrder({ ...booking, holdExpiresAt: new Date(Date.now() + 80_000) }, split, {}),
+    ).rejects.toMatchObject({ code: 'BOOKING_EXPIRED' });
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('refuses the retry-safe path too: an open order is not handed out with no time left', async () => {
+    const { service } = makeService({
+      payment: { status: 'PROCESSING', providerOrderId: 'order_old' },
+    });
+    await expect(
+      service.createOrder({ ...booking, holdExpiresAt: new Date(Date.now() + 10_000) }, split, {}),
+    ).rejects.toMatchObject({ code: 'BOOKING_EXPIRED' });
+  });
+});

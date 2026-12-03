@@ -1,3 +1,4 @@
+import { settledSale } from './payout-scoping.fixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PayoutsService } from './payouts.service';
@@ -44,29 +45,32 @@ describe('integration-real-postgres: payout generation', () => {
 
   /** A paid online booking, confirmed now — after any payout already raised. */
   async function sell(subtotalMinor: number) {
-    await db!.booking.create({
-      data: {
-        organizationId: orgId,
-        eventId,
-        eventSessionId: sessionId,
-        buyerName: 'Asha Rao',
-        buyerEmail: `asha+${Math.random().toString(36).slice(2)}@example.test`,
-        status: 'CONFIRMED',
-        paymentMethod: 'ONLINE',
-        currency: 'INR',
-        feeMode: 'CUSTOMER_PAYS',
-        subtotalMinor,
-        bookingFeeMinor: 0,
-        paymentFeeMinor: 0,
-        discountMinor: 0,
-        customerFeeMinor: 0,
-        organizerFeeMinor: 0,
-        taxMinor: 0,
-        totalMinor: subtotalMinor,
-        holdExpiresAt: new Date(Date.now() - 120_000),
-        confirmedAt: new Date(),
-      },
-    });
+    await settledSale(
+      db!,
+      db!.booking.create({
+        data: {
+          organizationId: orgId,
+          eventId,
+          eventSessionId: sessionId,
+          buyerName: 'Asha Rao',
+          buyerEmail: `asha+${Math.random().toString(36).slice(2)}@example.test`,
+          status: 'CONFIRMED',
+          paymentMethod: 'ONLINE',
+          currency: 'INR',
+          feeMode: 'CUSTOMER_PAYS',
+          subtotalMinor,
+          bookingFeeMinor: 0,
+          paymentFeeMinor: 0,
+          discountMinor: 0,
+          customerFeeMinor: 0,
+          organizerFeeMinor: 0,
+          taxMinor: 0,
+          totalMinor: subtotalMinor,
+          holdExpiresAt: new Date(Date.now() - 120_000),
+          confirmedAt: new Date(),
+        },
+      }),
+    );
   }
 
   beforeAll(async () => {

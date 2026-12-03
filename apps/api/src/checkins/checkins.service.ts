@@ -1,5 +1,6 @@
 import type { BookingStatus as PrismaBookingStatus } from '@prisma/client';
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   CheckInResult,
   NotificationType,
@@ -22,6 +23,7 @@ import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { MetricsService } from '../metrics/metrics.service';
 import { bookingAdmits } from './booking-admission';
+import { GATE_EVENT_STATUSES, gateGraceHours, gatePhase, gateWindow } from './gate-window';
 
 const STAFF_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER, Role.CHECKIN_STAFF];
 
@@ -49,6 +51,8 @@ export class CheckinsService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationService,
     private readonly metrics: MetricsService,
+    // On the end and optional, so hand-built test harnesses keep compiling; the app always has it.
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   /**
@@ -375,7 +379,9 @@ export class CheckinsService {
    * a quiet screening looks like without typing anything.
    */
   /**
-   * The shows this person is on the door for today.
+   * The shows this person can check people in for: from 24 hours before each starts until its
+   * end plus a grace period (`CHECKIN_GATE_GRACE_HOURS`, default 6). See `gate-window.ts` -
+   * this decides what is LISTED and never when a ticket may be scanned.
    *
    * ── WHY THE GATE NEEDS ITS OWN LIST ────────────────────────────────────────────────
    * There was no org-wide list of what is running. Reaching the scanner meant opening the
@@ -383,53 +389,67 @@ export class CheckinsService {
    * tab inside it - at a door, with a queue. The cinema schedule endpoint is cinema-scoped and
    * does not cover ordinary events, so it could not stand in.
    *
-   * A window rather than "today": a show at 00:30 is tonight's work, and a door opens before
-   * the start. Six hours back covers a running show somebody is relieving on; eighteen forward
-   * covers everything a shift could reach without listing next week.
-   *
    * CHECKIN_STAFF may read it - that is the whole point - so it carries NO money and no
    * counts. A gate list is not a sales report.
    */
   async gateSessions(user: RequestUser, organizationId: string) {
     await this.access.assertMember(user, organizationId, STAFF_ROLES);
     const now = new Date();
-    const from = new Date(now.getTime() - 6 * 60 * 60 * 1000);
-    const to = new Date(now.getTime() + 18 * 60 * 60 * 1000);
+    const { startsBefore, endsAfter } = gateWindow(
+      now,
+      gateGraceHours(this.config?.get<string>('CHECKIN_GATE_GRACE_HOURS')),
+    );
 
     const sessions = await this.prisma.eventSession.findMany({
       where: {
-        event: { organizationId },
+        // Only events with valid tickets to admit: never a draft, one under review, a
+        // cancelled or an archived event (see GATE_EVENT_STATUSES).
+        event: { organizationId, status: { in: [...GATE_EVENT_STATUSES] } },
         status: { not: SessionStatus.CANCELLED },
-        startsAt: { gte: from, lte: to },
+        startsAt: { lte: startsBefore },
+        // Its end, or its start where a bad end sits before it, inside the grace.
+        OR: [{ endsAt: { gte: endsAfter } }, { startsAt: { gte: endsAfter } }],
       },
       select: {
         id: true,
         startsAt: true,
+        endsAt: true,
         screen: { select: SHOW_ZONE_SCREEN_SELECT },
         event: {
           select: { title: true, venue: { select: { name: true, timezone: true, country: true } } },
         },
       },
       orderBy: { startsAt: 'asc' },
-      take: 50,
+      take: 100,
     });
 
-    return sessions.map((s) => ({
-      id: s.id,
-      eventTitle: s.event.title,
-      startsAt: s.startsAt.toISOString(),
-      venueName: s.event.venue?.name ?? null,
+    return sessions.map((s) => {
+      const timeZone = showTimezone(s.screen, s.event.venue);
       /*
         Formatted HERE, in the VENUE's zone. A door worker reads the time on the wall, and a
         browser in another zone would print a time that disagrees with the clock behind them.
+        The date is in it too, now that tomorrow's shows are listed beside tonight's.
       */
-      startsAtLabel: new Intl.DateTimeFormat('en-GB', {
-        weekday: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: showTimezone(s.screen, s.event.venue) ?? 'UTC',
-      }).format(s.startsAt),
-    }));
+      const label = (d: Date, withDate: boolean) =>
+        new Intl.DateTimeFormat('en-GB', {
+          ...(withDate ? { weekday: 'short', day: 'numeric', month: 'short' } : {}),
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone: timeZone ?? 'UTC',
+          ...(timeZone ? {} : { timeZoneName: 'short' }),
+        }).format(d);
+      return {
+        id: s.id,
+        eventTitle: s.event.title,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt?.toISOString() ?? null,
+        venueName: s.event.venue?.name ?? null,
+        timeZone,
+        startsAtLabel: label(s.startsAt, true),
+        endsAtLabel: s.endsAt ? label(s.endsAt, false) : null,
+        phase: gatePhase(s, now),
+      };
+    });
   }
 
   async roster(staff: RequestUser, eventSessionId: string, q?: string) {

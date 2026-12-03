@@ -68,7 +68,7 @@ const QUEUES: { queue: string; heading: string; grouping: string }[] = [
   { queue: 'bookings', heading: 'Bookings', grouping: 'Country' },
   { queue: 'payments', heading: 'Payments', grouping: 'Country' },
   { queue: 'refunds', heading: 'Refunds', grouping: 'Country' },
-  { queue: 'events', heading: 'Events', grouping: 'Organizer' },
+  // Events group into expandable lines, not chips: checked by its own test at the end of this file.
   { queue: 'organizers', heading: 'Organizers', grouping: 'Country' },
   { queue: 'settlements', heading: 'Settlements', grouping: 'Currency' },
 ];
@@ -181,4 +181,29 @@ test('the grouped summary fits a phone', async ({ page }) => {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow, 'the page scrolls sideways at phone width').toBeLessThanOrEqual(2);
+});
+
+/*
+  Events group into lines that open in place (organizer, country, city, category, status), counted
+  and paged by the server - not chips. A group's count must be what opening it lists.
+*/
+test('events: an opened group lists exactly as many events as its line says', async ({ page }) => {
+  await login(page, ADMIN, 'admin@eticketsgo.test');
+  await expect(page).toHaveURL(/\/admin/, { timeout: 20_000 });
+  for (const grouping of ['country', 'organizer', 'status']) {
+    await page.goto(`${ADMIN}/admin/events?status=&group=${grouping}`);
+    const lines = page.locator('button[aria-expanded]').filter({ hasText: /[\d,]+ events?$/ });
+    await expect(lines.first()).toBeVisible({ timeout: 20_000 });
+    const first = lines.first();
+    const claimed = Number(
+      ((await first.innerText()).match(/([\d,]+) events?$/)?.[1] ?? '0').replace(/,/g, ''),
+    );
+    expect(claimed, `${grouping}: a group with no events should not be shown`).toBeGreaterThan(0);
+    await first.click();
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
+    // An opened group shows its first ten; below that the count is the whole group.
+    await expect(page.locator('table tbody tr')).toHaveCount(Math.min(claimed, 10), {
+      timeout: 20_000,
+    });
+  }
 });

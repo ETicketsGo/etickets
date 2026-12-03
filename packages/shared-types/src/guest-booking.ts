@@ -123,6 +123,20 @@ export interface GuestBookingTicket {
   checkedInAt: string | null;
 }
 
+/**
+ * What happened to a payment that reached us after this booking ended (2026-11-25). Null when
+ * there was none. `stage` drives the buyer's message: their money is safe and being returned,
+ * the refund has started (with its reference), or it is complete.
+ */
+export interface LatePaymentView {
+  stage: 'RECEIVED' | 'CONFIRMED' | 'REFUND_INITIATED' | 'REFUND_COMPLETED' | 'REFUND_DELAYED';
+  amountMinor: number;
+  currency: string;
+  refundId: string | null;
+  refundInitiatedAt: string | null;
+  refundProcessedAt: string | null;
+}
+
 export interface GuestBookingView {
   id: string;
   /** Null on a booking that has not been confirmed: a reference is assigned when it is paid. */
@@ -130,6 +144,8 @@ export interface GuestBookingView {
   status: string;
   currency: string;
   holdExpiresAt: string | null;
+  /** A payment that arrived after the hold lapsed, and its refund. Absent on older servers. */
+  latePayment?: LatePaymentView | null;
   event: GuestBookingEvent;
   buyer: GuestBookingBuyer;
   totals: GuestBookingTotals;

@@ -6,8 +6,13 @@ import IORedis from 'ioredis';
 import {
   AppModule,
   AuthService,
+  AuthRecordRetentionService,
+  ReceiptRetentionService,
   BillingSweepService,
   BillingPriceReconcileService,
+  BackupAlertService,
+  RedisNamespaceMonitorService,
+  assertEnvironmentConsistency,
   BookingsService,
   LocalBookingOrchestrator,
   EventsService,
@@ -21,6 +26,7 @@ import {
   ShowReminderService,
   PrismaService,
   RazorpayWebhookProcessor,
+  LateCaptureService,
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
@@ -206,6 +212,9 @@ function log(
 
 async function main(): Promise<void> {
   // Before anything else, so a refusal is logged and captured through main()'s catch below.
+  // A worker whose APP_ENV disagrees with the platform would run another environment's
+  // scheduled jobs against this environment's database (common/environment-consistency.ts).
+  assertEnvironmentConsistency();
   const REDIS_URL = redisUrlForEnvironment();
   /*
     ── WHY NOT `logger: false` ──────────────────────────────────────────────────────
@@ -246,13 +255,18 @@ async function main(): Promise<void> {
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
   const auth = app.get(AuthService);
+  const authRecordRetention = app.get(AuthRecordRetentionService);
+  const receiptRetention = app.get(ReceiptRetentionService);
   const stripeWebhooks = app.get(StripeWebhookProcessor);
   const razorpayWebhooks = app.get(RazorpayWebhookProcessor);
+  const lateCaptures = app.get(LateCaptureService);
   const settlements = app.get(SettlementService);
   const reversalReconcile = app.get(ReversalReconciliationService);
   const payoutRuns = app.get(PayoutRunService);
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
+  const backupAlerts = app.get(BackupAlertService);
+  const redisNamespace = app.get(RedisNamespaceMonitorService);
   const seatOverrides = app.get(SeatOverridesService);
   const syncProcessor = app.get(SyncEventProcessor);
   const syncPolling = app.get(SyncPollingService);
@@ -293,6 +307,31 @@ async function main(): Promise<void> {
     authoritative). Daily: a price changed on the Stripe side is rare and costs a checkout, not
     money, because activation refuses a payment that does not match the catalogue.
   */
+  /*
+    The database backup alert check (ops/backup-alert.service.ts): reads the evidence rows the
+    nightly db-seed run writes and emails OPS_ALERT_EMAILS on failure, staleness and recovery.
+    Read-mostly (it writes one state row only when it sends), never throws, and lives here so
+    that exactly one process runs it however many API replicas there are.
+  */
+  const RAW_BACKUP_ALERT_CHECK_MS = Number(
+    process.env.BACKUP_ALERT_CHECK_INTERVAL_MS ?? 15 * 60_000,
+  );
+  const BACKUP_ALERT_CHECK_MS =
+    Number.isFinite(RAW_BACKUP_ALERT_CHECK_MS) && RAW_BACKUP_ALERT_CHECK_MS >= 60_000
+      ? RAW_BACKUP_ALERT_CHECK_MS
+      : 15 * 60_000;
+  /*
+    The Redis namespace check (ops/redis-namespace-monitor.service.ts): read-only SCAN for keys
+    under another environment's `etg:<env>` root. Daily, plus once a minute after start so a
+    deploy reports a problem the same hour. Never deletes.
+  */
+  const RAW_REDIS_NAMESPACE_CHECK_MS = Number(
+    process.env.REDIS_NAMESPACE_CHECK_INTERVAL_MS ?? DAY_MS,
+  );
+  const REDIS_NAMESPACE_CHECK_MS =
+    Number.isFinite(RAW_REDIS_NAMESPACE_CHECK_MS) && RAW_REDIS_NAMESPACE_CHECK_MS >= 60_000
+      ? RAW_REDIS_NAMESPACE_CHECK_MS
+      : DAY_MS;
   const RAW_BILLING_PRICE_CHECK_MS = Number(process.env.BILLING_PRICE_CHECK_INTERVAL_MS ?? DAY_MS);
   const BILLING_PRICE_CHECK_MS =
     Number.isFinite(RAW_BILLING_PRICE_CHECK_MS) && RAW_BILLING_PRICE_CHECK_MS > 0
@@ -634,9 +673,61 @@ async function main(): Promise<void> {
     },
   );
 
+  await queue.add(
+    'backup-alert-check',
+    {},
+    {
+      repeat: { every: BACKUP_ALERT_CHECK_MS },
+      jobId: 'backup-alert-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+    },
+  );
+
+  await queue.add(
+    'redis-namespace-check',
+    {},
+    {
+      repeat: { every: REDIS_NAMESPACE_CHECK_MS },
+      jobId: 'redis-namespace-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+    },
+  );
+  // Once shortly after start as well; a plain delayed job, removed when done.
+  await queue.add(
+    'redis-namespace-check',
+    {},
+    { delay: 60_000, removeOnComplete: true, removeOnFail: 20 },
+  );
+
   const worker = new Worker(
     QUEUE_NAME,
     async (job) => {
+      if (job.name === 'redis-namespace-check') {
+        const report = await redisNamespace.check();
+        if (report.action !== 'clean' && report.action !== 'disabled') {
+          log('warn', 'redis namespace check', {
+            action: report.action,
+            foreign: Object.entries(report.foreign)
+              .map(([root, n]) => `${root}=${n}`)
+              .join(','),
+            scanned: report.scanned,
+          });
+        }
+        return report;
+      }
+      if (job.name === 'backup-alert-check') {
+        const report = await backupAlerts.check();
+        // Quiet when healthy; one line whenever it mailed, held back, or could not read.
+        if (report.action !== 'healthy' && report.action !== 'disabled') {
+          log('info', 'backup alert check', {
+            action: report.action,
+            problems: report.problems.join(','),
+          });
+        }
+        return report;
+      }
       if (job.name === 'billing-sweep') {
         const report = await billingSweep.run();
         if (Object.values(report).some((n) => n > 0)) log('info', 'billing sweep', { ...report });
@@ -664,7 +755,29 @@ async function main(): Promise<void> {
       if (job.name === 'prune-tokens') {
         const pruned = await auth.pruneExpiredRefreshTokens();
         if (pruned > 0) log('info', 'pruned expired refresh tokens', { pruned });
-        return { pruned };
+        /*
+          Same daily tick: one-time auth records (OTPs, verification codes, reset tokens,
+          handoff codes, guest-booking links) expired beyond AUTH_RECORD_RETENTION_DAYS.
+          DRY RUN unless RETENTION_PURGE_ENABLED=true - it then only counts. Counts per model
+          only in the log line; never a phone, email, IP or token.
+        */
+        const retention = await authRecordRetention.run();
+        log('info', 'auth record retention', { ...retention });
+        /*
+          Email/SMS delivery receipts: recipient fingerprints removed from settled receipts
+          past their period, whole rows past the delete period. DRY RUN unless
+          NOTIFICATION_RECEIPT_REDACTION_ENABLED / NOTIFICATION_RECEIPT_DELETE_ENABLED are
+          "true" (separate from RETENTION_PURGE_ENABLED). Opt-out keywords and suppression
+          evidence are never touched. Counts per provider only.
+        */
+        const receipts = await receiptRetention.run().catch((e: unknown) => {
+          log('warn', 'notification receipt retention failed', {
+            error: e instanceof Error ? e.name : 'error',
+          });
+          return null;
+        });
+        if (receipts) log('info', 'notification receipt retention', { ...receipts });
+        return { pruned, authRecords: retention, receipts };
       }
       if (job.name === 'reversal-reconcile') {
         /*
@@ -745,6 +858,9 @@ async function main(): Promise<void> {
         */
         const summary = await fallbacks.runDue();
         if (summary.opened > 0) log('info', 'opened notification fallbacks', { ...summary });
+        // A fallback that was due and NOT sent is recorded as a SKIPPED row; say so in the log too.
+        if (summary.unavailable + summary.expired > 0)
+          log('warn', 'notification fallbacks not sent (recorded as SKIPPED)', { ...summary });
         return summary;
       }
       if (job.name === 'notification-callback-replay') {
@@ -784,7 +900,22 @@ async function main(): Promise<void> {
             stripe: stripe.processed,
             razorpay: razorpay.processed,
           });
-        return { processed };
+        /*
+          Captured payments no booking applied (2026-11-25): verify, restore or refund, and follow
+          the refund to completion. Same tick as the webhooks that create them, so a late capture
+          is acted on within one sweep. The rows are the durable task list, so a restart loses
+          nothing. Isolated: a failure here can never undo webhook processing above.
+        */
+        let lateCaptured = 0;
+        try {
+          lateCaptured = (await lateCaptures.processDue()).processed;
+          if (lateCaptured > 0) log('info', 'advanced late captures', { lateCaptured });
+        } catch (err) {
+          log('warn', 'late capture sweep failed (retried next tick)', {
+            error: (err as Error).message,
+          });
+        }
+        return { processed, lateCaptured };
       }
       if (job.name !== 'expire-holds') return;
       /*

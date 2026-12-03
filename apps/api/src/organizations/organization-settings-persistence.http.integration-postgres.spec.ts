@@ -440,13 +440,13 @@ describe('integration-real-postgres: organizer settings persistence', () => {
 
     it('phones: E.164 per country; letters and wrong lengths refused under the field', async () => {
       if (skip()) return;
-      for (const bad of ['+91970446400', '+9197044640071', '+91 97044 64007', '+91970446CALL']) {
+      for (const bad of ['+91970446400', '+9190000123451', '+91 90000 12345', '+91970446CALL']) {
         const r = await legal({ financeContactPhone: bad });
         expect([bad, r.status]).toEqual([bad, 400]);
         expect(fieldsOf(r)).toEqual(['financeContactPhone']);
       }
-      expect((await legal({ financeContactPhone: '+919704464007' })).status).toBe(200);
-      expect((await row(org)).financeContactPhone).toBe('+919704464007');
+      expect((await legal({ financeContactPhone: '+919000012345' })).status).toBe(200);
+      expect((await row(org)).financeContactPhone).toBe('+919000012345');
       const pub = await http('PATCH', `/organizations/${org}`, tokens.owner, {
         contactPhone: '+9112',
       });

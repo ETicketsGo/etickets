@@ -1,5 +1,6 @@
 import type { PayoutAccountState } from '@eticketsgo/web-kit';
 import type { PayoutProviderEntry } from '@eticketsgo/shared-types';
+import { isManualPayout, manualPayoutLine, type BankOwnership } from './manual-payouts';
 
 /**
  * The words for the "Payout status" summary: one line per provider/market, and a headline taken
@@ -24,6 +25,8 @@ export interface SummaryLine {
   payouts: string;
   payoutsTone: 'good' | 'waiting' | 'bad';
   bank: string | null;
+  /** While the platform sends no automatic transfers for this market: the automatic path, named so it is not mistaken for the only one. */
+  automatic?: string;
   organizerActionRequired: boolean;
 }
 
@@ -69,17 +72,113 @@ const BANK: Record<NonNullable<PayoutProviderEntry['bank']>, string> = {
 
 export function providerSummaryView(
   state: Pick<PayoutAccountState, 'providers' | 'providerSummary'>,
+  /** Whether the rupee bank account is in the business's own name (see lib/manual-payouts). */
+  opts: {
+    inrOwnership?: BankOwnership;
+    /** A changed legal identity waiting for (or refused at) staff review holds every payout. */
+    identityHold?: 'PENDING_REVIEW' | 'CHANGES_REQUESTED' | null;
+  } = {},
 ): ProviderSummaryView {
-  const lines: SummaryLine[] = state.providers.map((e) => ({
-    key: `${e.provider}-${e.market}`,
-    title: TITLE[e.provider],
-    payments: PAYMENTS[e.accepting],
-    paymentsBlocked: e.accepting === 'BLOCKED',
-    payouts: e.payouts === 'PENDING' && e.bank === 'NONE' ? PAYOUTS_NO_BANK : PAYOUTS[e.payouts],
-    payoutsTone: e.payouts === 'AVAILABLE' ? 'good' : e.payouts === 'PENDING' ? 'waiting' : 'bad',
-    bank: e.bank ? BANK[e.bank] : null,
-    organizerActionRequired: e.organizerActionRequired,
-  }));
+  const lines: SummaryLine[] = state.providers.map((e) => {
+    /*
+      A market the platform sends no automatic transfers for (rupees with Route off, dollars with
+      Stripe transfers off) is paid through manual settlements, which work. The provider's own
+      flags describe the automatic path only, so read here they said "Payouts have not started
+      yet" (rupees) or "Payouts are active" (dollars) beside a bank account the organizer had
+      not yet given us.
+    */
+    if (isManualPayout(e)) {
+      // Ownership is worked out on this page for the rupee account only; the API enforces it for
+      // every currency when a payout is marked paid.
+      const ownership =
+        e.provider === 'RAZORPAY' ? (opts.inrOwnership ?? 'NOT_CHECKED') : 'NOT_CHECKED';
+      const m = manualPayoutLine(e.bank, ownership, e.provider);
+      return {
+        key: `${e.provider}-${e.market}`,
+        title: TITLE[e.provider],
+        payments: PAYMENTS[e.accepting],
+        paymentsBlocked: e.accepting === 'BLOCKED',
+        payouts: m.payouts,
+        payoutsTone: m.payoutsTone,
+        bank: m.bank,
+        automatic: m.automatic,
+        organizerActionRequired: m.organizerActionRequired,
+      };
+    }
+    return {
+      key: `${e.provider}-${e.market}`,
+      title: TITLE[e.provider],
+      payments: PAYMENTS[e.accepting],
+      paymentsBlocked: e.accepting === 'BLOCKED',
+      payouts: e.payouts === 'PENDING' && e.bank === 'NONE' ? PAYOUTS_NO_BANK : PAYOUTS[e.payouts],
+      payoutsTone: e.payouts === 'AVAILABLE' ? 'good' : e.payouts === 'PENDING' ? 'waiting' : 'bad',
+      bank: e.bank ? BANK[e.bank] : null,
+      organizerActionRequired: e.organizerActionRequired,
+    };
+  });
+
+  /*
+    A changed legal identity holds every payout, whichever provider: the API refuses to record
+    a payout paid or release a settlement until staff approve it. Said on every line, so no line
+    reads "active" while the money cannot move.
+  */
+  if (opts.identityHold && lines.length > 0) {
+    const pending = opts.identityHold === 'PENDING_REVIEW';
+    for (const l of lines) {
+      l.payouts = pending
+        ? 'On hold while we check your changed legal details.'
+        : 'On hold: we could not approve your changed legal details. Correct them in Settings.';
+      l.payoutsTone = pending ? 'waiting' : 'bad';
+    }
+    return {
+      heading: pending
+        ? 'Payouts are on hold while we check your legal details'
+        : 'Correct your legal details to resume payouts',
+      tone: pending ? 'waiting' : 'attention',
+      detail: 'Your sales are not affected. Only payouts wait for this review.',
+      lines,
+    };
+  }
+
+  /*
+    With a manual-settlement line the headline is read from the lines, not from the server's
+    level: that level was decided by the provider's automatic path, which is exactly what is
+    wrong here.
+  */
+  if (state.providers.some(isManualPayout) && lines.length > 0) {
+    if (!lines.some((l) => l.paymentsBlocked) && state.providers.some((e) => e.bank === 'NONE')) {
+      return {
+        heading: 'Add a bank account to get paid',
+        tone: 'attention',
+        detail:
+          'Your ticket sales are not affected. We cannot pay your settlements until we know where to send them.',
+        lines,
+      };
+    }
+    if (lines.some((l) => l.payoutsTone === 'bad' || l.paymentsBlocked)) {
+      return {
+        heading: 'Action needed on your payout setup',
+        tone: lines.some((l) => l.paymentsBlocked) ? 'stopped' : 'attention',
+        detail: 'The lines below show what is holding your payouts and where to fix it.',
+        lines,
+      };
+    }
+    if (lines.some((l) => l.payoutsTone === 'waiting')) {
+      return {
+        heading: 'Payouts start once we have checked your bank account',
+        tone: 'waiting',
+        detail: 'Nothing is blocked on your side right now.',
+        lines,
+      };
+    }
+    return {
+      heading: 'Payouts are active',
+      tone: 'good',
+      detail:
+        'Settlements are paid by ETicketsGo by bank transfer once an event has finished and its holding period has passed.',
+      lines,
+    };
+  }
 
   switch (state.providerSummary.level) {
     case 'NONE':

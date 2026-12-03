@@ -48,6 +48,8 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   // ── The customer's own transaction ──────────────────────────────────────────────
   [NotificationType.BOOKING_CONFIRMED]: 'TRANSACTIONAL',
   [NotificationType.PAYMENT_FAILED]: 'TRANSACTIONAL',
+  // About the buyer's own money: never marketing, never suppressible by a preference.
+  [NotificationType.LATE_PAYMENT_UPDATE]: 'TRANSACTIONAL',
   [NotificationType.BOOKING_CANCELLED]: 'TRANSACTIONAL',
   [NotificationType.SHOW_CANCELLED]: 'TRANSACTIONAL',
   [NotificationType.REFUND_COMPLETED]: 'TRANSACTIONAL',
@@ -119,6 +121,8 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'TRANSACTIONAL',
   [NotificationType.FEE_SCHEDULE_DECIDED]: 'TRANSACTIONAL',
   [NotificationType.SETTLEMENT_RELEASED]: 'TRANSACTIONAL',
+  [NotificationType.PAYOUT_READY]: 'TRANSACTIONAL',
+  [NotificationType.PAYOUT_PAID]: 'TRANSACTIONAL',
   // About a transaction they entered into: the show they bought a ticket for has moved.
   [NotificationType.SHOW_CHANGED]: 'TRANSACTIONAL',
   [NotificationType.PAYMENT_DISPUTE_OPENED]: 'TRANSACTIONAL',
@@ -188,6 +192,7 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // ── The person who bought, holds, or was given a ticket ─────────────────────────
   [NotificationType.BOOKING_CONFIRMED]: 'CUSTOMER',
   [NotificationType.PAYMENT_FAILED]: 'CUSTOMER',
+  [NotificationType.LATE_PAYMENT_UPDATE]: 'CUSTOMER',
   [NotificationType.BOOKING_CANCELLED]: 'CUSTOMER',
   [NotificationType.SHOW_CANCELLED]: 'CUSTOMER',
   [NotificationType.REFUND_COMPLETED]: 'CUSTOMER',
@@ -209,6 +214,8 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // ── Somebody running events: their money, their applications ────────────────────
   [NotificationType.PAYOUT_ACCOUNT_UPDATED]: 'ORGANIZER',
   [NotificationType.SETTLEMENT_RELEASED]: 'ORGANIZER',
+  [NotificationType.PAYOUT_READY]: 'ORGANIZER',
+  [NotificationType.PAYOUT_PAID]: 'ORGANIZER',
   [NotificationType.SHOW_CHANGED]: 'CUSTOMER',
   [NotificationType.PAYMENT_DISPUTE_OPENED]: 'ORGANIZER',
   [NotificationType.PAYMENT_DISPUTE_CLOSED]: 'ORGANIZER',

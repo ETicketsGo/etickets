@@ -79,10 +79,10 @@ describe('phone numbers', () => {
   });
 
   it('India: ten digits, a mobile where one is required', () => {
-    expect(phoneProblem('+919704464007')).toBeNull();
+    expect(phoneProblem('+919000012345')).toBeNull();
     expect(phoneProblem('+911123456789')).toBeNull();
     expect(phoneProblem('+911123456789', { mobileOnly: true })).toMatch(/mobile/);
-    expect(phoneProblem('+9197044640071')).toMatch(/India/);
+    expect(phoneProblem('+9190000123451')).toMatch(/India/);
   });
 
   it('names the country and its length for a number that is too short (QA, 2026-11-05)', () => {

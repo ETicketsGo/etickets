@@ -342,6 +342,108 @@ describe('AuthService.refresh', () => {
     expect(live()).toHaveLength(1);
   });
 
+  describe('refusal reasons and the narrow concurrency allowance (2026-11-26 review)', () => {
+    const reasonOf = async (p: Promise<unknown>) => {
+      const err = (await p.then(
+        () => null,
+        (e: unknown) => e,
+      )) as { code?: string; getStatus?: () => number; details?: { reason?: string } } | null;
+      expect(err?.code).toBe(ErrorCodes.INVALID_REFRESH_TOKEN);
+      expect(err?.getStatus?.()).toBe(401);
+      return err?.details?.reason;
+    };
+
+    it('a sibling request inside the window is told SUPERSEDED, and the new session survives', async () => {
+      const { service, first, live, audit } = await signedIn();
+      const next = await service.refresh(first, meta);
+      expect(await reasonOf(service.refresh(first, meta))).toBe('SUPERSEDED');
+      expect(live()).toHaveLength(1);
+      await expect(service.refresh(next.refreshToken, meta)).resolves.toBeDefined();
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'AUTH_REFRESH_SUPERSEDED' }),
+      );
+    });
+
+    it('a replay after the window is REUSE_DETECTED and ends every session', async () => {
+      const { service, first, tokens, live } = await signedIn();
+      await service.login({ email: 'u1@example.com', password: PASSWORD }, meta);
+      await service.refresh(first, meta);
+      tokens[0].revokedAt = new Date(Date.now() - REFRESH_REUSE_GRACE_MS - 1);
+      expect(await reasonOf(service.refresh(first, meta))).toBe('REUSE_DETECTED');
+      expect(live()).toHaveLength(0);
+    });
+
+    it('inside the window, a replacement that was already rotated again means replay, not a sibling', async () => {
+      const { service, first, live, audit } = await signedIn();
+      const second = await service.refresh(first, meta);
+      await service.refresh(second.refreshToken, meta); // the chain moved on twice in seconds
+      expect(await reasonOf(service.refresh(first, meta))).toBe('REUSE_DETECTED');
+      expect(live()).toHaveLength(0);
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'AUTH_TOKEN_REUSE_DETECTED',
+          metadata: expect.objectContaining({ familyRevoked: true, withinGraceWindow: true }),
+        }),
+      );
+    });
+
+    it('inside the window, a replacement that was signed out means replay: nothing is reactivated', async () => {
+      const { service, first, live } = await signedIn();
+      const next = await service.refresh(first, meta);
+      await service.logout(next.refreshToken);
+      expect(await reasonOf(service.refresh(first, meta))).toBe('REUSE_DETECTED');
+      expect(live()).toHaveLength(0);
+      // The signed-out replacement stays dead too.
+      expect(await reasonOf(service.refresh(next.refreshToken, meta))).toBe('REUSE_DETECTED');
+    });
+
+    it('a thief and the owner racing with one token: one wins, the other learns nothing usable, and a later replay burns all', async () => {
+      const { service, first, tokens, live } = await signedIn();
+      const thief = { userAgent: 'spoofed-same-agent', ip: '198.51.100.9' };
+      const results = await Promise.allSettled([
+        service.refresh(first, meta),
+        service.refresh(first, thief),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const lost = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect(lost.reason).toMatchObject({ details: { reason: 'SUPERSEDED' } });
+      // The loser holds nothing: exactly one live token exists, and it is the winner's.
+      expect(live()).toHaveLength(1);
+      // Whoever presents the spent token again after the window ends every session.
+      tokens[0].revokedAt = new Date(Date.now() - REFRESH_REUSE_GRACE_MS - 1);
+      expect(await reasonOf(service.refresh(first, thief))).toBe('REUSE_DETECTED');
+      expect(live()).toHaveLength(0);
+    });
+
+    it('a matching device fingerprint buys nothing: a replay from the same agent and address still burns', async () => {
+      const { service, first, tokens, live } = await signedIn();
+      await service.refresh(first, meta);
+      tokens[0].revokedAt = new Date(Date.now() - 60 * 60 * 1000);
+      expect(await reasonOf(service.refresh(first, meta))).toBe('REUSE_DETECTED');
+      expect(live()).toHaveLength(0);
+    });
+
+    it('unknown, expired and inactive-account refusals say SESSION_ENDED and burn nothing', async () => {
+      const { service, first, tokens, userRows, live } = await signedIn();
+      expect(await reasonOf(service.refresh('nope', meta))).toBe('SESSION_ENDED');
+      userRows[0].status = 'SUSPENDED';
+      expect(await reasonOf(service.refresh(first, meta))).toBe('SESSION_ENDED');
+      userRows[0].status = 'ACTIVE';
+      tokens[0].expiresAt = new Date(Date.now() - 1000);
+      expect(await reasonOf(service.refresh(first, meta))).toBe('SESSION_ENDED');
+      expect(live()).toHaveLength(1);
+    });
+
+    it('a burned family cannot be revived by presenting the newest token', async () => {
+      const { service, first, tokens, live } = await signedIn();
+      const next = await service.refresh(first, meta);
+      tokens[0].revokedAt = new Date(Date.now() - REFRESH_REUSE_GRACE_MS - 1);
+      await reasonOf(service.refresh(first, meta));
+      expect(await reasonOf(service.refresh(next.refreshToken, meta))).toBe('REUSE_DETECTED');
+      expect(live()).toHaveLength(0);
+    });
+  });
+
   it('a suspended account cannot renew its session', async () => {
     const { service, first, userRows, tokens } = await signedIn();
     userRows[0].status = 'SUSPENDED';

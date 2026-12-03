@@ -85,6 +85,9 @@ const versionOnly = z.object({ version: z.number().int().min(1) });
 type VersionBody = z.infer<typeof versionOnly>;
 const approveSchema = versionOnly.extend({
   note: z.string().trim().max(500).nullable().optional(),
+  // A Super Admin approving their own change confirms it and says why (self-approval.ts).
+  selfApproval: z.boolean().optional(),
+  reason: z.string().trim().max(1000).optional(),
 });
 type ApproveBody = z.infer<typeof approveSchema>;
 const rejectSchema = versionOnly.extend({
@@ -95,6 +98,13 @@ const emergencySchema = versionOnly.extend({
   reason: z.string().trim().min(20, 'Say why, in at least 20 characters.').max(1000),
 });
 type EmergencyBody = z.infer<typeof emergencySchema>;
+const effectiveSchema = z
+  .object({
+    eventId: z.string().trim().min(1).max(64).optional(),
+    organizationId: z.string().trim().min(1).max(64).optional(),
+  })
+  .refine((v) => Boolean(v.eventId || v.organizationId), 'Name an event or an organizer.');
+type EffectiveQuery = z.infer<typeof effectiveSchema>;
 const impactSchema = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
 
 /**
@@ -128,6 +138,14 @@ export class PlatformFeePoliciesController {
   @ApiOperation({ summary: 'Preview a fee policy on a sample basket (admin).' })
   preview(@Body(new ZodValidationPipe(previewSchema)) body: PreviewBody) {
     return this.policies.preview(body);
+  }
+
+  /** Before `:id`, so "effective" is never read as an id. */
+  @Get('effective')
+  @RequiresAdmin(AdminPermission.PLATFORM_CONFIG_READ)
+  @ApiOperation({ summary: 'The platform fee an event or organizer is charged now, and why.' })
+  effective(@Query(new ZodValidationPipe(effectiveSchema)) q: EffectiveQuery) {
+    return this.policies.effective(q);
   }
 
   @Get(':id')

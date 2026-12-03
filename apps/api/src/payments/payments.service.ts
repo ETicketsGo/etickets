@@ -46,6 +46,7 @@ import { FinanceReconciliationService } from './finance/finance-reconciliation.s
 import { OpsAlertService } from '../ops/alerts/ops-alert.service';
 import { PilotGuardService } from '../pilot/pilot-guard.service';
 import { captureNotAppliedAlert, confirmationFailedAlert } from '../ops/alerts/ops-alert-messages';
+import { recordLateCapture } from './recovery/late-capture-record';
 
 /** Payment statuses that mean a capture has been applied to its booking. */
 const APPLIED_PAYMENT_STATUSES: string[] = [
@@ -424,6 +425,7 @@ export class PaymentsService {
           buyerName: booking.buyerName,
           buyerEmail: booking.buyerEmail,
           userId: booking.userId,
+          holdExpiresAt: booking.holdExpiresAt,
         },
         split,
         metadata,
@@ -1387,10 +1389,12 @@ export class PaymentsService {
     const detail = unpayable
       ? `Provider captured ${event.amountMinor} ${booking.currency} (${event.providerRef}) for booking ` +
         `${booking.id} (${reason ?? `status ${booking.status}`}), which cannot be paid. No tickets ` +
-        'were issued; refund the customer manually.'
+        'were issued. The late-payment workflow verifies it with the provider, then restores the ' +
+        'booking or refunds the customer in full; this item resolves itself with that evidence.'
       : `Provider captured ${event.amountMinor} ${booking.currency} (${event.providerRef}) for booking ` +
         `${booking.id}, which was already paid under ${payment?.providerRef ?? 'another reference'}. ` +
-        'The customer was charged twice; refund this capture manually.';
+        'The customer was charged twice; the late-payment workflow verifies it and refunds this ' +
+        'capture in full, and this item resolves itself with that evidence.';
 
     if (payment) {
       await this.prisma.paymentAttempt.create({
@@ -1420,6 +1424,50 @@ export class PaymentsService {
       currency: booking.currency,
       detail,
     });
+    /*
+      The durable record the worker puts right: verified with the provider, then the booking
+      restored or the money refunded in full, and the refund followed to completion
+      (`LateCaptureService`). Before 2026-11-25 the discrepancy above was the whole response,
+      and pressing Resolve on it closed the item with the customer's money still held.
+
+      Only with a real provider payment id (a refund needs one) and unless switched OFF. Never
+      allowed to fail the webhook: the discrepancy and audit entry already record the money.
+    */
+    if (
+      payment &&
+      event.providerRef &&
+      !event.providerRef.startsWith('order_') &&
+      this.lateCaptureMode() !== 'OFF'
+    ) {
+      try {
+        const discrepancy = await this.prisma.reconciliationDiscrepancy.findFirst({
+          where: {
+            entityRef: event.providerRef,
+            type: unpayable ? 'PAYMENT_MISSING_INTERNALLY' : 'DUPLICATE_CAPTURE',
+            status: { in: ['OPEN', 'ASSIGNED'] },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+        await recordLateCapture(this.prisma, {
+          env: resolvePaymentEnv(this.config.get<string>('APP_ENV')),
+          kind: unpayable ? 'UNPAYABLE_BOOKING' : 'DUPLICATE_CAPTURE',
+          provider: payment.provider,
+          providerPaymentId: event.providerRef,
+          providerOrderId: event.checkoutSessionId ?? payment.providerOrderId ?? null,
+          bookingId: booking.id,
+          organizationId: booking.organizationId,
+          amountMinor: event.amountMinor,
+          currency: event.currency ?? booking.currency,
+          discrepancyId: discrepancy?.id ?? null,
+        });
+      } catch (err) {
+        this.logger.error(
+          `Late capture ${event.providerRef} could not be recorded for recovery; the finance ` +
+            `discrepancy stands. ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     await this.audit.record({
       organizationId: booking.organizationId,
       action: unpayable ? 'PAYMENT_CAPTURED_ON_UNPAYABLE_BOOKING' : 'PAYMENT_DUPLICATE_CAPTURE',
@@ -1448,6 +1496,12 @@ export class PaymentsService {
       }),
     );
     return 'recorded';
+  }
+
+  /** See `LATE_CAPTURE_MODE` in configuration.ts. */
+  private lateCaptureMode(): 'AUTO' | 'MANUAL' | 'OFF' {
+    const v = this.config.get<string>('LATE_CAPTURE_MODE');
+    return v === 'AUTO' || v === 'OFF' ? v : 'MANUAL';
   }
 
   private async fail(event: PaymentEvent) {

@@ -14,6 +14,7 @@ import { organizerShareOfProviderRefund } from '../settlement/refund-organizer-s
 import type { PaymentEvent } from '../provider/payment-provider.interface';
 import { OpsAlertService } from '../../ops/alerts/ops-alert.service';
 import { webhookDeadLetteredAlert } from '../../ops/alerts/ops-alert-messages';
+import { LateCaptureService } from '../recovery/late-capture.service';
 
 const MAX_ATTEMPTS = 6;
 const RETRY_BACKOFF_MS = 30_000;
@@ -89,6 +90,8 @@ export class RazorpayWebhookProcessor {
     private readonly audit: AuditService,
     // Optional so a hand-built processor in a unit test needs no alert double.
     @Optional() private readonly alerts?: OpsAlertService,
+    // Optional for the same reason; refunds of a late capture are followed there, not here.
+    @Optional() private readonly lateCaptures?: LateCaptureService,
   ) {}
 
   async process(webhookEventId: string): Promise<void> {
@@ -315,11 +318,19 @@ export class RazorpayWebhookProcessor {
   private async handleRefund(webhookEventId: string, p: RazorpayPayload): Promise<DispatchResult> {
     const refund = p.refund?.entity;
     if (!refund?.payment_id) return 'ignored';
+    /*
+      A refund of a captured payment no booking applied (a late capture) is followed by the
+      late-capture workflow, which re-reads the provider's refund list. Nudged here; nothing
+      below may treat it as a refund of a sale.
+    */
+    const lateCapture =
+      (await this.lateCaptures?.onProviderRefundEvent(PROVIDER, refund.payment_id)) ?? false;
     const payment = await this.prisma.payment.findFirst({
       where: { providerPaymentIntentId: refund.payment_id },
       select: {
         id: true,
         bookingId: true,
+        status: true,
         amountMinor: true,
         organizerNetMinor: true,
         refundedMinor: true,
@@ -327,7 +338,21 @@ export class RazorpayWebhookProcessor {
         booking: { select: { eventId: true } },
       },
     });
-    if (!payment?.booking?.eventId) return 'ignored';
+    if (!payment?.booking?.eventId) return lateCapture ? 'processed' : 'ignored';
+    /*
+      Only a payment its booking APPLIED was ever credited to the organizer's settlement, so only
+      such a payment may have a refund debited from it. Checkout verification stamps the payment
+      id onto the row before the webhook confirms anything, so an EXPIRED booking's row can carry
+      the id of money that never reached a settlement; debiting it there would take an
+      organizer's money for a sale that did not happen (found 2026-11-25).
+    */
+    if (
+      payment.status !== PaymentStatus.SUCCEEDED &&
+      payment.status !== PaymentStatus.PARTIALLY_REFUNDED &&
+      payment.status !== PaymentStatus.REFUNDED
+    ) {
+      return lateCapture ? 'processed' : 'ignored';
+    }
 
     // Our own refund row first: if it is still being written, this throws and the event is
     // retried BEFORE the ledger below is touched, so the retry cannot add the amount twice.
@@ -373,21 +398,34 @@ export class RazorpayWebhookProcessor {
         })
       : null;
     const organizerShare = organizerShareOfProviderRefund(delta, ownRow ? [ownRow] : [], payment);
-    await this.prisma.payment.update({
-      where: { id: payment.id },
-      data: {
-        refundedMinor: cappedTotal,
-        status:
-          cappedTotal >= payment.amountMinor
-            ? PaymentStatus.REFUNDED
-            : PaymentStatus.PARTIALLY_REFUNDED,
-      },
+    /*
+      AR-54: refundedMinor and the settlement debit commit together or not at all, and the
+      payment write is a compare-and-set on the refundedMinor this delta was computed from. Of two
+      deliveries racing on the same payment only one can move it, so the settlement is debited
+      once. The loser throws rather than returning, so the event is retried: a duplicate of the
+      same refund then stops at the sibling check above, and a different refund is added on top
+      of the committed total. The transfer reversal calls the provider, so it runs after commit.
+    */
+    const eventId = payment.booking.eventId;
+    const recorded = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.payment.updateMany({
+        where: { id: payment.id, refundedMinor: payment.refundedMinor },
+        data: {
+          refundedMinor: cappedTotal,
+          status:
+            cappedTotal >= payment.amountMinor
+              ? PaymentStatus.REFUNDED
+              : PaymentStatus.PARTIALLY_REFUNDED,
+        },
+      });
+      if (claim.count !== 1) {
+        throw new Error(
+          `Payment ${payment.id} refundedMinor changed while refund ${refund.id ?? '(no id)'} was applied; retrying.`,
+        );
+      }
+      return this.settlements.recordRefund(tx, eventId, refund.currency ?? 'inr', organizerShare);
     });
-    await this.settlements.applyRefund(
-      payment.booking.eventId,
-      refund.currency ?? 'inr',
-      organizerShare,
-    );
+    await this.settlements.reverseRecordedRefund(recorded);
     return 'processed';
   }
 
@@ -403,6 +441,9 @@ export class RazorpayWebhookProcessor {
   private async handleRefundFailed(p: RazorpayPayload): Promise<DispatchResult> {
     const refund = p.refund?.entity;
     if (!refund?.id) return 'ignored';
+    if (refund.payment_id) {
+      await this.lateCaptures?.onProviderRefundEvent(PROVIDER, refund.payment_id);
+    }
     const payment = refund.payment_id
       ? await this.prisma.payment.findFirst({
           where: { providerPaymentIntentId: refund.payment_id },

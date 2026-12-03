@@ -94,7 +94,7 @@ describe('India pilot posture: email only, no SMS credentials', () => {
     it('answers 503 SMS_UNAVAILABLE that points at email, never "code sent"', async () => {
       const fetchSpy = jest.spyOn(global, 'fetch');
       const { service } = build();
-      await expect(service.requestCode('+919704464007')).rejects.toMatchObject({
+      await expect(service.requestCode('+919000012345')).rejects.toMatchObject({
         status: HttpStatus.SERVICE_UNAVAILABLE,
         message: expect.stringContaining('email address'),
       });
@@ -104,10 +104,10 @@ describe('India pilot posture: email only, no SMS credentials', () => {
 
     it('leaves no redeemable code behind', async () => {
       const { service, updateMany } = build();
-      await service.requestCode('+919704464007').catch(() => undefined);
+      await service.requestCode('+919000012345').catch(() => undefined);
       // The last write is the one that consumes the undelivered code.
       const lastCall = updateMany.mock.calls[updateMany.mock.calls.length - 1][0];
-      expect(lastCall.where).toMatchObject({ phone: '+919704464007', consumedAt: null });
+      expect(lastCall.where).toMatchObject({ phone: '+919000012345', consumedAt: null });
       expect(lastCall.data.consumedAt).toBeInstanceOf(Date);
     });
   });

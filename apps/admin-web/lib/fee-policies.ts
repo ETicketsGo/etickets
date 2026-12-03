@@ -1,4 +1,4 @@
-import { ApiRequestError, api, apiUrl, tokenStore, type Paged } from '@eticketsgo/web-kit';
+import { ApiRequestError, api, apiUrl, money, tokenStore, type Paged } from '@eticketsgo/web-kit';
 import { askForStepUp, reportMfaSetup } from './step-up-bridge';
 
 /**
@@ -91,6 +91,8 @@ export type PlatformFeePolicyDetail = PlatformFeePolicyView & {
   pendingDecision: PendingDecision | null;
   /** Why the person looking may not decide on what is pending: they proposed it. */
   viewerBlockedReason: 'CREATOR' | 'REQUESTER' | null;
+  /** Blocked only as its maker, and an active Super Admin: may approve it with a reason. */
+  viewerMaySelfApprove?: boolean;
 };
 
 /** The estimated effect of the pending decision on recent orders, per currency. */
@@ -253,17 +255,25 @@ export const feePolicyApi = {
     post(id, 'deactivate', body),
   impact: (id: string, days = 30) =>
     send<FeePolicyImpact>(`${BASE}/${encodeURIComponent(id)}/impact${query({ days })}`),
-  approve: (id: string, body: { version: number; note?: string }) => post(id, 'approve', body),
+  approve: (
+    id: string,
+    body: { version: number; note?: string; selfApproval?: true; reason?: string },
+  ) => post(id, 'approve', body),
   reject: (id: string, body: { version: number; note: string }) => post(id, 'reject', body),
   withdraw: (id: string, body: { version: number }) => post(id, 'withdraw', body),
-  approveDeactivation: (id: string, body: { version: number; note?: string }) =>
-    post(id, 'deactivation/approve', body),
+  approveDeactivation: (
+    id: string,
+    body: { version: number; note?: string; selfApproval?: true; reason?: string },
+  ) => post(id, 'deactivation/approve', body),
   rejectDeactivation: (id: string, body: { version: number; note: string }) =>
     post(id, 'deactivation/reject', body),
   withdrawDeactivation: (id: string, body: { version: number }) =>
     post(id, 'deactivation/withdraw', body),
   emergencyDeactivate: (id: string, body: { version: number; reason: string }) =>
     post(id, 'emergency-deactivate', body),
+  /** The platform fee an event (or an organizer's events) is charged now, and why. A read. */
+  effective: (target: { eventId?: string; organizationId?: string }) =>
+    send<EffectivePlatformFee>(`${BASE}/effective${query({ ...target })}`),
 };
 
 function post(id: string, action: string, body: unknown) {
@@ -455,6 +465,74 @@ export function impactDirectionLabel(direction: FeePolicyImpact['direction']): s
 /* ── The form ────────────────────────────────────────────────────────────────────── */
 
 /** The form as typed: strings, so a half-typed value does not fight the input. */
+/** Where the platform fee on new purchases comes from: the event, the organizer, the schedule. */
+export type FeeSource = FeePolicyScope | 'SCHEDULE';
+
+/** `GET /admin/platform-fee-policies/effective`. */
+export interface EffectivePlatformFee {
+  eventId: string | null;
+  organizationId: string;
+  /** Null when asked for an organizer rather than an event. */
+  isFree: boolean | null;
+  feeMode: FeeMode;
+  /** One per currency it sells paid tickets in. Empty: nothing priced (or a free event). */
+  currencies: {
+    currency: string;
+    source: FeeSource;
+    policy: PlatformFeePolicyView | null;
+    feeScheduleVersion: string | null;
+    /** The cheapest paid ticket, priced as checkout would price it now. Null: no schedule. */
+    sample: {
+      subtotalMinor: number;
+      ticketCount: number;
+      scheduleBookingFeeMinor: number;
+      bookingFeeMinor: number;
+      paymentFeeMinor: number;
+      policyApplies: boolean;
+    } | null;
+  }[];
+  /** Live, scheduled or waiting-for-approval policies at each level. */
+  eventPolicies: PlatformFeePolicyView[];
+  organizationPolicies: PlatformFeePolicyView[];
+}
+
+/** Where the fee comes from, in the words an operator reads. */
+export function feeSourceWords(source: FeeSource, from: 'event' | 'organizer'): string {
+  if (source === 'EVENT') return 'Set for this event';
+  if (source === 'ORGANIZATION') {
+    return from === 'event' ? "Inherited from the organizer's policy" : 'Set for this organizer';
+  }
+  return 'Inherited from the platform fee schedule';
+}
+
+/**
+ * The link that opens "New fee policy" already aimed at one event or organizer, as a waiver.
+ * The policy still goes through the same drawer, preview, reason, second-administrator approval
+ * and audit as any other: this only saves finding the target again.
+ */
+export function newWaiverHref(scope: FeePolicyScope, targetId: string, currency?: string): string {
+  const q = new URLSearchParams({ new: scope, target: targetId, kind: 'WAIVE' });
+  // The currency it sells in, so the drawer's preview opens on a basket in that currency.
+  if (currency && /^[A-Za-z]{3}$/.test(currency)) q.set('currency', currency.toUpperCase());
+  return `/admin/fee-policies?${q}`;
+}
+
+/** The draft a `newWaiverHref` link asks for, or null when the link asks for none. */
+export function draftFromLink(params: { get(name: string): string | null }): FeePolicyDraft | null {
+  const scope = params.get('new');
+  const target = params.get('target')?.trim() ?? '';
+  if ((scope !== 'EVENT' && scope !== 'ORGANIZATION') || !target || target.length > 64) {
+    return null;
+  }
+  const kind = params.get('kind');
+  return {
+    ...BLANK_DRAFT,
+    scope,
+    targetId: target,
+    kind: kind === 'WAIVE' || kind === null ? 'WAIVE' : BLANK_DRAFT.kind,
+  };
+}
+
 export interface FeePolicyDraft {
   scope: FeePolicyScope;
   targetId: string;
@@ -609,4 +687,52 @@ export function draftToCreateBody(
     },
     errors: {},
   };
+}
+
+/**
+ * The preview in sentences: what the policy changes, what it does not, and who pays.
+ *
+ * Payment processing is a percentage of everything the buyer pays - the ticket AND the booking
+ * fee (`calculateFees`, the same function checkout prices with). So waiving a ₹15 booking fee
+ * also lowers processing by its share of that ₹15 (₹0.30 at 2%), and the processing that
+ * remains is never waived. Without this said, a preview reading "₹10.30 -> ₹10" looks like a
+ * second, unexplained discount (QA owner review, 2026-11-18).
+ */
+export function previewSummary(p: FeePolicyPreview): string[] {
+  const cur = p.currency;
+  const m = (n: number) => money(n, cur);
+  const s = p.schedule;
+  const w = p.withPolicy;
+  const lines: string[] = [];
+  if (!p.appliesToBasket) {
+    lines.push(
+      `On a ${m(p.subtotalMinor)} order this policy changes nothing: the normal booking fee (${m(s.bookingFeeMinor)}) is already as low or lower, or the order is free.`,
+    );
+  } else if (w.bookingFeeMinor === 0) {
+    lines.push(
+      `The booking fee of ${m(s.bookingFeeMinor)} is waived on a ${m(p.subtotalMinor)} order.`,
+    );
+  } else {
+    lines.push(
+      `The booking fee on a ${m(p.subtotalMinor)} order goes from ${m(s.bookingFeeMinor)} to ${m(w.bookingFeeMinor)} (${m(p.feeWaivedMinor)} less).`,
+    );
+  }
+  const base = p.subtotalMinor + s.bookingFeeMinor;
+  const rate = base > 0 ? (s.paymentFeeMinor / base) * 100 : 0;
+  const rateWords = rate > 0 ? `${Math.round(rate * 10) / 10}% ` : '';
+  if (s.paymentFeeMinor !== w.paymentFeeMinor) {
+    lines.push(
+      `Payment processing is ${rateWords}of what the buyer pays (ticket plus booking fee), so it also falls, from ${m(s.paymentFeeMinor)} to ${m(w.paymentFeeMinor)}. Payment processing itself is never waived.`,
+    );
+  } else if (w.paymentFeeMinor > 0) {
+    lines.push(`Payment processing stays ${m(w.paymentFeeMinor)}. It is never waived.`);
+  }
+  const who =
+    p.feeMode === 'ORGANIZER_PAYS'
+      ? `The organizer pays the remaining fees (${m(w.organizerFeeMinor)}); the buyer pays the ticket price only.`
+      : p.feeMode === 'SHARED'
+        ? `The remaining fees are shared: the buyer pays ${m(w.customerFeeMinor)}, the organizer ${m(w.organizerFeeMinor)}.`
+        : `The buyer pays the remaining fees (${m(w.customerFeeMinor)}).`;
+  lines.push(who);
+  return lines;
 }

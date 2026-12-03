@@ -18,6 +18,8 @@ export type OpsAlertKind =
   | 'WEBHOOK_SIGNATURE_REJECTED'
   | 'CAPTURE_NOT_APPLIED'
   | 'EXPIRY_FOUND_CAPTURE'
+  /** A late or duplicate capture could not be put right automatically; a person must act. */
+  | 'LATE_CAPTURE_ATTENTION'
   | 'FINANCE_DISCREPANCY_OPENED'
   | 'CONFIRMATION_FAILED_AFTER_PAYMENT'
   | 'WEBHOOK_DEAD_LETTERED'
@@ -39,7 +41,28 @@ export type OpsAlertKind =
   /** Many different accounts started a sign-in wait in one window: password guessing at scale. */
   | 'LOGIN_BACKOFF_BURST'
   /** A plan price in the admin catalogue no longer matches its price at the billing provider. */
-  | 'BILLING_PRICE_MISMATCH';
+  | 'BILLING_PRICE_MISMATCH'
+  /*
+    Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Not failures: the
+    exception to "the verifier may not pay" is never used without the ops inbox hearing of it,
+    and an organizer saying a bank account is not theirs is read the same day.
+  */
+  /** A payout was recorded paid by the person who verified its bank account. */
+  | 'SOLE_OPERATOR_PAYOUT'
+  /** An organizer owner disputed a payout bank account: every payout into it is held. */
+  | 'PAYOUT_ACCOUNT_DISPUTED'
+  /** A payment already made outside the console (UPI, PhonePe, a bank transfer) was recorded. */
+  | 'EXTERNAL_PAYOUT_RECORDED'
+  /*
+    Database backups (ops/backup-alert.service.ts). The monitor decides WHEN to mail from the
+    state it records (a change, a daily reminder, a recovery); the throttle is only the backstop.
+  */
+  /** A local backup or off-platform upload failed, or the newest one is older than allowed. */
+  | 'BACKUP_UNHEALTHY'
+  /** Every backup problem previously alerted has cleared. */
+  | 'BACKUP_RECOVERED'
+  /** This environment's Redis holds keys under another environment's namespace. */
+  | 'REDIS_FOREIGN_NAMESPACE';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;
@@ -99,6 +122,7 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   WEBHOOK_SIGNATURE_REJECTED: DEFAULT_THROTTLE_MS,
   CAPTURE_NOT_APPLIED: PER_ENTITY_THROTTLE_MS,
   EXPIRY_FOUND_CAPTURE: PER_ENTITY_THROTTLE_MS,
+  LATE_CAPTURE_ATTENTION: PER_ENTITY_THROTTLE_MS,
   FINANCE_DISCREPANCY_OPENED: DEFAULT_THROTTLE_MS,
   CONFIRMATION_FAILED_AFTER_PAYMENT: PER_ENTITY_THROTTLE_MS,
   WEBHOOK_DEAD_LETTERED: DEFAULT_THROTTLE_MS,
@@ -116,6 +140,18 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   LOGIN_BACKOFF_BURST: DEFAULT_THROTTLE_MS,
   // Keyed by key mode; the check runs daily, so one email a day while the drift lasts.
   BILLING_PRICE_MISMATCH: PER_DAY_THROTTLE_MS,
+  // Keyed by payout: one email per use, and a payout can be paid only once.
+  SOLE_OPERATOR_PAYOUT: PER_ENTITY_THROTTLE_MS,
+  // Keyed by account version: one email per dispute.
+  PAYOUT_ACCOUNT_DISPUTED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by payout: one email per recorded external payment.
+  EXTERNAL_PAYOUT_RECORDED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by the set of problems. Fifteen minutes so an undelivered email is retried at the
+  // monitor's next check; duplicates are prevented by the monitor's recorded state, not this.
+  BACKUP_UNHEALTHY: DEFAULT_THROTTLE_MS,
+  BACKUP_RECOVERED: DEFAULT_THROTTLE_MS,
+  // Keyed by the set of foreign roots; checked daily, so one email a day while it persists.
+  REDIS_FOREIGN_NAMESPACE: PER_DAY_THROTTLE_MS,
 };
 
 /**

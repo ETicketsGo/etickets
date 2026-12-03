@@ -1,6 +1,4 @@
-import type { AuthResponse } from '@eticketsgo/shared-types';
-import { apiClient } from '@/services/api-client';
-import { tokenStore } from '@/services/secure-store';
+import { apiClient, renewSession } from '@/services/api-client';
 import { env } from '@/services/env';
 
 /**
@@ -82,20 +80,9 @@ export async function becomeOrganizer(input: {
     ...(input.contactEmail?.trim() ? { contactEmail: input.contactEmail.trim() } : {}),
   });
 
-  const tokens = await tokenStore.get();
-  if (tokens?.refreshToken) {
-    try {
-      const refreshed = await apiClient.post<AuthResponse>('/auth/refresh', {
-        refreshToken: tokens.refreshToken,
-      });
-      await tokenStore.set({
-        accessToken: refreshed.data.accessToken,
-        refreshToken: refreshed.data.refreshToken,
-      });
-    } catch {
-      // See above: the organization is created either way.
-    }
-  }
+  // Through the app's one renewal path, never a second /auth/refresh of its own: two renewals
+  // with one token is what the server reads as theft. Its outcome is not fatal (see above).
+  await renewSession();
 
   return data;
 }

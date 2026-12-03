@@ -23,6 +23,10 @@ import { RefundsService } from '../refunds/refunds.service';
 function prismaMock(extra: Record<string, unknown> = {}) {
   return {
     $transaction: jest.fn().mockResolvedValue([0, []]),
+    // The admin event list's price and stock reads (`admin-event-ticketing.ts`).
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    // The admin event list's page of ids and its count (`events/admin-event-list.ts`).
+    $queryRawUnsafe: jest.fn().mockReturnValue('sql'),
     feedback: { groupBy: jest.fn().mockResolvedValue([]) },
     eventSession: { groupBy: jest.fn().mockResolvedValue([]) },
     organization: { count: jest.fn(), findMany: jest.fn() },
@@ -103,35 +107,53 @@ describe('event moderation queue', () => {
     );
   }
 
+  /*
+    The event list picks its page of ids in SQL (see `events/admin-event-list.ts`), so what these
+    read is the statement handed to `$queryRawUnsafe` and its parameters, not a Prisma `where`.
+    The first call is the count, the second the page.
+  */
+  function eventPrisma(ids: string[], rows: unknown[] = ids.map((id) => ({ id })), extra = {}) {
+    return prismaMock({
+      $transaction: jest
+        .fn()
+        .mockResolvedValue([[{ count: BigInt(ids.length) }], ids.map((id) => ({ id }))]),
+      event: { count: jest.fn(), findMany: jest.fn().mockResolvedValue(rows) },
+      ...extra,
+    });
+  }
+
   it('searches title, organizer and city in Postgres', async () => {
-    const count = jest.fn();
-    const prisma = prismaMock({ event: { count, findMany: jest.fn() } });
+    const prisma = eventPrisma([]);
 
-    await service(prisma).adminList(undefined, 1, 15, 'sunburn');
+    await service(prisma).adminList({ page: 1, pageSize: 15, q: 'sunburn' });
 
-    const where = whereOf(count);
-    expect(where.OR).toEqual([
-      { title: { contains: 'sunburn', mode: 'insensitive' } },
-      { organization: { name: { contains: 'sunburn', mode: 'insensitive' } } },
-      { venue: { city: { contains: 'sunburn', mode: 'insensitive' } } },
-    ]);
+    const [sql, ...params] = (prisma.$queryRawUnsafe as jest.Mock).mock.calls[1];
+    expect(sql).toContain('(e.title ILIKE $1 OR o.name ILIKE $1 OR v.city ILIKE $1)');
+    expect(params).toEqual(['%sunburn%', 15, 0]);
   });
 
   it('puts the longest-waiting event first in the review queue, and the newest first elsewhere', async () => {
-    const findMany = jest.fn().mockResolvedValue([]);
-    const prisma = prismaMock({ event: { count: jest.fn(), findMany } });
+    const prisma = eventPrisma([]);
 
-    await service(prisma).adminList('UNDER_REVIEW' as never, 1, 15);
-    await service(prisma).adminList(undefined, 1, 15);
+    await service(prisma).adminList({ page: 1, pageSize: 15, status: 'UNDER_REVIEW' as never });
+    await service(prisma).adminList({ page: 1, pageSize: 15 });
 
-    expect(findMany.mock.calls[0][0].orderBy).toEqual({ updatedAt: 'asc' });
-    expect(findMany.mock.calls[1][0].orderBy).toEqual({ updatedAt: 'desc' });
+    const calls = (prisma.$queryRawUnsafe as jest.Mock).mock.calls;
+    expect(calls[1][0]).toContain('ORDER BY e."updatedAt" ASC NULLS LAST, e.id ASC');
+    expect(calls[3][0]).toContain('ORDER BY e."updatedAt" DESC NULLS LAST, e.id DESC');
+  });
+
+  it('returns the page in the order the SQL chose, not the order Prisma loaded it in', async () => {
+    const prisma = eventPrisma(['ev-b', 'ev-a'], [{ id: 'ev-a' }, { id: 'ev-b' }]);
+
+    const page = await service(prisma).adminList({ page: 1, pageSize: 15, sort: 'title' });
+
+    expect(page.data.map((e) => e.id)).toEqual(['ev-b', 'ev-a']);
+    expect(page.meta).toMatchObject({ total: 2, sort: 'title', dir: 'asc' });
   });
 
   it('says when the event happens, not only when the row was edited', async () => {
-    const rows = [{ id: 'ev-1', title: 'Run' }];
-    const prisma = prismaMock({
-      $transaction: jest.fn().mockResolvedValue([1, rows]),
+    const prisma = eventPrisma(['ev-1'], [{ id: 'ev-1', title: 'Run' }], {
       eventSession: {
         groupBy: jest.fn().mockResolvedValue([
           {
@@ -144,7 +166,7 @@ describe('event moderation queue', () => {
       },
     });
 
-    const page = await service(prisma).adminList(undefined, 1, 15);
+    const page = await service(prisma).adminList({ page: 1, pageSize: 15 });
 
     expect(page.data[0]).toMatchObject({
       firstSessionAt: new Date('2026-10-01T18:00:00.000Z'),
@@ -154,16 +176,16 @@ describe('event moderation queue', () => {
   });
 
   it('reports an event with no session at all, because nobody can buy a ticket to it', async () => {
-    const prisma = prismaMock({
-      $transaction: jest.fn().mockResolvedValue([1, [{ id: 'ev-2', title: 'Empty' }]]),
-    });
+    const prisma = eventPrisma(['ev-2'], [{ id: 'ev-2', title: 'Empty' }]);
 
-    const page = await service(prisma).adminList(undefined, 1, 15);
+    const page = await service(prisma).adminList({ page: 1, pageSize: 15 });
 
     expect(page.data[0]).toMatchObject({
       sessionCount: 0,
       firstSessionAt: null,
       lastSessionAt: null,
+      // No ticket stock either: said as "nothing yet", not as zero sold of zero.
+      ticketing: { prices: [], capacity: null, sold: null },
     });
   });
 });

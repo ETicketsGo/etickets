@@ -4,7 +4,7 @@ import { isReservedEmail } from '@eticketsgo/shared-types';
  * How an account is named on screen.
  *
  * Phone sign-in creates an account with no name and no email address. It used to be shown by
- * the placeholder address the database needs ("phone+14695884580@users.eticketsgo.internal")
+ * the placeholder address the database needs ("phone+14695550142@users.eticketsgo.internal")
  * and its initials ("PH"). The API no longer sends that placeholder; this decides what is shown
  * instead: the name if there is one, otherwise the person's own phone number, never an
  * internal identifier.
@@ -13,7 +13,7 @@ import { isReservedEmail } from '@eticketsgo/shared-types';
 /**
  * A phone number written the way people read it.
  *
- * North American numbers as "+1 469-588-4580", Indian as "+91 98765 43210". Anything else is
+ * North American numbers as "+1 469-555-0142", Indian as "+91 98765 43210". Anything else is
  * shown in E.164 as stored, which is unambiguous even if not local style.
  */
 export function formatPhoneForDisplay(e164: string | null | undefined): string | null {
@@ -69,7 +69,7 @@ export function accountInitials(user: AccountLike | null | undefined): string | 
   before checkout refused the placeholder, an audit actor), and changing what they return would
   mean changing every admin endpoint, some of them in finance code. So the console recognises the
   placeholder where it shows it, and the number comes from the placeholder itself, which is made
-  from it: `phone+14695884580@...` is the account whose number is +14695884580.
+  from it: `phone+14695550142@...` is the account whose number is +14695550142.
 */
 
 /** The E.164 number a phone-only placeholder address was made from, or null for a real one. */

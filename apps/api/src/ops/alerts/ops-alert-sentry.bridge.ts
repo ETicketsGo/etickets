@@ -24,6 +24,7 @@ const ERROR_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAlertKind>([
   'FINANCE_DISCREPANCY_OPENED',
   'PILOT_AUTO_PAUSED',
   'AUTH_REFRESH_TOKEN_REUSE',
+  'BACKUP_UNHEALTHY',
 ]);
 
 export function opsAlertToSentry(alert: OpsAlert) {
@@ -44,6 +45,8 @@ function areaOf(kind: OpsAlertKind): string {
   if (kind === 'NOTIFICATION_FAILED' || kind === 'OTP_SMS_BUDGET') return 'notifications';
   if (kind === 'BILLING_PRICE_MISMATCH') return 'billing';
   if (kind === 'PILOT_AUTO_PAUSED') return 'pilot';
+  if (kind === 'BACKUP_UNHEALTHY' || kind === 'BACKUP_RECOVERED') return 'backups';
+  if (kind === 'REDIS_FOREIGN_NAMESPACE') return 'infrastructure';
   return 'security';
 }
 

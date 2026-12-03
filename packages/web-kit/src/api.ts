@@ -31,7 +31,10 @@ import type {
   LayoutDocumentCounts,
 } from '@eticketsgo/shared-types';
 import type {
-  AdminCampaignRow,
+  AdminCampaignDetail,
+  AdminCampaignListParams,
+  AdminCampaignOverview,
+  AdminCampaignPage,
   AudiencePreview,
   Campaign,
   CampaignAnalyticsOverview,
@@ -72,6 +75,7 @@ export type {
   GuestReceiptDocument,
   GuestReceiptsView,
   GuestBookingClaim,
+  LatePaymentView,
   PayoutProviderEntry,
   PayoutProviderSummary,
 } from '@eticketsgo/shared-types';
@@ -128,8 +132,40 @@ export function apiUrl(): string {
   return runtimeValue('API_URL', API_URL) ?? API_URL;
 }
 
+/**
+ * Where a SERVER-SIDE read goes, and what it carries: set once by an app's server code
+ * (the storefront: `lib/internal-api.ts`), never in a browser.
+ *
+ * Page renders read the public catalogue. Through the public URL, every visitor's render
+ * reached the API from the app's own address and spent one shared rate-limit budget; the
+ * route this returns sends them over the private network, with the headers the API needs to
+ * count each render against its own visitor (apps/api/src/common/client-ip.ts).
+ *
+ * Only for anonymous GETs: anything signed in or changing state keeps the public path.
+ * Returning null keeps the public path too, as does never setting it (every other app).
+ */
+export type ServerApiRoute = { base: string; headers: Record<string, string> } | null;
+let serverApiRoute: (() => Promise<ServerApiRoute> | ServerApiRoute) | null = null;
+
+export function setServerApiRoute(route: typeof serverApiRoute): void {
+  serverApiRoute = route;
+}
+
+async function serverRouteFor(options: Options, headers: Headers): Promise<ServerApiRoute> {
+  if (typeof window !== 'undefined' || !serverApiRoute) return null;
+  const method = (options.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' || headers.has('authorization')) return null;
+  try {
+    return (await serverApiRoute()) ?? null;
+  } catch {
+    return null; // a route that cannot be worked out is the public path, never a failed read
+  }
+}
+
 const ACCESS_KEY = 'etg_access';
 const REFRESH_KEY = 'etg_refresh';
+/** When the stored refresh token was sent to /auth/refresh with no answer recorded (see below). */
+const REFRESH_PENDING_KEY = 'etg_refresh_pending';
 
 /**
  * Listeners notified whenever the stored session changes.
@@ -197,6 +233,8 @@ export const tokenStore = {
   set(tokens: AuthTokens) {
     localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
+    // A new refresh token has never been sent anywhere: nothing about it is in doubt.
+    localStorage.removeItem(REFRESH_PENDING_KEY);
     // Written beside the tokens, so the hint cannot drift from the thing it hints at.
     writeSessionHint(true);
     notifyTokenChange();
@@ -204,6 +242,7 @@ export const tokenStore = {
   clear() {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    localStorage.removeItem(REFRESH_PENDING_KEY);
     writeSessionHint(false);
     notifyTokenChange();
   },
@@ -321,33 +360,217 @@ export function takeSignedOutNotice(): string | null {
   }
 }
 
+/*
+  ── RENEWING THE SESSION ──────────────────────────────────────────────────────────────
+  The API rotates refresh tokens: every renewal spends the token it was given and returns a new
+  pair. A spent token presented again more than ten seconds later is treated as stolen, and every
+  session the account has is ended (auth.service.ts `refresh`). That is the right response to
+  theft, so the rules below exist to make sure THIS client never looks like a thief.
+
+  1. One renewal at a time across every tab of this site, not just within one tab: a Web Lock
+     where the browser has them (all current ones), the per-tab single flight where it does not.
+  2. Re-read storage after taking the lock. If another tab renewed while this one waited, its
+     tokens are used and nothing is sent.
+  3. Never clear credentials this tab did not present. A tab that lost a race, or whose request
+     was stale, leaves a newer token another tab saved exactly where it is.
+  4. The lost reply (production, 2026-11-26). The server rotated a token, the answer never reached
+     the page (the network changed, or Android froze the tab mid-request), and the page kept the
+     old token and presented it nine hours later: every session the customer had was ended and a
+     theft alert was raised. So before the token is sent, the time is written down beside it.
+     Until an answer is recorded the outcome is unknown. Inside SAFE_RETRY_MS (kept well under the
+     server's ten-second sibling allowance) one prompt retry settles it either way: a new pair, or
+     SUPERSEDED, meaning the earlier request did spend it. After that window the token is NOT
+     presented again: only this browser is signed out, with a plain sentence saying why, instead
+     of looking like a stolen token to the server.
+  5. A tab that is not visible does not start a renewal. Browsers freeze hidden tabs, which is how
+     a reply gets lost. The request fails as it would have, and the page renews when it is shown
+     again (its queries refetch on focus). A UPI app open over the payment page is the common case.
+*/
+export const SAFE_RETRY_MS = 6_000;
+const REFRESH_LOCK = 'etg-auth-refresh';
+/** How long a tab waits for another tab's renewal before giving up for now (nothing is cleared). */
+const REFRESH_LOCK_WAIT_MS = 20_000;
+/** After SUPERSEDED, how long to wait for a sibling tab to save the pair it won. */
+const SUPERSEDED_SETTLE_MS = 1_500;
+/** Between two attempts inside the window. */
+const RETRY_PAUSE_MS = 750;
+
+/** The sentences the sign-in page shows once (plain ASCII, see the house copy rule). */
+export const SESSION_ENDED_NOTICES = {
+  lostReply:
+    'We could not confirm your session after a connection problem, so we signed you out on this device. Please sign in again.',
+  reuse: 'For your security we signed you out on all your devices. Please sign in again.',
+} as const;
+
+/** The API's `details.reason` on a refused renewal (auth.service.ts `RefreshRefusalReason`). */
+export type RefreshRefusalReason = 'SUPERSEDED' | 'REUSE_DETECTED' | 'SESSION_ENDED';
+
+function readRefreshPending(): number | null {
+  try {
+    const raw = localStorage.getItem(REFRESH_PENDING_KEY);
+    const at = raw ? Number(raw) : NaN;
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRefreshPending(at: number | null): void {
+  try {
+    if (at === null) localStorage.removeItem(REFRESH_PENDING_KEY);
+    else localStorage.setItem(REFRESH_PENDING_KEY, String(at));
+  } catch {
+    // Storage blocked: the retry window below still applies within this page.
+  }
+}
+
+/**
+ * End the session this tab presented, and only that one. Returns true when another tab has
+ * already saved a newer session, which this tab then simply uses.
+ */
+function endPresentedSession(presented: string, notice: string | null): boolean {
+  const current = tokenStore.refresh;
+  if (current !== presented) return !!current;
+  if (notice) rememberSignedOutNotice(notice);
+  tokenStore.clear();
+  return false;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function withRefreshLock(work: () => Promise<boolean>): Promise<boolean> {
+  const locks =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { locks?: LockManager }).locks
+      : undefined;
+  if (!locks?.request) return work();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_LOCK_WAIT_MS);
+  let acquired = false;
+  try {
+    return await locks.request(REFRESH_LOCK, { signal: controller.signal }, () => {
+      acquired = true;
+      clearTimeout(timer);
+      return work();
+    });
+  } catch (err) {
+    // The lock never came (another tab is stuck). Nothing is cleared; the next request tries again.
+    if (!acquired) return false;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One renewal, run while this tab holds the lock. `rejectedAccess` is the access token the API
+ * just refused; null forces a renewal (a role changed, see `renewSession`).
+ */
+async function renewUnderLock(rejectedAccess: string | null): Promise<boolean> {
+  const presented = tokenStore.refresh;
+  if (!presented) return false;
+  // Rule 2: another tab renewed while this one waited. Use its session and send nothing.
+  const access = tokenStore.access;
+  if (rejectedAccess !== null && access && access !== rejectedAccess) return true;
+
+  let pendingAt = readRefreshPending();
+  if (pendingAt !== null && Date.now() - pendingAt > SAFE_RETRY_MS) {
+    // Rule 4: sent earlier, no answer recorded, and too long ago to present again safely.
+    return endPresentedSession(presented, SESSION_ENDED_NOTICES.lostReply);
+  }
+  // Offline: the request cannot be sent, so nothing about the token comes into doubt.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (pendingAt === null) {
+    pendingAt = Date.now();
+    writeRefreshPending(pendingAt);
+  }
+
+  for (;;) {
+    const left = SAFE_RETRY_MS - (Date.now() - pendingAt);
+    // Unresolved inside the window: keep everything; the next attempt applies rule 4.
+    if (left <= 0) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(1_000, left));
+    let status = 0;
+    let body: unknown = null;
+    try {
+      const res = await fetch(`${apiUrl()}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: presented }),
+        signal: controller.signal,
+      });
+      status = res.status;
+      const text = await res.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      status = 0; // no complete answer: the server may or may not have spent the token
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (status >= 200 && status < 300) {
+      const tokens = body as AuthTokens | null;
+      if (tokens?.accessToken && tokens?.refreshToken) {
+        tokenStore.set(tokens);
+        return true;
+      }
+      // A mangled answer is no answer: the token may be spent. Ask again inside the window.
+    } else if (status === 429) {
+      // Throttled before the token was looked at: it is exactly as good as before.
+      writeRefreshPending(null);
+      return false;
+    } else if (status >= 400 && status < 500) {
+      // The server read the token and refused it.
+      const err = body as ApiError | null;
+      const reason = (err?.details as { reason?: RefreshRefusalReason } | undefined)?.reason;
+      if (reason === 'SUPERSEDED') {
+        // Spent a moment ago: by a sibling tab (its pair is on the way) or by this page's own
+        // earlier request whose reply was lost. Give a sibling a moment to save what it won.
+        if (tokenStore.refresh !== presented) return !!tokenStore.refresh;
+        await pause(SUPERSEDED_SETTLE_MS);
+        return endPresentedSession(presented, SESSION_ENDED_NOTICES.lostReply);
+      }
+      if (reason === 'REUSE_DETECTED') {
+        return endPresentedSession(presented, err?.message || SESSION_ENDED_NOTICES.reuse);
+      }
+      return endPresentedSession(presented, null);
+    }
+    // 0 (no answer) or 5xx (a proxy or crash mid-way): as unknown as a dropped connection.
+    await pause(RETRY_PAUSE_MS);
+  }
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function tryRefresh(): Promise<boolean> {
-  const refreshToken = tokenStore.refresh;
-  if (!refreshToken) return false;
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${apiUrl()}/auth/refresh`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-        if (!res.ok) {
-          tokenStore.clear();
-          return false;
-        }
-        tokenStore.set((await res.json()) as AuthTokens);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
-  }
-  return refreshInFlight;
+function startRenewal(rejectedAccess: string | null): Promise<boolean> {
+  const run: Promise<boolean> = withRefreshLock(() => renewUnderLock(rejectedAccess))
+    .catch(() => false)
+    .finally(() => {
+      if (refreshInFlight === run) refreshInFlight = null;
+    });
+  refreshInFlight = run;
+  return run;
+}
+
+async function tryRefresh(rejectedAccess: string | null): Promise<boolean> {
+  if (!tokenStore.refresh) return false;
+  // Rule 5: a hidden tab may be frozen mid-request. It renews when it is shown again.
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+  return refreshInFlight ?? startRenewal(rejectedAccess);
+}
+
+/**
+ * Renew the session NOW, although the access token still works: a role was granted mid-session
+ * (creating an organization makes a customer ORGANIZER_OWNER) and the server re-reads roles when
+ * it rotates. Same lock and rules as every other renewal; the "become an organizer" screens used
+ * to call /auth/refresh themselves, outside both.
+ */
+export async function renewSession(): Promise<boolean> {
+  if (!tokenStore.refresh) return false;
+  // A renewal already running may have read the roles before the change: wait, then renew again.
+  if (refreshInFlight) await refreshInFlight;
+  return startRenewal(null);
 }
 
 interface Options extends RequestInit {
@@ -429,17 +652,19 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
   // A file upload sets its own multipart boundary; forcing JSON onto it makes the body unreadable.
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
   if (options.body && !isForm) headers.set('content-type', 'application/json');
-  if (options.auth !== false && tokenStore.access) {
-    headers.set('authorization', `Bearer ${tokenStore.access}`);
-  }
+  const sentAccess = options.auth !== false ? tokenStore.access : null;
+  const sentToken = !!sentAccess;
+  if (sentToken) headers.set('authorization', `Bearer ${sentAccess}`);
 
   // Reachability signal (ADR-034): a network-level fetch failure means our API origin is
   // unreachable; any HTTP response — including 4xx/5xx — means it IS reachable (an application
   // error is not a connectivity problem). This drives the offline indicator independently of the
   // sometimes-stale `navigator.onLine`.
+  const route = await serverRouteFor(options, headers);
+  if (route) for (const [name, value] of Object.entries(route.headers)) headers.set(name, value);
   let res: Response;
   try {
-    res = await fetch(`${apiUrl()}${path}`, { ...options, headers });
+    res = await fetch(`${route?.base ?? apiUrl()}${path}`, { ...options, headers });
   } catch (err) {
     markApiUnreachable();
     throw err;
@@ -468,9 +693,19 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     !options._retried &&
     tokenStore.refresh
   ) {
-    if (await tryRefresh()) {
+    if (await tryRefresh(sentAccess)) {
       return request<T>(path, { ...options, _retried: true });
     }
+  } else if (res.status === 401 && sentToken && !tokenStore.refresh) {
+    /*
+      ── A SESSION THAT CANNOT BE RECOVERED ─────────────────────────────────────────────
+      The API rejected the access token and there is no refresh token to try. Keeping the token
+      left the console "signed in" with nobody behind it: the guard drew the page, every query on
+      it failed, and "who am I" was asked again and again (335 times in 20 s on QA). Closing the
+      session here sends the person to sign in. Only a token we sent is cleared; a 401 from a
+      sign-in attempt (auth: false) never is.
+    */
+    tokenStore.clear();
   }
 
   if (!res.ok) {
@@ -845,24 +1080,8 @@ export const api = {
         auth: false,
       }),
     me: () => request<AuthUser>('/auth/me'),
-    /**
-     * Exchange the refresh token for a new pair, explicitly.
-     *
-     * `request` already refreshes on a 401, but that only helps once the access token is
-     * REJECTED. A role granted mid-session — creating an organization promotes a customer to
-     * ORGANIZER_OWNER — is not a 401: the old token is still valid, it just describes a
-     * person who no longer exists. Without this, the new organizer keeps being told they
-     * cannot access the organizer console until their token happens to expire.
-     *
-     * The server re-reads roles from the database when it rotates, so the new pair carries
-     * the new role.
-     */
-    refresh: (refreshToken: string) =>
-      request<AuthTokens>('/auth/refresh', {
-        method: 'POST',
-        body: JSON.stringify({ refreshToken }),
-        auth: false,
-      }),
+    // Renewing on purpose (a role changed mid-session) is `renewSession()`, which shares the
+    // cross-tab lock with every other renewal. There is deliberately no raw /auth/refresh here.
   },
 
   users: {
@@ -2301,8 +2520,16 @@ export const api = {
           id: string;
           eventTitle: string;
           startsAt: string;
+          /** Absent from an older API. */
+          endsAt?: string | null;
           venueName: string | null;
+          /** The venue's zone, or null where nothing records one (labels are then in UTC). */
+          timeZone?: string | null;
+          /** Day and time at the venue, e.g. "Thu 19 Nov, 19:30". */
           startsAtLabel: string;
+          endsAtLabel?: string | null;
+          /** Where the show stands. Listed is not "doors open": scanning is not held by time. */
+          phase?: 'UPCOMING' | 'ON_NOW' | 'ENDED';
         }[]
       >(`/checkins/sessions${qs({ organizationId })}`),
     roster: (eventSessionId: string, q?: string) =>
@@ -2561,6 +2788,8 @@ export const api = {
 
   payouts: {
     forOrg: (organizationId: string) => request<Payout[]>(`/payouts${qs({ organizationId })}`),
+    /** One settlement's statement: every booking it pays or deducts. Owners and managers. */
+    statement: (payoutId: string) => request<PayoutStatement>(`/payouts/${payoutId}/statement`),
     /** The organizer's own bank accounts, masked. */
     accounts: (organizationId: string) =>
       request<PayoutAccount[]>(`/payouts/accounts${qs({ organizationId })}`),
@@ -2578,6 +2807,24 @@ export const api = {
       accountNumber: string;
     }) =>
       request<PayoutAccount>('/payouts/accounts', { method: 'POST', body: JSON.stringify(body) }),
+    /**
+     * An owner confirms the CURRENT version is theirs by typing the full number and bank code
+     * again. Refused (400) when they do not match what is on file.
+     */
+    confirmAccount: (
+      id: string,
+      body: { version: number; accountNumber: string; bankCode: string },
+    ) =>
+      request<PayoutAccount>(`/payouts/accounts/${id}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** An owner reports the details are not theirs or are wrong. Holds every payout into it. */
+    disputeAccount: (id: string, body: { version: number; reason: string }) =>
+      request<PayoutAccount>(`/payouts/accounts/${id}/dispute`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
     /**
      * Where payout setup stands, decided by the server.
      *
@@ -2710,17 +2957,11 @@ export const api = {
      * pause are ORGANIZER_REVIEW with a recent second factor. No recipient is ever returned.
      */
     campaigns: {
-      list: (
-        params: {
-          status?: CampaignStatus;
-          organizationId?: string;
-          page?: number;
-          pageSize?: number;
-        } = {},
-      ) =>
-        request<{ total: number; page: number; pageSize: number; items: AdminCampaignRow[] }>(
-          `/admin/campaigns${qs(params)}`,
-        ),
+      list: (params: AdminCampaignListParams = {}) =>
+        request<AdminCampaignPage>(`/admin/campaigns${qs(params)}`),
+      overview: () => request<AdminCampaignOverview>('/admin/campaigns/overview'),
+      get: (id: string) =>
+        request<AdminCampaignDetail>(`/admin/campaigns/${encodeURIComponent(id)}`),
       health: () => request<CampaignSendingHealth>('/admin/campaigns/health'),
       pause: (id: string, reason: string) =>
         request<{ id: string; status: CampaignStatus }>(
@@ -3159,6 +3400,17 @@ export const api = {
     /** Cinema pricing policies. See the admin service for why history is superseded. */
     cinemaPricingPolicies: () =>
       request<CinemaPricingPolicyRow[]>('/admin/cinema-pricing-policies'),
+    /**
+     * One page of the policies in a jurisdiction, with the choices the filter form may offer
+     * there. Blank place fields mean "any"; the server applies the resolver's own scope test.
+     */
+    cinemaPricingPolicyPage: (params: {
+      country?: string;
+      region?: string;
+      city?: string;
+      page: number;
+      pageSize?: number;
+    }) => request<CinemaPricingPolicyPage>(`/admin/cinema-pricing-policies${qs(params)}`),
     inspectCinemaPricing: (q: Record<string, string>) =>
       request<{ status: string; explanation: string; policy: CinemaPricingPolicyRow | null }>(
         `/admin/cinema-pricing-policies/inspect${qs(q)}`,
@@ -3197,14 +3449,42 @@ export const api = {
       }),
     organizerLegalIdentity: (id: string) =>
       request<OrganizationLegalIdentity>(`/admin/organizers/${id}/legal-identity`),
+    /**
+     * An independent decision on a changed legal identity. Refused (403) for whoever made the
+     * change or a member of the organization. Approving a new name or legal form sends the
+     * organizer's verified bank accounts back for verification.
+     */
+    reviewOrganizerLegalIdentity: (
+      id: string,
+      body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+    ) =>
+      request<{ status: 'APPROVED' | 'CHANGES_REQUESTED'; bankAccountsToReverify: string[] }>(
+        `/admin/organizers/${id}/legal-identity/review`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
     updateOrganizerLegalIdentity: (id: string, patch: Partial<OrganizationLegalIdentityFields>) =>
       request<Organization>(`/admin/organizers/${id}/legal-identity`, {
         method: 'PATCH',
         body: JSON.stringify(patch),
       }),
-    events: (
-      params: PageParams & { status?: string; q?: string; country?: string } & AdminGroupFilter,
-    ) => request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /**
+     * The event list. Everything is filtered, sorted and paged in the database; `from`/`to` keep
+     * an event with at least one show starting in that window (whole UTC days, both included).
+     */
+    events: (params: PageParams & AdminEventListFilters & AdminEventListOrder & AdminGroupFilter) =>
+      request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /** How many events match in each status under the other filters: the tab counts, one query. */
+    eventStatusCounts: (params: AdminEventListFilters & AdminGroupFilter) =>
+      request<AdminEventStatusCounts>(`/admin/events/status-counts${qs(params)}`),
+    /**
+     * Organizers with events, by name (two letters at least), or one by `id`. Ten at most. Under
+     * EVENT_REVIEW like the event list, so the list's organizer filter needs nothing more.
+     */
+    eventOrganizers: (params: { q?: string; id?: string }) =>
+      request<AdminEventOrganizerOption[]>(`/admin/events/organizers${qs(params)}`),
+    /** One event's ticket stock per tier and sellability. EVENT_REVIEW; counts, no money. */
+    eventOverview: (id: string) =>
+      request<AdminEventOverview>(`/admin/events/${encodeURIComponent(id)}/overview`),
     /**
      * Every session in a window of whole UTC days (both inclusive, at most 62), across
      * organizers, for the admin calendar. Needs EVENT_REVIEW, like the moderation queue.
@@ -3273,8 +3553,99 @@ export const api = {
         body: JSON.stringify(body),
       }),
     payouts: () => request<Payout[]>('/admin/payouts'),
-    markPayoutPaid: (id: string, body: { reference?: string; note?: string } = {}) =>
+    /** One payout with its bookings, destination (masked), hold and history. */
+    /** The platform's money per currency: collections, fees, organizer earnings, payouts. */
+    financeOverview: () => request<FinanceOverview>('/admin/payouts/overview'),
+    /** The payout desk: every organizer owed money, what is payable and what blocks it. */
+    payoutDesk: () => request<PayoutDesk>('/admin/payouts/desk'),
+    payoutDeskOrganization: (organizationId: string) =>
+      request<PayoutDeskOrganization>(`/admin/payouts/organizations/${organizationId}`),
+    /** Live and read only: has Razorpay/Stripe paid the platform for this organizer's money? */
+    payoutDeskFunds: (organizationId: string, currency: string) =>
+      request<ProviderFundsReport>(
+        `/admin/payouts/organizations/${organizationId}/provider-funds?currency=${encodeURIComponent(currency)}`,
+      ),
+    /**
+     * Prepare the organizer's payout without the organizer: one consolidated payout per currency
+     * (or for one event). Sends no money. Asks for a fresh second factor (shared step-up handler).
+     */
+    preparePayout: (organizationId: string, eventId?: string) =>
+      request<Payout[]>(`/admin/payouts/organizations/${organizationId}/prepare`, {
+        method: 'POST',
+        body: JSON.stringify(eventId ? { eventId } : {}),
+      }),
+    payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
+    /** Which of a payout's payments the provider has settled to the platform. Read only. */
+    payoutProviderFunds: (id: string) =>
+      request<ProviderFundsReport>(`/admin/payouts/${id}/provider-funds`),
+    /**
+     * `amountConfirmedMinor` (the amount typed again) is refused when it differs from the payout.
+     * `soleOperatorAttestation` is needed only when the payer also verified the bank account and
+     * founder-operated controls are on; the refusal (SEPARATION_OF_DUTIES) says what is missing.
+     */
+    markPayoutPaid: (
+      id: string,
+      body: {
+        reference?: string;
+        note?: string;
+        amountConfirmedMinor?: number;
+        soleOperatorAttestation?: boolean;
+      } = {},
+    ) =>
       request<Payout>(`/admin/payouts/${id}/pay`, { method: 'POST', body: JSON.stringify(body) }),
+    /**
+     * Bookings an external payment (already made by UPI, PhonePe, a bank transfer) can be recorded
+     * against, with their holding-period and provider-funds state. Read only.
+     */
+    externalPayoutCandidates: (organizationId: string, currency: string) =>
+      request<ExternalPayoutCandidates>(
+        `/admin/payouts/organizations/${organizationId}/external-candidates?currency=${encodeURIComponent(currency)}`,
+      ),
+    /** Upload the receipt first (PDF, PNG, JPEG or WebP, 5 MB). Super Admin, fresh MFA. */
+    uploadExternalPayoutReceipt: (file: Blob, filename = 'receipt') => {
+      const form = new FormData();
+      form.append('file', file, filename);
+      return request<ExternalPayoutReceiptUpload>('/admin/payouts/external/receipts', {
+        method: 'POST',
+        body: form,
+      });
+    },
+    /** Record a payment that has ALREADY been made. Sends nothing. Super Admin, fresh MFA. */
+    recordExternalPayout: (organizationId: string, body: ExternalPayoutInput) =>
+      request<PayoutDetail>(`/admin/payouts/organizations/${organizationId}/external`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** An owner-funded advance was paid back by the company. Once. */
+    recordExternalReimbursement: (
+      payoutId: string,
+      body: { reference: string; reimbursedAt: string },
+    ) =>
+      request<PayoutDetail>(`/admin/payouts/${payoutId}/external/reimbursed`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** Owner-funded advances and what the company still owes the owner. */
+    ownerAdvances: () => request<OwnerAdvances>('/admin/payouts/external/advances'),
+    /** Download an external payment's receipt (authed). */
+    downloadExternalPayoutReceipt: async (payoutId: string): Promise<void> => {
+      const res = await fetch(`${apiUrl()}/admin/payouts/${payoutId}/external/receipt`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok)
+        throw new ApiRequestError('RECEIPT_DOWNLOAD_FAILED', 'Could not open the receipt.');
+      const blob = await res.blob();
+      if (typeof window === 'undefined') return;
+      const named = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = named ?? 'receipt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
     markPayoutFailed: (id: string, reason: string) =>
       request<Payout>(`/admin/payouts/${id}/fail`, {
         method: 'POST',
@@ -3308,10 +3679,18 @@ export const api = {
      * Maker-checker: refused for whoever entered the details and for members of the organization.
      * `version` is the version the reviewer was looking at; a newer one is refused (409).
      */
-    verifyPayoutAccount: (id: string, version: number) =>
+    verifyPayoutAccount: (
+      id: string,
+      version: number,
+      evidence: {
+        method?: PayoutVerificationMethod;
+        evidenceReference?: string;
+        accountLast4?: string;
+      } = {},
+    ) =>
       request<PayoutAccount>(`/admin/payouts/accounts/${id}/verified`, {
         method: 'POST',
-        body: JSON.stringify({ version }),
+        body: JSON.stringify({ version, ...evidence }),
       }),
     /** Turn the details down. The reason is stored and emailed to the owners. */
     rejectPayoutAccount: (id: string, reason: string, version: number) =>
@@ -3321,6 +3700,18 @@ export const api = {
       }),
     payoutAccountHistory: (id: string) =>
       request<AdminPayoutAccountVersion[]>(`/admin/payouts/accounts/${id}/history`),
+    /** One event's holding period and when its money becomes payable. */
+    eventHold: (eventId: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`),
+    /**
+     * Set or clear one event's holding period, with a reason. Shorter than the platform's is an
+     * early release: super admin only, under a fresh second factor (shared step-up handler).
+     */
+    setEventHold: (eventId: string, holdDays: number | null, reason: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ holdDays, reason }),
+      }),
     savePayoutSettings: (organizationId: string | null, body: PayoutSettingsInput) =>
       request<PayoutSetting>(
         organizationId ? `/admin/payout-settings/${organizationId}` : '/admin/payout-settings',
@@ -3368,11 +3759,14 @@ export const api = {
           `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/withdraw`,
           { method: 'POST' },
         ),
-      /** Checker (FEE_SCHEDULE_APPROVE, fresh second factor, not a maker): publish it. */
-      approve: (id: string, note?: string) =>
+      /**
+       * Checker (FEE_SCHEDULE_APPROVE, fresh second factor, not a maker): publish it. A Super
+       * Admin who made the draft passes `self` - the explicit confirmation and a reason.
+       */
+      approve: (id: string, note?: string, self?: { selfApproval: true; reason: string }) =>
         request<FeeSchedulePublished>(
           `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/approve`,
-          { method: 'POST', body: JSON.stringify(note ? { note } : {}) },
+          { method: 'POST', body: JSON.stringify({ ...(note ? { note } : {}), ...(self ?? {}) }) },
         ),
       /** Checker: send it back to its maker with a reason (5 characters or more). */
       reject: (id: string, note: string) =>
@@ -3603,7 +3997,41 @@ export const api = {
           method: 'POST',
           body: JSON.stringify({ notes }),
         }),
+      /** Mark an item seen, without claiming anything about the money. It stays open. */
+      acknowledge: (id: string, notes: string) =>
+        request<DiscrepancyRow>(`/admin/payments/finance/discrepancies/${id}/acknowledge`, {
+          method: 'POST',
+          body: JSON.stringify({ notes }),
+        }),
+      /** Read-only audit: customer-money items closed without provider evidence. */
+      resolvedWithoutEvidence: () =>
+        request<DiscrepancyRow[]>('/admin/payments/finance/resolved-without-evidence'),
       csvUrl: () => `${apiUrl()}/admin/payments/finance/discrepancies.csv`,
+      /** Captured payments no booking applied, and the work of returning or applying them. */
+      lateCaptures: {
+        list: () => request<LateCaptureRow[]>('/admin/payments/late-captures'),
+        forDiscrepancy: (discrepancyId: string) =>
+          request<LateCaptureRow | null>(
+            `/admin/payments/late-captures/by-discrepancy/${discrepancyId}`,
+          ),
+        start: (discrepancyId: string) =>
+          request<LateCaptureRow>(
+            `/admin/payments/late-captures/from-discrepancy/${discrepancyId}`,
+            {
+              method: 'POST',
+            },
+          ),
+        /** Needs a fresh second factor (the shared client asks) and a written reason. */
+        decide: (id: string, decision: 'REFUND' | 'RESTORE', reason: string) =>
+          request<LateCaptureRow>(`/admin/payments/late-captures/${id}/decide`, {
+            method: 'POST',
+            body: JSON.stringify({ decision, reason }),
+          }),
+        recheck: (id: string) =>
+          request<LateCaptureRow>(`/admin/payments/late-captures/${id}/recheck`, {
+            method: 'POST',
+          }),
+      },
     },
     support: (
       params?: PageParams & {
@@ -3948,6 +4376,8 @@ export interface PublicEvent extends EventDetails {
   isFree: boolean;
   /** The organizer takes cash at the venue, so the buyer may reserve and pay on arrival. */
   cashAccepted?: boolean;
+  /** False while paid tickets cannot be paid for yet (organizer still finishing payout setup). */
+  paidSalesReady?: boolean;
   venue: {
     name: string;
     city: string;
@@ -3974,6 +4404,14 @@ export interface PublicEvent extends EventDetails {
     description?: string | null;
     website?: string | null;
     instagramUrl?: string | null;
+    /** The seller's legal identity, shown before payment. Null until approved with a legal name. */
+    seller?: {
+      legalName: string;
+      legalEntityType: string | null;
+      city: string | null;
+      region: string | null;
+      country: string | null;
+    } | null;
   };
   sessions: {
     id: string;
@@ -4081,6 +4519,8 @@ export interface BookingDetail {
   reference: string | null;
   status: string;
   holdExpiresAt: string;
+  /** A payment that reached us after this booking ended, and its refund. Absent on older APIs. */
+  latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;
@@ -4435,6 +4875,26 @@ export interface CinemaPricingPolicyRow {
   updatedAt: string;
 }
 
+/** What the cinema pricing filter form may offer for the selected jurisdiction. */
+export interface CinemaPricingPolicyFacets {
+  /** Cities a cinema is in or a policy names, in the chosen state. Empty until one is chosen. */
+  cities: string[];
+  /** Whether any policy, in any status, applies in the chosen country at all. */
+  countryHasPolicies: boolean;
+  /** Which classification questions a policy in the chosen country actually asks. */
+  classifications: {
+    localBodyType: boolean;
+    cinemaFormat: boolean;
+    climateType: boolean;
+    seatCategories: string[];
+  };
+}
+
+/** One page of the cinema pricing rule table, filtered to a jurisdiction. */
+export interface CinemaPricingPolicyPage extends Paged<CinemaPricingPolicyRow> {
+  facets: CinemaPricingPolicyFacets;
+}
+
 /** What an organizer is told about the order their cinema is sold under. */
 /**
  * A seat category as the operator sees it, alongside the class a regulator prices it by.
@@ -4535,11 +4995,35 @@ export interface OrganizationLegalIdentityFields {
   additionalTaxRegistrations?: { kind: string; number: string }[] | null;
 }
 
+/** The payout-critical identity fields, as approved or as proposed. */
+export interface LegalIdentitySnapshot {
+  legalName: string | null;
+  legalEntityType: string | null;
+  registeredCountry: string | null;
+  taxRegistrationKind: string | null;
+  taxRegistrationNumber: string | null;
+}
+
+/** The review a payout waits on (admin read only). */
+export interface LegalIdentityReview {
+  status: 'UNREVIEWED' | 'APPROVED' | 'PENDING_REVIEW' | 'CHANGES_REQUESTED';
+  approved: LegalIdentitySnapshot | null;
+  proposed: LegalIdentitySnapshot;
+  changedFields: (keyof LegalIdentitySnapshot)[];
+  approvedAt: string | null;
+  approvedByUserId: string | null;
+  changedAt: string | null;
+  changedByUserId: string | null;
+  note: string | null;
+}
+
 export interface OrganizationLegalIdentity extends OrganizationLegalIdentityFields {
   /** Human-readable labels for the fields still blank. */
   missing: string[];
   /** A registration on file AND nothing missing. Below that, documents are plain receipts. */
   canIssueTaxInvoice: boolean;
+  /** Present on the admin read: whether the identity payouts are judged against is approved. */
+  identityReview?: LegalIdentityReview;
 }
 
 /** Both organization pictures are uploaded the same way; only the path differs. */
@@ -4592,6 +5076,13 @@ export interface Organization {
   registeredRegion?: string | null;
   /** What they registered as: sole proprietorship, Pvt Ltd, LLC. */
   legalEntityType?: string | null;
+  /**
+   * Whether the payout-critical legal identity on file is the one staff approved. Payouts are
+   * judged against the approved snapshot below, never the editable fields above.
+   */
+  legalIdentityStatus?: 'UNREVIEWED' | 'APPROVED' | 'PENDING_REVIEW' | 'CHANGES_REQUESTED';
+  approvedLegalName?: string | null;
+  approvedLegalEntityType?: string | null;
   /** Whether this organizer takes cash at the venue. Off unless deliberately turned on. */
   cashPaymentsEnabled?: boolean;
   // Public organizer profile (v1.2 WS6).
@@ -6657,6 +7148,136 @@ export interface Payout {
   failureReason?: string | null;
   createdAt: string;
   organization?: { name: string };
+  /**
+   * Admin list only, on an open payout: why "mark paid" would be refused right now (no verified
+   * bank account, a changed legal identity waiting for review, an account not in the business's
+   * name), in the words the refusal uses. Null when nothing holds it. Advisory: paying re-checks.
+   */
+  hold?: {
+    code: string;
+    message: string;
+    /** VERIFIER_CANNOT_PAY only: the sole-operator conditions still unmet for this viewer. */
+    unmet?: string[];
+  } | null;
+  /**
+   * Recorded paid under founder-operated controls: the person who verified the bank account
+   * also recorded the payment, after the organizer's confirmation and the 48-hour wait.
+   */
+  soleOperator?: boolean;
+  /**
+   * An open payout that sends money: whether the payment provider has paid the platform for it,
+   * from recorded settlement evidence. A transfer is recorded only when `proven`. Null on a paid,
+   * failed or zero payout.
+   */
+  funds?: PayoutFunds | null;
+  /** LEDGER (prepared, then paid) or EXTERNAL (a payment already made, recorded afterwards). */
+  origin?: 'LEDGER' | 'EXTERNAL';
+  /**
+   * How an EXTERNAL payout was paid. The organizer's list carries method and date only; the admin
+   * detail adds the rest of the evidence.
+   */
+  external?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    paidAt: string;
+    fundingSource?: 'COMPANY' | 'OWNER_FUNDED';
+    reimbursedAt?: string | null;
+  } | null;
+}
+
+export type ExternalPayoutMethod =
+  'UPI' | 'PHONEPE' | 'NEFT' | 'IMPS' | 'RTGS' | 'BANK_TRANSFER' | 'OTHER';
+
+export const EXTERNAL_PAYOUT_METHOD_LABEL: Record<ExternalPayoutMethod, string> = {
+  UPI: 'UPI',
+  PHONEPE: 'PhonePe',
+  NEFT: 'NEFT',
+  IMPS: 'IMPS',
+  RTGS: 'RTGS',
+  BANK_TRANSFER: 'Bank transfer',
+  OTHER: 'Other',
+};
+
+/** What the console sends to record a payment already made. Minor units. */
+export interface ExternalPayoutInput {
+  currency: string;
+  bookingIds: string[];
+  amountMinor: number;
+  method: ExternalPayoutMethod;
+  methodDetail?: string | null;
+  reference: string;
+  paidAt: string;
+  fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+  beneficiaryName: string;
+  beneficiaryAccount: string;
+  reason: string;
+  receiptId: string;
+  attestation: true;
+}
+
+export interface ExternalPayoutReceiptUpload {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+/** The bookings an external payment may be recorded against, one currency. */
+export interface ExternalPayoutCandidates {
+  organizationId: string;
+  organizationName: string;
+  currency: string;
+  asOf: string;
+  outstandingMinor: number;
+  holdPassedMinor: number;
+  inHoldMinor: number;
+  providerSettledMinor: number;
+  providerPendingMinor: number;
+  lines: Array<{
+    bookingId: string;
+    reference: string | null;
+    eventId: string;
+    eventTitle: string | null;
+    confirmedAt: string | null;
+    kind: 'SALE' | 'DEDUCTION';
+    netMinor: number;
+    saleMinor: number;
+    deductionMinor: number;
+    holdPassed: boolean;
+    providerFunds: 'SETTLED' | 'PENDING' | 'NO_PAYMENT' | 'NOT_NEEDED';
+    settlementRef: string | null;
+  }>;
+}
+
+export interface OwnerAdvances {
+  outstanding: Array<{ currency: string; amountMinor: number }>;
+  advances: Array<{
+    payoutId: string;
+    organizationId: string;
+    organizationName: string;
+    amountMinor: number;
+    currency: string;
+    paidAt: string;
+    method: ExternalPayoutMethod;
+    reimbursedAt: string | null;
+    reimbursementReference: string | null;
+  }>;
+}
+
+/** What the recorded provider settlement evidence says about a payout's money. */
+export interface PayoutFunds {
+  paymentCount: number;
+  settledCount: number;
+  requiredMinor: number;
+  settledMinor: number;
+  /** Captured but not yet proven settled by the provider. */
+  waitingMinor: number;
+  /** Bookings in it with no captured payment on record at all. */
+  unbackedBookingCount: number;
+  proven: boolean;
+  /** Estimated date the last waiting payment settles (capture + 2 working days). */
+  expectedBy?: string | null;
 }
 
 /** One thing an organizer still has to complete, and what it costs them until they do. */
@@ -6909,6 +7530,15 @@ export interface PayoutSummaryCurrency {
   refund: number;
   /** What a payout raised right now would come to. May be negative. */
   net: number;
+  /**
+   * Whether the payment provider has paid the platform for `net` (recorded evidence). Null when
+   * `net` sends nothing. Optional only because an older API does not send it.
+   */
+  funds?: PayoutFunds | null;
+  /** `net` once every payment in it is settled by the provider, else 0: what may be prepared. */
+  ready?: number;
+  /** Of `paid`, what was paid outside the console and recorded afterwards. */
+  paidExternally?: number;
   /** Already paid out. */
   paid: number;
   /** Committed but not yet paid. */
@@ -6949,6 +7579,11 @@ export interface PayoutSummary {
     currency: string;
     grossMinor: number;
     payableFrom: string;
+    /** The holding period that applies to this event and where it came from. */
+    holdDays?: number;
+    holdSource?: 'event' | 'terms';
+    /** An admin's reason for this event's own holding period, when it has one. */
+    holdReason?: string | null;
   }[];
   /** Money these figures deliberately do not account for. See the server contract. */
   excluded: { providerSettledEvents: number };
@@ -6970,6 +7605,121 @@ export interface PayoutSetting {
   organization?: { id: string; name: string } | null;
 }
 
+/** Why an organizer's money cannot be paid right now, and where to go about it. */
+export interface PayoutDeskBlocker {
+  code: string;
+  message: string;
+  action?: { label: string; href: string };
+}
+
+/** One organizer and currency on the admin payout desk. Minor units throughout. */
+export interface PayoutDeskRow {
+  organizationId: string;
+  name: string;
+  currency: string;
+  bookings: number;
+  ticketSalesMinor: number;
+  discountMinor: number;
+  customerPlatformFeesMinor: number;
+  customerProcessingFeesMinor: number;
+  organizerDeductionsMinor: number;
+  netEarningsMinor: number;
+  /** Past the holding period, not in a payout (provider funds aside). */
+  availableMinor: number;
+  /** What may actually be prepared now: available AND settled by the provider. */
+  readyMinor?: number;
+  availableFunds?: PayoutFunds | null;
+  /** The last provider check (remembered across reloads). */
+  lastFundsCheck?: {
+    checkedAt: string;
+    paymentCount: number;
+    settledCount: number;
+    settledMinor: number;
+    pendingMinor: number;
+    unknownMinor: number;
+  } | null;
+  /** Of paidMinor, paid outside the console and recorded afterwards. */
+  paidExternallyMinor?: number;
+  heldMinor: number;
+  inPayoutMinor: number;
+  paidMinor: number;
+  outstandingMinor: number;
+  heldEvents: Array<{
+    eventId: string;
+    eventTitle: string;
+    amountMinor: number;
+    payableFrom: string;
+    holdDays: number | null;
+    holdSource: string | null;
+  }>;
+  openPayouts: Array<{ id: string; netMinor: number; status: string; createdAt: string }>;
+  nextStep: 'RECORD_TRANSFER' | 'WAIT_FOR_FUNDS' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
+  blockers: PayoutDeskBlocker[];
+}
+
+export interface PayoutDesk {
+  asOf: string;
+  rows: PayoutDeskRow[];
+}
+
+export interface PayoutDeskOrganization {
+  organization: { id: string; name: string; status: string; registeredCountry: string | null };
+  terms: { holdDays: number; autoGenerate: boolean };
+  /** Events with their own holding period (the effective override). */
+  eventHolds?: Array<{
+    eventId: string;
+    eventTitle: string;
+    holdDays: number | null;
+    reason: string | null;
+  }>;
+  rows: PayoutDeskRow[];
+  payouts: Array<{
+    id: string;
+    currency: string;
+    netMinor: number;
+    status: string;
+    createdAt: string;
+    paidAt: string | null;
+    paidReference: string | null;
+    eventId: string | null;
+    origin?: 'LEDGER' | 'EXTERNAL';
+    external?: {
+      method: ExternalPayoutMethod;
+      methodDetail: string | null;
+      fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+      paidAt: string;
+      reimbursedAt: string | null;
+    } | null;
+  }>;
+  accounts: Array<{
+    id: string;
+    currency: string;
+    holderName: string;
+    bankName: string;
+    accountLast4: string;
+    verifiedAt: string | null;
+    rejectedAt: string | null;
+    disputedAt: string | null;
+    ownerConfirmedAt: string | null;
+  }>;
+}
+
+/** One event's holding period: its own, or inherited from the organizer's terms. */
+export interface EventPayoutHold {
+  eventId: string;
+  eventTitle?: string;
+  holdDays: number;
+  source: 'event' | 'terms';
+  reason: string | null;
+  setAt: string | null;
+  organizerHoldDays?: number;
+  platformHoldDays: number;
+  earlyRelease: boolean;
+  lastSessionEndsAt?: string | null;
+  payableFrom?: string | null;
+  maxHoldDays?: number;
+}
+
 export interface PayoutSettings {
   /** What applies when nothing is configured at all. */
   environmentHoldDays: number;
@@ -6986,6 +7736,8 @@ export interface PayoutSettingsInput {
   runFrequency?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | null;
   /** WEEKLY: ISO weekday 1-7. MONTHLY: day of month 1-28. */
   runAnchorDay?: number | null;
+  /** Required when an organizer's hold goes below the platform's (an early release). */
+  reason?: string | null;
 }
 
 /**
@@ -7009,6 +7761,14 @@ export interface PayoutAccount {
   rejectedAt: string | null;
   /** Why staff turned the details down, in their words. */
   rejectionReason: string | null;
+  /** How the verifier checked this version, and their evidence reference. */
+  verificationMethod?: PayoutVerificationMethod | null;
+  verificationEvidence?: string | null;
+  /** An owner confirmed THIS version in their own console. Null when not (or for an older one). */
+  ownerConfirmedAt?: string | null;
+  /** An owner reported these details are not theirs or are wrong. Every payout into it is held. */
+  disputedAt?: string | null;
+  disputeReason?: string | null;
   organization?: { id: string; name: string };
   /** Admin list only: who entered these details. */
   savedBy?: { id: string; email: string } | null;
@@ -7021,6 +7781,10 @@ export interface PayoutAccount {
    */
   independenceBlock?: 'SAME_PERSON' | 'ORGANIZATION_MEMBER' | null;
 }
+
+/** How a verifier checked a payout bank account. */
+export type PayoutVerificationMethod =
+  'PENNY_DROP' | 'BANK_LETTER' | 'CANCELLED_CHEQUE' | 'BANK_STATEMENT';
 
 /** One saved version of a payout bank account. Masked: nothing here can hold a full number. */
 export interface PayoutAccountVersion {
@@ -7067,6 +7831,14 @@ export interface RazorpayCheckout {
    * App" (QR / intent). Optional: an older API omits it, which means "do not add the block".
    */
   upiEnabled?: boolean;
+  /**
+   * Seconds Checkout may stay open: the hold left, less a safety margin. Passed as Checkout's
+   * `timeout` so the gateway closes before the seats are released (2026-11-25). Optional: an
+   * older API omits it.
+   */
+  timeoutSeconds?: number;
+  /** When the seats stop being held. */
+  holdExpiresAt?: string;
 }
 /** What `/payments/availability/:bookingId` answers. */
 export interface PaymentAvailability {
@@ -7134,12 +7906,219 @@ export interface SettlementRow {
   status: string;
   releasedAt: string | null;
   createdAt: string;
+  /** razorpay | stripe: decided by the payments, not the organizer. */
+  provider?: string;
+  /** Why staff blocked it, when they did. */
+  blockedReason?: string | null;
+  /** The provider's refusal, on a FAILED transfer. */
+  failureMessage?: string | null;
   event?: { title: string; status?: string };
   organization?: { name: string };
 }
 
+/** One booking paid into a settlement, with the booking's own money columns. */
+export interface SettlementPayment {
+  id: string;
+  /** What the buyer paid in total: tickets plus any fees they bore, plus tax added on top. */
+  amountMinor: number;
+  /** The organizer's share of this payment (tickets less discount and organizer-borne fees). */
+  organizerNetMinor: number;
+  /** Everything the platform kept, whoever bore it. Never deducted from `organizerNetMinor`. */
+  platformFeeMinor: number;
+  /** Returned to the buyer so far, fees included. */
+  refundedMinor: number;
+  status: string;
+  provider?: string;
+  providerRef?: string | null;
+  paidAt?: string | null;
+  booking?: {
+    id: string;
+    reference: string | null;
+    status: string;
+    confirmedAt: string | null;
+    feeMode: string;
+    ticketCount: number;
+    subtotalMinor: number;
+    discountMinor: number;
+    customerFeeMinor: number;
+    organizerFeeMinor: number;
+    taxMinor: number;
+  } | null;
+}
+
 export interface SettlementDetail extends SettlementRow {
-  payments: Array<{ id: string; amountMinor: number; organizerNetMinor: number; status: string }>;
+  payments: SettlementPayment[];
+  /** When the event's last session ends; the payout hold counts from here. */
+  eventEndsAt?: string | null;
+  /** Sums of the linked bookings' own columns. The settlement's stored totals are unchanged. */
+  breakdown?: {
+    ticketSalesMinor: number;
+    discountMinor: number;
+    customerFeesMinor: number;
+    organizerFeesMinor: number;
+    taxMinor: number;
+    collectedMinor: number;
+    refundedToBuyersMinor: number;
+    organizerNetMinor: number;
+    ticketCount: number;
+  };
+  /** Whether releasing could move money at all, and why not. Advisory: release re-checks. */
+  automaticTransfers?: { enabled: boolean; reason: string | null };
+  /** Manual (bank-transfer) payouts that settled this event's bookings. */
+  ledgerPayouts?: Array<{
+    id: string;
+    status: string;
+    netMinor: number;
+    currency: string;
+    createdAt: string;
+    paidAt: string | null;
+    paidReference: string | null;
+    /** This event's share of the payout; null for a payout raised before allocations existed. */
+    allocatedToEventMinor: number | null;
+  }>;
+}
+
+/** The admin finance overview. Sums of stored columns; currencies never combined. */
+export interface FinanceOverview {
+  asOf: string;
+  currencies: Array<{
+    currency: string;
+    bookings: number;
+    ticketSalesMinor: number;
+    discountMinor: number;
+    buyerFeesMinor: number;
+    organizerFeesMinor: number;
+    taxMinor: number;
+    collectedMinor: number;
+    capturedPayments: number;
+    providerCostMinor: number;
+    providerCostUnknown: number;
+    refundedToBuyersMinor: number;
+    organizerRefundShareMinor: number;
+    organizerEarningsMinor: number;
+    paidMinor: number;
+    inPayoutMinor: number;
+    notYetInPayoutMinor: number;
+    failedPayouts: number;
+    openDisputes: number;
+  }>;
+  topUnpaid: Array<{
+    organizationId: string;
+    name: string;
+    currency: string;
+    earnedMinor: number;
+    paidMinor: number;
+    inPayoutMinor: number;
+    notYetInPayoutMinor: number;
+  }>;
+}
+
+/** An organizer's statement for one settlement. No staff trail, no account number. */
+export interface PayoutStatement {
+  id: string;
+  organizationId: string;
+  organization?: { name: string };
+  eventId: string | null;
+  eventTitle: string | null;
+  currency: string;
+  status: string;
+  grossMinor: number;
+  bookingFeeMinor: number;
+  paymentFeeMinor: number;
+  refundMinor: number;
+  netMinor: number;
+  createdAt: string;
+  scheduledAt: string | null;
+  paidAt: string | null;
+  paidReference?: string | null;
+  origin?: 'LEDGER' | 'EXTERNAL';
+  /** Paid outside the console (UPI, PhonePe, a bank transfer) and recorded afterwards. */
+  paidOutside?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    paidAt: string;
+  } | null;
+  allocations: PayoutDetail['allocations'];
+  destination: { bankName: string; accountLast4: string } | null;
+}
+
+/** Which of a payout's payments the provider has settled to the platform account. */
+export interface ProviderFundsReport {
+  payoutId: string;
+  checkedAt: string;
+  currency: string;
+  settledMinor: number;
+  pendingMinor: number;
+  unknownMinor: number;
+  items: Array<{
+    bookingReference: string | null;
+    provider: string;
+    providerRef: string | null;
+    amountMinor: number;
+    state: 'SETTLED' | 'PENDING' | 'UNKNOWN';
+    detail: string | null;
+  }>;
+  notes: string[];
+}
+
+/** One manual payout on its own admin page. */
+export interface PayoutDetail extends Omit<Payout, 'external'> {
+  eventTitle: string | null;
+  /** The evidence of an EXTERNAL payout. Null for a prepared one. */
+  external?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    reference: string;
+    paidAt: string;
+    amountMinor: number;
+    currency: string;
+    fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+    beneficiaryName: string;
+    beneficiaryAccount: string;
+    reason: string;
+    recordedAt: string;
+    reimbursedAt: string | null;
+    reimbursementReference: string | null;
+    receipt: { fileName: string; contentType: string; sizeBytes: number; sha256: string };
+  } | null;
+  allocations: Array<{
+    bookingId: string;
+    bookingReference: string | null;
+    bookingStatus: string | null;
+    confirmedAt: string | null;
+    ticketCount: number;
+    eventId: string;
+    eventTitle: string | null;
+    subtotalMinor: number;
+    discountMinor: number;
+    organizerFeeMinor: number;
+    refundShareMinor: number;
+    bookingFeeMinor: number;
+    paymentFeeMinor: number;
+    allocatedNetMinor: number;
+  }>;
+  /** The bank account it is paid into. Never the number: revealing it is its own audited step. */
+  destination: {
+    id: string;
+    holderName: string;
+    bankName: string;
+    bankCode: string;
+    accountLast4: string;
+    version: number;
+    verifiedAt: string | null;
+    verificationMethod: string | null;
+    ownerConfirmedAt: string | null;
+    ownerConfirmedVersion: number | null;
+    rejectedAt: string | null;
+    disputedAt: string | null;
+    confirmedByOrganizer: boolean;
+  } | null;
+  history: Array<{
+    action: string;
+    at: string;
+    actorEmail: string | null;
+    details: Record<string, unknown>;
+  }>;
 }
 
 export interface EventReport {
@@ -7503,7 +8482,20 @@ export interface AdminEventRow {
   category: string;
   createdAt: string;
   updatedAt: string;
-  organization: { name: string };
+  organizationId: string;
+  /** `id` and `status` are absent from an older API. */
+  organization: { id?: string; name: string; status?: string };
+  isFree?: boolean;
+  /**
+   * Free or paid, the list price range per currency, and tickets sold out of capacity (the
+   * inventory's own counters). Absent from an older API.
+   */
+  ticketing?: {
+    isFree: boolean;
+    prices: { currency: string; minMinor: number; maxMinor: number }[];
+    capacity: number | null;
+    sold: number | null;
+  };
   /** `country` is as stored - any spelling; name it with `countryDisplay`. */
   venue: {
     name: string;
@@ -7524,12 +8516,84 @@ export interface AdminEventRow {
   sessionCount: number;
 }
 /**
+ * The admin event list's filters, as the API reads them. A type alias, not an interface, for the
+ * same `qs()` reason as `AdminGroupFilter`.
+ *
+ * `city` is the whole city name, ignoring case and surrounding spaces. `from` and `to` are
+ * `YYYY-MM-DD`, whole UTC days, both included, and keep an event with AT LEAST ONE SHOW
+ * starting in that window - a run from November to January is on in December.
+ */
+export type AdminEventListFilters = {
+  status?: string;
+  q?: string;
+  country?: string;
+  organizationId?: string;
+  city?: string;
+  from?: string;
+  to?: string;
+};
+
+/** The orders the API can sort the event list by. Each has a natural direction if none is sent. */
+export type AdminEventSort = 'date' | 'title' | 'updated' | 'sold';
+export type AdminEventListOrder = { sort?: AdminEventSort; dir?: 'asc' | 'desc' };
+
+/** `GET /admin/events/status-counts`: every status with a number, and the total across them. */
+export interface AdminEventStatusCounts {
+  counts: Record<string, number>;
+  total: number;
+}
+
+/** One answer of the event list's organizer type-ahead. */
+export interface AdminEventOrganizerOption {
+  id: string;
+  name: string;
+  status: string;
+  registeredCountry: string | null;
+  eventCount: number;
+}
+
+/**
  * One session on the admin calendar.
  *
  * `timezone` is the zone the session's local day and time are read in - the venue's, then its
  * room's - or null when nothing records one. It is never guessed; the console shows a null-zone
  * session in UTC and says so.
  */
+/** `GET /admin/events/:id/overview`: stock per tier and sellability. Counts only, no money. */
+export interface AdminEventOverview {
+  eventId: string;
+  isFree: boolean;
+  sessions: {
+    id: string;
+    startsAt: string;
+    endsAt: string | null;
+    status: string;
+    timeZone: string | null;
+    confirmedBookings: number;
+    ticketTypes: {
+      id: string;
+      name: string;
+      priceMinor: number;
+      currency: string;
+      status: string;
+      salesEndAt: string | null;
+      total: number;
+      sold: number;
+      held: number;
+      available: number;
+    }[];
+    totals: { total: number; sold: number; held: number; available: number };
+  }[];
+  totals: {
+    total: number;
+    sold: number;
+    held: number;
+    available: number;
+    confirmedBookings: number;
+  };
+  sellability: EventSellability;
+}
+
 export interface AdminCalendarSession {
   id: string;
   startsAt: string;
@@ -7547,7 +8611,8 @@ export interface AdminCalendarResponse {
   meta: { from: string; to: string; limit: number; truncated: boolean };
 }
 /** What an admin queue can be grouped by. Which ones a given queue accepts is server-side. */
-export type AdminGroupBy = 'country' | 'organizer' | 'event' | 'currency';
+export type AdminGroupBy =
+  'country' | 'organizer' | 'event' | 'currency' | 'city' | 'category' | 'status';
 
 export interface AdminGroupRow {
   /**
@@ -7595,6 +8660,9 @@ export type AdminGroupQuery = {
   groupBy: AdminGroupBy;
   status?: string;
   q?: string;
+  /** A page of groups (events only). Without it the largest groups are returned. */
+  groupPage?: number;
+  groupPageSize?: number;
 } & AdminListFilters;
 
 /**
@@ -7610,6 +8678,8 @@ export type AdminListFilters = {
   eventId?: string;
   from?: string;
   to?: string;
+  /** The event list's city; every other queue's summary ignores it, as its list does. */
+  city?: string;
 };
 
 export type AdminGroupFilter = {
@@ -7629,6 +8699,10 @@ export interface AdminGroupedSummary {
   groups: AdminGroupRow[];
   /** True when there were more groups than the summary returns. The list below is still whole. */
   truncated: boolean;
+  /** Present when a page of groups was asked for. */
+  page?: number;
+  pageSize?: number;
+  totalGroups?: number;
 }
 
 export interface AdminBookingRow {
@@ -7872,7 +8946,12 @@ export interface FeeScheduleDraft {
     createdAt: string;
   }[];
   /** For the person asking: may they approve or reject it, and if not, why. */
-  viewer?: { mayDecide: boolean; independenceBlock: 'SUBMITTER' | 'CONTRIBUTOR' | null };
+  viewer?: {
+    mayDecide: boolean;
+    independenceBlock: 'SUBMITTER' | 'CONTRIBUTOR' | null;
+    /** Their own draft, and they are an active Super Admin: they may approve it themselves. */
+    maySelfApprove?: boolean;
+  };
   bands: FeeScheduleBand[];
   /** The live schedule changed after this draft was started; it cannot be published. */
   stale: boolean;
@@ -8129,7 +9208,54 @@ export interface DiscrepancyRow {
   status: DiscrepancyStatusValue;
   assignedToUserId: string | null;
   resolutionNotes: string | null;
+  /**
+   * How far a person has got, short of resolving: ACKNOWLEDGED, INVESTIGATING, RECOVERY_PENDING,
+   * REFUND_PENDING, FINANCIALLY_RESOLVED. Absent on an older API.
+   */
+  workflowState?: string | null;
+  /** The provider facts a customer-money item was resolved on; null when it never was. */
+  evidence?: Record<string, unknown> | null;
+  resolvedAt?: string | null;
   createdAt: string;
+}
+
+export type LateCaptureState =
+  | 'DETECTED'
+  | 'AWAITING_DECISION'
+  | 'RESTORED'
+  | 'REFUND_SENDING'
+  | 'REFUND_PENDING'
+  | 'REFUND_PROCESSED'
+  | 'REFUND_FAILED'
+  | 'MANUAL_REVIEW';
+
+/** A captured payment no booking applied (paid after the hold lapsed, or paid twice). */
+export interface LateCaptureRow {
+  id: string;
+  kind: 'UNPAYABLE_BOOKING' | 'DUPLICATE_CAPTURE';
+  provider: string;
+  providerPaymentId: string;
+  providerOrderId: string | null;
+  bookingId: string;
+  amountMinor: number;
+  currency: string;
+  state: LateCaptureState;
+  stateReason: string | null;
+  decidedBy: string | null;
+  attempts: number;
+  lastError: string | null;
+  nextAttemptAt: string;
+  refundKey: string | null;
+  providerRefundId: string | null;
+  providerRefundStatus: string | null;
+  refundedMinor: number;
+  refundInitiatedAt: string | null;
+  refundProcessedAt: string | null;
+  restoredAt: string | null;
+  notifiedStages: string[];
+  discrepancyId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 export interface AgingBucket {
   bucket: string;

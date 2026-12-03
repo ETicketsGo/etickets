@@ -19,7 +19,7 @@ describe('EmailChannel and placeholder addresses', () => {
   beforeEach(() => transport.send.mockClear());
 
   it('skips a placeholder recipient without calling the provider', async () => {
-    const out = await channel.deliver(msg('phone+14695884580@users.eticketsgo.internal'));
+    const out = await channel.deliver(msg('phone+14695550142@users.eticketsgo.internal'));
     expect(out).toMatchObject({ skipped: true, reason: 'no_deliverable_email' });
     expect(transport.send).not.toHaveBeenCalled();
   });

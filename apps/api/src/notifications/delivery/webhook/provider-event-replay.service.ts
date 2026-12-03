@@ -220,13 +220,17 @@ export class ProviderEventReplayService {
       return 'unknown';
     }
     const hash = event.destinationRef?.hashes?.sms;
+    // A later keyword may have been stored in the other fingerprint form (old or keyed).
+    const forms = hash ? SuppressionService.matchStored(hash).in : [];
     const newer = hash
       ? await this.prisma.webhookEvent.findFirst({
           where: {
             provider: ledgerKey(TWILIO_INBOUND),
             processingStatus: WebhookProcessingStatus.PROCESSED,
             createdAt: { gt: row.createdAt },
-            payload: { path: ['destinationRef', 'hashes', 'sms'], equals: hash },
+            OR: forms.map((h) => ({
+              payload: { path: ['destinationRef', 'hashes', 'sms'], equals: h },
+            })),
           },
           select: { id: true },
         })

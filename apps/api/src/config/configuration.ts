@@ -96,6 +96,13 @@ const envSchema = z.object({
   */
   OPS_ALERT_EMAILS: z.string().optional(),
   /*
+    Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Off unless exactly
+    "on". When on, a SUPER_ADMIN who verified a bank account may still record a payout into it
+    paid, but only with the organizer's own confirmation, 48 hours, evidence and an attestation.
+    Every other separation-of-duties rule is unchanged.
+  */
+  SOLE_OPERATOR_MODE: z.enum(['on', 'off']).optional(),
+  /*
     The controlled India pilot (apps/api/src/pilot, docs/go-live/PILOT-GUARD.md). Raw strings on
     purpose: pilot mode that cannot be read must close sales, not stop the API booting, so the
     pilot parses them itself and reports what is wrong on Admin > Operations.
@@ -229,6 +236,19 @@ const envSchema = z.object({
   */
   COUPONS_ENABLED: z.enum(['true', 'false']).default('true'),
   BOOKING_HOLD_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+  /*
+    ── WHAT HAPPENS TO MONEY THAT ARRIVES AFTER ITS BOOKING ENDED ─────────────────────
+    A capture no booking can take (the hold lapsed, the buyer paid twice) is always recorded,
+    verified with the provider and watched for a refund made in the provider dashboard. This
+    says who decides what happens next (`LateCaptureService`):
+      AUTO    restore the booking when its stock, price and show still allow it, otherwise refund
+              the full amount paid (fees included), once, with the provider checked first;
+      MANUAL  nothing is sent or issued without a person (Admin console > Finance
+              reconciliation), who is alerted;
+      OFF     the pre-2026-11-25 behaviour: a finance discrepancy only.
+    MANUAL by default: turning on automatic refunds in an environment is a decision.
+  */
+  LATE_CAPTURE_MODE: z.enum(['AUTO', 'MANUAL', 'OFF']).default('MANUAL'),
 
   /*
     ── HOW MUCH ONE BUYER MAY HOLD AT ONCE ────────────────────────────────────────────
@@ -952,6 +972,14 @@ const envSchema = z.object({
     See src/common/client-ip.ts for why `req.ip` alone counted Railway's edge nodes, not people.
   */
   THROTTLE_CLIENT_IP_HEADER: z.string().trim().max(64).optional(),
+
+  /*
+    Shared with the storefront's server ONLY (never a NEXT_PUBLIC_ variable). With it, a page
+    render that reaches this API over Railway's private network spends its VISITOR'S rate-limit
+    budget instead of one budget shared by every visitor. Unset (or under 32 characters): that
+    never happens and nothing else changes. Rules: src/common/client-ip.ts.
+  */
+  INTERNAL_API_KEY: z.string().trim().max(256).optional(),
 
   /*
     The human check (Cloudflare Turnstile) on abuse-prone public routes. OFF unless set: the

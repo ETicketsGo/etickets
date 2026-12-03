@@ -77,7 +77,7 @@ describe('OtpSmsGuard on real Redis', () => {
     if (!available) return;
     const { real } = guards({ OTP_SMS_RESEND_COOLDOWN_SECONDS: '0' });
     const results = await Promise.all(
-      Array.from({ length: 20 }, () => real.reserve('+919704464007', 'IN')),
+      Array.from({ length: 20 }, () => real.reserve('+919000012345', 'IN')),
     );
     expect(results.filter((r) => r.status === 'allowed')).toHaveLength(5);
     expect(results.filter((r) => r.status === 'refused')).toHaveLength(15);
@@ -86,8 +86,8 @@ describe('OtpSmsGuard on real Redis', () => {
   it('enforces the cooldown and reports how long is left', async () => {
     if (!available) return;
     const { real } = guards();
-    expect(await real.reserve('+919704464007', 'IN')).toEqual({ status: 'allowed' });
-    const second = await real.reserve('+919704464007', 'IN');
+    expect(await real.reserve('+919000012345', 'IN')).toEqual({ status: 'allowed' });
+    const second = await real.reserve('+919000012345', 'IN');
     expect(second).toMatchObject({ status: 'refused', refusal: 'cooldown' });
     expect((second as { retryAfterSeconds: number }).retryAfterSeconds).toBeGreaterThan(55);
     expect((second as { retryAfterSeconds: number }).retryAfterSeconds).toBeLessThanOrEqual(60);
@@ -114,11 +114,11 @@ describe('OtpSmsGuard on real Redis', () => {
   it('gives every key it writes an expiry, and stores no phone number', async () => {
     if (!available) return;
     const { real, appEnv } = guards();
-    await real.reserve('+919704464007', 'IN');
+    await real.reserve('+919000012345', 'IN');
     const keys = await client.keys(`etg:${appEnv}:*`);
     expect(keys.length).toBeGreaterThan(0);
     for (const key of keys) {
-      expect(key).not.toMatch(/9704464007|464007/);
+      expect(key).not.toMatch(/9000012345|012345/);
       expect(await client.pttl(key)).toBeGreaterThan(0);
     }
   });
@@ -131,7 +131,7 @@ describe('OtpSmsGuard on real Redis', () => {
       OTP_SMS_DAILY_LIMIT_BY_MARKET: 'US=4',
     });
     const sequence: Array<[string, string]> = [];
-    for (let i = 0; i < 7; i++) sequence.push(['+919704464007', 'IN']); // hourly cap at 5
+    for (let i = 0; i < 7; i++) sequence.push(['+919000012345', 'IN']); // hourly cap at 5
     for (let i = 0; i < 6; i++) sequence.push([`+1415555010${i}`, 'US']); // US budget at 4
     for (let i = 0; i < 6; i++) sequence.push([indian(i), 'IN']); // total at 12
     const strip = (r: OtpReservation) =>

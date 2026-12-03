@@ -134,6 +134,25 @@
       "body": "Le paiement de votre forfait {plan} n'est toujours pas réglé. Votre forfait reste actif jusqu'au {deadline}. Après cette date, votre organisation passe au forfait Gratuit. Pour conserver votre forfait, mettez à jour votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur."
     }
   },
+  "LATE_PAYMENT_UPDATE": {
+    "RECEIVED": {
+      "subject": "Nous avons recu votre paiement pour {event}",
+      "body": "Nous avons recu votre paiement de {amount} pour {event}, mais il nous est parvenu apres la fin de votre reservation : aucun billet n'a donc ete emis. Votre argent est en securite. Nous vous remboursons le montant total, frais compris, et vous ecrirons des que le remboursement sera en route. Vous n'avez rien a faire."
+    },
+    "REFUND_INITIATED": {
+      "subject": "Votre remboursement de {amount} est en cours",
+      "body": "Votre paiement de {amount} pour {event} nous est parvenu apres la fin de votre reservation : aucun billet n'a ete emis. Nous avons rembourse le montant total, frais compris.{refund} Un remboursement arrive habituellement en 5 a 10 jours ouvrables."
+    },
+    "REFUND_COMPLETED": {
+      "subject": "Votre remboursement de {amount} est termine",
+      "body": "Votre remboursement de {amount} pour {event} a ete traite par notre prestataire de paiement.{refund} Si vous ne le voyez pas d'ici quelques jours ouvrables, votre banque peut le retrouver avec cette reference."
+    },
+    "REFUND_DELAYED": {
+      "subject": "Votre remboursement de {amount} demande notre attention",
+      "body": "Votre remboursement de {amount} pour {event} prend plus de temps que prevu.{refund} Notre equipe est informee et s'en occupe. Repondez a ce courriel ou contactez le soutien si vous avez des questions, en citant cette reference."
+    },
+    "refundRef": " Reference du remboursement : {refundId}."
+  },
   "SUPPORT_REQUEST_RECEIVED": {
     "subject": "Nouveau message ({kind}) [{reference}] : {topic}",
     "subjectNoTopic": "Nouveau message ({kind}) [{reference}] de {sender}",
@@ -227,11 +246,19 @@
     },
     "verified": {
       "subject": "Votre compte bancaire de versement en {currency} a été vérifié",
-      "body": "L'équipe ETicketsGo a vérifié le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Si vous ne vous y attendiez pas, communiquez avec le soutien maintenant."
+      "body": "L'équipe ETicketsGo a vérifié le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte."
     },
     "rejected": {
       "subject": "Votre compte bancaire de versement en {currency} n'a pas été accepté",
       "body": "L'équipe ETicketsGo n'a pas pu vérifier le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}).{reason} Vérifiez les renseignements et enregistrez de nouveau le compte."
+    },
+    "confirmed": {
+      "subject": "Votre compte bancaire de versement en {currency} a été confirmé",
+      "body": "Un propriétaire de votre organisation a confirmé le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Si ce n'était pas vous, connectez-vous et signalez-le sous Versements maintenant."
+    },
+    "disputed": {
+      "subject": "Les versements vers votre compte bancaire en {currency} sont suspendus",
+      "body": "Un propriétaire de votre organisation a signalé que le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}), n'est pas le sien ou est erroné.{reason} Aucun versement n'y sera fait. Enregistrez les bons renseignements bancaires sous Versements pour lancer une nouvelle vérification."
     },
     "fields": {
       "initial": "un nouveau compte",
@@ -267,7 +294,10 @@
     "notProvided": "non fourni",
     "accessLink": " Consultez vos billets ici, aucun compte requis : {link}",
     "nothingToRefund": " La réservation était gratuite : aucun montant n'a été perçu et il n'y a rien à rembourser.",
-    "accountTicketsLink": " Consultez vos billets dans votre compte : {link}"
+    "accountTicketsLink": " Consultez vos billets dans votre compte : {link}",
+    "payoutReference": " avec la référence bancaire {reference}",
+    "payoutMethod": " par {method}",
+    "externalPayoutReference": " (référence {reference})"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -306,6 +336,7 @@
     "resetPassword": "Créer un nouveau mot de passe",
     "completePayment": "Terminer le paiement",
     "openConsole": "Ouvrir la console",
+    "reviewEvent": "Examiner l'événement",
     "openInvitation": "Ouvrir l'invitation",
     "openLink": "Ouvrir ETicketsGo",
     "openSupportItem": "Ouvrir dans la console d'administration"
@@ -321,7 +352,8 @@
   },
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
-    "EVENT_REMINDER": "Votre représentation approche."
+    "EVENT_REMINDER": "Votre représentation approche.",
+    "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -340,5 +372,25 @@
     "where": "Où",
     "code": "Votre code",
     "testBanner": "Ceci est un courriel d'essai. Il n'a pas été envoyé à votre public."
+  },
+  "PAYOUT_READY": {
+    "subject": "Règlement prêt : {amount}",
+    "body": "Nous avons préparé un règlement de {amount} pour vos ventes de billets : {bookings} pour {events}. Les frais payés par vos acheteurs en plus du prix du billet n’en sont pas déduits. Nous le versons par virement bancaire à votre compte bancaire vérifié et vous indiquerons la référence bancaire à ce moment. Ouvrez Versements pour voir chaque réservation qu’il couvre.",
+    "yourEvents": "vos événements",
+    "oneBooking": "1 réservation",
+    "manyBookings": "{count} réservations"
+  },
+  "PAYOUT_PAID": {
+    "subject": "Versé : {amount}",
+    "body": "Nous avons versé {amount} à votre compte bancaire{reference}. Il peut falloir jusqu’à un jour ouvrable pour qu’il apparaisse dans votre compte. Ouvrez Versements pour voir le règlement et chaque réservation qu’il couvre.",
+    "bodyExternal": "Nous avons enregistré {amount} qui vous a été versé directement{method}{reference}. Ce paiement a déjà été effectué : aucun autre virement ne suivra pour les réservations qu’il couvre. Ouvrez Versements pour voir chaque réservation qu’il couvre.",
+    "methods": {
+      "UPI": "UPI",
+      "PHONEPE": "PhonePe",
+      "NEFT": "NEFT",
+      "IMPS": "IMPS",
+      "RTGS": "RTGS",
+      "BANK_TRANSFER": "virement bancaire"
+    }
   }
 }

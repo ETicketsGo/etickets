@@ -52,7 +52,7 @@ test.describe('account integrity', () => {
     // Registering one would stop that phone number from ever signing in.
     const res = await request.post(`${API}/auth/register`, {
       data: {
-        email: 'phone+919704464007@users.eticketsgo.internal',
+        email: 'phone+919000012345@users.eticketsgo.internal',
         password: NEW_ACCOUNT_PASSWORD,
         fullName: 'Not Allowed',
       },

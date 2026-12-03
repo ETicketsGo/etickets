@@ -31,6 +31,8 @@ import type { AuthTokens } from '@eticketsgo/shared-types';
 const ACCESS_KEY = 'etg_access';
 const REFRESH_KEY = 'etg_refresh';
 const USER_KEY = 'etg_user';
+/** When the stored refresh token was sent to /auth/refresh with no answer recorded (api-client). */
+const REFRESH_PENDING_KEY = 'etg_refresh_pending';
 
 export type { AuthTokens };
 
@@ -58,6 +60,7 @@ export const tokenStore = {
   async set(tokens: AuthTokens): Promise<void> {
     if (isWeb) {
       memoryTokens = tokens;
+      memoryPending = null;
       return;
     }
     try {
@@ -65,6 +68,8 @@ export const tokenStore = {
         SecureStore.setItemAsync(ACCESS_KEY, tokens.accessToken),
         SecureStore.setItemAsync(REFRESH_KEY, tokens.refreshToken),
       ]);
+      // A new refresh token has never been sent anywhere: nothing about it is in doubt.
+      await refreshPendingStore.clear();
     } catch {
       // A failed write means the session will not survive a restart. Better than
       // rejecting a sign-in that otherwise succeeded.
@@ -74,16 +79,56 @@ export const tokenStore = {
 
   async clear(): Promise<void> {
     memoryTokens = null;
+    memoryPending = null;
     if (isWeb) return;
     try {
       await Promise.all([
         SecureStore.deleteItemAsync(ACCESS_KEY),
         SecureStore.deleteItemAsync(REFRESH_KEY),
+        SecureStore.deleteItemAsync(REFRESH_PENDING_KEY),
       ]);
     } catch {
       // Nothing further to do; get() fails closed anyway.
     }
     await sessionUserStore.clear();
+  },
+};
+
+let memoryPending: number | null = null;
+
+/**
+ * When the current refresh token was sent for renewal and no answer was recorded. Not a secret
+ * (a time, nothing else), kept beside the tokens so it survives the app being killed mid-request,
+ * which is exactly when it matters. See "RENEWING THE SESSION" in api-client.ts.
+ */
+export const refreshPendingStore = {
+  async get(): Promise<number | null> {
+    if (isWeb) return memoryPending;
+    try {
+      const raw = await SecureStore.getItemAsync(REFRESH_PENDING_KEY);
+      const at = raw ? Number(raw) : NaN;
+      return Number.isFinite(at) ? at : null;
+    } catch {
+      return memoryPending;
+    }
+  },
+  async set(at: number): Promise<void> {
+    memoryPending = at;
+    if (isWeb) return;
+    try {
+      await SecureStore.setItemAsync(REFRESH_PENDING_KEY, String(at));
+    } catch {
+      // The in-memory copy still covers this run.
+    }
+  },
+  async clear(): Promise<void> {
+    memoryPending = null;
+    if (isWeb) return;
+    try {
+      await SecureStore.deleteItemAsync(REFRESH_PENDING_KEY);
+    } catch {
+      // get() falls back to memory, which is cleared.
+    }
   },
 };
 
