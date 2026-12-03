@@ -58,18 +58,6 @@ export function siteRobots(indexable: boolean = isIndexable()): Metadata['robots
   return indexable ? { index: true, follow: true } : { index: false, follow: false };
 }
 
-/**
- * The robots metadata for an event that has ended: `noindex, follow`.
- *
- * The page stays up (old links and shares keep working, and it links on to the organizer,
- * the venue's city and other events), but a search result for something you can no longer go
- * to wastes the searcher's click, so it asks not to be indexed. `follow` lets a crawler still
- * reach the pages it links to. Off production every page is already noindex, nofollow.
- */
-export function endedRobots(indexable: boolean = isIndexable()): Metadata['robots'] {
-  return indexable ? { index: false, follow: true } : { index: false, follow: false };
-}
-
 function asLocale(locale: string | undefined): Locale {
   return (LOCALES as readonly string[]).includes(locale ?? '')
     ? (locale as Locale)

@@ -556,13 +556,59 @@ describe('PublicEventsService.getBySlug for an event that has ended', () => {
       'from a suspended organizer',
       { status: 'COMPLETED', organization: { ...base.organization, status: 'SUSPENDED' } },
     ],
+    [
+      'from an organizer still pending review',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'PENDING' } },
+    ],
+    [
+      'from a rejected organizer',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'REJECTED' } },
+    ],
     ['cancelled', { status: 'CANCELLED' }],
-    ['a draft', { status: 'DRAFT' }],
+    ['cancelled before it was ever published', { status: 'CANCELLED', publishedAt: null }],
+    ['a draft', { status: 'DRAFT', publishedAt: null }],
+    ['under review', { status: 'UNDER_REVIEW', publishedAt: null }],
     ['paused', { status: 'PAUSED' }],
+    ['sold out (status)', { status: 'SOLD_OUT' }],
     ['archived', { status: 'ARCHIVED' }],
   ])('still answers 404 for an event %s', async (_label, patch) => {
     const { service } = serviceFor({ ...base, ...patch });
     await expect(service.getBySlug('e1')).rejects.toMatchObject({ code: 'EVENT_NOT_PUBLISHED' });
+  });
+
+  it.each([
+    ['its organizer is suspended', { organization: { ...base.organization, status: 'SUSPENDED' } }],
+    ['an admin paused it', { pausedByAdminAt: new Date() }],
+    ['it was never published', { publishedAt: null }],
+  ])(
+    'answers 404 for a PUBLISHED event that is over when %s, before the worker marks it',
+    async (_label, patch) => {
+      const { service } = serviceFor({ ...base, status: 'PUBLISHED', ...patch });
+      await expect(service.getBySlug('e1')).rejects.toMatchObject({
+        code: 'EVENT_NOT_PUBLISHED',
+      });
+    },
+  );
+
+  it('keeps showing an upcoming PUBLISHED event as before (the ended rule does not apply)', async () => {
+    const upcoming = {
+      id: 's1',
+      startsAt: new Date(Date.now() + 86_400_000),
+      endsAt: new Date(Date.now() + 90_000_000),
+      status: 'SCHEDULED',
+      ticketTypes: [],
+      showZones: [],
+      screen: null,
+    };
+    const { service, findFirst } = serviceFor({
+      ...base,
+      status: 'PUBLISHED',
+      sessions: [upcoming],
+    });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(false);
+    expect(event.sessions).toHaveLength(1);
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });
 

@@ -3,7 +3,6 @@ import {
   HOME_DESCRIPTION,
   HOME_TITLE,
   alternatesFor,
-  endedRobots,
   isIndexable,
   languageAlternates,
   localizedMetadata,
@@ -125,15 +124,5 @@ describe('isIndexable / siteRobots', () => {
     vi.stubEnv('NEXT_PUBLIC_APP_ENV', 'QA');
     expect(isIndexable()).toBe(false);
     expect(siteRobots()).toEqual({ index: false, follow: false });
-  });
-});
-
-describe('endedRobots', () => {
-  it('production => noindex, follow: the page stays up but out of results', () => {
-    expect(endedRobots(true)).toEqual({ index: false, follow: true });
-  });
-
-  it('anywhere else => noindex, nofollow, like every page there', () => {
-    expect(endedRobots(false)).toEqual({ index: false, follow: false });
   });
 });

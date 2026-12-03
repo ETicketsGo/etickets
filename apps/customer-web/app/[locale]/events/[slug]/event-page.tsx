@@ -60,6 +60,7 @@ import {
   eventQuery,
   recommendationsQuery,
   reviewsQuery,
+  upcomingAlternativesQuery,
 } from '@/lib/storefront-queries';
 import {
   ArrivalFacts,
@@ -179,7 +180,15 @@ export function EventDetailPage() {
   });
 
   // "You might also like" — read-only recommendations seeded by this event.
-  const recommendations = useQuery({ ...recommendationsQuery(event?.id), enabled: !!event });
+  // On an ended event's page, upcoming events to go to instead take that section's place.
+  const recommendations = useQuery({
+    ...recommendationsQuery(event?.id),
+    enabled: !!event && !event.ended,
+  });
+  const alternatives = useQuery({
+    ...upcomingAlternativesQuery(event?.id),
+    enabled: !!event && !!event.ended,
+  });
   useEffect(() => {
     if (mine.data) {
       setRating(mine.data.rating);
@@ -1753,11 +1762,13 @@ export function EventDetailPage() {
 
       <StickyContinue
         mode={
-          !session?.seatBased && !sessionStarted && !dateSoldOut && totalQty > 0
-            ? 'continue'
-            : !eventSoldOut && futureSessions.length > 0
-              ? 'jump'
-              : 'hidden'
+          event.ended
+            ? 'hidden'
+            : !session?.seatBased && !sessionStarted && !dateSoldOut && totalQty > 0
+              ? 'continue'
+              : !eventSoldOut && futureSessions.length > 0
+                ? 'jump'
+                : 'hidden'
         }
         count={totalQty}
         total={quotedTotal}
@@ -1769,8 +1780,29 @@ export function EventDetailPage() {
         onContinue={() => startBooking(false)}
       />
 
+      {/*
+        An ended event: upcoming events to go to instead (same organizer, then city, then
+        category). Left out entirely when there is none.
+      */}
+      {event.ended && alternatives.data && alternatives.data.length > 0 ? (
+        <section
+          aria-labelledby="alternatives-heading"
+          data-testid="event-ended-alternatives"
+          className="mx-auto mt-20 max-w-6xl space-y-6 border-t border-brand-line px-4 pt-12 sm:px-6 lg:px-10"
+        >
+          <h2 id="alternatives-heading" className="font-brand-display text-brand-d2 text-brand-ink">
+            {sf('event.endedAlternatives')}
+          </h2>
+          <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+            {alternatives.data.map((rec) => (
+              <BrandEventCard key={rec.id} event={rec} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {/* You might also like — recommendations seeded by this event. */}
-      {recommendations.isLoading ? (
+      {event.ended ? null : recommendations.isLoading ? (
         <section className="mx-auto mt-20 max-w-6xl space-y-4 px-4 sm:px-6 lg:px-10">
           <h2 className="font-brand-display text-brand-d2 text-brand-ink">
             {sf('event.recommendations')}

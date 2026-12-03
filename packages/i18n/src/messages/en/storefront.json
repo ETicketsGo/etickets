@@ -90,6 +90,7 @@
     "endedHint": "Tickets are no longer on sale.",
     "endedBrowse": "Find upcoming events",
     "endedMoreFrom": "More from {organizer}",
+    "endedAlternatives": "Upcoming events you might like",
     "loadError": "We couldn't load this event. Please try again.",
     "about": "About this event",
     "viewProfile": "View profile",

@@ -90,6 +90,7 @@
     "endedHint": "Les billets ne sont plus en vente.",
     "endedBrowse": "Trouver des événements à venir",
     "endedMoreFrom": "Plus de {organizer}",
+    "endedAlternatives": "Événements à venir qui pourraient vous plaire",
     "loadError": "Nous n'avons pas pu charger cet événement. Veuillez réessayer.",
     "about": "À propos de l'événement",
     "viewProfile": "Voir le profil",

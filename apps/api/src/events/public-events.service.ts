@@ -141,10 +141,14 @@ export function ticketSaleWindow(
  * Whether the event page may show this event at all.
  *
  * PUBLISHED, as before. And COMPLETED, which the worker sets on a published event once its
- * last date is over, so a past event keeps its page (shown as ended, nothing for sale). A
- * COMPLETED event stays hidden when it was never published, when an admin had paused it, or
- * when its organizer is suspended: an event an admin took down must not come back on its own
- * because its date passed. Draft, cancelled, paused and archived events stay hidden.
+ * last date is over, so a past event keeps its page (shown as ended, nothing for sale).
+ *
+ * An ENDED event is shown only while `endedEventVisible` says so (below). Draft, under review,
+ * cancelled, paused, sold-out and archived events stay hidden, as before.
+ *
+ * There is no "private" or "unlisted" event in the schema (Event has no visibility column): an
+ * event is public exactly when it is published. If one is ever added, it belongs here and in
+ * `endedEventVisible`, and in the browse listing's `where`.
  */
 export function publicOrEnded(event: {
   status: string;
@@ -153,11 +157,32 @@ export function publicOrEnded(event: {
   organization?: { status?: string | null } | null;
 }): boolean {
   if (event.status === EventStatus.PUBLISHED) return true;
+  return event.status === EventStatus.COMPLETED && endedEventVisible(event);
+}
+
+/**
+ * Whether an event whose dates are all over may still be shown, as an ended page.
+ *
+ * Only one that really went out to the public and was never taken down:
+ *  - it was published (`publishedAt` is set; a COMPLETED row the worker reached without a
+ *    publish never had a public page, so it does not get one now);
+ *  - no admin paused it (an event an admin took down must not come back because its date
+ *    passed);
+ *  - its organizer is APPROVED. A suspended organizer's past events go (the page links to the
+ *    organizer and keeps their name in search results), and so does any organizer not, or no
+ *    longer, approved.
+ *
+ * An upcoming PUBLISHED event is not judged by this: what the page does for it is unchanged.
+ */
+export function endedEventVisible(event: {
+  publishedAt?: Date | null;
+  pausedByAdminAt?: Date | null;
+  organization?: { status?: string | null } | null;
+}): boolean {
   return (
-    event.status === EventStatus.COMPLETED &&
     Boolean(event.publishedAt) &&
     !event.pausedByAdminAt &&
-    event.organization?.status !== 'SUSPENDED'
+    event.organization?.status === 'APPROVED'
   );
 }
 
@@ -546,6 +571,15 @@ export class PublicEventsService {
           })
         : null;
     const ended = completed || Boolean(lastDate && lastDate.endsAt < new Date());
+    // A PUBLISHED event that is over is judged like a COMPLETED one, so the worker's timing
+    // never decides whether a suspended organizer's past event is still on show.
+    if (ended && !endedEventVisible(event)) {
+      throw new AppException(
+        ErrorCodes.EVENT_NOT_PUBLISHED,
+        'Event not found or not available.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
     // Nothing is offered for an ended event, whatever the sessions query found.
     const sessions = ended ? [] : event.sessions;
 

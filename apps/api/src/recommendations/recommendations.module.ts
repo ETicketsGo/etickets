@@ -15,6 +15,7 @@ import { VenueRecommendationStrategy } from './strategies/venue.recommendation-s
 import { RecentlyViewedRecommendationStrategy } from './strategies/recently-viewed.recommendation-strategy';
 import { CollaborativeRecommendationStrategy } from './strategies/collaborative.recommendation-strategy';
 import { AiRecommendationStrategy } from './strategies/ai.recommendation-strategy';
+import { UpcomingAlternativesRecommendationStrategy } from './strategies/upcoming-alternatives.recommendation-strategy';
 
 /**
  * Read-only "you might also like" recommendation platform. Additive: reuses the
@@ -38,6 +39,7 @@ import { AiRecommendationStrategy } from './strategies/ai.recommendation-strateg
     RecentlyViewedRecommendationStrategy,
     CollaborativeRecommendationStrategy,
     AiRecommendationStrategy,
+    UpcomingAlternativesRecommendationStrategy,
     {
       provide: RECOMMENDATION_STRATEGIES,
       useFactory: (
@@ -48,6 +50,7 @@ import { AiRecommendationStrategy } from './strategies/ai.recommendation-strateg
         recentlyViewed: RecentlyViewedRecommendationStrategy,
         collaborative: CollaborativeRecommendationStrategy,
         ai: AiRecommendationStrategy,
+        upcomingAlternatives: UpcomingAlternativesRecommendationStrategy,
       ): RecommendationStrategy[] => [
         trending,
         content,
@@ -56,6 +59,7 @@ import { AiRecommendationStrategy } from './strategies/ai.recommendation-strateg
         recentlyViewed,
         collaborative,
         ai,
+        upcomingAlternatives,
       ],
       inject: [
         TrendingRecommendationStrategy,
@@ -65,6 +69,7 @@ import { AiRecommendationStrategy } from './strategies/ai.recommendation-strateg
         RecentlyViewedRecommendationStrategy,
         CollaborativeRecommendationStrategy,
         AiRecommendationStrategy,
+        UpcomingAlternativesRecommendationStrategy,
       ],
     },
   ],
