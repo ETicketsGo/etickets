@@ -642,6 +642,18 @@ export class PublicEventsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Organizer not found.', HttpStatus.NOT_FOUND);
     }
     const now = new Date();
+    /*
+      Every event of theirs that went out to the public, upcoming or over (the list below is
+      only the ones still PUBLISHED). Whether the profile is worth indexing is decided from
+      this: an established organizer stays findable between seasons, an empty one does not.
+    */
+    const publishedEventCount = await this.prisma.event.count({
+      where: {
+        organizationId: id,
+        publishedAt: { not: null },
+        status: { in: [EventStatus.PUBLISHED, EventStatus.COMPLETED] },
+      },
+    });
     const events = await this.prisma.event.findMany({
       where: { organizationId: id, status: EventStatus.PUBLISHED },
       orderBy: { publishedAt: 'desc' },
@@ -695,6 +707,13 @@ export class PublicEventsService {
       verified: org.verified,
       memberSince: org.createdAt,
       eventCount: events.length,
+      /*
+        Whether the platform approved this organizer (false while pending review, once rejected
+        and while suspended). The page stays reachable, as before; it is only kept out of search
+        results. No reason or status name is given: that is between the organizer and support.
+      */
+      approved: org.status === 'APPROVED',
+      publishedEventCount,
       followerCount: org._count?.followers ?? 0,
       description: org.description,
       logoUrl: org.logoUrl,

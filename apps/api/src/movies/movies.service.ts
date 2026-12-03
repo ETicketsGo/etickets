@@ -36,6 +36,19 @@ export function slugify(title: string): string {
     .replace(/(^-|-$)/g, '')}-${randomBytes(3).toString('hex')}`;
 }
 
+/**
+ * At least one session that can be booked now: SCHEDULED, still to come, on a screen. The
+ * events passed are already the film's PUBLISHED listings. Pure, for the tests.
+ */
+export function hasBookableShow(
+  events: { sessions: { status: string; startsAt: Date; screenId: string | null }[] }[],
+  now: Date = new Date(),
+): boolean {
+  return events.some((e) =>
+    e.sessions.some((s) => s.status === 'SCHEDULED' && s.screenId !== null && s.startsAt > now),
+  );
+}
+
 /** Below this many seats remaining, a screening reports LIMITED rather than AVAILABLE. */
 const LIMITED_THRESHOLD = 15;
 
@@ -482,6 +495,13 @@ export class PublicMoviesService {
     const rating = (await movieRatingsFor(this.prisma, [movie.id])).get(movie.id) ?? null;
     return {
       rating,
+      /*
+        Whether at least one screening can be booked now: a SCHEDULED session still to come, on
+        a screen, of a published listing. `shows` keeps every future session as before (a
+        cancelled or paused one included), so the film page asks this instead before it says
+        anything about tickets to a search engine.
+      */
+      bookable: hasBookableShow(movie.events),
       id: movie.id,
       contentLabel: contentLabelFor(movie.organizationId),
       title: movie.title,

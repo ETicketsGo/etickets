@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/json-ld';
-import { alternatesFor, isIndexable, localizedPath, shareCards, siteRobots } from '@/lib/seo';
+import { alternatesFor, localizedPath, shareCards } from '@/lib/seo';
+import { organizerRobots } from '@/lib/organizer-indexing';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { buildOrganizerJsonLd } from '@/lib/structured-data';
 import { apiBase, loadOrganizer, upcomingCount } from './load-organizer';
@@ -15,8 +16,9 @@ import { apiBase, loadOrganizer, upcomingCount } from './load-organizer';
  * "We couldn't load this organizer", a soft 404. Now a definite 404 from the API is a 404 here;
  * a network failure is not (the page renders and the browser tries again).
  *
- * An organizer with no event still to come says noindex, follow: a profile with nothing on is
- * not something a searcher can act on, and its links are still followed.
+ * Indexed only when the profile is approved, has a real name, a description or a logo, and has
+ * put at least one event out to the public, upcoming or past (`lib/organizer-indexing.ts`).
+ * Otherwise noindex, follow: the page stays, its links are still followed.
  */
 export async function generateMetadata({
   params,
@@ -42,7 +44,7 @@ export async function generateMetadata({
   return {
     title: org.name,
     description,
-    robots: upcoming > 0 ? siteRobots() : { index: false, follow: isIndexable() },
+    robots: organizerRobots(org),
     alternates: alternatesFor(locale, path),
     ...shareCards({ locale, path, title: `${org.name} - ETicketsGo`, description }),
   };

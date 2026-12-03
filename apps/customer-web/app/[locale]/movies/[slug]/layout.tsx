@@ -4,6 +4,7 @@ import { JsonLd } from '@/components/json-ld';
 import { alternatesFor, localizedPath, shareCards } from '@/lib/seo';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { buildMovieJsonLd } from '@/lib/structured-data';
+import { movieMetaDescription } from '@/lib/movie-metadata';
 import { apiBase, loadMovie } from './load-movie';
 
 /**
@@ -33,15 +34,10 @@ export async function generateMetadata({
   if (!movie?.title) return { alternates: alternatesFor(locale, path) };
   /*
     The film's own synopsis, trimmed. Without one, its catalogue facts (language, genres,
-    certificate) rather than a sentence made up about a film we have not seen.
+    certificate) rather than a sentence made up about a film we have not seen, and a word about
+    tickets only when a screening can really be booked (`lib/movie-metadata.ts`).
   */
-  const facts = [movie.language, (movie.genres ?? []).join(', '), movie.certificate]
-    .map((f) => f?.trim())
-    .filter(Boolean)
-    .join(' - ');
-  const description =
-    movie.synopsis?.trim().slice(0, 200) ||
-    (facts ? `${movie.title}: ${facts}. Showtimes and tickets on ETicketsGo.` : undefined);
+  const description = movieMetaDescription(movie);
   return {
     title: movie.title,
     ...(description ? { description } : {}),
