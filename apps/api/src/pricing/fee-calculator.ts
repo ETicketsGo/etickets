@@ -311,6 +311,23 @@ export const DEFAULT_FEE_TIERS: FeeTier[] = [
 /** Mock payment processing fee in basis points (2%). */
 export const DEFAULT_PAYMENT_FEE_BPS = 200;
 
+/** One kind of ticket in an order, for choosing its fee band. */
+export interface FeeLine {
+  unitPriceMinor: number;
+  quantity: number;
+}
+
+/** How one band priced the tickets that fell in it. */
+export interface FeeBandPart {
+  tier: FeeTier;
+  /** Paid tickets in this band. */
+  ticketCount: number;
+  /** Their share of the order after discount: what a percentage in this band is taken of. */
+  amountMinor: number;
+  /** What this band charged them (after its own minimum and maximum, if it has them). */
+  feeMinor: number;
+}
+
 export interface FeeCalcInput {
   subtotalMinor: number;
   feeMode: FeeMode;
@@ -323,6 +340,16 @@ export interface FeeCalcInput {
    * price) is.
    */
   ticketCount?: number;
+  /**
+   * The order's tickets, one entry per ticket kind: what each costs and how many. Each paid
+   * ticket's fee band is chosen by ITS OWN price (see `calculateFees`). Omitted, the order is
+   * read as `ticketCount` tickets of equal price - exact for a single ticket and for every
+   * caller that prices one ticket kind at a time.
+   *
+   * Amounts in the subtotal beyond these lines (add-ons and bundles) are not tickets: they pay
+   * no platform fee, though the payment processing fee still covers them.
+   */
+  lines?: readonly FeeLine[];
   /** ISO 4217 currency; flows through to the result. Defaults to INR (seed market). */
   currency?: string;
   /**
@@ -380,6 +407,12 @@ export interface FeeCalcResult {
    * it. Absent for every other fee, so those results are unchanged.
    */
   platformFeeBreakdown?: PlatformFeeBreakdown;
+  /**
+   * Each band that priced part of the order, in band order. Empty when nothing was charged.
+   * A FLAT band is charged once per order (see `calculateFees`), so its part may read 0 when
+   * a larger FLAT band in the same order took the charge.
+   */
+  feeBands?: FeeBandPart[];
 }
 
 /**
@@ -425,22 +458,54 @@ export function calculateFees(input: FeeCalcInput): FeeCalcResult {
   const netSubtotalMinor = subtotalMinor - discountMinor;
 
   /*
-    The band is chosen by the ORDER (its net subtotal), as it always has been, and each type
-    charges per order - except the fixed part of COMBINED and FIXED_PER_TICKET, which is per
-    paid ticket by definition. A mixed cart therefore falls in one band, chosen by its total,
-    and pays that band's terms.
+    ── THE BAND IS CHOSEN BY EACH TICKET'S PRICE (owner decision 2026-12-03) ─────────────
+    Every paid ticket falls in the band its own price falls in, so two Rs 80 tickets pay the
+    Rs 1 - Rs 99.99 band's Rs 5 each (Rs 10), not the band their Rs 160 total would reach.
+    Until this change the band was chosen by the whole order's total; bookings priced that
+    way keep the fee they were charged (it is stored on the booking, never recomputed).
+
+    Within a band:
+      - the per-ticket part (COMBINED, FIXED_PER_TICKET) is charged per paid ticket in it;
+      - a percentage (COMBINED, PERCENT) is taken of those tickets' share of the order after
+        discount, rounded half up ONCE per band - never per ticket, and no ticket is counted
+        in two bands, so nothing is charged twice;
+      - a band's minimum and maximum hold what THAT band charges.
+    FLAT is "per order", so it is charged once: the largest FLAT amount among the bands the
+    order's tickets fall in.
+
+    The band is read from the ticket's price after its share of any discount - the discount
+    is taken first, as it always was - so with no coupon it is simply the ticket's price. An
+    order with nothing to pay - a free event, free tickets, a 100% coupon - pays no fee.
   */
-  const tier = netSubtotalMinor === 0 ? null : resolveBookingTier(netSubtotalMinor, tiers);
-  const ticketCount = input.ticketCount ?? 1;
+  const bandParts =
+    netSubtotalMinor === 0
+      ? []
+      : priceTicketsByBand(
+          ticketLinesOf(input, subtotalMinor),
+          subtotalMinor,
+          discountMinor,
+          tiers,
+        );
+  const flatMinor = Math.max(
+    0,
+    ...bandParts.filter((p) => tierType(p.tier.type) === 'FLAT').map((p) => p.feeMinor),
+  );
+  let flatCharged = false;
+  const feeBands = bandParts.map((p) => {
+    if (tierType(p.tier.type) !== 'FLAT') return p;
+    const charge = !flatCharged && p.feeMinor === flatMinor;
+    if (charge) flatCharged = true;
+    return { ...p, feeMinor: charge ? p.feeMinor : 0 };
+  });
+  const bookingFeeMinor = feeBands.reduce((sum, p) => sum + p.feeMinor, 0);
+  // The snapshot of how a per-ticket fee was worked out, when ONE per-ticket band priced the
+  // whole order - the only shape it has ever described. A cart spread over several bands
+  // reports each in `feeBands` instead.
+  const only = feeBands.length === 1 ? feeBands[0] : null;
   const combined =
-    tier && isPerTicketType(tier.type)
-      ? perTicketFeeParts(tier, netSubtotalMinor, ticketCount)
+    only && isPerTicketType(only.tier.type)
+      ? perTicketFeeParts(only.tier, only.amountMinor, only.ticketCount)
       : null;
-  const bookingFeeMinor = !tier
-    ? 0
-    : combined
-      ? combined.totalMinor
-      : feeForTier(tier, netSubtotalMinor, ticketCount);
   const paymentFeeMinor = Math.round((bps * (netSubtotalMinor + bookingFeeMinor)) / 10_000);
   const totalFees = bookingFeeMinor + paymentFeeMinor;
 
@@ -482,5 +547,119 @@ export function calculateFees(input: FeeCalcInput): FeeCalcResult {
     taxMinor,
     totalMinor: netSubtotalMinor + customerFeeMinor + taxMinor,
     ...(combined ? { platformFeeBreakdown: breakdownOf(combined) } : {}),
+    feeBands,
   };
+}
+
+/** A ticket kind as the band rule reads it: its price, how many, and their amount. */
+interface TicketLine {
+  unitPriceMinor: number;
+  quantity: number;
+  amountMinor: number;
+}
+
+/**
+ * The order's PAID tickets. From the caller's lines when it gave them; otherwise `ticketCount`
+ * tickets sharing the subtotal equally (one ticket when no count is given).
+ *
+ * The lines can never claim more money than the subtotal: if they do (a caller whose subtotal
+ * was reduced elsewhere), their amounts are scaled down to it, largest remainder, so a
+ * percentage is never taken of money that is not in the order.
+ */
+function ticketLinesOf(input: FeeCalcInput, subtotalMinor: number): TicketLine[] {
+  if (input.lines && input.lines.length > 0) {
+    const paid = input.lines
+      .map((l) => ({
+        unitPriceMinor: Math.max(0, Math.round(l.unitPriceMinor)),
+        quantity: Math.max(0, Math.floor(l.quantity)),
+      }))
+      .filter((l) => l.unitPriceMinor > 0 && l.quantity > 0)
+      .map((l) => ({ ...l, amountMinor: l.unitPriceMinor * l.quantity }));
+    const total = paid.reduce((s, l) => s + l.amountMinor, 0);
+    if (total <= subtotalMinor) return paid;
+    const scaled = allocate(
+      subtotalMinor,
+      paid.map((l) => l.amountMinor),
+    );
+    return paid.map((l, i) => ({ ...l, amountMinor: scaled[i] }));
+  }
+  if (subtotalMinor <= 0) return [];
+  const count = Math.max(0, Math.floor(input.ticketCount ?? 1));
+  return [
+    {
+      unitPriceMinor: count > 0 ? subtotalMinor / count : subtotalMinor,
+      quantity: count,
+      amountMinor: subtotalMinor,
+    },
+  ];
+}
+
+/**
+ * Share `totalMinor` out in proportion to `weights`, in whole minor units that add up exactly
+ * (largest remainder; ties go to the earlier entry).
+ */
+function allocate(totalMinor: number, weights: number[]): number[] {
+  const sum = weights.reduce((s, w) => s + w, 0);
+  if (sum <= 0 || totalMinor <= 0) return weights.map(() => 0);
+  const exact = weights.map((w) => (totalMinor * w) / sum);
+  const out = exact.map(Math.floor);
+  let left = totalMinor - out.reduce((s, v) => s + v, 0);
+  const order = exact
+    .map((v, i) => ({ i, r: v - Math.floor(v) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    out[i] += 1;
+    left -= 1;
+  }
+  return out;
+}
+
+/**
+ * Each ticket kind into the band its own price falls in, and what each band charges.
+ *
+ * The discount is shared across the tickets and any non-ticket amount (add-ons) in proportion
+ * to their amounts, so a coupon lowers each ticket's price - and so its band and its fee
+ * base - by its fair share and no more.
+ */
+function priceTicketsByBand(
+  lines: TicketLine[],
+  subtotalMinor: number,
+  discountMinor: number,
+  tiers: FeeTier[],
+): FeeBandPart[] {
+  if (lines.length === 0) return [];
+  const ticketsMinor = lines.reduce((s, l) => s + l.amountMinor, 0);
+  const otherMinor = Math.max(0, subtotalMinor - ticketsMinor);
+  const discounts = allocate(discountMinor, [...lines.map((l) => l.amountMinor), otherMinor]);
+  const parts = new Map<FeeTier, { ticketCount: number; amountMinor: number }>();
+  lines.forEach((line, i) => {
+    const netMinor = line.amountMinor - discounts[i];
+    if (netMinor <= 0) return;
+    // The price of one of these tickets after its share of the discount.
+    const netUnitMinor = line.quantity > 0 ? netMinor / line.quantity : netMinor;
+    const tier = resolveBookingTier(netUnitMinor, tiers);
+    if (!tier) return;
+    const part = parts.get(tier) ?? { ticketCount: 0, amountMinor: 0 };
+    part.ticketCount += line.quantity;
+    part.amountMinor += netMinor;
+    parts.set(tier, part);
+  });
+  return [...parts.entries()]
+    .sort(([a], [b]) => a.minMinor - b.minMinor)
+    .map(([tier, p]) => ({
+      tier,
+      ticketCount: p.ticketCount,
+      amountMinor: p.amountMinor,
+      feeMinor: bandFee(tier, p.amountMinor, p.ticketCount),
+    }));
+}
+
+/** What one band charges the tickets in it. FLAT is reported here and charged once per order. */
+function bandFee(tier: FeeTier, amountMinor: number, ticketCount: number): number {
+  if (isPerTicketType(tier.type))
+    return perTicketFeeParts(tier, amountMinor, ticketCount).totalMinor;
+  if (tier.type === 'PERCENT')
+    return applyFeeLimits(percentOf(amountMinor, tier.percentBps), tier).feeMinor;
+  return tier.feeMinor;
 }

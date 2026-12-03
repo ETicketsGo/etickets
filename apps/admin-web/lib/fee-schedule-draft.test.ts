@@ -67,6 +67,11 @@ describe('amounts in the currency, not in minor units', () => {
     expect(newRow(rows, 'USD', 'United States').from).toBe('100.00');
   });
 
+  it('a new band is a fixed amount PER TICKET unless the admin picks per order', () => {
+    // Owner decision 2026-12-03: standard flat booking fees apply per ticket.
+    expect(newRow([], 'INR', 'India').feeType).toBe('FIXED_PER_TICKET');
+  });
+
   it('says what is wrong with a half-typed row, and sends nothing while one exists', () => {
     const row = { ...rowFromBand(band(0, 9_999), 'USD'), to: '50', from: '100' };
     expect(bandFromRow(row, 'USD').problems[0]).toContain('end amount must be more');

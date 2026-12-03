@@ -60,6 +60,7 @@ import {
   eventQuery,
   recommendationsQuery,
   reviewsQuery,
+  upcomingAlternativesQuery,
 } from '@/lib/storefront-queries';
 import {
   ArrivalFacts,
@@ -87,6 +88,7 @@ import {
 } from '@/components/booking-brand';
 import { useEventPlace } from '@/lib/event-place';
 import { eventKind } from '@/lib/event-kind';
+import { cityPagePath } from '@/lib/city-pages';
 
 export function EventDetailPage() {
   // `tx` is the shared vocabulary (Free, Sold out); `sf` is storefront copy.
@@ -179,7 +181,15 @@ export function EventDetailPage() {
   });
 
   // "You might also like" — read-only recommendations seeded by this event.
-  const recommendations = useQuery({ ...recommendationsQuery(event?.id), enabled: !!event });
+  // On an ended event's page, upcoming events to go to instead take that section's place.
+  const recommendations = useQuery({
+    ...recommendationsQuery(event?.id),
+    enabled: !!event && !event.ended,
+  });
+  const alternatives = useQuery({
+    ...upcomingAlternativesQuery(event?.id),
+    enabled: !!event && !!event.ended,
+  });
   useEffect(() => {
     if (mine.data) {
       setRating(mine.data.rating);
@@ -224,8 +234,8 @@ export function EventDetailPage() {
   // Experience Commerce (v1.3): add-ons + bundles for this event.
   const [addOnQty, setAddOnQty] = useState<Record<string, number>>({});
   const [bundleQty, setBundleQty] = useState<Record<string, number>>({});
-  const addOnsQ = useQuery({ ...addOnsQuery(event?.id), enabled: !!event });
-  const bundlesQ = useQuery({ ...bundlesQuery(event?.id), enabled: !!event });
+  const addOnsQ = useQuery({ ...addOnsQuery(event?.id), enabled: !!event && !event.ended });
+  const bundlesQ = useQuery({ ...bundlesQuery(event?.id), enabled: !!event && !event.ended });
   /*
     Stable identities, so the memos below them are worth having.
 
@@ -572,6 +582,9 @@ export function EventDetailPage() {
     clock, printed the reader's own time here and the venue's on the confirmation.
   */
   const zone = sessionZone(session, event);
+  // Not for an online event: its venue is a time zone, not a city to go to.
+  const cityPath =
+    event.attendanceMode === 'ONLINE' ? null : cityPagePath(event.venue.city, event.venue.country);
 
   /*
     Every image the organizer gave, cover first — or just the cover from an API that predates
@@ -796,14 +809,16 @@ export function EventDetailPage() {
             the lowest price. From `lg` the card is beside the picture and needs no pointer.
           */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-3 lg:hidden">
-            {eventSoldOut ? (
+            {event.ended ? (
+              <BrandStatusPill status="neutral">{sf('event.endedTitle')}</BrandStatusPill>
+            ) : eventSoldOut ? (
               <BrandStatusPill status="neutral">{sf('event.soldOutEventTitle')}</BrandStatusPill>
             ) : (
               <a id={BOOK_LINK_ID} href="#tickets" className={brandButtonClasses('primary', 'lg')}>
                 {sf('event.bookTickets')}
               </a>
             )}
-            {fromText && !eventSoldOut ? (
+            {fromText && !eventSoldOut && !event.ended ? (
               <p className="text-brand-ui text-brand-ink-2">
                 {event.isFree ? (
                   <span className="text-brand-figure-sm text-brand-ink">{fromText}</span>
@@ -1070,6 +1085,17 @@ export function EventDetailPage() {
                   {sf('event.getDirections')}
                   <span className="sr-only">{sf('event.opensInNewTab')}</span>
                 </a>
+                {/* The city's own page of events, for an event that happens in one. */}
+                {cityPath ? (
+                  <p className="mt-4">
+                    <Link
+                      href={cityPath}
+                      className={`text-brand-ui font-semibold text-brand-ink underline decoration-brand-line-strong underline-offset-4 hover:text-brand-gold-text ${BRAND_FOCUS}`}
+                    >
+                      {sf('event.moreInCity', { city: event.venue.city })}
+                    </Link>
+                  </p>
+                ) : null}
               </section>
               <OrganizerCard organizer={event.organizer} />
             </div>
@@ -1269,26 +1295,64 @@ export function EventDetailPage() {
             price, who it is for, then one ink button that does what "Continue to payment" did.
           */}
           <div className="lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:h-fit">
-            <section
-              id="tickets"
-              aria-labelledby="tickets-heading"
-              className="scroll-mt-24 border border-brand-line bg-brand-surface px-5 py-6 sm:px-7"
-            >
-              <p className={`${BRAND_EYEBROW} text-center`}>{sf('event.reservation')}</p>
-              <h2
-                id="tickets-heading"
-                className="mt-2 text-center font-brand-display text-brand-d3 text-brand-ink"
+            {event.ended ? (
+              /*
+                ── AN EVENT THAT HAS ENDED ─────────────────────────────────────────────────
+                The page stays, so an old link or a search result still says what the event
+                was. The card that sold tickets says it is over instead, and points on to what
+                is still to come. Nothing here can start a booking.
+              */
+              <section
+                id="tickets"
+                aria-labelledby="ended-heading"
+                data-testid="event-ended"
+                className="scroll-mt-24 border border-brand-line bg-brand-surface px-5 py-6 text-center sm:px-7"
               >
-                {seatedChoice ? sf('event.seatedHeading') : sf('event.chooseTickets')}
-              </h2>
-              {shownWhen ? (
-                <p className="mt-1 text-center text-brand-meta text-brand-ink-2">
-                  {shownWhen.day}, {shownWhen.time}
-                  {shownWhen.zone ? ` ${shownWhen.zone}` : ''} - {place(event).full}
+                <h2 id="ended-heading" className="font-brand-display text-brand-d3 text-brand-ink">
+                  {sf('event.endedTitle')}
+                </h2>
+                <p className="mt-2 text-brand-ui text-brand-ink-2">
+                  {event.endedAt
+                    ? sf('event.endedOn', {
+                        date: dateOnly(event.endedAt, undefined, eventZone(event)),
+                      })
+                    : sf('event.endedHint')}
                 </p>
-              ) : null}
+                <div className="mt-6 flex flex-col gap-3">
+                  <Link href="/events" className={brandButtonClasses('primary', 'lg')}>
+                    {sf('event.endedBrowse')}
+                  </Link>
+                  {event.organizer?.id ? (
+                    <Link
+                      href={`/organizers/${event.organizer.id}`}
+                      className={brandButtonClasses('secondary', 'lg')}
+                    >
+                      {sf('event.endedMoreFrom', { organizer: event.organizer.name })}
+                    </Link>
+                  ) : null}
+                </div>
+              </section>
+            ) : (
+              <section
+                id="tickets"
+                aria-labelledby="tickets-heading"
+                className="scroll-mt-24 border border-brand-line bg-brand-surface px-5 py-6 sm:px-7"
+              >
+                <p className={`${BRAND_EYEBROW} text-center`}>{sf('event.reservation')}</p>
+                <h2
+                  id="tickets-heading"
+                  className="mt-2 text-center font-brand-display text-brand-d3 text-brand-ink"
+                >
+                  {seatedChoice ? sf('event.seatedHeading') : sf('event.chooseTickets')}
+                </h2>
+                {shownWhen ? (
+                  <p className="mt-1 text-center text-brand-meta text-brand-ink-2">
+                    {shownWhen.day}, {shownWhen.time}
+                    {shownWhen.zone ? ` ${shownWhen.zone}` : ''} - {place(event).full}
+                  </p>
+                ) : null}
 
-              {/*
+                {/*
                 ── DATES AS A LIST, NOT A SCROLLING ROW OF CHIPS ─────────────────────────
                 With several dates the chips overflowed sideways behind a scrollbar, without the
                 year, the end time or the zone, and nothing said which were sold out. Each date
@@ -1297,118 +1361,118 @@ export function EventDetailPage() {
                 use), and whether it can still be booked. Choosing a row drives the quote, the
                 hold and the ticket exactly as a chip did.
               */}
-              {event.sessions.length > 1 ? (
-                <fieldset className="mt-5 border-t border-brand-line pt-4">
-                  <legend className={BRAND_EYEBROW}>{sf('event.chooseDate')}</legend>
-                  <ul className="mt-2 space-y-2" data-testid="session-list">
-                    {[...event.sessions]
-                      .sort(
-                        (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
-                      )
-                      .map((s, i) => {
-                        const active = session?.id === s.id;
-                        // Only from a page left open past the start: the API no longer sends these.
-                        const started = new Date(s.startsAt).getTime() <= Date.now();
-                        const cancelled = s.status === 'CANCELLED';
-                        const soldOut =
-                          !s.seatBased &&
-                          s.ticketTypes.length > 0 &&
-                          s.ticketTypes.every((tt) => tt.available <= 0);
-                        const zone = sessionZone(s, event);
-                        const when = venueWhen(s.startsAt, zone);
-                        const end = venueWhen(s.endsAt, zone);
-                        const blocked = started || cancelled;
-                        const status = cancelled
-                          ? sf('event.sessionCancelled')
-                          : started
-                            ? sf('event.sessionStarted')
-                            : soldOut
-                              ? tx('state.soldOut')
-                              : sf('event.sessionAvailable');
-                        return (
-                          <li key={s.id}>
-                            <label
-                              className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-brand-control border px-3 py-2.5 ${
-                                active
-                                  ? 'border-brand-ink bg-brand-sunken'
-                                  : 'border-brand-line hover:border-brand-ink-3'
-                              } ${blocked ? 'cursor-not-allowed opacity-50' : ''}`}
-                            >
-                              <input
-                                type="radio"
-                                name="event-session"
-                                className="mt-1 h-4 w-4 accent-brand-ink"
-                                checked={active}
-                                disabled={blocked}
-                                onChange={() => {
-                                  setSessionId(s.id);
-                                  setQty({});
-                                  setChosenTicket(null);
-                                }}
-                              />
-                              <span className="min-w-0 flex-1">
-                                <span className="block text-brand-ui font-semibold text-brand-ink">
-                                  {sf('event.sessionNumber', { n: i + 1 })} - {when.day}
-                                </span>
-                                <span className="block text-brand-meta text-brand-ink-2">
-                                  {sf('event.sessionTime', {
-                                    start: when.time,
-                                    end: end.time,
-                                    zone: when.zone,
-                                  })}
-                                </span>
-                              </span>
-                              <span
-                                className={`shrink-0 text-brand-meta ${
-                                  soldOut || blocked ? 'text-brand-ink-3' : 'text-brand-ink-2'
-                                }`}
+                {event.sessions.length > 1 ? (
+                  <fieldset className="mt-5 border-t border-brand-line pt-4">
+                    <legend className={BRAND_EYEBROW}>{sf('event.chooseDate')}</legend>
+                    <ul className="mt-2 space-y-2" data-testid="session-list">
+                      {[...event.sessions]
+                        .sort(
+                          (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
+                        )
+                        .map((s, i) => {
+                          const active = session?.id === s.id;
+                          // Only from a page left open past the start: the API no longer sends these.
+                          const started = new Date(s.startsAt).getTime() <= Date.now();
+                          const cancelled = s.status === 'CANCELLED';
+                          const soldOut =
+                            !s.seatBased &&
+                            s.ticketTypes.length > 0 &&
+                            s.ticketTypes.every((tt) => tt.available <= 0);
+                          const zone = sessionZone(s, event);
+                          const when = venueWhen(s.startsAt, zone);
+                          const end = venueWhen(s.endsAt, zone);
+                          const blocked = started || cancelled;
+                          const status = cancelled
+                            ? sf('event.sessionCancelled')
+                            : started
+                              ? sf('event.sessionStarted')
+                              : soldOut
+                                ? tx('state.soldOut')
+                                : sf('event.sessionAvailable');
+                          return (
+                            <li key={s.id}>
+                              <label
+                                className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-brand-control border px-3 py-2.5 ${
+                                  active
+                                    ? 'border-brand-ink bg-brand-sunken'
+                                    : 'border-brand-line hover:border-brand-ink-3'
+                                } ${blocked ? 'cursor-not-allowed opacity-50' : ''}`}
                               >
-                                {active ? sf('event.sessionSelected') : status}
-                              </span>
-                            </label>
-                          </li>
-                        );
-                      })}
-                  </ul>
-                </fieldset>
-              ) : null}
-              {futureSessions.length === 0 ? (
-                <p className="mt-4 text-center text-brand-ui text-brand-ink-2">
-                  {sf('event.noUpcomingSessions')}
-                </p>
-              ) : null}
+                                <input
+                                  type="radio"
+                                  name="event-session"
+                                  className="mt-1 h-4 w-4 accent-brand-ink"
+                                  checked={active}
+                                  disabled={blocked}
+                                  onChange={() => {
+                                    setSessionId(s.id);
+                                    setQty({});
+                                    setChosenTicket(null);
+                                  }}
+                                />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-brand-ui font-semibold text-brand-ink">
+                                    {sf('event.sessionNumber', { n: i + 1 })} - {when.day}
+                                  </span>
+                                  <span className="block text-brand-meta text-brand-ink-2">
+                                    {sf('event.sessionTime', {
+                                      start: when.time,
+                                      end: end.time,
+                                      zone: when.zone,
+                                    })}
+                                  </span>
+                                </span>
+                                <span
+                                  className={`shrink-0 text-brand-meta ${
+                                    soldOut || blocked ? 'text-brand-ink-3' : 'text-brand-ink-2'
+                                  }`}
+                                >
+                                  {active ? sf('event.sessionSelected') : status}
+                                </span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  </fieldset>
+                ) : null}
+                {futureSessions.length === 0 ? (
+                  <p className="mt-4 text-center text-brand-ui text-brand-ink-2">
+                    {sf('event.noUpcomingSessions')}
+                  </p>
+                ) : null}
 
-              {paidNotOnSale && !dateSoldOut && (
-                <div
-                  role="status"
-                  data-testid="event-paid-not-on-sale"
-                  className="mt-5 bg-brand-sunken px-4 py-3"
-                >
-                  <p className="text-brand-ui font-semibold text-brand-ink">
-                    {sf('event.paidNotOnSaleTitle')}
-                  </p>
-                  <p className="mt-1 text-brand-meta text-brand-ink-2">
-                    {sf('event.paidNotOnSaleHint')}
-                  </p>
-                </div>
-              )}
+                {paidNotOnSale && !dateSoldOut && (
+                  <div
+                    role="status"
+                    data-testid="event-paid-not-on-sale"
+                    className="mt-5 bg-brand-sunken px-4 py-3"
+                  >
+                    <p className="text-brand-ui font-semibold text-brand-ink">
+                      {sf('event.paidNotOnSaleTitle')}
+                    </p>
+                    <p className="mt-1 text-brand-meta text-brand-ink-2">
+                      {sf('event.paidNotOnSaleHint')}
+                    </p>
+                  </div>
+                )}
 
-              {dateSoldOut && (
-                <div
-                  role="status"
-                  data-testid="event-sold-out"
-                  className="mt-5 bg-brand-sunken px-4 py-3"
-                >
-                  <p className="text-brand-ui font-semibold text-brand-ink">
-                    {eventSoldOut ? sf('event.soldOutEventTitle') : sf('event.soldOutDateTitle')}
-                  </p>
-                  <p className="mt-1 text-brand-meta text-brand-ink-2">
-                    {eventSoldOut ? sf('event.soldOutEventHint') : sf('event.soldOutDateHint')}
-                  </p>
-                </div>
-              )}
+                {dateSoldOut && (
+                  <div
+                    role="status"
+                    data-testid="event-sold-out"
+                    className="mt-5 bg-brand-sunken px-4 py-3"
+                  >
+                    <p className="text-brand-ui font-semibold text-brand-ink">
+                      {eventSoldOut ? sf('event.soldOutEventTitle') : sf('event.soldOutDateTitle')}
+                    </p>
+                    <p className="mt-1 text-brand-meta text-brand-ink-2">
+                      {eventSoldOut ? sf('event.soldOutEventHint') : sf('event.soldOutDateHint')}
+                    </p>
+                  </div>
+                )}
 
-              {/*
+                {/*
                 A seated show is chosen on the seat map, not here.
 
                 Reserved seating used to exist only for cinemas, so this card only ever needed
@@ -1421,295 +1485,305 @@ export function EventDetailPage() {
                 Read from the session rather than from the event: two dates of the same tour
                 can differ, one in a seated theatre and one in a standing room.
               */}
-              {session?.seatBased ? (
-                sessionStarted ? null : (
-                  <div className="mt-5 space-y-5">
-                    {hasReservedTickets && (
-                      <>
-                        <SeatPriceList
-                          tickets={session.ticketTypes
-                            .filter((t) => t.inventoryKind !== 'ZONE')
-                            .map((t) => ({
-                              id: t.id,
-                              name: t.name,
-                              price: money(t.priceMinor, t.currency, undefined, cardFractionDigits),
-                              meta: (
-                                <TicketAvailability
-                                  available={t.available}
-                                  saleState={t.saleState}
-                                  salesStartAt={t.salesStartAt}
-                                  zone={zone}
-                                  tone="caps"
-                                />
-                              ),
-                            }))}
-                        />
-                        <p className="text-brand-ui text-brand-ink-2">{sf('event.seatedLead')}</p>
-                        <Link
-                          href={`/shows/${session.id}`}
-                          className={`${brandButtonClasses('primary', 'lg')} w-full uppercase tracking-[0.08em]`}
-                        >
-                          {sf('event.chooseSeats')}
-                        </Link>
-                      </>
-                    )}
-                    {zoneTicketTypes.length > 0 && (
-                      <>
+                {session?.seatBased ? (
+                  sessionStarted ? null : (
+                    <div className="mt-5 space-y-5">
+                      {hasReservedTickets && (
+                        <>
+                          <SeatPriceList
+                            tickets={session.ticketTypes
+                              .filter((t) => t.inventoryKind !== 'ZONE')
+                              .map((t) => ({
+                                id: t.id,
+                                name: t.name,
+                                price: money(
+                                  t.priceMinor,
+                                  t.currency,
+                                  undefined,
+                                  cardFractionDigits,
+                                ),
+                                meta: (
+                                  <TicketAvailability
+                                    available={t.available}
+                                    saleState={t.saleState}
+                                    salesStartAt={t.salesStartAt}
+                                    zone={zone}
+                                    tone="caps"
+                                  />
+                                ),
+                              }))}
+                          />
+                          <p className="text-brand-ui text-brand-ink-2">{sf('event.seatedLead')}</p>
+                          <Link
+                            href={`/shows/${session.id}`}
+                            className={`${brandButtonClasses('primary', 'lg')} w-full uppercase tracking-[0.08em]`}
+                          >
+                            {sf('event.chooseSeats')}
+                          </Link>
+                        </>
+                      )}
+                      {zoneTicketTypes.length > 0 && (
+                        <>
+                          <TicketTypeChooser
+                            name={`ticket-type-${session.id}`}
+                            tickets={chooserTickets}
+                            selectedId={selectedId}
+                            qty={qty}
+                            onSelect={setChosenTicket}
+                            onQuantity={setTicketQuantity}
+                          />
+                          <PriceBreakdown
+                            tone="reservation"
+                            ticketsLabel={ticketsLabel}
+                            free={event.isFree}
+                            quote={quoteQ.data?.fees}
+                            loading={quoteQ.isFetching}
+                            fallbackTotalMinor={ticketSubtotal}
+                            fallbackCurrency={zoneTicketTypes[0]?.currency}
+                            fractionDigits={cardFractionDigits}
+                          />
+                          {(guest.asGuest || guest.needsContact) && (
+                            <GuestBuyerFields
+                              state={guest}
+                              variant={guest.asGuest ? 'guest' : 'account'}
+                            />
+                          )}
+                          {error && (
+                            <p role="alert" className="text-brand-meta text-brand-critical">
+                              {error}
+                            </p>
+                          )}
+                          <BrandButton
+                            size="lg"
+                            className="w-full uppercase tracking-[0.08em]"
+                            disabled={
+                              zoneTicketTypes.every(
+                                (ticketType) => (qty[ticketType.id] ?? 0) === 0,
+                              ) || book.isPending
+                            }
+                            aria-busy={book.isPending || undefined}
+                            onClick={() => startBooking(false)}
+                          >
+                            {reserveContent(book.isPending)}
+                          </BrandButton>
+                        </>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <>
+                    {chooserTickets.length > 0 && (
+                      <div className="mt-5">
                         <TicketTypeChooser
-                          name={`ticket-type-${session.id}`}
+                          name={`ticket-type-${session!.id}`}
                           tickets={chooserTickets}
                           selectedId={selectedId}
                           qty={qty}
                           onSelect={setChosenTicket}
                           onQuantity={setTicketQuantity}
                         />
+                      </div>
+                    )}
+
+                    {/* Upsell: add-ons (v1.3) */}
+                    {addOns.length > 0 && !dateSoldOut && (
+                      <div className="mt-6">
+                        <p className={BRAND_EYEBROW}>{sf('event.enhance')}</p>
+                        <ul className="mt-3 divide-y divide-brand-line">
+                          {addOns.map((a) =>
+                            ticketRow({
+                              id: a.id,
+                              name: a.name,
+                              meta: a.soldOut ? (
+                                <BrandStatusPill status="neutral">
+                                  {tx('state.soldOut')}
+                                </BrandStatusPill>
+                              ) : null,
+                              price: money(a.priceMinor, a.currency, undefined, cardFractionDigits),
+                              value: addOnQty[a.id] ?? 0,
+                              max: Math.max(
+                                0,
+                                a.remaining === null
+                                  ? a.maxPerOrder
+                                  : Math.min(a.maxPerOrder, a.remaining),
+                              ),
+                              disabled: a.soldOut,
+                              onChange: (n) => setAddOnQty((p) => ({ ...p, [a.id]: n })),
+                            }),
+                          )}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Cross-sell: bundles (v1.3) */}
+                    {bundles.length > 0 && !dateSoldOut && (
+                      <div className="mt-6">
+                        <p className={BRAND_EYEBROW}>{sf('event.bundlesHeading')}</p>
+                        <ul className="mt-3 divide-y divide-brand-line">
+                          {bundles.map((bundle) =>
+                            ticketRow({
+                              id: bundle.id,
+                              name: bundle.name,
+                              meta:
+                                bundle.savingsMinor > 0 ? (
+                                  <BrandStatusPill status="positive">
+                                    {sf('event.bundleSave', {
+                                      amount: money(
+                                        bundle.savingsMinor,
+                                        bundle.currency,
+                                        undefined,
+                                        cardFractionDigits,
+                                      ),
+                                    })}
+                                  </BrandStatusPill>
+                                ) : null,
+                              extra:
+                                bundle.components.length > 0 ? (
+                                  <p className="mt-1 text-brand-meta text-brand-ink-3">
+                                    {sf('event.bundleIncludes', {
+                                      items: bundle.components
+                                        .map((c) => `${c.quantity}x ${c.label}`)
+                                        .join(', '),
+                                    })}
+                                  </p>
+                                ) : null,
+                              price: money(
+                                bundle.priceFromMinor,
+                                bundle.currency,
+                                undefined,
+                                cardFractionDigits,
+                              ),
+                              value: bundleQty[bundle.id] ?? 0,
+                              max: bundle.maxPerOrder,
+                              disabled: false,
+                              onChange: (n) => setBundleQty((p) => ({ ...p, [bundle.id]: n })),
+                            }),
+                          )}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Above the breakdown, because it can change what the breakdown says. */}
+                    {!event.isFree && !dateSoldOut && (
+                      <div className="mt-6">
+                        <BuyerRegionField
+                          value={buyerRegion}
+                          onChange={(v) => {
+                            setRegionTouched(true);
+                            setBuyerRegion(v);
+                          }}
+                          prefilled={Boolean(user?.lastBuyerRegion) && !regionTouched}
+                          country={event.venue?.country}
+                          // Translated: the field's English defaults showed on French Indian pages (QA).
+                          label={sf('checkout.buyerRegionLabel')}
+                          hint={sf('checkout.buyerRegionHint')}
+                          noneLabel={sf('checkout.buyerRegionNone')}
+                          prefilledNote={sf('checkout.buyerRegionPrefilled')}
+                        />
+                      </div>
+                    )}
+
+                    {!dateSoldOut && (
+                      <div className="mt-6">
                         <PriceBreakdown
                           tone="reservation"
                           ticketsLabel={ticketsLabel}
                           free={event.isFree}
                           quote={quoteQ.data?.fees}
                           loading={quoteQ.isFetching}
-                          fallbackTotalMinor={ticketSubtotal}
-                          fallbackCurrency={zoneTicketTypes[0]?.currency}
-                          fractionDigits={cardFractionDigits}
-                        />
-                        {(guest.asGuest || guest.needsContact) && (
-                          <GuestBuyerFields
-                            state={guest}
-                            variant={guest.asGuest ? 'guest' : 'account'}
-                          />
-                        )}
-                        {error && (
-                          <p role="alert" className="text-brand-meta text-brand-critical">
-                            {error}
-                          </p>
-                        )}
-                        <BrandButton
-                          size="lg"
-                          className="w-full uppercase tracking-[0.08em]"
-                          disabled={
-                            zoneTicketTypes.every(
-                              (ticketType) => (qty[ticketType.id] ?? 0) === 0,
-                            ) || book.isPending
-                          }
-                          aria-busy={book.isPending || undefined}
-                          onClick={() => startBooking(false)}
-                        >
-                          {reserveContent(book.isPending)}
-                        </BrandButton>
-                      </>
-                    )}
-                  </div>
-                )
-              ) : (
-                <>
-                  {chooserTickets.length > 0 && (
-                    <div className="mt-5">
-                      <TicketTypeChooser
-                        name={`ticket-type-${session!.id}`}
-                        tickets={chooserTickets}
-                        selectedId={selectedId}
-                        qty={qty}
-                        onSelect={setChosenTicket}
-                        onQuantity={setTicketQuantity}
-                      />
-                    </div>
-                  )}
-
-                  {/* Upsell: add-ons (v1.3) */}
-                  {addOns.length > 0 && !dateSoldOut && (
-                    <div className="mt-6">
-                      <p className={BRAND_EYEBROW}>{sf('event.enhance')}</p>
-                      <ul className="mt-3 divide-y divide-brand-line">
-                        {addOns.map((a) =>
-                          ticketRow({
-                            id: a.id,
-                            name: a.name,
-                            meta: a.soldOut ? (
-                              <BrandStatusPill status="neutral">
-                                {tx('state.soldOut')}
-                              </BrandStatusPill>
-                            ) : null,
-                            price: money(a.priceMinor, a.currency, undefined, cardFractionDigits),
-                            value: addOnQty[a.id] ?? 0,
-                            max: Math.max(
-                              0,
-                              a.remaining === null
-                                ? a.maxPerOrder
-                                : Math.min(a.maxPerOrder, a.remaining),
-                            ),
-                            disabled: a.soldOut,
-                            onChange: (n) => setAddOnQty((p) => ({ ...p, [a.id]: n })),
-                          }),
-                        )}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Cross-sell: bundles (v1.3) */}
-                  {bundles.length > 0 && !dateSoldOut && (
-                    <div className="mt-6">
-                      <p className={BRAND_EYEBROW}>{sf('event.bundlesHeading')}</p>
-                      <ul className="mt-3 divide-y divide-brand-line">
-                        {bundles.map((bundle) =>
-                          ticketRow({
-                            id: bundle.id,
-                            name: bundle.name,
-                            meta:
-                              bundle.savingsMinor > 0 ? (
-                                <BrandStatusPill status="positive">
-                                  {sf('event.bundleSave', {
-                                    amount: money(
-                                      bundle.savingsMinor,
-                                      bundle.currency,
-                                      undefined,
-                                      cardFractionDigits,
-                                    ),
-                                  })}
-                                </BrandStatusPill>
-                              ) : null,
-                            extra:
-                              bundle.components.length > 0 ? (
-                                <p className="mt-1 text-brand-meta text-brand-ink-3">
-                                  {sf('event.bundleIncludes', {
-                                    items: bundle.components
-                                      .map((c) => `${c.quantity}x ${c.label}`)
-                                      .join(', '),
-                                  })}
-                                </p>
-                              ) : null,
-                            price: money(
-                              bundle.priceFromMinor,
-                              bundle.currency,
-                              undefined,
-                              cardFractionDigits,
-                            ),
-                            value: bundleQty[bundle.id] ?? 0,
-                            max: bundle.maxPerOrder,
-                            disabled: false,
-                            onChange: (n) => setBundleQty((p) => ({ ...p, [bundle.id]: n })),
-                          }),
-                        )}
-                      </ul>
-                    </div>
-                  )}
-
-                  {/* Above the breakdown, because it can change what the breakdown says. */}
-                  {!event.isFree && !dateSoldOut && (
-                    <div className="mt-6">
-                      <BuyerRegionField
-                        value={buyerRegion}
-                        onChange={(v) => {
-                          setRegionTouched(true);
-                          setBuyerRegion(v);
-                        }}
-                        prefilled={Boolean(user?.lastBuyerRegion) && !regionTouched}
-                        country={event.venue?.country}
-                        // Translated: the field's English defaults showed on French Indian pages (QA).
-                        label={sf('checkout.buyerRegionLabel')}
-                        hint={sf('checkout.buyerRegionHint')}
-                        noneLabel={sf('checkout.buyerRegionNone')}
-                        prefilledNote={sf('checkout.buyerRegionPrefilled')}
-                      />
-                    </div>
-                  )}
-
-                  {!dateSoldOut && (
-                    <div className="mt-6">
-                      <PriceBreakdown
-                        tone="reservation"
-                        ticketsLabel={ticketsLabel}
-                        free={event.isFree}
-                        quote={quoteQ.data?.fees}
-                        loading={quoteQ.isFetching}
-                        fallbackTotalMinor={subtotal}
-                        /*
+                          fallbackTotalMinor={subtotal}
+                          /*
                           What the tickets on this page are priced in, so the total before any
                           quote matches the prices above it. Without this the breakdown had no
                           currency until a ticket was chosen, and `money()` falls back to INR --
                           so a dollar-priced event opened on a rupee total.
                         */
-                        fallbackCurrency={
-                          event.sessions.flatMap((s) => s.ticketTypes)[0]?.currency ?? undefined
-                        }
-                        // Decided above, from everything on this card - see `cardFractionDigits`.
-                        fractionDigits={cardFractionDigits}
-                      />
-                    </div>
-                  )}
+                          fallbackCurrency={
+                            event.sessions.flatMap((s) => s.ticketTypes)[0]?.currency ?? undefined
+                          }
+                          // Decided above, from everything on this card - see `cardFractionDigits`.
+                          fractionDigits={cardFractionDigits}
+                        />
+                      </div>
+                    )}
 
-                  {/*
+                    {/*
                     Name and email, for somebody with no account. Below the price and above the
                     button, which is the order the buyer reads: what it costs, who it is for,
                     then pay.
                   */}
-                  {!dateSoldOut && (guest.asGuest || guest.needsContact) && (
-                    <div className="mt-6">
-                      <GuestBuyerFields
-                        state={guest}
-                        variant={guest.asGuest ? 'guest' : 'account'}
-                      />
-                    </div>
-                  )}
+                    {!dateSoldOut && (guest.asGuest || guest.needsContact) && (
+                      <div className="mt-6">
+                        <GuestBuyerFields
+                          state={guest}
+                          variant={guest.asGuest ? 'guest' : 'account'}
+                        />
+                      </div>
+                    )}
 
-                  {error && (
-                    <p role="alert" className="mt-4 text-brand-meta text-brand-critical">
-                      {error}
-                    </p>
-                  )}
-                  {/* Nothing to continue to when nothing is left; the notice above says so. */}
-                  {!dateSoldOut && (
-                    <div id={CONTINUE_ANCHOR_ID} className="mt-6">
-                      <BrandButton
-                        size="lg"
-                        className="w-full uppercase tracking-[0.08em]"
-                        aria-busy={(book.isPending && !payWithCash) || undefined}
-                        disabled={
-                          totalQty === 0 || book.isPending || sessionStarted || blockedByPayments
-                        }
-                        onClick={() => startBooking(false)}
-                      >
-                        {reserveContent(book.isPending && !payWithCash)}
-                      </BrandButton>
-                    </div>
-                  )}
+                    {error && (
+                      <p role="alert" className="mt-4 text-brand-meta text-brand-critical">
+                        {error}
+                      </p>
+                    )}
+                    {/* Nothing to continue to when nothing is left; the notice above says so. */}
+                    {!dateSoldOut && (
+                      <div id={CONTINUE_ANCHOR_ID} className="mt-6">
+                        <BrandButton
+                          size="lg"
+                          className="w-full uppercase tracking-[0.08em]"
+                          aria-busy={(book.isPending && !payWithCash) || undefined}
+                          disabled={
+                            totalQty === 0 || book.isPending || sessionStarted || blockedByPayments
+                          }
+                          onClick={() => startBooking(false)}
+                        >
+                          {reserveContent(book.isPending && !payWithCash)}
+                        </BrandButton>
+                      </div>
+                    )}
 
-                  {/*
+                    {/*
                     Offered only when the organizer takes cash, and never for a free event
                     where there is nothing to collect. A second BUTTON rather than a radio
                     group: the choice is the action, and making somebody pick an option and
                     then press Continue is a step that earns nothing.
                   */}
-                  {event.cashAccepted && !event.isFree && !dateSoldOut && (
-                    <>
-                      <BrandButton
-                        variant="secondary"
-                        size="lg"
-                        className="mt-3 w-full"
-                        aria-busy={(book.isPending && payWithCash) || undefined}
-                        disabled={totalQty === 0 || book.isPending || sessionStarted}
-                        onClick={() => startBooking(true)}
-                      >
-                        {b('payAtVenue')}
-                      </BrandButton>
-                      <p className="mt-2 text-brand-meta text-brand-ink-3">{b('payAtVenueHint')}</p>
-                    </>
-                  )}
-                </>
-              )}
-              {terms.hasTerms && !sessionStarted && <TermsAgreeNote onOpen={terms.open} />}
-            </section>
+                    {event.cashAccepted && !event.isFree && !dateSoldOut && (
+                      <>
+                        <BrandButton
+                          variant="secondary"
+                          size="lg"
+                          className="mt-3 w-full"
+                          aria-busy={(book.isPending && payWithCash) || undefined}
+                          disabled={totalQty === 0 || book.isPending || sessionStarted}
+                          onClick={() => startBooking(true)}
+                        >
+                          {b('payAtVenue')}
+                        </BrandButton>
+                        <p className="mt-2 text-brand-meta text-brand-ink-3">
+                          {b('payAtVenueHint')}
+                        </p>
+                      </>
+                    )}
+                  </>
+                )}
+                {terms.hasTerms && !sessionStarted && <TermsAgreeNote onOpen={terms.open} />}
+              </section>
+            )}
           </div>
         </div>
       </div>
 
       <StickyContinue
         mode={
-          !session?.seatBased && !sessionStarted && !dateSoldOut && totalQty > 0
-            ? 'continue'
-            : !eventSoldOut && futureSessions.length > 0
-              ? 'jump'
-              : 'hidden'
+          event.ended
+            ? 'hidden'
+            : !session?.seatBased && !sessionStarted && !dateSoldOut && totalQty > 0
+              ? 'continue'
+              : !eventSoldOut && futureSessions.length > 0
+                ? 'jump'
+                : 'hidden'
         }
         count={totalQty}
         total={quotedTotal}
@@ -1721,8 +1795,29 @@ export function EventDetailPage() {
         onContinue={() => startBooking(false)}
       />
 
+      {/*
+        An ended event: upcoming events to go to instead (same organizer, then city, then
+        category). Left out entirely when there is none.
+      */}
+      {event.ended && alternatives.data && alternatives.data.length > 0 ? (
+        <section
+          aria-labelledby="alternatives-heading"
+          data-testid="event-ended-alternatives"
+          className="mx-auto mt-20 max-w-6xl space-y-6 border-t border-brand-line px-4 pt-12 sm:px-6 lg:px-10"
+        >
+          <h2 id="alternatives-heading" className="font-brand-display text-brand-d2 text-brand-ink">
+            {sf('event.endedAlternatives')}
+          </h2>
+          <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+            {alternatives.data.map((rec) => (
+              <BrandEventCard key={rec.id} event={rec} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {/* You might also like — recommendations seeded by this event. */}
-      {recommendations.isLoading ? (
+      {event.ended ? null : recommendations.isLoading ? (
         <section className="mx-auto mt-20 max-w-6xl space-y-4 px-4 sm:px-6 lg:px-10">
           <h2 className="font-brand-display text-brand-d2 text-brand-ink">
             {sf('event.recommendations')}

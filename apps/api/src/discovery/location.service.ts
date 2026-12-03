@@ -71,6 +71,17 @@ export function discoveryCountry(
   return { name: market.name, code: market.code };
 }
 
+/** A city with at least one venue on the platform (see `LocationService.knownCities`). */
+export interface KnownCity {
+  city: string;
+  /** The market's name ("India"). */
+  country: string;
+  /** ISO 3166-1 alpha-2 of `country`. */
+  countryCode: string;
+  /** The states or provinces its venues are in, so two same-named places can be told apart. */
+  regions: string[];
+}
+
 export interface SellableCity {
   city: string;
   /** The market's name ("India"), never the spelling a venue happened to store. */
@@ -252,6 +263,63 @@ export class LocationService {
   }
 
   /** Every sellable city, cached. The filtered view above is derived from this one list. */
+  /**
+   * The cities of one country that have a venue on the platform, whether or not anything is
+   * on there now: the cities a city landing page may exist for.
+   *
+   * Owner rule (SEO review, 2026-12): "Do not create thousands of empty or thin city pages."
+   * A city with no venue at all is a 404 on the storefront, not an empty page. A venue counts
+   * once it has hosted an event that went out to the public (`publishedAt` set) and is not
+   * online-only, so a venue somebody typed into a draft that never went live does not make a
+   * page, and an online event's "venue" (a time zone, not a place) never does.
+   *
+   * Only names: the same public facts the event pages already print. Cached like `cities`.
+   */
+  async knownCities(country: string): Promise<KnownCity[]> {
+    const market = discoveryCountry(country);
+    if (!market) return [];
+    const all = await this.cache.getOrSet(
+      'location:known-cities',
+      CITIES_CACHE_TTL_SECONDS,
+      async () => {
+        const venues = await this.prisma.venue.findMany({
+          where: {
+            events: {
+              some: {
+                publishedAt: { not: null },
+                attendanceMode: { not: AttendanceMode.ONLINE },
+              },
+            },
+          },
+          select: { city: true, country: true, region: true },
+        });
+        const byCity = new Map<string, KnownCity>();
+        for (const v of venues) {
+          const where = discoveryCountry(v.country);
+          const city = v.city?.trim();
+          if (!where || !city) continue;
+          const key = `${where.code}|${fold(city)}`;
+          const region = v.region?.trim() || null;
+          const existing = byCity.get(key);
+          if (existing) {
+            if (region && !existing.regions.includes(region)) existing.regions.push(region);
+          } else {
+            byCity.set(key, {
+              city,
+              country: where.name,
+              countryCode: where.code,
+              regions: region ? [region] : [],
+            });
+          }
+        }
+        return [...byCity.values()]
+          .map((c) => ({ ...c, regions: [...c.regions].sort() }))
+          .sort((a, b) => a.city.localeCompare(b.city));
+      },
+    );
+    return all.filter((c) => c.countryCode === market.code);
+  }
+
   private async allCities(): Promise<SellableCity[]> {
     return this.cache.getOrSet('location:cities', CITIES_CACHE_TTL_SECONDS, async () => {
       /*

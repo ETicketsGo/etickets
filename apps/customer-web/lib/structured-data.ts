@@ -101,6 +101,8 @@ export interface EventForStructuredData {
   slug: string;
   description?: string | null;
   isFree?: boolean;
+  /** The event is over. Its page has no Event markup: nothing there is on sale. */
+  ended?: boolean;
   imagePath?: string | null;
   imageVariants?: Partial<Record<string, string>> | null;
   venue?: {
@@ -243,7 +245,8 @@ export function buildEventJsonLd(
   ctx: { pageUrl: string; apiUrl: string; maxSessions?: number },
 ): JsonLd[] {
   const sessions = (event.sessions ?? []).slice(0, ctx.maxSessions ?? 10);
-  if (!event.title || sessions.length === 0) return [];
+  // An ended event gets none: Event markup there would read as a date you can still go to.
+  if (!event.title || event.ended || sessions.length === 0) return [];
 
   const images = [
     ...new Set(
@@ -441,5 +444,18 @@ export function buildBreadcrumbJsonLd(items: { name: string; url: string }[]): J
       name: item.name,
       item: item.url,
     })),
+  };
+}
+
+/**
+ * The events a list page shows, in the order it shows them, as an ItemList of their URLs.
+ * Each URL is an event page with its own Event markup; nothing about the events is repeated
+ * here, so this can never disagree with them.
+ */
+export function buildItemListJsonLd(urls: string[]): JsonLd {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    itemListElement: urls.map((url, i) => ({ '@type': 'ListItem', position: i + 1, url })),
   };
 }

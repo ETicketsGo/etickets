@@ -37,6 +37,13 @@ const CUSTOMER_PUBLIC = [
   '/docs',
   '/docs/api',
   '/events',
+  /*
+    City landing pages (/events/<country code>/<city>): two seeded Indian cities, so both the
+    list and the few-or-no-events (noindex) state are scanned, whichever the seed leaves each
+    in. A city with no venue at all is a 404, which the not-found routes already cover.
+  */
+  '/events/in/bengaluru',
+  '/events/in/mumbai',
   '/explore',
   '/faq',
   '/features',

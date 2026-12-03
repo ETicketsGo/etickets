@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { cityPagePaths, type CityEvent } from './city-pages';
 import { languageAlternates } from './seo';
 
 /**
@@ -13,6 +14,9 @@ import { languageAlternates } from './seo';
  *   date still to come and only films with a bookable show, so unpublished, paused, private
  *   or finished items never reach this file. An item the API labels as DEMO or TEST content
  *   (outside production only) is left out too.
+ * - A city page that is not indexed. City pages are listed from the same event rows, so a
+ *   city is listed only while at least three published, upcoming, in-person events are there
+ *   (MIN_INDEXABLE_CITY_EVENTS in city-pages.ts); below that its page is noindex.
  * - A `lastModified` we do not know. It used to be "now" for every page on every request,
  *   which tells a crawler everything changed all the time and so means nothing.
  */
@@ -68,6 +72,9 @@ interface CatalogueItem {
   contentLabel?: string | null;
 }
 
+/** A row of the public event listing, as far as the sitemap reads it. */
+type EventRow = CatalogueItem & Partial<Omit<CityEvent, 'slug'>>;
+
 type Fetcher = (url: string) => Promise<Response>;
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._~-]*$/;
@@ -82,24 +89,38 @@ async function getJson(fetcher: Fetcher, url: string): Promise<unknown> {
   return res.json();
 }
 
-/** Slugs of published, upcoming events, page by page, up to the cap. Empty on any failure. */
-export async function publicEventSlugs(apiUrl: string, fetcher: Fetcher): Promise<string[]> {
-  const slugs: string[] = [];
+/** Published, upcoming, listable events, page by page, up to the cap. Empty on any failure. */
+export async function publicEventRows(apiUrl: string, fetcher: Fetcher): Promise<EventRow[]> {
+  const found: EventRow[] = [];
   try {
     for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
       const body = (await getJson(
         fetcher,
         `${apiUrl}/public/events?page=${page}&pageSize=${EVENT_PAGE_SIZE}`,
-      )) as { data?: CatalogueItem[]; meta?: { totalPages?: number } };
+      )) as { data?: EventRow[]; meta?: { totalPages?: number } };
       const rows = Array.isArray(body?.data) ? body.data : [];
-      slugs.push(...rows.filter(usable).map((r) => r.slug));
+      found.push(...rows.filter((r) => usable(r)));
       const totalPages = Number(body?.meta?.totalPages ?? 1);
       if (rows.length === 0 || page >= totalPages) break;
     }
   } catch {
     // Keep what was read before the failure; the static pages still go out.
   }
-  return [...new Set(slugs)];
+  return found;
+}
+
+/** Slugs of published, upcoming events, page by page, up to the cap. Empty on any failure. */
+export async function publicEventSlugs(apiUrl: string, fetcher: Fetcher): Promise<string[]> {
+  return [...new Set((await publicEventRows(apiUrl, fetcher)).map((r) => r.slug!))];
+}
+
+/** The city pages worth indexing (three or more upcoming events), from the same rows. */
+export function cityPathsFrom(rows: EventRow[]): string[] {
+  return cityPagePaths(
+    rows.filter((r): r is EventRow & CityEvent =>
+      Boolean(r.slug && r.venue?.city && r.venue.country && r.nextSessionAt),
+    ),
+  );
 }
 
 /** Slugs of published films with a bookable show. Empty on any failure. */
@@ -156,16 +177,20 @@ export async function buildSitemap(input: {
     };
   });
 
-  const [events, movies] = await Promise.all([
-    publicEventSlugs(input.apiUrl, input.fetcher),
+  const [rows, movies] = await Promise.all([
+    publicEventRows(input.apiUrl, input.fetcher),
     publicMovieSlugs(input.apiUrl, input.fetcher),
   ]);
+  const events = [...new Set(rows.map((r) => r.slug!))];
   const eventEntries = events.map((slug) =>
     entry(siteUrl, `/events/${slug}`, { changeFrequency: 'daily', priority: 0.8 }),
+  );
+  const cityEntries = cityPathsFrom(rows).map((path) =>
+    entry(siteUrl, path, { changeFrequency: 'daily', priority: 0.7 }),
   );
   const movieEntries = movies.map((slug) =>
     entry(siteUrl, `/movies/${slug}`, { changeFrequency: 'daily', priority: 0.8 }),
   );
 
-  return [...statics, ...eventEntries, ...movieEntries, ...blog];
+  return [...statics, ...cityEntries, ...eventEntries, ...movieEntries, ...blog];
 }

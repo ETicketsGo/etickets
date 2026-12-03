@@ -180,7 +180,7 @@ export function newRow(rows: DraftRow[], currency: string, country: string): Dra
     sourceId: null,
     from: formatMajor(from, currency),
     to: '',
-    feeType: 'FLAT',
+    feeType: 'FIXED_PER_TICKET',
     fee: '',
     percent: '',
     minFee: '',

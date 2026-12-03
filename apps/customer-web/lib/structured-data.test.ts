@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildEventJsonLd,
+  buildItemListJsonLd,
   buildOrganizationJsonLd,
   buildWebSiteJsonLd,
   isoWithOffset,
@@ -142,6 +143,12 @@ describe('majorUnits', () => {
 });
 
 describe('buildEventJsonLd', () => {
+  it('gives an event that has ended no Event markup, whatever sessions it carries', () => {
+    // Event markup on a past event would be read as a date somebody can still go to.
+    expect(buildEventJsonLd(event({ ended: true }), ctx)).toEqual([]);
+    expect(buildEventJsonLd(event({ ended: true, sessions: [] }), ctx)).toEqual([]);
+  });
+
   it('builds an Event from the API fields only', () => {
     const [ld] = buildEventJsonLd(event(), ctx);
     expect(ld).toEqual({
@@ -256,5 +263,18 @@ describe('buildEventJsonLd', () => {
   it('serialized output is valid JSON', () => {
     const out = serializeJsonLd(buildEventJsonLd(event({ description: 'a < b' }), ctx));
     expect(() => JSON.parse(out)).not.toThrow();
+  });
+});
+
+describe('buildItemListJsonLd', () => {
+  it('lists the URLs in the order shown, and nothing else', () => {
+    expect(buildItemListJsonLd([`${SITE}/events/a`, `${SITE}/events/b`])).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, url: `${SITE}/events/a` },
+        { '@type': 'ListItem', position: 2, url: `${SITE}/events/b` },
+      ],
+    });
   });
 });

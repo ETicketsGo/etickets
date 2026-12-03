@@ -43,6 +43,7 @@
     "venueHeading": "Venue",
     "organizerHeading": "Organizer",
     "getDirections": "Get directions",
+    "moreInCity": "More events in {city}",
     "selectTickets": "Select tickets",
     "platformFee": "Platform fee",
     "platformFeeInclusive": "Platform fee (incl. {rate} GST)",
@@ -85,6 +86,12 @@
     "feeBreakdownNote": "The booking fee is ours. Payment processing is what the card or UPI network charges to move the money.",
     "notFoundTitle": "Event not found",
     "notFoundHint": "This event may have ended or been removed.",
+    "endedTitle": "This event has ended",
+    "endedOn": "It ended on {date}. Tickets are no longer on sale.",
+    "endedHint": "Tickets are no longer on sale.",
+    "endedBrowse": "Find upcoming events",
+    "endedMoreFrom": "More from {organizer}",
+    "endedAlternatives": "Upcoming events you might like",
     "loadError": "We couldn't load this event. Please try again.",
     "about": "About this event",
     "viewProfile": "View profile",
@@ -1299,5 +1306,25 @@
       "body": "Your refund of {amount} is taking longer than it should. Our team has been told and is sorting it out. Contact support if you have any questions, quoting the reference below."
     },
     "refundRef": "Refund reference: {refundId}"
+  },
+  "cityPage": {
+    "eyebrow": "Events by city",
+    "heading": "Events in {city}",
+    "metaTitle": "Events in {city}, {country}",
+    "summary": "{count, plural, one {# upcoming event} other {# upcoming events}} in {city}, {country}.",
+    "metaDescription": "{count, plural, one {# upcoming event} other {# upcoming events}} in {city}, {country}: {categories}. See dates and venues and book tickets on ETicketsGo.",
+    "metaDescriptionEmpty": "There are no upcoming events in {city}, {country} on ETicketsGo right now.",
+    "factsLabel": "Events in {city} at a glance",
+    "countLabel": "Upcoming events",
+    "datesLabel": "Dates",
+    "dateRange": "{from} to {to}",
+    "categoriesLabel": "Categories",
+    "venuesLabel": "Venues",
+    "tally": "{name} ({count})",
+    "listHeading": "Upcoming events in {city}",
+    "emptyTitle": "No upcoming events in {city}",
+    "emptyHint": "Nothing is on sale in {city} right now. Look at events in other places.",
+    "browseAll": "Browse all events",
+    "moreShown": "Showing the first {shown} events."
   }
 }
