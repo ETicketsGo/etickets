@@ -212,11 +212,40 @@ export function maskOpsRecipient(email: string): string {
 
 /** Comma-separated list, trimmed, anything that is not shaped like an address dropped. */
 export function parseOpsAlertEmails(raw: string | undefined | null): string[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+  return readOpsAlertEmails(raw).recipients;
+}
+
+/**
+ * The recipient list, plus how many entries were left out, so a typo in the variable shows.
+ *
+ * More recipients are added by editing OPS_ALERT_EMAILS (comma or semicolon separated); no code
+ * change. Addresses compare without case, so one inbox listed twice is mailed once.
+ */
+export function readOpsAlertEmails(raw: string | undefined | null): {
+  recipients: string[];
+  invalid: number;
+  duplicates: number;
+} {
+  const recipients: string[] = [];
+  const seen = new Set<string>();
+  let invalid = 0;
+  let duplicates = 0;
+  for (const part of (raw ?? '').split(/[,;]/)) {
+    const s = part.trim();
+    if (!s) continue;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) {
+      invalid += 1;
+      continue;
+    }
+    const key = s.toLowerCase();
+    if (seen.has(key)) {
+      duplicates += 1;
+      continue;
+    }
+    seen.add(key);
+    recipients.push(s);
+  }
+  return { recipients, invalid, duplicates };
 }
 
 /**
@@ -248,6 +277,7 @@ export function parseOpsAlertEmails(raw: string | undefined | null): string[] {
 export class OpsAlertService implements OnModuleInit {
   private readonly logger = new Logger('OpsAlert');
   private readonly recipients: string[];
+  private readonly ignoredRecipients: { invalid: number; duplicates: number };
   private readonly appEnv: string;
   /** Used when Redis is absent or refusing: per-process, so a restart forgets. */
   private readonly memory = new Map<string, { gateUntil: number; count: number }>();
@@ -261,12 +291,30 @@ export class OpsAlertService implements OnModuleInit {
     /** For tests: a fixed clock. */
     @Optional() @Inject('OPS_ALERT_CLOCK') private readonly now: () => number = Date.now,
   ) {
-    this.recipients = parseOpsAlertEmails(this.config?.get<string>('OPS_ALERT_EMAILS'));
+    const parsed = readOpsAlertEmails(this.config?.get<string>('OPS_ALERT_EMAILS'));
+    this.recipients = parsed.recipients;
+    this.ignoredRecipients = { invalid: parsed.invalid, duplicates: parsed.duplicates };
     this.appEnv = this.config?.get<string>('APP_ENV') ?? 'LOCAL';
   }
 
   onModuleInit(): void {
     const s = this.describe();
+    const { invalid, duplicates } = this.ignoredRecipients;
+    // Counts only, never an address: this line ships to a log service.
+    const ignored = [
+      invalid ? `${invalid} not an email address` : '',
+      duplicates ? `${duplicates} duplicate` : '',
+    ].filter(Boolean);
+    this.logger.log(
+      `Ops alerts: ${this.recipients.length} recipient(s)` +
+        (ignored.length ? `; ignored ${ignored.join(', ')}` : '') +
+        '.',
+    );
+    if (invalid) {
+      this.logger.warn(
+        `OPS_ALERT_EMAILS has ${invalid} entry(ies) that are not email addresses; they get no alerts.`,
+      );
+    }
     if (!s.configured) {
       // Once at boot, so a deployment without alerting says so where it starts.
       this.logger.warn(`Ops alerts are not configured: ${s.reason}`);

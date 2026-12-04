@@ -3,6 +3,7 @@ import {
   DEFAULT_THROTTLE_MS,
   OpsAlertService,
   parseOpsAlertEmails,
+  readOpsAlertEmails,
   redactForOps,
   type OpsAlert,
 } from './ops-alert.service';
@@ -145,6 +146,52 @@ describe('OpsAlertService - not configured', () => {
     const warn = jest.spyOn(Logger.prototype, 'warn');
     make({}).service.onModuleInit();
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/Ops alerts are not configured/));
+  });
+});
+
+describe('OpsAlertService - several recipients, configured without code', () => {
+  it('mails an inbox listed twice only once', async () => {
+    const { transport, sent } = fakeTransport('ses');
+    const { service } = make({ emails: 'ops@eticketsgo.test; OPS@eticketsgo.test', transport });
+    const result = await service.notify(signatureAlert);
+    expect(sent.map((s) => s.toEmail)).toEqual(['ops@eticketsgo.test']);
+    expect(result.delivered).toBe(1);
+  });
+
+  it('still reaches the second recipient when the first send fails', async () => {
+    const delivered: string[] = [];
+    const transport = {
+      name: 'ses',
+      send: jest.fn(async (m: { toEmail: string }) => {
+        if (m.toEmail.startsWith('first')) throw new Error('SES refused the address');
+        delivered.push(m.toEmail);
+        return { provider: 'ses', providerMessageId: 'm-1' };
+      }),
+    };
+    const { service } = make({
+      emails: 'first@eticketsgo.test, second@eticketsgo.test',
+      transport: transport as never,
+    });
+    const result = await service.notify(signatureAlert);
+    expect(transport.send).toHaveBeenCalledTimes(2);
+    expect(delivered).toEqual(['second@eticketsgo.test']);
+    expect(result).toMatchObject({ raised: true, delivered: 1 });
+  });
+
+  it('says at boot how many recipients it has, never who they are', () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+    const { transport } = fakeTransport('ses');
+    make({
+      emails: 'a@eticketsgo.test, b@eticketsgo.test, A@eticketsgo.test, typo',
+      transport,
+    }).service.onModuleInit();
+    const line = log.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(line).toContain(
+      'Ops alerts: 2 recipient(s); ignored 1 not an email address, 1 duplicate.',
+    );
+    expect(line).not.toMatch(/@/);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/1 entry\(ies\) that are not email/));
   });
 });
 
@@ -358,6 +405,15 @@ describe('helpers', () => {
   it('parses a comma-separated list and drops anything that is not an address', () => {
     expect(parseOpsAlertEmails(' a@x.io, ,not-an-address, b@y.co ')).toEqual(['a@x.io', 'b@y.co']);
     expect(parseOpsAlertEmails(undefined)).toEqual([]);
+  });
+
+  it('adds recipients by configuration alone: commas or semicolons, duplicates mailed once', () => {
+    expect(readOpsAlertEmails('ops@x.io; Second@y.co, OPS@x.io,  ,bad, second@Y.co')).toEqual({
+      recipients: ['ops@x.io', 'Second@y.co'],
+      invalid: 1,
+      duplicates: 2,
+    });
+    expect(readOpsAlertEmails('')).toEqual({ recipients: [], invalid: 0, duplicates: 0 });
   });
 
   it('keeps one line and caps length', () => {
