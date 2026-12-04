@@ -125,7 +125,8 @@ function setup(sc: Scenario) {
             registeredCountry: 'India',
             registeredRegion: 'Andhra Pradesh',
             cashPaymentsEnabled: false,
-            status: 'ACTIVE',
+            // The only status that sells (organizations/public-organizer.ts).
+            status: 'APPROVED',
             name: 'Org',
           },
         },

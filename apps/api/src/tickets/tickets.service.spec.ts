@@ -2,6 +2,7 @@ import { TicketsService } from './tickets.service';
 import { QrService } from './qr.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RequestUser } from '../common/decorators';
+import { organizerStatusFilters } from '../organizations/test-support/organizer-status-filter';
 
 const USER: RequestUser = {
   id: 'user-1',
@@ -303,5 +304,42 @@ describe('TicketsService — a transferred ticket', () => {
         some: { kind: 'TRANSFER', status: 'ACCEPTED', acceptedByUserId: 'user-2' },
       },
     });
+  });
+});
+
+/*
+  Owner rule (2026-12): a suspended organizer is hidden from the public, but their customers keep
+  their tickets. The wallet, the ticket page and a guest's tickets are read by owner or booking,
+  never through the public catalogue, and none of them may start filtering on the organizer's
+  status - a ticket bought before a suspension still has to get its holder through the door
+  (whether the organizer can still scan it is the check-in rule, unchanged here).
+*/
+describe("TicketsService - a suspended organizer's customers keep their tickets", () => {
+  const suspended = () => {
+    const base = row();
+    return row({
+      eventSession: {
+        ...base.eventSession,
+        event: { ...base.eventSession.event, organization: { status: 'SUSPENDED' } },
+      },
+    });
+  };
+
+  it('the wallet still lists the ticket with its QR, and no query asks about the organizer', async () => {
+    const { svc, findMany } = setup([suspended()]);
+    const [t] = await svc.wallet(USER);
+    expect(t.qrDataUrl).not.toBeNull();
+    expect(organizerStatusFilters({ findMany })).toEqual([]);
+  });
+
+  it('a guest booking link still returns the tickets with their QR', async () => {
+    const guestRow = row({ booking: { reference: 'ETG-IND-2026-000043', userId: null } });
+    const { svc, findMany } = setup([
+      { ...suspended(), booking: guestRow.booking, attendeeUserId: null } as never,
+    ]);
+    const tickets = await svc.ticketsForGuestBooking('bk_abc123DEF');
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0].qrDataUrl).not.toBeNull();
+    expect(organizerStatusFilters({ findMany })).toEqual([]);
   });
 });

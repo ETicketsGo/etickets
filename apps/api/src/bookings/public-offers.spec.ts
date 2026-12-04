@@ -19,7 +19,11 @@ function setup(coupons: Record<string, unknown>[]) {
   const findMany = jest.fn().mockResolvedValue(coupons);
   const prisma = {
     eventSession: {
-      findUnique: jest.fn().mockResolvedValue({ event: { organizationId: 'org-1' } }),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({
+          event: { organizationId: 'org-1', organization: { status: 'APPROVED' } },
+        }),
     },
     coupon: { findMany },
   };

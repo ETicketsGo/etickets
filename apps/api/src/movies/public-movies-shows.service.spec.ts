@@ -10,6 +10,7 @@ import { AdvertisedPriceService } from '../pricing/advertised-price.service';
 const PUBLISHED_MOVIE = {
   id: 'mv_1',
   organizationId: 'org_1',
+  organization: { status: 'APPROVED' },
   title: 'Skyfront Protocol',
   slug: 'skyfront-protocol',
   synopsis: 'A film.',

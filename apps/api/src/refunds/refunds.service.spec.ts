@@ -10,6 +10,7 @@ import { OrgAccessService } from '../tenancy/org-access.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { MetricsService } from '../metrics/metrics.service';
+import { organizerStatusFilters } from '../organizations/test-support/organizer-status-filter';
 
 const ADMIN: RequestUser = {
   id: 'admin-1',
@@ -912,4 +913,49 @@ describe('RefundsService.request - platform staff on a customer booking', () => 
       );
     });
   }
+});
+
+/*
+  Owner rule (2026-12): suspending an organizer hides them from the public and stops new sales,
+  but "preserve existing customers' ticket access, refund rights, order history and authorized
+  support access". Nothing on the refund path may start reading the organizer's status: a
+  suspension is exactly when a buyer is most likely to want their money back.
+*/
+describe("RefundsService - a suspended organizer's customers keep their refund rights", () => {
+  const suspendedEvent = { organization: { status: 'SUSPENDED' } };
+
+  it('the buyer can still request a refund, and no query asks about the organizer status', async () => {
+    const { service, prisma } = setupRequest({
+      bookingTickets: [{ id: 'tk1', status: TicketStatus.ACTIVE, ticketTypeId: 't1' }],
+      items: [{ ticketTypeId: 't1', unitPriceMinor: 5000 }],
+      asBuyer: true,
+    });
+    const booking = await prisma.booking.findUnique.getMockImplementation()?.();
+    prisma.booking.findUnique.mockResolvedValue({ ...booking, event: suspendedEvent });
+
+    await service.request(BOOKING_BUYER, { bookingId: 'b1' } as never);
+
+    expect(prisma.refund.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ amountMinor: 5000 }) }),
+    );
+    expect(organizerStatusFilters(prisma)).toEqual([]);
+  });
+
+  it('staff can still approve it and the provider refund is made', async () => {
+    const { service, prisma, payments, tx } = setupProcess({ approveClaimCount: 1 });
+    const booking = await prisma.booking.findUnique.getMockImplementation()?.();
+    prisma.booking.findUnique.mockResolvedValue({
+      ...booking,
+      event: { ...booking.event, ...suspendedEvent },
+    });
+
+    await service.process(ADMIN, 'rf-1', 'APPROVE');
+
+    expect(payments.refundPayment).toHaveBeenCalledTimes(1);
+    expect(tx.ticket.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: TicketStatus.REFUNDED } }),
+    );
+    expect(organizerStatusFilters(prisma)).toEqual([]);
+    expect(organizerStatusFilters(tx)).toEqual([]);
+  });
 });

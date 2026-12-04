@@ -10,6 +10,7 @@ import { RefundsService } from '../refunds/refunds.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { BookingStatus, TicketStatus } from '@eticketsgo/shared-types';
 import type { RequestUser } from '../common/decorators';
+import { organizerStatusFilters } from '../organizations/test-support/organizer-status-filter';
 
 /**
  * What a guest can now do, and what a forwarded link still cannot.
@@ -840,5 +841,52 @@ describe('after a claim the booking is an ordinary account booking', () => {
     await expect(controller.get(ACCOUNT, 'rc-1')).resolves.toEqual(DOCUMENT);
     // Allowed as the BUYER, not by falling through to an organization membership check.
     expect(assertMember).not.toHaveBeenCalled();
+  });
+});
+
+/*
+  Owner rule (2026-12): a suspended organizer is hidden from the public and sells nothing new,
+  but their customers keep their booking, tickets, receipts and refund rights. A guest has only
+  the emailed link, so every route behind it must keep answering for a suspended organizer's
+  booking, and none may start filtering on the organizer's status.
+*/
+describe("a suspended organizer's guest buyers keep their emailed link", () => {
+  const suspendedBooking = () => ({
+    ...viewable(null),
+    event: { ...viewable(null).event, organization: { status: 'SUSPENDED' } },
+  });
+
+  it('the link still opens the booking', async () => {
+    const { service, prisma } = setup({
+      accessRow: access(LIVE_TOKEN),
+      booking: suspendedBooking() as never,
+    });
+    await expect(service.viewByAccessToken(LIVE_TOKEN)).resolves.toMatchObject({
+      reference: 'ETG-IND-2026-000123',
+    });
+    expect(organizerStatusFilters(prisma)).toEqual([]);
+  });
+
+  it('the link still hands over the receipt', async () => {
+    const { service, prisma } = setup({
+      accessRow: access(LIVE_TOKEN),
+      booking: suspendedBooking() as never,
+    });
+    await expect(
+      service.receiptsByAccessToken(LIVE_TOKEN, { email: BUYER_EMAIL }),
+    ).resolves.toMatchObject({ documents: [expect.objectContaining({ id: 'rc-1' })] });
+    expect(organizerStatusFilters(prisma)).toEqual([]);
+  });
+
+  it('the link can still ask for a refund', async () => {
+    const { service, prisma, requestAsGuest } = setup({
+      accessRow: access(LIVE_TOKEN),
+      booking: suspendedBooking() as never,
+    });
+    await expect(
+      service.requestRefundByAccessToken(LIVE_TOKEN, { email: BUYER_EMAIL }),
+    ).resolves.toEqual({ id: 'rf-1' });
+    expect(requestAsGuest).toHaveBeenCalledTimes(1);
+    expect(organizerStatusFilters(prisma)).toEqual([]);
   });
 });

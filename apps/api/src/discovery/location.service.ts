@@ -11,6 +11,7 @@ import {
   REVERSE_GEOCODER,
   type ReverseGeocoder,
 } from './geocoding/reverse-geocoder';
+import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 /**
  * Where the person browsing is, and which cities we can actually sell them a ticket in.
@@ -288,6 +289,9 @@ export class LocationService {
               some: {
                 publishedAt: { not: null },
                 attendanceMode: { not: AttendanceMode.ONLINE },
+                // Hosted by an approved organizer: a city known only from a suspended (or
+                // never approved) organizer's events does not get a page.
+                organization: PUBLIC_ORGANIZER,
               },
             },
           },
@@ -329,6 +333,9 @@ export class LocationService {
       */
       const live = {
         status: EventStatus.PUBLISHED,
+        // A city with only a suspended (or not yet approved) organizer's events is not offered:
+        // picking it would open an empty page. See organizations/public-organizer.ts.
+        organization: PUBLIC_ORGANIZER,
         attendanceMode: { not: AttendanceMode.ONLINE },
         sessions: { some: { startsAt: { gte: new Date() } } },
       };

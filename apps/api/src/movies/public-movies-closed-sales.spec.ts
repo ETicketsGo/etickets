@@ -95,6 +95,7 @@ describe('closed-sales shows on the public film surfaces', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 'm',
           organizationId: 'o',
+          organization: { status: 'APPROVED' },
           status: 'PUBLISHED',
           title: 'T',
           slug: 't',

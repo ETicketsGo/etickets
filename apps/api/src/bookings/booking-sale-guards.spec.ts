@@ -189,6 +189,68 @@ describe('a suspended organizer', () => {
 
     await expect(service.quote(cart())).resolves.toMatchObject({ fees: { totalMinor: 100_000 } });
   });
+
+  /*
+    Owner rule (2026-12): a suspended organizer's events take no new bookings, on every path.
+    The refusal carries a stable code so a client can key on it, and a plain ASCII sentence.
+  */
+  it('refuses with the stable ORGANIZER_NOT_SELLING code (HTTP 409) and plain ASCII copy', async () => {
+    const { service } = setup({ organizationStatus: 'SUSPENDED' });
+
+    const err = await service.create(null, cart()).catch((e: unknown) => e);
+    const body = (err as { getResponse(): { code: string; message: string } }).getResponse();
+    expect(body.code).toBe('ORGANIZER_NOT_SELLING');
+    expect((err as { getStatus(): number }).getStatus()).toBe(409);
+    // House rule: ASCII only, no curly quotes or long dashes.
+    expect(body.message).toMatch(/^[\x20-\x7E]+$/);
+  });
+
+  it('refuses a signed-in buyer the same as a guest', async () => {
+    const { service, prisma } = setup({ organizationStatus: 'SUSPENDED' });
+    const user = { id: 'u-1', email: 'u@t.test', roles: ['CUSTOMER'] } as never;
+
+    await expect(service.create(user, cart())).rejects.toThrow(/not selling tickets/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reserved-seating cart before any seat is looked at or held', async () => {
+    const { service, prisma } = setup({ organizationStatus: 'SUSPENDED' });
+    const seated = {
+      eventSessionId: 'sess-1',
+      buyerName: 'B',
+      buyerEmail: 'b@t.test',
+      items: [{ ticketTypeId: 'tt-1', quantity: 1, seatIds: ['ckseat000000000000000001'] }],
+    } as never;
+
+    await expect(service.create(null, seated)).rejects.toThrow(/not selling tickets/);
+    // Refused at the session, before ticket types, seats or a transaction.
+    expect(prisma.ticketType.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['PENDING', 'REJECTED'])(
+    'an organizer that is %s is refused the same way (only APPROVED sells)',
+    async (organizationStatus) => {
+      const { service, prisma, pricing } = setup({ organizationStatus });
+
+      await expect(service.create(null, cart())).rejects.toThrow(/not selling tickets/);
+      await expect(service.quote(cart())).rejects.toThrow(/not selling tickets/);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(pricing.quote).not.toHaveBeenCalled();
+    },
+  );
+
+  it('publishes no discount offers for a suspended organizer session', async () => {
+    const { service, prisma } = setup();
+    (prisma.eventSession.findUnique as jest.Mock).mockResolvedValueOnce({
+      event: { organizationId: 'org-1', organization: { status: 'SUSPENDED' } },
+    });
+    const couponFindMany = jest.fn().mockResolvedValue([coupon('org-1')]);
+    (prisma.coupon as unknown as { findMany: jest.Mock }).findMany = couponFindMany;
+
+    await expect(service.publicOffers('sess-1')).resolves.toEqual([]);
+    expect(couponFindMany).not.toHaveBeenCalled();
+  });
 });
 
 describe('a discount code from another organization', () => {

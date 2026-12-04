@@ -47,6 +47,7 @@ import { OpsAlertService } from '../ops/alerts/ops-alert.service';
 import { PilotGuardService } from '../pilot/pilot-guard.service';
 import { captureNotAppliedAlert, confirmationFailedAlert } from '../ops/alerts/ops-alert-messages';
 import { recordLateCapture } from './recovery/late-capture-record';
+import { isPublicOrganizer } from '../organizations/public-organizer';
 
 /** Payment statuses that mean a capture has been applied to its booking. */
 const APPLIED_PAYMENT_STATUSES: string[] = [
@@ -284,6 +285,8 @@ export class PaymentsService {
             // Read by the pilot guard only: whether the event is still on sale, and is a film.
             status: true,
             experienceType: true,
+            // Whether the organizer may still sell (organizations/public-organizer.ts).
+            organization: { select: { status: true, name: true } },
           },
         },
         eventSession: { select: { status: true, startsAt: true } },
@@ -365,6 +368,25 @@ export class PaymentsService {
       throw new AppException(
         ErrorCodes.BOOKING_NOT_PAYABLE,
         'This show has already started, so this booking can no longer be paid for.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    /*
+      ── NO PAYMENT FOR AN ORGANIZER WHO HAS STOPPED SELLING ─────────────────────────
+      A hold taken before an organizer was suspended outlives the suspension: the booking stays
+      PENDING_PAYMENT with an unexpired hold, and "Pay" (or resuming a payment already opened)
+      came here and opened a gateway order. Refused before any provider is called, so nobody is
+      charged and the hold simply runs out. The same code the booking path refuses with.
+
+      Nothing else changes for a suspended organizer's customers: a booking already PAID is
+      never sent here, and its tickets, receipt and refund route are untouched.
+    */
+    const sellerStatus = booking.event?.organization?.status;
+    if (sellerStatus != null && !isPublicOrganizer(sellerStatus)) {
+      throw new AppException(
+        ErrorCodes.ORGANIZER_NOT_SELLING,
+        `${booking.event?.organization?.name ?? 'This organizer'} is not selling tickets at the moment, so this booking cannot be paid for. You have not been charged.`,
         HttpStatus.CONFLICT,
       );
     }

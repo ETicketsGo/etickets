@@ -70,6 +70,13 @@ export const ErrorCodes = {
    * screen on this code.
    */
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
+  /**
+   * A BUYER asked to quote, book or pay for a show whose organizer is not approved (suspended,
+   * pending or rejected). Stable: the storefront may key its message on it. Not
+   * EVENT_NOT_PUBLISHED: the event is not at fault, and the buyer is told the organizer is not
+   * selling right now. HTTP 409.
+   */
+  ORGANIZER_NOT_SELLING: 'ORGANIZER_NOT_SELLING',
   /** A team invitation opened by a session of a different account than the one invited. */
   INVITATION_WRONG_ACCOUNT: 'INVITATION_WRONG_ACCOUNT',
   /** The account must prove its email address (a code sent there) before this step. */

@@ -42,7 +42,12 @@ describe('ShowsService.getPublicSeatLayout', () => {
   function makeService(session: unknown, eventStatus = 'PUBLISHED') {
     // A published event unless a case says otherwise: only a published event's seats are public.
     const withEvent =
-      session === null ? null : { ...(session as object), event: { status: eventStatus } };
+      session === null
+        ? null
+        : {
+            ...(session as object),
+            event: { status: eventStatus, organization: { status: 'APPROVED' } },
+          };
     const prisma = {
       eventSession: { findUnique: jest.fn().mockResolvedValue(withEvent) },
     };

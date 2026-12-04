@@ -15,6 +15,7 @@ import type {
   PublicEventCardLike,
   RecommendationContext,
 } from './recommendation-strategy.interface';
+import { PUBLIC_ORGANIZER } from '../../organizations/public-organizer';
 
 /**
  * Shared read helpers for recommendation strategies. All reads are scoped to
@@ -27,6 +28,8 @@ import type {
 const PUBLISHED_EVENTS: Prisma.EventWhereInput = {
   status: EventStatus.PUBLISHED,
   experienceType: ExperienceType.EVENT,
+  // Only an approved organizer's events: never recommend a suspended organizer's show.
+  organization: PUBLIC_ORGANIZER,
 };
 
 /** How many candidates to over-fetch so exclusions never starve the result. */
@@ -73,7 +76,8 @@ export async function fetchEventCards(
   advertised?: AdvertisedPriceService,
 ): Promise<PublicEventCardLike[]> {
   const events = await prisma.event.findMany({
-    where: { ...PUBLISHED_EVENTS, ...where },
+    // The base last, so a strategy's own filter can narrow it but never widen it.
+    where: { ...where, ...PUBLISHED_EVENTS },
     take,
     orderBy: { publishedAt: 'desc' },
     include: {

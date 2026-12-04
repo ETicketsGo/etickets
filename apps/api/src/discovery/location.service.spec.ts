@@ -528,7 +528,11 @@ describe('LocationService', () => {
       await service.knownCities('IN');
       expect(prisma.venue.findMany.mock.calls[0][0].where).toEqual({
         events: {
-          some: { publishedAt: { not: null }, attendanceMode: { not: 'ONLINE' } },
+          some: {
+            publishedAt: { not: null },
+            attendanceMode: { not: 'ONLINE' },
+            organization: { status: 'APPROVED' },
+          },
         },
       });
     });
