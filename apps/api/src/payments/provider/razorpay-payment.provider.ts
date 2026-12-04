@@ -1,4 +1,4 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import Razorpay from 'razorpay';
@@ -13,6 +13,7 @@ import type {
   PaymentIntent,
   PaymentProvider,
   PaymentStatusResult,
+  ProviderOrderRecord,
   ProviderRefundRecord,
   RefundInput,
   RefundResult,
@@ -31,6 +32,19 @@ import {
   PaymentProviderError,
 } from '../domain/payment-errors';
 import { razorpayReversalFailure, razorpayTransferFailure } from './reversal-outcome';
+import {
+  CEILING_GRACE_MS,
+  ceilingTimeout,
+  isTimeoutCode,
+  providerTimeouts,
+  RAZORPAY_NO_ANSWER,
+  withDeadline,
+  type ProviderTimeouts,
+} from './provider-timeouts';
+import { logProviderFailure } from './provider-call-log';
+
+/** Which bound a call runs under. See `provider-timeouts.ts`. */
+type CallKind = 'order' | 'read' | 'money';
 
 /** Shape of the Razorpay webhook JSON we consume (only the fields we read). */
 interface RazorpayWebhookBody {
@@ -102,7 +116,15 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     supportsWallets: true,
   };
 
+  /**
+   * Three SDK clients, one per bound: the SDK takes no per-request timeout, so the bound lives
+   * on each client's axios instance. `client` creates orders (the buyer is waiting).
+   */
   private readonly client: Razorpay;
+  private readonly readClient: Razorpay;
+  private readonly moneyClient: Razorpay;
+  private readonly timeouts: ProviderTimeouts;
+  private readonly logger = new Logger('RazorpayPaymentProvider');
   private readonly webhookSecret: string;
   private readonly keySecret: string;
   private readonly testMode: boolean;
@@ -114,14 +136,58 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     this.webhookSecret = requireKey(config, 'RAZORPAY_WEBHOOK_SECRET');
     this.testMode = keyId.startsWith('rzp_test_');
     this.routeEnabled = config.get<boolean>('RAZORPAY_ROUTE_ENABLED') ?? false;
-    this.client = new Razorpay({ key_id: keyId, key_secret: this.keySecret });
+    this.timeouts = providerTimeouts(config);
+    this.client = boundRazorpayClient(keyId, this.keySecret, this.timeouts.orderMs);
+    this.readClient = boundRazorpayClient(keyId, this.keySecret, this.timeouts.readMs);
+    this.moneyClient = boundRazorpayClient(keyId, this.keySecret, this.timeouts.moneyMs);
+  }
+
+  /**
+   * Every SDK call goes through here: the right client for its bound, a hard ceiling in case
+   * the SDK never settles, and one sanitized log line when it fails.
+   *
+   * Nothing here retries. A Razorpay call that timed out may still have acted, and the SDK
+   * sends no idempotency key of its own - so an unknown outcome goes back to the caller, which
+   * settles it by asking Razorpay (orders by receipt, refunds by payment, transfers by id)
+   * before anything is sent again.
+   *
+   * `log: false` where the caller writes its own line (order creation, with the booking id) or
+   * where a failure is an expected answer (the health probe).
+   */
+  private call<T>(
+    kind: CallKind,
+    operation: string,
+    fn: (client: Razorpay) => Promise<T>,
+    opts: { log?: boolean } = {},
+  ): Promise<T> {
+    const client =
+      kind === 'order' ? this.client : kind === 'read' ? this.readClient : this.moneyClient;
+    const bound =
+      kind === 'order'
+        ? this.timeouts.orderMs
+        : kind === 'read'
+          ? this.timeouts.readMs
+          : this.timeouts.moneyMs;
+    const ceiling = bound + CEILING_GRACE_MS;
+    const startedAt = Date.now();
+    return withDeadline(
+      Promise.resolve().then(() => fn(client)),
+      ceiling,
+      () => ceilingTimeout('razorpay', operation, ceiling),
+    ).catch((raw: unknown) => {
+      const err = noAnswerError(raw, operation) ?? raw;
+      if (opts.log !== false) {
+        logProviderFailure(this.logger, { provider: 'razorpay', operation, startedAt, error: err });
+      }
+      throw err;
+    });
   }
 
   async healthCheck(): Promise<HealthCheckResult> {
     const mode = this.testMode ? 'test' : 'live';
     try {
       // A cheap authenticated read; throws on bad credentials/connectivity.
-      await this.client.orders.all({ count: 1 });
+      await this.call('read', 'healthCheck', (c) => c.orders.all({ count: 1 }), { log: false });
       return { healthy: true, mode };
     } catch (err) {
       return { healthy: false, mode, message: err instanceof Error ? err.message : 'unhealthy' };
@@ -133,21 +199,26 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     // `receipt` (bookingId) is our idempotent business key; `notes.bookingId`
     // travels through Checkout onto the payment entity so the webhook can
     // resolve the booking without an extra API round-trip.
-    const order = await this.client.orders
-      .create({
-        amount: input.amountMinor,
-        currency: input.currency,
-        receipt: input.bookingId,
-        // Safe internal identifiers only — NEVER buyer PII (email/name/phone) in notes.
-        notes: {
-          bookingId: input.bookingId,
-          ...(input.metadata?.eventId ? { eventId: input.metadata.eventId } : {}),
-          ...(input.metadata?.organizerId ? { organizerId: input.metadata.organizerId } : {}),
-        },
-      })
-      .catch((err: unknown) => {
-        throw razorpayOrderError(err);
-      });
+    const order = await this.call(
+      'order',
+      'createOrder',
+      (c) =>
+        c.orders.create({
+          amount: input.amountMinor,
+          currency: input.currency,
+          receipt: input.bookingId,
+          // Safe internal identifiers only — NEVER buyer PII (email/name/phone) in notes.
+          notes: {
+            bookingId: input.bookingId,
+            ...(input.metadata?.eventId ? { eventId: input.metadata.eventId } : {}),
+            ...(input.metadata?.organizerId ? { organizerId: input.metadata.organizerId } : {}),
+          },
+        }),
+      // The order service writes the failure line, with the booking id.
+      { log: false },
+    ).catch((err: unknown) => {
+      throw razorpayOrderError(err);
+    });
 
     return {
       // Frontend Razorpay Checkout opens with { key: RAZORPAY_KEY_ID, order_id }.
@@ -230,13 +301,17 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     const notes: Record<string, string> = {};
     if (input.reason) notes.reason = input.reason;
     if (key) notes.etg_refund_key = key;
-    const refund = await this.client.payments
-      .refund(input.providerRef, {
-        amount: input.amountMinor,
-        notes,
-        ...(key ? { receipt: key } : {}),
-      })
-      .catch(rethrowRazorpay);
+    // Sent once. A timeout here is an unknown outcome the caller settles by asking
+    // (`findPaymentRefunds`), never by sending again.
+    const refund = await this.call('money', 'refund', (c) =>
+      c.payments
+        .refund(input.providerRef, {
+          amount: input.amountMinor,
+          notes,
+          ...(key ? { receipt: key } : {}),
+        })
+        .catch(rethrowRazorpay),
+    );
     return { providerRef: refund.id, status: razorpayRefundStatus(refund.status) };
   }
 
@@ -257,7 +332,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
    */
   async findPaymentRefunds(paymentRef: string): Promise<ProviderRefundRecord[]> {
     if (paymentRef.startsWith('order_')) {
-      const payments = await this.client.orders.fetchPayments(paymentRef).catch(rethrowRazorpay);
+      const payments = await this.call('read', 'fetchOrderPayments', (c) =>
+        c.orders.fetchPayments(paymentRef).catch(rethrowRazorpay),
+      );
       const paid = (payments.items ?? []).filter((p) =>
         ['captured', 'refunded'].includes(String(p.status)),
       );
@@ -271,9 +348,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       const lists = await Promise.all(paid.map((p) => this.findPaymentRefunds(String(p.id))));
       return lists.flat();
     }
-    const page = await this.client.payments
-      .fetchMultipleRefund(paymentRef, { count: 100 })
-      .catch(rethrowRazorpay);
+    const page = await this.call('read', 'fetchRefunds', (c) =>
+      c.payments.fetchMultipleRefund(paymentRef, { count: 100 }).catch(rethrowRazorpay),
+    );
     return (page.items ?? []).map((r) => {
       const noteKey = (r.notes as Record<string, unknown> | undefined)?.etg_refund_key;
       return {
@@ -312,7 +389,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
    * and an empty array would make a timeout look like an abandoned cart.
    */
   async findOrderPayments(orderId: string): Promise<PaymentStatusResult[]> {
-    const res = await this.client.orders.fetchPayments(orderId);
+    const res = await this.call('read', 'fetchOrderPayments', (c) =>
+      c.orders.fetchPayments(orderId),
+    );
     return (res.items ?? []).map((p) => ({
       providerRef: String(p.id),
       status: mapPaymentStatus(String(p.status)),
@@ -326,7 +405,7 @@ export class RazorpayPaymentProvider implements PaymentProvider {
 
   /** Fetch a payment's current authoritative state (used by the verify endpoint + reconcile). */
   async getPayment(providerRef: string): Promise<PaymentStatusResult> {
-    const p = await this.client.payments.fetch(providerRef);
+    const p = await this.call('read', 'fetchPayment', (c) => c.payments.fetch(providerRef));
     return {
       providerRef: p.id,
       status: mapPaymentStatus(String(p.status)),
@@ -336,6 +415,41 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       orderId: p.order_id ? String(p.order_id) : null,
       createdAt: typeof p.created_at === 'number' ? new Date(p.created_at * 1000) : null,
     };
+  }
+
+  /**
+   * Every order Razorpay holds under this receipt (we set receipt = booking id), newest first.
+   *
+   * The read that settles an order creation whose answer was lost: if the timed-out call did
+   * create an order, a retry finds it here and reuses it instead of opening a second one.
+   * Failures are normalized and thrown, never turned into an empty list: "no order" permits a
+   * new one, "could not ask" must not.
+   */
+  async findOrdersByReceipt(receipt: string): Promise<ProviderOrderRecord[]> {
+    const page = await this.call('read', 'findOrdersByReceipt', (c) =>
+      c.orders.all({ receipt, count: 10 }),
+    ).catch((err: unknown) => {
+      throw razorpayOrderError(err, 'look up the order');
+    });
+    const items = ((page as { items?: unknown[] } | undefined)?.items ?? []) as Array<{
+      id?: unknown;
+      amount?: unknown;
+      currency?: unknown;
+      status?: unknown;
+      receipt?: unknown;
+      created_at?: unknown;
+    }>;
+    return items
+      .filter((o) => typeof o.id === 'string' && o.id !== '')
+      .map((o) => ({
+        orderId: String(o.id),
+        amountMinor: Number(o.amount),
+        currency: String(o.currency ?? ''),
+        status: String(o.status ?? ''),
+        receipt: typeof o.receipt === 'string' ? o.receipt : null,
+        createdAt: typeof o.created_at === 'number' ? new Date(o.created_at * 1000) : null,
+      }))
+      .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
   }
 
   /**
@@ -380,12 +494,15 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       );
     }
     try {
-      const transfer = await this.client.transfers.create({
-        account: input.destinationAccountId,
-        amount: input.amountMinor,
-        currency: input.currency.toUpperCase(),
-        ...(input.metadata ? { notes: input.metadata } : {}),
-      });
+      // Sent once; a timeout is INDETERMINATE below and is settled by reading, never resent.
+      const transfer = await this.call('money', 'createTransfer', (c) =>
+        c.transfers.create({
+          account: input.destinationAccountId,
+          amount: input.amountMinor,
+          currency: input.currency.toUpperCase(),
+          ...(input.metadata ? { notes: input.metadata } : {}),
+        }),
+      );
       /*
         ACCEPTED, not COMPLETED. A successful `transfers.create` proves Razorpay took the
         instruction. It does not prove the organizer has the money.
@@ -429,9 +546,12 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     }
     try {
       // The SDK types reverse() as an overloaded promise|callback signature; cast the result.
-      const reversal = (await this.client.transfers.reverse(input.transferId, {
-        amount: input.amountMinor,
-      })) as { id?: string };
+      const amount = input.amountMinor;
+      const reversal = (await this.call(
+        'money',
+        'reverseTransfer',
+        (c) => c.transfers.reverse(input.transferId, { amount }) as Promise<unknown>,
+      )) as { id?: string };
       if (typeof reversal?.id !== 'string' || reversal.id === '') {
         // A 200 with no reference is not acceptance we can act on, or later reconcile by.
         return { kind: 'INDETERMINATE', raw: { reason: 'no reversal id in response' } };
@@ -475,7 +595,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
    * documentation.
    */
   async getTransferReversalState(transferId: string): Promise<TransferReversalState> {
-    const transfer = (await this.client.transfers.fetch(transferId)) as unknown as {
+    const transfer = (await this.call('read', 'fetchTransfer', (c) =>
+      c.transfers.fetch(transferId),
+    )) as unknown as {
       amount_reversed?: unknown;
       status?: unknown;
     };
@@ -505,7 +627,9 @@ export class RazorpayPaymentProvider implements PaymentProvider {
 
   /** Fetch a Linked Account and map its KYC/activation state to our snapshot. */
   async getConnectedAccount(accountId: string): Promise<ConnectedAccountSnapshot> {
-    const acc = (await this.client.accounts.fetch(accountId)) as unknown as {
+    const acc = (await this.call('read', 'fetchAccount', (c) =>
+      c.accounts.fetch(accountId),
+    )) as unknown as {
       id: string;
       status?: string;
       email?: string;
@@ -550,6 +674,85 @@ export class RazorpayPaymentProvider implements PaymentProvider {
   }
 }
 
+/** The parts of the SDK's axios instance we touch. Absent when the SDK is mocked in a test. */
+interface AxiosLike {
+  defaults?: { timeout?: number };
+  interceptors?: {
+    response?: { use?: (ok: undefined, fail: (err: unknown) => Promise<never>) => unknown };
+  };
+}
+
+/**
+ * A Razorpay SDK client whose HTTP calls give up after `timeoutMs`.
+ *
+ * ── WHY THE SDK NEEDS HELP ───────────────────────────────────────────────────────────
+ * The SDK (2.9.x) creates its axios instance with no timeout and offers no option for one, so
+ * the bound is set on that instance after construction (`api.rq`, the same instance the SDK
+ * calls through).
+ *
+ * It also cannot report a failure that has no HTTP answer: its `normalizeError` reads
+ * `err.response.status` and, with no response, throws a TypeError that has lost the cause. The
+ * interceptor runs before that, and gives a no-answer failure a response-shaped wrapper whose
+ * error code says which kind it was (timeout or connection). Only the network error CODE
+ * survives - never the message, which can carry the request URL.
+ */
+export function boundRazorpayClient(keyId: string, keySecret: string, timeoutMs: number): Razorpay {
+  const client = new Razorpay({ key_id: keyId, key_secret: keySecret });
+  const rq = (client as unknown as { api?: { rq?: AxiosLike } }).api?.rq;
+  if (rq?.defaults) rq.defaults.timeout = timeoutMs;
+  rq?.interceptors?.response?.use?.(undefined, (err: unknown) => Promise.reject(tagNoAnswer(err)));
+  return client;
+}
+
+/**
+ * A no-answer failure (as `tagNoAnswer` shaped it, after the SDK's normalizeError) as the
+ * normalized payment error: PROVIDER_TIMEOUT or PROVIDER_UNAVAILABLE. Null for anything else.
+ */
+function noAnswerError(err: unknown, operation: string): PaymentProviderError | null {
+  if (err instanceof Error || !err || typeof err !== 'object') return null;
+  const e = err as { statusCode?: unknown; error?: { code?: unknown } };
+  if (typeof e.statusCode === 'number') return null;
+  if (e.error?.code === RAZORPAY_NO_ANSWER.timeout) {
+    return new PaymentProviderError(
+      PaymentErrorCode.PROVIDER_TIMEOUT,
+      `Razorpay did not answer ${operation} in time.`,
+      'razorpay',
+      err,
+    );
+  }
+  if (e.error?.code === RAZORPAY_NO_ANSWER.connection) {
+    return new PaymentProviderError(
+      PaymentErrorCode.PROVIDER_UNAVAILABLE,
+      `Razorpay could not be reached for ${operation}.`,
+      'razorpay',
+      err,
+    );
+  }
+  return null;
+}
+
+/** Leave an HTTP answer alone; turn "no answer" into something the SDK can normalize. */
+export function tagNoAnswer(err: unknown): unknown {
+  const e = err as { response?: unknown; code?: unknown; message?: unknown } | null | undefined;
+  if (!e || typeof e !== 'object' || e.response) return err;
+  const timedOut =
+    isTimeoutCode(e.code) || (typeof e.message === 'string' && /timeout/i.test(e.message));
+  const networkCode = typeof e.code === 'string' && /^[A-Z_]{2,40}$/.test(e.code) ? e.code : null;
+  return {
+    response: {
+      status: undefined,
+      data: {
+        error: {
+          code: timedOut ? RAZORPAY_NO_ANSWER.timeout : RAZORPAY_NO_ANSWER.connection,
+          description: timedOut
+            ? 'No answer from Razorpay within the timeout.'
+            : `No answer from Razorpay (${networkCode ?? 'connection failed'}).`,
+        },
+      },
+    },
+  };
+}
+
 /**
  * Rethrow a Razorpay SDK rejection as an Error that says what Razorpay said.
  *
@@ -560,6 +763,8 @@ export class RazorpayPaymentProvider implements PaymentProvider {
  */
 function rethrowRazorpay(err: unknown): never {
   if (err instanceof Error) throw err;
+  // No answer at all: left for `call` to normalize as a timeout or an unreachable provider.
+  if (noAnswerError(err, 'call') !== null) throw err;
   const e = err as { statusCode?: unknown; error?: { code?: unknown; description?: unknown } };
   const status = typeof e?.statusCode === 'number' ? e.statusCode : 'error';
   const code = typeof e?.error?.code === 'string' ? e.error.code : 'UNKNOWN';
@@ -585,15 +790,31 @@ function rethrowRazorpay(err: unknown): never {
  *
  * The cause is kept for logging only (never serialised to a client).
  */
-export function razorpayOrderError(err: unknown): PaymentProviderError {
+export function razorpayOrderError(
+  err: unknown,
+  what: string = 'create the order',
+): PaymentProviderError {
   if (err instanceof PaymentProviderError) return err;
   const e = err as { statusCode?: unknown; error?: { code?: unknown } } | null | undefined;
   const status = typeof e?.statusCode === 'number' ? e.statusCode : null;
   if (status === null) {
-    // No HTTP answer at all: the request may never have reached Razorpay. Transient.
+    /*
+      No HTTP answer at all. A timeout (our client's bound fired) is PROVIDER_TIMEOUT: the
+      request was sent and Razorpay may have acted on it. Anything else (connection refused or
+      reset, DNS) is PROVIDER_UNAVAILABLE. Both are transient, and both leave the outcome
+      unknown, so the order service checks for an order under this receipt before making another.
+    */
+    if (e?.error?.code === RAZORPAY_NO_ANSWER.timeout) {
+      return new PaymentProviderError(
+        PaymentErrorCode.PROVIDER_TIMEOUT,
+        `Razorpay did not answer in time to ${what}.`,
+        'razorpay',
+        err,
+      );
+    }
     return new PaymentProviderError(
       PaymentErrorCode.PROVIDER_UNAVAILABLE,
-      'Razorpay could not be reached to create the order.',
+      `Razorpay could not be reached to ${what}.`,
       'razorpay',
       err,
     );
@@ -608,7 +829,7 @@ export function razorpayOrderError(err: unknown): PaymentProviderError {
   // Status and Razorpay's code only: the description can echo what was sent.
   return new PaymentProviderError(
     code,
-    `Razorpay refused the order (HTTP ${status} ${providerCode}).`,
+    `Razorpay refused to ${what} (HTTP ${status} ${providerCode}).`,
     'razorpay',
     err,
   );

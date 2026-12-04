@@ -80,7 +80,7 @@ function makeService(opts: {
 }
 
 describe('RazorpayOrderService.createOrder', () => {
-  it('a provider failure is logged as one line, rethrown, and leaves the payment row untouched', async () => {
+  it('a provider failure is logged as one line, rethrown, and only notes the unknown outcome', async () => {
     const { service, createPayment, updates } = makeService({
       payment: { status: 'REQUIRES_PAYMENT' },
     });
@@ -94,7 +94,8 @@ describe('RazorpayOrderService.createOrder', () => {
     const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {
       await expect(service.createOrder(booking, split, {})).rejects.toBe(failure);
-      expect(updates).toHaveLength(0);
+      // No order fields: only the note that the next attempt must look for the order first.
+      expect(updates).toEqual([{ metadata: { razorpayOrderUncertainSince: expect.any(String) } }]);
       const lines = errorSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
       expect(lines).toEqual([
         expect.objectContaining({

@@ -1,4 +1,4 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { AppException, ErrorCodes } from '../../common/errors';
@@ -30,6 +30,21 @@ import type {
   WebhookInput,
 } from './payment-provider.interface';
 import { PaymentMethod, type PaymentProviderCapabilities } from '../domain/payment-capabilities';
+import { PaymentErrorCode, PaymentProviderError } from '../domain/payment-errors';
+import {
+  CEILING_GRACE_MS,
+  ceilingTimeout,
+  providerTimeouts,
+  withDeadline,
+  type ProviderTimeouts,
+} from './provider-timeouts';
+import { logProviderFailure } from './provider-call-log';
+
+/** Which bound a call runs under. See `provider-timeouts.ts`. */
+type CallKind = 'order' | 'read' | 'money';
+
+/** Room for the Stripe SDK's backoff between its own retries (it waits 0.5 s, then up to 2 s). */
+const STRIPE_RETRY_BACKOFF_ALLOWANCE_MS = 2_000;
 
 /**
  * Turn a `constructEvent` failure into the right refusal.
@@ -103,7 +118,15 @@ export class StripePaymentProvider implements PaymentProvider {
     supportsWallets: true,
   };
 
+  /**
+   * One SDK client per bound (READ, ORDER, MONEY), each with its own `timeout` and
+   * `maxNetworkRetries`. `client` is the READ client and also verifies webhooks (no network).
+   */
   private readonly client: Stripe;
+  private readonly orderClient: Stripe;
+  private readonly moneyClient: Stripe;
+  private readonly timeouts: ProviderTimeouts;
+  private readonly logger = new Logger('StripePaymentProvider');
   private readonly webhookSecret: string;
   private readonly successUrl: string;
   private readonly cancelUrl: string;
@@ -141,16 +164,66 @@ export class StripePaymentProvider implements PaymentProvider {
     // Pin the API version when configured so dashboard/SDK upgrades are deliberate;
     // otherwise use the installed SDK's pinned default.
     const apiVersion = config.get<string>('STRIPE_API_VERSION');
-    this.client = new Stripe(secretKey, {
-      typescript: true,
-      ...(apiVersion ? { apiVersion: apiVersion as Stripe.StripeConfig['apiVersion'] } : {}),
+    this.timeouts = providerTimeouts(config);
+    /*
+      Bounded, where the SDK default was 80 s per attempt with two retries. The SDK's own retries
+      are safe - it sends one idempotency key across them, ours when we pass one - but they
+      multiply the wait, so order creation gets none: the orchestrator retries it under the same
+      key, inside its own time limit, and a buyer is never held past the bound.
+    */
+    const make = (timeout: number, maxNetworkRetries: number) =>
+      new Stripe(secretKey, {
+        typescript: true,
+        timeout,
+        maxNetworkRetries,
+        ...(apiVersion ? { apiVersion: apiVersion as Stripe.StripeConfig['apiVersion'] } : {}),
+      });
+    const retries = this.timeouts.stripeMaxNetworkRetries;
+    this.client = make(this.timeouts.readMs, retries);
+    this.orderClient = make(this.timeouts.orderMs, 0);
+    this.moneyClient = make(this.timeouts.moneyMs, retries);
+  }
+
+  /**
+   * Every API call goes through here: the right client for its bound, a hard ceiling in case
+   * the SDK never settles, and one sanitized log line when it fails. SDK errors are passed
+   * through untouched, so the transfer and reversal classifiers still see Stripe's own types;
+   * only the ceiling adds an error of ours (PROVIDER_TIMEOUT, read everywhere as "unknown").
+   */
+  private call<T>(
+    kind: CallKind,
+    operation: string,
+    fn: (client: Stripe) => Promise<T>,
+    opts: { log?: boolean } = {},
+  ): Promise<T> {
+    const client =
+      kind === 'order' ? this.orderClient : kind === 'read' ? this.client : this.moneyClient;
+    const bound =
+      kind === 'order'
+        ? this.timeouts.orderMs
+        : kind === 'read'
+          ? this.timeouts.readMs
+          : this.timeouts.moneyMs;
+    const retries = kind === 'order' ? 0 : this.timeouts.stripeMaxNetworkRetries;
+    const ceiling =
+      bound * (retries + 1) + STRIPE_RETRY_BACKOFF_ALLOWANCE_MS * retries + CEILING_GRACE_MS;
+    const startedAt = Date.now();
+    return withDeadline(
+      Promise.resolve().then(() => fn(client)),
+      ceiling,
+      () => ceilingTimeout('stripe', operation, ceiling),
+    ).catch((err: unknown) => {
+      if (opts.log !== false) {
+        logProviderFailure(this.logger, { provider: 'stripe', operation, startedAt, error: err });
+      }
+      throw err;
     });
   }
 
   async healthCheck(): Promise<HealthCheckResult> {
     const mode = this.testMode ? 'test' : 'live';
     try {
-      await this.client.balance.retrieve();
+      await this.call('read', 'healthCheck', (c) => c.balance.retrieve(), { log: false });
       return { healthy: true, mode };
     } catch (err) {
       return { healthy: false, mode, message: err instanceof Error ? err.message : 'unhealthy' };
@@ -170,41 +243,49 @@ export class StripePaymentProvider implements PaymentProvider {
       metadata,
       ...(input.transferGroup ? { transfer_group: input.transferGroup } : {}),
     };
-    const session = await this.client.checkout.sessions.create(
-      {
-        mode: 'payment',
-        customer_email: input.buyerEmail,
-        client_reference_id: input.bookingId,
-        metadata,
-        // Propagate metadata onto the PaymentIntent so payment_intent.* webhooks
-        // can resolve the booking too (session metadata is not copied automatically).
-        payment_intent_data: paymentIntentData,
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: input.currency,
-              unit_amount: input.amountMinor,
-              product_data: { name: input.description ?? `ETicketsGo booking ${input.bookingId}` },
-            },
+    const params: Stripe.Checkout.SessionCreateParams = {
+      mode: 'payment',
+      customer_email: input.buyerEmail,
+      client_reference_id: input.bookingId,
+      metadata,
+      // Propagate metadata onto the PaymentIntent so payment_intent.* webhooks
+      // can resolve the booking too (session metadata is not copied automatically).
+      payment_intent_data: paymentIntentData,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: input.currency,
+            unit_amount: input.amountMinor,
+            product_data: { name: input.description ?? `ETicketsGo booking ${input.bookingId}` },
           },
-        ],
-        // Carry the booking id back so the success page can poll our status (the
-        // redirect itself is NEVER treated as proof of payment — the webhook is). A buyer in
-        // the native app is marked `via=app`, which the web return page hands back to the app.
-        success_url: returnUrl(this.successUrl, input.bookingId, input.returnToApp),
-        cancel_url: returnUrl(this.cancelUrl, input.bookingId, input.returnToApp),
-        // The shortest deadline Stripe accepts (30 minutes) that still covers the hold; the hold
-        // itself is enforced by closing this session when it lapses (see checkout-expiry.ts).
-        ...(input.expiresAt ? { expires_at: Math.floor(input.expiresAt.getTime() / 1000) } : {}),
-      },
-      /*
-        Idempotency: the same booking, deadline and return target give Stripe the same key
-        and identical parameters, so a retried "pay" gets the same Session back. The deadline
-        is part of the key because Stripe rejects a key reused with different parameters.
-      */
-      { idempotencyKey: stripeIdempotencyKey(input) },
-    );
+        },
+      ],
+      // Carry the booking id back so the success page can poll our status (the
+      // redirect itself is NEVER treated as proof of payment — the webhook is). A buyer in
+      // the native app is marked `via=app`, which the web return page hands back to the app.
+      success_url: returnUrl(this.successUrl, input.bookingId, input.returnToApp),
+      cancel_url: returnUrl(this.cancelUrl, input.bookingId, input.returnToApp),
+      // The shortest deadline Stripe accepts (30 minutes) that still covers the hold; the hold
+      // itself is enforced by closing this session when it lapses (see checkout-expiry.ts).
+      ...(input.expiresAt ? { expires_at: Math.floor(input.expiresAt.getTime() / 1000) } : {}),
+    };
+    /*
+      Idempotency: the same booking, deadline and return target give Stripe the same key
+      and identical parameters, so a retried "pay" gets the same Session back. The deadline
+      is part of the key because Stripe rejects a key reused with different parameters. That is
+      what makes a retry after a timeout safe: it returns the Session the lost call made.
+    */
+    const idempotencyKey = stripeIdempotencyKey(input);
+    const session = await this.call(
+      'order',
+      'createCheckoutSession',
+      (c) => c.checkout.sessions.create(params, { idempotencyKey }),
+      // The orchestrator writes the failure line, with the booking id.
+      { log: false },
+    ).catch((err: unknown) => {
+      throw stripeCheckoutError(err);
+    });
 
     if (!session.url) {
       throw new AppException(
@@ -223,7 +304,9 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async resumeCheckout(sessionId: string): Promise<string | null> {
-    const session = await this.client.checkout.sessions.retrieve(sessionId);
+    const session = await this.call('read', 'retrieveCheckoutSession', (c) =>
+      c.checkout.sessions.retrieve(sessionId),
+    );
     return session.status === 'open' && session.url ? session.url : null;
   }
 
@@ -234,12 +317,16 @@ export class StripePaymentProvider implements PaymentProvider {
    */
   async closeOrder(sessionId: string): Promise<'closed' | 'not_open'> {
     try {
-      await this.client.checkout.sessions.expire(sessionId);
+      await this.call('read', 'expireCheckoutSession', (c) =>
+        c.checkout.sessions.expire(sessionId),
+      );
       return 'closed';
     } catch (err) {
       // Stripe's refusal (a 4xx about the session); anything else - network, auth, 5xx - throws.
       if ((err as { type?: string })?.type !== 'StripeInvalidRequestError') throw err;
-      const session = await this.client.checkout.sessions.retrieve(sessionId);
+      const session = await this.call('read', 'retrieveCheckoutSession', (c) =>
+        c.checkout.sessions.retrieve(sessionId),
+      );
       if (session.status === 'open') throw err;
       return 'not_open';
     }
@@ -253,7 +340,9 @@ export class StripePaymentProvider implements PaymentProvider {
    * (a delayed method) may yet succeed. Only an expired session, or a paid one, is an answer.
    */
   async findOrderPayments(sessionId: string): Promise<PaymentStatusResult[]> {
-    const session = await this.client.checkout.sessions.retrieve(sessionId);
+    const session = await this.call('read', 'retrieveCheckoutSession', (c) =>
+      c.checkout.sessions.retrieve(sessionId),
+    );
     if (session.payment_status === 'paid') {
       return [
         {
@@ -370,12 +459,17 @@ export class StripePaymentProvider implements PaymentProvider {
       amount: input.amountMinor,
       reason: input.reason === 'requested_by_customer' ? 'requested_by_customer' : undefined,
     };
-    const refund = input.idempotencyKey
-      ? await this.client.refunds.create(
-          { ...params, metadata: { etg_refund_key: input.idempotencyKey } },
-          { idempotencyKey: input.idempotencyKey },
+    // Sent once by us. The SDK's own retries reuse one idempotency key, so they cannot refund
+    // twice; a timeout past them is an unknown outcome the caller settles by asking.
+    const key = input.idempotencyKey;
+    const refund = key
+      ? await this.call('money', 'refund', (c) =>
+          c.refunds.create(
+            { ...params, metadata: { etg_refund_key: key } },
+            { idempotencyKey: key },
+          ),
         )
-      : await this.client.refunds.create(params);
+      : await this.call('money', 'refund', (c) => c.refunds.create(params));
     return { providerRef: refund.id, status: stripeRefundStatus(refund.status) };
   }
 
@@ -384,7 +478,9 @@ export class StripePaymentProvider implements PaymentProvider {
    * Errors are NOT swallowed: "Stripe did not answer" must not read as "Stripe has no refund".
    */
   async findPaymentRefunds(paymentRef: string): Promise<ProviderRefundRecord[]> {
-    const list = await this.client.refunds.list({ payment_intent: paymentRef, limit: 100 });
+    const list = await this.call('read', 'listRefunds', (c) =>
+      c.refunds.list({ payment_intent: paymentRef, limit: 100 }),
+    );
     return list.data.map((r) => ({
       refundRef: r.id,
       amountMinor: r.amount,
@@ -399,23 +495,25 @@ export class StripePaymentProvider implements PaymentProvider {
   async createConnectedAccount(
     input: CreateConnectedAccountInput,
   ): Promise<CreateConnectedAccountResult> {
-    const account = await this.client.accounts.create({
-      type: this.connectAccountType as Stripe.AccountCreateParams.Type,
-      country: input.country,
-      ...(input.email ? { email: input.email } : {}),
-      // Request only the capabilities a ticketing marketplace needs.
-      capabilities: {
-        card_payments: { requested: true },
-        transfers: { requested: true },
-      },
-      // Link back to the organization; never store PII in metadata.
-      metadata: { organizationId: input.organizationId },
-    });
+    const account = await this.call('money', 'createAccount', (c) =>
+      c.accounts.create({
+        type: this.connectAccountType as Stripe.AccountCreateParams.Type,
+        country: input.country,
+        ...(input.email ? { email: input.email } : {}),
+        // Request only the capabilities a ticketing marketplace needs.
+        capabilities: {
+          card_payments: { requested: true },
+          transfers: { requested: true },
+        },
+        // Link back to the organization; never store PII in metadata.
+        metadata: { organizationId: input.organizationId },
+      }),
+    );
     return { accountId: account.id };
   }
 
   async getConnectedAccount(accountId: string): Promise<ConnectedAccountSnapshot> {
-    const a = await this.client.accounts.retrieve(accountId);
+    const a = await this.call('read', 'retrieveAccount', (c) => c.accounts.retrieve(accountId));
     return {
       accountId: a.id,
       detailsSubmitted: a.details_submitted ?? false,
@@ -429,12 +527,14 @@ export class StripePaymentProvider implements PaymentProvider {
   }
 
   async createOnboardingLink(input: OnboardingLinkInput): Promise<OnboardingLinkResult> {
-    const link = await this.client.accountLinks.create({
-      account: input.accountId,
-      refresh_url: input.refreshUrl,
-      return_url: input.returnUrl,
-      type: 'account_onboarding',
-    });
+    const link = await this.call('read', 'createAccountLink', (c) =>
+      c.accountLinks.create({
+        account: input.accountId,
+        refresh_url: input.refreshUrl,
+        return_url: input.returnUrl,
+        type: 'account_onboarding',
+      }),
+    );
     return { url: link.url, expiresAt: link.expires_at };
   }
 
@@ -448,22 +548,26 @@ export class StripePaymentProvider implements PaymentProvider {
         HttpStatus.BAD_REQUEST,
       );
     }
-    const link = await this.client.accounts.createLoginLink(accountId);
+    const link = await this.call('read', 'createLoginLink', (c) =>
+      c.accounts.createLoginLink(accountId),
+    );
     return { url: link.url };
   }
 
   async createTransfer(input: TransferInput): Promise<TransferOutcome> {
     try {
-      const transfer = await this.client.transfers.create(
-        {
-          amount: input.amountMinor,
-          currency: input.currency,
-          destination: input.destinationAccountId,
-          ...(input.transferGroup ? { transfer_group: input.transferGroup } : {}),
-          ...(input.metadata ? { metadata: input.metadata } : {}),
-        },
-        // Idempotency: a re-run of the same settlement never double-transfers.
-        { idempotencyKey: input.idempotencyKey },
+      const transfer = await this.call('money', 'createTransfer', (c) =>
+        c.transfers.create(
+          {
+            amount: input.amountMinor,
+            currency: input.currency,
+            destination: input.destinationAccountId,
+            ...(input.transferGroup ? { transfer_group: input.transferGroup } : {}),
+            ...(input.metadata ? { metadata: input.metadata } : {}),
+          },
+          // Idempotency: a re-run of the same settlement never double-transfers.
+          { idempotencyKey: input.idempotencyKey },
+        ),
       );
       /*
         ACCEPTED, not COMPLETED. Stripe took the instruction and gave us a reference; nothing
@@ -493,10 +597,12 @@ export class StripePaymentProvider implements PaymentProvider {
    */
   async reverseTransfer(input: TransferReversalInput): Promise<ReversalOutcome> {
     try {
-      const reversal = await this.client.transfers.createReversal(
-        input.transferId,
-        { ...(input.amountMinor != null ? { amount: input.amountMinor } : {}) },
-        { idempotencyKey: input.idempotencyKey },
+      const reversal = await this.call('money', 'reverseTransfer', (c) =>
+        c.transfers.createReversal(
+          input.transferId,
+          { ...(input.amountMinor != null ? { amount: input.amountMinor } : {}) },
+          { idempotencyKey: input.idempotencyKey },
+        ),
       );
       if (reversal.balance_transaction != null) {
         // The amount is Stripe's, not ours: it may confirm less than we asked for.
@@ -522,7 +628,9 @@ export class StripePaymentProvider implements PaymentProvider {
    * what reconciliation needs and what no individual reversal object can report.
    */
   async getTransferReversalState(transferId: string): Promise<TransferReversalState> {
-    const transfer = await this.client.transfers.retrieve(transferId);
+    const transfer = await this.call('read', 'retrieveTransfer', (c) =>
+      c.transfers.retrieve(transferId),
+    );
     return {
       transferId,
       amountReversedMinor: transfer.amount_reversed,
@@ -573,6 +681,54 @@ export class StripePaymentProvider implements PaymentProvider {
       HttpStatus.BAD_REQUEST,
     );
   }
+}
+
+/**
+ * A failed Checkout Session creation as the normalized payment error, for the cases that
+ * matter to a waiting buyer.
+ *
+ * Transport failures and Stripe's own 5xx / rate limits are transient and RETRYABLE: the
+ * orchestrator resends under the same idempotency key, and Stripe answers a resend with the
+ * Session the first call made (or makes it once), so a retry cannot open a second Session.
+ * `idempotency_key_in_use` means our earlier call with this key is still running at Stripe:
+ * also retryable, for the same reason. Every other error is passed through unchanged, exactly
+ * as before (the orchestrator treats an unknown error as terminal).
+ */
+export function stripeCheckoutError(err: unknown): unknown {
+  if (err instanceof PaymentProviderError) return err;
+  const e = (err ?? {}) as {
+    type?: unknown;
+    code?: unknown;
+    statusCode?: unknown;
+    message?: unknown;
+  };
+  const type = typeof e.type === 'string' ? e.type : '';
+  if (type === 'StripeConnectionError') {
+    const timedOut = typeof e.message === 'string' && /timeout/i.test(e.message);
+    return new PaymentProviderError(
+      timedOut ? PaymentErrorCode.PROVIDER_TIMEOUT : PaymentErrorCode.PROVIDER_UNAVAILABLE,
+      timedOut
+        ? 'Stripe did not answer in time to create the checkout.'
+        : 'Stripe could not be reached to create the checkout.',
+      'stripe',
+      err,
+    );
+  }
+  const status = typeof e.statusCode === 'number' ? e.statusCode : null;
+  if (
+    type === 'StripeAPIError' ||
+    type === 'StripeRateLimitError' ||
+    (type === 'StripeIdempotencyError' && e.code === 'idempotency_key_in_use') ||
+    (status !== null && status >= 500)
+  ) {
+    return new PaymentProviderError(
+      PaymentErrorCode.PROVIDER_UNAVAILABLE,
+      'Stripe could not create the checkout right now.',
+      'stripe',
+      err,
+    );
+  }
+  return err;
 }
 
 /** The booking's return URL; `via=app` only when the buyer is in the native app. */

@@ -34,6 +34,7 @@ describe('provider call failure line', () => {
       operation: 'createOrder',
       bookingId: 'bk_1',
       durationMs: 250,
+      outcome: 'connection',
       errorCode: PaymentErrorCode.PROVIDER_UNAVAILABLE,
       errorName: 'TypeError',
     });
