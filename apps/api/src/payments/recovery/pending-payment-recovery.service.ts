@@ -3,7 +3,11 @@ import { PaymentStatus } from '@eticketsgo/shared-types';
 import { MetricsService } from '../../metrics/metrics.service';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { PaymentsService } from '../payments.service';
-import { verdictFromOrderPayments, type CapturedPaymentVerdict } from './captured-payment-verdict';
+import {
+  lookUpOrderPayments,
+  verdictFromOrderPayments,
+  type CapturedPaymentVerdict,
+} from './captured-payment-verdict';
 import { OpsAlertService } from '../../ops/alerts/ops-alert.service';
 import { expiryFoundCaptureAlert } from '../../ops/alerts/ops-alert-messages';
 import { AppException } from '../../common/errors';
@@ -290,7 +294,7 @@ export class PendingPaymentRecoveryService {
       return verdictFromOrderPayments(null, `${providerName} cannot look up order payments`);
     }
     try {
-      const payments = await provider.findOrderPayments(orderId);
+      const payments = await lookUpOrderPayments(() => provider.findOrderPayments!(orderId));
       return verdictFromOrderPayments(payments as never);
     } catch (err) {
       return verdictFromOrderPayments(null, (err as Error).message);

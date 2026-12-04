@@ -1,4 +1,4 @@
-import { verdictFromOrderPayments } from './captured-payment-verdict';
+import { lookUpOrderPayments, verdictFromOrderPayments } from './captured-payment-verdict';
 import type { PaymentStatusResult } from '../provider/payment-provider.interface';
 
 /**
@@ -63,5 +63,52 @@ describe('verdictFromOrderPayments', () => {
       paid({ providerRef: 'pay_upi', status: 'CAPTURED' }),
     ]);
     expect(v).toMatchObject({ kind: 'captured', providerRef: 'pay_upi' });
+  });
+
+  it('does not read a REFUNDED attempt as "nobody paid"', () => {
+    // Money was taken and returned. Closing the payment as an abandoned checkout would erase
+    // that; it stays open for a person instead.
+    const v = verdictFromOrderPayments([
+      paid({ providerRef: 'pay_card', status: 'FAILED' }),
+      paid({ providerRef: 'pay_upi', status: 'REFUNDED', rawStatus: 'refunded' }),
+    ]);
+    expect(v).toMatchObject({ kind: 'in_progress', providerRef: 'pay_upi' });
+    expect((v as { reason: string }).reason).toMatch(/refunded/);
+  });
+
+  it('does not read a status it does not recognise as "nobody paid"', () => {
+    // Razorpay maps any word it does not know to REQUIRES_PAYMENT; that is not an ending.
+    const v = verdictFromOrderPayments([
+      paid({ status: 'REQUIRES_PAYMENT', rawStatus: 'some_new_state' }),
+    ]);
+    expect(v).toMatchObject({ kind: 'in_progress' });
+    expect((v as { reason: string }).reason).toMatch(/some_new_state/);
+  });
+
+  it('reads attempts that all failed or were cancelled as "nobody paid"', () => {
+    expect(
+      verdictFromOrderPayments([
+        paid({ providerRef: 'a', status: 'FAILED' }),
+        paid({ providerRef: 'b', status: 'CANCELLED' }),
+      ]),
+    ).toEqual({ kind: 'none' });
+  });
+});
+
+describe('lookUpOrderPayments', () => {
+  it('returns the answer when the provider replies in time', async () => {
+    await expect(lookUpOrderPayments(async () => [paid()], 1_000)).resolves.toHaveLength(1);
+  });
+
+  it('gives up after the limit, which the callers read as unverifiable', async () => {
+    jest.useFakeTimers();
+    try {
+      const never = new Promise<never>(() => undefined);
+      const asked = lookUpOrderPayments(() => never, 5_000);
+      jest.advanceTimersByTime(5_001);
+      await expect(asked).rejects.toThrow(/timed out after 5000 ms/);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

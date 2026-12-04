@@ -82,5 +82,54 @@ export function verdictFromOrderPayments(
       reason: 'a payment was started and the buyer has not finished it yet',
     };
   }
+  /*
+    "Nobody paid" needs every attempt to be one that ended without taking money. A REFUNDED
+    attempt took money (and gave it back), and a status word this code does not know may be a
+    payment in any state. Neither is evidence of an abandoned cart, so neither may close the
+    payment as FAILED. They are read as in progress: the seats are held for the in-flight grace,
+    then released WITHOUT closing the payment, and the daily reconciliation lists it for a
+    person. Owner rule (2026-12): "Provider timeouts, errors or unknown statuses never
+    incorrectly mark payments failed."
+  */
+  const notEnded = payments.find((p) => !ENDED_WITHOUT_PAYMENT.has(p.status));
+  if (notEnded) {
+    return {
+      kind: 'in_progress',
+      providerRef: notEnded.providerRef,
+      reason:
+        notEnded.status === 'REFUNDED'
+          ? 'a payment on this order was taken and refunded at the provider'
+          : `the provider reports a status this check does not recognise (${notEnded.rawStatus ?? notEnded.status})`,
+    };
+  }
   return { kind: 'none' };
+}
+
+/** Attempt states that ended with no money taken. Only these add up to "nobody paid". */
+const ENDED_WITHOUT_PAYMENT = new Set<string>(['FAILED', 'CANCELLED']);
+
+/**
+ * How long one order lookup may take. The Razorpay client is built without a timeout, so a
+ * stalled call would otherwise stall the expiry sweep and the daily check. A lookup that runs
+ * out is `unverifiable`, which never closes a payment.
+ */
+export const ORDER_LOOKUP_TIMEOUT_MS = 20_000;
+
+/** Ask the provider for an order's payments, giving up after `ORDER_LOOKUP_TIMEOUT_MS`. */
+export async function lookUpOrderPayments<T>(
+  lookUp: () => Promise<T>,
+  timeoutMs = ORDER_LOOKUP_TIMEOUT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`order lookup timed out after ${timeoutMs} ms`)),
+      timeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([lookUp(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
