@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { EventStatus, OrganizationStatus, Role } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { PublicCataloguePurgeService } from '../cache/public-catalogue-purge.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { organizationReadiness, readinessSummary } from './organization-readiness';
@@ -35,6 +36,7 @@ export class OrganizationLifecycleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly cataloguePurge: PublicCataloguePurgeService,
   ) {}
 
   /**
@@ -178,6 +180,16 @@ export class OrganizationLifecycleService {
         metadata: { reason: SUSPENSION_REVOKE_REASON },
       });
     }
+    /*
+      Committed: the API already hides (or shows) them on every read. Drop the cached copies of
+      the public catalogue - the API's own and the storefront's - so their pages go (or come
+      back) now rather than when an hour-long cache runs out. Not awaited and never throws:
+      the admin's action is done whether or not a cache answers.
+    */
+    void this.cataloguePurge.purge(
+      suspended ? 'organizer-suspended' : 'organizer-reinstated',
+      orgId,
+    );
     return updated;
   }
 

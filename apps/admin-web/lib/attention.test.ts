@@ -84,7 +84,7 @@ describe('every link lands on its filtered list', () => {
   it('opens payments on the same seven UTC days the count covers', () => {
     expect(lastSevenDays(NOW)).toEqual({ from: '2026-10-03', to: '2026-10-09' });
     expect(failedPaymentsQueue(NOW).href).toBe(
-      '/admin/payments?status=FAILED&from=2026-10-03&to=2026-10-09',
+      '/admin/payments?outcome=PAYMENT_FAILED&from=2026-10-03&to=2026-10-09',
     );
   });
 
