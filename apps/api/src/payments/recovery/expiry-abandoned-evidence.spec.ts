@@ -39,17 +39,15 @@ describe('guardExpiryWithEvidence', () => {
 
   it('every attempt failed -> still "nobody paid", with evidence', async () => {
     const service = make({
-      findOrderPayments: jest
-        .fn()
-        .mockResolvedValue([
-          {
-            providerRef: 'pay_1',
-            status: 'FAILED',
-            rawStatus: 'failed',
-            amountMinor: 100,
-            currency: 'INR',
-          },
-        ]),
+      findOrderPayments: jest.fn().mockResolvedValue([
+        {
+          providerRef: 'pay_1',
+          status: 'FAILED',
+          rawStatus: 'failed',
+          amountMinor: 100,
+          currency: 'INR',
+        },
+      ]),
     });
     expect(
       (await service.guardExpiryWithEvidence(booking('razorpay', 'order_1'))).abandoned,
@@ -58,17 +56,15 @@ describe('guardExpiryWithEvidence', () => {
 
   it('an attempt still open past the grace -> released, but NO evidence: the payment stays open', async () => {
     const service = make({
-      findOrderPayments: jest
-        .fn()
-        .mockResolvedValue([
-          {
-            providerRef: 'pay_1',
-            status: 'PENDING',
-            rawStatus: 'created',
-            amountMinor: 100,
-            currency: 'INR',
-          },
-        ]),
+      findOrderPayments: jest.fn().mockResolvedValue([
+        {
+          providerRef: 'pay_1',
+          status: 'PENDING',
+          rawStatus: 'created',
+          amountMinor: 100,
+          currency: 'INR',
+        },
+      ]),
     });
     const r = await service.guardExpiryWithEvidence(
       booking('razorpay', 'order_1', IN_FLIGHT_GRACE_MS + 60_000),
