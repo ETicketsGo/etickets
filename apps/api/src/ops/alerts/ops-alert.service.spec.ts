@@ -287,7 +287,12 @@ describe('OpsAlertService - throttle', () => {
       });
 
     const results = [];
-    for (const alert of [failed('b1', 'pay_1'), failed('b2', 'pay_2'), capture('pay_3'), capture('pay_4')]) {
+    for (const alert of [
+      failed('b1', 'pay_1'),
+      failed('b2', 'pay_2'),
+      capture('pay_3'),
+      capture('pay_4'),
+    ]) {
       results.push(await service.notify(alert));
       clock.t += 1_000; // all inside one throttle window
     }
