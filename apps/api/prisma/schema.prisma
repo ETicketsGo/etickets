@@ -2448,6 +2448,8 @@ model Payment {
   updatedAt DateTime @updatedAt
 
   attempts           PaymentAttempt[]
+  /// Every request to a provider to open an order/checkout for this payment. See the model.
+  orderAttempts      ProviderOrderAttempt[]
   disputes           Dispute[]
   /// The provider's own word that it has paid this payment out to the platform. See the model.
   providerSettlement PaymentProviderSettlement?
@@ -2550,6 +2552,59 @@ model PaymentProviderSettlement {
   /// RAZORPAY_RECON | STRIPE_BALANCE: which answer proved it.
   source        String
   recordedAt    DateTime @default(now())
+}
+
+/// One request to a payment provider to open an order (Razorpay) or checkout (Stripe).
+///
+/// WRITE-AHEAD: the row is written BEFORE the provider is called, so a process that dies mid-call
+/// still leaves a record that the outcome is unknown. `(paymentId, attemptNo)` is unique, so two
+/// requests for the same booking cannot both start an attempt - the database decides, on every
+/// replica, with or without Redis. A new attempt is only ever started after the previous one is
+/// known to have created nothing (REJECTED) or its order was stored and later closed (CREATED).
+/// An UNCERTAIN attempt blocks new ones until a provider answer resolves it: an empty or lagging
+/// provider search is never taken as proof that no order exists.
+model ProviderOrderAttempt {
+  id               String                     @id @default(cuid())
+  paymentId        String
+  payment          Payment                    @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  bookingId        String
+  /// The routed provider (razorpay | stripe | mock); null until known for an orchestrated call.
+  provider         String?
+  attemptNo        Int
+  /// Sent to the provider where it supports idempotency (Stripe). Unique per attempt.
+  idempotencyKey   String                     @unique
+  status           ProviderOrderAttemptStatus @default(IN_FLIGHT)
+  providerOrderId  String?
+  /// Request values a replay must repeat exactly (Stripe compares parameters per key).
+  requestExpiresAt DateTime?
+  returnToApp      Boolean                    @default(false)
+  /// While IN_FLIGHT: after this the caller is presumed gone and the outcome becomes UNCERTAIN.
+  leaseUntil       DateTime
+  failureCode      String?
+  checkCount       Int                        @default(0)
+  lastCheckedAt    DateTime?
+  resolvedAt       DateTime?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  @@unique([paymentId, attemptNo])
+  @@index([bookingId])
+  @@index([status, lastCheckedAt])
+}
+
+enum ProviderOrderAttemptStatus {
+  /// The provider is being asked now (a live lease).
+  IN_FLIGHT
+  /// The provider answered with an order/checkout, stored on the payment in the same transaction.
+  CREATED
+  /// The provider refused before acting: provably nothing was created.
+  REJECTED
+  /// No answer (timeout, lost connection, 5xx, crash): an order may exist. Never followed by a
+  /// blind new attempt; resolved only by a provider answer naming the order.
+  UNCERTAIN
+  /// An UNCERTAIN attempt whose order the provider has since named (found by the worker). Still
+  /// blocks new attempts; the buyer's next "pay" stores it on the payment and hands it back.
+  LOCATED
 }
 
 model PaymentAttempt {

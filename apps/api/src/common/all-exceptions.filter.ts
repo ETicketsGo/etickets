@@ -243,8 +243,15 @@ function mapPaymentError(e: PaymentProviderError): {
         code: 'PAYMENT_DUPLICATE',
         message: 'Duplicate payment request.',
       };
-    case PaymentErrorCode.PROVIDER_UNAVAILABLE:
     case PaymentErrorCode.PROVIDER_TIMEOUT:
+      // The provider may still act on what we sent; a retry reuses it rather than duplicating.
+      return {
+        status: HttpStatus.SERVICE_UNAVAILABLE,
+        code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+        message:
+          'The payment provider is taking too long to respond. Please try again in a minute.',
+      };
+    case PaymentErrorCode.PROVIDER_UNAVAILABLE:
     case PaymentErrorCode.AUTHENTICATION_FAILED:
       return {
         status: HttpStatus.SERVICE_UNAVAILABLE,
