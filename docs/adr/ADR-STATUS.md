@@ -46,6 +46,7 @@ current, partly superseded or superseded. The system as built is described in
 | 051 | Notification failure classification, template binding and market enablement     |
 | 052 | SNS confirmation capture and one-time reveal (superseded by 054)                |
 | 054 | Automatic SNS subscription confirmation, in every environment                   |
+| 055 | Payment status after an abandoned checkout or refunded late capture             |
 
 ## Referenced in code/docs but not yet written up (024–035)
 
