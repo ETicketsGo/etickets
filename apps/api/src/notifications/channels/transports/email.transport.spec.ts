@@ -268,3 +268,26 @@ describe('SesEmailTransport: the configuration set on every send', () => {
     expect(mockSesSend).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('SesEmailTransport: message tags', () => {
+  const config = configFor({
+    AWS_REGION: 'ap-south-1',
+    EMAIL_FROM: 'tickets@eticketsgo.com',
+    SES_CONFIGURATION_SET: 'eticketsgo-prod',
+  });
+
+  it('sends EmailTags only when the message carries them (ops alerts)', async () => {
+    const t = new SesEmailTransport(config);
+    await t.send(msg({ emailTags: { 'etg-message': 'ops-alert', 'etg-ops-alert-kind': 'X_Y' } }));
+    await t.send(msg());
+    const [[tagged], [plain]] = mockSesSend.mock.calls as [
+      { __command: Record<string, unknown> },
+    ][];
+    expect(tagged.__command.EmailTags).toEqual([
+      { Name: 'etg-message', Value: 'ops-alert' },
+      { Name: 'etg-ops-alert-kind', Value: 'X_Y' },
+    ]);
+    // A customer notification is sent exactly as before: no EmailTags key at all.
+    expect('EmailTags' in plain.__command).toBe(false);
+  });
+});

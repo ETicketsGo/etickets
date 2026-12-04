@@ -159,7 +159,8 @@ describe('OpsAlertService - configured', () => {
 
     const result = await service.notify(signatureAlert);
 
-    expect(result).toEqual({ raised: true, count: 1, delivered: 2 });
+    // The fake transport returns no message id, so each accepted send records null.
+    expect(result).toEqual({ raised: true, count: 1, delivered: 2, messageIds: [null, null] });
     expect(sent.map((s) => s.toEmail)).toEqual(['ops@eticketsgo.test', 'oncall@eticketsgo.test']);
     const [msg] = sent;
     expect(msg.html).toBeNull();

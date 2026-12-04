@@ -43,6 +43,13 @@ export interface RenderedNotification {
    * today; transactional mail must never carry it.
    */
   listUnsubscribe?: { 'List-Unsubscribe': string; 'List-Unsubscribe-Post'?: string } | null;
+  /**
+   * SES message tags, for email only. Set by the ops-alert sender (never from a payload) so the
+   * delivery events SES publishes for that mail can be recognised as an ops alert: they come
+   * back in the event's `mail.tags`. Names and values are restricted to SES's own character set
+   * by the transport; anything else is dropped. Other transports ignore them.
+   */
+  emailTags?: Readonly<Record<string, string>> | null;
   payload: Record<string, unknown>;
   /**
    * The resolved E.164 destination for SMS/WhatsApp, put here by the channel from the

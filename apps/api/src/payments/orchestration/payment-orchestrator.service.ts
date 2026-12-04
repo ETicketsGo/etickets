@@ -23,6 +23,7 @@ import { CircuitBreaker } from './circuit-breaker';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { PaymentProviderRegistry } from './provider-registry';
 import { executeWithFailover, type ExecutionCandidate } from './resilient-executor';
+import { logProviderFailure } from '../provider/provider-call-log';
 
 /** Default operational controls used for the fallback/default provider path. */
 const DEFAULT_OPS = {
@@ -80,9 +81,22 @@ export class PaymentOrchestrator {
       maxRetries: t.maxRetries,
       retryBackoffMs: t.retryBackoffMs,
       run: async () => {
-        const intent = await t.provider.createPayment(input);
-        used = t.name;
-        return intent;
+        const startedAt = Date.now();
+        try {
+          const intent = await t.provider.createPayment(input);
+          used = t.name;
+          return intent;
+        } catch (err) {
+          // Every attempt, retries and failover included, so a flapping provider is visible.
+          logProviderFailure(this.logger, {
+            provider: t.name,
+            operation: 'createPayment',
+            startedAt,
+            error: err,
+            bookingId: input.bookingId,
+          });
+          throw err;
+        }
       },
     }));
 

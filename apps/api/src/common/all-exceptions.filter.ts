@@ -12,6 +12,14 @@ import { captureException } from '../observability/sentry';
 import { PaymentProviderError, PaymentErrorCode } from '../payments/domain/payment-errors';
 import { safeRequestPath } from './request-path';
 import { isPersonalKey } from '../payments/webhooks/payload-redaction';
+import { serverErrorLine } from './error-log-line';
+
+/** Where the structured line goes. A seam for the spec; stderr in every real process. */
+export type ErrorLineSink = (line: string) => void;
+const stderrSink: ErrorLineSink = (line) => {
+  process.stderr.write(`${line}
+`);
+};
 
 interface ErrorEnvelope {
   code: string;
@@ -84,6 +92,12 @@ export function describeThrown(exception: unknown): string {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger('Exception');
 
+  /*
+    A field, not a constructor parameter: the filter is registered with `useClass`, and Nest would
+    try to inject a function-typed parameter and refuse to boot. The spec replaces it.
+  */
+  sink: ErrorLineSink = stderrSink;
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
@@ -142,10 +156,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // helper the request interceptor uses. See `request-path.ts`.
     const path = safeRequestPath(req);
     if (status >= 500) {
-      this.logger.error(
-        `[${correlationId}] ${req.method} ${path} -> ${status}`,
-        describeThrown(exception),
-      );
+      const area = requestArea(path);
+      /*
+        The human line, WITHOUT a second argument. Passing `describeThrown(exception)` there made
+        Nest write it to stderr as a separate multi-line chunk, and on the 2026-12-04 payment 500
+        the log service kept only an empty line of it. Everything that chunk carried is now in
+        the single JSON line below, redacted, so nothing depends on a multi-line write surviving.
+      */
+      this.logger.error(`[${correlationId}] ${req.method} ${path} -> ${status}`);
+      try {
+        this.sink(
+          serverErrorLine({ correlationId, method: req.method, path, status, area }, exception),
+        );
+      } catch {
+        // A log line must never turn an error response into a crashed request.
+      }
       // Report only unexpected server errors to Sentry (no-op unless SENTRY_DSN
       // is set). Expected 4xx AppExceptions are filtered out above by status.
       captureException(exception, {
@@ -154,7 +179,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         // The redacted path, not the raw one: this leaves the estate entirely.
         path,
         // Which money path failed, so alert rules can page on checkout and payments alone.
-        area: requestArea(path),
+        area,
         status: String(status),
         ...(exception instanceof PaymentProviderError
           ? { provider: exception.provider, provider_reason: exception.code }

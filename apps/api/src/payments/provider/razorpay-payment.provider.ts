@@ -25,7 +25,11 @@ import type {
   WebhookInput,
 } from './payment-provider.interface';
 import { PaymentMethod, type PaymentProviderCapabilities } from '../domain/payment-capabilities';
-import { PaymentNotCapturedError } from '../domain/payment-errors';
+import {
+  PaymentErrorCode,
+  PaymentNotCapturedError,
+  PaymentProviderError,
+} from '../domain/payment-errors';
 import { razorpayReversalFailure, razorpayTransferFailure } from './reversal-outcome';
 
 /** Shape of the Razorpay webhook JSON we consume (only the fields we read). */
@@ -129,17 +133,21 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     // `receipt` (bookingId) is our idempotent business key; `notes.bookingId`
     // travels through Checkout onto the payment entity so the webhook can
     // resolve the booking without an extra API round-trip.
-    const order = await this.client.orders.create({
-      amount: input.amountMinor,
-      currency: input.currency,
-      receipt: input.bookingId,
-      // Safe internal identifiers only — NEVER buyer PII (email/name/phone) in notes.
-      notes: {
-        bookingId: input.bookingId,
-        ...(input.metadata?.eventId ? { eventId: input.metadata.eventId } : {}),
-        ...(input.metadata?.organizerId ? { organizerId: input.metadata.organizerId } : {}),
-      },
-    });
+    const order = await this.client.orders
+      .create({
+        amount: input.amountMinor,
+        currency: input.currency,
+        receipt: input.bookingId,
+        // Safe internal identifiers only — NEVER buyer PII (email/name/phone) in notes.
+        notes: {
+          bookingId: input.bookingId,
+          ...(input.metadata?.eventId ? { eventId: input.metadata.eventId } : {}),
+          ...(input.metadata?.organizerId ? { organizerId: input.metadata.organizerId } : {}),
+        },
+      })
+      .catch((err: unknown) => {
+        throw razorpayOrderError(err);
+      });
 
     return {
       // Frontend Razorpay Checkout opens with { key: RAZORPAY_KEY_ID, order_id }.
@@ -558,6 +566,52 @@ function rethrowRazorpay(err: unknown): never {
   const description =
     typeof e?.error?.description === 'string' ? e.error.description : 'no description';
   throw new Error(`Razorpay ${status} ${code}: ${description}`);
+}
+
+/**
+ * A failed order creation as the normalized payment error every caller already understands.
+ *
+ * ── THE 500 THIS REMOVES ─────────────────────────────────────────────────────────────
+ * `orders.create` was the one Razorpay call with no error handling, and the SDK rejects in two
+ * shapes, neither a PaymentProviderError:
+ *   - an HTTP answer: a plain `{ statusCode, error: { code, description } }` object;
+ *   - NO answer (connection reset, DNS, a dropped keep-alive socket): the SDK's own
+ *     `normalizeError` reads `err.response.status` from an axios error that has no response,
+ *     and throws `TypeError: Cannot read properties of undefined (reading 'status')`.
+ * Either reached the exception filter as an unknown error, so a transient network blip at the
+ * moment of "Pay" was a bare 500 "Something went wrong" - with no order recorded, so the
+ * buyer's retry simply worked. Normalized, the same blip is a 503 that says to try again, and the
+ * normalized code reaches the log and Sentry.
+ *
+ * The cause is kept for logging only (never serialised to a client).
+ */
+export function razorpayOrderError(err: unknown): PaymentProviderError {
+  if (err instanceof PaymentProviderError) return err;
+  const e = err as { statusCode?: unknown; error?: { code?: unknown } } | null | undefined;
+  const status = typeof e?.statusCode === 'number' ? e.statusCode : null;
+  if (status === null) {
+    // No HTTP answer at all: the request may never have reached Razorpay. Transient.
+    return new PaymentProviderError(
+      PaymentErrorCode.PROVIDER_UNAVAILABLE,
+      'Razorpay could not be reached to create the order.',
+      'razorpay',
+      err,
+    );
+  }
+  const providerCode = typeof e?.error?.code === 'string' ? e.error.code : 'UNKNOWN';
+  const code =
+    status === 401 || status === 403
+      ? PaymentErrorCode.AUTHENTICATION_FAILED
+      : status === 429 || status >= 500
+        ? PaymentErrorCode.PROVIDER_UNAVAILABLE
+        : PaymentErrorCode.INVALID_REQUEST;
+  // Status and Razorpay's code only: the description can echo what was sent.
+  return new PaymentProviderError(
+    code,
+    `Razorpay refused the order (HTTP ${status} ${providerCode}).`,
+    'razorpay',
+    err,
+  );
 }
 
 /*

@@ -91,6 +91,11 @@ export interface OpsAlertResult {
   count: number;
   /** How many recipients the email reached. 0 when not configured or every send failed. */
   delivered: number;
+  /**
+   * The provider's message id for each accepted send (SES `MessageId`), in recipient order;
+   * null where the transport gave none. Absent when nothing was accepted.
+   */
+  messageIds?: (string | null)[];
 }
 
 export interface OpsAlertStatus {
@@ -190,6 +195,21 @@ export function redactForOps(value: string): string {
   return cleaned.length > MAX_FACT_LENGTH ? `${cleaned.slice(0, MAX_FACT_LENGTH)}...` : cleaned;
 }
 
+/** The SES message tag that marks an ops alert, and the one that names its kind. */
+export const OPS_ALERT_TAG = 'etg-message';
+export const OPS_ALERT_TAG_VALUE = 'ops-alert';
+export const OPS_ALERT_KIND_TAG = 'etg-ops-alert-kind';
+
+/**
+ * An ops recipient as it may appear in a log: the first two characters of the mailbox, then
+ * `***@` and the domain (`op***@example.com`). Never the full address.
+ */
+export function maskOpsRecipient(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '***';
+  return `${email.slice(0, Math.min(2, at))}***@${email.slice(at + 1)}`;
+}
+
 /** Comma-separated list, trimmed, anything that is not shaped like an address dropped. */
 export function parseOpsAlertEmails(raw: string | undefined | null): string[] {
   if (!raw) return [];
@@ -268,9 +288,14 @@ export class OpsAlertService implements OnModuleInit {
       const { subject, body } = this.render(alert, gate.count, at);
       // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
       this.logger.error(`${subject} | ${body.replace(/\n+/g, ' | ')}`);
-      const delivered = await this.send(subject, body);
+      const { delivered, messageIds } = await this.send(alert.kind, subject, body);
       await this.markLast(at, alert.kind);
-      return { raised: true, count: gate.count, delivered };
+      return {
+        raised: true,
+        count: gate.count,
+        delivered,
+        ...(messageIds.length ? { messageIds } : {}),
+      };
     } catch (err) {
       // An alert that cannot be raised must never become the caller's failure.
       this.logger.error(
@@ -397,13 +422,24 @@ export class OpsAlertService implements OnModuleInit {
     return { subject, body: lines.join('\n') };
   }
 
-  /** One send per recipient; a failed send is logged and the rest still go. */
-  private async send(subject: string, body: string): Promise<number> {
-    if (!this.transport || this.recipients.length === 0) return 0;
+  /**
+   * One send per recipient; a failed send is logged and the rest still go.
+   *
+   * Each accepted send is logged with the provider's message id. Without it a delivered alert
+   * left no trace that could be joined to anything: SES published Send and Delivery events for
+   * it, and nothing in our log named the message they were about.
+   */
+  private async send(
+    kind: OpsAlertKind,
+    subject: string,
+    body: string,
+  ): Promise<{ delivered: number; messageIds: (string | null)[] }> {
+    const messageIds: (string | null)[] = [];
+    if (!this.transport || this.recipients.length === 0) return { delivered: 0, messageIds };
     let delivered = 0;
     for (const toEmail of this.recipients) {
       try {
-        await this.transport.send({
+        const outcome = await this.transport.send({
           /*
             Not a NotificationType: this message never enters the notification pipeline, so it
             has no template, preference or consent row. The transports read `type` only to
@@ -417,17 +453,25 @@ export class OpsAlertService implements OnModuleInit {
           body,
           html: null,
           payload: {},
+          // So the delivery events SES publishes for it are recognised as an ops alert's.
+          emailTags: { [OPS_ALERT_TAG]: OPS_ALERT_TAG_VALUE, [OPS_ALERT_KIND_TAG]: kind },
         });
+        const messageId = outcome?.providerMessageId ?? null;
+        messageIds.push(messageId);
         delivered += 1;
+        this.logger.log(
+          `Ops alert ${kind} sent via ${this.transport.name} ` +
+            `messageId=${messageId ?? 'none'} to=${maskOpsRecipient(toEmail)}`,
+        );
       } catch (err) {
         this.logger.error(
           `Ops alert email could not be sent (${this.transport.name}): ${
             err instanceof Error ? redactForOps(err.message) : 'unknown error'
-          }`,
+          } kind=${kind} messageId=null to=${maskOpsRecipient(toEmail)}`,
         );
       }
     }
-    return delivered;
+    return { delivered, messageIds };
   }
 
   private async markLast(at: string, kind: OpsAlertKind): Promise<void> {
