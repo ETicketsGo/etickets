@@ -31,6 +31,7 @@ describe('ShowsService.getPublicShowSummary', () => {
       status: 'PUBLISHED',
       experienceType: 'MOVIE',
       refundsEnabled: false,
+      organization: { status: 'APPROVED' },
       venue: { name: 'Sai Ranga', city: 'Hyderabad', country: 'India', timezone: 'Asia/Kolkata' },
       movie: film,
     },

@@ -8,6 +8,7 @@ import {
   type ConsentDecisionContext,
 } from './communication-consent.service';
 import { ConsentPurpose, ORGANIZER_PURPOSES, type OrganizerPurpose } from './consent-purpose';
+import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 /** Where a follow came from. Server-checked, so the analytics cannot be fed free text. */
 export const FOLLOW_SOURCES = [
@@ -46,8 +47,13 @@ export interface FollowPreferencesInput {
   emailUpdates?: boolean;
 }
 
-/** Organizers a person may start following. A suspended or rejected one is not offered. */
-const FOLLOWABLE: OrganizationStatus[] = [OrganizationStatus.APPROVED, OrganizationStatus.PENDING];
+/**
+ * Organizers a person may start following: approved ones only. A suspended, rejected or pending
+ * one has no public page (organizations/public-organizer.ts), so there is nothing to follow from
+ * and a follow by id is answered as "not found". Pending was followable while its page was
+ * public; it no longer is.
+ */
+const FOLLOWABLE: OrganizationStatus[] = [OrganizationStatus.APPROVED];
 
 /**
  * Following an organizer.
@@ -135,7 +141,13 @@ export class OrganizerFollowService {
   }
 
   async list(user: RequestUser, page: number, pageSize: number) {
-    const where = { userId: user.id };
+    /*
+      Only organizers that are public now. A follow of one who was suspended is KEPT (it is the
+      person's own row, deleted only with the account or by unfollowing) and simply not listed
+      while they are suspended, so the account page never links to a profile that answers
+      "not found". Reinstating them puts it back in the list with the person's preferences.
+    */
+    const where = { userId: user.id, organization: PUBLIC_ORGANIZER };
     const [total, rows] = await Promise.all([
       this.prisma.organizerFollow.count({ where }),
       this.prisma.organizerFollow.findMany({

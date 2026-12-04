@@ -702,6 +702,66 @@ describe('PaymentsService.createIntent — the show must still be on', () => {
 });
 
 /*
+  Owner rule (2026-12): a suspended organizer takes no new bookings. A hold taken BEFORE the
+  suspension outlives it (PENDING_PAYMENT, hold unexpired), so paying it - or resuming a payment
+  already opened - must be refused here too, before any gateway order exists.
+*/
+describe('PaymentsService.createIntent - an organizer who is not selling', () => {
+  const OWNER = { id: 'u1', email: 'u1@example.test', fullName: 'Ada', roles: [] } as never;
+  const future = new Date(Date.now() + 86_400_000);
+  const heldBefore = (status: string, over: Record<string, unknown> = {}) =>
+    ({
+      ...pendingBooking({ currency: 'INR' }),
+      subtotalMinor: 5000,
+      organizerFeeMinor: 0,
+      discountMinor: 0,
+      payment: { id: 'pay-row-1' },
+      event: {
+        organizationId: 'org-1',
+        isFree: false,
+        venue: { country: 'IN' },
+        organization: { status, name: 'Aurora Live' },
+      },
+      eventSession: { status: 'SCHEDULED', startsAt: future },
+      ...over,
+    }) as unknown as BookingShape;
+
+  it.each(['SUSPENDED', 'PENDING', 'REJECTED'])(
+    'refuses to open (or resume) a payment when the organizer is %s, and calls no provider',
+    async (status) => {
+      const { service, orchestrator, razorpayOrders } = setup({ booking: heldBefore(status) });
+      const err = await service.createIntent('b1', OWNER).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: ErrorCodes.ORGANIZER_NOT_SELLING });
+      expect((err as { getStatus(): number }).getStatus()).toBe(409);
+      const message = (err as { getResponse(): { message: string } }).getResponse().message;
+      expect(message).toMatch(/Aurora Live is not selling tickets at the moment/);
+      expect(message).toMatch(/^[\x20-\x7E]+$/);
+      expect(orchestrator.createPayment).not.toHaveBeenCalled();
+      expect(razorpayOrders.createOrder).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses a guest hold the same way', async () => {
+    const { service, orchestrator, razorpayOrders } = setup({
+      booking: heldBefore('SUSPENDED', { userId: null }),
+    });
+    await expect(service.createIntent('b1')).rejects.toMatchObject({
+      code: ErrorCodes.ORGANIZER_NOT_SELLING,
+    });
+    expect(orchestrator.createPayment).not.toHaveBeenCalled();
+    expect(razorpayOrders.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('opens the payment again once the organizer is reinstated (APPROVED)', async () => {
+    const { service, orchestrator, razorpayOrders } = setup({ booking: heldBefore('APPROVED') });
+    await service.createIntent('b1', OWNER);
+    expect(
+      orchestrator.createPayment.mock.calls.length + razorpayOrders.createOrder.mock.calls.length,
+    ).toBe(1);
+  });
+});
+
+/*
   A show cancelled after the buyer opened the gateway but before the capture arrived still
   confirmed, and issued tickets to a show that is not happening.
 */

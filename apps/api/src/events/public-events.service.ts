@@ -16,6 +16,7 @@ import { AppException, ErrorCodes } from '../common/errors';
 import { availableUnits } from '../inventory/inventory-strategy.interface';
 import { countryAliases } from '../common/country';
 import { contentLabelFor, contentLabelPolicy } from '../common/content-label';
+import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
 import {
   EVENT_IMAGE_URL_SELECT,
@@ -203,6 +204,12 @@ export class PublicEventsService {
     const now = new Date();
     const where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
+      /*
+        Only an approved organizer's events. A suspended organizer's events stay PUBLISHED (the
+        suspension is a switch, not an unpublish, so reinstating loses nothing) and were still
+        listed, searched and put in the sitemap from here. See organizations/public-organizer.ts.
+      */
+      organization: PUBLIC_ORGANIZER,
       ...(filters.ids ? { id: { in: filters.ids } } : {}),
       // Keep the generic browse events-only; movie experiences surface via /public/movies.
       experienceType: ExperienceType.EVENT,
@@ -445,7 +452,11 @@ export class PublicEventsService {
   async categoriesWithCounts(): Promise<{ category: string; count: number }[]> {
     const rows = await this.prisma.event.groupBy({
       by: ['category'],
-      where: { status: EventStatus.PUBLISHED, experienceType: ExperienceType.EVENT },
+      where: {
+        status: EventStatus.PUBLISHED,
+        experienceType: ExperienceType.EVENT,
+        organization: PUBLIC_ORGANIZER,
+      },
       _count: { _all: true },
     });
     return rows
@@ -546,7 +557,13 @@ export class PublicEventsService {
         },
       },
     });
-    if (!event || !publicOrEnded(event)) {
+    /*
+      An organizer who is not approved (suspended, pending, rejected) has no public event pages,
+      upcoming or over. The ended rule below already said so for a past event; an upcoming one
+      was still served, linked to its organizer and could be shared. Answered exactly like an
+      unpublished event, so the page does not say why.
+    */
+    if (!event || !publicOrEnded(event) || !isPublicOrganizer(event.organization.status)) {
       throw new AppException(
         ErrorCodes.EVENT_NOT_PUBLISHED,
         'Event not found or not available.',
@@ -724,7 +741,15 @@ export class PublicEventsService {
         _count: { select: { followers: true } },
       },
     });
-    if (!org) {
+    /*
+      Only an approved organizer has a public profile. A suspended one used to answer 200 here
+      (kept out of search with noindex), with its contact details and its still-published events;
+      the owner's rule is that a suspended organizer must not stay publicly reachable. Pending
+      and rejected are treated the same: neither may sell, so neither has anything public to
+      show. Answered as "not found", the same as an id that never existed, so the response does
+      not reveal the status. See organizations/public-organizer.ts.
+    */
+    if (!org || !isPublicOrganizer(org.status)) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Organizer not found.', HttpStatus.NOT_FOUND);
     }
     const now = new Date();
@@ -794,11 +819,10 @@ export class PublicEventsService {
       memberSince: org.createdAt,
       eventCount: events.length,
       /*
-        Whether the platform approved this organizer (false while pending review, once rejected
-        and while suspended). The page stays reachable, as before; it is only kept out of search
-        results. No reason or status name is given: that is between the organizer and support.
+        Always true now: a profile that is not approved is not served at all (above). Kept so a
+        storefront that reads it (`organizerIndexable`) keeps working unchanged.
       */
-      approved: org.status === 'APPROVED',
+      approved: true,
       publishedEventCount,
       followerCount: org._count?.followers ?? 0,
       description: org.description,

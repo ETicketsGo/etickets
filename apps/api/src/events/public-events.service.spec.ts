@@ -317,7 +317,9 @@ describe('PublicEventsService only lists dates that are still on', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const prisma = {
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Org', createdAt: new Date() }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'o1', name: 'Org', status: 'APPROVED', createdAt: new Date() }),
       },
       event: { findMany, count: jest.fn().mockResolvedValue(0) },
     };
@@ -341,7 +343,7 @@ describe('PublicEventsService.getBySlug', () => {
       isFree: false,
       images: [],
       venue: null,
-      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
+      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
       sessions: [],
     });
     const service = new PublicEventsService(
@@ -373,7 +375,7 @@ describe('PublicEventsService.getBySlug', () => {
       isFree: false,
       images: [],
       venue: null,
-      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
+      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
       sessions: [],
     });
     const service = new PublicEventsService(
@@ -407,7 +409,7 @@ describe('PublicEventsService.getBySlug', () => {
         isFree: false,
         images: [],
         venue,
-        organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
+        organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
         sessions,
       });
     const session = (screen: unknown) => ({
@@ -590,6 +592,35 @@ describe('PublicEventsService.getBySlug for an event that has ended', () => {
     },
   );
 
+  /*
+    The gap this closes: the ended rule hid a suspended organizer's PAST events, but an upcoming
+    PUBLISHED one was still served (suspension does not unpublish), linked to its organizer and
+    shareable. Owner rule (2026-12): it must not stay publicly accessible.
+  */
+  it.each(['SUSPENDED', 'PENDING', 'REJECTED'])(
+    'answers 404 for an UPCOMING published event whose organizer is %s',
+    async (status) => {
+      const upcoming = {
+        id: 's1',
+        startsAt: new Date(Date.now() + 86_400_000),
+        endsAt: new Date(Date.now() + 90_000_000),
+        status: 'SCHEDULED',
+        ticketTypes: [],
+        showZones: [],
+        screen: null,
+      };
+      const { service } = serviceFor({
+        ...base,
+        status: 'PUBLISHED',
+        sessions: [upcoming],
+        organization: { ...base.organization, status },
+      });
+      await expect(service.getBySlug('e1')).rejects.toMatchObject({
+        code: 'EVENT_NOT_PUBLISHED',
+      });
+    },
+  );
+
   it('keeps showing an upcoming PUBLISHED event as before (the ended rule does not apply)', async () => {
     const upcoming = {
       id: 's1',
@@ -631,7 +662,9 @@ describe('PublicEventsService cards carry the venue zone', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const prisma = {
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Org', createdAt: new Date() }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'o1', name: 'Org', status: 'APPROVED', createdAt: new Date() }),
       },
       event: { findMany, count: jest.fn().mockResolvedValue(0) },
     };
@@ -721,18 +754,118 @@ describe('PublicEventsService.organizer: what decides whether the profile is ind
     });
   });
 
-  it.each([
-    ['APPROVED', true],
-    ['PENDING', false],
-    ['REJECTED', false],
-    ['SUSPENDED', false],
-  ])(
-    'an organizer %s is approved: %s, and the status itself is not exposed',
-    async (status, approved) => {
-      const { service } = serviceFor(status, 1);
-      const org = await service.organizer('o1');
-      expect(org.approved).toBe(approved);
-      expect(org).not.toHaveProperty('status');
+  it('serves an APPROVED organizer, marked approved, without exposing the status itself', async () => {
+    const { service } = serviceFor('APPROVED', 1);
+    const org = await service.organizer('o1');
+    expect(org.approved).toBe(true);
+    expect(org).not.toHaveProperty('status');
+  });
+});
+
+/*
+  Owner rule (2026-12): "Suspended organizers and their upcoming events must not remain publicly
+  accessible or discoverable." The profile answered 200 (noindex) for a suspended organizer, with
+  its contact details and its still-published events. Now it is "not found", exactly like an id
+  that never existed, so the response does not reveal why.
+*/
+describe('PublicEventsService.organizer: only an approved organizer has a public profile', () => {
+  function serviceFor(status: string | null) {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const count = jest.fn().mockResolvedValue(3);
+    const prisma = {
+      organization: {
+        findUnique: jest.fn().mockResolvedValue(
+          status === null
+            ? null
+            : {
+                id: 'o1',
+                name: 'Org',
+                status,
+                createdAt: new Date(),
+                contactEmail: 'box@org.test',
+                contactPhone: '+15550100',
+              },
+        ),
+      },
+      event: { findMany, count },
+    };
+    return { service: new PublicEventsService(prisma as never, advertised), findMany, count };
+  }
+
+  it.each(['SUSPENDED', 'PENDING', 'REJECTED'])(
+    'answers 404 for an organizer who is %s, and reads none of their events',
+    async (status) => {
+      const { service, findMany, count } = serviceFor(status);
+      const err = await service.organizer('o1').catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'NOT_FOUND' });
+      expect((err as { getStatus(): number }).getStatus()).toBe(404);
+      // Nothing about them is assembled: no events, no contact details.
+      expect(findMany).not.toHaveBeenCalled();
+      expect(count).not.toHaveBeenCalled();
     },
   );
+
+  it('answers a suspended organizer exactly like an id that never existed', async () => {
+    const suspended = await serviceFor('SUSPENDED')
+      .service.organizer('o1')
+      .catch((e: { getResponse(): unknown }) => e.getResponse());
+    const missing = await serviceFor(null)
+      .service.organizer('o1')
+      .catch((e: { getResponse(): unknown }) => e.getResponse());
+    expect(suspended).toEqual(missing);
+  });
+});
+
+/*
+  Owner rule (2026-12): a suspended organizer's events are not listed, searched, counted in a
+  category or put in the sitemap (which is built from this listing). The suspension leaves the
+  events PUBLISHED, so the listing has to ask about the organizer itself.
+*/
+describe('PublicEventsService.list and categories: only approved organizers', () => {
+  function makeService() {
+    const count = jest.fn().mockReturnValue(0);
+    const findMany = jest.fn().mockReturnValue([]);
+    const groupBy = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      event: { count, findMany, groupBy },
+      $transaction: jest.fn().mockResolvedValue([0, []]),
+    };
+    return {
+      service: new PublicEventsService(prisma as never, advertised),
+      count,
+      findMany,
+      groupBy,
+    };
+  }
+
+  it('lists only events whose organizer is APPROVED, for the count and the page alike', async () => {
+    const { service, count, findMany } = makeService();
+    await service.list({ page: 1, pageSize: 10 } as never);
+    expect(count.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
+    expect(findMany.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
+  });
+
+  it('keeps the organizer rule when searching, also by organizer name', async () => {
+    const { service, findMany } = makeService();
+    await service.list({ page: 1, pageSize: 10, q: 'Aurora' } as never);
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.organization).toEqual({ status: 'APPROVED' });
+    expect(where.OR).toContainEqual({
+      organization: { name: { contains: 'Aurora', mode: 'insensitive' } },
+    });
+  });
+
+  it('keeps the organizer rule for a list by ids (recently viewed, home rails)', async () => {
+    const { service, findMany } = makeService();
+    await service.list({ page: 1, pageSize: 10, ids: ['e1', 'e2'] } as never);
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.id).toEqual({ in: ['e1', 'e2'] });
+    expect(where.organization).toEqual({ status: 'APPROVED' });
+  });
+
+  it('counts categories from approved organizers only', async () => {
+    const { service, groupBy } = makeService();
+    await service.categoriesWithCounts();
+    expect(groupBy.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
+  });
 });

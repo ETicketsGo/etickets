@@ -19,10 +19,12 @@ import { isIndexable } from './seo';
  *     (`publishedEventCount`). Upcoming events are NOT required: an established organizer
  *     between seasons stays findable.
  *
- * Anything else is `noindex, follow`. The page itself still answers 200: the public API serves
- * every organizer profile (it does not hide a suspended or pending one), and an event page links
- * to its organizer, so a 404 there would be a broken link. Whether those should 404 instead is an
- * owner decision, not made here.
+ * Anything else is `noindex, follow`.
+ *
+ * A suspended, pending or rejected organizer never gets this far. Owner rule (2026-12):
+ * "Suspended organizers and their upcoming events must not remain publicly accessible or
+ * discoverable." The public API answers 404 for their profile and for their event pages, so the
+ * organizer page is a 404 too (`publicProfileGone`), and no event page links to it.
  */
 export const ORGANIZER_MIN_NAME_CHARS = 2;
 export const ORGANIZER_MIN_DESCRIPTION_CHARS = 50;
@@ -57,4 +59,17 @@ export function organizerRobots(
 ): Metadata['robots'] {
   if (!indexable) return { index: false, follow: false };
   return organizerIndexable(org) ? { index: true, follow: true } : { index: false, follow: true };
+}
+
+/**
+ * Whether the organizer's page must answer 404: the API said not found, or (an API from before
+ * the owner's 2026-12 rule) it served a profile that is not approved. A network failure or a 500
+ * is NOT gone: the page renders and the browser tries again, so one bad minute at the API never
+ * tells a search engine that an organizer was deleted. Pure.
+ */
+export function publicProfileGone(
+  result: { kind: 'not-found' } | { kind: 'error' } | { kind: 'ok'; data: { approved?: boolean } },
+): boolean {
+  if (result.kind === 'not-found') return true;
+  return result.kind === 'ok' && result.data.approved === false;
 }

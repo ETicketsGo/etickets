@@ -3,6 +3,7 @@ import {
   ORGANIZER_MIN_DESCRIPTION_CHARS,
   organizerIndexable,
   organizerRobots,
+  publicProfileGone,
   type OrganizerForIndexing,
 } from './organizer-indexing';
 
@@ -58,5 +59,29 @@ describe('organizerRobots', () => {
 
   it('anywhere else: noindex, nofollow', () => {
     expect(organizerRobots(established, false)).toEqual({ index: false, follow: false });
+  });
+});
+
+/*
+  Owner rule (2026-12): a suspended organizer's page must not stay publicly reachable. The API
+  answers 404 for it now; an API from before that rule served it with `approved: false`. Either
+  way the page is a 404. A network failure or a 500 is never a 404.
+*/
+describe('publicProfileGone', () => {
+  it('is gone when the API says not found (suspended, pending, rejected or unknown)', () => {
+    expect(publicProfileGone({ kind: 'not-found' })).toBe(true);
+  });
+
+  it('is gone when an older API serves a profile that is not approved', () => {
+    expect(publicProfileGone({ kind: 'ok', data: { approved: false } })).toBe(true);
+  });
+
+  it('is not gone for an approved profile, or one from an API that does not say', () => {
+    expect(publicProfileGone({ kind: 'ok', data: { approved: true } })).toBe(false);
+    expect(publicProfileGone({ kind: 'ok', data: {} })).toBe(false);
+  });
+
+  it('is not gone when the API failed: the page renders and the browser tries again', () => {
+    expect(publicProfileGone({ kind: 'error' })).toBe(false);
   });
 });

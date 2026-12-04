@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '@/components/json-ld';
 import { alternatesFor, localizedPath, shareCards } from '@/lib/seo';
-import { organizerRobots } from '@/lib/organizer-indexing';
+import { organizerRobots, publicProfileGone } from '@/lib/organizer-indexing';
 import { canonicalSiteUrl } from '@/lib/site-url';
 import { buildOrganizerJsonLd } from '@/lib/structured-data';
 import { apiBase, loadOrganizer, upcomingCount } from './load-organizer';
@@ -19,6 +19,10 @@ import { apiBase, loadOrganizer, upcomingCount } from './load-organizer';
  * Indexed only when the profile is approved, has a real name, a description or a logo, and has
  * put at least one event out to the public, upcoming or past (`lib/organizer-indexing.ts`).
  * Otherwise noindex, follow: the page stays, its links are still followed.
+ *
+ * A suspended, pending or rejected organizer has no page at all: the API answers 404 for them
+ * (owner rule, 2026-12), and so does this page. `approved: false` from an API older than that
+ * rule is read the same way (`publicProfileGone`).
  */
 export async function generateMetadata({
   params,
@@ -28,7 +32,7 @@ export async function generateMetadata({
   const { locale, id } = await params;
   const path = `/organizers/${id}`;
   const result = await loadOrganizer(id);
-  if (result.kind === 'not-found') return { title: 'Organizer not found', alternates: {} };
+  if (publicProfileGone(result)) return { title: 'Organizer not found', alternates: {} };
   const org = result.kind === 'ok' ? result.data : null;
   if (!org?.name) return { title: 'Organizer', alternates: alternatesFor(locale, path) };
   const upcoming = upcomingCount(org);
@@ -59,7 +63,7 @@ export default async function OrganizerLayout({
 }) {
   const { locale, id } = await params;
   const result = await loadOrganizer(id);
-  if (result.kind === 'not-found') notFound();
+  if (publicProfileGone(result)) notFound();
   const jsonLd =
     result.kind === 'ok'
       ? buildOrganizerJsonLd(result.data, {

@@ -30,6 +30,10 @@ import {
   type CampaignTransport,
 } from './campaign-transport';
 import { SuppressionService } from '../notifications/delivery/suppression.service';
+import { isPublicOrganizer } from '../organizations/public-organizer';
+
+/** `Campaign.pausedReason` when the system paused it because its organizer is not approved. */
+export const ORGANIZER_NOT_APPROVED = 'ORGANIZER_NOT_APPROVED';
 
 const QUOTA_KEY = EntitlementKey.CAMPAIGNS_MONTHLY_EMAIL_QUOTA;
 /** Written before the provider is called. Seen again on a rerun, it means "outcome unknown". */
@@ -272,6 +276,22 @@ export class CampaignDispatchService {
     const c = await this.prisma.campaign.findUnique({ where: { id: r.campaignId } });
     if (!c || c.status !== 'SENDING') return 'not_sending';
     if (r.status !== 'QUEUED') return 'already_final';
+    /*
+      ── NO MARKETING FOR AN ORGANIZER WHO IS NOT APPROVED ──────────────────────────
+      A campaign scheduled or sending when its organizer was suspended kept going: the worker
+      never looked at the organization, so customers were mailed to buy from an organizer whose
+      events are no longer listed or sold. Checked before each send, so it stops at once. The
+      campaign is PAUSED by the system (not cancelled, nothing deleted) and the recipient stays
+      QUEUED: once reinstated, a person resumes it. See organizations/public-organizer.ts.
+    */
+    const sender = await this.prisma.organization.findUnique({
+      where: { id: c.organizationId },
+      select: { status: true },
+    });
+    if (!isPublicOrganizer(sender?.status)) {
+      await this.pauseBySystem(c, ORGANIZER_NOT_APPROVED);
+      return 'provider_paused';
+    }
     if (isQuietTime(new Date(), c.timezone, c.quietHours as QuietHours | null))
       return 'quiet_hours';
 

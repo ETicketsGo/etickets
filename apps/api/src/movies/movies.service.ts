@@ -22,6 +22,7 @@ import { movieRatingsFor } from '../reviews/movie-ratings';
 import { showTimezone } from '../spaces/space-owner';
 import type { RequestUser } from '../common/decorators';
 import { contentLabelFor, contentLabelPolicy, demoFirst } from '../common/content-label';
+import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -338,11 +339,16 @@ export class PublicMoviesService {
     const bookable: Prisma.EventWhereInput = {
       experienceType: ExperienceType.MOVIE,
       status: EventStatus.PUBLISHED,
+      // Sold by an approved organizer: a suspended cinema's showings sell nothing and are not
+      // listed (organizations/public-organizer.ts).
+      organization: PUBLIC_ORGANIZER,
       sessions: { some: { startsAt: { gte: new Date() } } },
     };
 
     const where: Prisma.MovieWhereInput = {
       status: MovieStatus.PUBLISHED,
+      // The film's own organization too: a suspended organizer's film is not in the catalogue.
+      organization: PUBLIC_ORGANIZER,
       ...(filters.q ? { title: { contains: filters.q, mode: 'insensitive' } } : {}),
       ...(filters.genre ? { genres: { has: filters.genre } } : {}),
       events: {
@@ -409,6 +415,7 @@ export class PublicMoviesService {
           movieId: { in: movies.map((m) => m.id) },
           experienceType: ExperienceType.MOVIE,
           status: EventStatus.PUBLISHED,
+          organization: PUBLIC_ORGANIZER,
           ...(filters.city
             ? { venue: { city: { equals: filters.city, mode: 'insensitive' as const } } }
             : filters.country
@@ -435,8 +442,13 @@ export class PublicMoviesService {
     const movie = await this.prisma.movie.findUnique({
       where: { slug },
       include: {
+        organization: { select: { status: true } },
         events: {
-          where: { experienceType: ExperienceType.MOVIE, status: EventStatus.PUBLISHED },
+          where: {
+            experienceType: ExperienceType.MOVIE,
+            status: EventStatus.PUBLISHED,
+            organization: PUBLIC_ORGANIZER,
+          },
           include: {
             sessions: {
               where: { startsAt: { gt: new Date() }, screenId: { not: null } },
@@ -453,7 +465,11 @@ export class PublicMoviesService {
         },
       },
     });
-    if (!movie || movie.status !== MovieStatus.PUBLISHED) {
+    if (
+      !movie ||
+      movie.status !== MovieStatus.PUBLISHED ||
+      !isPublicOrganizer(movie.organization?.status)
+    ) {
       throw new AppException(
         ErrorCodes.NOT_FOUND,
         'Movie not found or not available.',
@@ -541,11 +557,19 @@ export class PublicMoviesService {
    * 00:30 Hyderabad show under the previous day for anyone west of India.
    */
   async shows(slug: string, filters: PublicShowFilters) {
-    const movie = await this.prisma.movie.findUnique({ where: { slug } });
+    const movie = await this.prisma.movie.findUnique({
+      where: { slug },
+      // Whether its organization is public: a suspended organizer's film page is not served.
+      include: { organization: { select: { status: true } } },
+    });
 
     // A DRAFT or ARCHIVED film is indistinguishable from a missing one, so slug-guessing
     // cannot enumerate the unreleased catalogue.
-    if (!movie || movie.status !== MovieStatus.PUBLISHED) {
+    if (
+      !movie ||
+      movie.status !== MovieStatus.PUBLISHED ||
+      !isPublicOrganizer(movie.organization?.status)
+    ) {
       throw new AppException(
         ErrorCodes.NOT_FOUND,
         'Movie not found or not available.',
@@ -568,6 +592,7 @@ export class PublicMoviesService {
         movieId: movie.id,
         experienceType: ExperienceType.MOVIE,
         status: EventStatus.PUBLISHED,
+        organization: PUBLIC_ORGANIZER,
         /*
           Where the visitor is. A film page opened with "United States" chosen asked only for
           a city, so it listed a Boise screening at $250.00 beside a Hyderabad one at Rs 250 -

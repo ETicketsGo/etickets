@@ -69,7 +69,7 @@ describe('integration-real-postgres: venue seat maps', () => {
     shows = new ShowsService(db as never, allowAll, audit, cfg);
 
     const org = await db.organization.create({
-      data: { name: `Venue ${suffix}`, slug: `venue-${suffix}` },
+      data: { name: `Venue ${suffix}`, slug: `venue-${suffix}`, status: 'APPROVED' },
     });
     orgId = org.id;
     const venue = await db.venue.create({

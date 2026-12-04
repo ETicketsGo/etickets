@@ -11,7 +11,6 @@ import {
   PaymentStatus,
   SessionStatus,
   priceBundle,
-  OrganizationStatus,
 } from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
@@ -79,6 +78,7 @@ import {
   type CinemaPolicyOutcome,
   type PolicyCinema,
 } from '../pricing/cinema-policy/sale-eligibility';
+import { isPublicOrganizer } from '../organizations/public-organizer';
 
 /**
  * Proof, established by the caller, that the request comes from the guest checkout session
@@ -1207,9 +1207,12 @@ export class BookingsService {
     if (this.couponsDisabled()) return [];
     const session = await this.prisma.eventSession.findUnique({
       where: { id: eventSessionId },
-      select: { event: { select: { organizationId: true } } },
+      select: {
+        event: { select: { organizationId: true, organization: { select: { status: true } } } },
+      },
     });
-    if (!session) return [];
+    // A session whose organizer is not approved sells nothing, so it has no offers to show.
+    if (!session || !isPublicOrganizer(session.event.organization?.status)) return [];
 
     const now = new Date();
     const rows = await this.prisma.coupon.findMany({
@@ -2545,10 +2548,17 @@ export class BookingsService {
   private assertOrganizerSelling(
     organization: { status?: string | null; name?: string | null } | null | undefined,
   ) {
-    if (organization?.status !== OrganizationStatus.SUSPENDED) return;
+    /*
+      Only an APPROVED organizer sells (organizations/public-organizer.ts). This refused
+      SUSPENDED only, so a pending or rejected organizer's published session could still be
+      booked by anybody holding its id, although no page lists it. Every caller selects
+      `status`; a status that was not loaded at all is not read as a refusal.
+    */
+    const status = organization?.status;
+    if (status == null || isPublicOrganizer(status)) return;
     throw new AppException(
-      ErrorCodes.CONFLICT,
-      `${organization.name ?? 'This organizer'} is not selling tickets at the moment. Please try again later.`,
+      ErrorCodes.ORGANIZER_NOT_SELLING,
+      `${organization?.name ?? 'This organizer'} is not selling tickets at the moment. Please try again later.`,
       HttpStatus.CONFLICT,
     );
   }

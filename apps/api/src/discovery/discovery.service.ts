@@ -7,6 +7,7 @@ import { RECOMMENDATION_ENGINE, type RecommendationEngine } from '../ai/ai.ports
 import { CacheService } from '../cache/cache.service';
 import { demoFirst } from '../common/content-label';
 import { venueInScope } from './strategies/scope';
+import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 const TRENDING_PAGE_SIZE = 8;
 const WEEKEND_PAGE_SIZE = 8;
@@ -84,6 +85,8 @@ export class DiscoveryService {
         where: {
           status: EventStatus.PUBLISHED,
           experienceType: ExperienceType.EVENT,
+          // Only an approved organizer's events (organizations/public-organizer.ts).
+          organization: PUBLIC_ORGANIZER,
           /*
             Only categories you could actually buy something in, here, now.
 

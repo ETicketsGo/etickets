@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import { currencyForEvent } from '../common/commerce-currency';
 import type { RequestUser } from '../common/decorators';
+import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -169,7 +170,12 @@ export class AddOnsService {
         rather than checked beforehand, so an unpublished event reads as having no add-ons at
         all and says nothing about whether the event is real.
       */
-      where: { eventId, enabled: true, event: { status: EventStatus.PUBLISHED } },
+      where: {
+        eventId,
+        enabled: true,
+        // And its organizer approved, as the public event page requires.
+        event: { status: EventStatus.PUBLISHED, organization: PUBLIC_ORGANIZER },
+      },
       orderBy: { priceMinor: 'asc' },
       include: { inventory: true },
     });
