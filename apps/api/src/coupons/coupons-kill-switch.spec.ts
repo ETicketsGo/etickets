@@ -42,7 +42,9 @@ function bookings(couponsEnabled?: string) {
       findMany: jest.fn().mockResolvedValue([{ code: 'FIRST10', type: 'PERCENT', value: 10 }]),
     },
     eventSession: {
-      findUnique: jest.fn().mockResolvedValue({ event: { organizationId: 'org-1' } }),
+      findUnique: jest.fn().mockResolvedValue({
+        event: { organizationId: 'org-1', organization: { status: 'APPROVED' } },
+      }),
     },
   };
   const stub = {} as never;

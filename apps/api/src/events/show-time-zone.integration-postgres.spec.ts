@@ -74,7 +74,7 @@ describe('integration-real-postgres: whose clock a show is on', () => {
     shows = new ShowsService(db as never, allowAll, noAudit, cfg);
 
     const org = await db!.organization.create({
-      data: { name: `ShowTz ${suffix}`, slug: `showtz-${suffix}` },
+      data: { name: `ShowTz ${suffix}`, slug: `showtz-${suffix}`, status: 'APPROVED' },
     });
     orgId = org.id;
 
