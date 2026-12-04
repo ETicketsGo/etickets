@@ -264,6 +264,41 @@ describe('OpsAlertService - throttle', () => {
     ]);
   });
 
+  it('never suppresses a DISTINCT critical incident: each booking and each capture is mailed', async () => {
+    const { transport, sent } = fakeTransport('ses');
+    const { service, clock } = make({ emails: 'ops@eticketsgo.test', transport });
+    const failed = (bookingId: string, providerRef: string) =>
+      confirmationFailedAlert({
+        bookingId,
+        providerRef,
+        amountMinor: 100,
+        error: new AppException('PAYMENT_WEBHOOK_INVALID', 'Paid amount 100 does not match 200.'),
+      });
+    const capture = (providerRef: string) =>
+      captureNotAppliedAlert({
+        bookingId: 'b9',
+        paymentId: 'p9',
+        provider: 'razorpay',
+        providerRef,
+        amountMinor: 51918,
+        currency: 'INR',
+        bookingStatus: 'EXPIRED',
+        duplicate: false,
+      });
+
+    const results = [];
+    for (const alert of [failed('b1', 'pay_1'), failed('b2', 'pay_2'), capture('pay_3'), capture('pay_4')]) {
+      results.push(await service.notify(alert));
+      clock.t += 1_000; // all inside one throttle window
+    }
+    // The SAME incident again is the only thing held back.
+    const repeat = await service.notify(failed('b1', 'pay_1'));
+
+    expect(results.map((r) => r.raised)).toEqual([true, true, true, true]);
+    expect(repeat.raised).toBe(false);
+    expect(sent).toHaveLength(4);
+  });
+
   it('shares the gate through Redis, so two replicas send one email', async () => {
     const clock = { t: Date.parse('2026-10-14T09:00:00Z') };
     const redis = fakeRedis(() => clock.t);
