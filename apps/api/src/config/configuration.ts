@@ -982,6 +982,17 @@ const envSchema = z.object({
   INTERNAL_API_KEY: z.string().trim().max(256).optional(),
 
   /*
+    Shared with the storefront's server ONLY (customer-web, never a NEXT_PUBLIC_ variable).
+    With it, suspending or reinstating an organizer tells the storefront to drop its cached
+    public pages at once (src/cache/public-catalogue-purge.service.ts). Unset (or under 32
+    characters): the storefront is not called and its pages refresh on their own hourly timer.
+    The URL defaults to `<CUSTOMER_WEB_URL>/api/revalidate`; set it to reach the storefront
+    over a private address instead.
+  */
+  STOREFRONT_REVALIDATE_SECRET: z.string().trim().max(256).optional(),
+  STOREFRONT_REVALIDATE_URL: z.string().trim().max(512).optional(),
+
+  /*
     The human check (Cloudflare Turnstile) on abuse-prone public routes. OFF unless set: the
     guard is then a pass-through. `adaptive` asks for a token only after a network has made a
     few attempts in a window; `always` asks every time. A switched-on mode with no keys refuses
