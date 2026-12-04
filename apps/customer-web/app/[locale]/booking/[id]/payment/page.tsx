@@ -440,6 +440,15 @@ function AccountPayment() {
     },
     onError: (err: unknown) => {
       /*
+        The provider has not confirmed whether it opened a payment for this booking yet. Nothing
+        was charged and nothing new is opened until it is known, so Pay stays available and the
+        buyer is asked to press it again shortly - never the "payments unavailable" notice.
+      */
+      if ((err as { code?: string } | null)?.code === 'PAYMENT_SETUP_UNCONFIRMED') {
+        setError(k('setupUnconfirmed'));
+        return;
+      }
+      /*
         PAYMENT_PROVIDER_UNAVAILABLE means no gateway can take this currency at all - the
         platform has no credentials for it yet. That is not a failed payment and must not be
         dressed as one; it is answered with the notice below instead.

@@ -161,11 +161,18 @@ describe('stripeCheckoutError', () => {
     expect((err as PaymentProviderError).retryable).toBe(true);
   });
 
-  it('a refusal Stripe made before acting is passed through unchanged (terminal, as before)', () => {
+  it('a refusal Stripe made before acting is a definite INVALID_REQUEST (nothing created)', () => {
     const refusal = { type: 'StripeInvalidRequestError', statusCode: 400 };
-    expect(stripeCheckoutError(refusal)).toBe(refusal);
+    expect(stripeCheckoutError(refusal)).toMatchObject({ code: PaymentErrorCode.INVALID_REQUEST });
+    const denied = { type: 'StripeAuthenticationError', statusCode: 401 };
+    expect(stripeCheckoutError(denied)).toMatchObject({
+      code: PaymentErrorCode.AUTHENTICATION_FAILED,
+    });
+  });
+
+  it('a key reused with different parameters is NOT "nothing created": a request under it ran', () => {
     const mismatch = { type: 'StripeIdempotencyError', code: 'idempotency_error', statusCode: 400 };
-    expect(stripeCheckoutError(mismatch)).toBe(mismatch);
+    expect(stripeCheckoutError(mismatch)).toMatchObject({ code: PaymentErrorCode.DUPLICATE });
   });
 });
 

@@ -69,19 +69,37 @@ function makeService(opts: {
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const methods = { upiEnabled: jest.fn().mockResolvedValue(opts.upiEnabled ?? false) };
+  // Always a fresh attempt: these tests are about the payload, not about duplicates (see
+  // order-attempts/order-attempts.spec.ts for those).
+  const attemptsService = {
+    acquire: jest.fn(async () => ({
+      kind: 'fresh',
+      attempt: { id: 'att_1', idempotencyKey: 'ord_b1_1', createdAt: new Date() },
+    })),
+    resolveCreated: jest.fn(
+      async (_a: unknown, _o: string, _p: string, store: (tx: unknown) => Promise<unknown>) => {
+        await store(prisma);
+        return true;
+      },
+    ),
+    markUncertain: jest.fn(),
+    markRejected: jest.fn(),
+    adoptLegacyNote: jest.fn(),
+  };
   const service = new RazorpayOrderService(
     prisma as never,
     resolver as never,
     config as never,
     audit as never,
     methods as never,
+    attemptsService as never,
   );
-  return { service, prisma, provider, createPayment, updates, attempts, methods };
+  return { service, prisma, provider, createPayment, updates, attempts, methods, attemptsService };
 }
 
 describe('RazorpayOrderService.createOrder', () => {
-  it('a provider failure is logged as one line, rethrown, and only notes the unknown outcome', async () => {
-    const { service, createPayment, updates } = makeService({
+  it('a provider failure is logged as one line, answered as unconfirmed, and only marks the attempt', async () => {
+    const { service, createPayment, updates, attemptsService } = makeService({
       payment: { status: 'REQUIRES_PAYMENT' },
     });
     const failure = new PaymentProviderError(
@@ -93,9 +111,15 @@ describe('RazorpayOrderService.createOrder', () => {
     createPayment.mockRejectedValueOnce(failure);
     const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {
-      await expect(service.createOrder(booking, split, {})).rejects.toBe(failure);
-      // No order fields: only the note that the next attempt must look for the order first.
-      expect(updates).toEqual([{ metadata: { razorpayOrderUncertainSince: expect.any(String) } }]);
+      await expect(service.createOrder(booking, split, {})).rejects.toMatchObject({
+        code: 'PAYMENT_SETUP_UNCONFIRMED',
+      });
+      // No payment write at all: the attempt row records that the outcome is unknown.
+      expect(updates).toEqual([]);
+      expect(attemptsService.markUncertain).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'att_1' }),
+        'PROVIDER_UNAVAILABLE',
+      );
       const lines = errorSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
       expect(lines).toEqual([
         expect.objectContaining({

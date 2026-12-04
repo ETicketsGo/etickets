@@ -728,6 +728,33 @@ export function stripeCheckoutError(err: unknown): unknown {
       err,
     );
   }
+  /*
+    A key Stripe has already seen with DIFFERENT parameters: a request under it did run, so a
+    Session may exist. Never "nothing created" - the attempt stays uncertain.
+  */
+  if (type === 'StripeIdempotencyError') {
+    return new PaymentProviderError(
+      PaymentErrorCode.DUPLICATE,
+      'Stripe already holds a different request under this checkout key.',
+      'stripe',
+      err,
+    );
+  }
+  /*
+    Any other 4xx is Stripe refusing the request before acting (validation, permissions,
+    credentials): provably no Session. Said so explicitly, so the attempt is closed as REJECTED
+    instead of being held as an unknown outcome.
+  */
+  if (status !== null && status >= 400 && status < 500) {
+    return new PaymentProviderError(
+      status === 401 || status === 403
+        ? PaymentErrorCode.AUTHENTICATION_FAILED
+        : PaymentErrorCode.INVALID_REQUEST,
+      'Stripe refused to create the checkout.',
+      'stripe',
+      err,
+    );
+  }
   return err;
 }
 
