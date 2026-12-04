@@ -26,6 +26,7 @@ import {
   type RefundPicture,
 } from './late-capture-policy';
 import { latePaymentForBooking, recordLateCapture } from './late-capture-record';
+import { closePaymentAfterLateRefund } from './late-capture-payment';
 
 type Mode = 'AUTO' | 'MANUAL' | 'OFF';
 type Row = LateCapture;
@@ -564,19 +565,32 @@ export class LateCaptureService {
 
     const now = new Date();
     if (picture.processed) {
-      await this.setState(
-        row,
-        'REFUND_PROCESSED',
-        'Refunded in full. The provider reports it processed.',
-        {
-          providerRefundId: picture.refundRef,
-          providerRefundStatus: 'processed',
+      const reason = 'Refunded in full. The provider reports it processed.';
+      /*
+        The late-capture row and the booking's payment are closed together: a reader of
+        Payment must never see an open payment whose money has already gone back.
+      */
+      await this.prisma.$transaction(async (tx) => {
+        await tx.lateCapture.update({
+          where: { id: row.id },
+          data: {
+            state: 'REFUND_PROCESSED',
+            stateReason: reason,
+            providerRefundId: picture.refundRef,
+            providerRefundStatus: 'processed',
+            refundedMinor: picture.refundedMinor,
+            refundInitiatedAt: row.refundInitiatedAt ?? now,
+            refundProcessedAt: now,
+            lastError: null,
+          },
+        });
+        await closePaymentAfterLateRefund(tx, row, {
           refundedMinor: picture.refundedMinor,
-          refundInitiatedAt: row.refundInitiatedAt ?? now,
-          refundProcessedAt: now,
-          lastError: null,
-        },
-      );
+          providerRefundId: picture.refundRef,
+          processedAt: now,
+        });
+      });
+      Object.assign(row, { state: 'REFUND_PROCESSED', stateReason: reason });
       // One message: a refund already processed is reported as completed, not started-then-done.
       await this.notifyCustomer(row, 'REFUND_COMPLETED', picture.refundRef);
       await this.resolveDiscrepancy(row, {
@@ -842,31 +856,40 @@ export class LateCaptureService {
       .map((r) => r.createdAt)
       .filter((t): t is Date => !!t)
       .sort((a, b) => a.getTime() - b.getTime())[0];
-    // Created terminal in one statement, so the worker never sees it in a state it would act on.
-    const row = await this.prisma.lateCapture.create({
-      data: {
-        env: resolvePaymentEnv(this.config.get<string>('APP_ENV')) as never,
-        kind: d.type === 'DUPLICATE_CAPTURE' ? 'DUPLICATE_CAPTURE' : 'UNPAYABLE_BOOKING',
-        provider: p.provider,
-        providerPaymentId: d.entityRef,
-        providerOrderId: p.providerOrderId,
-        bookingId: p.bookingId,
-        organizationId: p.organizationId,
-        amountMinor: payment.amountMinor,
-        currency: payment.currency.toUpperCase(),
-        discrepancyId: d.id,
-        state: 'REFUND_PROCESSED',
-        stateReason:
-          'Refunded outside the platform (provider dashboard); reconciled with the provider evidence.',
-        decidedBy: 'RECONCILIATION',
-        providerRefundId: String(evidence.providerRefundId),
-        providerRefundStatus: 'processed',
+    // Created terminal in one statement, so the worker never sees it in a state it would act on,
+    // and in the same transaction as closing the booking's payment.
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.lateCapture.create({
+        data: {
+          env: resolvePaymentEnv(this.config.get<string>('APP_ENV')) as never,
+          kind: d.type === 'DUPLICATE_CAPTURE' ? 'DUPLICATE_CAPTURE' : 'UNPAYABLE_BOOKING',
+          provider: p.provider,
+          providerPaymentId: d.entityRef,
+          providerOrderId: p.providerOrderId,
+          bookingId: p.bookingId,
+          organizationId: p.organizationId,
+          amountMinor: payment.amountMinor,
+          currency: payment.currency.toUpperCase(),
+          discrepancyId: d.id,
+          state: 'REFUND_PROCESSED',
+          stateReason:
+            'Refunded outside the platform (provider dashboard); reconciled with the provider evidence.',
+          decidedBy: 'RECONCILIATION',
+          providerRefundId: String(evidence.providerRefundId),
+          providerRefundStatus: 'processed',
+          refundedMinor,
+          refundInitiatedAt: earliest ?? verifiedAt,
+          refundProcessedAt: verifiedAt,
+          nextAttemptAt: verifiedAt,
+          notifiedStages: opts.notifyCustomer ? [] : [NOTICES_SUPPRESSED],
+        },
+      });
+      await closePaymentAfterLateRefund(tx, created, {
         refundedMinor,
-        refundInitiatedAt: earliest ?? verifiedAt,
-        refundProcessedAt: verifiedAt,
-        nextAttemptAt: verifiedAt,
-        notifiedStages: opts.notifyCustomer ? [] : [NOTICES_SUPPRESSED],
-      },
+        providerRefundId: String(evidence.providerRefundId),
+        processedAt: verifiedAt,
+      });
+      return created;
     });
     await this.audit.record({
       actorUserId: opts.actorUserId,

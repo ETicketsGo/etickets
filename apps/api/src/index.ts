@@ -21,6 +21,7 @@ export { FinanceReconciliationService } from './payments/finance/finance-reconci
 export { StripeWebhookProcessor } from './payments/webhooks/stripe/stripe-webhook.processor';
 export { RazorpayWebhookProcessor } from './payments/razorpay/razorpay-webhook.processor';
 export { LateCaptureService } from './payments/recovery/late-capture.service';
+export { StuckPaymentReconciliationService } from './payments/recovery/stuck-payment-reconciliation.service';
 export { SettlementService } from './payments/settlement/settlement.service';
 export { ReversalReconciliationService } from './payments/settlement/reversal-reconciliation.service';
 export { PayoutRunService } from './payouts/payout-run.service';

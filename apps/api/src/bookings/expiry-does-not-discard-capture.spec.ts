@@ -55,7 +55,16 @@ describe('the expiry sweep and a payment it was never told about', () => {
     };
     const inventory = { forSeating: jest.fn(() => ({ release })) };
     const addOnInventory = { release: jest.fn() };
-    const recovery = { guardExpiry, needsProviderCheck };
+    const recovery = {
+      guardExpiry,
+      // The sweep asks for the outcome with its evidence; these tests judge the outcome.
+      guardExpiryWithEvidence: jest.fn(
+        async (b: unknown): Promise<{ outcome: unknown; abandoned?: unknown }> => ({
+          outcome: await guardExpiry(b),
+        }),
+      ),
+      needsProviderCheck,
+    };
 
     const service = new BookingsService(
       prisma as never,
@@ -72,7 +81,7 @@ describe('the expiry sweep and a payment it was never told about', () => {
       undefined as never, // policyService
       recovery as never,
     );
-    return { service, claim, release, recovery };
+    return { service, claim, release, recovery, tx };
   }
 
   it('does not expire or release a booking the provider has taken money for', async () => {
@@ -169,5 +178,39 @@ describe('the expiry sweep and a payment it was never told about', () => {
     expect(expired).toBe(1);
     expect(claim).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the abandoned checkout with the release, but only on the provider evidence', async () => {
+    /*
+      2026-12: the eight PROD payments left PROCESSING. When the guard proves nobody paid, the
+      payment is closed in the SAME transaction as the expiry; otherwise it is left alone.
+    */
+    const { service, claim, recovery, tx } = makeService(
+      candidate({ provider: 'razorpay', status: 'PROCESSING', providerOrderId: 'order_1' }),
+      jest.fn().mockResolvedValue('release'),
+    );
+    recovery.guardExpiryWithEvidence.mockResolvedValue({
+      outcome: 'release',
+      abandoned: { provider: 'razorpay', providerOrderId: 'order_1', checkedAt: new Date() },
+    });
+    await service.releaseExpiredHolds(undefined, { consultProvider: true });
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(tx.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: 'PROCESSING', providerOrderId: 'order_1' }),
+        data: expect.objectContaining({ status: 'FAILED', failureCode: 'CHECKOUT_ABANDONED' }),
+      }),
+    );
+  });
+
+  it('a release with no evidence never touches a PROCESSING payment', async () => {
+    const { service, tx } = makeService(
+      candidate({ provider: 'razorpay', status: 'PROCESSING', providerOrderId: 'order_1' }),
+      jest.fn().mockResolvedValue('release'),
+    );
+    await service.releaseExpiredHolds(undefined, { consultProvider: true });
+    for (const [args] of tx.payment.updateMany.mock.calls as [{ where: { status: string } }][]) {
+      expect(args.where.status).not.toBe('PROCESSING');
+    }
   });
 });

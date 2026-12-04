@@ -20,6 +20,8 @@ export type OpsAlertKind =
   | 'EXPIRY_FOUND_CAPTURE'
   /** A late or duplicate capture could not be put right automatically; a person must act. */
   | 'LATE_CAPTURE_ATTENTION'
+  /** The daily payment reconciliation found a payment record that disagrees with the provider. */
+  | 'PAYMENT_RECONCILIATION'
   | 'FINANCE_DISCREPANCY_OPENED'
   | 'CONFIRMATION_FAILED_AFTER_PAYMENT'
   | 'WEBHOOK_DEAD_LETTERED'
@@ -123,6 +125,8 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   CAPTURE_NOT_APPLIED: PER_ENTITY_THROTTLE_MS,
   EXPIRY_FOUND_CAPTURE: PER_ENTITY_THROTTLE_MS,
   LATE_CAPTURE_ATTENTION: PER_ENTITY_THROTTLE_MS,
+  // Keyed by UTC day: the check runs daily and sends one summary of everything it found.
+  PAYMENT_RECONCILIATION: PER_DAY_THROTTLE_MS,
   FINANCE_DISCREPANCY_OPENED: DEFAULT_THROTTLE_MS,
   CONFIRMATION_FAILED_AFTER_PAYMENT: PER_ENTITY_THROTTLE_MS,
   WEBHOOK_DEAD_LETTERED: DEFAULT_THROTTLE_MS,
