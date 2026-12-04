@@ -197,6 +197,8 @@ export class SesEmailTransport implements EmailTransport {
         ...(msg.replyTo ? { ReplyToAddresses: [msg.replyTo] } : {}),
         // Without this, SES publishes no events for the message and no callback ever arrives.
         ...(this.configurationSet ? { ConfigurationSetName: this.configurationSet } : {}),
+        // Echoed back in every event SES publishes for this message (`mail.tags`).
+        ...(sesEmailTags(msg) ? { EmailTags: sesEmailTags(msg)! } : {}),
         Content: {
           Simple: {
             Subject: { Data: msg.subject },
@@ -273,4 +275,20 @@ function requireKey(config: ConfigService, key: string): string {
     );
   }
   return value;
+}
+
+/** SES's rule for tag names and values: ASCII letters, digits, `_` and `-`, 256 at most. */
+const SES_TAG = /^[A-Za-z0-9_-]{1,256}$/;
+
+/** The message's SES tags, valid ones only, or null when there are none. */
+export function sesEmailTags(
+  msg: Pick<RenderedNotification, 'emailTags'>,
+): { Name: string; Value: string }[] | null {
+  const tags = Object.entries(msg.emailTags ?? {})
+    .filter(
+      ([name, value]) => SES_TAG.test(name) && typeof value === 'string' && SES_TAG.test(value),
+    )
+    .slice(0, 10)
+    .map(([Name, Value]) => ({ Name, Value }));
+  return tags.length ? tags : null;
 }
