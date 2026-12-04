@@ -22,6 +22,25 @@ export interface PendingBookingToExpire {
 
 type ReleaseDeps = { inventory: InventoryService; addOnInventory: AddOnInventoryService };
 
+/** The `failureCode` a checkout gets when the provider confirmed nobody paid it. */
+export const CHECKOUT_ABANDONED = 'CHECKOUT_ABANDONED';
+
+/**
+ * Proof, from the provider, that a checkout the buyer opened was never paid.
+ *
+ * Only `PendingPaymentRecoveryService.guardExpiry` produces it, and only after it shut the
+ * checkout (where the provider can) and the provider listed the order's payments with none
+ * settled, authorized or still in progress. An expired hold on its own is NOT this proof: a
+ * webhook can be late or rejected, which is the 2026-10-06 incident. Without it, a payment
+ * already in PROCESSING is left exactly as it is.
+ */
+export interface AbandonedCheckoutEvidence {
+  provider: string;
+  providerOrderId: string;
+  /** When the provider was asked. */
+  checkedAt: Date;
+}
+
 /**
  * Expire one unpaid booking and return what it held — exactly once.
  *
@@ -44,6 +63,10 @@ type ReleaseDeps = { inventory: InventoryService; addOnInventory: AddOnInventory
  * timer — a cancelled show — and given when it is a sweep, so a hold extended after the
  * sweep read it is left alone.
  *
+ * `abandoned` is the provider's word that the checkout the buyer opened was never paid; with
+ * it, that checkout's PROCESSING payment is closed as FAILED / CHECKOUT_ABANDONED in this same
+ * transaction. Without it, only a payment that never reached the gateway is closed.
+ *
  * Returns whether this call expired the booking.
  */
 export async function expirePendingBooking(
@@ -51,8 +74,9 @@ export async function expirePendingBooking(
   booking: PendingBookingToExpire,
   deps: ReleaseDeps,
   lapsedBefore?: Date,
+  abandoned?: AbandonedCheckoutEvidence,
 ): Promise<boolean> {
-  return releasePendingBooking(tx, booking, deps, BookingStatus.EXPIRED, lapsedBefore);
+  return releasePendingBooking(tx, booking, deps, BookingStatus.EXPIRED, lapsedBefore, abandoned);
 }
 
 /**
@@ -79,6 +103,7 @@ async function releasePendingBooking(
   deps: ReleaseDeps,
   outcome: typeof BookingStatus.EXPIRED | typeof BookingStatus.CANCELLED,
   lapsedBefore?: Date,
+  abandoned?: AbandonedCheckoutEvidence,
 ): Promise<boolean> {
   const claimed = await tx.booking.updateMany({
     where: {
@@ -120,6 +145,49 @@ async function releasePendingBooking(
     where: { bookingId: booking.id, status: PaymentStatus.REQUIRES_PAYMENT },
     data: { status: PaymentStatus.FAILED },
   });
+  /*
+    A checkout the buyer OPENED is closed only on the provider's word. Before 2026-12, every
+    abandoned gateway checkout stayed PROCESSING for ever (eight such rows on production),
+    because this only closed REQUIRES_PAYMENT. It must not close them on the expiry alone:
+    the hold lapsing says nothing about whether the provider took money.
+
+    Conditional on the exact order the provider was asked about, so a payment that moved on
+    (a new order, a late confirmation) is not touched. A capture that still arrives later
+    goes through `recordUnappliedCapture` and the late-capture workflow, which key on the
+    provider's ids and never on this status.
+  */
+  if (abandoned) {
+    const closed = await tx.payment.updateMany({
+      where: {
+        bookingId: booking.id,
+        status: PaymentStatus.PROCESSING,
+        provider: abandoned.provider,
+        providerOrderId: abandoned.providerOrderId,
+      },
+      data: {
+        status: PaymentStatus.FAILED,
+        failureCode: CHECKOUT_ABANDONED,
+        failureMessage:
+          `The hold expired and ${abandoned.provider} reported no payment on order ` +
+          `${abandoned.providerOrderId} (checked ${abandoned.checkedAt.toISOString()}).`,
+      },
+    });
+    if (closed.count === 1) {
+      await tx.auditLog.create({
+        data: {
+          action: 'PAYMENT_CHECKOUT_ABANDONED',
+          entityType: 'Booking',
+          entityId: booking.id,
+          metadata: {
+            provider: abandoned.provider,
+            providerOrderId: abandoned.providerOrderId,
+            providerVerdict: 'NO_PAYMENT',
+            checkedAt: abandoned.checkedAt.toISOString(),
+          },
+        },
+      });
+    }
+  }
   // Only the transaction that won the claim above reaches here, so this runs exactly once.
   if (booking.feePolicyId) await releaseFeePolicyRedemption(tx, booking.feePolicyId);
   return true;

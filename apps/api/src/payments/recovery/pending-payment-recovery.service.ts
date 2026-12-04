@@ -7,6 +7,7 @@ import { verdictFromOrderPayments, type CapturedPaymentVerdict } from './capture
 import { OpsAlertService } from '../../ops/alerts/ops-alert.service';
 import { expiryFoundCaptureAlert } from '../../ops/alerts/ops-alert-messages';
 import { AppException } from '../../common/errors';
+import type { AbandonedCheckoutEvidence } from '../../inventory/expire-pending-booking';
 
 /**
  * What the sweep is allowed to do with a lapsed booking.
@@ -104,7 +105,36 @@ export class PendingPaymentRecoveryService {
    * the safe answer anyway.
    */
   async guardExpiry(booking: GuardableBooking): Promise<ExpiryGuardOutcome> {
-    if (!this.needsProviderCheck(booking)) return 'release';
+    return (await this.guardExpiryWithEvidence(booking)).outcome;
+  }
+
+  /**
+   * `guardExpiry`, plus the provider's proof when it says nobody paid.
+   *
+   * `abandoned` is set ONLY for `release` after the provider listed the order with no payment
+   * settled, authorized or in progress. A release past the in-flight grace carries none: an
+   * attempt was still open, so the payment stays PROCESSING and the daily reconciliation asks
+   * again. A cart that never reached the gateway carries none either: its payment is still
+   * REQUIRES_PAYMENT and is closed by the release itself.
+   */
+  async guardExpiryWithEvidence(
+    booking: GuardableBooking,
+  ): Promise<{ outcome: ExpiryGuardOutcome; abandoned?: AbandonedCheckoutEvidence }> {
+    if (!this.needsProviderCheck(booking)) return { outcome: 'release' };
+    const payment = booking.payment as NonNullable<GuardableBooking['payment']>;
+    const orderId = payment.providerOrderId as string;
+    const checkedAt = new Date();
+    const { outcome, noPayment } = await this.decideExpiry(booking);
+    if (outcome !== 'release' || !noPayment) return { outcome };
+    return {
+      outcome,
+      abandoned: { provider: payment.provider, providerOrderId: orderId, checkedAt },
+    };
+  }
+
+  private async decideExpiry(
+    booking: GuardableBooking,
+  ): Promise<{ outcome: ExpiryGuardOutcome; noPayment: boolean }> {
     const payment = booking.payment as NonNullable<GuardableBooking['payment']>;
     const orderId = payment.providerOrderId as string;
 
@@ -121,14 +151,14 @@ export class PendingPaymentRecoveryService {
           `could not be closed (${closed}). Stock stays held; will retry.`,
       );
       this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_close_failed');
-      return 'hold_back';
+      return { outcome: 'hold_back', noPayment: false };
     }
 
     const verdict = await this.classifyOrder(payment.provider, orderId);
 
     if (verdict.kind === 'none') {
       this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_no_capture');
-      return 'release';
+      return { outcome: 'release', noPayment: true };
     }
 
     if (verdict.kind === 'in_progress') {
@@ -140,7 +170,7 @@ export class PendingPaymentRecoveryService {
             'held so the buyer can finish paying.',
         );
         this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_attempt_in_flight');
-        return 'hold_back';
+        return { outcome: 'hold_back', noPayment: false };
       }
       /*
         Past the grace: released. If the attempt is captured after all, that capture reaches
@@ -151,7 +181,7 @@ export class PendingPaymentRecoveryService {
           `${verdict.providerRef} is still unfinished (${verdict.reason}).`,
       );
       this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_in_flight_grace_over');
-      return 'release';
+      return { outcome: 'release', noPayment: false };
     }
 
     if (verdict.kind === 'unverifiable') {
@@ -166,7 +196,7 @@ export class PendingPaymentRecoveryService {
           `could not be verified (${verdict.reason}). Stock stays held; will retry.`,
       );
       this.metrics.recordPaymentWebhook?.(payment.provider, 'expiry_unverifiable');
-      return 'hold_back';
+      return { outcome: 'hold_back', noPayment: false };
     }
 
     // Captured. The money is with the provider and we were never told about it.
@@ -212,14 +242,14 @@ export class PendingPaymentRecoveryService {
           errorCode: err instanceof AppException ? err.code : (err as Error)?.name,
         }),
       );
-      return 'hold_back';
+      return { outcome: 'hold_back', noPayment: false };
     }
     /*
       Recovered, and still worth a person's attention: money reached the provider and no
       confirmation reached us, which is how the 2026-10-06 incident looked from the inside.
     */
     void this.alerts?.notify(expiryFoundCaptureAlert({ ...captured, outcome: 'recovered' }));
-    return 'recovered';
+    return { outcome: 'recovered', noPayment: false };
   }
 
   /**

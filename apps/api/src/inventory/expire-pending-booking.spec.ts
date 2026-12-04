@@ -100,3 +100,100 @@ describe('cancelPendingBooking', () => {
     expect(calls).toEqual(['claim']);
   });
 });
+
+/*
+  2026-12: an abandoned gateway checkout stayed PROCESSING for ever, because the release only
+  closed REQUIRES_PAYMENT. It is now closed, but ONLY on the provider's word that nobody paid
+  (the expiry guard's evidence). A lapsed hold on its own is never treated as a failed payment.
+*/
+describe('closing an abandoned checkout on expiry', () => {
+  const evidence = {
+    provider: 'razorpay',
+    providerOrderId: 'order_ABC',
+    checkedAt: new Date('2026-12-04T01:00:00Z'),
+  };
+  const withAudit = (closed = 1) => {
+    const s = setup();
+    s.tx.payment.updateMany = jest.fn(async (args: { where: { status: string } }) => {
+      s.calls.push(`payment:${args.where.status}`);
+      return { count: args.where.status === PaymentStatus.PROCESSING ? closed : 1 };
+    }) as never;
+    (s.tx as Record<string, unknown>).auditLog = {
+      create: jest.fn(async () => {
+        s.calls.push('audit');
+        return {};
+      }),
+    };
+    return s;
+  };
+
+  it('without the provider evidence, a PROCESSING payment is left exactly as it is', async () => {
+    const { tx, deps, booking } = withAudit();
+    await expirePendingBooking(tx as never, booking, deps as never, new Date());
+    const where = tx.payment.updateMany.mock.calls.map(
+      (c: unknown[]) => (c[0] as never as { where: { status: string } }).where.status,
+    );
+    expect(where).toEqual([PaymentStatus.REQUIRES_PAYMENT]);
+    expect(
+      (tx as unknown as { auditLog: { create: jest.Mock } }).auditLog.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('with it, closes only that provider order as FAILED / CHECKOUT_ABANDONED and audits it', async () => {
+    const { tx, deps, booking, calls } = withAudit();
+    await expirePendingBooking(tx as never, booking, deps as never, new Date(), evidence);
+    expect(tx.payment.updateMany).toHaveBeenLastCalledWith({
+      where: {
+        bookingId: 'bk-1',
+        status: PaymentStatus.PROCESSING,
+        provider: 'razorpay',
+        providerOrderId: 'order_ABC',
+      },
+      data: expect.objectContaining({
+        status: PaymentStatus.FAILED,
+        failureCode: 'CHECKOUT_ABANDONED',
+      }),
+    });
+    expect(calls).toEqual([
+      'claim',
+      'release',
+      'addOnRelease',
+      `payment:${PaymentStatus.REQUIRES_PAYMENT}`,
+      `payment:${PaymentStatus.PROCESSING}`,
+      'audit',
+    ]);
+    const audit = (tx as unknown as { auditLog: { create: jest.Mock } }).auditLog.create.mock
+      .calls[0][0];
+    expect(audit.data).toMatchObject({
+      action: 'PAYMENT_CHECKOUT_ABANDONED',
+      entityType: 'Booking',
+      entityId: 'bk-1',
+      metadata: { providerOrderId: 'order_ABC', providerVerdict: 'NO_PAYMENT' },
+    });
+  });
+
+  it('writes no audit entry when the payment had already moved on (nothing closed)', async () => {
+    const { tx, deps, booking } = withAudit(0);
+    await expirePendingBooking(tx as never, booking, deps as never, new Date(), evidence);
+    expect(
+      (tx as unknown as { auditLog: { create: jest.Mock } }).auditLog.create,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('a lost claim closes nothing, evidence or not', async () => {
+    const s = setup(0);
+    await expect(
+      expirePendingBooking(s.tx as never, s.booking, s.deps as never, new Date(), evidence),
+    ).resolves.toBe(false);
+    expect(s.tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a buyer cancellation never closes a PROCESSING payment', async () => {
+    const { tx, deps, booking } = withAudit();
+    await cancelPendingBooking(tx as never, booking, deps as never);
+    const where = tx.payment.updateMany.mock.calls.map(
+      (c: unknown[]) => (c[0] as never as { where: { status: string } }).where.status,
+    );
+    expect(where).toEqual([PaymentStatus.REQUIRES_PAYMENT]);
+  });
+});
