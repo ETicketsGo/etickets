@@ -1,4 +1,10 @@
-import { AdminGroupingService, GROUPABLE, GROUPING_SHAPES } from './admin-grouping.service';
+import {
+  AdminGroupingService,
+  GROUPABLE,
+  GROUPING_SHAPES,
+  filterClause,
+} from './admin-grouping.service';
+import { paymentOutcomeSql } from '../payments/reporting/payment-outcome.query';
 import { GROUP_KEY_NONE, GROUP_SCOPES, groupScopeWhere } from './group-scope';
 
 /**
@@ -216,5 +222,15 @@ describe('a country grouping groups by market', () => {
     const summary = await service.grouped('bookings', 'organizer');
     expect($queryRawUnsafe.mock.calls[0][0]).not.toContain('CASE');
     expect(summary.groups[0]).toMatchObject({ key: 'org-1', label: 'Aurora Live' });
+  });
+});
+
+describe('the payment ledger summary under an outcome filter', () => {
+  it('adds the shared outcome condition to payments, and ignores it elsewhere', () => {
+    const payments = filterClause('payments', { outcome: 'CHECKOUT_ABANDONED' });
+    expect(payments.sql).toBe(` WHERE ${paymentOutcomeSql('CHECKOUT_ABANDONED')}`);
+    // Built from constants: nothing the caller sent becomes a parameter or a literal.
+    expect(payments.params).toEqual([]);
+    expect(filterClause('refunds', { outcome: 'CHECKOUT_ABANDONED' }).sql).toBe('');
   });
 });

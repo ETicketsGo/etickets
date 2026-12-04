@@ -1,7 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ExperienceType, MARKETS, PayoutStatus, marketFor } from '@eticketsgo/shared-types';
+import {
+  ExperienceType,
+  MARKETS,
+  PayoutStatus,
+  emptyOutcomeCounts,
+  marketFor,
+  type PaymentOutcome,
+} from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  PAYMENT_OUTCOME_FACTS,
+  PAYMENT_OUTCOME_FACTS_GROUP,
+  tallyPaymentOutcomes,
+  type PaymentOutcomeFactRow,
+} from '../payments/reporting/payment-outcome.query';
 import { PayoutsService } from '../payouts/payouts.service';
 import { AnalyticsService } from './analytics.service';
 
@@ -1052,45 +1065,53 @@ export class BusinessReportsService {
   }
 
   /**
-   * Payment success rate per provider — the key health metric for a multi-provider
-   * platform. Reuses the indexed Payment.status/provider columns; no new pipeline.
+   * Payment success rate per provider - the key health metric for a multi-provider platform.
+   *
+   * ── WHAT COUNTS AS A FAILURE ───────────────────────────────────────────────────────
+   * Only a payment the provider failed (`PAYMENT_FAILED` in the shared outcome rules). An
+   * abandoned or cancelled checkout is FAILED in the database (ADR-055) but the provider did
+   * nothing wrong, so it is reported beside the rate and never inside it. A late capture that was
+   * refunded is not a failure either. Paid means captured, refunded later or not: a refund does
+   * not unmake a successful payment.
+   *
+   * Grouped by provider and by the facts the rules read, then classified in memory.
    */
   async paymentHealth(from: Date, to: Date) {
-    const groups = await this.prisma.payment.groupBy({
-      by: ['provider', 'status'],
-      where: { createdAt: { gte: from, lte: to } },
-      _count: { _all: true },
-    });
-    const byProvider = new Map<string, { succeeded: number; failed: number; other: number }>();
-    for (const g of groups) {
-      const row = byProvider.get(g.provider) ?? { succeeded: 0, failed: 0, other: 0 };
-      const n = g._count._all;
-      if (g.status === 'SUCCEEDED') row.succeeded += n;
-      else if (g.status === 'FAILED') row.failed += n;
-      else row.other += n;
-      byProvider.set(g.provider, row);
-    }
-    const providers = [...byProvider.entries()].map(([provider, r]) => {
-      const settled = r.succeeded + r.failed;
+    const rows = await this.prisma.$queryRaw<(PaymentOutcomeFactRow & { provider: string })[]>`
+      SELECT p.provider AS provider, ${PAYMENT_OUTCOME_FACTS}, COUNT(*) AS count
+      FROM "Payment" p
+      JOIN "Booking" b ON b."id" = p."bookingId"
+      WHERE p."createdAt" >= ${from} AND p."createdAt" <= ${to}
+      GROUP BY p.provider, ${PAYMENT_OUTCOME_FACTS_GROUP}`;
+    const byProvider = tallyPaymentOutcomes(rows, (r) => r.provider);
+    const providers = [...byProvider.entries()].map(([provider, o]) => {
+      const settled = o.PAID + o.PAYMENT_FAILED;
       return {
         provider,
-        succeeded: r.succeeded,
-        failed: r.failed,
-        pending: r.other,
-        // Success rate over settled (succeeded+failed) attempts; null when none settled.
-        successRate: settled === 0 ? null : Math.round((r.succeeded / settled) * 1000) / 10,
+        succeeded: o.PAID,
+        // Provider failures only.
+        failed: o.PAYMENT_FAILED,
+        pending: o.IN_PROGRESS,
+        abandoned: o.CHECKOUT_ABANDONED,
+        cancelled: o.CHECKOUT_CANCELLED,
+        lateRefunded: o.LATE_CAPTURE_REFUNDED,
+        awaitingReconciliation: o.AWAITING_RECONCILIATION,
+        outcomes: o,
+        // Success rate over settled (paid + provider-failed) payments; null when none settled.
+        successRate: settled === 0 ? null : Math.round((o.PAID / settled) * 1000) / 10,
       };
     });
-    const totals = providers.reduce(
-      (a, p) => ({ succeeded: a.succeeded + p.succeeded, failed: a.failed + p.failed }),
-      { succeeded: 0, failed: 0 },
-    );
-    const settled = totals.succeeded + totals.failed;
+    const totals: Record<PaymentOutcome, number> = emptyOutcomeCounts();
+    for (const p of providers) {
+      for (const [k, n] of Object.entries(p.outcomes)) totals[k as PaymentOutcome] += n;
+    }
+    const settled = totals.PAID + totals.PAYMENT_FAILED;
     return {
       from,
       to,
-      overallSuccessRate:
-        settled === 0 ? null : Math.round((totals.succeeded / settled) * 1000) / 10,
+      overallSuccessRate: settled === 0 ? null : Math.round((totals.PAID / settled) * 1000) / 10,
+      /** Every payment in the window by what became of it, all providers. */
+      outcomes: totals,
       providers: providers.sort((a, b) => b.succeeded + b.failed - (a.succeeded + a.failed)),
     };
   }

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { AdminService } from './admin.service';
+import { paymentOutcomeWhere } from '../payments/reporting/payment-outcome.query';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { EventsService } from '../events/events.service';
 import { RefundsService } from '../refunds/refunds.service';
@@ -255,6 +256,65 @@ describe('payment ledger', () => {
     expect(page.data[0]).toMatchObject({
       bookingReference: 'ETG-IND-2026-000027',
       eventTitle: 'Concert Payant',
+      outcome: 'PAID',
+    });
+  });
+
+  it('filters by outcome with the shared rules, not by the FAILED status', async () => {
+    const count = jest.fn();
+    const prisma = prismaMock({ payment: { count, findMany: jest.fn() } });
+    const service = new AdminService(prisma as never, {} as never);
+
+    await service.payments({ page: 1, pageSize: 15, outcome: 'PAYMENT_FAILED' });
+
+    expect(whereOf(count).AND).toEqual([paymentOutcomeWhere('PAYMENT_FAILED')]);
+  });
+
+  it('says why a FAILED payment failed, beside its status (ADR-055)', async () => {
+    const failed = (id: string, failureCode: string | null, gateway: boolean, booking: string) => ({
+      id,
+      status: 'FAILED',
+      amountMinor: 1000,
+      currency: 'INR',
+      provider: 'razorpay',
+      providerRef: gateway ? 'pay_1' : null,
+      providerOrderId: gateway ? 'order_1' : null,
+      providerStatus: failureCode === 'LATE_CAPTURE_REFUNDED' ? 'refunded' : null,
+      failureCode,
+      failureMessage: null,
+      createdAt: new Date(),
+      bookingId: `bk-${id}`,
+      booking: {
+        buyerEmail: 'b@example.test',
+        reference: null,
+        status: booking,
+        event: { title: 'Show' },
+      },
+    });
+    const rows = [
+      failed('a', 'CHECKOUT_ABANDONED', true, 'EXPIRED'),
+      failed('c', 'CHECKOUT_CANCELLED', true, 'CANCELLED'),
+      failed('l', 'LATE_CAPTURE_REFUNDED', true, 'EXPIRED'),
+      // The buyer cancelled before ever opening the gateway: FAILED, no code, no provider ids.
+      failed('u', null, false, 'CANCELLED'),
+      // The provider declined it, and the booking was cancelled afterwards: still a failure.
+      failed('g', null, true, 'CANCELLED'),
+    ];
+    const prisma = prismaMock({ $transaction: jest.fn().mockResolvedValue([rows.length, rows]) });
+    const service = new AdminService(prisma as never, {} as never);
+
+    const page = await service.payments({ page: 1, pageSize: 15 });
+
+    expect(page.data.map((p) => [p.id, p.outcome])).toEqual([
+      ['a', 'CHECKOUT_ABANDONED'],
+      ['c', 'CHECKOUT_CANCELLED'],
+      ['l', 'LATE_CAPTURE_REFUNDED'],
+      ['u', 'CHECKOUT_CANCELLED'],
+      ['g', 'PAYMENT_FAILED'],
+    ]);
+    expect(page.data[2]).toMatchObject({
+      failureCode: 'LATE_CAPTURE_REFUNDED',
+      providerStatus: 'refunded',
     });
   });
 });

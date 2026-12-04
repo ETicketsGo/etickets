@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { feeBandLabel } from '@eticketsgo/shared-types';
+import {
+  feeBandLabel,
+  paymentOutcome,
+  reachedGatewayOf,
+  type PaymentOutcome,
+} from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -8,6 +13,7 @@ import { normaliseCharge, type FeeBandType } from './fee-band-charge';
 import { groupScopeWhere, type GroupScope } from './group-scope';
 import { countryWhere } from './country-filter';
 import { allOf, dayRangeWhere, type ListFilters } from './list-filters';
+import { paymentOutcomeWhere } from '../payments/reporting/payment-outcome.query';
 
 function paginate(page: number, pageSize: number, total: number) {
   return { page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
@@ -75,7 +81,9 @@ export class AdminService {
         orderBy: { createdAt: 'desc' },
         include: {
           event: { select: { title: true, venue: { select: { country: true } } } },
-          payment: { select: { status: true } },
+          payment: {
+            select: { status: true, failureCode: true, providerRef: true, providerOrderId: true },
+          },
         },
       }),
     ]);
@@ -93,6 +101,15 @@ export class AdminService {
         // Where the sale happened: the venue's country, as stored. The console names it.
         country: b.event.venue?.country ?? null,
         paymentStatus: b.payment?.status ?? null,
+        // What the status means here: FAILED alone does not say whether anybody tried to pay.
+        paymentOutcome: b.payment
+          ? paymentOutcome({
+              status: b.payment.status,
+              failureCode: b.payment.failureCode,
+              bookingStatus: b.status,
+              reachedGateway: reachedGatewayOf(b.payment),
+            })
+          : null,
       })),
       meta: paginate(params.page, params.pageSize, total),
     };
@@ -110,7 +127,13 @@ export class AdminService {
    * an opaque id; what somebody actually needs is which sale it was.
    */
   async payments(
-    params: { page: number; pageSize: number; status?: string; q?: string } & GroupScope &
+    params: {
+      page: number;
+      pageSize: number;
+      status?: string;
+      outcome?: PaymentOutcome;
+      q?: string;
+    } & GroupScope &
       ListFilters,
   ) {
     const created = dayRangeWhere(params.from, params.to);
@@ -124,6 +147,8 @@ export class AdminService {
       AND: allOf(
         groupScopeWhere('payments', params),
         params.status ? { status: params.status as never } : null,
+        // The same rules every dashboard counts with, so a count links to the rows behind it.
+        params.outcome ? paymentOutcomeWhere(params.outcome) : null,
         params.q
           ? {
               OR: [
@@ -154,7 +179,12 @@ export class AdminService {
         orderBy: { createdAt: 'desc' },
         include: {
           booking: {
-            select: { buyerEmail: true, reference: true, event: { select: { title: true } } },
+            select: {
+              buyerEmail: true,
+              reference: true,
+              status: true,
+              event: { select: { title: true } },
+            },
           },
         },
       }),
@@ -168,6 +198,20 @@ export class AdminService {
         currency: p.currency,
         provider: p.provider,
         providerRef: p.providerRef,
+        /*
+          ADR-055: FAILED also means "nobody paid" and "paid late, refunded", so the reason and
+          the provider's own word are shown beside the status, with the outcome they add up to.
+        */
+        outcome: paymentOutcome({
+          status: p.status,
+          failureCode: p.failureCode,
+          bookingStatus: p.booking.status,
+          reachedGateway: reachedGatewayOf(p),
+        }),
+        failureCode: p.failureCode,
+        failureMessage: p.failureMessage,
+        providerStatus: p.providerStatus,
+        bookingStatus: p.booking.status,
         createdAt: p.createdAt,
         bookingId: p.bookingId,
         buyerEmail: p.booking.buyerEmail,
