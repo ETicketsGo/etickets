@@ -92,6 +92,13 @@ export const ErrorCodes = {
   BOOKING_PAYMENT_RECEIVED: 'BOOKING_PAYMENT_RECEIVED',
   PAYMENT_WEBHOOK_INVALID: 'PAYMENT_WEBHOOK_INVALID',
   PAYMENT_PROVIDER_UNAVAILABLE: 'PAYMENT_PROVIDER_UNAVAILABLE',
+  /**
+   * Pay was pressed, but whether the provider opened an order for it is not known yet (no answer
+   * in time, or an earlier answer was lost and the provider does not list the order yet). Nothing
+   * new is created until it is known. The buyer has not been charged and should try again in a
+   * minute; Pay stays available. Stable: the storefront keys its message on it. HTTP 503.
+   */
+  PAYMENT_SETUP_UNCONFIRMED: 'PAYMENT_SETUP_UNCONFIRMED',
   /*
     ── PAYOUT SETUP REFUSALS ──────────────────────────────────────────────────────────
     Three causes that PAYMENT_PROVIDER_UNAVAILABLE used to cover (or a bare 500 did), each

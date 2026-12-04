@@ -345,7 +345,8 @@
     "paymentsOrganizerNotReadyTitle": "This organizer cannot take card payments yet",
     "paymentsOrganizerNotReadyBody": "The organizer is still setting up payments for this event. Your seats are not charged and no payment has been taken. Cancel the booking to release the seats, or try again later.",
     "checkoutTimedOut": "Time ran out to pay before your seats were released. If money left your account, it is safe: we will either confirm your booking or refund you in full, and email you either way.",
-    "holdTooShort": "There is not enough time left on your hold to pay. Please start again to hold your seats afresh."
+    "holdTooShort": "There is not enough time left on your hold to pay. Please start again to hold your seats afresh.",
+    "setupUnconfirmed": "We are still confirming your payment set-up with the payment provider. You have not been charged. Please press Pay again in a minute."
   },
   "confirmation": {
     "steps": {

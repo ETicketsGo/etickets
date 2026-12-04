@@ -33,6 +33,7 @@ import {
   PayoutRunService,
   SettlementService,
   ReversalReconciliationService,
+  OrderAttemptReconciler,
   StripeWebhookProcessor,
   SyncEventProcessor,
   SyncPollingService,
@@ -266,6 +267,7 @@ async function main(): Promise<void> {
   const lateCaptures = app.get(LateCaptureService);
   const settlements = app.get(SettlementService);
   const reversalReconcile = app.get(ReversalReconciliationService);
+  const orderAttempts = app.get(OrderAttemptReconciler);
   const payoutRuns = app.get(PayoutRunService);
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
@@ -356,6 +358,12 @@ async function main(): Promise<void> {
     Number.isFinite(RAW_REVERSAL_RECONCILE_MS) && RAW_REVERSAL_RECONCILE_MS > 0
       ? RAW_REVERSAL_RECONCILE_MS
       : 15 * 60_000;
+  // Same guard as every other interval: a blank or mistyped value must not crash-loop the worker.
+  const RAW_ORDER_ATTEMPT_MS = Number(process.env.ORDER_ATTEMPT_RECONCILE_INTERVAL_MS ?? '');
+  const ORDER_ATTEMPT_RECONCILE_EVERY_MS =
+    Number.isFinite(RAW_ORDER_ATTEMPT_MS) && RAW_ORDER_ATTEMPT_MS > 0
+      ? RAW_ORDER_ATTEMPT_MS
+      : 60_000;
 
   // A plain options object avoids a type clash between our ioredis and the one
   // bundled inside bullmq. Parsed from the full REDIS_URL (credentials, db index and TLS
@@ -532,6 +540,24 @@ async function main(): Promise<void> {
         One attempt. A failed sweep is not worth retrying - the next tick is fifteen minutes away
         and re-asking a provider sooner is the opposite of what the backoff ladder is for.
       */
+      attempts: 1,
+    },
+  );
+
+  /*
+    Payment orders whose creation answer was lost. Read-only towards the provider: it lists
+    orders, never creates one, and never writes a payment - see OrderAttemptReconciler. Also
+    turns a request that died mid-call (an API restart) into an UNCERTAIN attempt.
+  */
+  await queue.add(
+    'order-attempt-reconcile',
+    {},
+    {
+      repeat: { every: ORDER_ATTEMPT_RECONCILE_EVERY_MS },
+      jobId: 'order-attempt-reconcile',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      // The next tick is a minute away; a retry sooner would only re-ask the provider early.
       attempts: 1,
     },
   );
@@ -782,6 +808,14 @@ async function main(): Promise<void> {
         });
         if (receipts) log('info', 'notification receipt retention', { ...receipts });
         return { pruned, authRecords: retention, receipts };
+      }
+      if (job.name === 'order-attempt-reconcile') {
+        const report = await orderAttempts.sweep();
+        // Quiet when there is nothing unknown; one line whenever an outcome is still open.
+        if (report.leasesExpired + report.checked + report.stripeWaiting > 0) {
+          log('info', 'order attempt reconciliation', { ...report });
+        }
+        return report;
       }
       if (job.name === 'reversal-reconcile') {
         /*

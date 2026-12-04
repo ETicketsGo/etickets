@@ -25,6 +25,7 @@ export { StuckPaymentReconciliationService } from './payments/recovery/stuck-pay
 export { CancelledCheckoutResolverService } from './payments/recovery/cancelled-checkout-resolver.service';
 export { SettlementService } from './payments/settlement/settlement.service';
 export { ReversalReconciliationService } from './payments/settlement/reversal-reconciliation.service';
+export { OrderAttemptReconciler } from './payments/order-attempts/order-attempt-reconciler.service';
 export { PayoutRunService } from './payouts/payout-run.service';
 // Exposed for the worker's expiry tick — see apps/worker/src/main.ts.
 export { SeatOverridesService } from './shows/seat-overrides.service';

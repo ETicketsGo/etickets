@@ -182,6 +182,17 @@ export interface PaymentStatusResult {
   createdAt?: Date | null;
 }
 
+/** One provider order, as `findOrdersByReceipt` reports it. Identifiers and money only. */
+export interface ProviderOrderRecord {
+  orderId: string;
+  amountMinor: number;
+  currency: string;
+  /** The provider's word: Razorpay `created` | `attempted` | `paid`. */
+  status: string;
+  receipt: string | null;
+  createdAt: Date | null;
+}
+
 export interface CaptureInput {
   providerRef: string;
   /** Optional partial capture; omit to capture the full authorized amount. */
@@ -472,6 +483,15 @@ export interface PaymentProvider {
    * return an empty list, because "no" and "I cannot say" must not be confused.
    */
   findOrderPayments?(orderId: string): Promise<PaymentStatusResult[]>;
+  /**
+   * Every order the provider holds under our receipt (the booking id), newest first.
+   *
+   * The reconciliation read after an order creation whose answer was lost: the call may have
+   * created an order we never heard about, and a retry must reuse it rather than open a second
+   * one. Throws when the provider cannot answer - an empty list means "no order", and must never
+   * stand in for "could not ask".
+   */
+  findOrdersByReceipt?(receipt: string): Promise<ProviderOrderRecord[]>;
   getRefund?(refundRef: string): Promise<RefundResult>;
   /**
    * Every refund the provider holds against a payment (`paymentRef` is what `refund` takes).

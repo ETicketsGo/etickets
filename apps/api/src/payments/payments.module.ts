@@ -46,6 +46,8 @@ import { DisputeService } from './dispute/dispute.service';
 import { DisputeController } from './dispute/dispute.controller';
 import { PaymentProviderResolver } from './provider/payment-provider.resolver';
 import { RazorpayOrderService } from './razorpay/razorpay-order.service';
+import { OrderAttemptsService } from './order-attempts/order-attempts.service';
+import { OrderAttemptReconciler } from './order-attempts/order-attempt-reconciler.service';
 import { RazorpayMethodsService } from './razorpay/razorpay-methods.service';
 import { RazorpayPaymentController } from './razorpay/razorpay-payment.controller';
 import { RazorpayWebhookService } from './razorpay/razorpay-webhook.service';
@@ -141,6 +143,8 @@ import { CommerceModule } from '../commerce/commerce.module';
     PaymentProviderResolver,
     // India (Razorpay) order/verify flow + durable webhook pipeline.
     RazorpayOrderService,
+    OrderAttemptsService,
+    OrderAttemptReconciler,
     // Asks the account whether UPI is on, so Checkout only leads with UPI QR when it is.
     RazorpayMethodsService,
     RazorpayWebhookService,
