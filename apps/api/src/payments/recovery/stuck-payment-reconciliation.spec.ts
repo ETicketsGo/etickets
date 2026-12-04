@@ -141,7 +141,7 @@ describe('StuckPaymentReconciliationService.run', () => {
     // A booking with a late-capture record is judged on that record, not the order.
     expect(m.provider.findOrderPayments).not.toHaveBeenCalledWith('order_4');
     expect(m.audit.record).toHaveBeenCalledTimes(1);
-    expect(m.audit.record.mock.calls[0][0].action).toBe('PAYMENT_RECONCILIATION_RUN');
+    expect(m.audit.record.mock.calls[0][0].action).toBe('PAYMENT_STUCK_CHECK_RUN');
     expect(m.alerts.notify).toHaveBeenCalledTimes(1);
     const alert = m.alerts.notify.mock.calls[0][0];
     expect(alert).toMatchObject({ kind: 'PAYMENT_RECONCILIATION', key: '2026-12-05' });

@@ -232,7 +232,7 @@ export class StuckPaymentReconciliationService {
 
     if (rows.length > 0) {
       await this.audit?.record({
-        action: 'PAYMENT_RECONCILIATION_RUN',
+        action: 'PAYMENT_STUCK_CHECK_RUN',
         entityType: 'Payment',
         entityId: null,
         metadata: {
@@ -294,7 +294,7 @@ export function stuckPaymentAlert(report: StuckPaymentReport): OpsAlert {
         : `Payment reconciliation: ${actionable.length} payment record(s) disagree with the provider`,
     facts,
     where:
-      'Nothing was changed. The audit log entry PAYMENT_RECONCILIATION_RUN lists every payment. ' +
+      'Nothing was changed. The audit log entry PAYMENT_STUCK_CHECK_RUN lists every payment. ' +
       'CAPTURED_NOT_RECORDED first: the buyer paid and has no ticket; check Admin console > ' +
       'Finance reconciliation and the provider dashboard. The others are record corrections a ' +
       'person approves.',
