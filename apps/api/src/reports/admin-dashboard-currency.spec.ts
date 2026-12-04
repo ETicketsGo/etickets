@@ -1,4 +1,14 @@
+import { emptyOutcomeCounts } from '@eticketsgo/shared-types';
 import { ReportsService } from './reports.service';
+
+/** A provider failure unless the row says otherwise: a FAILED payment that reached a gateway. */
+const GATEWAY_FAILURE = {
+  status: 'FAILED',
+  failureCode: null,
+  bookingStatus: 'EXPIRED',
+  unopened: false,
+};
+const failedOutcomes = (n: number) => ({ ...emptyOutcomeCounts(), PAYMENT_FAILED: n });
 
 /**
  * The platform overview's money, one currency at a time.
@@ -28,12 +38,15 @@ describe('ReportsService.adminDashboard — money per currency', () => {
       },
       // Two raw queries too, told apart by the table they read rather than by call order.
       $queryRaw: jest.fn((sql: TemplateStringsArray) =>
-        Promise.resolve(sql.join('').includes('"Refund"') ? refunds : (more.failures ?? [])),
+        Promise.resolve(
+          sql.join('').includes('"Refund"')
+            ? refunds
+            : (more.failures ?? []).map((f) => ({ ...GATEWAY_FAILURE, ...f })),
+        ),
       ),
       venue: { findMany: jest.fn().mockResolvedValue(more.venues ?? []) },
       organization: { count: jest.fn().mockResolvedValue(3) },
       event: { count: jest.fn().mockResolvedValue(9) },
-      payment: { count: jest.fn().mockResolvedValue(2) },
       payout: { count: jest.fn().mockResolvedValue(1) },
     };
     const service = new ReportsService(prisma as never, {} as never);
@@ -61,6 +74,7 @@ describe('ReportsService.adminDashboard — money per currency', () => {
     paidBookings: 0,
     totalBookings: 0,
     paymentFailures: 0,
+    paymentOutcomes: emptyOutcomeCounts(),
   });
 
   it('never adds rupees to dollars', async () => {
@@ -89,6 +103,7 @@ describe('ReportsService.adminDashboard — money per currency', () => {
         paidBookings: 30,
         totalBookings: 41,
         paymentFailures: 3,
+        paymentOutcomes: failedOutcomes(3),
       },
       {
         currency: 'USD',
@@ -99,6 +114,7 @@ describe('ReportsService.adminDashboard — money per currency', () => {
         paidBookings: 2,
         totalBookings: 5,
         paymentFailures: 1,
+        paymentOutcomes: failedOutcomes(1),
       },
     ]);
   });
@@ -161,12 +177,44 @@ describe('ReportsService.adminDashboard — money per currency', () => {
       ['INR', 19],
       ['USD', 3],
     ]);
-    // Postgres refuses an enum column compared to a bound text parameter; the literal must stay.
     const failureSql = prisma.$queryRaw.mock.calls
       .map(([sql]) => sql.join('?'))
       .find((sql) => sql.includes('"Payment"'));
-    expect(failureSql).toContain(`p."status" = 'FAILED'`);
     expect(failureSql).toContain('JOIN "Booking" b');
+  });
+
+  it('does not count abandoned or cancelled checkouts as payment failures', async () => {
+    const { service } = setup([], [], {
+      all: [all('INR', 30)],
+      failures: [
+        { currency: 'INR', count: BigInt(2) },
+        { currency: 'INR', failureCode: 'CHECKOUT_ABANDONED', count: BigInt(7) },
+        {
+          currency: 'INR',
+          failureCode: 'CHECKOUT_CANCELLED',
+          bookingStatus: 'CANCELLED',
+          count: 3,
+        },
+        // Never reached a gateway: closed with its hold, no provider involved.
+        { currency: 'INR', unopened: true, count: 11 },
+        { currency: 'INR', failureCode: 'LATE_CAPTURE_REFUNDED', count: 1 },
+        { currency: 'INR', status: 'PROCESSING', bookingStatus: 'CANCELLED', count: 4 },
+        { currency: 'INR', status: 'SUCCEEDED', bookingStatus: 'CONFIRMED', count: 20 },
+      ],
+    });
+    const d = await service.adminDashboard();
+    expect(d.money[0].paymentFailures).toBe(2);
+    expect(d.money[0].paymentOutcomes).toEqual({
+      ...emptyOutcomeCounts(),
+      PAID: 20,
+      PAYMENT_FAILED: 2,
+      CHECKOUT_ABANDONED: 18,
+      CHECKOUT_CANCELLED: 3,
+      LATE_CAPTURE_REFUNDED: 1,
+      AWAITING_RECONCILIATION: 4,
+    });
+    expect(d.paymentFailures).toBe(2);
+    expect(d.paymentOutcomes.CHECKOUT_ABANDONED).toBe(18);
   });
 
   it('puts markets that have sold before markets that have not, whatever the alphabet says', async () => {
@@ -182,7 +230,11 @@ describe('ReportsService.adminDashboard — money per currency', () => {
   it('keeps the platform-wide totals older clients still read', async () => {
     const { service } = setup([row('INR', 1_000, 10, 5, 1), row('USD', 2_000, 20, 0, 1)], [], {
       all: [all('INR', 1), all('USD', 1)],
-      failures: [{ currency: 'USD', count: 1 }],
+      // A payment on a booking with no currency still counts platform-wide.
+      failures: [
+        { currency: 'USD', count: 1 },
+        { currency: null, count: 1 },
+      ],
     });
     const d = await service.adminDashboard();
     expect(d).toMatchObject({

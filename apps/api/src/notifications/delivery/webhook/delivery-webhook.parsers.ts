@@ -41,6 +41,12 @@ export interface DeliveryEvent {
   occurredAt?: Date;
   /** A provider-unique id for this EVENT, for replay protection. */
   eventId: string;
+  /**
+   * Set only for an SES event about an OPS ALERT email, read from the message tags the alert
+   * sender puts on it (`ops-alert.service.ts`). Ops alerts are not notifications - no row will
+   * ever carry their message id - so such an event is recorded and logged, never correlated.
+   */
+  opsAlertKind?: string | null;
 }
 
 /** Safely read a nested value without letting a malformed body throw. */
@@ -260,13 +266,37 @@ function sesOccurredAt(message: unknown, type: string): Date | undefined {
  * One SES bounce can name several recipients. Each becomes its own event, because each is a
  * separate destination that may or may not need suppressing.
  */
+/**
+ * The ops-alert kind named by an SES event's message tags, or null for any other mail.
+ *
+ * SES echoes a message's tags in every event as `mail.tags: { name: [value] }`. Both tags must be
+ * present and the kind must look like one (upper-case words), so a customer notification - which
+ * never carries these tags - can never be taken for an ops alert.
+ */
+export function sesOpsAlertKind(message: unknown): string | null {
+  const tags = at(message, 'mail', 'tags');
+  const first = (name: string): string | undefined => {
+    const v = at(tags, name);
+    return (Array.isArray(v) ? str(v[0]) : str(v)) ?? undefined;
+  };
+  if (first('etg-message') !== 'ops-alert') return null;
+  const kind = first('etg-ops-alert-kind');
+  return kind && /^[A-Z][A-Z0-9_]{0,63}$/.test(kind) ? kind : 'UNKNOWN';
+}
+
 export function parseSesEvent(message: unknown): DeliveryEvent[] {
   const type = str(at(message, 'eventType')) ?? str(at(message, 'notificationType'));
   const messageId = str(at(message, 'mail', 'messageId'));
   if (!type || !messageId) return [];
 
   const occurredAt = sesOccurredAt(message, type);
-  const base = { providerMessageId: messageId, providerStatus: type, occurredAt };
+  const opsAlertKind = sesOpsAlertKind(message);
+  const base = {
+    providerMessageId: messageId,
+    providerStatus: type,
+    occurredAt,
+    ...(opsAlertKind ? { opsAlertKind } : {}),
+  };
 
   if (type === 'Bounce') {
     const bounceType = str(at(message, 'bounce', 'bounceType'));

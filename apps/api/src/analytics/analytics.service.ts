@@ -9,8 +9,16 @@ import {
   RefundStatus,
   MARKETS,
   currencyForCountry,
+  emptyOutcomeCounts,
+  type PaymentOutcome,
 } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  PAYMENT_OUTCOME_FACTS,
+  PAYMENT_OUTCOME_FACTS_GROUP,
+  tallyPaymentOutcomes,
+  type PaymentOutcomeFactRow,
+} from '../payments/reporting/payment-outcome.query';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { ReportsService } from '../reports/reports.service';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -117,14 +125,19 @@ export interface OrganizerMarket {
   paidBookings: number;
   /** Bookings of any status, paid or not. */
   totalBookings: number;
-  /** Failed payments on this organization's bookings in the currency. */
+  /**
+   * Payments the provider failed, on this organization's bookings in the currency. Abandoned and
+   * cancelled checkouts are not failures; they are counted in `paymentOutcomes`.
+   */
   paymentFailures: number;
+  /** Every payment by what became of it. See `payment-outcome.ts` in shared-types. */
+  paymentOutcomes: Record<PaymentOutcome, number>;
 }
 
 /** What `markets` needs beyond the revenue and refunds the dashboard already reads. */
 interface MarketActivity {
   bookings: { currency: string; _count: { _all: number } }[];
-  failures: { currency: string | null; count: bigint | number }[];
+  outcomes: (PaymentOutcomeFactRow & { currency: string | null })[];
   venues: { country: string | null }[];
 }
 export interface AttendanceMetrics {
@@ -612,39 +625,40 @@ export class AnalyticsService {
       result.markets = this.buildMarkets(
         result.revenue,
         result.refunds,
-        marketActivity ?? { bookings: [], failures: [], venues: [] },
+        marketActivity ?? { bookings: [], outcomes: [], venues: [] },
       );
     }
     return result;
   }
 
   /**
-   * Bookings of any status, failed payments and venue countries for one organization — what
+   * Bookings of any status, payment outcomes and venue countries for one organization - what
    * `markets` needs beyond the revenue and refunds already read.
    *
-   * The failed-payment status is a string literal, as in the admin dashboard: Postgres refuses an
-   * enum column compared to a bound text parameter.
+   * Payments are grouped by the facts the shared outcome rules read and classified in memory,
+   * so an abandoned or cancelled checkout (FAILED in the database, ADR-055) is never counted as
+   * a payment failure.
    */
   private async marketActivity(organizationId: string): Promise<MarketActivity> {
-    const [bookings, failures, venues] = await Promise.all([
+    const [bookings, outcomes, venues] = await Promise.all([
       this.prisma.booking.groupBy({
         by: ['currency'],
         where: { organizationId },
         _count: { _all: true },
       }),
-      this.prisma.$queryRaw<{ currency: string | null; count: bigint | number }[]>`
-        SELECT b."currency" AS currency, COUNT(*) AS count
+      this.prisma.$queryRaw<(PaymentOutcomeFactRow & { currency: string | null })[]>`
+        SELECT b."currency" AS currency, ${PAYMENT_OUTCOME_FACTS}, COUNT(*) AS count
         FROM "Payment" p
         JOIN "Booking" b ON b."id" = p."bookingId"
-        WHERE p."status" = 'FAILED' AND b."organizationId" = ${organizationId}
-        GROUP BY b."currency"`,
+        WHERE b."organizationId" = ${organizationId}
+        GROUP BY b."currency", ${PAYMENT_OUTCOME_FACTS_GROUP}`,
       this.prisma.venue.findMany({
         where: { organizationId },
         distinct: ['country'],
         select: { country: true },
       }),
     ]);
-    return { bookings, failures, venues };
+    return { bookings, outcomes, venues };
   }
 
   /**
@@ -702,11 +716,8 @@ export class AnalyticsService {
       (r) => r.currency,
       (r) => r._count._all,
     );
-    const failures = byCurrency(
-      activity.failures,
-      (r) => r.currency,
-      (r) => r.count,
-    );
+    const outcomes = tallyPaymentOutcomes(activity.outcomes, (r) => normalise(r.currency));
+    const outcomesOf = (currency: string) => outcomes.get(currency) ?? emptyOutcomeCounts();
 
     const currencies = new Set<string>([
       ...gross.keys(),
@@ -724,7 +735,8 @@ export class AnalyticsService {
         refundsMinor: refunded.get(currency) ?? 0,
         paidBookings: paid.get(currency) ?? 0,
         totalBookings: bookings.get(currency) ?? 0,
-        paymentFailures: failures.get(currency) ?? 0,
+        paymentFailures: outcomesOf(currency).PAYMENT_FAILED,
+        paymentOutcomes: outcomesOf(currency),
       }))
       .sort(
         (a, b) =>

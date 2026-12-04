@@ -4,14 +4,21 @@ import {
   EventStatus,
   MARKETS,
   OrganizationStatus,
-  PaymentStatus,
   RefundStatus,
   Role,
   TicketStatus,
   currencyForCountry,
+  emptyOutcomeCounts,
   venueZone,
+  type PaymentOutcome,
 } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  PAYMENT_OUTCOME_FACTS,
+  PAYMENT_OUTCOME_FACTS_GROUP,
+  tallyPaymentOutcomes,
+  type PaymentOutcomeFactRow,
+} from '../payments/reporting/payment-outcome.query';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import type { RequestUser } from '../common/decorators';
 import { toCsv } from '../common/csv';
@@ -351,12 +358,11 @@ export class ReportsService {
       paidByCurrency,
       bookingsByCurrency,
       refundsByCurrency,
-      failuresByCurrency,
+      outcomesByCurrency,
       venueCountries,
       totalBookings,
       activeOrganizers,
       publishedEvents,
-      paymentFailures,
       upcomingPayouts,
     ] = await Promise.all([
       /*
@@ -387,23 +393,21 @@ export class ReportsService {
         WHERE r."status" = 'COMPLETED'
         GROUP BY b."currency"`,
       /*
-        Failed payments, by the currency of the booking they were for — the same grouping as
-        every other figure here, so a market's failures sit beside its bookings. The status is
-        a string literal on purpose: Postgres refuses an enum column compared to a bound text
-        parameter.
+        What became of every payment, by the currency of the booking it was for - the same
+        grouping as every other figure here. Grouped by the facts the shared outcome rules read
+        and classified in memory, so "payment failures" counts only provider failures: an
+        abandoned or cancelled checkout is FAILED in the database (ADR-055) but is not one.
       */
-      this.prisma.$queryRaw<{ currency: string | null; count: bigint | number }[]>`
-        SELECT b."currency" AS currency, COUNT(*) AS count
+      this.prisma.$queryRaw<(PaymentOutcomeFactRow & { currency: string | null })[]>`
+        SELECT b."currency" AS currency, ${PAYMENT_OUTCOME_FACTS}, COUNT(*) AS count
         FROM "Payment" p
         JOIN "Booking" b ON b."id" = p."bookingId"
-        WHERE p."status" = 'FAILED'
-        GROUP BY b."currency"`,
+        GROUP BY b."currency", ${PAYMENT_OUTCOME_FACTS_GROUP}`,
       // Where venues are, so a market being set up is listed before its first booking exists.
       this.prisma.venue.findMany({ distinct: ['country'], select: { country: true } }),
       this.prisma.booking.count(),
       this.prisma.organization.count({ where: { status: OrganizationStatus.APPROVED } }),
       this.prisma.event.count({ where: { status: EventStatus.PUBLISHED } }),
-      this.prisma.payment.count({ where: { status: PaymentStatus.FAILED } }),
       this.prisma.payout.count({ where: { status: { in: ['PENDING', 'SCHEDULED'] } } }),
     ]);
 
@@ -449,11 +453,11 @@ export class ReportsService {
       (row) => row.currency,
       (row) => row.amountMinor,
     );
-    const failures = tally(
-      failuresByCurrency,
-      (row) => row.currency,
-      (row) => row.count,
-    );
+    const outcomes = tallyPaymentOutcomes(outcomesByCurrency, (row) => normalise(row.currency));
+    // Every payment, blank currency included, as the old platform-wide count was.
+    const allOutcomes = tallyPaymentOutcomes(outcomesByCurrency, () => 'ALL').get('ALL');
+    const outcomesOf = (currency: string): Record<PaymentOutcome, number> =>
+      outcomes.get(currency) ?? emptyOutcomeCounts();
 
     /*
       ── EVERY MARKET, INCLUDING THE EMPTY ONES ──────────────────────────────────────────
@@ -477,7 +481,9 @@ export class ReportsService {
         refundVolumeMinor: refunds.get(currency) ?? 0,
         paidBookings: paid.get(currency) ?? 0,
         totalBookings: bookings.get(currency) ?? 0,
-        paymentFailures: failures.get(currency) ?? 0,
+        // Provider failures only. Abandoned and cancelled checkouts are in `paymentOutcomes`.
+        paymentFailures: outcomesOf(currency).PAYMENT_FAILED,
+        paymentOutcomes: outcomesOf(currency),
       }))
       /*
         Markets that have sold something first, biggest first, so the page opens on the figures
@@ -503,7 +509,10 @@ export class ReportsService {
       refundVolumeMinor: money.reduce((total, row) => total + row.refundVolumeMinor, 0),
       activeOrganizers,
       publishedEvents,
-      paymentFailures,
+      /** Provider failures, every market. Not abandoned or cancelled checkouts. */
+      paymentFailures: allOutcomes?.PAYMENT_FAILED ?? 0,
+      /** Every payment by what became of it, every market. See `payment-outcome.ts`. */
+      paymentOutcomes: allOutcomes ?? emptyOutcomeCounts(),
       upcomingPayouts,
       confirmedBookings: await this.prisma.booking.count({
         where: { status: BookingStatus.CONFIRMED },

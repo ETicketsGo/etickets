@@ -662,18 +662,32 @@ describe('BusinessReportsService.growth', () => {
 });
 
 describe('BusinessReportsService.paymentHealth', () => {
+  const facts = (
+    provider: string,
+    status: string,
+    count: number,
+    more: { failureCode?: string; bookingStatus?: string; unopened?: boolean } = {},
+  ) => ({
+    provider,
+    status,
+    failureCode: more.failureCode ?? null,
+    bookingStatus: more.bookingStatus ?? 'CONFIRMED',
+    unopened: more.unopened ?? false,
+    count: BigInt(count),
+  });
+
   it('computes success rate overall and per provider, sorted by volume', async () => {
     const { service } = makeService({
       prisma: {
-        payment: {
-          groupBy: jest.fn().mockResolvedValue([
-            { provider: 'stripe', status: 'SUCCEEDED', _count: { _all: 9 } },
-            { provider: 'stripe', status: 'FAILED', _count: { _all: 1 } },
-            { provider: 'razorpay', status: 'SUCCEEDED', _count: { _all: 3 } },
-            { provider: 'razorpay', status: 'FAILED', _count: { _all: 1 } },
-            { provider: 'razorpay', status: 'PROCESSING', _count: { _all: 2 } },
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([
+            facts('stripe', 'SUCCEEDED', 9),
+            facts('stripe', 'FAILED', 1, { bookingStatus: 'EXPIRED' }),
+            facts('razorpay', 'SUCCEEDED', 3),
+            facts('razorpay', 'FAILED', 1, { bookingStatus: 'EXPIRED' }),
+            facts('razorpay', 'PROCESSING', 2, { bookingStatus: 'PENDING_PAYMENT' }),
           ]),
-        },
       },
     });
     const r = await service.paymentHealth(FROM, TO);
@@ -685,14 +699,60 @@ describe('BusinessReportsService.paymentHealth', () => {
     expect(r.providers[1]).toMatchObject({ succeeded: 3, failed: 1, pending: 2, successRate: 75 });
   });
 
+  it('keeps abandoned and cancelled checkouts out of the failure rate', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest.fn().mockResolvedValue([
+          facts('razorpay', 'SUCCEEDED', 8),
+          facts('razorpay', 'REFUNDED', 1),
+          facts('razorpay', 'FAILED', 1, { bookingStatus: 'EXPIRED' }),
+          facts('razorpay', 'FAILED', 20, {
+            failureCode: 'CHECKOUT_ABANDONED',
+            bookingStatus: 'EXPIRED',
+          }),
+          facts('razorpay', 'FAILED', 5, {
+            failureCode: 'CHECKOUT_CANCELLED',
+            bookingStatus: 'CANCELLED',
+          }),
+          // Closed with its hold before anybody reached the gateway.
+          facts('mock', 'FAILED', 40, { bookingStatus: 'EXPIRED', unopened: true }),
+          facts('razorpay', 'FAILED', 1, {
+            failureCode: 'LATE_CAPTURE_REFUNDED',
+            bookingStatus: 'EXPIRED',
+          }),
+          facts('razorpay', 'PROCESSING', 2, { bookingStatus: 'CANCELLED' }),
+        ]),
+      },
+    });
+    const r = await service.paymentHealth(FROM, TO);
+    // 9 paid (a refund does not unmake a payment) against 1 provider failure: 90%.
+    expect(r.overallSuccessRate).toBe(90);
+    const razorpay = r.providers.find((p) => p.provider === 'razorpay')!;
+    expect(razorpay).toMatchObject({
+      succeeded: 9,
+      failed: 1,
+      abandoned: 20,
+      cancelled: 5,
+      lateRefunded: 1,
+      awaitingReconciliation: 2,
+      successRate: 90,
+    });
+    expect(r.providers.find((p) => p.provider === 'mock')).toMatchObject({
+      failed: 0,
+      abandoned: 40,
+      successRate: null,
+    });
+    expect(r.outcomes).toMatchObject({ PAYMENT_FAILED: 1, CHECKOUT_ABANDONED: 60 });
+  });
+
   it('returns null rates when nothing has settled', async () => {
     const { service } = makeService({
       prisma: {
-        payment: {
-          groupBy: jest
-            .fn()
-            .mockResolvedValue([{ provider: 'stripe', status: 'PROCESSING', _count: { _all: 4 } }]),
-        },
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([
+            facts('stripe', 'PROCESSING', 4, { bookingStatus: 'PENDING_PAYMENT' }),
+          ]),
       },
     });
     const r = await service.paymentHealth(FROM, TO);

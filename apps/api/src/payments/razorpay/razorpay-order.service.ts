@@ -12,6 +12,7 @@ import type { RequestUser } from '../../common/decorators';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { RazorpayMethodsService } from './razorpay-methods.service';
 import { checkoutTimeoutSeconds, MIN_CHECKOUT_SECONDS } from './checkout-window';
+import { logProviderFailure } from '../provider/provider-call-log';
 
 /** Booking shape the order flow needs (loaded by PaymentsService.createIntent). */
 export interface RazorpayBookingContext {
@@ -108,14 +109,28 @@ export class RazorpayOrderService {
     }
 
     const provider = this.resolver.get('razorpay');
-    const intent = await provider.createPayment({
-      bookingId: booking.id,
-      amountMinor: booking.totalMinor,
-      currency: booking.currency,
-      buyerEmail: booking.buyerEmail,
-      idempotencyKey: booking.id,
-      metadata,
-    });
+    const startedAt = Date.now();
+    let intent: Awaited<ReturnType<typeof provider.createPayment>>;
+    try {
+      intent = await provider.createPayment({
+        bookingId: booking.id,
+        amountMinor: booking.totalMinor,
+        currency: booking.currency,
+        buyerEmail: booking.buyerEmail,
+        idempotencyKey: booking.id,
+        metadata,
+      });
+    } catch (err) {
+      // Provider, operation, duration and the normalized code; joined to the 5xx by correlation id.
+      logProviderFailure(this.logger, {
+        provider: 'razorpay',
+        operation: 'createOrder',
+        startedAt,
+        error: err,
+        bookingId: booking.id,
+      });
+      throw err;
+    }
     const orderId = intent.providerRef;
 
     await this.prisma.payment.update({

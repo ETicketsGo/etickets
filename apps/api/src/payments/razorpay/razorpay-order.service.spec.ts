@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+import { PaymentErrorCode, PaymentProviderError } from '../domain/payment-errors';
 import { RazorpayOrderService, type RazorpayBookingContext } from './razorpay-order.service';
 import type { MarketplaceSplit } from '@eticketsgo/shared-types';
 
@@ -78,6 +80,38 @@ function makeService(opts: {
 }
 
 describe('RazorpayOrderService.createOrder', () => {
+  it('a provider failure is logged as one line, rethrown, and leaves the payment row untouched', async () => {
+    const { service, createPayment, updates } = makeService({
+      payment: { status: 'REQUIRES_PAYMENT' },
+    });
+    const failure = new PaymentProviderError(
+      PaymentErrorCode.PROVIDER_UNAVAILABLE,
+      'Razorpay could not be reached to create the order.',
+      'razorpay',
+      new TypeError("Cannot read properties of undefined (reading 'status')"),
+    );
+    createPayment.mockRejectedValueOnce(failure);
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(service.createOrder(booking, split, {})).rejects.toBe(failure);
+      expect(updates).toHaveLength(0);
+      const lines = errorSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
+      expect(lines).toEqual([
+        expect.objectContaining({
+          event: 'payment_provider_call_failed',
+          provider: 'razorpay',
+          operation: 'createOrder',
+          bookingId: 'b1',
+          errorCode: 'PROVIDER_UNAVAILABLE',
+          errorName: 'TypeError',
+        }),
+      ]);
+      expect(JSON.stringify(lines)).not.toContain('asha@example.test');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('creates an Order and stores the split, provider, and order id (no PII in payload notes)', async () => {
     const { service, updates, createPayment } = makeService({
       payment: { status: 'REQUIRES_PAYMENT' },

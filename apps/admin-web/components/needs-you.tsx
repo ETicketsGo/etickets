@@ -119,9 +119,12 @@ function fetchCount(queue: AttentionQueue, now: Date): Promise<Count> {
         .support({ ...one, kind: 'COMPLAINT', status: 'OPEN' })
         .then((r) => ({ count: r.meta.total }));
     case 'payments-failed-7d':
-      return api.admin
-        .payments({ ...one, status: 'FAILED', ...lastSevenDays(now) })
-        .then((r) => ({ count: r.meta.total }));
+      return (
+        api.admin
+          // Provider failures only: an abandoned or cancelled checkout is FAILED too (ADR-055).
+          .payments({ ...one, outcome: 'PAYMENT_FAILED', ...lastSevenDays(now) })
+          .then((r) => ({ count: r.meta.total }))
+      );
     default:
       // A queue added without a count here would otherwise render as a permanent zero, which
       // reads as "nothing waiting" - the one thing this page must never say when it does not know.

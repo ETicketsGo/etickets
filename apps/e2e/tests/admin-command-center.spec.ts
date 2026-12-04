@@ -34,7 +34,7 @@ const EXPECTED_HREF: Record<string, RegExp> = {
   'events-review': /\/admin\/events\?status=UNDER_REVIEW$/,
   'complaints-open': /\/admin\/support\?kind=COMPLAINT&status=OPEN$/,
   'payments-failed-7d':
-    /\/admin\/payments\?status=FAILED&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
+    /\/admin\/payments\?outcome=PAYMENT_FAILED&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
 };
 
 test.describe('dashboard: what needs attention', () => {
