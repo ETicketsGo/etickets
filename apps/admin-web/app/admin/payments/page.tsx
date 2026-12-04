@@ -15,6 +15,7 @@ import {
   SearchInput,
   Pagination,
   PageHeader,
+  Select,
   GroupedSummary,
   type GroupSelection,
   EmptyState,
@@ -23,7 +24,14 @@ import {
   type Column,
   type AdminPaymentRow,
 } from '@eticketsgo/web-kit';
+import {
+  PAYMENT_OUTCOMES,
+  PAYMENT_OUTCOME_HINTS,
+  PAYMENT_OUTCOME_LABELS,
+  isPaymentOutcome,
+} from '@eticketsgo/shared-types';
 import { AccountContact } from '../../../components/account-contact';
+import { PaymentOutcomeNote } from '../../../components/payment-outcome';
 import { MoneyStatusPill } from '../../../components/money-status';
 import { moneyStatusLabel } from '../../../lib/money-status';
 import {
@@ -59,7 +67,16 @@ const STATUSES = [
   'PARTIALLY_REFUNDED',
 ];
 
-const FILTER_KEYS = ['country', 'organizationId', 'eventId', 'status', 'from', 'to', 'q'] as const;
+const FILTER_KEYS = [
+  'country',
+  'organizationId',
+  'eventId',
+  'status',
+  'outcome',
+  'from',
+  'to',
+  'q',
+] as const;
 
 export default function AdminPayments() {
   const [page, setPage] = useState(1);
@@ -67,9 +84,19 @@ export default function AdminPayments() {
   const [group, setGroup] = useState<GroupSelection>({});
   const filters = useUrlFilters(FILTER_KEYS);
   const { status, q: applied } = filters.values;
+  /*
+    What became of the payment, beside the raw status. FAILED alone mixes provider failures with
+    checkouts nobody paid (ADR-055); this is the filter the dashboard's counts link to. A value
+    from a hand-edited link that is not an outcome is ignored rather than sent and refused.
+  */
+  const outcome = isPaymentOutcome(filters.values.outcome) ? filters.values.outcome : undefined;
   const [q, setQ] = useState(applied);
-  const scope = apiFilters(filters.values);
-  const described = useFilterDescription(filters.values, undefined, applied);
+  const scope = { ...apiFilters(filters.values), outcome };
+  const described = useFilterDescription(
+    filters.values,
+    [{ name: 'Outcome', value: outcome }],
+    applied,
+  );
 
   // Page 1 whenever a filter changes: page 4 of a narrower list is an empty table that looks
   // like "no results".
@@ -119,6 +146,12 @@ export default function AdminPayments() {
       render: (p) => (
         <div className="space-y-1">
           <MoneyStatusPill entity="payment" status={p.status} />
+          <PaymentOutcomeNote
+            status={p.status}
+            outcome={p.outcome}
+            failureCode={p.failureCode}
+            providerStatus={p.providerStatus}
+          />
           <p className="text-caption text-text-muted">
             {/* Which provider took it, and what they call it - the pair you quote when chasing one. */}
             {p.provider}
@@ -159,7 +192,21 @@ export default function AdminPayments() {
             statuses={STATUSES}
             statusName={(s) => moneyStatusLabel('payment', s)}
             countryHint="Where the event took place."
-          />
+          >
+            <Select
+              label="Outcome"
+              value={outcome ?? ''}
+              onChange={(e) => filters.set({ outcome: e.target.value })}
+              hint={outcome ? PAYMENT_OUTCOME_HINTS[outcome] : undefined}
+            >
+              <option value="">Every outcome</option>
+              {PAYMENT_OUTCOMES.map((o) => (
+                <option key={o} value={o}>
+                  {PAYMENT_OUTCOME_LABELS[o]}
+                </option>
+              ))}
+            </Select>
+          </FilterBar>
         </div>
       </Card>
 
@@ -278,6 +325,14 @@ function PaymentQuickLook({
       {payment && (
         <div className="space-y-5">
           <MoneyStatusPill entity="payment" status={payment.status} />
+          {payment.outcome && (
+            <p className="text-ui text-text-secondary">
+              <span className="font-medium text-text-primary">
+                {PAYMENT_OUTCOME_LABELS[payment.outcome]}.
+              </span>{' '}
+              {PAYMENT_OUTCOME_HINTS[payment.outcome]}
+            </p>
+          )}
           <p className="font-display text-headline font-bold tabular-nums text-text-primary">
             {money(payment.amountMinor, payment.currency)}
           </p>
@@ -293,6 +348,18 @@ function PaymentQuickLook({
             <Fact label="Provider reference">
               <span className="break-all font-mono">{payment.providerRef ?? 'None'}</span>
             </Fact>
+            {/* ADR-055: the reason and the provider's own word, as stored, beside the status. */}
+            {payment.failureCode && (
+              <Fact label="Reason code">
+                <span className="break-all font-mono">{payment.failureCode}</span>
+              </Fact>
+            )}
+            {payment.providerStatus && (
+              <Fact label="Provider status">
+                <span className="font-mono">{payment.providerStatus}</span>
+              </Fact>
+            )}
+            {payment.failureMessage && <Fact label="Detail">{payment.failureMessage}</Fact>}
             <Fact label="Taken">{recordedAt(payment.createdAt)}</Fact>
           </dl>
         </div>

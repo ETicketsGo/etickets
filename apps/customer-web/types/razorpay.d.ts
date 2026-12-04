@@ -44,6 +44,11 @@ interface RazorpayOptions {
   prefill?: { name?: string; email?: string; contact?: string };
   handler?: (response: RazorpayHandlerResponse) => void;
   modal?: { ondismiss?: () => void };
+  /**
+   * Seconds after which Checkout can no longer be used (Razorpay Standard Checkout option).
+   * Set from the seat hold left, so the gateway closes before the seats are released.
+   */
+  timeout?: number;
   config?: { display: RazorpayDisplayConfig };
 }
 

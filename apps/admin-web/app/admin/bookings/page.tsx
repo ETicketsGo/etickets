@@ -27,6 +27,8 @@ import { AccountContact } from '../../../components/account-contact';
 import { CountryLabel } from '../../../components/country-filter';
 import { MoneyStatusPill } from '../../../components/money-status';
 import { moneyStatusLabel } from '../../../lib/money-status';
+import { PAYMENT_OUTCOME_LABELS, outcomeNeedsExplaining } from '@eticketsgo/shared-types';
+import { PaymentOutcomeNote } from '../../../components/payment-outcome';
 import {
   FilterBar,
   apiFilters,
@@ -128,9 +130,7 @@ export default function AdminBookings() {
           <MoneyStatusPill entity="booking" status={b.status} />
           {/* The payment is the booking's other half, and it can disagree with it. */}
           <p className="text-caption text-text-muted">
-            {b.paymentStatus
-              ? `Payment: ${moneyStatusLabel('payment', b.paymentStatus).toLowerCase()}`
-              : 'No payment'}
+            {b.paymentStatus ? `Payment: ${paymentWords(b)}` : 'No payment'}
           </p>
         </div>
       ),
@@ -274,6 +274,9 @@ function BookingQuickLook({
               <MoneyStatusPill entity="payment" status={booking.paymentStatus} />
             )}
           </div>
+          {booking.paymentStatus && (
+            <PaymentOutcomeNote status={booking.paymentStatus} outcome={booking.paymentOutcome} />
+          )}
           <p className="font-display text-headline font-bold tabular-nums text-text-primary">
             {money(booking.totalMinor, booking.currency)}
           </p>
@@ -289,9 +292,7 @@ function BookingQuickLook({
               <CountryLabel stored={booking.country} />
             </QuickFact>
             <QuickFact label="Payment">
-              {booking.paymentStatus
-                ? moneyStatusLabel('payment', booking.paymentStatus)
-                : 'No payment'}
+              {booking.paymentStatus ? paymentWords(booking) : 'No payment'}
             </QuickFact>
             <QuickFact label="Made">{recordedAt(booking.createdAt)}</QuickFact>
           </dl>
@@ -308,4 +309,17 @@ function QuickFact({ label, children }: { label: string; children: ReactNode }) 
       <dd className="min-w-0 text-right text-text-primary">{children}</dd>
     </div>
   );
+}
+
+/**
+ * The payment in words. Where the status misleads (FAILED also means "nobody paid", ADR-055),
+ * the outcome is said instead: "checkout abandoned", not "failed".
+ */
+function paymentWords(b: AdminBookingRow): string {
+  const status = b.paymentStatus ?? '';
+  const words =
+    b.paymentOutcome && outcomeNeedsExplaining(status, b.paymentOutcome)
+      ? PAYMENT_OUTCOME_LABELS[b.paymentOutcome]
+      : moneyStatusLabel('payment', status);
+  return words.toLowerCase();
 }

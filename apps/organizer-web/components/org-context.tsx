@@ -14,6 +14,7 @@ import {
   type Organization,
 } from '@eticketsgo/web-kit';
 import { orgPermissions, type OrgPermissions } from '@/lib/org-permissions';
+import { usableOrganizations } from '@/lib/suspension';
 
 interface OrgCtx {
   orgs: Organization[];
@@ -72,6 +73,21 @@ export const activeOrgStore = {
   },
 };
 
+/**
+ * Make another organization the active one, remembered on this device.
+ *
+ * The one way to switch: the switcher above the page and the account menu in the top bar (which
+ * sits outside the provider) both call it, so they cannot remember different things.
+ */
+export function selectActiveOrganization(id: string): void {
+  try {
+    localStorage.setItem(KEY, id);
+  } catch {
+    // A private window can refuse storage; the switch still holds for this page.
+  }
+  activeOrgStore.set(id);
+}
+
 export function useActiveOrgId(): string | null {
   return useSyncExternalStore(
     activeOrgStore.subscribe,
@@ -84,7 +100,7 @@ export function useActiveOrgId(): string | null {
 
 export function OrgProvider({ children }: { children: ReactNode }) {
   const {
-    data: orgs,
+    data: listed,
     isLoading,
     isError,
     refetch,
@@ -92,6 +108,12 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     queryKey: ['organizations', 'mine'],
     queryFn: () => api.organizations.listMine(),
   });
+  /*
+    Suspended organizations are listed by the API (so the console can say so) but are never
+    worked in: the API refuses every organizer route for them. The layout shows the suspended
+    screen when nothing else is left; here they are simply not offered.
+  */
+  const orgs = listed ? usableOrganizations(listed) : undefined;
   const activeId = useActiveOrgId();
 
   useEffect(() => {
@@ -101,10 +123,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     activeOrgStore.set(valid);
   }, [orgs]);
 
-  const setActiveOrgId = (id: string) => {
-    localStorage.setItem(KEY, id);
-    activeOrgStore.set(id);
-  };
+  const setActiveOrgId = selectActiveOrganization;
 
   if (isLoading) {
     return (

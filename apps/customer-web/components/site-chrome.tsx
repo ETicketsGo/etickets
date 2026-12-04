@@ -12,6 +12,7 @@ import { MarketingHeader } from '@/components/marketing/header';
 import { SiteFooter } from '@/components/site-footer';
 import { useTranslations } from 'next-intl';
 import { isTestEnvironment } from '@/lib/build-id';
+import { runtimeValue } from '@eticketsgo/web-kit/runtime-config';
 
 /*
   The public marketing and legal routes: ONE visual design, TWO navigations (owner, N1).
@@ -138,7 +139,10 @@ export function SiteChrome({
     `process.env.NEXT_PUBLIC_APP_ENV` is what Next inlines; read through a variable it would
     be undefined in the browser and every environment would look like production.
   */
-  const testEnvironment = isTestEnvironment(process.env.NEXT_PUBLIC_APP_ENV);
+  // The running environment's (runtime-config.ts) wins; the inlined literal is the fallback.
+  const testEnvironment = isTestEnvironment(
+    runtimeValue('APP_ENV', process.env.NEXT_PUBLIC_APP_ENV),
+  );
   const footerBuildId = testEnvironment ? buildId : null;
 
   // No header, no footer, no city bar — just the sheet.
@@ -176,12 +180,22 @@ export function SiteChrome({
         bands the full width of the window (DESIGN-SYSTEM.md section 1), so it sets its own
         gutters inside. Every other page keeps the column it was laid out in.
       */}
+      {/*
+        At least a screen tall, so the footer always starts below the fold.
+
+        A page still loading is short - a heading and a skeleton - and the footer used to sit
+        in the middle of the screen until the content arrived and shoved it away. Measured on a
+        phone, that one movement was most of every page's layout shift (0.2-0.3 CLS on the seat
+        page, My bookings and Browse), and a dark footer band halfway up a blank page is what
+        made a load look like another page first. A short finished page now has paper under it
+        instead of a footer floating up into view.
+      */}
       <main
         id="main"
         className={
           pathname === '/'
-            ? 'w-full flex-1'
-            : 'mx-auto w-full max-w-shell flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-10 lg:px-8 lg:pb-10'
+            ? 'min-h-[100svh] w-full flex-1'
+            : 'mx-auto min-h-[100svh] w-full max-w-shell flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-10 lg:px-8 lg:pb-10'
         }
       >
         {children}

@@ -1,4 +1,6 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import type { BookingStatus as PrismaBookingStatus } from '@prisma/client';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   CheckInResult,
   NotificationType,
@@ -20,6 +22,8 @@ import { NotificationService } from '../notifications/notification.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { MetricsService } from '../metrics/metrics.service';
+import { bookingAdmits } from './booking-admission';
+import { GATE_EVENT_STATUSES, gateGraceHours, gatePhase, gateWindow } from './gate-window';
 
 const STAFF_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER, Role.CHECKIN_STAFF];
 
@@ -47,6 +51,8 @@ export class CheckinsService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationService,
     private readonly metrics: MetricsService,
+    // On the end and optional, so hand-built test harnesses keep compiling; the app always has it.
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   /**
@@ -56,7 +62,7 @@ export class CheckinsService {
   async scan(
     staff: RequestUser,
     token: string,
-    opts: { expectedSessionId?: string; deviceInfo?: string },
+    opts: { expectedSessionId?: string; expectedEventId?: string; deviceInfo?: string },
   ): Promise<CheckInOutcome> {
     let payload;
     try {
@@ -72,7 +78,7 @@ export class CheckinsService {
       where: { id: payload.ticketId },
       include: {
         ticketType: { select: { name: true } },
-        booking: { select: { reference: true } },
+        booking: { select: { reference: true, status: true } },
       },
     });
     // A rotated nonce (attendee transfer/unassign) invalidates the old QR here.
@@ -112,10 +118,15 @@ export class CheckinsService {
       vendorBarcode: string | null;
       vendorName: string | null;
       ticketType: { name: string };
-      booking: { reference: string | null };
+      booking: { reference: string | null; status: string };
     },
     staff: RequestUser,
-    opts: { expectedSessionId?: string; deviceInfo?: string; method: 'SCAN' | 'VISUAL' },
+    opts: {
+      expectedSessionId?: string;
+      expectedEventId?: string;
+      deviceInfo?: string;
+      method: 'SCAN' | 'VISUAL';
+    },
   ): Promise<CheckInOutcome> {
     const scanned = opts.method === 'SCAN';
     /** A scan metric is only meaningful for a scan; a visual admission was never scanned. */
@@ -129,6 +140,67 @@ export class CheckinsService {
       reference: ticket.booking.reference,
       seatLabel: ticket.seatLabel,
     };
+
+    /*
+      Where the ticket is for, and whether that still stands. Read here, once, for both a scan
+      and a visual admission.
+
+      - Another EVENT's ticket used to be admitted from this event's page whenever the session
+        filter was left on "Any session": the only check was the organization.
+      - A ticket on a CANCELLED session stayed ACTIVE (until its refund completed, or its free
+        cancellation ran) and was admitted.
+      - A ticket whose booking was cancelled, refunded or expired is not entry.
+    */
+    const context = await this.prisma.ticket.findUnique({
+      where: { id: ticket.id },
+      select: {
+        booking: { select: { status: true, currency: true } },
+        eventSession: {
+          select: {
+            status: true,
+            eventId: true,
+            event: { select: { title: true, venue: { select: { country: true } } } },
+          },
+        },
+      },
+    });
+    if (opts.expectedEventId && context?.eventSession?.eventId !== opts.expectedEventId) {
+      await this.log(
+        ticket.id,
+        ticket.eventSessionId,
+        CheckInResult.WRONG_SESSION,
+        staff.id,
+        opts.deviceInfo,
+        opts.method,
+      );
+      return done({
+        result: CheckInResult.WRONG_SESSION,
+        message: 'This ticket is for a different event.',
+        ticket: summary,
+      });
+    }
+    const deadBooking = ['CANCELLED', 'REFUNDED', 'EXPIRED'];
+    if (
+      context?.eventSession?.status === 'CANCELLED' ||
+      (context?.booking && deadBooking.includes(context.booking.status))
+    ) {
+      await this.log(
+        ticket.id,
+        ticket.eventSessionId,
+        CheckInResult.CANCELLED,
+        staff.id,
+        opts.deviceInfo,
+        opts.method,
+      );
+      return done({
+        result: CheckInResult.CANCELLED,
+        message:
+          context?.eventSession?.status === 'CANCELLED'
+            ? 'This session was cancelled. The ticket cannot be used.'
+            : `This booking is ${context!.booking!.status.toLowerCase()}. The ticket cannot be used.`,
+        ticket: summary,
+      });
+    }
 
     if (opts.expectedSessionId && opts.expectedSessionId !== ticket.eventSessionId) {
       await this.log(
@@ -163,6 +235,24 @@ export class CheckinsService {
       return done({
         result: CheckInResult.CANCELLED,
         message: `Ticket is ${ticket.status.toLowerCase()}.`,
+        ticket: summary,
+      });
+    }
+
+    // The ticket may still say ACTIVE when its booking was refunded or never paid for (a
+    // provider-dashboard refund, an expired hold): the booking decides. See booking-admission.ts.
+    if (!bookingAdmits(ticket.booking.status)) {
+      await this.log(
+        ticket.id,
+        ticket.eventSessionId,
+        CheckInResult.CANCELLED,
+        staff.id,
+        opts.deviceInfo,
+        opts.method,
+      );
+      return done({
+        result: CheckInResult.CANCELLED,
+        message: `Booking is ${ticket.booking.status.toLowerCase().replace(/_/g, ' ')}.`,
         ticket: summary,
       });
     }
@@ -244,7 +334,18 @@ export class CheckinsService {
       await this.notifications.send({
         type: NotificationType.TICKET_CHECKED_IN,
         toEmail: ticket.holderEmail,
-        payload: { ticketId: ticket.id, serial: ticket.serial },
+        /*
+          Currency and country name the company in the email footer, as the booking email
+          does. Without them this one email fell back to naming both companies.
+        */
+        payload: {
+          ticketId: ticket.id,
+          serial: ticket.serial,
+          reference: ticket.booking.reference,
+          eventTitle: context?.eventSession?.event.title,
+          currency: context?.booking?.currency,
+          country: context?.eventSession?.event.venue?.country,
+        },
       });
     }
     this.metrics.recordCheckin();
@@ -278,7 +379,9 @@ export class CheckinsService {
    * a quiet screening looks like without typing anything.
    */
   /**
-   * The shows this person is on the door for today.
+   * The shows this person can check people in for: from 24 hours before each starts until its
+   * end plus a grace period (`CHECKIN_GATE_GRACE_HOURS`, default 6). See `gate-window.ts` -
+   * this decides what is LISTED and never when a ticket may be scanned.
    *
    * ── WHY THE GATE NEEDS ITS OWN LIST ────────────────────────────────────────────────
    * There was no org-wide list of what is running. Reaching the scanner meant opening the
@@ -286,53 +389,67 @@ export class CheckinsService {
    * tab inside it - at a door, with a queue. The cinema schedule endpoint is cinema-scoped and
    * does not cover ordinary events, so it could not stand in.
    *
-   * A window rather than "today": a show at 00:30 is tonight's work, and a door opens before
-   * the start. Six hours back covers a running show somebody is relieving on; eighteen forward
-   * covers everything a shift could reach without listing next week.
-   *
    * CHECKIN_STAFF may read it - that is the whole point - so it carries NO money and no
    * counts. A gate list is not a sales report.
    */
   async gateSessions(user: RequestUser, organizationId: string) {
     await this.access.assertMember(user, organizationId, STAFF_ROLES);
     const now = new Date();
-    const from = new Date(now.getTime() - 6 * 60 * 60 * 1000);
-    const to = new Date(now.getTime() + 18 * 60 * 60 * 1000);
+    const { startsBefore, endsAfter } = gateWindow(
+      now,
+      gateGraceHours(this.config?.get<string>('CHECKIN_GATE_GRACE_HOURS')),
+    );
 
     const sessions = await this.prisma.eventSession.findMany({
       where: {
-        event: { organizationId },
+        // Only events with valid tickets to admit: never a draft, one under review, a
+        // cancelled or an archived event (see GATE_EVENT_STATUSES).
+        event: { organizationId, status: { in: [...GATE_EVENT_STATUSES] } },
         status: { not: SessionStatus.CANCELLED },
-        startsAt: { gte: from, lte: to },
+        startsAt: { lte: startsBefore },
+        // Its end, or its start where a bad end sits before it, inside the grace.
+        OR: [{ endsAt: { gte: endsAfter } }, { startsAt: { gte: endsAfter } }],
       },
       select: {
         id: true,
         startsAt: true,
+        endsAt: true,
         screen: { select: SHOW_ZONE_SCREEN_SELECT },
         event: {
           select: { title: true, venue: { select: { name: true, timezone: true, country: true } } },
         },
       },
       orderBy: { startsAt: 'asc' },
-      take: 50,
+      take: 100,
     });
 
-    return sessions.map((s) => ({
-      id: s.id,
-      eventTitle: s.event.title,
-      startsAt: s.startsAt.toISOString(),
-      venueName: s.event.venue?.name ?? null,
+    return sessions.map((s) => {
+      const timeZone = showTimezone(s.screen, s.event.venue);
       /*
         Formatted HERE, in the VENUE's zone. A door worker reads the time on the wall, and a
         browser in another zone would print a time that disagrees with the clock behind them.
+        The date is in it too, now that tomorrow's shows are listed beside tonight's.
       */
-      startsAtLabel: new Intl.DateTimeFormat('en-GB', {
-        weekday: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: showTimezone(s.screen, s.event.venue) ?? 'UTC',
-      }).format(s.startsAt),
-    }));
+      const label = (d: Date, withDate: boolean) =>
+        new Intl.DateTimeFormat('en-GB', {
+          ...(withDate ? { weekday: 'short', day: 'numeric', month: 'short' } : {}),
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZone: timeZone ?? 'UTC',
+          ...(timeZone ? {} : { timeZoneName: 'short' }),
+        }).format(d);
+      return {
+        id: s.id,
+        eventTitle: s.event.title,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt?.toISOString() ?? null,
+        venueName: s.event.venue?.name ?? null,
+        timeZone,
+        startsAtLabel: label(s.startsAt, true),
+        endsAtLabel: s.endsAt ? label(s.endsAt, false) : null,
+        phase: gatePhase(s, now),
+      };
+    });
   }
 
   async roster(staff: RequestUser, eventSessionId: string, q?: string) {
@@ -480,6 +597,117 @@ export class CheckinsService {
     }));
   }
 
+  /**
+   * The organization's bookings, newest first, a page at a time - what "Bookings & attendees"
+   * shows before anybody types.
+   *
+   * ── WHY THERE IS NOW A DEFAULT LIST ─────────────────────────────────────────────────────
+   * The page was search-only: an organizer whose free booking had been emailed and checked in
+   * opened it and saw "Search to see bookings", as if there were none. The concern behind
+   * search-only (paging through customer contact details on a counter screen) is met another
+   * way: rows carry no email and no phone, exactly like the search, and pages are capped.
+   *
+   * Bounded: keyset pagination on (createdAt, id) with at most 50 rows, served by the
+   * (organizationId, createdAt) index. Abandoned holds (PENDING_PAYMENT, EXPIRED) are left
+   * out unless asked for, or they would bury the bookings that happened.
+   */
+  async listRecentBookings(
+    staff: RequestUser,
+    organizationId: string,
+    opts: {
+      cursor?: string;
+      limit?: number;
+      eventId?: string;
+      status?: string[];
+      q?: string;
+      from?: Date;
+      to?: Date;
+    } = {},
+  ) {
+    await this.access.assertMember(staff, organizationId, STAFF_ROLES);
+    const limit = Math.min(Math.max(opts.limit ?? 25, 1), 50);
+    const term = opts.q?.trim();
+    const statuses = (
+      opts.status?.length
+        ? opts.status
+        : ['CONFIRMED', 'PARTIALLY_REFUNDED', 'REFUNDED', 'CANCELLED', 'DISPUTED']
+    ) as PrismaBookingStatus[];
+    const rows = await this.prisma.booking.findMany({
+      where: {
+        organizationId,
+        status: { in: statuses },
+        ...(opts.eventId ? { eventId: opts.eventId } : {}),
+        ...(opts.from || opts.to
+          ? {
+              createdAt: {
+                ...(opts.from ? { gte: opts.from } : {}),
+                ...(opts.to ? { lt: opts.to } : {}),
+              },
+            }
+          : {}),
+        ...(term
+          ? {
+              OR: [
+                { reference: { contains: term, mode: 'insensitive' as const } },
+                { buyerName: { contains: term, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        reference: true,
+        status: true,
+        buyerName: true,
+        currency: true,
+        totalMinor: true,
+        createdAt: true,
+        eventId: true,
+        _count: { select: { tickets: true } },
+        tickets: { where: { status: TicketStatus.CHECKED_IN }, select: { id: true } },
+        event: {
+          select: { title: true, venue: { select: { timezone: true, country: true } } },
+        },
+        eventSession: {
+          select: {
+            startsAt: true,
+            screen: {
+              select: {
+                name: true,
+                venue: { select: { timezone: true, country: true } },
+                cinema: { select: { name: true, timezone: true, country: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, limit);
+    return {
+      data: page.map((b) => ({
+        id: b.id,
+        reference: b.reference,
+        status: b.status,
+        buyerName: b.buyerName,
+        // No buyer email or phone, as in the search: see findBookings.
+        ticketCount: b._count.tickets,
+        checkedInCount: b.tickets.length,
+        eventId: b.eventId,
+        eventTitle: b.event.title,
+        startsAt: b.eventSession.startsAt,
+        screenName: b.eventSession.screen?.name ?? null,
+        timezone: bookingZone(b.event.venue, b.eventSession.screen),
+        currency: b.currency,
+        totalMinor: b.totalMinor,
+        createdAt: b.createdAt,
+      })),
+      nextCursor: rows.length > limit ? page[page.length - 1].id : null,
+    };
+  }
+
   /** Authorized reversal of a check-in (organizer/admin only). */
   async reverse(user: RequestUser, ticketId: string) {
     const ticket = await this.prisma.ticket.findUnique({ where: { id: ticketId } });
@@ -550,13 +778,13 @@ export class CheckinsService {
   async admitVisually(
     staff: RequestUser,
     ticketId: string,
-    opts: { expectedSessionId?: string; deviceInfo?: string } = {},
+    opts: { expectedSessionId?: string; expectedEventId?: string; deviceInfo?: string } = {},
   ): Promise<CheckInOutcome> {
     const ticket = await this.prisma.ticket.findUnique({
       where: { id: ticketId },
       include: {
         ticketType: { select: { name: true } },
-        booking: { select: { reference: true } },
+        booking: { select: { reference: true, status: true } },
       },
     });
     if (!ticket) {

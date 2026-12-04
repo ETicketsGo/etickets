@@ -28,8 +28,16 @@ import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { groupScopeWhere, type GroupScope } from '../../admin/group-scope';
 import { countryWhere } from '../../admin/country-filter';
 import { allOf, dayRangeWhere } from '../../admin/list-filters';
+import { independenceFailure } from '../../payouts/payout-account-safety';
+import { lockPayoutGeneration } from '../../payouts/payout-generate-lock';
 
 const DEFAULT_CURRENCY = 'usd';
+
+/** A refund share written to a settlement's ledger, with the settlement as it was before. */
+export interface RecordedRefund {
+  settlement: Settlement;
+  organizerShareMinor: number;
+}
 
 /** Payments whose money was captured, whatever has been refunded from them since. */
 const CAPTURED_PAYMENT_STATUSES = [
@@ -236,20 +244,180 @@ export class SettlementService {
     };
   }
 
+  /*
+    ── ONE EVENT'S MONEY, AS A PERSON READS IT ───────────────────────────────────────────
+    The detail used to be the row plus each payment's id, amount and organizer net. Staff read
+    "Platform fees" beside "Gross sales" and "Payable 0" and could not tell that the fees were
+    paid by buyers on top of the ticket (never deducted: `computeSettlementPayable` reads
+    organizer net, refunds, disputes and reserve only), that "gross" is already the organizer's
+    share, or that "payable" is written only when a provider transfer is released - and that
+    organizers are in fact paid by bank transfer from the Payouts ledger.
+
+    Read only, and nothing here is a new figure: each booking's own columns, summed. The
+    settlement's stored totals stay exactly as they are; the page shows both, so a disagreement
+    between them would be visible rather than hidden.
+  */
   async get(id: string) {
     const settlement = await this.prisma.settlement.findUnique({
       where: { id },
       include: {
-        event: { select: { title: true, status: true } },
+        event: {
+          select: {
+            title: true,
+            status: true,
+            sessions: { select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
+          },
+        },
         organization: { select: { name: true } },
         payments: {
-          select: { id: true, amountMinor: true, organizerNetMinor: true, status: true },
+          orderBy: { paidAt: 'asc' },
+          select: {
+            id: true,
+            amountMinor: true,
+            organizerNetMinor: true,
+            platformFeeMinor: true,
+            refundedMinor: true,
+            status: true,
+            provider: true,
+            providerRef: true,
+            paidAt: true,
+            booking: {
+              select: {
+                id: true,
+                reference: true,
+                status: true,
+                confirmedAt: true,
+                feeMode: true,
+                subtotalMinor: true,
+                discountMinor: true,
+                customerFeeMinor: true,
+                organizerFeeMinor: true,
+                taxMinor: true,
+                _count: { select: { tickets: true } },
+              },
+            },
+          },
         },
       },
     });
     if (!settlement)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
-    return settlement;
+
+    const currency = settlement.currency.toUpperCase();
+    const payments = settlement.payments.map((p) => ({
+      id: p.id,
+      amountMinor: p.amountMinor,
+      organizerNetMinor: p.organizerNetMinor,
+      platformFeeMinor: p.platformFeeMinor,
+      refundedMinor: p.refundedMinor,
+      status: p.status,
+      provider: p.provider,
+      providerRef: p.providerRef,
+      paidAt: p.paidAt,
+      booking: p.booking
+        ? {
+            id: p.booking.id,
+            reference: p.booking.reference,
+            status: p.booking.status,
+            confirmedAt: p.booking.confirmedAt,
+            feeMode: p.booking.feeMode,
+            ticketCount: p.booking._count.tickets,
+            subtotalMinor: p.booking.subtotalMinor,
+            discountMinor: p.booking.discountMinor,
+            customerFeeMinor: p.booking.customerFeeMinor,
+            organizerFeeMinor: p.booking.organizerFeeMinor,
+            taxMinor: p.booking.taxMinor,
+          }
+        : null,
+    }));
+    const sum = (pick: (p: (typeof payments)[number]) => number) =>
+      payments.reduce((total, p) => total + pick(p), 0);
+
+    /*
+      The bank-transfer ledger's view of the same event: every manual payout that settled any
+      of its bookings (by allocation), or that was raised for it before allocations existed.
+    */
+    const allocated = await this.prisma.payoutAllocation.groupBy({
+      by: ['payoutId'],
+      where: { eventId: settlement.eventId, currency },
+      _sum: { allocatedNetMinor: true },
+    });
+    const allocatedBy = new Map(allocated.map((a) => [a.payoutId, a._sum.allocatedNetMinor ?? 0]));
+    const ledger = await this.prisma.payout.findMany({
+      where: {
+        organizationId: settlement.organizationId,
+        currency,
+        OR: [{ id: { in: [...allocatedBy.keys()] } }, { eventId: settlement.eventId }],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        status: true,
+        netMinor: true,
+        currency: true,
+        createdAt: true,
+        paidAt: true,
+        paidReference: true,
+      },
+    });
+
+    const { event, ...rest } = settlement;
+    return {
+      ...rest,
+      event: event ? { title: event.title, status: event.status } : undefined,
+      eventEndsAt: event?.sessions[0]?.endsAt ?? null,
+      payments,
+      breakdown: {
+        ticketSalesMinor: sum((p) => p.booking?.subtotalMinor ?? 0),
+        discountMinor: sum((p) => p.booking?.discountMinor ?? 0),
+        customerFeesMinor: sum((p) => p.booking?.customerFeeMinor ?? 0),
+        organizerFeesMinor: sum((p) => p.booking?.organizerFeeMinor ?? 0),
+        taxMinor: sum((p) => p.booking?.taxMinor ?? 0),
+        collectedMinor: sum((p) => p.amountMinor),
+        refundedToBuyersMinor: sum((p) => p.refundedMinor),
+        organizerNetMinor: sum((p) => p.organizerNetMinor),
+        ticketCount: sum((p) => p.booking?.ticketCount ?? 0),
+      },
+      automaticTransfers: this.automaticTransfers(settlement),
+      ledgerPayouts: ledger.map((p) => ({
+        ...p,
+        allocatedToEventMinor: allocatedBy.get(p.id) ?? null,
+      })),
+    };
+  }
+
+  /**
+   * Whether a release of this settlement could move money at all, and if not, why - in the
+   * words `release` itself would refuse with. Advisory: `release` re-checks everything.
+   */
+  private automaticTransfers(settlement: { provider: string; connectedAccountId: string | null }): {
+    enabled: boolean;
+    reason: string | null;
+  } {
+    if (!this.payoutExecutionEnabled) {
+      return {
+        enabled: false,
+        reason:
+          'Automatic payouts are switched off on this platform. The organizer is paid by bank transfer from Payouts; releasing this settlement would be refused and change nothing.',
+      };
+    }
+    if (settlement.provider === 'razorpay') {
+      const routeEnabled = this.config.get<boolean>('RAZORPAY_ROUTE_ENABLED') ?? false;
+      if (!routeEnabled) {
+        return {
+          enabled: false,
+          reason:
+            'Razorpay Route is switched off, so rupee settlements cannot be transferred automatically. The organizer is paid by bank transfer from Payouts.',
+        };
+      }
+    }
+    if (!settlement.connectedAccountId) {
+      return {
+        enabled: false,
+        reason: 'The organizer has no connected provider account to transfer to.',
+      };
+    }
+    return { enabled: true, reason: null };
   }
 
   private async transition(
@@ -320,6 +488,43 @@ export class SettlementService {
     throw new AppException(ErrorCodes.CONFLICT, reason, HttpStatus.CONFLICT);
   }
 
+  /**
+   * Maker-checker for a release. The releaser must not be the person who approved the
+   * settlement, and must not hold any membership in the organization being paid. Same rule and
+   * reason codes as bank-account verification (`independenceFailure`). Refusals are audited,
+   * because an attempt to release your own approval is exactly what an investigation looks for.
+   */
+  private async assertIndependentReleaser(
+    actor: RequestUser,
+    settlement: { id: string; organizationId: string; approvedByUserId: string | null },
+  ): Promise<void> {
+    const membership = await this.prisma.organizationMember.count({
+      where: { organizationId: settlement.organizationId, userId: actor.id },
+    });
+    const failure = independenceFailure({
+      actorUserId: actor.id,
+      savedByUserId: settlement.approvedByUserId,
+      actorIsMember: membership > 0,
+    });
+    if (!failure) return;
+    await this.audit.record({
+      actorUserId: actor.id,
+      organizationId: settlement.organizationId,
+      action: 'SETTLEMENT_TRANSFERRED',
+      entityType: 'Settlement',
+      entityId: settlement.id,
+      metadata: { outcome: 'REFUSED', reasonCode: failure },
+    });
+    throw new AppException(
+      ErrorCodes.SEPARATION_OF_DUTIES,
+      failure === 'SAME_PERSON'
+        ? 'You approved this settlement, so someone else must release it.'
+        : 'You belong to this organization, so someone else must release its settlement.',
+      HttpStatus.FORBIDDEN,
+      { hold: failure, rule: 'SETTLEMENT_RELEASER_INDEPENDENT', reason: failure },
+    );
+  }
+
   approve(actor: RequestUser, id: string) {
     return this.transition(id, 'APPROVED', actor, { approvedByUserId: actor.id });
   }
@@ -376,6 +581,50 @@ export class SettlementService {
     }
 
     /*
+      ── TWO PEOPLE FOR EVERY TRANSFER (AR-55) ──────────────────────────────────────────
+      Whoever approved this settlement may not also release it, and nobody who belongs to the
+      organization being paid may release it at all. The same maker-checker rule bank-account
+      verification uses (`independenceFailure`), judged on identity rather than on a
+      capability, so it holds for a super admin too. A refusal is audited and leaves the
+      settlement exactly as it was.
+    */
+    await this.assertIndependentReleaser(actor, settlement);
+
+    /*
+      ── WHOSE MONEY IT IS ─────────────────────────────────────────────────────────────
+      A changed legal identity waits for an independent review before any money moves to the
+      organizer - by this provider transfer exactly as by the payout ledger (markPaid). The
+      settlement is left as it was and the refusal is audited.
+    */
+    const owner = await this.prisma.organization.findUnique({
+      where: { id: settlement.organizationId },
+      select: { legalIdentityStatus: true },
+    });
+    if (
+      owner &&
+      (owner.legalIdentityStatus === 'PENDING_REVIEW' ||
+        owner.legalIdentityStatus === 'CHANGES_REQUESTED')
+    ) {
+      await this.audit.record({
+        actorUserId: actor.id,
+        organizationId: settlement.organizationId,
+        action: 'SETTLEMENT_RELEASE_REFUSED',
+        entityType: 'Settlement',
+        entityId: id,
+        metadata: {
+          reasonCode: 'IDENTITY_NOT_APPROVED',
+          legalIdentityStatus: owner.legalIdentityStatus,
+        },
+      });
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        "This settlement cannot be released: the organizer's legal details changed and have not been approved yet.",
+        HttpStatus.CONFLICT,
+        { hold: 'IDENTITY_NOT_APPROVED' },
+      );
+    }
+
+    /*
       ── THE OTHER WAY AN ORGANIZER CAN ALREADY HAVE BEEN PAID ──────────────────────────
       This platform pays two ways: a provider transfer (here) and the `Payout` ledger, which
       records what is owed and is settled by a bank transfer somebody makes by hand. Nothing
@@ -390,33 +639,42 @@ export class SettlementService {
 
       Checked BEFORE the atomic claim below: a refusal must leave the settlement exactly as
       it was, not parked in TRANSFER_PROCESSING for an operator to unpick.
+
+      The check and the claim run in ONE transaction holding the organization's
+      `payout-generate` lock (AR-55). Without it a payout could be generated between the check
+      and the claim: the generate would not yet see this settlement as claimed, this release
+      would not yet see the payout, and both would pay the event.
     */
-    const claimedByLedger = await this.prisma.payout.findMany({
-      where: {
-        organizationId: settlement.organizationId,
-        currency: settlement.currency,
-        OR: [{ eventId: settlement.eventId }, { eventId: null }],
-        status: { in: ['PENDING', 'SCHEDULED', 'PAID'] },
-      },
-      select: { id: true, status: true, eventId: true, netMinor: true },
+    const ledgerGate = await this.prisma.$transaction(async (tx) => {
+      await lockPayoutGeneration(tx, settlement.organizationId);
+      const standing = await tx.payout.findMany({
+        where: {
+          organizationId: settlement.organizationId,
+          currency: settlement.currency,
+          OR: [{ eventId: settlement.eventId }, { eventId: null }],
+          status: { in: ['PENDING', 'SCHEDULED', 'PAID'] },
+        },
+        select: { id: true, status: true, eventId: true, netMinor: true },
+      });
+      if (standing.length > 0) return standing;
+      // Atomic claim so concurrent releases cannot both transfer.
+      const claim = await tx.settlement.updateMany({
+        where: { id, status: { in: ['APPROVED', 'FAILED'] } },
+        data: { status: 'TRANSFER_PROCESSING' },
+      });
+      return claim.count === 1 ? null : 'LOST_CLAIM';
     });
-    if (claimedByLedger.length > 0) {
+    if (ledgerGate === 'LOST_CLAIM') {
+      const current = await this.prisma.settlement.findUnique({ where: { id } });
+      return current!;
+    }
+    if (ledgerGate) {
       throw new AppException(
         ErrorCodes.CONFLICT,
         'A payout already covers this revenue on the ledger. Settle or cancel it before releasing a transfer, or the organizer is paid twice.',
         HttpStatus.CONFLICT,
-        { payoutIds: claimedByLedger.map((payout) => payout.id) },
+        { payoutIds: ledgerGate.map((payout) => payout.id) },
       );
-    }
-
-    // Atomic claim so concurrent releases cannot both transfer.
-    const claim = await this.prisma.settlement.updateMany({
-      where: { id, status: { in: ['APPROVED', 'FAILED'] } },
-      data: { status: 'TRANSFER_PROCESSING' },
-    });
-    if (claim.count !== 1) {
-      const current = await this.prisma.settlement.findUnique({ where: { id } });
-      return current!;
     }
 
     // Provider-specific pre-checks. For Razorpay, Route must be enabled AND a linked
@@ -810,20 +1068,50 @@ export class SettlementService {
   /**
    * Deduct an organizer's share of a refund from their settlement. If the settlement
    * has already been transferred, claw the amount back with a transfer reversal.
-   * Idempotent per (settlement, providerRefundId) via the metadata guard in the caller.
+   * Not idempotent by itself: the refund webhooks call `recordRefund` in the same transaction as
+   * a compare-and-set on `Payment.refundedMinor`, which is what makes a refund count once.
    */
   async applyRefund(eventId: string, currency: string, organizerShareMinor: number): Promise<void> {
-    if (organizerShareMinor <= 0) return;
-    const settlement = await this.prisma.settlement.findUnique({
+    const recorded = await this.recordRefund(this.prisma, eventId, currency, organizerShareMinor);
+    await this.reverseRecordedRefund(recorded);
+  }
+
+  /**
+   * The ledger half of `applyRefund`: add the organizer's share to `refundsMinor`, using the
+   * client it is given. A refund webhook passes its own transaction here so the share is debited
+   * in the SAME commit as `Payment.refundedMinor` (AR-54): a crash can no longer leave one written
+   * without the other. Does no provider I/O, so it is safe inside a transaction.
+   *
+   * Returns what `reverseRecordedRefund` needs once that transaction has committed, or null when
+   * nothing was recorded (no share, or no settlement for this event and currency).
+   */
+  async recordRefund(
+    db: Prisma.TransactionClient,
+    eventId: string,
+    currency: string,
+    organizerShareMinor: number,
+  ): Promise<RecordedRefund | null> {
+    if (organizerShareMinor <= 0) return null;
+    const settlement = await db.settlement.findUnique({
       where: { eventId_currency: { eventId, currency: currency.toLowerCase() } },
     });
-    if (!settlement) return;
+    if (!settlement) return null;
 
-    await this.prisma.settlement.update({
+    await db.settlement.update({
       where: { id: settlement.id },
       data: { refundsMinor: { increment: organizerShareMinor } },
     });
+    return { settlement, organizerShareMinor };
+  }
 
+  /**
+   * The money half of `applyRefund`: claw the recorded share back if the settlement was already
+   * transferred. Calls the provider, so it runs AFTER the transaction that recorded the refund
+   * has committed, never inside it.
+   */
+  async reverseRecordedRefund(recorded: RecordedRefund | null): Promise<void> {
+    if (!recorded) return;
+    const { settlement, organizerShareMinor } = recorded;
     await this.reverseIfTransferred(
       settlement,
       organizerShareMinor,

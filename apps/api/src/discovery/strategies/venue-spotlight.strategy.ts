@@ -7,6 +7,10 @@ import {
   DiscoveryStrategy,
 } from './discovery-strategy.interface';
 import { venueInScope } from './scope';
+import { PUBLIC_ORGANIZER } from '../../organizations/public-organizer';
+
+/** A published event of an approved organizer: what the public may see. */
+const LISTED = { status: EventStatus.PUBLISHED, organization: PUBLIC_ORGANIZER };
 
 const LIMIT = 8;
 
@@ -31,14 +35,14 @@ export class VenueSpotlightStrategy implements DiscoveryStrategy {
     const venues = await this.prisma.venue.findMany({
       where: {
         ...venueInScope(ctx),
-        events: { some: { status: EventStatus.PUBLISHED } },
+        events: { some: LISTED },
       },
       select: {
         id: true,
         name: true,
         city: true,
         country: true,
-        _count: { select: { events: { where: { status: EventStatus.PUBLISHED } } } },
+        _count: { select: { events: { where: LISTED } } },
       },
       orderBy: { events: { _count: 'desc' } },
       take: LIMIT,

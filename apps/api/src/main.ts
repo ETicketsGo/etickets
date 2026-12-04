@@ -9,9 +9,18 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { quietBootLogger } from './common/quiet-boot-logger';
+import { applyHttpTimeouts, resolveHttpTimeouts } from './common/http-timeouts';
 import { swaggerVisibility } from './common/swagger-visibility';
+import { environmentConsistency } from './common/environment-consistency';
 
 async function bootstrap(): Promise<void> {
+  // Before anything connects: a process whose APP_ENV disagrees with the platform would use
+  // another environment's Redis namespace and queues (common/environment-consistency.ts).
+  const consistency = environmentConsistency();
+  if (!consistency.ok) {
+    new Logger('Bootstrap').error(`Refusing to start: ${consistency.reason}`);
+    process.exit(1);
+  }
   const app = await NestFactory.create(AppModule, {
     bufferLogs: false,
     rawBody: true,
@@ -82,6 +91,13 @@ async function bootstrap(): Promise<void> {
   // the platform health check fail with no other symptom.
   const port = config.get<number>('PORT') ?? config.get<number>('API_PORT', 4000);
   await app.listen(port, '0.0.0.0');
+  // Idle keep-alive longer than Railway's 60 s edge timeout, and a bound on slow request bodies.
+  // See common/http-timeouts.ts for the values and why each is what it is.
+  const timeouts = resolveHttpTimeouts((key) => config.get(key));
+  applyHttpTimeouts(app.getHttpServer(), timeouts);
+  logger.log(
+    `HTTP timeouts: keep-alive ${timeouts.keepAliveTimeoutMs} ms, headers ${timeouts.headersTimeoutMs} ms, request ${timeouts.requestTimeoutMs} ms`,
+  );
   logger.log(`ETicketsGo API listening on 0.0.0.0:${port}/${prefix}`);
   if (swagger.enabled) logger.log(`Swagger docs at /${prefix}/docs`);
 }

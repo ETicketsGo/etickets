@@ -63,6 +63,7 @@ import {
   spaceTimezone,
   spaceVenueName,
 } from '../spaces/space-owner';
+import { isPublicOrganizer } from '../organizations/public-organizer';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -2165,6 +2166,7 @@ export class ShowsService {
         status: session.status,
         changed: false,
         bookingsRequiringRefund: [] as string[],
+        freeBookingsCancelled: [] as string[],
       };
     }
 
@@ -2173,7 +2175,7 @@ export class ShowsService {
         eventSessionId: sessionId,
         status: { in: [BookingStatus.CONFIRMED, BookingStatus.PARTIALLY_REFUNDED] },
       },
-      select: { id: true, reference: true },
+      select: { id: true, reference: true, totalMinor: true },
     });
 
     /*
@@ -2293,7 +2295,18 @@ export class ShowsService {
        * Handed back rather than acted on. These need the existing refund workflow; this
        * endpoint deliberately does not start it.
        */
-      bookingsRequiringRefund: affected.map((b) => b.reference ?? b.id),
+      bookingsRequiringRefund: affected
+        .filter((b) => b.totalMinor > 0)
+        .map((b) => b.reference ?? b.id),
+      /*
+        Free bookings are cancelled, not refunded: nothing was paid, so no Refund row, provider
+        call or credit note follows (RefundsService.cancelFreeTickets). They used to be counted
+        as "owed a refund", and the console told the organizer to approve refunds that do not
+        exist.
+      */
+      freeBookingsCancelled: affected
+        .filter((b) => b.totalMinor === 0)
+        .map((b) => b.reference ?? b.id),
     };
   }
 
@@ -2757,6 +2770,8 @@ export class ShowsService {
             status: true,
             experienceType: true,
             refundsEnabled: true,
+            // Whether its organizer is public (organizations/public-organizer.ts).
+            organization: { select: { status: true } },
             venue: { select: { name: true, city: true, country: true, timezone: true } },
             movie: {
               select: {
@@ -2783,7 +2798,11 @@ export class ShowsService {
         },
       },
     });
-    if (!session || session.event.status !== EventStatus.PUBLISHED) {
+    if (
+      !session ||
+      session.event.status !== EventStatus.PUBLISHED ||
+      !isPublicOrganizer(session.event.organization?.status)
+    ) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Show not found.', HttpStatus.NOT_FOUND);
     }
 
@@ -2925,7 +2944,10 @@ export class ShowsService {
     */
     const exists = await this.prisma.eventSession.findUnique({
       where: { id: sessionId },
-      select: { id: true, event: { select: { status: true } } },
+      select: {
+        id: true,
+        event: { select: { status: true, organization: { select: { status: true } } } },
+      },
     });
     /*
       Only a published event's seats are public — the rule the public event page applies.
@@ -2933,7 +2955,12 @@ export class ShowsService {
       read by anyone holding a session id. Answered as "not found", as the event page does,
       so it does not confirm that an unpublished show exists.
     */
-    if (!exists || exists.event.status !== EventStatus.PUBLISHED) {
+    // And only while its organizer is approved: a suspended organizer's seat map is not public.
+    if (
+      !exists ||
+      exists.event.status !== EventStatus.PUBLISHED ||
+      !isPublicOrganizer(exists.event.organization?.status)
+    ) {
       throw new AppException(
         ErrorCodes.NOT_FOUND,
         'Show not found or has no seat layout.',

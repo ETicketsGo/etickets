@@ -6,7 +6,7 @@ import { useRouter } from '@/i18n/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Clock, QrCode, RefreshCcw, ShieldCheck } from 'lucide-react';
 import { BrandButton, api as webKit, brandButtonClasses } from '@eticketsgo/web-kit';
-import { razorpayFailureReason } from '@eticketsgo/shared-types';
+import { INDIA_OPERATOR, razorpayFailureReason } from '@eticketsgo/shared-types';
 import { api, ApiRequestError, tokenStore } from '@/lib/api';
 import { loadRazorpay } from '@/lib/razorpay';
 import { useFormat } from '@/lib/format';
@@ -27,6 +27,9 @@ import {
   useVenueWhenText,
 } from '@/components/booking-brand';
 import { paymentsActivatingCopy } from '@/components/payment/payments-activating';
+import { usePaymentBlock } from '@/components/payment/use-payment-block';
+import { OperatorStatement } from '@/components/legal/operator-statement';
+import { checkoutOperatorCountry } from '@/lib/legal-entity';
 import { PriceBreakdown } from '@/components/price-breakdown';
 import { RefundTerms } from '@/components/refund-terms';
 import { GuestBookingNotHere, GuestBookingSummary } from '@/components/guest-booking-view';
@@ -38,6 +41,12 @@ import {
 import { useMounted } from '@/lib/use-mounted';
 import { Link } from '@/i18n/navigation';
 import { useTranslations } from 'next-intl';
+import {
+  MIN_SECONDS_TO_PAY,
+  closedByTimeout,
+  razorpayTimeoutOption,
+} from '@/components/payment/razorpay-timing';
+import { LatePaymentNotice } from '@/components/payment/late-payment-notice';
 
 // The same step names as the confirmation screen, from the same messages.
 const BOOKING_STEPS = ['tickets', 'payment', 'confirmation', 'ticket'] as const;
@@ -61,6 +70,21 @@ function isExternalUrl(url: string | undefined): boolean {
 }
 
 /** Live mm:ss countdown to the hold expiry. */
+/** Whole seconds of hold left; Infinity when there is no deadline to count down to. */
+function holdSecondsLeft(expiresAt: string | null | undefined): number {
+  if (!expiresAt) return Number.POSITIVE_INFINITY;
+  return Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000);
+}
+
+/** The pay button refused locally, or the API refused (BOOKING_EXPIRED): too little hold left. */
+function holdTooShort(): Error {
+  return Object.assign(new Error('hold too short to pay'), { code: 'HOLD_TOO_SHORT' });
+}
+function isHoldTooShort(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code;
+  return code === 'HOLD_TOO_SHORT' || code === 'BOOKING_EXPIRED';
+}
+
 function useCountdown(expiresAt: string | undefined) {
   const [remaining, setRemaining] = useState<number>(() =>
     expiresAt ? Math.max(0, new Date(expiresAt).getTime() - Date.now()) : 0,
@@ -196,7 +220,9 @@ function AccountPayment() {
     is a fact about us and is worth saying plainly to whoever is standing at the payment step -
     including the gateway's own reviewer, who will be.
   */
-  const [paymentsActivating, setPaymentsActivating] = useState(false);
+  // Asked before Pay is pressed, so Pay is disabled with the reason (see usePaymentBlock).
+  const block = usePaymentBlock(id);
+  const paymentsActivating = block.reason !== null;
   const [code, setCode] = useState('');
   const [couponError, setCouponError] = useState<string | null>(null);
 
@@ -296,6 +322,11 @@ function AccountPayment() {
 
   const pay = useMutation({
     mutationFn: async () => {
+      /*
+        Too little hold left to pay: the gateway is not opened. An order opened now could be
+        paid after the seats are released (2026-11-25), so the buyer starts again instead.
+      */
+      if (holdSecondsLeft(booking?.holdExpiresAt) < MIN_SECONDS_TO_PAY) throw holdTooShort();
       const payResult = await api.payBooking(id);
       const { clientActionUrl } = payResult;
       if (isExternalUrl(clientActionUrl)) {
@@ -324,6 +355,8 @@ function AccountPayment() {
           name: rzp.name,
           description: rzp.description,
           prefill: rzp.prefill,
+          // Closes before the seats are released; see razorpay-timing.ts.
+          ...razorpayTimeoutOption(rzp.timeoutSeconds),
           /*
             "Pay by any UPI App" first — a scannable QR on desktop, the installed UPI apps on
             mobile — with cards, netbanking and wallets still listed below it.
@@ -359,7 +392,9 @@ function AccountPayment() {
                 // Verified signature only — the confirmation page keeps polling
                 // until the signed webhook actually confirms the booking.
                 qc.invalidateQueries({ queryKey: ['booking', id] });
-                router.push(`/booking/${id}/confirmation`);
+                // `paid=1`: the buyer's app reported a payment, so the next page keeps asking
+                // the server for a few minutes even if the booking has ended meanwhile.
+                router.push(`/booking/${id}/confirmation?paid=1`);
               } catch {
                 setError(k('verifyFailed'));
               }
@@ -367,7 +402,12 @@ function AccountPayment() {
           },
           modal: {
             ondismiss: () => {
-              if (!failed) setError(k('paymentCancelled'));
+              if (failed) return;
+              setError(
+                closedByTimeout(openedAt, rzp.timeoutSeconds, Date.now())
+                  ? k('checkoutTimedOut')
+                  : k('paymentCancelled'),
+              );
             },
           },
         });
@@ -382,11 +422,14 @@ function AccountPayment() {
           failed = true;
           setError(k(`failure.${razorpayFailureReason(response.error)}`));
         });
+        const openedAt = Date.now();
         checkout.open();
         return { redirected: true as const };
       }
       // Local/dev mock (same-origin URL, no hosted page): stand in with mock-pay.
-      // A real gateway would instead call our signed webhook.
+      // A real gateway would instead call our signed webhook. Only for the mock: any other
+      // gateway's answer without a hosted page is an error, never a stand-in success.
+      if (payResult.provider !== 'mock') throw new Error('unexpected payment response');
       await api.mockPay(id, 'succeeded');
       return { redirected: false as const };
     },
@@ -397,17 +440,29 @@ function AccountPayment() {
     },
     onError: (err: unknown) => {
       /*
+        The provider has not confirmed whether it opened a payment for this booking yet. Nothing
+        was charged and nothing new is opened until it is known, so Pay stays available and the
+        buyer is asked to press it again shortly - never the "payments unavailable" notice.
+      */
+      if ((err as { code?: string } | null)?.code === 'PAYMENT_SETUP_UNCONFIRMED') {
+        setError(k('setupUnconfirmed'));
+        return;
+      }
+      /*
         PAYMENT_PROVIDER_UNAVAILABLE means no gateway can take this currency at all - the
         platform has no credentials for it yet. That is not a failed payment and must not be
         dressed as one; it is answered with the notice below instead.
       */
-      if (err instanceof ApiRequestError && err.code === 'PAYMENT_PROVIDER_UNAVAILABLE') {
-        setPaymentsActivating(true);
+      if (block.fromError(err)) {
         setError(null);
         return;
       }
       // The API returns 402 for a declined/insufficient-funds payment — tell the
       // buyer specifically so they can try another method (see all-exceptions.filter).
+      if (isHoldTooShort(err)) {
+        setError(k('holdTooShort'));
+        return;
+      }
       const status = (err as { status?: number }).status;
       setError(status === 402 ? k('failure.CARD_DECLINED') : k('paymentFailed'));
     },
@@ -651,6 +706,7 @@ function AccountPayment() {
                 maintenanceTreatment: booking.maintenanceTreatment,
                 taxLines: booking.taxLines,
                 totalMinor: booking.totalMinor,
+                platformFeeBreakdown: booking.platformFeeBreakdown,
               }}
               totalLabel={k('totalPayable')}
               fractionDigits={digits}
@@ -664,20 +720,27 @@ function AccountPayment() {
               first is the payment gateway's own reviewer opening the site we gave them.
             */
             <div
+              id="payment-blocked-notice"
+              data-testid="payment-blocked-notice"
               role="status"
               className="mt-5 space-y-2 rounded-brand-control bg-brand-info-tint p-4"
             >
               <p className="text-brand-ui font-semibold text-brand-ink">
-                {k('paymentsActivatingTitle')}
+                {block.reason === 'organizer'
+                  ? k('paymentsOrganizerNotReadyTitle')
+                  : k('paymentsActivatingTitle')}
               </p>
               <p className="text-brand-ui text-brand-ink-2">
-                {k(paymentsActivatingCopy(booking.currency).body)}
+                {block.reason === 'organizer'
+                  ? k('paymentsOrganizerNotReadyBody')
+                  : k(paymentsActivatingCopy(booking.currency).body)}
               </p>
-              {paymentsActivatingCopy(booking.currency).showOperator && (
-                <p className="text-brand-meta text-brand-ink-3">
-                  {k('paymentsActivatingOperator')}
-                </p>
-              )}
+              {block.reason !== 'organizer' &&
+                paymentsActivatingCopy(booking.currency).showOperator && (
+                  <p className="text-brand-meta text-brand-ink-3">
+                    {k('paymentsActivatingOperator', { entity: INDIA_OPERATOR.legalName })}
+                  </p>
+                )}
             </div>
           )}
 
@@ -692,6 +755,10 @@ function AccountPayment() {
 
           {expired ? (
             <div className="mt-5 space-y-3 text-center">
+              {/* Money that arrived after the hold: what became of it, before anything else. */}
+              <div className="text-left">
+                <LatePaymentNotice latePayment={booking.latePayment} />
+              </div>
               <p className="text-brand-ui text-brand-ink-2">{k('ticketsReleased')}</p>
               <Link
                 href={`/events/${booking.event.slug}`}
@@ -706,7 +773,9 @@ function AccountPayment() {
                 size="lg"
                 className="w-full"
                 aria-busy={pay.isPending || undefined}
-                disabled={pay.isPending}
+                disabled={pay.isPending || paymentsActivating}
+                aria-describedby={paymentsActivating ? 'payment-blocked-notice' : undefined}
+                data-testid="pay-button"
                 onClick={() => pay.mutate()}
               >
                 {pay.isPending
@@ -719,6 +788,12 @@ function AccountPayment() {
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 {k('securePaymentNote')}
               </p>
+              {/* Which company takes this payment: from the booking currency, as on the receipt. */}
+              <OperatorStatement
+                market={checkoutOperatorCountry(booking.currency)}
+                className="text-brand-meta text-brand-ink-3"
+                testId="checkout-operator"
+              />
               <BrandButton
                 variant="quiet"
                 className="w-full"
@@ -821,7 +896,9 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
     503 with a red "Payment could not be completed. Please try again." - telling the one person we
     most needed to inform that our checkout was broken.
   */
-  const [paymentsActivating, setPaymentsActivating] = useState(false);
+  // Asked before Pay is pressed, so Pay is disabled with the reason (see usePaymentBlock).
+  const block = usePaymentBlock(id);
+  const paymentsActivating = block.reason !== null;
   /*
     Why cancellation being unavailable is STATE and not just a message.
 
@@ -850,6 +927,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
 
   const pay = useMutation({
     mutationFn: async () => {
+      if (holdSecondsLeft(view?.holdExpiresAt) < MIN_SECONDS_TO_PAY) throw holdTooShort();
       const payResult = await api.payGuestBooking(id, anonSession);
       const { clientActionUrl } = payResult;
       if (isExternalUrl(clientActionUrl)) {
@@ -869,6 +947,8 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           name: rzp.name,
           description: rzp.description,
           prefill: rzp.prefill,
+          // Closes before the seats are released; see razorpay-timing.ts.
+          ...razorpayTimeoutOption(rzp.timeoutSeconds),
           ...(rzp.upiEnabled
             ? {
                 config: {
@@ -887,11 +967,16 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
             : {}),
           handler: () => {
             qc.invalidateQueries({ queryKey: ['guest-booking', id] });
-            router.push(`/booking/${id}/confirmation`);
+            router.push(`/booking/${id}/confirmation?paid=1`);
           },
           modal: {
             ondismiss: () => {
-              if (!failed) setError(k('paymentCancelled'));
+              if (failed) return;
+              setError(
+                closedByTimeout(openedAt, rzp.timeoutSeconds, Date.now())
+                  ? k('checkoutTimedOut')
+                  : k('paymentCancelled'),
+              );
             },
           },
         });
@@ -899,10 +984,12 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           failed = true;
           setError(k(`failure.${razorpayFailureReason(response.error)}`));
         });
+        const openedAt = Date.now();
         checkout.open();
         return { redirected: true as const };
       }
-      // Local/dev mock. A real gateway calls our signed webhook instead.
+      // Local/dev mock. A real gateway calls our signed webhook instead. Only for the mock.
+      if (payResult.provider !== 'mock') throw new Error('unexpected payment response');
       await api.mockPay(id, 'succeeded');
       return { redirected: false as const };
     },
@@ -913,9 +1000,12 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
     },
     onError: (err: unknown) => {
       // No gateway can take this currency yet: state, not a failure. See the signed-in view.
-      if (err instanceof ApiRequestError && err.code === 'PAYMENT_PROVIDER_UNAVAILABLE') {
-        setPaymentsActivating(true);
+      if (block.fromError(err)) {
         setError(null);
+        return;
+      }
+      if (isHoldTooShort(err)) {
+        setError(k('holdTooShort'));
         return;
       }
       const status = (err as { status?: number }).status;
@@ -1015,20 +1105,27 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
 
           {paymentsActivating && (
             <div
+              id="payment-blocked-notice"
+              data-testid="payment-blocked-notice"
               role="status"
               className="mt-5 space-y-2 rounded-brand-control bg-brand-info-tint p-4"
             >
               <p className="text-brand-ui font-semibold text-brand-ink">
-                {k('paymentsActivatingTitle')}
+                {block.reason === 'organizer'
+                  ? k('paymentsOrganizerNotReadyTitle')
+                  : k('paymentsActivatingTitle')}
               </p>
               <p className="text-brand-ui text-brand-ink-2">
-                {k(paymentsActivatingCopy(view.currency).body)}
+                {block.reason === 'organizer'
+                  ? k('paymentsOrganizerNotReadyBody')
+                  : k(paymentsActivatingCopy(view.currency).body)}
               </p>
-              {paymentsActivatingCopy(view.currency).showOperator && (
-                <p className="text-brand-meta text-brand-ink-3">
-                  {k('paymentsActivatingOperator')}
-                </p>
-              )}
+              {block.reason !== 'organizer' &&
+                paymentsActivatingCopy(view.currency).showOperator && (
+                  <p className="text-brand-meta text-brand-ink-3">
+                    {k('paymentsActivatingOperator', { entity: INDIA_OPERATOR.legalName })}
+                  </p>
+                )}
             </div>
           )}
           {error && (
@@ -1042,6 +1139,10 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
 
           {expired ? (
             <div className="mt-5 space-y-3 text-center">
+              {/* Money that arrived after the hold: what became of it, before anything else. */}
+              <div className="text-left">
+                <LatePaymentNotice latePayment={view.latePayment} />
+              </div>
               <p className="text-brand-ui text-brand-ink-2">{k('ticketsReleased')}</p>
               <Link
                 href={`/events/${view.event.slug}`}
@@ -1056,7 +1157,9 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
                 size="lg"
                 className="w-full"
                 aria-busy={pay.isPending || undefined}
-                disabled={pay.isPending}
+                disabled={pay.isPending || paymentsActivating}
+                aria-describedby={paymentsActivating ? 'payment-blocked-notice' : undefined}
+                data-testid="pay-button"
                 onClick={() => pay.mutate()}
               >
                 {pay.isPending
@@ -1067,6 +1170,11 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 {k('securePaymentNote')}
               </p>
+              <OperatorStatement
+                market={checkoutOperatorCountry(view.currency)}
+                className="text-brand-meta text-brand-ink-3"
+                testId="checkout-operator"
+              />
               {cancelUnavailable ? (
                 <p
                   role="status"

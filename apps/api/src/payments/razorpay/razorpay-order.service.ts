@@ -11,6 +11,35 @@ import { AppException, ErrorCodes } from '../../common/errors';
 import type { RequestUser } from '../../common/decorators';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { RazorpayMethodsService } from './razorpay-methods.service';
+import { checkoutTimeoutSeconds, MIN_CHECKOUT_SECONDS } from './checkout-window';
+import { logProviderFailure } from '../provider/provider-call-log';
+import { PaymentErrorCode, PaymentProviderError } from '../domain/payment-errors';
+import {
+  CEILING_GRACE_MS,
+  providerTimeouts,
+  type ProviderTimeouts,
+} from '../provider/provider-timeouts';
+import type { PaymentProvider, ProviderOrderRecord } from '../provider/payment-provider.interface';
+import {
+  OrderAttemptsService,
+  outcomeUnknown,
+  setupUnconfirmed,
+  type OrderAttempt,
+} from '../order-attempts/order-attempts.service';
+import type { Prisma } from '@prisma/client';
+
+/**
+ * Where code before the attempt table noted a lost order-creation answer, in the payment's
+ * `metadata`. Read only, to adopt such a note as an UNCERTAIN attempt; never written any more.
+ */
+export const ORDER_UNCERTAIN_KEY = 'razorpayOrderUncertainSince';
+
+/**
+ * How far before an attempt was written an order under its receipt may claim to be created and
+ * still be its order: Razorpay's clock against ours. Older orders under the same receipt belong
+ * to earlier attempts whose orders were stored and later closed.
+ */
+export const ORDER_CLOCK_SKEW_MS = 120_000;
 
 /** Booking shape the order flow needs (loaded by PaymentsService.createIntent). */
 export interface RazorpayBookingContext {
@@ -20,6 +49,8 @@ export interface RazorpayBookingContext {
   buyerName: string;
   buyerEmail: string;
   userId: string | null;
+  /** When the seats stop being held. Sets Checkout's timeout; absent only in older callers. */
+  holdExpiresAt?: Date;
 }
 
 /** Client-safe Razorpay Checkout payload (NEVER contains the key secret). */
@@ -42,6 +73,13 @@ export interface RazorpayCheckoutPayload {
      * UPI App" (QR on desktop, intent on mobile). False whenever that is not KNOWN to be true.
      */
     upiEnabled: boolean;
+    /**
+     * Seconds Checkout may stay open: the hold time left, less a safety margin. Passed to
+     * Checkout as its `timeout` so the gateway closes before the seats are released.
+     */
+    timeoutSeconds?: number;
+    /** When the seats stop being held, for the countdown beside the payment button. */
+    holdExpiresAt?: string;
   };
 }
 
@@ -63,6 +101,7 @@ export class RazorpayOrderService {
     that into a search.
   */
   private readonly logger = new Logger(RazorpayOrderService.name);
+  private readonly timeouts: ProviderTimeouts;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -70,7 +109,10 @@ export class RazorpayOrderService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     private readonly methods: RazorpayMethodsService,
-  ) {}
+    private readonly attempts: OrderAttemptsService,
+  ) {
+    this.timeouts = providerTimeouts(config);
+  }
 
   /** Create (or return the existing pending) Razorpay Order for an INR booking. */
   async createOrder(
@@ -78,24 +120,180 @@ export class RazorpayOrderService {
     split: MarketplaceSplit,
     metadata: Record<string, string>,
   ): Promise<RazorpayCheckoutPayload> {
+    /*
+      Refused before any order exists when there is not time left to pay. An order opened now
+      could be paid after the seats are released - Razorpay orders cannot be closed - which is
+      the 2026-11-25 incident exactly. See `checkout-window.ts`.
+    */
+    if (booking.holdExpiresAt && checkoutTimeoutSeconds(booking.holdExpiresAt) === 0) {
+      throw new AppException(
+        ErrorCodes.BOOKING_EXPIRED,
+        `Your seats are held for less than ${MIN_CHECKOUT_SECONDS} more seconds, which is not enough time to pay. Please start again to hold them afresh.`,
+        HttpStatus.CONFLICT,
+        { bookingId: booking.id },
+      );
+    }
     const existing = await this.prisma.payment.findUnique({ where: { bookingId: booking.id } });
-    // Retry-safe: a pending order already exists → return it, never a second payable order.
+    // Retry-safe: a pending order already exists -> return it, never a second payable order.
     if (existing?.providerOrderId && existing.status === PaymentStatus.PROCESSING) {
       return this.payload(existing.providerOrderId, booking);
     }
+    if (!existing) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Payment not found.', HttpStatus.NOT_FOUND);
+    }
+    const legacy = uncertainSinceOf(existing.metadata);
+    if (legacy !== null) {
+      await this.attempts.adoptLegacyNote(existing.id, booking.id, 'razorpay', new Date(legacy));
+    }
+
+    /*
+      ── ONE ORDER PER ATTEMPT, DECIDED BY THE DATABASE ────────────────────────────────
+      See OrderAttemptsService. Two "pay" requests at once cannot both start an attempt; a lost
+      answer or a crashed request leaves an UNCERTAIN attempt that blocks any new order until
+      Razorpay names the order it made.
+    */
+    const got = await this.attempts.acquire({
+      paymentId: existing.id,
+      bookingId: booking.id,
+      provider: 'razorpay',
+      liveOrderId: () => this.liveOrderId(booking.id),
+      leaseMs: this.leaseMs(),
+      waitMs: this.leaseMs(),
+    });
+    if (got.kind === 'stored') {
+      const live = await this.liveOrderId(booking.id);
+      if (live) return this.payload(live, booking);
+      throw setupUnconfirmed(booking.id);
+    }
+    if (got.kind === 'uncertain') return this.reconcile(got.attempt, booking, split, metadata);
 
     const provider = this.resolver.get('razorpay');
-    const intent = await provider.createPayment({
-      bookingId: booking.id,
-      amountMinor: booking.totalMinor,
-      currency: booking.currency,
-      buyerEmail: booking.buyerEmail,
-      idempotencyKey: booking.id,
-      metadata,
-    });
+    const startedAt = Date.now();
+    let intent: Awaited<ReturnType<typeof provider.createPayment>>;
+    try {
+      intent = await provider.createPayment({
+        bookingId: booking.id,
+        amountMinor: booking.totalMinor,
+        currency: booking.currency,
+        buyerEmail: booking.buyerEmail,
+        idempotencyKey: booking.id,
+        metadata: { ...metadata, orderAttemptId: got.attempt.id },
+      });
+    } catch (err) {
+      // Provider, operation, duration and the normalized code; joined to the 5xx by correlation id.
+      logProviderFailure(this.logger, {
+        provider: 'razorpay',
+        operation: 'createOrder',
+        startedAt,
+        error: err,
+        bookingId: booking.id,
+      });
+      if (outcomeUnknown(err)) {
+        await this.attempts.markUncertain(got.attempt, errorCode(err));
+        throw setupUnconfirmed(booking.id);
+      }
+      await this.attempts.markRejected(got.attempt, errorCode(err));
+      throw err;
+    }
     const orderId = intent.providerRef;
+    const stored = await this.attempts.resolveCreated(got.attempt, orderId, 'razorpay', (tx) =>
+      this.persistOrder(tx, booking, split, metadata, orderId),
+    );
+    if (!stored) {
+      // Our slow call's lease ran out and another path resolved the attempt first.
+      const live = await this.liveOrderId(booking.id);
+      if (live) return this.payload(live, booking);
+      throw setupUnconfirmed(booking.id);
+    }
+    return this.payload(orderId, booking);
+  }
 
-    await this.prisma.payment.update({
+  /**
+   * An earlier attempt's answer was lost. Hand back the order Razorpay names for it, or keep
+   * the buyer waiting - NEVER a new order on an empty answer.
+   *
+   * ── WHY AN EMPTY SEARCH IS NOT "NO ORDER" ─────────────────────────────────────────
+   * Razorpay's receipt search lags order creation: on QA (test mode, 2026-12-04) an order first
+   * appeared 18.5 s after it was made, and a version of this code that believed an empty answer
+   * after 6 s made a second order. Nothing bounds that lag, so no waiting period makes an empty
+   * answer proof. The attempt stays UNCERTAIN, the buyer is asked to try again in a minute, and
+   * the worker keeps looking (OrderAttemptReconciler).
+   */
+  private async reconcile(
+    attempt: OrderAttempt,
+    booking: RazorpayBookingContext,
+    split: MarketplaceSplit,
+    metadata: Record<string, string>,
+  ): Promise<RazorpayCheckoutPayload> {
+    let orderId: string | null = attempt.status === 'LOCATED' ? attempt.providerOrderId : null;
+    if (!orderId) {
+      const found = await this.locate(attempt, {
+        bookingId: booking.id,
+        amountMinor: booking.totalMinor,
+        currency: booking.currency,
+      }).catch(() => null);
+      if (!found) {
+        await this.attempts.noteChecked(attempt);
+        throw setupUnconfirmed(booking.id);
+      }
+      orderId = found.orderId;
+    }
+    const id = orderId;
+    const stored = await this.attempts.resolveCreated(attempt, id, 'razorpay', (tx) =>
+      this.persistOrder(tx, booking, split, metadata, id),
+    );
+    const live = stored ? id : await this.liveOrderId(booking.id);
+    if (!live) throw setupUnconfirmed(booking.id);
+    this.logger.log(
+      `razorpay order reused after a lost answer order=${live} booking=${booking.id} attempt=${attempt.id}`,
+    );
+    return this.payload(live, booking);
+  }
+
+  /**
+   * The order Razorpay holds for this attempt, or null when it names none (yet). Throws when
+   * Razorpay cannot be asked. Used by the buyer's retry and by the worker.
+   */
+  async locate(
+    attempt: Pick<OrderAttempt, 'paymentId' | 'createdAt'>,
+    expected: { bookingId: string; amountMinor: number; currency: string },
+  ): Promise<ProviderOrderRecord | null> {
+    const provider: PaymentProvider = this.resolver.get('razorpay');
+    if (typeof provider.findOrdersByReceipt !== 'function') {
+      throw new PaymentProviderError(
+        PaymentErrorCode.PROVIDER_UNAVAILABLE,
+        'Razorpay cannot be asked for the orders under this booking.',
+        'razorpay',
+      );
+    }
+    const orders = await provider.findOrdersByReceipt(expected.bookingId);
+    const known = await this.attempts.knownOrderIds(attempt.paymentId);
+    const since = attempt.createdAt.getTime() - ORDER_CLOCK_SKEW_MS;
+    return (
+      orders.find(
+        (o) =>
+          !known.has(o.orderId) &&
+          o.amountMinor === expected.amountMinor &&
+          o.currency.toUpperCase() === expected.currency.toUpperCase() &&
+          (!o.createdAt || o.createdAt.getTime() >= since),
+      ) ?? null
+    );
+  }
+
+  /** The order the payment holds, while it is the live, payable one. */
+  private async liveOrderId(bookingId: string): Promise<string | null> {
+    const p = await this.prisma.payment.findUnique({ where: { bookingId } });
+    return p?.providerOrderId && p.status === PaymentStatus.PROCESSING ? p.providerOrderId : null;
+  }
+
+  private async persistOrder(
+    tx: Prisma.TransactionClient,
+    booking: RazorpayBookingContext,
+    split: MarketplaceSplit,
+    metadata: Record<string, string>,
+    orderId: string,
+  ): Promise<void> {
+    await tx.payment.update({
       where: { bookingId: booking.id },
       data: {
         status: PaymentStatus.PROCESSING,
@@ -107,11 +305,15 @@ export class RazorpayOrderService {
         taxMinor: split.taxMinor,
         platformFeeMinor: split.platformFeeMinor,
         organizerNetMinor: split.organizerNetMinor,
+        // Replaced whole, which also clears any legacy lost-answer note.
         metadata,
       },
     });
+  }
 
-    return this.payload(orderId, booking);
+  /** One bounded creation plus margin: past this a silent request is presumed gone. */
+  private leaseMs(): number {
+    return this.timeouts.orderMs + CEILING_GRACE_MS + 2_000;
   }
 
   /**
@@ -255,6 +457,12 @@ export class RazorpayOrderService {
         },
         callbackUrl,
         upiEnabled,
+        ...(booking.holdExpiresAt
+          ? {
+              timeoutSeconds: checkoutTimeoutSeconds(booking.holdExpiresAt),
+              holdExpiresAt: booking.holdExpiresAt.toISOString(),
+            }
+          : {}),
       },
     };
   }
@@ -322,4 +530,22 @@ export class RazorpayOrderService {
       { appEnv },
     );
   }
+}
+
+/** The normalized code of a failed call, for the attempt record. Never the provider's text. */
+function errorCode(err: unknown): string {
+  return err instanceof PaymentProviderError
+    ? err.code
+    : err instanceof Error
+      ? err.name
+      : 'UNKNOWN';
+}
+
+/** When the lost-answer note was written, or null when there is none. */
+function uncertainSinceOf(metadata: unknown): number | null {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
+  const raw = (metadata as Record<string, unknown>)[ORDER_UNCERTAIN_KEY];
+  if (typeof raw !== 'string') return null;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? at : null;
 }

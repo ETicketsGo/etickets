@@ -25,6 +25,8 @@ import {
 } from '@eticketsgo/web-kit';
 import { StatusBadge } from '@/components/status-badge';
 import { MoneyStatusPill } from '@/components/money-status';
+import { PaymentOutcomeNote } from '@/components/payment-outcome';
+import { paymentOutcome, reachedGatewayOf } from '@eticketsgo/shared-types';
 import { RecordHistory } from '@/components/record-history';
 import { BookingMessages } from '@/components/booking-messages';
 import { accountContactText } from '../../../../components/account-contact';
@@ -147,7 +149,22 @@ export default function AdminBookingDetail() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Summary">
           <dl className="space-y-2 text-sm">
-            <Row label="Event" value={b.event.title} />
+            {/*
+              Linked: a booking question is usually an event or organizer question next, and the
+              page named both without a way to reach either.
+            */}
+            <Row
+              label="Event"
+              value={b.event.title}
+              href={b.event.id ? `/admin/events/${b.event.id}` : undefined}
+            />
+            {b.event.organization && (
+              <Row
+                label="Organizer"
+                value={b.event.organization.name}
+                href={`/admin/organizers/${b.event.organization.id}`}
+              />
+            )}
             {/*
               The show time at the venue, with its zone, like the ticket - it was printed in the
               reader's own clock with no zone, so it disagreed with what the buyer was holding.
@@ -170,7 +187,20 @@ export default function AdminBookingDetail() {
               <dt className="text-text-muted">Payment</dt>
               <dd>
                 {b.payment ? (
-                  <MoneyStatusPill entity="payment" status={b.payment.status} />
+                  <div className="space-y-1 text-right">
+                    <MoneyStatusPill entity="payment" status={b.payment.status} />
+                    <PaymentOutcomeNote
+                      status={b.payment.status}
+                      outcome={paymentOutcome({
+                        status: b.payment.status,
+                        failureCode: b.payment.failureCode,
+                        bookingStatus: b.status,
+                        reachedGateway: reachedGatewayOf(b.payment),
+                      })}
+                      failureCode={b.payment.failureCode}
+                      providerStatus={b.payment.providerStatus}
+                    />
+                  </div>
                 ) : (
                   'No payment'
                 )}
@@ -475,11 +505,29 @@ function showTime(iso: string, zone?: string | null): string {
   return timeAtVenue(iso, zone ?? null);
 }
 
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function Row({
+  label,
+  value,
+  mono,
+  href,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  href?: string;
+}) {
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-text-muted">{label}</dt>
-      <dd className={`text-right text-text-primary ${mono ? 'font-mono text-xs' : ''}`}>{value}</dd>
+      <dd className={`text-right text-text-primary ${mono ? 'font-mono text-xs' : ''}`}>
+        {href ? (
+          <Link href={href} className="text-action-primary underline-offset-4 hover:underline">
+            {value}
+          </Link>
+        ) : (
+          value
+        )}
+      </dd>
     </div>
   );
 }

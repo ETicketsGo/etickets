@@ -65,11 +65,12 @@ import {
   type FocalPoint,
   type LocationValue,
   type SeatingRoom,
+  type AttendanceMode,
 } from '@eticketsgo/web-kit';
 import { homeLocation, venuePayload } from '@/components/venue-fields';
 import { useOrg } from '@/components/org-context';
 import { venueInputZone, wallClockToInstant, zoneLabel } from '@/lib/zoned-time';
-import { getTemplate } from '@/lib/templates';
+import { categoryBody, getTemplate, TYPE_LABEL_MAX } from '@/lib/templates';
 import { clearEventDraft, draftAge, readEventDraft, saveEventDraft } from '@/lib/event-draft';
 import {
   ADMISSION_CHOICES,
@@ -349,6 +350,12 @@ function NewEventWizard() {
     setNewVenueWhere(homeLocation(null, venuesQ.data));
   }, [venuesQ.data, activeOrg.registeredCountry]);
   const [feeMode, setFeeMode] = useState(initial.feeMode);
+  /*
+    How people attend, asked beside the venue and kept apart from the time zone: an online
+    event is listed in every city of its country, and its venue then gives the country and the
+    zone, never an address buyers are sent to.
+  */
+  const [attendanceMode, setAttendanceMode] = useState<AttendanceMode>('IN_PERSON');
   const [taxCategory, setTaxCategory] = useState(initial.taxCategory);
 
   /*
@@ -846,13 +853,14 @@ function NewEventWizard() {
           organizationId: activeOrg.id,
           venueId: finalVenueId,
           title: basics.title,
-          category: basics.category,
+          ...categoryBody(categoryMode, basics.category),
           description: basics.description || undefined,
           refundPolicy: basics.refundPolicy || undefined,
           refundsEnabled: basics.refundsEnabled,
           refundCutoffHours: Number(basics.refundCutoffHours),
           feeMode,
           isFree,
+          attendanceMode,
           // Sent only once chosen: an unanswered question is not an answer.
           ...(taxCategory ? { taxCategory } : {}),
           ...eventDetailsBody(details),
@@ -1295,7 +1303,7 @@ function NewEventWizard() {
                 {/*
                   The category, from this experience's few - shown as choices, with the first
                   already picked. Browse builds its category list from this column, so a list
-                  keeps it tidy; "Something else" stays where it belongs.
+                  keeps it tidy; "Other event type" stays where it belongs.
                 */}
                 {exp.categories.length > 1 || exp.allowOther ? (
                   <fieldset>
@@ -1337,7 +1345,7 @@ function NewEventWizard() {
                                 }
                               }}
                             />
-                            {c === '__other' ? 'Something else' : c}
+                            {c === '__other' ? 'Other event type' : c}
                           </label>
                         );
                       })}
@@ -1357,8 +1365,10 @@ function NewEventWizard() {
                 {categoryMode === 'other' && (
                   <Input
                     id="category-other"
-                    label="Your category"
+                    label="Event type"
                     required
+                    maxLength={TYPE_LABEL_MAX}
+                    hint="Buyers see this on the event. It is listed under Other when they browse."
                     placeholder="e.g. Poetry reading"
                     value={basics.category}
                     onChange={(e) => setBasics({ ...basics, category: e.target.value })}
@@ -1466,6 +1476,21 @@ function NewEventWizard() {
                       ))}
                     </div>
                   </div>
+                  <Select
+                    id="attendance-mode"
+                    label="How people attend"
+                    hint={
+                      attendanceMode === 'ONLINE'
+                        ? 'Online events are shown to buyers in every city of your country. The venue below sets the country and the time zone; it is not shown as an address.'
+                        : 'Online and hybrid events are shown to buyers in every city of your country.'
+                    }
+                    value={attendanceMode}
+                    onChange={(e) => setAttendanceMode(e.target.value as AttendanceMode)}
+                  >
+                    <option value="IN_PERSON">In person, at the venue</option>
+                    <option value="ONLINE">Online only</option>
+                    <option value="HYBRID">In person and online</option>
+                  </Select>
                   {venueMode === 'existing' ? (
                     venuesQ.isLoading ? (
                       <Skeleton className="h-28 w-full" />

@@ -91,7 +91,7 @@
     "navLabel": "Platform",
     "features": "Features",
     "solutions": "Solutions",
-    "pricing": "Pricing",
+    "pricing": "Pricing & Fees",
     "forOrganizers": "For organizers",
     "forAttendees": "For attendees",
     "docs": "Docs",
@@ -108,7 +108,7 @@
     },
     "links": {
       "features": "Features",
-      "pricing": "Pricing",
+      "pricing": "Pricing & Fees",
       "solutions": "Solutions",
       "changelog": "Changelog",
       "browseEvents": "Browse events",
@@ -133,8 +133,23 @@
       "legal": "Legal & Policies"
     },
     "tagline": "Buy tickets, keep them on your phone, and get in without queueing.",
-    "rights": "© {year} ETicketsGo, {entity} | All rights reserved.",
+    "copyright": "© {year} ETicketsGo. All rights reserved.",
+    "copyrightOperated": "© {year} ETicketsGo. Operated by {entity}.",
     "build": "Build {id}",
     "testEnvironment": "Test environment - payments are simulated."
-  }
+  },
+  "legalEntity": {
+    "operatedIN": "ETicketsGo is operated in India by {entity}.",
+    "operatedUS": "ETicketsGo is operated in the United States by {entity}.",
+    "operatedNeutral": "ETicketsGo is operated in India by {india} and in the United States by {us}."
+  },
+  "humanCheck": {
+    "title": "Confirm you are a person",
+    "description": "We ask this to stop automated sign-ups and messages. It usually takes a few seconds.",
+    "checking": "Checking. This takes a few seconds.",
+    "failed": "The check did not load. Check your connection, or turn off a content blocker for this site. Then try again.",
+    "retry": "Try again",
+    "cancel": "Cancel"
+  },
+  "online": "Online"
 }

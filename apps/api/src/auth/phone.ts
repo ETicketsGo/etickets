@@ -6,8 +6,8 @@ import { AppException, ErrorCodes } from '../common/errors';
  * One canonical spelling of a mobile number.
  *
  * ── WHY THIS IS NOT `replace(/\D/g, '')` ───────────────────────────────────────────
- * A number arrives typed by a person: `97044 64007`, `+91 97044 64007`, `097044-64007`,
- * `0091 9704464007`. Every one of those is the same phone, and every one of them is a
+ * A number arrives typed by a person: `90000 12345`, `+91 90000 12345`, `090000-12345`,
+ * `0091 9000012345`. Every one of those is the same phone, and every one of them is a
  * different string. Storing them as typed gives one person several accounts, none of which
  * has their tickets in it — and a `@unique` column enforces nothing at all, because the
  * duplicates are not equal.
@@ -76,7 +76,7 @@ export function normalisePhone(input: string): string {
 
 /**
  * Drops the domestic trunk `0` somebody kept when they wrote their number in full:
- * `+91 09704464007`. Left in, it is a different number from `+919704464007`, so the same
+ * `+91 09000012345`. Left in, it is a different number from `+919000012345`, so the same
  * person gets a second account and neither has their tickets in it.
  *
  * Only applied after a calling code this platform actually sells in, because a leading zero

@@ -1,10 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NotificationType } from '@eticketsgo/shared-types';
 import type { ChannelKey } from '../channels/notification-channel.interface';
 import { MarketingConsentService } from '../marketing-consent.service';
 import { NotificationPreferencesService } from '../notification-preferences.service';
 import { isTransactional, messageClassOf } from '../message-class';
+import { PrismaService } from '../../prisma/prisma.service';
+import { SuppressionService } from '../delivery/suppression.service';
+import { SMS_SKIP_REASON, smsConsentRefusal } from './sms-consent';
+import {
+  parseSmsTransactionalMarkets,
+  smsTransactionalEnabled,
+  smsTransactionalRefusal,
+} from './sms-transactional';
 import {
   policyFor,
   permittedChannels,
@@ -76,6 +84,16 @@ export class NotificationPolicyResolver {
     private readonly preferences: NotificationPreferencesService,
     private readonly consent: MarketingConsentService,
     private readonly config?: ConfigService,
+    /*
+      Optional so the suites that build this by hand keep working. Absent, the per-type SMS
+      switch (SMS_TRANSACTIONAL_TYPES) adds nothing: it cannot read the recipient's phone.
+    */
+    private readonly prisma?: PrismaService,
+    /*
+      Optional for the same reason. Absent, a suppressed number is still refused at send (the
+      sweep checks every row); it simply is not named on the booking at enqueue.
+    */
+    @Optional() private readonly suppression?: SuppressionService,
   ) {}
 
   /**
@@ -93,6 +111,8 @@ export class NotificationPolicyResolver {
     known: (channel: string) => boolean;
     /** Only the fallback service sets this. See NotifyInput.allowDeferredChannel. */
     allowDeferred?: boolean;
+    /** The message payload. Read only to check the SMS template variables are all present. */
+    payload?: Record<string, unknown>;
   }): Promise<ResolvedPolicy> {
     const policy: EventPolicy = policyFor(input.type);
     const transactional = isTransactional(input.type);
@@ -110,11 +130,17 @@ export class NotificationPolicyResolver {
       : permittedChannels(input.type, input.requested);
     let channels = allowed.filter((c) => input.known(c));
 
+    // 1b. SMS for this type, when SMS_TRANSACTIONAL_TYPES names it (enabled market, verified phone).
+    channels = await this.applySmsSwitch(input, transactional, channels, removed);
+
     // 2. What the customer turned off — except what they may not turn off.
     channels = await this.applyPreferences(input, policy, channels, removed);
 
     // 3. Consent. Two different questions, in the right order.
     channels = await this.applyConsent(input, policy, channels, transactional, removed);
+
+    // 4. SMS only: the recipient's text-message consent where the market needs one, and STOP.
+    channels = await this.applySmsGate(input, transactional, channels, removed);
 
     if (removed.length > 0) {
       this.logger.log(
@@ -125,6 +151,125 @@ export class NotificationPolicyResolver {
     }
 
     return { channels, urgency: policy.urgency, fallback: policy.fallback, transactional, removed };
+  }
+
+  /**
+   * Add SMS for a type the owner switched on, for a recipient it can truthfully reach.
+   *
+   * Transactional only, and only when the caller did not ask for a narrower list without SMS.
+   * Then preferences (step 2) still apply: SMS is never guaranteed, so a customer who turned
+   * it off for this type does not get it. Suppression is checked at send, as for every row.
+   * The phone number is never logged: the reason names the rule, not the number.
+   */
+  private async applySmsSwitch(
+    input: {
+      type: NotificationType;
+      recipient: PolicyRecipient;
+      requested?: string[];
+      known: (channel: string) => boolean;
+      payload?: Record<string, unknown>;
+    },
+    transactional: boolean,
+    channels: ChannelKey[],
+    removed: { channel: ChannelKey; reason: string }[],
+  ): Promise<ChannelKey[]> {
+    if (channels.includes('sms')) return channels;
+    if (!transactional || !this.prisma) return channels;
+    if (!smsTransactionalEnabled(input.type, this.config?.get<string>('SMS_TRANSACTIONAL_TYPES'))) {
+      /*
+        Named, not silent: with the switch off for this type this used to return with no log
+        and no record, so "why did my booking get no text?" had no answer anywhere. Recorded
+        only where SMS exists as a channel and the caller did not narrow it away.
+      */
+      if (input.known('sms') && (!input.requested || input.requested.includes('sms'))) {
+        removed.push({ channel: 'sms', reason: 'not switched on for this message type' });
+      }
+      return channels;
+    }
+    if (input.requested && !input.requested.includes('sms')) return channels;
+    if (!input.known('sms')) return channels;
+    const userId = input.recipient.userId ?? null;
+    if (!userId) {
+      removed.push({ channel: 'sms', reason: 'no account' });
+      return channels;
+    }
+    const user = await this.prisma.user
+      .findUnique({ where: { id: userId }, select: { phone: true, phoneVerifiedAt: true } })
+      .catch(() => null);
+    const refusal = smsTransactionalRefusal({
+      type: input.type,
+      phone: user?.phone,
+      phoneVerifiedAt: user?.phoneVerifiedAt,
+      payload: input.payload,
+      markets: parseSmsTransactionalMarkets(this.config?.get<string>('SMS_TRANSACTIONAL_MARKETS')),
+    });
+    if (refusal) {
+      removed.push({ channel: 'sms', reason: refusal });
+      return channels;
+    }
+    return [...channels, 'sms'];
+  }
+
+  /**
+   * The last word on an SMS row: consent where the market requires it, and STOP.
+   *
+   * ── WHY THIS RUNS FOR EVERY SMS, NOT ONLY THE SWITCH ───────────────────────────────
+   * SMS reaches a row two ways: the per-type switch above, and policy itself (the
+   * SHOW_CANCELLED fallback). Both text the same number under the same campaign, so both need
+   * the same answer. Checked last, after preferences and marketing consent, so a reason
+   * recorded here means everything else already said yes.
+   *
+   * ── WHAT IT NEVER DOES ─────────────────────────────────────────────────────────────
+   * Throw. This runs inside the transaction that confirms a booking (sendCritical), and a
+   * failed lookup must cost the text, never the booking or its email. A lookup that fails is
+   * a refusal with its own reason, because "we could not tell" is not consent.
+   *
+   * It is checked again at send (NotificationService.sweepDue): consent can be withdrawn and
+   * a STOP can arrive between this moment and the worker picking the row up.
+   *
+   * Marketing is untouched: a commercial SMS needs its `sms` marketing consent (step 3), and
+   * this transactional consent never authorises one, because this step only removes.
+   */
+  private async applySmsGate(
+    input: { type: NotificationType; recipient: PolicyRecipient },
+    transactional: boolean,
+    channels: ChannelKey[],
+    removed: { channel: ChannelKey; reason: string }[],
+  ): Promise<ChannelKey[]> {
+    if (!channels.includes('sms') || !transactional || !this.prisma) return channels;
+    const userId = input.recipient.userId ?? null;
+    /*
+      No account: there is no number on file to place in a market. The sweep resolves the
+      destination it will actually dial and applies the same rule there, so nothing is lost
+      by deferring, and nothing is written here that the send could contradict.
+    */
+    if (!userId) return channels;
+    const without = channels.filter((c) => c !== 'sms');
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { phone: true },
+      });
+      const phone = user?.phone ?? null;
+      if (phone && (await this.suppression?.isSuppressed('sms', phone, 'transactional'))) {
+        removed.push({ channel: 'sms', reason: SMS_SKIP_REASON.SUPPRESSED });
+        return without;
+      }
+      const refusal = await smsConsentRefusal({
+        phone,
+        hasSubject: true,
+        readConsent: (dialled) =>
+          this.consent.smsTransactionalConsent({ userId, email: input.recipient.email }, dialled),
+      });
+      if (refusal) {
+        removed.push({ channel: 'sms', reason: refusal });
+        return without;
+      }
+      return channels;
+    } catch {
+      removed.push({ channel: 'sms', reason: SMS_SKIP_REASON.CONSENT_UNREADABLE });
+      return without;
+    }
   }
 
   /**

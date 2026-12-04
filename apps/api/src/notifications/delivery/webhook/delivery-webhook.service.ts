@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { WebhookProcessingStatus } from '@eticketsgo/shared-types';
+import { DeliveryState, WebhookProcessingStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { MetricsService } from '../../../metrics/metrics.service';
 import { AppException, ErrorCodes } from '../../../common/errors';
@@ -307,6 +307,26 @@ export class DeliveryWebhookService {
     return this.ingest('ses', parseSesEvent(message), message);
   }
 
+  /** One line per SES event about an ops alert: kind, outcome, message id. No address. */
+  private logOpsAlertEvent(event: DeliveryEvent): void {
+    const outcome =
+      event.state === DeliveryState.DELIVERED
+        ? 'delivered'
+        : event.state === DeliveryState.BOUNCED ||
+            event.state === DeliveryState.FAILED ||
+            event.state === DeliveryState.REJECTED ||
+            event.state === DeliveryState.UNDELIVERED ||
+            event.state === DeliveryState.COMPLAINED
+          ? 'bounced'
+          : String(event.providerStatus ?? event.state).toLowerCase();
+    const line = `ops alert ${event.opsAlertKind} ${outcome} (${event.providerMessageId})`;
+    if (outcome === 'bounced') {
+      this.logger.warn(`${line} ${event.providerStatus ?? ''}`.trim());
+    } else {
+      this.logger.log(line);
+    }
+  }
+
   private reject(provider: string): never {
     this.metrics.recordNotificationWebhook(provider, 'signature_invalid');
     // Deliberately vague: a caller probing the endpoint learns nothing about which part of
@@ -349,9 +369,25 @@ export class DeliveryWebhookService {
         this.metrics.recordNotificationWebhook(provider, 'duplicate');
         continue;
       }
+      /*
+        ── AN OPS ALERT'S OWN DELIVERY EVENT ──────────────────────────────────────────────
+        Ops alerts go straight to the transport and are not Notification rows, so nothing will
+        ever correlate their message id: held as AWAITING_CORRELATION, every Send and Delivery
+        event for an alert ended DEAD_LETTER - an "ops review" pile made entirely of mail that
+        worked. Recognised by the tags the alert sender sets, the event is recorded PROCESSED and
+        logged, which is also the only place an alert's delivery is visible. It is never handed to
+        the recorder, so it cannot mark or suppress anything a real notification depends on.
+      */
+      if (event.opsAlertKind) {
+        this.logOpsAlertEvent(event);
+        this.metrics.recordNotificationWebhook(provider, 'ops_alert');
+        await settleWebhookEvent(this.prisma, claimedId, 'applied').catch(() => undefined);
+        continue;
+      }
       const outcome = await this.recorder.applyProviderEvent({
         provider,
         providerMessageId: event.providerMessageId,
+        eventId: event.eventId,
         state: event.state,
         providerStatus: event.providerStatus,
         failureCode: event.failureCode,

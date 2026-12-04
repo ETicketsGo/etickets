@@ -64,6 +64,27 @@ export class FinanceReconciliationController {
     return this.finance.aging();
   }
 
+  @Get('resolved-without-evidence')
+  @ApiOperation({
+    summary:
+      'Read-only audit: customer-money items resolved or ignored without provider evidence (admin).',
+  })
+  resolvedWithoutEvidence() {
+    return this.finance.resolvedWithoutEvidence();
+  }
+
+  @Post('discrepancies/:id/acknowledge')
+  @RequiresAdmin(AdminPermission.FINANCE_RESOLVE)
+  @ApiOperation({ summary: 'Mark an item seen without resolving it (admin).' })
+  acknowledge(
+    @CurrentUser() user: RequestUser,
+    @Ip() ip: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(z.object({ notes: z.string().min(1) }))) body: { notes: string },
+  ) {
+    return this.finance.acknowledge(id, body.notes, { userId: user.id, ip });
+  }
+
   @Post('discrepancies/:id/assign')
   @RequiresAdmin(AdminPermission.FINANCE_RESOLVE)
   assign(

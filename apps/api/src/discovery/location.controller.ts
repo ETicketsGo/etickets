@@ -17,6 +17,11 @@ const citiesQuery = z.object({
   prefer: z.string().trim().min(2).max(60).optional(),
 });
 
+const knownCitiesQuery = z.object({
+  /** ISO code or name of one of the discovery countries (IN, US, CA). */
+  country: z.string().trim().min(2).max(60),
+});
+
 const resolveQuery = z.object({
   /**
    * Coordinates, only ever sent when the person pressed "use my location".
@@ -56,6 +61,23 @@ export class LocationController {
     },
   ) {
     return this.location.cities({ ...q, anywhere: q.anywhere === '1' });
+  }
+
+  @Public()
+  @Get('known-cities')
+  @ApiOperation({
+    summary: 'Cities of one country with at least one venue that has hosted a published event.',
+    description:
+      'What a city landing page may exist for: a city with no venue at all is a 404 there. ' +
+      'Names only, the same public facts the event pages print.',
+  })
+  knownCities(
+    @Query(new ZodValidationPipe(knownCitiesQuery))
+    q: {
+      country: string;
+    },
+  ) {
+    return this.location.knownCities(q.country);
   }
 
   @Public()

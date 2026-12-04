@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { MessageCircle, Phone } from 'lucide-react';
 import { Link } from '@/i18n/navigation';
-import { api } from '@/lib/api';
+import { api, type OrganizerConsentPurpose } from '@/lib/api';
 import { useToast } from '@/components/ui';
 import { PushToggle } from '@/components/push-toggle';
 import {
@@ -18,6 +18,8 @@ import {
 import { BRAND_LINK } from '@/components/booking-brand';
 import { Placeholder } from '@/components/home/parts';
 import { SignInRequired, isAuthFailure, useSignedIn } from '@/components/sign-in-required';
+import { useSingleFlight } from '@/lib/use-single-flight';
+import { SmsConsentLinks, SmsConsentStatement } from '@/components/sms-consent-text';
 
 /**
  * What you receive, and where.
@@ -80,10 +82,38 @@ export default function NotificationSettingsPage() {
     onError: () => toast.push(t('saveError'), 'error'),
   });
 
+  // One audited consent save per switch at a time (see useSingleFlight).
+  const once = useSingleFlight();
+
   const setConsent = useMutation({
-    mutationFn: (body: { channel: string; granted: boolean }) => api.setConsent(body),
+    mutationFn: (body: { channel: string; granted: boolean; country?: string }) =>
+      api.setConsent(body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['marketing-consent'] });
+      toast.push(t('saved'), 'success');
+    },
+    onError: () => toast.push(t('saveError'), 'error'),
+  });
+
+  /*
+    Email from organizers, one list per organizer the person follows or ever decided about.
+    Separate from the offers switches above, which are ETicketsGo's own marketing: allowing
+    one never allows the other.
+  */
+  const organizerConsent = useQuery({
+    queryKey: ['communication-consent'],
+    queryFn: () => api.communicationConsent(),
+    enabled: signedIn === true,
+  });
+  const setOrganizerConsent = useMutation({
+    mutationFn: (body: {
+      organizationId: string;
+      purpose: OrganizerConsentPurpose;
+      granted: boolean;
+    }) => api.setOrganizerConsent(body.organizationId, body.purpose, body.granted),
+    onSuccess: (data) => {
+      qc.setQueryData(['communication-consent'], data);
+      qc.invalidateQueries({ queryKey: ['following'] });
       toast.push(t('saved'), 'success');
     },
     onError: () => toast.push(t('saveError'), 'error'),
@@ -99,6 +129,8 @@ export default function NotificationSettingsPage() {
     time. A toggle that cannot work should say why rather than failing silently afterwards.
   */
   const hasPhone = prefs.data?.destinations.hasPhone ?? false;
+  const phoneVerified = prefs.data?.destinations.phoneVerified ?? false;
+  const smsConsentRequired = prefs.data?.destinations.smsConsentRequired ?? false;
 
   /*
     Somebody with no session is not looking at a broken page - they are looking at somebody
@@ -144,6 +176,57 @@ export default function NotificationSettingsPage() {
           permission, and this page only decides what it is used for. */}
       <PushToggle />
 
+      {/*
+        SMS ABOUT MY BOOKINGS. Offered where a text needs the person's own consent (a US or
+        Canadian number). OFF unless consent exists for the CURRENT verified number - the API
+        answers exactly as the send decides - and it cannot be turned on until the number is
+        verified. On records a consent bound to that number; off records a withdrawal. The
+        registered disclosure sits with the switch so nobody agrees to text they have not read.
+      */}
+      {smsConsentRequired && (
+        <section className={`${ACCOUNT_PANEL} p-5 sm:p-6`} data-testid="sms-booking-consent">
+          <h2 className={PANEL_TITLE}>{t('smsHeading')}</h2>
+          <div className="mt-4 flex items-start justify-between gap-4">
+            <p className="text-brand-ui leading-relaxed text-brand-ink-2">
+              <SmsConsentStatement />
+            </p>
+            <BrandToggle
+              checked={consentFor('sms:transactional')}
+              disabled={!phoneVerified || setConsent.isPending}
+              aria-label={t('smsToggleLabel')}
+              onChange={(granted) =>
+                once('consent:sms:transactional', () =>
+                  setConsent
+                    /*
+                      The disclosure beside this switch is the US-registered text, so the record
+                      names SMS/US - the same version sign-up records for the same words.
+                    */
+                    .mutateAsync({ channel: 'sms:transactional', granted, country: 'US' })
+                    .catch(() => undefined),
+                )
+              }
+            />
+          </div>
+          <p className="mt-3 text-brand-ui text-brand-ink-2">
+            <SmsConsentLinks />
+          </p>
+          {!phoneVerified && (
+            <p className="mt-3 inline-flex items-center gap-2 text-brand-meta text-brand-ink-2">
+              <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {t.rich('smsVerifyFirst', {
+                  link: (chunks) => (
+                    <Link href="/account/profile" className={BRAND_LINK}>
+                      {chunks}
+                    </Link>
+                  ),
+                })}
+              </span>
+            </p>
+          )}
+        </section>
+      )}
+
       <section className={`${ACCOUNT_PANEL} p-5 sm:p-6`}>
         <h2 className={PANEL_TITLE}>{t('whatsappHeading')}</h2>
         <p className="mt-1 text-brand-ui text-brand-ink-2">{t('whatsappLead')}</p>
@@ -157,7 +240,11 @@ export default function NotificationSettingsPage() {
             disabled={!hasPhone || setConsent.isPending}
             aria-label={t('whatsappToggleLabel')}
             onChange={(granted) =>
-              setConsent.mutate({ channel: 'whatsapp:transactional', granted })
+              once('consent:whatsapp:transactional', () =>
+                setConsent
+                  .mutateAsync({ channel: 'whatsapp:transactional', granted })
+                  .catch(() => undefined),
+              )
             }
           />
         </div>
@@ -267,11 +354,74 @@ export default function NotificationSettingsPage() {
                 checked={consentFor(channel)}
                 disabled={consent.isLoading || setConsent.isPending}
                 aria-label={t('marketingOn', { channel: channelLabel(channel) })}
-                onChange={(granted) => setConsent.mutate({ channel, granted })}
+                onChange={(granted) =>
+                  once(`consent:${channel}`, () =>
+                    setConsent.mutateAsync({ channel, granted }).catch(() => undefined),
+                  )
+                }
               />
             </label>
           ))}
         </div>
+      </section>
+
+      <section className={`${ACCOUNT_PANEL} p-5 sm:p-6`} data-testid="organizer-email">
+        <h2 className={PANEL_TITLE}>{t('organizersHeading')}</h2>
+        <p className="mt-1 text-brand-ui text-brand-ink-2">{t('organizersLead')}</p>
+        {organizerConsent.isLoading ? (
+          <div className="mt-4 space-y-3" aria-busy="true">
+            <Placeholder className="h-12 w-full" />
+          </div>
+        ) : organizerConsent.isError ? (
+          <p className="mt-4 text-brand-meta text-brand-ink-2">{t('organizersLoadError')}</p>
+        ) : (organizerConsent.data?.organizers.length ?? 0) === 0 ? (
+          <p className="mt-4 text-brand-meta text-brand-ink-2">
+            {t.rich('organizersEmpty', {
+              link: (chunks) => (
+                <Link href="/account/following" className={BRAND_LINK}>
+                  {chunks}
+                </Link>
+              ),
+            })}
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-brand-line">
+            {organizerConsent.data!.organizers.map((org) => (
+              <li key={org.organizationId} className="py-4 first:pt-0 last:pb-0">
+                <p className="text-brand-body font-semibold text-brand-ink">{org.name}</p>
+                <div className="mt-2 space-y-2">
+                  {(['ORGANIZER_UPDATES', 'EARLY_ACCESS', 'OFFERS'] as const).map((purpose) => (
+                    <label
+                      key={purpose}
+                      className="flex min-h-11 items-center justify-between gap-4 text-brand-ui text-brand-ink"
+                    >
+                      <span>{t(`organizerPurposes.${purpose}`)}</span>
+                      <BrandToggle
+                        checked={org.purposes[purpose]?.granted ?? false}
+                        disabled={setOrganizerConsent.isPending}
+                        aria-label={t('organizerPurposeFor', {
+                          purpose: t(`organizerPurposes.${purpose}`),
+                          name: org.name,
+                        })}
+                        onChange={(granted) =>
+                          once(`organizer:${org.organizationId}:${purpose}`, () =>
+                            setOrganizerConsent
+                              .mutateAsync({
+                                organizationId: org.organizationId,
+                                purpose,
+                                granted,
+                              })
+                              .catch(() => undefined),
+                          )
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </AccountPage>
   );

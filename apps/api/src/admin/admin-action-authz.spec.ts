@@ -22,6 +22,7 @@ import { SyncOpsService } from '../inventory/sync/sync-ops.service';
 import { INVENTORY_SYNC_QUEUE } from '../inventory/sync/sync-queue.provider';
 import { CompensationAdminController } from '../bookings/compensation/compensation-admin.controller';
 import { FinanceReconciliationController } from '../payments/finance/finance-reconciliation.controller';
+import { LateCaptureController } from '../payments/recovery/late-capture.controller';
 import { AdminSupportController } from '../support/support.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -297,6 +298,41 @@ const ACTION_ROUTES: ActionRoute[] = [
     body: { notes: 'test transaction' },
     forwardsActor: true,
   },
+  {
+    method: 'POST',
+    path: '/admin/payments/finance/discrepancies/d1/acknowledge',
+    template: 'POST admin/payments/finance/discrepancies/:id/acknowledge',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    body: { notes: 'seen it' },
+    forwardsActor: true,
+  },
+  // LateCaptureController (class FINANCE_READ): a customer's money, so every write resolves.
+  {
+    method: 'POST',
+    path: '/admin/payments/late-captures/from-discrepancy/d1',
+    template: 'POST admin/payments/late-captures/from-discrepancy/:discrepancyId',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    forwardsActor: true,
+  },
+  {
+    method: 'POST',
+    path: '/admin/payments/late-captures/lc1/decide',
+    template: 'POST admin/payments/late-captures/:id/decide',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    body: { decision: 'REFUND', reason: 'paid after the hold ended' },
+    forwardsActor: true,
+  },
+  {
+    method: 'POST',
+    path: '/admin/payments/late-captures/lc1/recheck',
+    template: 'POST admin/payments/late-captures/:id/recheck',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    forwardsActor: true,
+  },
   // AdminSupportController (class BOOKING_READ)
   {
     method: 'PATCH',
@@ -322,6 +358,12 @@ const READ_ROUTES: { path: string; needs: AdminPermission }[] = [
   { path: '/admin/compensations/c1', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/payments/finance/discrepancies', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/payments/finance/aging', needs: AdminPermission.FINANCE_READ },
+  {
+    path: '/admin/payments/finance/resolved-without-evidence',
+    needs: AdminPermission.FINANCE_READ,
+  },
+  { path: '/admin/payments/late-captures', needs: AdminPermission.FINANCE_READ },
+  { path: '/admin/payments/late-captures/by-discrepancy/d1', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/support', needs: AdminPermission.BOOKING_READ },
 ];
 
@@ -337,6 +379,7 @@ const CONTROLLERS: Type[] = [
   SyncOpsController,
   CompensationAdminController,
   FinanceReconciliationController,
+  LateCaptureController,
   AdminSupportController,
 ];
 

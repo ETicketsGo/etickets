@@ -346,7 +346,19 @@ export const NotificationType = {
    * is the reviewers', so a saved account stops waiting in a queue nobody was told about.
    */
   PAYOUT_ACCOUNT_AWAITING_VERIFICATION: 'PAYOUT_ACCOUNT_AWAITING_VERIFICATION',
+  /**
+   * A booking-fee schedule was submitted and waits for a second person (FEE_SCHEDULE_APPROVE)
+   * to approve it, or the live schedule was rolled back in an emergency and waits for review.
+   * Sent to the approvers, never to anybody who worked on the draft.
+   */
+  FEE_SCHEDULE_AWAITING_APPROVAL: 'FEE_SCHEDULE_AWAITING_APPROVAL',
+  /** The approver's decision on a submitted fee schedule, sent to whoever submitted it. */
+  FEE_SCHEDULE_DECIDED: 'FEE_SCHEDULE_DECIDED',
   SETTLEMENT_RELEASED: 'SETTLEMENT_RELEASED',
+  /** A manual (bank-transfer) settlement was raised for the organizer: what it comes to and what it covers. */
+  PAYOUT_READY: 'PAYOUT_READY',
+  /** A manual settlement was recorded as paid, with the bank's reference. */
+  PAYOUT_PAID: 'PAYOUT_PAID',
   PAYMENT_DISPUTE_OPENED: 'PAYMENT_DISPUTE_OPENED',
   PAYMENT_DISPUTE_CLOSED: 'PAYMENT_DISPUTE_CLOSED',
   TRANSFER_FAILED: 'TRANSFER_FAILED',
@@ -354,6 +366,14 @@ export const NotificationType = {
   /// never promotional — see MESSAGE_CLASS, which will not compile until this is classified.
   PASSWORD_RESET_REQUESTED: 'PASSWORD_RESET_REQUESTED',
   PASSWORD_CHANGED: 'PASSWORD_CHANGED',
+  /// A six-digit code proving somebody receives mail at an address they are adding to their own
+  /// account (a phone-only organizer's address for organizer messages). Sent straight through
+  /// the email channel, never stored as a Notification row: the code is a credential.
+  EMAIL_VERIFICATION_CODE: 'EMAIL_VERIFICATION_CODE',
+  /// A team (or back-office) invitation, sent to the invitee's own address - the only way the
+  /// link leaves the platform. Sent straight through the email channel, never stored as a
+  /// Notification row: the link is a credential.
+  TEAM_INVITATION: 'TEAM_INVITATION',
   // Onboarding + approval lifecycle (admin-directed, and their organizer replies).
   ORGANIZATION_REGISTERED: 'ORGANIZATION_REGISTERED',
   ORGANIZATION_APPROVED: 'ORGANIZATION_APPROVED',
@@ -428,6 +448,20 @@ export const NotificationType = {
    * is capped per address.
    */
   SUPPORT_REQUEST_ACKNOWLEDGED: 'SUPPORT_REQUEST_ACKNOWLEDGED',
+  /**
+   * The organization's plan payment failed, its retries are over, or its grace period is about to
+   * end (payload `stage`: PAST_DUE | GRACE | GRACE_ENDING). To the owners. Transactional: it is
+   * about what their organization pays the platform, and losing the plan is the consequence.
+   */
+  BILLING_PAYMENT_FAILED: 'BILLING_PAYMENT_FAILED',
+  /**
+   * A payment arrived for a booking that could no longer take it (2026-11-25: a UPI payment
+   * approved after the hold lapsed). `payload.stage` says which of four things the buyer is
+   * being told: RECEIVED (money safe, being sorted out), REFUND_INITIATED, REFUND_COMPLETED,
+   * REFUND_DELAYED. Never sent for a booking that was restored: that buyer gets the ordinary
+   * BOOKING_CONFIRMED, from the confirmation itself.
+   */
+  LATE_PAYMENT_UPDATE: 'LATE_PAYMENT_UPDATE',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

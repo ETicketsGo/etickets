@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
-import { Prisma, Prisma as PrismaNamespace } from '@prisma/client';
+import { Prisma, Prisma as PrismaNamespace, PaymentStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import * as QRCode from 'qrcode';
 import { createHash, randomBytes } from 'node:crypto';
@@ -11,6 +11,8 @@ import {
   SessionStatus,
   NotificationType,
   effectiveSpaceKind,
+  paymentOutcome,
+  reachedGatewayOf,
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
@@ -24,7 +26,8 @@ import { OrgAccessService, type PlatformPolicy } from '../tenancy/org-access.ser
 import { AuditService } from '../audit/audit.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../common/errors';
-import { redirectUrl } from '../common/console-urls';
+import { adminConsoleLink, redirectUrl } from '../common/console-urls';
+import { assembleAdminTicketing, type PriceRow } from './admin-event-ticketing';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import { EventSellabilityService } from './event-sellability.service';
 import { ShowsService } from '../shows/shows.service';
@@ -40,8 +43,13 @@ import {
   eventImagesView,
 } from './event-image';
 import { assembleOrgEventExtras } from './org-event-list';
-import { groupScopeWhere, type GroupScope } from '../admin/group-scope';
-import { countryWhere } from '../admin/country-filter';
+import {
+  adminEventPageSql,
+  adminEventStatusCountSql,
+  assembleStatusCounts,
+  type AdminEventFilters,
+  type AdminEventListQuery,
+} from './admin-event-list';
 import {
   ADMIN_CALENDAR_SELECT,
   CALENDAR_LIMIT,
@@ -50,7 +58,12 @@ import {
   type AdminCalendarDbRow,
   type AdminCalendarQuery,
 } from './admin-event-calendar';
-import { spaceOrganizationId, spaceVenueName } from '../spaces/space-owner';
+import {
+  SHOW_ZONE_SCREEN_SELECT,
+  showTimezone,
+  spaceOrganizationId,
+  spaceVenueName,
+} from '../spaces/space-owner';
 import { ratedTaxCategories, requiresTaxClassification } from '../pricing/tax-calculator';
 import { taxRuleFromRow } from '../tax/tax-rule-row';
 import { currencyForCountry } from '../common/country';
@@ -67,7 +80,13 @@ function paginate(page: number, pageSize: number, total: number) {
   return { page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
 }
 
-function slugify(title: string): string {
+/**
+ * An event's slug: the title made URL-safe, then a hyphen and six random hex digits. The
+ * suffix means a slug is never shorter than seven characters, so it can never be one of the
+ * storefront's two-letter country segments (`/events/in/<city>`, `/events/us/<city>`); see
+ * event-slug.spec.ts.
+ */
+export function slugify(title: string): string {
   return `${title
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -108,6 +127,7 @@ function assertPriceFitsEvent(isFree: boolean, priceMinor: number) {
 const REVIEWED_EVENT_FIELDS = [
   'title',
   'category',
+  'typeLabel',
   'description',
   'venueId',
   'refundPolicy',
@@ -178,6 +198,26 @@ function eventDetailsData(input: Partial<CreateEventInput>): EventDetailsData {
 
 const PAUSED_BY_ADMIN_MESSAGE =
   'This event was paused by the platform team. Contact support to resume it.';
+
+/** A ticket type that bookings or tickets name: refused, never deleted with its history. */
+function ticketTypeHasHistory(details: Record<string, unknown>): AppException {
+  return new AppException(
+    ErrorCodes.TICKET_TYPE_HAS_HISTORY,
+    'This ticket type has orders that use it, so it cannot be deleted. Deactivate it instead.',
+    HttpStatus.CONFLICT,
+    details,
+  );
+}
+
+/** A ticket type with no history that a bundle still includes: refused, the bundle is kept. */
+function ticketTypeInBundle(details: Record<string, unknown>): AppException {
+  return new AppException(
+    ErrorCodes.TICKET_TYPE_IN_BUNDLE,
+    'This ticket type is part of a bundle, so it cannot be deleted. Remove it from the bundle first.',
+    HttpStatus.CONFLICT,
+    details,
+  );
+}
 
 @Injectable()
 export class EventsService {
@@ -288,6 +328,7 @@ export class EventsService {
       title: input.title,
       slug: slugify(input.title),
       category: input.category,
+      typeLabel: input.typeLabel ?? null,
       description: input.description,
       refundPolicy: input.refundPolicy,
       /*
@@ -308,6 +349,7 @@ export class EventsService {
         : {}),
       feeMode: input.feeMode,
       isFree: input.isFree,
+      ...(input.attendanceMode ? { attendanceMode: input.attendanceMode } : {}),
       // Declared or absent - never guessed. See `Event.taxCategory`.
       ...(input.taxCategory !== undefined ? { taxCategory: input.taxCategory } : {}),
       ...eventDetailsData(input),
@@ -430,6 +472,7 @@ export class EventsService {
           title: `${original.title} (Copy)`,
           slug: slugify(`${original.title}-copy`),
           category: original.category,
+          typeLabel: original.typeLabel,
           description: original.description,
           feeMode: original.feeMode,
           isFree: original.isFree,
@@ -566,6 +609,86 @@ export class EventsService {
     };
   }
 
+  /**
+   * What, if anything, makes switching this event between free and paid unsafe.
+   *
+   * ── WHAT USED TO BE COUNTED ───────────────────────────────────────────────────────────
+   * Every booking the event ever had, in any state. One abandoned checkout - a buyer who
+   * opened the payment page and left, or a pay attempt refused because payments were not yet
+   * live - locked the event's price model for good, and the organizer was told it "already has
+   * bookings" while the console showed none sold.
+   *
+   * ── WHAT IS COUNTED NOW ───────────────────────────────────────────────────────────────
+   * Only what the switch would actually contradict: confirmed (or refunded, or disputed)
+   * bookings, a checkout still inside its hold, money a gateway took or is taking, documents
+   * already issued, and refunds. An expired hold or a cancelled unpaid booking is history,
+   * not an obligation; it stays on file untouched and no longer blocks the edit. Scoped to
+   * THIS event only.
+   */
+  private async freeSwitchBlocker(
+    eventId: string,
+  ): Promise<{ reason: string; count: number; message: string } | null> {
+    const now = new Date();
+    const [settled, holding, money, documents, refunds] = await Promise.all([
+      this.prisma.booking.count({
+        where: {
+          eventId,
+          status: {
+            in: [
+              BookingStatus.CONFIRMED,
+              BookingStatus.PARTIALLY_REFUNDED,
+              BookingStatus.REFUNDED,
+              BookingStatus.DISPUTED,
+            ],
+          },
+        },
+      }),
+      this.prisma.booking.count({
+        where: { eventId, status: BookingStatus.PENDING_PAYMENT, holdExpiresAt: { gt: now } },
+      }),
+      this.prisma.payment.count({
+        where: {
+          booking: { eventId },
+          status: {
+            in: [
+              PaymentStatus.PROCESSING,
+              PaymentStatus.AUTHORIZED,
+              PaymentStatus.SUCCEEDED,
+              PaymentStatus.REFUNDED,
+              PaymentStatus.PARTIALLY_REFUNDED,
+            ],
+          },
+        },
+      }),
+      this.prisma.receipt.count({ where: { booking: { eventId } } }),
+      this.prisma.refund.count({ where: { booking: { eventId } } }),
+    ]);
+    const alternative =
+      ' To sell it the other way, add a new event, or add a separately priced ticket type.';
+    if (settled > 0) {
+      return {
+        reason: 'confirmed_bookings',
+        count: settled,
+        message: `This event has ${settled} confirmed booking${settled === 1 ? '' : 's'}, so it cannot be switched between free and paid.${alternative}`,
+      };
+    }
+    if (money > 0 || documents > 0 || refunds > 0) {
+      return {
+        reason: 'financial_records',
+        count: money + documents + refunds,
+        message: `Payments, receipts or refunds are on file for this event, so it cannot be switched between free and paid.${alternative}`,
+      };
+    }
+    if (holding > 0) {
+      return {
+        reason: 'checkout_in_progress',
+        count: holding,
+        message: `${holding} buyer${holding === 1 ? ' is' : 's are'} checking out right now. Try again in a few minutes, when ${holding === 1 ? 'that hold ends' : 'those holds end'}.`,
+      };
+    }
+    return null;
+  }
+
   async update(user: RequestUser, id: string, patch: Partial<CreateEventInput>) {
     const event = await this.loadOwnedEvent(user, id);
     const editable: EventStatus[] = [
@@ -591,14 +714,12 @@ export class EventsService {
       refused with the reason, so the organizer can fix the prices or the event and retry.
     */
     if (patch.isFree !== undefined && patch.isFree !== event.isFree) {
-      const bookings = await this.prisma.booking.count({ where: { eventId: id } });
-      if (bookings > 0) {
-        throw new AppException(
-          ErrorCodes.CONFLICT,
-          'This event already has bookings, so it cannot be switched between free and paid.',
-          HttpStatus.CONFLICT,
-          { bookings },
-        );
+      const blocker = await this.freeSwitchBlocker(id);
+      if (blocker) {
+        throw new AppException(ErrorCodes.CONFLICT, blocker.message, HttpStatus.CONFLICT, {
+          reason: blocker.reason,
+          count: blocker.count,
+        });
       }
       if (patch.isFree) {
         const priced = await this.prisma.ticketType.count({
@@ -867,7 +988,12 @@ export class EventsService {
         skip: (params.page - 1) * params.pageSize,
         take: params.pageSize,
         orderBy: { createdAt: 'desc' },
-        include: { payment: { select: { status: true } }, _count: { select: { tickets: true } } },
+        include: {
+          payment: {
+            select: { status: true, failureCode: true, providerRef: true, providerOrderId: true },
+          },
+          _count: { select: { tickets: true } },
+        },
       }),
     ]);
     return {
@@ -883,6 +1009,18 @@ export class EventsService {
         createdAt: b.createdAt,
         ticketCount: b._count.tickets,
         paymentStatus: b.payment?.status ?? null,
+        /*
+          What the payment status means for this order. FAILED alone read "Failed" for a buyer
+          who simply let the hold run out (ADR-055); the outcome says which it was.
+        */
+        paymentOutcome: b.payment
+          ? paymentOutcome({
+              status: b.payment.status,
+              failureCode: b.payment.failureCode,
+              bookingStatus: b.status,
+              reachedGateway: reachedGatewayOf(b.payment),
+            })
+          : null,
         /*
           How it was paid. A cash booking has no Payment row, so `paymentStatus` alone read "-"
           for a sale the counter was paid for in full.
@@ -1673,7 +1811,16 @@ export class EventsService {
     };
   }
 
-  /** Delete a ticket type only when nothing has been sold or held against it. */
+  /**
+   * Delete a ticket type only when nothing has been sold or held against it, and no booking
+   * or ticket has ever named it.
+   *
+   * The sold/held counters are not enough: after a full refund they are back to 0, but the
+   * refunded tickets and booking lines still reference the type, and the foreign key turned
+   * the delete into a 500. Those rows are history and are never deleted; the type is refused
+   * with TICKET_TYPE_HAS_HISTORY (409) and can be deactivated instead. A type with no history
+   * that only a bundle includes is refused with TICKET_TYPE_IN_BUNDLE (409); history wins.
+   */
   async deleteTicketType(user: RequestUser, id: string) {
     const tt = await this.loadOwnedTicketType(user, id);
     if ((tt.inventory?.quantitySold ?? 0) > 0 || (tt.inventory?.quantityHeld ?? 0) > 0) {
@@ -1683,10 +1830,25 @@ export class EventsService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.prisma.$transaction([
-      this.prisma.ticketInventory.deleteMany({ where: { ticketTypeId: id } }),
-      this.prisma.ticketType.delete({ where: { id } }),
+    const [bookingItems, tickets] = await Promise.all([
+      this.prisma.bookingItem.count({ where: { ticketTypeId: id } }),
+      this.prisma.ticket.count({ where: { ticketTypeId: id } }),
     ]);
+    if (bookingItems > 0 || tickets > 0) throw ticketTypeHasHistory({ bookingItems, tickets });
+    // Checked only after history: a type with orders is history first, whatever bundles name it.
+    const bundleItems = await this.prisma.bundleItem.count({ where: { ticketTypeId: id } });
+    if (bundleItems > 0) throw ticketTypeInBundle({ bundleItems });
+    try {
+      await this.prisma.$transaction([
+        this.prisma.ticketInventory.deleteMany({ where: { ticketTypeId: id } }),
+        this.prisma.ticketType.delete({ where: { id } }),
+      ]);
+    } catch (err) {
+      // P2003: a row the checks did not see (a booking that landed since) still names the
+      // type. Refuse as history; the transaction left everything in place.
+      if ((err as { code?: string }).code === 'P2003') throw ticketTypeHasHistory({});
+      throw err;
+    }
     await this.audit.record({
       actorUserId: user.id,
       organizationId: tt.eventSession.event.organizationId,
@@ -1835,6 +1997,7 @@ export class EventsService {
       organizationId: event.organizationId,
       organizationName: org?.name ?? 'An organizer',
       submittedByUserId: user.id,
+      ...this.reviewLinks(id, event.organizationId),
     });
 
     return updated;
@@ -2193,6 +2356,7 @@ export class EventsService {
         organizationId: event.organizationId,
         organizationName: trust?.org?.name ?? 'An organizer',
         submittedByUserId: user.id,
+        ...this.reviewLinks(id, event.organizationId),
       });
       // Said outright, so the console never has to infer from the status why it is not live.
       return { ...updated, sentForReview: true };
@@ -2211,6 +2375,24 @@ export class EventsService {
     return { ...updated, sentForReview: false };
   }
 
+  /**
+   * Where a reviewer goes from "event awaiting review": the event and its organizer in the
+   * admin console of THIS deployment (QA links to QA). Never the organizer's own website,
+   * which nobody has verified and which may not even resolve. Absent when ADMIN_WEB_URL is
+   * unset, which costs the links and never the mail.
+   */
+  private reviewLinks(eventId: string, organizationId: string) {
+    const link = adminConsoleLink(this.config, `/admin/events/${encodeURIComponent(eventId)}`);
+    const organizationLink = adminConsoleLink(
+      this.config,
+      `/admin/organizers/${encodeURIComponent(organizationId)}`,
+    );
+    return {
+      ...(link ? { link } : {}),
+      ...(organizationLink ? { organizationLink } : {}),
+    };
+  }
+
   // ─── Admin ───
 
   /**
@@ -2225,54 +2407,34 @@ export class EventsService {
    * moderator needs: they are deciding about something that happens on a date, and "updated 19
    * September" says nothing about whether the show has already been and gone. The first and
    * last session come from one grouped query for the page.
+   *
+   * ── AND IT SCALES PAST A SCREENFUL OF ORGANIZERS ──────────────────────────────────
+   * Filtering, ordering and paging happen in one SQL statement that picks the page's ids, built
+   * from the same conditions as the grouped summary and the tab counts (`admin-event-list.ts`).
+   * Prisma then loads those rows by id and the page is put back in the order SQL chose.
    */
-  async adminList(
-    status: EventStatus | undefined,
-    page: number,
-    pageSize: number,
-    query?: string,
-    scope: GroupScope = {},
-    country?: string,
-  ) {
-    const inCountry = countryWhere('events', country);
-    const where: Prisma.EventWhereInput = {
-      /*
-      Spread before the search so the scope cannot be overwritten by it. A list that quietly
-      dropped its scope would show every row while the summary above it named one group.
-    */
-      ...groupScopeWhere('events', scope),
-      ...(status ? { status } : {}),
-      ...(query
-        ? {
-            OR: [
-              { title: { contains: query, mode: 'insensitive' } },
-              { organization: { name: { contains: query, mode: 'insensitive' } } },
-              { venue: { city: { contains: query, mode: 'insensitive' } } },
-            ],
-          }
-        : {}),
-      // In `AND`, not spread: the group scope can also name `venue`, and one must not erase the other.
-      ...(inCountry ? { AND: [inCountry] } : {}),
-    };
-    const [total, data] = await this.prisma.$transaction([
-      this.prisma.event.count({ where }),
-      this.prisma.event.findMany({
-        where,
-        skip: (page - 1) * pageSize,
-        take: pageSize,
-        /*
-          The review queue is first come, first served: the event that has waited longest is on
-          top. Newest-first put the oldest submission at the bottom of the last page, where a
-          reviewer working down the list reaches it last. Every other view is newest first.
-        */
-        orderBy: { updatedAt: status === EventStatus.UNDER_REVIEW ? 'asc' : 'desc' },
-        include: {
-          organization: { select: { name: true } },
-          // The zone, so the console dates a show on the venue's calendar, not the reader's.
-          venue: { select: { name: true, city: true, country: true, timezone: true } },
-        },
-      }),
+  async adminList(query: AdminEventListQuery) {
+    const { page, pageSize } = query;
+    const sql = adminEventPageSql(query);
+    const [counted, picked] = await this.prisma.$transaction([
+      this.prisma.$queryRawUnsafe<{ count: bigint }[]>(sql.countSql, ...sql.countParams),
+      this.prisma.$queryRawUnsafe<{ id: string }[]>(sql.pageSql, ...sql.pageParams),
     ]);
+    const total = Number(counted[0]?.count ?? 0);
+    const pageIds = picked.map((r) => r.id);
+    const loaded = pageIds.length
+      ? await this.prisma.event.findMany({
+          where: { id: { in: pageIds } },
+          include: {
+            organization: { select: { id: true, name: true, status: true } },
+            // The zone, so the console dates a show on the venue's calendar, not the reader's.
+            venue: { select: { name: true, city: true, country: true, timezone: true } },
+          },
+        })
+      : [];
+    // `IN` returns rows in no particular order; the page is in the order the SQL sorted it.
+    const position = new Map(pageIds.map((id, i) => [id, i] as const));
+    const data = loaded.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
 
     const ids = data.map((e) => e.id);
     const schedule = ids.length
@@ -2285,6 +2447,45 @@ export class EventsService {
         })
       : [];
     const byEvent = new Map(schedule.map((s) => [s.eventId, s] as const));
+    /*
+      Price and stock for the page, in two grouped reads (see `admin-event-ticketing.ts` for
+      where each figure comes from). Raw because both are two relations from the event, and a
+      Prisma groupBy cannot group by a relation's column.
+    */
+    const [prices, stock] = ids.length
+      ? await Promise.all([
+          this.prisma.$queryRaw<PriceRow[]>`
+            SELECT s."eventId" AS "eventId", t.currency AS currency,
+                   MIN(t."priceMinor")::int AS "minMinor", MAX(t."priceMinor")::int AS "maxMinor"
+            FROM "TicketType" t
+            JOIN "EventSession" s ON s.id = t."eventSessionId"
+            WHERE s."eventId" IN (${Prisma.join(ids)})
+              AND s.status <> 'CANCELLED' AND t.status = 'ACTIVE'
+            GROUP BY s."eventId", t.currency
+          `,
+          this.prisma.$queryRaw<
+            { eventId: string; capacity: bigint | null; sold: bigint | null }[]
+          >`
+            SELECT s."eventId" AS "eventId",
+                   SUM(i."quantityTotal")::bigint AS capacity,
+                   SUM(i."quantitySold")::bigint AS sold
+            FROM "TicketInventory" i
+            JOIN "TicketType" t ON t.id = i."ticketTypeId"
+            JOIN "EventSession" s ON s.id = t."eventSessionId"
+            WHERE s."eventId" IN (${Prisma.join(ids)})
+            GROUP BY s."eventId"
+          `,
+        ])
+      : [[], []];
+    const ticketing = assembleAdminTicketing(
+      data,
+      prices,
+      stock.map((r) => ({
+        eventId: r.eventId,
+        capacity: Number(r.capacity ?? 0),
+        sold: Number(r.sold ?? 0),
+      })),
+    );
 
     return {
       data: data.map((e) => {
@@ -2295,9 +2496,168 @@ export class EventsService {
           lastSessionAt: s?._max.startsAt ?? null,
           // An event with no session cannot be bought at all, which is worth seeing in a queue.
           sessionCount: s?._count._all ?? 0,
+          ticketing: ticketing.get(e.id)!,
         };
       }),
-      meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+      // The order actually applied, so the console can name it when the default was used.
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
+        sort: sql.sort,
+        dir: sql.dir,
+      },
+    };
+  }
+
+  /**
+   * How many events match in each status, under every other filter the list has.
+   *
+   * One grouped statement for all the tabs. It replaced a whole list call per tab, which at five
+   * tabs was five counts plus five pages of rows nobody looked at - and it counted only the one
+   * tab that had a number at all.
+   */
+  async adminStatusCounts(filters: AdminEventFilters) {
+    const q = adminEventStatusCountSql(filters);
+    const rows = await this.prisma.$queryRawUnsafe<{ status: string; count: bigint }[]>(
+      q.sql,
+      ...q.params,
+    );
+    return assembleStatusCounts(rows);
+  }
+
+  /**
+   * Organizers to filter the event list by, found by typing.
+   *
+   * Under EVENT_REVIEW, like the list, so a moderator who can read every event can also narrow
+   * it to one organizer - the organizer queue's own search needs ORGANIZER_REVIEW, a different
+   * capability. Only organizers with at least one event: one with none would filter the list to
+   * nothing. Ten at most, because this is a type-ahead and not a directory; `id` resolves the
+   * one already chosen (from a link) to its name.
+   */
+  async adminOrganizerLookup(params: { q?: string; id?: string }) {
+    const q = params.q?.trim();
+    if (!params.id && (!q || q.length < 2)) return [];
+    const rows = await this.prisma.organization.findMany({
+      where: params.id
+        ? { id: params.id }
+        : {
+            events: { some: {} },
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { slug: { contains: q, mode: 'insensitive' } },
+            ],
+          },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        registeredCountry: true,
+        _count: { select: { events: true } },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: 10,
+    });
+    return rows.map(({ _count, ...o }) => ({ ...o, eventCount: _count.events }));
+  }
+
+  /**
+   * One event as an operator needs it: every session's ticket stock, tier by tier, and whether a
+   * buyer could complete a purchase right now - the same sellability check the organizer sees,
+   * which is where "payments not ready" is answered.
+   *
+   * Counts only, no money: EVENT_REVIEW is a moderation capability, not a finance one, and what
+   * the event has taken is on the finance pages for those who hold FINANCE_READ. Sold, held and
+   * total are the inventory's own counters, the same ones checkout decrements.
+   */
+  async adminOverview(id: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        isFree: true,
+        venue: { select: { timezone: true, country: true } },
+        sessions: {
+          orderBy: { startsAt: 'asc' },
+          select: {
+            id: true,
+            startsAt: true,
+            endsAt: true,
+            status: true,
+            screen: { select: SHOW_ZONE_SCREEN_SELECT },
+            ticketTypes: {
+              orderBy: { priceMinor: 'asc' },
+              select: {
+                id: true,
+                name: true,
+                priceMinor: true,
+                currency: true,
+                status: true,
+                salesEndAt: true,
+                quantityTotal: true,
+                inventory: {
+                  select: { quantityTotal: true, quantitySold: true, quantityHeld: true },
+                },
+              },
+            },
+            _count: { select: { bookings: { where: { confirmedAt: { not: null } } } } },
+          },
+        },
+      },
+    });
+    if (!event) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    }
+    const sessions = event.sessions.map((s) => {
+      const ticketTypes = s.ticketTypes.map((t) => {
+        const total = t.inventory?.quantityTotal ?? t.quantityTotal;
+        const sold = t.inventory?.quantitySold ?? 0;
+        const held = t.inventory?.quantityHeld ?? 0;
+        return {
+          id: t.id,
+          name: t.name,
+          priceMinor: t.priceMinor,
+          currency: t.currency,
+          status: t.status,
+          salesEndAt: t.salesEndAt?.toISOString() ?? null,
+          total,
+          sold,
+          held,
+          available: Math.max(0, total - sold - held),
+        };
+      });
+      const sum = (k: 'total' | 'sold' | 'held' | 'available') =>
+        ticketTypes.reduce((n, t) => n + t[k], 0);
+      return {
+        id: s.id,
+        startsAt: s.startsAt.toISOString(),
+        endsAt: s.endsAt?.toISOString() ?? null,
+        status: s.status,
+        timeZone: showTimezone(s.screen, event.venue),
+        confirmedBookings: s._count.bookings,
+        ticketTypes,
+        totals: {
+          total: sum('total'),
+          sold: sum('sold'),
+          held: sum('held'),
+          available: sum('available'),
+        },
+      };
+    });
+    const live = sessions.filter((s) => s.status !== SessionStatus.CANCELLED);
+    return {
+      eventId: event.id,
+      isFree: event.isFree,
+      sessions,
+      totals: {
+        total: live.reduce((n, s) => n + s.totals.total, 0),
+        sold: live.reduce((n, s) => n + s.totals.sold, 0),
+        held: live.reduce((n, s) => n + s.totals.held, 0),
+        available: live.reduce((n, s) => n + s.totals.available, 0),
+        confirmedBookings: sessions.reduce((n, s) => n + s.confirmedBookings, 0),
+      },
+      sellability: await this.sellabilityService.check(event.id),
     };
   }
 

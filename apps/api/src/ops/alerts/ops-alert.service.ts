@@ -18,11 +18,53 @@ export type OpsAlertKind =
   | 'WEBHOOK_SIGNATURE_REJECTED'
   | 'CAPTURE_NOT_APPLIED'
   | 'EXPIRY_FOUND_CAPTURE'
+  /** A late or duplicate capture could not be put right automatically; a person must act. */
+  | 'LATE_CAPTURE_ATTENTION'
+  /** The daily payment reconciliation found a payment record that disagrees with the provider. */
+  | 'PAYMENT_RECONCILIATION'
   | 'FINANCE_DISCREPANCY_OPENED'
   | 'CONFIRMATION_FAILED_AFTER_PAYMENT'
   | 'WEBHOOK_DEAD_LETTERED'
   | 'NOTIFICATION_FAILED'
-  | 'PILOT_AUTO_PAUSED';
+  | 'PILOT_AUTO_PAUSED'
+  /** The daily sign-in-code SMS budget was reached (or neared). See auth/otp-sms-guard.ts. */
+  | 'OTP_SMS_BUDGET'
+  /*
+    Security signals (security-audit-alerts.ts, auth/login-backoff.ts). Not money, but each one
+    is a moment where somebody may be inside an account, or changing who holds power, and the
+    audit log alone is read only after the fact.
+  */
+  /** A spent refresh token was presented again: a session secret is in two places. */
+  | 'AUTH_REFRESH_TOKEN_REUSE'
+  /** A back-office account was locked after too many wrong second-factor codes. */
+  | 'ADMIN_MFA_LOCKOUT'
+  /** Back-office duties granted, changed or removed, or a back-office account suspended. */
+  | 'ADMIN_ACCESS_CHANGED'
+  /** Many different accounts started a sign-in wait in one window: password guessing at scale. */
+  | 'LOGIN_BACKOFF_BURST'
+  /** A plan price in the admin catalogue no longer matches its price at the billing provider. */
+  | 'BILLING_PRICE_MISMATCH'
+  /*
+    Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Not failures: the
+    exception to "the verifier may not pay" is never used without the ops inbox hearing of it,
+    and an organizer saying a bank account is not theirs is read the same day.
+  */
+  /** A payout was recorded paid by the person who verified its bank account. */
+  | 'SOLE_OPERATOR_PAYOUT'
+  /** An organizer owner disputed a payout bank account: every payout into it is held. */
+  | 'PAYOUT_ACCOUNT_DISPUTED'
+  /** A payment already made outside the console (UPI, PhonePe, a bank transfer) was recorded. */
+  | 'EXTERNAL_PAYOUT_RECORDED'
+  /*
+    Database backups (ops/backup-alert.service.ts). The monitor decides WHEN to mail from the
+    state it records (a change, a daily reminder, a recovery); the throttle is only the backstop.
+  */
+  /** A local backup or off-platform upload failed, or the newest one is older than allowed. */
+  | 'BACKUP_UNHEALTHY'
+  /** Every backup problem previously alerted has cleared. */
+  | 'BACKUP_RECOVERED'
+  /** This environment's Redis holds keys under another environment's namespace. */
+  | 'REDIS_FOREIGN_NAMESPACE';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;
@@ -49,6 +91,11 @@ export interface OpsAlertResult {
   count: number;
   /** How many recipients the email reached. 0 when not configured or every send failed. */
   delivered: number;
+  /**
+   * The provider's message id for each accepted send (SES `MessageId`), in recipient order;
+   * null where the transport gave none. Absent when nothing was accepted.
+   */
+  messageIds?: (string | null)[];
 }
 
 export interface OpsAlertStatus {
@@ -72,16 +119,48 @@ export const DEFAULT_THROTTLE_MS = 15 * 60 * 1000;
  * hours is enough to start a person on it.
  */
 const PER_ENTITY_THROTTLE_MS = 6 * 60 * 60 * 1000;
+/**
+ * The SMS budget alert is keyed by phase, budget and UTC day, so each distinct event already
+ * has its own key. A day-long window means an attack that keeps hitting a spent budget (or a
+ * Postgres fallback that cannot share the "already alerted" flag) is still ONE email that day.
+ */
+const PER_DAY_THROTTLE_MS = 24 * 60 * 60 * 1000;
 const THROTTLE_MS: Record<OpsAlertKind, number> = {
   WEBHOOK_SIGNATURE_REJECTED: DEFAULT_THROTTLE_MS,
   CAPTURE_NOT_APPLIED: PER_ENTITY_THROTTLE_MS,
   EXPIRY_FOUND_CAPTURE: PER_ENTITY_THROTTLE_MS,
+  LATE_CAPTURE_ATTENTION: PER_ENTITY_THROTTLE_MS,
+  // Keyed by UTC day: the check runs daily and sends one summary of everything it found.
+  PAYMENT_RECONCILIATION: PER_DAY_THROTTLE_MS,
   FINANCE_DISCREPANCY_OPENED: DEFAULT_THROTTLE_MS,
   CONFIRMATION_FAILED_AFTER_PAYMENT: PER_ENTITY_THROTTLE_MS,
   WEBHOOK_DEAD_LETTERED: DEFAULT_THROTTLE_MS,
   NOTIFICATION_FAILED: DEFAULT_THROTTLE_MS,
   // Grouped by trigger. Each pause is written to the audit log; the email is the nudge.
   PILOT_AUTO_PAUSED: DEFAULT_THROTTLE_MS,
+  OTP_SMS_BUDGET: PER_DAY_THROTTLE_MS,
+  // Grouped as one kind: a replay storm is one email with a count, not one per account.
+  AUTH_REFRESH_TOKEN_REUSE: DEFAULT_THROTTLE_MS,
+  // Keyed by account: each locked account is named at once, then counted.
+  ADMIN_MFA_LOCKOUT: DEFAULT_THROTTLE_MS,
+  // Keyed by the account changed: role, duties and suspension of one person in one email.
+  ADMIN_ACCESS_CHANGED: DEFAULT_THROTTLE_MS,
+  // Keyed by window, and raised once per window by the counter itself (login-backoff.ts).
+  LOGIN_BACKOFF_BURST: DEFAULT_THROTTLE_MS,
+  // Keyed by key mode; the check runs daily, so one email a day while the drift lasts.
+  BILLING_PRICE_MISMATCH: PER_DAY_THROTTLE_MS,
+  // Keyed by payout: one email per use, and a payout can be paid only once.
+  SOLE_OPERATOR_PAYOUT: PER_ENTITY_THROTTLE_MS,
+  // Keyed by account version: one email per dispute.
+  PAYOUT_ACCOUNT_DISPUTED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by payout: one email per recorded external payment.
+  EXTERNAL_PAYOUT_RECORDED: PER_ENTITY_THROTTLE_MS,
+  // Keyed by the set of problems. Fifteen minutes so an undelivered email is retried at the
+  // monitor's next check; duplicates are prevented by the monitor's recorded state, not this.
+  BACKUP_UNHEALTHY: DEFAULT_THROTTLE_MS,
+  BACKUP_RECOVERED: DEFAULT_THROTTLE_MS,
+  // Keyed by the set of foreign roots; checked daily, so one email a day while it persists.
+  REDIS_FOREIGN_NAMESPACE: PER_DAY_THROTTLE_MS,
 };
 
 /**
@@ -116,13 +195,57 @@ export function redactForOps(value: string): string {
   return cleaned.length > MAX_FACT_LENGTH ? `${cleaned.slice(0, MAX_FACT_LENGTH)}...` : cleaned;
 }
 
+/** The SES message tag that marks an ops alert, and the one that names its kind. */
+export const OPS_ALERT_TAG = 'etg-message';
+export const OPS_ALERT_TAG_VALUE = 'ops-alert';
+export const OPS_ALERT_KIND_TAG = 'etg-ops-alert-kind';
+
+/**
+ * An ops recipient as it may appear in a log: the first two characters of the mailbox, then
+ * `***@` and the domain (`op***@example.com`). Never the full address.
+ */
+export function maskOpsRecipient(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '***';
+  return `${email.slice(0, Math.min(2, at))}***@${email.slice(at + 1)}`;
+}
+
 /** Comma-separated list, trimmed, anything that is not shaped like an address dropped. */
 export function parseOpsAlertEmails(raw: string | undefined | null): string[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s));
+  return readOpsAlertEmails(raw).recipients;
+}
+
+/**
+ * The recipient list, plus how many entries were left out, so a typo in the variable shows.
+ *
+ * More recipients are added by editing OPS_ALERT_EMAILS (comma or semicolon separated); no code
+ * change. Addresses compare without case, so one inbox listed twice is mailed once.
+ */
+export function readOpsAlertEmails(raw: string | undefined | null): {
+  recipients: string[];
+  invalid: number;
+  duplicates: number;
+} {
+  const recipients: string[] = [];
+  const seen = new Set<string>();
+  let invalid = 0;
+  let duplicates = 0;
+  for (const part of (raw ?? '').split(/[,;]/)) {
+    const s = part.trim();
+    if (!s) continue;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) {
+      invalid += 1;
+      continue;
+    }
+    const key = s.toLowerCase();
+    if (seen.has(key)) {
+      duplicates += 1;
+      continue;
+    }
+    seen.add(key);
+    recipients.push(s);
+  }
+  return { recipients, invalid, duplicates };
 }
 
 /**
@@ -154,6 +277,7 @@ export function parseOpsAlertEmails(raw: string | undefined | null): string[] {
 export class OpsAlertService implements OnModuleInit {
   private readonly logger = new Logger('OpsAlert');
   private readonly recipients: string[];
+  private readonly ignoredRecipients: { invalid: number; duplicates: number };
   private readonly appEnv: string;
   /** Used when Redis is absent or refusing: per-process, so a restart forgets. */
   private readonly memory = new Map<string, { gateUntil: number; count: number }>();
@@ -167,12 +291,30 @@ export class OpsAlertService implements OnModuleInit {
     /** For tests: a fixed clock. */
     @Optional() @Inject('OPS_ALERT_CLOCK') private readonly now: () => number = Date.now,
   ) {
-    this.recipients = parseOpsAlertEmails(this.config?.get<string>('OPS_ALERT_EMAILS'));
+    const parsed = readOpsAlertEmails(this.config?.get<string>('OPS_ALERT_EMAILS'));
+    this.recipients = parsed.recipients;
+    this.ignoredRecipients = { invalid: parsed.invalid, duplicates: parsed.duplicates };
     this.appEnv = this.config?.get<string>('APP_ENV') ?? 'LOCAL';
   }
 
   onModuleInit(): void {
     const s = this.describe();
+    const { invalid, duplicates } = this.ignoredRecipients;
+    // Counts only, never an address: this line ships to a log service.
+    const ignored = [
+      invalid ? `${invalid} not an email address` : '',
+      duplicates ? `${duplicates} duplicate` : '',
+    ].filter(Boolean);
+    this.logger.log(
+      `Ops alerts: ${this.recipients.length} recipient(s)` +
+        (ignored.length ? `; ignored ${ignored.join(', ')}` : '') +
+        '.',
+    );
+    if (invalid) {
+      this.logger.warn(
+        `OPS_ALERT_EMAILS has ${invalid} entry(ies) that are not email addresses; they get no alerts.`,
+      );
+    }
     if (!s.configured) {
       // Once at boot, so a deployment without alerting says so where it starts.
       this.logger.warn(`Ops alerts are not configured: ${s.reason}`);
@@ -194,9 +336,14 @@ export class OpsAlertService implements OnModuleInit {
       const { subject, body } = this.render(alert, gate.count, at);
       // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
       this.logger.error(`${subject} | ${body.replace(/\n+/g, ' | ')}`);
-      const delivered = await this.send(subject, body);
+      const { delivered, messageIds } = await this.send(alert.kind, subject, body);
       await this.markLast(at, alert.kind);
-      return { raised: true, count: gate.count, delivered };
+      return {
+        raised: true,
+        count: gate.count,
+        delivered,
+        ...(messageIds.length ? { messageIds } : {}),
+      };
     } catch (err) {
       // An alert that cannot be raised must never become the caller's failure.
       this.logger.error(
@@ -323,13 +470,24 @@ export class OpsAlertService implements OnModuleInit {
     return { subject, body: lines.join('\n') };
   }
 
-  /** One send per recipient; a failed send is logged and the rest still go. */
-  private async send(subject: string, body: string): Promise<number> {
-    if (!this.transport || this.recipients.length === 0) return 0;
+  /**
+   * One send per recipient; a failed send is logged and the rest still go.
+   *
+   * Each accepted send is logged with the provider's message id. Without it a delivered alert
+   * left no trace that could be joined to anything: SES published Send and Delivery events for
+   * it, and nothing in our log named the message they were about.
+   */
+  private async send(
+    kind: OpsAlertKind,
+    subject: string,
+    body: string,
+  ): Promise<{ delivered: number; messageIds: (string | null)[] }> {
+    const messageIds: (string | null)[] = [];
+    if (!this.transport || this.recipients.length === 0) return { delivered: 0, messageIds };
     let delivered = 0;
     for (const toEmail of this.recipients) {
       try {
-        await this.transport.send({
+        const outcome = await this.transport.send({
           /*
             Not a NotificationType: this message never enters the notification pipeline, so it
             has no template, preference or consent row. The transports read `type` only to
@@ -343,17 +501,25 @@ export class OpsAlertService implements OnModuleInit {
           body,
           html: null,
           payload: {},
+          // So the delivery events SES publishes for it are recognised as an ops alert's.
+          emailTags: { [OPS_ALERT_TAG]: OPS_ALERT_TAG_VALUE, [OPS_ALERT_KIND_TAG]: kind },
         });
+        const messageId = outcome?.providerMessageId ?? null;
+        messageIds.push(messageId);
         delivered += 1;
+        this.logger.log(
+          `Ops alert ${kind} sent via ${this.transport.name} ` +
+            `messageId=${messageId ?? 'none'} to=${maskOpsRecipient(toEmail)}`,
+        );
       } catch (err) {
         this.logger.error(
           `Ops alert email could not be sent (${this.transport.name}): ${
             err instanceof Error ? redactForOps(err.message) : 'unknown error'
-          }`,
+          } kind=${kind} messageId=null to=${maskOpsRecipient(toEmail)}`,
         );
       }
     }
-    return delivered;
+    return { delivered, messageIds };
   }
 
   private async markLast(at: string, kind: OpsAlertKind): Promise<void> {

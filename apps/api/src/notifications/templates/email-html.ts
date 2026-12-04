@@ -68,6 +68,12 @@ export function emailWordmark(): string {
 export interface EmailRow {
   label: string;
   value: string;
+  /**
+   * Where the value links to, already through `safeHref`. Our own link around the value also
+   * stops a mail client from turning a name that LOOKS like a domain ("Crochett.and.co") into
+   * a link to that domain: Gmail does not re-link text that is already inside an anchor.
+   */
+  url?: string | null;
 }
 
 export interface EmailView {
@@ -91,6 +97,11 @@ export interface EmailView {
   footerNote: string;
   help: { prompt: string; label: string; url: string } | null;
   legal: string;
+  /**
+   * Which DeepTrics company operates ETicketsGo for this reader: "ETicketsGo is operated in
+   * India by ...". Optional so a view built without it renders exactly as before.
+   */
+  operator?: string;
 }
 
 /** HTML-escapes a value. Ampersand first, or the other escapes are escaped again. */
@@ -140,6 +151,13 @@ function paragraph(text: string): string {
  * Labels are a fixed narrow column so the values line up, and every cell aligns TOP: a long
  * venue address wrapping onto three lines must not drag its label down the middle of them.
  */
+/** A row's value, as a link when the row carries a safe one. */
+function rowValueHtml(row: EmailRow): string {
+  const href = safeHref(row.url);
+  if (!href) return escapeHtml(row.value);
+  return `<a href="${escapeHtml(href)}" style="color:${BRAND};text-decoration:underline;">${escapeHtml(row.value)}</a>`;
+}
+
 function rowsTable(rows: EmailRow[]): string {
   if (!rows.length) return '';
   const cells = rows
@@ -148,8 +166,8 @@ function rowsTable(rows: EmailRow[]): string {
               <td style="font-family:${FONT};padding:8px 12px 8px 0;color:${MUTED};font-size:14px;line-height:1.5;vertical-align:top;white-space:nowrap;">${escapeHtml(
                 row.label,
               )}</td>
-              <td style="font-family:${FONT};padding:8px 0;color:${INK};font-size:14px;line-height:1.5;font-weight:600;vertical-align:top;">${escapeHtml(
-                row.value,
+              <td style="font-family:${FONT};padding:8px 0;color:${INK};font-size:14px;line-height:1.5;font-weight:600;vertical-align:top;">${rowValueHtml(
+                row,
               )}</td>
             </tr>`,
     )
@@ -285,6 +303,13 @@ export function renderEmailHtml(view: EmailView): string {
                       )}</a></p>`
                     : ''
                 }
+                ${
+                  view.operator
+                    ? `<p style="font-family:${FONT};margin:0 0 6px;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
+                        view.operator,
+                      )}</p>`
+                    : ''
+                }
                 <p style="font-family:${FONT};margin:0;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
                   view.legal,
                 )}${help ? ` &middot; ${escapeHtml(hostOf(help.url))}` : ''}</p>
@@ -297,3 +322,18 @@ export function renderEmailHtml(view: EmailView): string {
   </body>
 </html>`;
 }
+
+/**
+ * The same colours and font, for the campaign renderer (campaigns/campaign-email.ts), so a
+ * campaign looks like every other mail we send without a second copy of the palette.
+ */
+export const EMAIL_PALETTE = {
+  BRAND,
+  INK,
+  BODY_TEXT,
+  MUTED,
+  BORDER,
+  PAGE_BG,
+  CARD_BG,
+  FONT,
+} as const;

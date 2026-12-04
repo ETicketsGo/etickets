@@ -22,7 +22,11 @@ import { QuickLinks } from '@/components/overview/quick-links';
 import { RecentActivity } from '@/components/overview/recent-activity';
 import { TodayShows } from '@/components/overview/today-shows';
 import { WelcomeBand } from '@/components/overview/welcome-band';
-import { bookingsLabel, failedPaymentsAllTimeLabel } from '@/lib/dashboard-labels';
+import {
+  bookingsLabel,
+  failedPaymentsAllTimeLabel,
+  notCountedAsFailures,
+} from '@/lib/dashboard-labels';
 import {
   api,
   ErrorState,
@@ -83,8 +87,8 @@ export default function AdminDashboard() {
   const caps = useMemo(() => new Set(user?.adminPermissions ?? []), [user?.adminPermissions]);
   /*
     ── THE FIGURES ARE NOT EVERY OPERATOR'S ───────────────────────────────────────────
-    `GET /admin/dashboard`, `/admin/platform-analytics` and `/admin/audit` all require
-    `BOOKING_READ`, and the moderation duty does not grant it. So somebody whose job is
+    `GET /admin/dashboard` and `/admin/platform-analytics` require `BOOKING_READ`
+    (`/admin/audit` now needs `AUDIT_READ`), and the moderation duty does not grant it. So somebody whose job is
     reviewing organizers and events signed in and the first thing they saw was "We couldn't
     load this. Please try again." - a dead end, on the landing page, with a retry button that
     could never work.
@@ -93,6 +97,8 @@ export default function AdminDashboard() {
     them. Asking only when the capability is held fixes the screen and stops the refusals.
   */
   const mayReadFigures = caps.has('BOOKING_READ');
+  // The activity timeline reads the audit log, which needs its own duty (AUDIT_READ) now.
+  const mayReadAudit = caps.has('AUDIT_READ');
 
   const dash = useQuery({
     queryKey: ['admin', 'dashboard'],
@@ -198,7 +204,19 @@ export default function AdminDashboard() {
             tile="rose"
             label={failedPaymentsAllTimeLabel(market?.currency)}
             value={market ? market.paymentFailures : d.paymentFailures}
-            hint={market ? `On ${market.currency} bookings, since launch` : undefined}
+            /*
+              Provider failures only. Abandoned and cancelled checkouts are FAILED in the database
+              too (ADR-055); they are named here rather than counted.
+            */
+            hint={
+              [
+                market ? `Provider failures on ${market.currency} bookings, since launch` : '',
+                notCountedAsFailures(market ? market.paymentOutcomes : d.paymentOutcomes),
+              ]
+                .filter(Boolean)
+                .join('. ') || undefined
+            }
+            href="/admin/payments?outcome=PAYMENT_FAILED"
             tone={(market ? market.paymentFailures : d.paymentFailures) > 0 ? 'error' : 'neutral'}
           />,
           <StatCard
@@ -293,7 +311,7 @@ export default function AdminDashboard() {
             <QuickLinks capabilities={caps} />
             {caps.has('OPS_READ') && <PlatformHealth />}
             {caps.has('PLATFORM_CONFIG_READ') && <CinemaPricingSummary />}
-            {mayReadFigures && <RecentActivity />}
+            {mayReadAudit && <RecentActivity />}
           </aside>
         </div>
 
@@ -462,8 +480,21 @@ export default function AdminDashboard() {
                       >
                         All bookings
                       </th>
-                      <th scope="col" className="whitespace-nowrap py-2.5 text-right font-semibold">
+                      <th
+                        scope="col"
+                        className="whitespace-nowrap py-2.5 pr-4 text-right font-semibold"
+                      >
                         Payment failures, all time
+                      </th>
+                      {/* Not failures (ADR-055): nobody paid, for a reason other than the provider. */}
+                      <th
+                        scope="col"
+                        className="whitespace-nowrap py-2.5 pr-4 text-right font-semibold"
+                      >
+                        Checkouts not paid
+                      </th>
+                      <th scope="col" className="whitespace-nowrap py-2.5 text-right font-semibold">
+                        Awaiting reconciliation
                       </th>
                     </tr>
                   </thead>
@@ -487,7 +518,16 @@ export default function AdminDashboard() {
                         </td>
                         <td className="py-2.5 pr-4 text-right tabular-nums">{m.paidBookings}</td>
                         <td className="py-2.5 pr-4 text-right tabular-nums">{m.totalBookings}</td>
-                        <td className="py-2.5 text-right tabular-nums">{m.paymentFailures}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums">{m.paymentFailures}</td>
+                        <td className="py-2.5 pr-4 text-right tabular-nums">
+                          {m.paymentOutcomes
+                            ? m.paymentOutcomes.CHECKOUT_ABANDONED +
+                              m.paymentOutcomes.CHECKOUT_CANCELLED
+                            : '-'}
+                        </td>
+                        <td className="py-2.5 text-right tabular-nums">
+                          {m.paymentOutcomes ? m.paymentOutcomes.AWAITING_RECONCILIATION : '-'}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

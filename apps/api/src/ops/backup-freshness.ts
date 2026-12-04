@@ -26,6 +26,15 @@ export const OPS_EVIDENCE_ENTITY = 'DatabaseBackup';
  * (prisma/backup-offsite.ts). Duplicated there on purpose; backup-offsite.spec.ts pins the pair.
  */
 export const OFFSITE_BACKUP_EVIDENCE_ACTION = 'BACKUP_OFFSITE_UPLOADED';
+/**
+ * Failure evidence, written best-effort by the backup run (prisma/backup.ts and
+ * prisma/backup-offsite.ts, duplicated there and pinned by backup-alert.service.spec.ts). The
+ * metadata carries one reason CODE and nothing else, so it can go into an email as it is.
+ * A failure that cannot write its row (the database itself is down) is still caught: the
+ * success row then stops arriving and freshness goes stale.
+ */
+export const BACKUP_FAILED_EVIDENCE_ACTION = 'BACKUP_FAILED';
+export const OFFSITE_FAILED_EVIDENCE_ACTION = 'BACKUP_OFFSITE_FAILED';
 
 export type BackupFreshnessStatus =
   /** Newest verified backup is within the window. */

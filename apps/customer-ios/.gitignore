@@ -1,0 +1,7 @@
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+*.xcresult
+.DS_Store
+Config/*.local.xcconfig

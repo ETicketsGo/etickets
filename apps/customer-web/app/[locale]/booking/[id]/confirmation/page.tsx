@@ -2,7 +2,8 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ReferenceCode } from '@/components/reference-code';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -49,6 +50,49 @@ import { guestTokenFor } from '@/lib/guest-session';
 import { useMounted } from '@/lib/use-mounted';
 import { useLocale, useTranslations } from 'next-intl';
 import { siteUrl } from '@/lib/site-url';
+import { FollowButton } from '@/components/follow-button';
+import { LatePaymentNotice, confirmationPollMs } from '@/components/payment/late-payment-notice';
+
+/**
+ * When the buyer's payment app reported a payment (`?paid=1` from the payment page), so the page
+ * keeps asking for a few minutes even if the booking ended meanwhile: the provider's word may
+ * still be on its way, and "expired" with nothing else is not what somebody who just paid
+ * should be left reading (2026-11-25).
+ */
+function usePaidAt(): number | null {
+  const paid = useSearchParams()?.get('paid') === '1';
+  const [at] = useState(() => (paid ? Date.now() : null));
+  return at;
+}
+
+/** After a purchase: offer to follow the organizer who ran it. */
+function FollowOrganizerPanel({
+  organizationId,
+  organizationName,
+}: {
+  organizationId: string;
+  organizationName: string;
+}) {
+  const t = useTranslations('storefront.follow');
+  return (
+    <section
+      className={`${BRAND_PANEL} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5`}
+      data-testid="confirmation-follow"
+    >
+      <div>
+        <p className="font-brand-display text-brand-card text-brand-ink">
+          {t('confirmationTitle', { name: organizationName })}
+        </p>
+        <p className="mt-1 text-brand-ui text-brand-ink-2">{t('confirmationLead')}</p>
+      </div>
+      <FollowButton
+        organizationId={organizationId}
+        organizationName={organizationName}
+        source="BOOKING_CONFIRMATION"
+      />
+    </section>
+  );
+}
 
 const BOOKING_STEPS = ['tickets', 'payment', 'confirmation', 'ticket'] as const;
 /*
@@ -180,6 +224,7 @@ function AccountConfirmation() {
   const venueWhenText = useVenueWhenText();
   const { id } = useParams<{ id: string }>();
   const toast = useToast();
+  const paidAt = usePaidAt();
 
   const {
     data: booking,
@@ -190,13 +235,14 @@ function AccountConfirmation() {
     queryKey: ['booking', id],
     queryFn: () => api.getBooking(id),
     // Confirmation arrives via an async signed webhook — poll while the booking is still
-    // awaiting payment so the buyer isn't stranded on a "pending" screen. Every other status
-    // is final: CONFIRMED is what we were waiting for, and an expired or cancelled booking
-    // will not change however long the page keeps asking.
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === undefined || status === AWAITING_PAYMENT ? 4000 : false;
-    },
+    // awaiting payment so the buyer isn't stranded on a "pending" screen. An ended booking is
+    // still asked about while a late payment is being checked or refunded (`confirmationPollMs`).
+    refetchInterval: (query) =>
+      confirmationPollMs({
+        status: query.state.data?.status,
+        latePayment: query.state.data?.latePayment,
+        paidAt,
+      }),
   });
   /*
     ── THE EVENT THEY JUST BOUGHT WAS BEING RECOMMENDED TO THEM ───────────────────────
@@ -360,6 +406,13 @@ function AccountConfirmation() {
         }
       />
 
+      {closed && (
+        <LatePaymentNotice
+          latePayment={booking.latePayment}
+          verifying={!booking.latePayment && paidAt !== null && Date.now() - paidAt < 5 * 60_000}
+        />
+      )}
+
       {/* A way forward from every state that is not the one the buyer hoped for. */}
       {pending && (
         <Link
@@ -492,14 +545,16 @@ function AccountConfirmation() {
               </div>
 
               {/*
-                There used to be a star rating and a "Follow organizer" button here. Neither was
-                connected to anything: the stars thanked the buyer and stored nothing, and the
-                button promised "you'll hear about new events from this organizer" while nothing
-                recorded the follow or would ever send that message. There is no follow API to
-                wire it to, and the reviews API publishes a public review of the EVENT — not an
-                answer to "how was booking?", and not something to post on somebody's behalf before
-                they have attended. Reviews are written on the event page, where that is clear.
+                Follow the organizer, now backed by the API. There used to be a fake button here
+                that stored nothing. Following turns on no email: the email switches are on the
+                Following page. Reviews stay on the event page, after the show.
               */}
+              {booking.event.organization ? (
+                <FollowOrganizerPanel
+                  organizationId={booking.event.organization.id}
+                  organizationName={booking.event.organization.name}
+                />
+              ) : null}
             </>
           )}
         </div>
@@ -613,6 +668,7 @@ function AccountConfirmation() {
                 maintenanceTreatment: booking.maintenanceTreatment,
                 taxLines: booking.taxLines,
                 totalMinor: booking.totalMinor,
+                platformFeeBreakdown: booking.platformFeeBreakdown,
               }}
               totalLabel={confirmed ? c('totalPaid') : undefined}
               fractionDigits={itemDigits}
@@ -669,6 +725,7 @@ function AccountConfirmation() {
 function GuestConfirmation({ id, anonSession }: { id: string; anonSession: string }) {
   const c = useTranslations('storefront.confirmation');
   const g = useTranslations('storefront.guest');
+  const paidAt = usePaidAt();
 
   const {
     data: view,
@@ -678,10 +735,12 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
   } = useQuery({
     queryKey: ['guest-booking', id],
     queryFn: () => api.getGuestBooking(id, anonSession),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === undefined || status === AWAITING_PAYMENT ? 4000 : false;
-    },
+    refetchInterval: (query) =>
+      confirmationPollMs({
+        status: query.state.data?.status,
+        latePayment: query.state.data?.latePayment,
+        paidAt,
+      }),
   });
 
   if (isError)
@@ -729,6 +788,13 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
               : c('pendingBody')
         }
       />
+
+      {closed && (
+        <LatePaymentNotice
+          latePayment={view.latePayment}
+          verifying={!view.latePayment && paidAt !== null && Date.now() - paidAt < 5 * 60_000}
+        />
+      )}
 
       {pending && (
         <Link

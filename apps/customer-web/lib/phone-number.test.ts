@@ -26,9 +26,9 @@ describe('phoneCountryGuess: where the visitor is, never a hard-coded default', 
 describe('readTypedNumber', () => {
   it('takes the country out of a pasted international number', () => {
     expect(readTypedNumber('+1 415 555 0132')).toEqual({ country: 'US', national: '4155550132' });
-    expect(readTypedNumber('0091 09704 464007')).toEqual({
+    expect(readTypedNumber('0091 09000 012345')).toEqual({
       country: 'IN',
-      national: '9704464007',
+      national: '9000012345',
     });
   });
 
@@ -44,7 +44,7 @@ describe('readTypedNumber', () => {
   });
 
   it('keeps a national number national and drops the trunk zero', () => {
-    expect(readTypedNumber('097044 64007')).toEqual({ national: '9704464007' });
+    expect(readTypedNumber('090000 12345')).toEqual({ national: '9000012345' });
   });
 });
 
@@ -55,5 +55,16 @@ describe('toE164', () => {
   it('is empty until both halves exist', () => {
     expect(toE164('', '4155550132')).toBe('');
     expect(toE164('IN', '')).toBe('');
+  });
+});
+
+describe('one number, however it is typed (phone identity)', () => {
+  it('+91 98765 43210, 09876543210 with India chosen, and +919876543210 are one E.164 number', () => {
+    const typed = ['+91 98765 43210', '09876543210', '+919876543210', '0091 98765 43210'];
+    const e164 = typed.map((t) => {
+      const read = readTypedNumber(t, 'IN');
+      return toE164(read.country ?? 'IN', read.national);
+    });
+    expect(new Set(e164)).toEqual(new Set(['+919876543210']));
   });
 });

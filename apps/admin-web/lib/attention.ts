@@ -164,7 +164,8 @@ export function failedPaymentsQueue(now: Date): AttentionQueue {
       ),
     consequence:
       'Usually a declined card, and the buyer can try again. Nothing to do unless it is a sudden spike.',
-    href: `/admin/payments?status=FAILED&from=${from}&to=${to}`,
+    // The outcome, not the status: FAILED also holds checkouts nobody paid (ADR-055).
+    href: `/admin/payments?outcome=PAYMENT_FAILED&from=${from}&to=${to}`,
     needs: 'BOOKING_READ',
     tone: 'normal',
   };

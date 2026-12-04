@@ -34,7 +34,7 @@ const EXPECTED_HREF: Record<string, RegExp> = {
   'events-review': /\/admin\/events\?status=UNDER_REVIEW$/,
   'complaints-open': /\/admin\/support\?kind=COMPLAINT&status=OPEN$/,
   'payments-failed-7d':
-    /\/admin\/payments\?status=FAILED&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
+    /\/admin\/payments\?outcome=PAYMENT_FAILED&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/,
 };
 
 test.describe('dashboard: what needs attention', () => {
@@ -70,7 +70,11 @@ test.describe('dashboard: what needs attention', () => {
     await expect(events).toBeVisible({ timeout: 30_000 });
     await events.click();
     await expect(page).toHaveURL(/\/admin\/events\?status=UNDER_REVIEW/);
-    await expect(page.getByLabel('Status filter')).toHaveValue('UNDER_REVIEW');
+    // The event list's status is its tabs; the full status list folds under "More filters".
+    await expect(page.getByRole('radio', { name: /^Awaiting review/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     await page.goto(`${ADMIN}/admin`);
     const recon = page.locator('[data-queue="reconciliation-open"]');

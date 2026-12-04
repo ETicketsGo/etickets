@@ -9,6 +9,7 @@
   interferer. The general remediation is the same: a fixture dimension that another file can also
   write is not a fixture, it is a shared global.
 */
+import { settledSale } from './payout-scoping.fixture';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PayoutsService } from './payouts.service';
@@ -133,30 +134,33 @@ describe('integration-real-postgres: payout allocation and ownership certificati
     where: { eventId: string; sessionId: string },
     money: { currency?: string; subtotalMinor: number; organizerFeeMinor?: number },
   ): Promise<{ id: string }> {
-    return db!.booking.create({
-      data: {
-        organizationId: orgId,
-        eventId: where.eventId,
-        eventSessionId: where.sessionId,
-        buyerName: 'Asha Rao',
-        buyerEmail: `cert+${Math.random().toString(36).slice(2)}@example.test`,
-        status: 'CONFIRMED',
-        paymentMethod: 'ONLINE',
-        currency: money.currency ?? 'INR',
-        feeMode: 'CUSTOMER_PAYS',
-        subtotalMinor: money.subtotalMinor,
-        discountMinor: 0,
-        bookingFeeMinor: 0,
-        paymentFeeMinor: 0,
-        organizerFeeMinor: money.organizerFeeMinor ?? 0,
-        customerFeeMinor: 0,
-        taxMinor: 0,
-        totalMinor: money.subtotalMinor,
-        holdExpiresAt: new Date(Date.now() - 120_000),
-        confirmedAt: new Date(),
-      },
-      select: { id: true },
-    });
+    return settledSale(
+      db!,
+      db!.booking.create({
+        data: {
+          organizationId: orgId,
+          eventId: where.eventId,
+          eventSessionId: where.sessionId,
+          buyerName: 'Asha Rao',
+          buyerEmail: `cert+${Math.random().toString(36).slice(2)}@example.test`,
+          status: 'CONFIRMED',
+          paymentMethod: 'ONLINE',
+          currency: money.currency ?? 'INR',
+          feeMode: 'CUSTOMER_PAYS',
+          subtotalMinor: money.subtotalMinor,
+          discountMinor: 0,
+          bookingFeeMinor: 0,
+          paymentFeeMinor: 0,
+          organizerFeeMinor: money.organizerFeeMinor ?? 0,
+          customerFeeMinor: 0,
+          taxMinor: 0,
+          totalMinor: money.subtotalMinor,
+          holdExpiresAt: new Date(Date.now() - 120_000),
+          confirmedAt: new Date(),
+        },
+        select: { id: true },
+      }),
+    );
   }
 
   /** A provider settlement in a given status, which is how the provider path claims an event. */

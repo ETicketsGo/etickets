@@ -3,10 +3,16 @@ import { createServer } from 'node:http';
 import { NestFactory } from '@nestjs/core';
 import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
-import * as Sentry from '@sentry/node';
 import {
   AppModule,
   AuthService,
+  AuthRecordRetentionService,
+  ReceiptRetentionService,
+  BillingSweepService,
+  BillingPriceReconcileService,
+  BackupAlertService,
+  RedisNamespaceMonitorService,
+  assertEnvironmentConsistency,
   BookingsService,
   LocalBookingOrchestrator,
   EventsService,
@@ -20,10 +26,14 @@ import {
   ShowReminderService,
   PrismaService,
   RazorpayWebhookProcessor,
+  LateCaptureService,
+  StuckPaymentReconciliationService,
+  CancelledCheckoutResolverService,
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
   ReversalReconciliationService,
+  OrderAttemptReconciler,
   StripeWebhookProcessor,
   SyncEventProcessor,
   SyncPollingService,
@@ -31,6 +41,10 @@ import {
   OutboxRetentionService,
   bullConnectionFromUrl,
   bullPrefix,
+  CampaignDispatchService,
+  campaignSendingConfig,
+  initSentry,
+  captureException as captureToSentry,
 } from '@eticketsgo/api';
 import { metricsAccess } from '@eticketsgo/shared-types';
 import { renderWorkerMetrics, sampleQueueMetrics } from './metrics';
@@ -144,72 +158,34 @@ const RAW_METRICS_MS = Number(process.env.QUEUE_METRICS_INTERVAL_MS ?? 15_000);
 const QUEUE_METRICS_MS =
   Number.isFinite(RAW_METRICS_MS) && RAW_METRICS_MS > 0 ? RAW_METRICS_MS : 15_000;
 const QUEUE_NAME = 'holds';
+/*
+  Organizer email campaigns run on a queue of their OWN, never on `holds`.
 
-// Error tracking — a complete no-op unless SENTRY_DSN is set. Manual capture only.
-const SENTRY_ENABLED = Boolean(process.env.SENTRY_DSN);
-if (SENTRY_ENABLED) {
-  Sentry.init({
-    dsn: process.env.SENTRY_DSN,
-    // APP_ENV before NODE_ENV: QA and UAT run NODE_ENV=production, and their worker errors were
-    // filed under `production`. Same order as resolveSentryEnvironment in the API.
-    environment:
-      process.env.SENTRY_ENVIRONMENT?.trim() ||
-      process.env.APP_ENV?.trim().toLowerCase() ||
-      process.env.NODE_ENV?.trim() ||
-      'development',
-    // Fall back to the commit SHA the platform injects (Railway sets RAILWAY_GIT_COMMIT_SHA)
-    // so worker errors are attributable to a deploy without setting a variable by hand.
-    release: process.env.SENTRY_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
-    tracesSampleRate: 0,
-    sendDefaultPii: false,
-    // Drop consecutive identical errors client-side (node has no default dedupe).
-    integrations: [Sentry.dedupeIntegration()],
-    // Belt-and-suspenders PII scrub: strip request cookies/body/query, auth/cookie
-    // headers, and any user identity from every outgoing event. Never throws.
-    beforeSend(event) {
-      try {
-        /*
-          Some API routes carry a credential in the path (webhook secrets, invitation and share
-          tokens), and a URL or transaction name can ship it to Sentry. The API redacts those
-          segments with redactSecretSegments; the worker cannot import it (the API package
-          exports only its index), and it serves no such route and records no HTTP
-          transactions -- so both are dropped outright rather than copying the route list here.
-        */
-        delete event.transaction;
-        if (event.request) {
-          delete event.request.url;
-          delete event.request.cookies;
-          delete event.request.data;
-          delete event.request.query_string;
-          const headers = event.request.headers;
-          if (headers)
-            for (const key of Object.keys(headers)) {
-              const k = key.toLowerCase();
-              if (k === 'authorization' || k === 'cookie' || k === 'set-cookie')
-                delete headers[key];
-            }
-        }
-        delete event.user;
-      } catch {
-        /* best-effort */
-      }
-      return event;
-    },
-  });
-}
+  `holds` carries ticket emails, hold expiry and payouts. A campaign of ten thousand messages on
+  it would queue a customer's ticket behind somebody else's newsletter. The campaign queue has
+  its own rate limiter (CAMPAIGN_SEND_RATE_PER_SECOND), its own concurrency and its own retry
+  policy; the transactional path is untouched.
+*/
+const CAMPAIGN_QUEUE_NAME = 'campaigns';
+const RAW_CAMPAIGN_TICK_MS = Number(process.env.CAMPAIGN_TICK_INTERVAL_MS ?? 15_000);
+const CAMPAIGN_TICK_MS =
+  Number.isFinite(RAW_CAMPAIGN_TICK_MS) && RAW_CAMPAIGN_TICK_MS > 0 ? RAW_CAMPAIGN_TICK_MS : 15_000;
+
+/*
+  Error tracking - a complete no-op unless SENTRY_DSN is set. ONE initialisation and ONE scrub
+  for the api and the worker (apps/api/src/observability/sentry.ts): environment from APP_ENV,
+  release from SENTRY_RELEASE / GIT_SHA / RAILWAY_GIT_COMMIT_SHA, SENTRY_TRACES_SAMPLE_RATE, and
+  the same redaction of messages, breadcrumbs, extra and contexts. The worker used to carry its
+  own copy, which scrubbed less (no bot-check headers, no free text). Events are tagged
+  service=worker. API services running inside this process (webhook processors, the outbox,
+  ops alerts) report through the same client.
+*/
+const SENTRY_ENABLED = initSentry({ service: 'worker' });
 
 /** Capture to Sentry when enabled; otherwise a no-op. Never throws. */
 function capture(error: unknown, tags?: Record<string, string>): void {
   if (!SENTRY_ENABLED) return;
-  try {
-    Sentry.withScope((scope) => {
-      scope.setTag('service', 'worker');
-      if (tags) for (const [k, v] of Object.entries(tags)) scope.setTag(k, v);
-      Sentry.captureException(error);
-    });
-  } catch {
-    /* best-effort */
-  }
+  captureToSentry(error, tags);
 }
 
 /**
@@ -239,6 +215,9 @@ function log(
 
 async function main(): Promise<void> {
   // Before anything else, so a refusal is logged and captured through main()'s catch below.
+  // A worker whose APP_ENV disagrees with the platform would run another environment's
+  // scheduled jobs against this environment's database (common/environment-consistency.ts).
+  assertEnvironmentConsistency();
   const REDIS_URL = redisUrlForEnvironment();
   /*
     ── WHY NOT `logger: false` ──────────────────────────────────────────────────────
@@ -278,12 +257,22 @@ async function main(): Promise<void> {
   const reminders = app.get(ShowReminderService);
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
+  const stuckPayments = app.get(StuckPaymentReconciliationService);
+  const cancelledCheckouts = app.get(CancelledCheckoutResolverService);
   const auth = app.get(AuthService);
+  const authRecordRetention = app.get(AuthRecordRetentionService);
+  const receiptRetention = app.get(ReceiptRetentionService);
   const stripeWebhooks = app.get(StripeWebhookProcessor);
   const razorpayWebhooks = app.get(RazorpayWebhookProcessor);
+  const lateCaptures = app.get(LateCaptureService);
   const settlements = app.get(SettlementService);
   const reversalReconcile = app.get(ReversalReconciliationService);
+  const orderAttempts = app.get(OrderAttemptReconciler);
   const payoutRuns = app.get(PayoutRunService);
+  const billingSweep = app.get(BillingSweepService);
+  const billingPriceCheck = app.get(BillingPriceReconcileService);
+  const backupAlerts = app.get(BackupAlertService);
+  const redisNamespace = app.get(RedisNamespaceMonitorService);
   const seatOverrides = app.get(SeatOverridesService);
   const syncProcessor = app.get(SyncEventProcessor);
   const syncPolling = app.get(SyncPollingService);
@@ -309,6 +298,52 @@ async function main(): Promise<void> {
   const TOKEN_PRUNE_EVERY_MS =
     Number.isFinite(RAW_TOKEN_PRUNE_MS) && RAW_TOKEN_PRUNE_MS > 0 ? RAW_TOKEN_PRUNE_MS : DAY_MS;
   /*
+    The organizer billing clock: trial, period and grace ends, dunning reminders, and billing
+    webhook events left for a retry. Fifteen minutes: every deadline it acts on is measured in
+    days, and every step is idempotent (each dunning stage is sent once, by its dedupe key).
+  */
+  const RAW_BILLING_SWEEP_MS = Number(process.env.BILLING_SWEEP_INTERVAL_MS ?? 15 * 60_000);
+  const BILLING_SWEEP_MS =
+    Number.isFinite(RAW_BILLING_SWEEP_MS) && RAW_BILLING_SWEEP_MS > 0
+      ? RAW_BILLING_SWEEP_MS
+      : 15 * 60_000;
+  /*
+    The plan-price check: each catalogue price against its Stripe price. Read-only on both
+    sides - a difference is audited and alerted, never applied (the admin catalogue is
+    authoritative). Daily: a price changed on the Stripe side is rare and costs a checkout, not
+    money, because activation refuses a payment that does not match the catalogue.
+  */
+  /*
+    The database backup alert check (ops/backup-alert.service.ts): reads the evidence rows the
+    nightly db-seed run writes and emails OPS_ALERT_EMAILS on failure, staleness and recovery.
+    Read-mostly (it writes one state row only when it sends), never throws, and lives here so
+    that exactly one process runs it however many API replicas there are.
+  */
+  const RAW_BACKUP_ALERT_CHECK_MS = Number(
+    process.env.BACKUP_ALERT_CHECK_INTERVAL_MS ?? 15 * 60_000,
+  );
+  const BACKUP_ALERT_CHECK_MS =
+    Number.isFinite(RAW_BACKUP_ALERT_CHECK_MS) && RAW_BACKUP_ALERT_CHECK_MS >= 60_000
+      ? RAW_BACKUP_ALERT_CHECK_MS
+      : 15 * 60_000;
+  /*
+    The Redis namespace check (ops/redis-namespace-monitor.service.ts): read-only SCAN for keys
+    under another environment's `etg:<env>` root. Daily, plus once a minute after start so a
+    deploy reports a problem the same hour. Never deletes.
+  */
+  const RAW_REDIS_NAMESPACE_CHECK_MS = Number(
+    process.env.REDIS_NAMESPACE_CHECK_INTERVAL_MS ?? DAY_MS,
+  );
+  const REDIS_NAMESPACE_CHECK_MS =
+    Number.isFinite(RAW_REDIS_NAMESPACE_CHECK_MS) && RAW_REDIS_NAMESPACE_CHECK_MS >= 60_000
+      ? RAW_REDIS_NAMESPACE_CHECK_MS
+      : DAY_MS;
+  const RAW_BILLING_PRICE_CHECK_MS = Number(process.env.BILLING_PRICE_CHECK_INTERVAL_MS ?? DAY_MS);
+  const BILLING_PRICE_CHECK_MS =
+    Number.isFinite(RAW_BILLING_PRICE_CHECK_MS) && RAW_BILLING_PRICE_CHECK_MS > 0
+      ? RAW_BILLING_PRICE_CHECK_MS
+      : DAY_MS;
+  /*
     How often the read-only reversal sweep asks whether any ambiguous reversal is worth a
     provider query. Fifteen minutes, because the shortest candidate maturity window is five
     minutes and the shortest backoff rung is fifteen - a faster tick would just find nothing due.
@@ -323,6 +358,12 @@ async function main(): Promise<void> {
     Number.isFinite(RAW_REVERSAL_RECONCILE_MS) && RAW_REVERSAL_RECONCILE_MS > 0
       ? RAW_REVERSAL_RECONCILE_MS
       : 15 * 60_000;
+  // Same guard as every other interval: a blank or mistyped value must not crash-loop the worker.
+  const RAW_ORDER_ATTEMPT_MS = Number(process.env.ORDER_ATTEMPT_RECONCILE_INTERVAL_MS ?? '');
+  const ORDER_ATTEMPT_RECONCILE_EVERY_MS =
+    Number.isFinite(RAW_ORDER_ATTEMPT_MS) && RAW_ORDER_ATTEMPT_MS > 0
+      ? RAW_ORDER_ATTEMPT_MS
+      : 60_000;
 
   // A plain options object avoids a type clash between our ioredis and the one
   // bundled inside bullmq. Parsed from the full REDIS_URL (credentials, db index and TLS
@@ -503,6 +544,24 @@ async function main(): Promise<void> {
     },
   );
 
+  /*
+    Payment orders whose creation answer was lost. Read-only towards the provider: it lists
+    orders, never creates one, and never writes a payment - see OrderAttemptReconciler. Also
+    turns a request that died mid-call (an API restart) into an UNCERTAIN attempt.
+  */
+  await queue.add(
+    'order-attempt-reconcile',
+    {},
+    {
+      repeat: { every: ORDER_ATTEMPT_RECONCILE_EVERY_MS },
+      jobId: 'order-attempt-reconcile',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      // The next tick is a minute away; a retry sooner would only re-ask the provider early.
+      attempts: 1,
+    },
+  );
+
   // Frequent sweep that processes durably-accepted Stripe webhook events (retry +
   // dead-letter). Idempotent: only RECEIVED/FAILED (past backoff) events are claimed.
   await queue.add(
@@ -618,9 +677,104 @@ async function main(): Promise<void> {
     },
   );
 
+  await queue.add(
+    'billing-sweep',
+    {},
+    {
+      repeat: { every: BILLING_SWEEP_MS },
+      jobId: 'billing-sweep',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+      attempts: 2,
+      backoff: { type: 'exponential', delay: 30_000 },
+    },
+  );
+
+  await queue.add(
+    'billing-price-check',
+    {},
+    {
+      repeat: { every: BILLING_PRICE_CHECK_MS },
+      jobId: 'billing-price-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+      attempts: 2,
+      backoff: { type: 'exponential', delay: 30_000 },
+    },
+  );
+
+  await queue.add(
+    'backup-alert-check',
+    {},
+    {
+      repeat: { every: BACKUP_ALERT_CHECK_MS },
+      jobId: 'backup-alert-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+    },
+  );
+
+  await queue.add(
+    'redis-namespace-check',
+    {},
+    {
+      repeat: { every: REDIS_NAMESPACE_CHECK_MS },
+      jobId: 'redis-namespace-check',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+    },
+  );
+  // Once shortly after start as well; a plain delayed job, removed when done.
+  await queue.add(
+    'redis-namespace-check',
+    {},
+    { delay: 60_000, removeOnComplete: true, removeOnFail: 20 },
+  );
+
   const worker = new Worker(
     QUEUE_NAME,
     async (job) => {
+      if (job.name === 'redis-namespace-check') {
+        const report = await redisNamespace.check();
+        if (report.action !== 'clean' && report.action !== 'disabled') {
+          log('warn', 'redis namespace check', {
+            action: report.action,
+            foreign: Object.entries(report.foreign)
+              .map(([root, n]) => `${root}=${n}`)
+              .join(','),
+            scanned: report.scanned,
+          });
+        }
+        return report;
+      }
+      if (job.name === 'backup-alert-check') {
+        const report = await backupAlerts.check();
+        // Quiet when healthy; one line whenever it mailed, held back, or could not read.
+        if (report.action !== 'healthy' && report.action !== 'disabled') {
+          log('info', 'backup alert check', {
+            action: report.action,
+            problems: report.problems.join(','),
+          });
+        }
+        return report;
+      }
+      if (job.name === 'billing-sweep') {
+        const report = await billingSweep.run();
+        if (Object.values(report).some((n) => n > 0)) log('info', 'billing sweep', { ...report });
+        return report;
+      }
+      if (job.name === 'billing-price-check') {
+        const report = await billingPriceCheck.run({ record: true });
+        if (report.checked > 0 || report.unreachable.length > 0) {
+          log('info', 'billing price check', {
+            mode: report.mode,
+            checked: report.checked,
+            mismatches: report.mismatches.length,
+            unreachable: report.unreachable.length,
+          });
+        }
+        return { checked: report.checked, mismatches: report.mismatches.length };
+      }
       if (job.name === 'payout-runs') {
         const run = await payoutRuns.runDue();
         if (run.raised > 0 || run.considered > 0) {
@@ -631,7 +785,37 @@ async function main(): Promise<void> {
       if (job.name === 'prune-tokens') {
         const pruned = await auth.pruneExpiredRefreshTokens();
         if (pruned > 0) log('info', 'pruned expired refresh tokens', { pruned });
-        return { pruned };
+        /*
+          Same daily tick: one-time auth records (OTPs, verification codes, reset tokens,
+          handoff codes, guest-booking links) expired beyond AUTH_RECORD_RETENTION_DAYS.
+          DRY RUN unless RETENTION_PURGE_ENABLED=true - it then only counts. Counts per model
+          only in the log line; never a phone, email, IP or token.
+        */
+        const retention = await authRecordRetention.run();
+        log('info', 'auth record retention', { ...retention });
+        /*
+          Email/SMS delivery receipts: recipient fingerprints removed from settled receipts
+          past their period, whole rows past the delete period. DRY RUN unless
+          NOTIFICATION_RECEIPT_REDACTION_ENABLED / NOTIFICATION_RECEIPT_DELETE_ENABLED are
+          "true" (separate from RETENTION_PURGE_ENABLED). Opt-out keywords and suppression
+          evidence are never touched. Counts per provider only.
+        */
+        const receipts = await receiptRetention.run().catch((e: unknown) => {
+          log('warn', 'notification receipt retention failed', {
+            error: e instanceof Error ? e.name : 'error',
+          });
+          return null;
+        });
+        if (receipts) log('info', 'notification receipt retention', { ...receipts });
+        return { pruned, authRecords: retention, receipts };
+      }
+      if (job.name === 'order-attempt-reconcile') {
+        const report = await orderAttempts.sweep();
+        // Quiet when there is nothing unknown; one line whenever an outcome is still open.
+        if (report.leasesExpired + report.checked + report.stripeWaiting > 0) {
+          log('info', 'order attempt reconciliation', { ...report });
+        }
+        return report;
       }
       if (job.name === 'reversal-reconcile') {
         /*
@@ -656,7 +840,19 @@ async function main(): Promise<void> {
       if (job.name === 'reconcile-finance') {
         const summary = await finance.runDailyDetection();
         if (summary.created > 0) log('info', 'filed reconciliation discrepancies', { ...summary });
-        return summary;
+        /*
+          Payments still open past their hold, checked against the provider. Report only: it
+          changes no row and raises one alert a day when something disagrees.
+        */
+        const stuck = await stuckPayments.run();
+        if (stuck.examined > 0) {
+          log(stuck.actionable > 0 ? 'warn' : 'info', 'payment reconciliation', {
+            examined: stuck.examined,
+            actionable: stuck.actionable,
+            ...stuck.counts,
+          });
+        }
+        return { ...summary, stuckPayments: { examined: stuck.examined, ...stuck.counts } };
       }
       if (job.name === 'dispatch-notifications') {
         const summary = await notifications.dispatchDue();
@@ -712,6 +908,9 @@ async function main(): Promise<void> {
         */
         const summary = await fallbacks.runDue();
         if (summary.opened > 0) log('info', 'opened notification fallbacks', { ...summary });
+        // A fallback that was due and NOT sent is recorded as a SKIPPED row; say so in the log too.
+        if (summary.unavailable + summary.expired > 0)
+          log('warn', 'notification fallbacks not sent (recorded as SKIPPED)', { ...summary });
         return summary;
       }
       if (job.name === 'notification-callback-replay') {
@@ -751,7 +950,22 @@ async function main(): Promise<void> {
             stripe: stripe.processed,
             razorpay: razorpay.processed,
           });
-        return { processed };
+        /*
+          Captured payments no booking applied (2026-11-25): verify, restore or refund, and follow
+          the refund to completion. Same tick as the webhooks that create them, so a late capture
+          is acted on within one sweep. The rows are the durable task list, so a restart loses
+          nothing. Isolated: a failure here can never undo webhook processing above.
+        */
+        let lateCaptured = 0;
+        try {
+          lateCaptured = (await lateCaptures.processDue()).processed;
+          if (lateCaptured > 0) log('info', 'advanced late captures', { lateCaptured });
+        } catch (err) {
+          log('warn', 'late capture sweep failed (retried next tick)', {
+            error: (err as Error).message,
+          });
+        }
+        return { processed, lateCaptured };
       }
       if (job.name !== 'expire-holds') return;
       /*
@@ -764,6 +978,20 @@ async function main(): Promise<void> {
       */
       const released = await bookings.releaseExpiredHolds(undefined, { consultProvider: true });
       if (released > 0) log('info', 'released expired holds', { released });
+      /*
+        Payments left open when a buyer cancelled during checkout: asked about again with
+        growing delays (1, 2, 4 ... minutes, at most 12 times, within 7 days), then closed,
+        handed to the late-capture workflow, or left for the daily report. Bounded per tick
+        and never throws; isolated anyway so it can never undo the release above.
+      */
+      try {
+        const settled = await cancelledCheckouts.run();
+        if (settled.asked > 0) log('info', 'cancelled checkout reconciliation', { ...settled });
+      } catch (err) {
+        log('warn', 'cancelled checkout reconciliation failed (retried next tick)', {
+          error: (err as Error).message,
+        });
+      }
       // ADR-042 §4/§19 (P5.2B): AFTER the authoritative PostgreSQL release, reconcile any
       // booking workflows to EXPIRED (active mode only; idempotent; never re-releases
       // inventory, never expires a confirmed booking). Isolated so a workflow lag never
@@ -815,6 +1043,118 @@ async function main(): Promise<void> {
   // Dedicated Worker for the durable inventory-sync queue. Jobs carry only a
   // rawEventId; the processor reloads the event from PostgreSQL and claims it
   // atomically. Idempotent + no-op when processing is disabled.
+  /*
+    ── CAMPAIGNS ──────────────────────────────────────────────────────────────────────
+    Three jobs, all safe to run twice:
+      campaign-tick    every CAMPAIGN_TICK_MS: promote due schedules, ask for expansions, and
+                       put about a minute of recipients on the queue per sending campaign;
+      campaign-expand  materialise one campaign's recipients, then start it;
+      campaign-send    one recipient. The job id IS the recipient id, so a recipient is never
+                       on the queue twice, and the handler re-checks consent before sending.
+    Send jobs carry a lower priority than tick and expand, so a backlog of sends never delays
+    the tick that would notice a pause.
+  */
+  const campaignDispatch = app.get(CampaignDispatchService);
+  // The same parser the API uses, reading the same variables, so the two cannot disagree.
+  const campaignRate = campaignSendingConfig({
+    get: <T>(key: string) => process.env[key] as T | undefined,
+  } as never).ratePerSecond;
+  const campaignQueue = new Queue(CAMPAIGN_QUEUE_NAME, {
+    connection: redisConnection,
+    prefix: BULL_PREFIX,
+  });
+  await campaignQueue.add(
+    'campaign-tick',
+    {},
+    {
+      repeat: { every: CAMPAIGN_TICK_MS },
+      jobId: 'campaign-tick',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      attempts: 1,
+    },
+  );
+  const CAMPAIGN_SEND_ATTEMPTS = 4;
+  const campaignWorker = new Worker(
+    CAMPAIGN_QUEUE_NAME,
+    async (job) => {
+      if (job.name === 'campaign-tick') {
+        const tick = await campaignDispatch.tick();
+        for (const campaignId of tick.expand) {
+          await campaignQueue.add(
+            'campaign-expand',
+            { campaignId },
+            {
+              jobId: `expand-${campaignId}`,
+              removeOnComplete: true,
+              removeOnFail: 100,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 10_000 },
+            },
+          );
+        }
+        if (tick.send.length > 0) {
+          await campaignQueue.addBulk(
+            tick.send.map((recipientId) => ({
+              name: 'campaign-send',
+              data: { recipientId },
+              opts: {
+                jobId: `cr-${recipientId}`,
+                priority: 10,
+                removeOnComplete: true,
+                removeOnFail: true,
+                attempts: CAMPAIGN_SEND_ATTEMPTS,
+                backoff: { type: 'exponential', delay: 30_000 },
+              },
+            })),
+          );
+        }
+        if (tick.promoted + tick.finished + tick.send.length > 0) {
+          log('info', 'campaign tick', {
+            promoted: tick.promoted,
+            expand: tick.expand.length,
+            enqueued: tick.send.length,
+            finished: tick.finished,
+          });
+        }
+        return { ...tick, send: tick.send.length };
+      }
+      if (job.name === 'campaign-expand') {
+        const campaignId = (job.data as { campaignId?: string })?.campaignId;
+        if (!campaignId) return;
+        const r = await campaignDispatch.expand(campaignId);
+        if (r.started) log('info', 'campaign started', { campaignId, materialised: r.inserted });
+        return r;
+      }
+      if (job.name === 'campaign-send') {
+        const recipientId = (job.data as { recipientId?: string })?.recipientId;
+        if (!recipientId) return;
+        const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+        // A RetryableSendError is thrown on a transient failure, and BullMQ retries with backoff.
+        return campaignDispatch.sendOne(recipientId, { finalAttempt });
+      }
+    },
+    {
+      connection: redisConnection,
+      prefix: BULL_PREFIX,
+      concurrency: 2,
+      limiter: { max: campaignRate, duration: 1000 },
+    },
+  );
+  campaignWorker.on('failed', (job, err) => {
+    // Never the recipient or the address: the job id is an opaque recipient id.
+    log(job?.name === 'campaign-send' ? 'warn' : 'error', 'campaign job failed', {
+      jobId: job?.id,
+      jobName: job?.name,
+      error: err.name,
+    });
+    // A single send is retried, so report it only once its retries are spent: then a person did
+    // not get a message they were promised. Everything else is reported on every failure.
+    const spent = (job?.attemptsMade ?? 0) >= (job?.opts?.attempts ?? 1);
+    if (job?.name !== 'campaign-send' || spent)
+      capture(err, { jobId: job?.id ?? '-', jobName: job?.name ?? '-' });
+  });
+
   const syncWorker = new Worker(
     'inventory-sync-events',
     async (job) => {
@@ -919,6 +1259,8 @@ async function main(): Promise<void> {
     log('info', 'shutting down', { signal });
     clearInterval(metricsTimer);
     await worker.close();
+    await campaignWorker.close();
+    await campaignQueue.close();
     await syncWorker.close();
     await queue.close();
     await connection.quit().catch(() => undefined);

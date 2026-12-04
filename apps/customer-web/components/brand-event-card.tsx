@@ -2,7 +2,12 @@
 
 import { useState } from 'react';
 import { CalendarDays, MapPin } from 'lucide-react';
-import { BRAND_FOCUS, EventArtwork, eventImageSource } from '@eticketsgo/web-kit';
+import {
+  BRAND_FOCUS,
+  EventArtwork,
+  eventImageSource,
+  whenAlreadyFailed,
+} from '@eticketsgo/web-kit';
 import type { PaginatedEvents } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { eventZone } from '@/lib/event-when';
@@ -10,6 +15,8 @@ import { Link } from '@/i18n/navigation';
 import { ContentLabelBadge } from './content-label-badge';
 import { FromPrice } from './home/parts';
 import { SaveEventButton } from './storefront-brand';
+import { useEventPlace } from '@/lib/event-place';
+import { eventKind } from '@/lib/event-kind';
 
 /*
   ── AN EVENT IN A GRID, ON THE BRAND LAYER ───────────────────────────────────────────
@@ -31,11 +38,15 @@ type ListedEvent = PaginatedEvents['data'][number];
 export function BrandEventCard({
   event,
   priority = false,
+  showRegion = false,
 }: {
   event: ListedEvent;
   /** The first cards on a page are fetched at once; the rest stay lazy. */
   priority?: boolean;
+  /** Name the venue's state too (a US city page, where two cities can share a name). */
+  showRegion?: boolean;
 }) {
+  const place = useEventPlace();
   const { dateTime, zoneAbbrev } = useFormat();
   const image = eventImageSource({ variants: event.imageVariants, path: event.imagePath }, 'card');
   // The venue's zone, else its country's only one (a saved card can predate the API's answer).
@@ -70,6 +81,7 @@ export function BrandEventCard({
                   // Camel case, as the home page's hero: React 19 writes it as `fetchpriority`.
                   fetchPriority={priority ? 'high' : undefined}
                   decoding="async"
+                  ref={whenAlreadyFailed(() => setBroken(true))}
                   onError={() => setBroken(true)}
                   className="absolute inset-0 h-full w-full object-cover"
                 />
@@ -79,14 +91,14 @@ export function BrandEventCard({
                 src={null}
                 alt=""
                 title={event.title}
-                eyebrow={event.category}
+                eyebrow={eventKind(event)}
                 ratio="4:3"
               />
             )}
           </div>
         </div>
         <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-brand-eyebrow uppercase text-brand-gold-text">
-          <span>{event.category}</span>
+          <span>{eventKind(event)}</span>
           <ContentLabelBadge label={event.contentLabel} />
         </p>
         <h3 className="mt-1 line-clamp-2 font-brand-display text-brand-card text-brand-ink">
@@ -102,9 +114,7 @@ export function BrandEventCard({
         </p>
         <p className="mt-1 flex items-start gap-1.5 text-brand-meta text-brand-ink-3">
           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>
-            {event.venue.name}, {event.venue.city}
-          </span>
+          <span>{place(event, { withRegion: showRegion }).full}</span>
         </p>
         <p className="mt-auto pt-2">
           <FromPrice event={event} />

@@ -16,6 +16,7 @@ import { Dialog } from '@/components/ui';
 import { BrandActionButton } from '@/components/brand-forms';
 import { BRAND_EYEBROW, BRAND_LINK } from '@/components/booking-brand';
 import type { ArrivalFact } from '@/lib/event-editorial';
+import { useEventPlace } from '@/lib/event-place';
 
 /**
  * The event details buyers check before they pay, asked for by the owner after a BookMyShow
@@ -81,6 +82,7 @@ export function EventFacts({
   /** "Times are at the venue, in its time zone." */
   note: string;
 }) {
+  const place = useEventPlace();
   const t = useTranslations('storefront.event');
   const cells = (
     [
@@ -98,7 +100,14 @@ export function EventFacts({
             dateTime: startsAt,
           }
         : null,
-      { label: t('venueHeading'), lines: [event.venue.name, event.venue.city] },
+      {
+        label: t('venueHeading'),
+        // An online event's venue is its country and time zone, not a place to go.
+        lines:
+          event.attendanceMode === 'ONLINE'
+            ? [place(event).full]
+            : [event.venue.name, place(event).city],
+      },
       duration ? { label: t('durationLabel'), lines: [duration] } : null,
       event.ageLimit
         ? { label: t('ageLabel'), lines: [t('ageLimit', { age: event.ageLimit })] }
@@ -298,6 +307,20 @@ export function OrganizerCard({ organizer }: { organizer: PublicEvent['organizer
           aria-hidden
         />
       </Link>
+      {/*
+        The legal seller, before payment: the receipt names it, and a buyer deciding whether to
+        trust a stranger with money should not have to pay first to find out who that is.
+      */}
+      {organizer.seller ? (
+        <p data-testid="event-seller" className="mt-2 text-brand-meta text-brand-ink-2">
+          {t('soldBy', { legalName: organizer.seller.legalName })}
+          {[organizer.seller.city, organizer.seller.region, organizer.seller.country].some(Boolean)
+            ? `, ${[organizer.seller.city, organizer.seller.region, organizer.seller.country]
+                .filter(Boolean)
+                .join(', ')}`
+            : ''}
+        </p>
+      ) : null}
       {organizer.description ? (
         <p className="mt-3 line-clamp-3 text-brand-ui text-brand-ink-2">{organizer.description}</p>
       ) : null}

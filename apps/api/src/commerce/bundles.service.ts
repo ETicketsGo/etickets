@@ -13,6 +13,7 @@ import { AppException, ErrorCodes } from '../common/errors';
 import { currencyForEvent } from '../common/commerce-currency';
 import type { RequestUser } from '../common/decorators';
 import { onSale } from './addons.service';
+import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -201,7 +202,12 @@ export class BundlesService {
     const bundles = await this.prisma.bundle.findMany({
       // Only for a PUBLISHED event, filtered in the query — the same rule and reasoning as
       // `AddOnsService.publicListForEvent`: an unauthenticated route must not preview a draft.
-      where: { eventId, enabled: true, event: { status: EventStatus.PUBLISHED } },
+      where: {
+        eventId,
+        enabled: true,
+        // And its organizer approved, as the public event page requires.
+        event: { status: EventStatus.PUBLISHED, organization: PUBLIC_ORGANIZER },
+      },
       orderBy: { createdAt: 'asc' },
       include: { items: true },
     });

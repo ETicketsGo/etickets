@@ -35,6 +35,48 @@ import { join } from 'node:path';
 export const BACKUP_EVIDENCE_ACTION = 'BACKUP_VERIFIED';
 export const RESTORE_DRILL_EVIDENCE_ACTION = 'RESTORE_DRILL_VERIFIED';
 export const OPS_EVIDENCE_ENTITY = 'DatabaseBackup';
+/** MUST equal BACKUP_FAILED_EVIDENCE_ACTION in src/ops/backup-freshness.ts. */
+export const BACKUP_FAILED_EVIDENCE_ACTION = 'BACKUP_FAILED';
+
+/**
+ * Why a local backup failed, as a fixed CODE. The error message itself never leaves this
+ * process: pg_dump's stderr can name hosts, and the alert email must carry nothing but a code.
+ */
+export type BackupFailureReason =
+  | 'NO_DATABASE_URL'
+  | 'NO_BACKUP_DIRECTORY'
+  | 'PG_DUMP_FAILED'
+  | 'EMPTY_DUMP'
+  | 'UNREADABLE_DUMP'
+  | 'RUN_REFUSED'
+  | 'UNKNOWN';
+
+export function classifyBackupFailure(e: unknown): BackupFailureReason {
+  const m = e instanceof Error ? e.message : String(e ?? '');
+  if (m.startsWith('DATABASE_URL is not set')) return 'NO_DATABASE_URL';
+  if (m.startsWith('Backup directory')) return 'NO_BACKUP_DIRECTORY';
+  if (m.startsWith('pg_dump failed')) return 'PG_DUMP_FAILED';
+  if (m.startsWith('pg_dump produced no output')) return 'EMPTY_DUMP';
+  if (m.startsWith('The dump could not be read back')) return 'UNREADABLE_DUMP';
+  return 'UNKNOWN';
+}
+
+/**
+ * Leave a BACKUP_FAILED row so the alert monitor hears of a failed run at its next check rather
+ * than when freshness goes stale a day later. Best effort and never throws: when the failure IS
+ * the database being unreachable, this row cannot be written either, and staleness catches it.
+ * The row carries a reason code only, never an error message.
+ */
+export function recordBackupFailure(reason: BackupFailureReason): boolean {
+  try {
+    return recordOpsEvidence(BACKUP_FAILED_EVIDENCE_ACTION, `failed-${new Date().toISOString()}`, {
+      reason,
+    });
+  } catch {
+    // Never let the record of a failure replace the failure.
+    return false;
+  }
+}
 
 /** Where the volume is mounted. Overridable so a developer can dump locally. */
 export const BACKUP_DIR = process.env.BACKUP_DIR ?? '/backups';

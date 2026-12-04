@@ -3,6 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 import { PendingPaymentRecoveryService } from './recovery/pending-payment-recovery.service';
+import { LateCaptureService } from './recovery/late-capture.service';
+import { StuckPaymentReconciliationService } from './recovery/stuck-payment-reconciliation.service';
+import { CancelledCheckoutResolverService } from './recovery/cancelled-checkout-resolver.service';
+import { LateCaptureController } from './recovery/late-capture.controller';
 import { MockPaymentProvider } from './provider/mock-payment.provider';
 import { PAYMENT_PROVIDER } from './provider/payment-provider.interface';
 import { selectPaymentProvider } from './provider/payment-provider.factory';
@@ -42,6 +46,8 @@ import { DisputeService } from './dispute/dispute.service';
 import { DisputeController } from './dispute/dispute.controller';
 import { PaymentProviderResolver } from './provider/payment-provider.resolver';
 import { RazorpayOrderService } from './razorpay/razorpay-order.service';
+import { OrderAttemptsService } from './order-attempts/order-attempts.service';
+import { OrderAttemptReconciler } from './order-attempts/order-attempt-reconciler.service';
 import { RazorpayMethodsService } from './razorpay/razorpay-methods.service';
 import { RazorpayPaymentController } from './razorpay/razorpay-payment.controller';
 import { RazorpayWebhookService } from './razorpay/razorpay-webhook.service';
@@ -65,6 +71,7 @@ import { CommerceModule } from '../commerce/commerce.module';
   ],
   controllers: [
     PaymentsController,
+    LateCaptureController,
     PaymentAdminController,
     MerchantOnboardingController,
     PromotionController,
@@ -80,6 +87,9 @@ import { CommerceModule } from '../commerce/commerce.module';
   ],
   providers: [
     PendingPaymentRecoveryService,
+    LateCaptureService,
+    StuckPaymentReconciliationService,
+    CancelledCheckoutResolverService,
     PaymentsService,
     // Mock stays registered (default provider + PaymentsService's dev mock-pay path).
     MockPaymentProvider,
@@ -133,6 +143,8 @@ import { CommerceModule } from '../commerce/commerce.module';
     PaymentProviderResolver,
     // India (Razorpay) order/verify flow + durable webhook pipeline.
     RazorpayOrderService,
+    OrderAttemptsService,
+    OrderAttemptReconciler,
     // Asks the account whether UPI is on, so Checkout only leads with UPI QR when it is.
     RazorpayMethodsService,
     RazorpayWebhookService,
@@ -144,6 +156,10 @@ import { CommerceModule } from '../commerce/commerce.module';
     PaymentsService,
     // Exported so the booking expiry sweep can ask the provider before releasing stock.
     PendingPaymentRecoveryService,
+    LateCaptureService,
+    StuckPaymentReconciliationService,
+    // The worker's minute sweep settles payments left open when a buyer cancelled mid-checkout.
+    CancelledCheckoutResolverService,
     // The active provider (ADR-043 Phase 5) — the compensation void executor injects it.
     PAYMENT_PROVIDER,
     PaymentProviderFactory,

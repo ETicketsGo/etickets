@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { organizerPaymentsGap, stripeConfiguredIn } from '../payments/organizer-payment-readiness';
 import { Prisma } from '@prisma/client';
 import { feeTaxSummary } from '../pricing/fee-tax';
 import {
@@ -10,7 +11,6 @@ import {
   PaymentStatus,
   SessionStatus,
   priceBundle,
-  OrganizationStatus,
 } from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
@@ -21,22 +21,47 @@ import {
 import type { InventoryLine } from '../inventory/inventory-strategy.interface';
 import type { CreateBookingInput, QuoteBookingInput } from '@eticketsgo/validation';
 import { PrismaService } from '../prisma/prisma.service';
-import { PricingService } from '../pricing/pricing.service';
+import { PricingService, buyerFees, type PricedFees } from '../pricing/pricing.service';
+import {
+  FeePolicyUnavailableError,
+  reserveFeePolicyRedemption,
+} from '../pricing/fee-policy-redemption';
 import { PricingStrategiesService } from '../pricing/pricing-strategies.service';
 import { computeCouponDiscountMinor } from '../pricing/coupon-pricing';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
-import { cancelPendingBooking, expirePendingBooking } from '../inventory/expire-pending-booking';
+import {
+  cancelPendingBooking,
+  expirePendingBooking,
+  type AbandonedCheckoutEvidence,
+} from '../inventory/expire-pending-booking';
 import { AddOnInventoryService, type AddOnLine } from '../commerce/addon-inventory.service';
 import { onSale } from '../commerce/addons.service';
 import { AppException, ErrorCodes } from '../common/errors';
+import { isUniqueViolation } from '../events/request-key';
+import {
+  BookingHoldLimitsService,
+  aggregateTicketQuantities,
+  assertOrderSize,
+  holdLimitsFrom,
+} from './booking-hold-limits';
+import {
+  IDEMPOTENCY_IN_PROGRESS,
+  IDEMPOTENCY_KEY_REUSED,
+  bookingIdempotency,
+  type BookingIdempotency,
+} from './booking-idempotency';
 import { resolveCommerceCurrency } from '../common/commerce-currency';
 import type { RequestUser } from '../common/decorators';
 import { MetricsService } from '../metrics/metrics.service';
 import { InventoryLockShadowService } from '../inventory/locking/inventory-lock-shadow.service';
 import { BookingShadowObserver } from './orchestration/booking-shadow-observer.service';
 import { PaymentsService } from '../payments/payments.service';
-import { PendingPaymentRecoveryService } from '../payments/recovery/pending-payment-recovery.service';
+import {
+  PendingPaymentRecoveryService,
+  type CancelCheck,
+} from '../payments/recovery/pending-payment-recovery.service';
+import { CHECKOUT_AWAITING_RECONCILIATION } from '../payments/recovery/cancelled-checkout-resolver';
 import { CinemaPricingPolicyService } from '../pricing/cinema-policy/cinema-pricing-policy.service';
 import { PilotGuardService } from '../pilot/pilot-guard.service';
 import type { PilotSale } from '../pilot/pilot-config';
@@ -47,6 +72,7 @@ import {
   ticketTaxCategory,
 } from './sale-tax-place';
 import type { PolicyEffect } from '../pricing/cinema-policy/apply-policy';
+import { latePaymentForBooking } from '../payments/recovery/late-capture-record';
 import {
   BUYER_SALE_NOT_OPEN,
   SALE_NOT_OPEN_REASON,
@@ -56,6 +82,16 @@ import {
   type CinemaPolicyOutcome,
   type PolicyCinema,
 } from '../pricing/cinema-policy/sale-eligibility';
+import { isPublicOrganizer } from '../organizations/public-organizer';
+
+/**
+ * Proof, established by the caller, that the request comes from the guest checkout session
+ * that created a guest booking. Only `BookingExecutionRouter` sets it, after
+ * `GuestSessionVerifier` answered BOUND. See `BookingsService.assertMayChangeUnpaid`.
+ */
+export interface GuestMutationAccess {
+  guestSessionVerified?: boolean;
+}
 
 /** A resolved BookingItem row plus the holds it needs, produced by commerce expansion. */
 interface CommerceResolution {
@@ -75,6 +111,9 @@ interface CommerceResolution {
  */
 const DEFAULT_HOLD_MINUTES = 10;
 
+/** `createAttempt`'s answer when the fee policy it priced with is gone; see `create`. */
+const FEE_POLICY_RETRY = Symbol('FEE_POLICY_RETRY');
+
 /**
  * How many times a buyer may ask for more time before the hold is final.
  *
@@ -91,6 +130,14 @@ const DEFAULT_HOLD_MINUTES = 10;
  * argument for an auditor to accept rather than for us to assert.
  */
 const DEFAULT_MAX_HOLD_EXTENSIONS = 10;
+
+/**
+ * How long a request waits for an earlier one with the same idempotency key to finish, and how
+ * often it looks. A booking create normally takes well under a second; five covers a slow one
+ * without holding a request open for long when the first one has died.
+ */
+const IDEMPOTENCY_WAIT_MS = 5_000;
+const IDEMPOTENCY_POLL_MS = 150;
 
 @Injectable()
 export class BookingsService {
@@ -174,14 +221,40 @@ export class BookingsService {
       present with PILOT_MODE unset, the quote and the booking are exactly what they were.
     */
     @Optional() private readonly pilot?: PilotGuardService,
+
+    /*
+      ON THE END, as above. The active-hold limits (booking-hold-limits.ts): how many unpaid
+      holds one account, guest address or client IP may have open at once. `BookingsModule`
+      provides it, so the running application always has it (bookings.module.spec.ts pins
+      that); absent, only the hand-built test harnesses run, and they book one order at a time.
+    */
+    @Optional() private readonly holdLimits?: BookingHoldLimitsService,
   ) {}
 
   /**
    * Creates a PENDING_PAYMENT booking with an atomic, oversell-proof inventory
    * hold. Fee amounts are snapshotted onto the booking so later rule changes
    * never alter historical orders.
+   *
+   * ── PRICED AT MOST TWICE ──────────────────────────────────────────────────────────
+   * When the platform fee policy this checkout was priced under runs out (its last order
+   * went to somebody else) or is switched off between pricing and the hold, the attempt rolls
+   * back entirely and the booking is priced once more from the start, when the next level of
+   * precedence answers. A second miss is a real race and the buyer is asked to try again.
    */
-  async create(
+  async create(...args: Parameters<BookingsService['createAttempt']>) {
+    const first = await this.createAttempt(...args);
+    if (first !== FEE_POLICY_RETRY) return first;
+    const second = await this.createAttempt(...args);
+    if (second !== FEE_POLICY_RETRY) return second;
+    throw new AppException(
+      ErrorCodes.CONFLICT,
+      'The booking fee for this event has just changed. Please try again.',
+      HttpStatus.CONFLICT,
+    );
+  }
+
+  private async createAttempt(
     user: RequestUser | null,
     input: CreateBookingInput,
     idempotencyKey?: string,
@@ -192,15 +265,33 @@ export class BookingsService {
      * request body: only that service passes it, after checking the caller is staff of the
      * session's organization.
      */
-    opts?: { counterSale?: boolean },
+    opts?: {
+      counterSale?: boolean;
+      /**
+       * The caller's address, for the per-IP hold limit. Resolved by the controller with the
+       * same trusted-header rule the rate limiter uses (`common/client-ip.ts`); absent for a
+       * caller that is not an HTTP request, which is then not counted by address.
+       */
+      clientIp?: string | null;
+    },
   ) {
-    if (idempotencyKey) {
-      const existing = await this.prisma.idempotencyRecord.findUnique({
-        where: { scope_key: { scope: 'booking:create', key: idempotencyKey } },
-      });
-      if (existing?.status === 'COMPLETED' && existing.responseJson) {
-        return existing.responseJson as Prisma.JsonObject;
-      }
+    /*
+      Scoped to the buyer and bound to the body - see booking-idempotency.ts for the two bugs a
+      global scope caused. A completed replay is answered here; one still in progress is waited
+      for. The key is CLAIMED inside the transaction below.
+    */
+    const idem: BookingIdempotency | null = idempotencyKey
+      ? bookingIdempotency({
+          rawKey: idempotencyKey,
+          userId: user?.id ?? null,
+          buyerEmail: input.buyerEmail,
+          body: input,
+          counterSale: opts?.counterSale,
+        })
+      : null;
+    if (idem) {
+      const earlier = await this.replayFor(idem);
+      if (earlier) return earlier;
     }
 
     const session = await this.prisma.eventSession.findUnique({
@@ -306,6 +397,12 @@ export class BookingsService {
     const byId = new Map(ticketTypes.map((t) => [t.id, t]));
 
     const now = new Date();
+    /*
+      `maxPerOrder` is a limit on the ORDER, so it is checked against the order's total for the
+      type. Checked per line it was bypassed by sending one ticket type as several lines - see
+      `aggregateTicketQuantities` for why the lines are added up rather than refused or merged.
+    */
+    const quantityByType = aggregateTicketQuantities(input.items);
     for (const item of input.items) {
       const tt = byId.get(item.ticketTypeId);
       if (!tt) {
@@ -316,7 +413,7 @@ export class BookingsService {
         );
       }
       this.assertTicketTypeActive(tt);
-      if (item.quantity > tt.maxPerOrder) {
+      if ((quantityByType.get(item.ticketTypeId) ?? item.quantity) > tt.maxPerOrder) {
         throw new AppException(
           ErrorCodes.VALIDATION_FAILED,
           `You can book at most ${tt.maxPerOrder} of ${tt.name} per order.`,
@@ -528,7 +625,35 @@ export class BookingsService {
       */
       taxAdmissionLines(admissionLines),
       policy.effect,
+      /*
+        A platform fee waiver or override for this event, else for its organizer, at the same
+        instant as everything else here. The booking snapshots which one (below) and is never
+        re-priced by a later policy change.
+      */
+      {
+        context: {
+          eventId: session.eventId,
+          organizationId: session.event.organizationId,
+          at: now,
+        },
+      },
     );
+
+    /*
+      ── THE QUOTE'S FEE SCHEDULE ─────────────────────────────────────────────────────
+      The buyer's client sends the fee schedule fingerprint of the quote it showed. When an
+      admin published a new schedule in between, the fee just computed may differ from the one
+      on screen, so the booking is refused and the client re-quotes. Without a version (older
+      clients) nothing changes: the booking is priced, as always, by the live schedule.
+    */
+    if (input.feeScheduleVersion && input.feeScheduleVersion !== fees.feeScheduleVersion) {
+      throw new AppException(
+        ErrorCodes.FEE_SCHEDULE_CHANGED,
+        'The booking fee changed while you were checking out. Check the new total and try again.',
+        HttpStatus.CONFLICT,
+        { reason: 'FEE_SCHEDULE_CHANGED' },
+      );
+    }
 
     /*
       ── THE PILOT'S LIMITS ───────────────────────────────────────────────────────────
@@ -603,6 +728,29 @@ export class BookingsService {
     }
 
     /*
+      An online paid order the organizer cannot be paid for (US organizer still finishing
+      Stripe setup). The payment step refuses it anyway; refusing here means no seats are held
+      for an order that can never be paid. Cash at the venue and counter sales take no card.
+      India (Razorpay) is never gated: see organizerPaymentsGap.
+    */
+    if (!wantsCash && !opts?.counterSale && fees.totalMinor > 0 && this.config) {
+      const gap = await organizerPaymentsGap(
+        this.prisma,
+        stripeConfiguredIn((k) => this.config?.get<string>(k)),
+        session.event.organizationId,
+        currency,
+      );
+      if (gap) {
+        throw new AppException(
+          ErrorCodes.ORGANIZER_PAYMENTS_NOT_READY,
+          'This organizer has not finished payment setup yet, so paid tickets are not on sale.',
+          HttpStatus.CONFLICT,
+          { organizationId: session.event.organizationId },
+        );
+      }
+    }
+
+    /*
       A cash reservation is held until the show starts, not for the usual few minutes.
 
       The whole point is that somebody pays when they arrive, so a fifteen-minute hold would
@@ -617,6 +765,18 @@ export class BookingsService {
         ? session.startsAt
         : new Date(now.getTime() + this.holdMinutes * 60 * 1000);
 
+    /*
+      The whole order's size, bundle tickets included, against the online ceilings: one order,
+      and one pay-at-venue reservation, which holds its seats until showtime and so is smaller.
+      Counter sales are not limited. Read from the same configuration the hold limits use.
+    */
+    assertOrderSize(
+      input.items.reduce((sum, i) => sum + i.quantity, 0) +
+        commerce.ticketHolds.reduce((sum, h) => sum + h.quantity, 0),
+      this.holdLimits?.limits() ?? holdLimitsFrom(this.config),
+      { counterSale: opts?.counterSale, wantsCash },
+    );
+
     // The inventory model is chosen by the experience type — general admission
     // for events today, seat-based for movies in a later PR — without this
     // engine changing. See ADR-010.
@@ -628,11 +788,51 @@ export class BookingsService {
       seatIds: i.seatIds,
     }));
 
-    const booking = await this.prisma.$transaction(async (tx) => {
+    const held = this.prisma.$transaction(async (tx) => {
       // The pilot's daily cap, serialized: see `PilotGuardService.reserveDailyCapacity`. A
       // refusal here rolls back before the booking row or any hold exists.
       if (this.pilot?.active()) {
         await this.pilot.reserveDailyCapacity(tx, { currency, totalMinor: fees.totalMinor });
+      }
+      /*
+        Claim the idempotency key FIRST, before anything is held. A concurrent request with the
+        same key blocks here on the unique index until this transaction ends, then fails with a
+        unique violation and reads this one's answer (the catch below) - it never builds a second
+        booking, and never reaches the `Booking.idempotencyKey` constraint as a 500.
+      */
+      if (idem) {
+        await tx.idempotencyRecord.create({
+          data: {
+            scope: idem.scope,
+            key: idem.key,
+            requestHash: idem.requestHash,
+            status: 'IN_PROGRESS',
+          },
+        });
+      }
+      /*
+        The active-hold limits, counted and enforced under a per-buyer lock in THIS transaction,
+        so two requests at once cannot both pass and a refusal leaves nothing behind. Not for a
+        counter sale: that is the organizer's staff selling in person, collected at once.
+      */
+      const holdReceipt =
+        this.holdLimits && !opts?.counterSale
+          ? await this.holdLimits.enforce(tx, {
+              userId: user?.id ?? null,
+              buyerEmail: input.buyerEmail,
+              clientIp: opts?.clientIp ?? null,
+              eventSessionId: session.id,
+              wantsCash,
+              now,
+            })
+          : null;
+      /*
+        The fee policy this price was quoted under takes one of its orders HERE, in the hold's
+        transaction, so an order limit is exact under concurrency and a refused hold gives it
+        back by rolling back. See fee-policy-redemption.ts.
+      */
+      if (fees.appliedFeePolicy) {
+        await reserveFeePolicyRedemption(tx, fees.appliedFeePolicy, now);
       }
       // Create the pending booking first so the strategy can bind held seats to
       // it, then perform the atomic, oversell-/double-book-proof hold. If the
@@ -678,6 +878,20 @@ export class BookingsService {
             matchedOn: policy.resolution.explanation,
           },
           complianceStatus: policy.resolution.status,
+          /*
+            Which platform fee policy priced the booking fee, and what the schedule would
+            have charged. The money columns below stay the charged amounts.
+          */
+          feePolicyId: fees.appliedFeePolicy?.id ?? null,
+          feePolicyKind: fees.appliedFeePolicy?.kind ?? null,
+          feePolicyVersion: fees.appliedFeePolicy?.version ?? null,
+          baseBookingFeeMinor: fees.appliedFeePolicy ? (fees.baseBookingFeeMinor ?? null) : null,
+          feeWaivedMinor: fees.appliedFeePolicy ? (fees.feeWaivedMinor ?? null) : null,
+          /*
+            How a per-ticket fee (COMBINED or FIXED_PER_TICKET) was worked out, so it can be
+            explained after the band or policy is edited or deleted. Absent otherwise.
+          */
+          ...platformFeeBreakdownData(fees),
           status: BookingStatus.PENDING_PAYMENT,
           // Settled here so confirmation and refund reach for the same strategy this hold
           // used, whatever happens to the session afterwards.
@@ -715,7 +929,9 @@ export class BookingsService {
           },
           totalMinor: fees.totalMinor,
           holdExpiresAt,
-          idempotencyKey: idempotencyKey ?? null,
+          // The actor-scoped key, not the raw header: two buyers who send the same header are
+          // two different requests and must not collide on this unique column.
+          idempotencyKey: idem?.key ?? null,
           items: {
             create: [
               ...priceQuote.lines.map((pl) => ({
@@ -780,8 +996,25 @@ export class BookingsService {
       // capacity guard + held-consumption event here, so a guard failure rolls the whole hold
       // back (oversell-proof) and the allocation ledger commits atomically with the booking.
       if (hooks?.inHoldTx) await hooks.inHoldTx(tx, created.id);
+      if (holdReceipt) await holdReceipt.record(created.id, holdExpiresAt);
       return created;
     });
+    const outcome = await held.then(
+      (created) => ({ created }),
+      async (err: unknown) => {
+        // Another request with this key got there first: answer with its booking.
+        if (idem && isUniqueViolation(err)) {
+          const earlier = await this.replayFor(idem, { afterConflict: true });
+          if (earlier) return { replay: earlier };
+        }
+        // The fee policy priced in is gone: everything rolled back; `create` prices it again.
+        if (err instanceof FeePolicyUnavailableError) return { retryFeePolicy: true as const };
+        throw err;
+      },
+    );
+    if ('replay' in outcome) return outcome.replay;
+    if ('retryFeePolicy' in outcome) return FEE_POLICY_RETRY;
+    const booking = outcome.created;
 
     await this.audit.record({
       actorUserId: user?.id ?? null,
@@ -843,16 +1076,26 @@ export class BookingsService {
     */
     let freeStatus: BookingStatus | undefined;
     if (isFree) {
-      if (!this.payments) {
-        throw new AppException(
-          ErrorCodes.INTERNAL,
-          'Free bookings are not available in this configuration.',
-          HttpStatus.INTERNAL_SERVER_ERROR,
-        );
-      }
-      const outcome = await this.payments.confirmFreeBooking(booking.id);
-      if (outcome.status === 'confirmed' || outcome.status === 'already_confirmed') {
-        freeStatus = BookingStatus.CONFIRMED;
+      try {
+        if (!this.payments) {
+          throw new AppException(
+            ErrorCodes.INTERNAL,
+            'Free bookings are not available in this configuration.',
+            HttpStatus.INTERNAL_SERVER_ERROR,
+          );
+        }
+        const outcome = await this.payments.confirmFreeBooking(booking.id);
+        if (outcome.status === 'confirmed' || outcome.status === 'already_confirmed') {
+          freeStatus = BookingStatus.CONFIRMED;
+        }
+      } catch (err) {
+        /*
+          The booking exists and its hold will expire on its own, but its key will never be
+          completed. Released, so a retry with the same key starts afresh - what a retry did
+          before keys were claimed - instead of waiting on a record that cannot finish.
+        */
+        if (idem) await this.releaseIdempotencyKey(idem, booking.id);
+        throw err;
       }
     }
 
@@ -861,7 +1104,7 @@ export class BookingsService {
       status: freeStatus ?? booking.status,
       currency: booking.currency,
       holdExpiresAt: booking.holdExpiresAt,
-      fees,
+      fees: buyerFees(fees),
       paymentMethod: wantsCash ? 'CASH' : 'ONLINE',
       // A free or cash booking has no Payment row, and says so rather than reporting an
       // empty one — a client that saw `payment: {}` would send the buyer to a checkout.
@@ -869,22 +1112,67 @@ export class BookingsService {
         isFree || wantsCash ? null : { id: booking.payment?.id, status: booking.payment?.status },
     };
 
-    if (idempotencyKey) {
+    if (idem) {
       await this.prisma.idempotencyRecord
-        .upsert({
-          where: { scope_key: { scope: 'booking:create', key: idempotencyKey } },
-          create: {
-            scope: 'booking:create',
-            key: idempotencyKey,
-            status: 'COMPLETED',
-            responseJson: result as unknown as Prisma.InputJsonValue,
-          },
-          update: { status: 'COMPLETED', responseJson: result as unknown as Prisma.InputJsonValue },
+        .update({
+          where: { scope_key: { scope: idem.scope, key: idem.key } },
+          data: { status: 'COMPLETED', responseJson: result as unknown as Prisma.InputJsonValue },
         })
         .catch(() => undefined);
     }
 
     return result;
+  }
+
+  /**
+   * The answer an earlier request with this key produced, or null when the key is new.
+   *
+   * A key used for a DIFFERENT body is refused rather than answered: replaying a booking that
+   * does not match what was sent would be a wrong answer dressed as an idempotent one. A key
+   * still being worked on is waited for, briefly - the first request is usually a second or two
+   * from done - and then answered with a plain "still being created" rather than a 500.
+   *
+   * `afterConflict` is the path from a unique violation: the record existed when the insert
+   * failed, so finding nothing now means the first request failed and released it. The caller
+   * is told to try again rather than racing a second time inside this request.
+   */
+  private async replayFor(
+    idem: BookingIdempotency,
+    opts: { afterConflict?: boolean } = {},
+  ): Promise<Prisma.JsonObject | null> {
+    const deadline = Date.now() + IDEMPOTENCY_WAIT_MS;
+    for (;;) {
+      const record = await this.prisma.idempotencyRecord.findUnique({
+        where: { scope_key: { scope: idem.scope, key: idem.key } },
+      });
+      if (!record) {
+        if (!opts.afterConflict) return null;
+        throw new AppException(ErrorCodes.CONFLICT, IDEMPOTENCY_IN_PROGRESS, HttpStatus.CONFLICT);
+      }
+      if (record.requestHash !== idem.requestHash) {
+        throw new AppException(ErrorCodes.CONFLICT, IDEMPOTENCY_KEY_REUSED, HttpStatus.CONFLICT);
+      }
+      if (record.status === 'COMPLETED' && record.responseJson) {
+        return record.responseJson as Prisma.JsonObject;
+      }
+      if (Date.now() >= deadline) {
+        throw new AppException(ErrorCodes.CONFLICT, IDEMPOTENCY_IN_PROGRESS, HttpStatus.CONFLICT);
+      }
+      await new Promise((resolve) => setTimeout(resolve, IDEMPOTENCY_POLL_MS));
+    }
+  }
+
+  /** Free a key whose booking failed after it was held, so a retry can begin again. */
+  private async releaseIdempotencyKey(idem: BookingIdempotency, bookingId: string) {
+    await this.prisma
+      .$transaction(async (tx) => {
+        await tx.idempotencyRecord.deleteMany({ where: { scope: idem.scope, key: idem.key } });
+        await tx.booking.updateMany({
+          where: { id: bookingId, idempotencyKey: idem.key },
+          data: { idempotencyKey: null },
+        });
+      })
+      .catch(() => undefined);
   }
 
   /**
@@ -920,11 +1208,15 @@ export class BookingsService {
    * must not advertise itself on another's checkout.
    */
   async publicOffers(eventSessionId: string) {
+    if (this.couponsDisabled()) return [];
     const session = await this.prisma.eventSession.findUnique({
       where: { id: eventSessionId },
-      select: { event: { select: { organizationId: true } } },
+      select: {
+        event: { select: { organizationId: true, organization: { select: { status: true } } } },
+      },
     });
-    if (!session) return [];
+    // A session whose organizer is not approved sells nothing, so it has no offers to show.
+    if (!session || !isPublicOrganizer(session.event.organization?.status)) return [];
 
     const now = new Date();
     const rows = await this.prisma.coupon.findMany({
@@ -1250,6 +1542,14 @@ export class BookingsService {
       // The same tax lines `create` rates, so the quote and the booking cannot disagree.
       taxAdmissionLines(quoteAdmissionLines),
       quotePolicy.effect,
+      // The same fee policy `create` will resolve, at the same instant, so quote == booking.
+      {
+        context: {
+          eventId: session.eventId,
+          organizationId: session.event.organizationId,
+          at: now,
+        },
+      },
     );
 
     /*
@@ -1266,7 +1566,9 @@ export class BookingsService {
     }
 
     return {
-      fees,
+      fees: buyerFees(fees),
+      // Send it back on the booking: a schedule published in between is refused, not charged.
+      feeScheduleVersion: fees.feeScheduleVersion ?? null,
       // Stated rather than inferred from a zero discount: "the code you typed was not
       // recognised" and "you typed no code" are different answers and the screen says which.
       coupon: input.couponCode
@@ -1316,7 +1618,7 @@ export class BookingsService {
    * with nine minutes remaining does not accumulate nineteen. The purpose is "give me time to
    * finish", not "let me sit on this".
    */
-  async extendHold(user: RequestUser | null, bookingId: string) {
+  async extendHold(user: RequestUser | null, bookingId: string, access?: GuestMutationAccess) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
       select: {
@@ -1333,17 +1635,7 @@ export class BookingsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);
     }
 
-    /*
-      A guest booking has no owner and is reached by its unguessable id — the same rule the
-      payment path uses. An authenticated user may only extend their own.
-    */
-    if (booking.userId && user && booking.userId !== user.id) {
-      throw new AppException(
-        ErrorCodes.FORBIDDEN,
-        'You cannot change this booking.',
-        HttpStatus.FORBIDDEN,
-      );
-    }
+    this.assertMayChangeUnpaid(user, booking, access, 'You cannot change this booking.');
 
     if (booking.status !== BookingStatus.PENDING_PAYMENT) {
       throw new AppException(
@@ -1402,10 +1694,28 @@ export class BookingsService {
       it took seats this buyer was still paying for, and their payment then failed at seat
       confirmation. One transaction, so the two deadlines cannot disagree.
     */
+    /*
+      ── THE CAP IS ENFORCED BY THE UPDATE, NOT BY THE READ ABOVE ──────────────────────
+      The count check above answers the ordinary case with a helpful message, but it ran
+      outside any transaction, so ten requests sent at once all read "nine used" and all
+      extended. The write is now conditional - still unpaid, still in time, and under the cap -
+      so the database decides, one row at a time, and exactly `max` extensions can succeed
+      however many arrive together. The loser is told the same thing the check would have said.
+    */
     const updated = await this.prisma.$transaction(async (tx) => {
-      const row = await tx.booking.update({
-        where: { id: bookingId },
+      const claimed = await tx.booking.updateMany({
+        where: {
+          id: bookingId,
+          status: BookingStatus.PENDING_PAYMENT,
+          paymentMethod: 'ONLINE',
+          holdExpiresAt: { gt: new Date() },
+          holdExtensions: { lt: max },
+        },
         data: { holdExpiresAt, holdExtensions: { increment: 1 } },
+      });
+      if (claimed.count !== 1) return null;
+      const row = await tx.booking.findUniqueOrThrow({
+        where: { id: bookingId },
         select: { holdExpiresAt: true, holdExtensions: true },
       });
       await tx.showSeat.updateMany({
@@ -1414,6 +1724,14 @@ export class BookingsService {
       });
       return row;
     });
+    if (!updated) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        `This hold has already been extended ${max} times, or is no longer waiting for payment. Complete the payment or start again.`,
+        HttpStatus.CONFLICT,
+        { maxHoldExtensions: max },
+      );
+    }
 
     return {
       holdExpiresAt: updated.holdExpiresAt,
@@ -1424,7 +1742,46 @@ export class BookingsService {
     };
   }
 
-  async applyCoupon(user: RequestUser | null, bookingId: string, code: string | null) {
+  /**
+   * Who may change an unpaid booking: its account, or - for a guest booking - the browser that
+   * created it.
+   *
+   * ── THE HOLE THIS CLOSES ───────────────────────────────────────────────────────────
+   * Both callers skipped the check whenever the booking had no account (`userId` null), on the
+   * old reasoning that a guest booking is "reached by its unguessable id". Booking ids are not a
+   * credential: they appear in URLs, in support threads and in screenshots. So any signed-in
+   * account could extend somebody else's guest hold indefinitely or re-price it with a code.
+   * A guest booking now needs its checkout session, verified by the router against the hash
+   * stored on the booking, whoever is signed in. A booking that belongs to an account still
+   * needs that account, and no longer accepts a caller with no account at all.
+   */
+  private assertMayChangeUnpaid(
+    user: RequestUser | null,
+    booking: { userId: string | null },
+    access: GuestMutationAccess | undefined,
+    message: string,
+  ): void {
+    if (booking.userId) {
+      if (!user || booking.userId !== user.id) {
+        throw new AppException(ErrorCodes.FORBIDDEN, message, HttpStatus.FORBIDDEN);
+      }
+      return;
+    }
+    if (!access?.guestSessionVerified) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'This booking was not started in this browser.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+  }
+
+  async applyCoupon(
+    user: RequestUser | null,
+    bookingId: string,
+    code: string | null,
+    access?: GuestMutationAccess,
+  ) {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
       include: {
@@ -1458,9 +1815,7 @@ export class BookingsService {
     if (!booking) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);
     }
-    if (user && booking.userId && booking.userId !== user.id) {
-      throw new AppException(ErrorCodes.FORBIDDEN, 'Forbidden.', HttpStatus.FORBIDDEN);
-    }
+    this.assertMayChangeUnpaid(user, booking, access, 'Forbidden.');
     if (booking.status !== BookingStatus.PENDING_PAYMENT) {
       throw new AppException(
         ErrorCodes.CONFLICT,
@@ -1552,6 +1907,16 @@ export class BookingsService {
       */
       admissionLinesFromItems(booking.items ?? [], booking.event),
       snapshotEffect,
+      /*
+        The platform fee policy from the SNAPSHOT, never a fresh lookup: a coupon must not
+        hand a booking a waiver created after it was priced, nor take away one that has since
+        been switched off. Terms never change after creation, so the row is what it meant.
+      */
+      {
+        pinned: booking.feePolicyId
+          ? await this.prisma.platformFeePolicy.findUnique({ where: { id: booking.feePolicyId } })
+          : null,
+      },
     );
 
     await this.prisma.$transaction(async (tx) => {
@@ -1569,6 +1934,16 @@ export class BookingsService {
           organizerFeeMinor: fees.organizerFeeMinor,
           taxMinor: fees.taxMinor,
           totalMinor: fees.totalMinor,
+          // Restated with the fee: the re-priced breakdown, or none when it is no longer per ticket.
+          platformFeeBreakdown:
+            platformFeeBreakdownData(fees).platformFeeBreakdown ?? Prisma.DbNull,
+          // The policy stays the one it was priced under; only its arithmetic is restated.
+          ...(booking.feePolicyId
+            ? {
+                baseBookingFeeMinor: fees.baseBookingFeeMinor ?? fees.bookingFeeMinor,
+                feeWaivedMinor: fees.feeWaivedMinor ?? 0,
+              }
+            : {}),
           // Re-priced from scratch, so any previous tax lines are replaced rather than
           // added to — leaving stale ones would double-count on the receipt.
           taxLines: {
@@ -1596,7 +1971,7 @@ export class BookingsService {
       });
     });
 
-    return { applied: Boolean(couponId), code: trimmed ?? null, fees };
+    return { applied: Boolean(couponId), code: trimmed ?? null, fees: buyerFees(fees) };
   }
 
   /**
@@ -1615,6 +1990,17 @@ export class BookingsService {
    * counted at confirmation, so concurrent unpaid bookings can each pass this check; making
    * the cap exact is the confirmation path's job, not this lookup's.
    */
+  /*
+    The platform-wide switch for discount codes (COUPONS_ENABLED). Off, every code is refused
+    with a plain reason and no discount is taken, the public offers list is empty, and
+    organizers cannot create new codes. It exists because a code with a redemption cap can be
+    over-redeemed when two checkouts race past the cap (the cap is checked at hold time and
+    counted at confirmation); until that is reserved atomically, production keeps codes off.
+  */
+  private couponsDisabled(): boolean {
+    return this.config?.get<string>('COUPONS_ENABLED') === 'false';
+  }
+
   private async resolveCoupon(
     code: string | undefined,
     subtotal: number,
@@ -1622,6 +2008,13 @@ export class BookingsService {
     currency: string,
   ): Promise<{ discountMinor: number; couponId: string | null; refusal?: string }> {
     if (!code) return { discountMinor: 0, couponId: null };
+    if (this.couponsDisabled()) {
+      return {
+        discountMinor: 0,
+        couponId: null,
+        refusal: 'Discount codes are not available right now.',
+      };
+    }
     const coupon = await this.prisma.coupon.findUnique({ where: { code } });
     const now = new Date();
     const valid =
@@ -1887,10 +2280,13 @@ export class BookingsService {
         Only bookings that reached the payment gateway are ever asked about, so an abandoned
         cart still costs no network call - see `needsProviderCheck`.
       */
+      let abandoned: AbandonedCheckoutEvidence | undefined;
       if (this.recovery) {
         if (options.consultProvider) {
-          const outcome = await this.recovery.guardExpiry(booking);
-          if (outcome !== 'release') continue;
+          const guard = await this.recovery.guardExpiryWithEvidence(booking);
+          if (guard.outcome !== 'release') continue;
+          // The provider's word that nobody paid: the PROCESSING payment closes with the booking.
+          abandoned = guard.abandoned;
         } else if (this.recovery.needsProviderCheck(booking)) {
           /*
             A caller that must not make a network call - `create()`, on the booking hot path -
@@ -1908,6 +2304,7 @@ export class BookingsService {
           booking,
           { inventory: this.inventory, addOnInventory: this.addOnInventory },
           now,
+          abandoned,
         ),
       );
       if (claimed) expired += 1;
@@ -1938,11 +2335,19 @@ export class BookingsService {
    * became instead.
    *
    * ── A PAYMENT ALREADY UNDER WAY ───────────────────────────────────────────────────
-   * An unopened payment (REQUIRES_PAYMENT) is failed with the booking. One already PROCESSING —
-   * a Razorpay order the buyer opened — is left as it is, and the booking is still cancelled:
-   * the buyer has asked to stop. If the gateway captures anyway, the confirm path finds a
-   * booking that can no longer be paid and records the capture as a finance discrepancy for a
-   * person to refund (`recordUnappliedCapture`), rather than issuing tickets for released seats.
+   * An unopened payment (REQUIRES_PAYMENT) is failed with the booking. One the buyer already
+   * took to the gateway (PROCESSING or AUTHORIZED, with a provider order) is NOT assumed failed:
+   * a cancel is not a payment failure. The provider is asked first, with a bounded timeout
+   * (`PendingPaymentRecoveryService.checkBeforeCancel`):
+   *   - it holds the buyer's money: the cancel is refused with BOOKING_PAYMENT_RECEIVED and the
+   *     capture is put through the confirmation path, so the booking confirms;
+   *   - it shows no payment: the booking is cancelled and the payment closed as FAILED /
+   *     CHECKOUT_CANCELLED in the same transaction;
+   *   - an attempt is still running, or there is no definite answer: the booking is cancelled
+   *     (the buyer asked to stop) and the payment stays open, awaiting reconciliation by
+   *     `CancelledCheckoutResolverService`.
+   * A capture that still lands after the cancel finds a booking that can no longer be paid and
+   * goes through the late-capture workflow (`recordUnappliedCapture`), which refunds it once.
    */
   async cancelUnpaid(
     user: RequestUser,
@@ -1950,7 +2355,10 @@ export class BookingsService {
   ): Promise<{ id: string; status: string; refundPending: false }> {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { items: true, payment: { select: { status: true } } },
+      include: {
+        items: true,
+        payment: { select: { status: true, provider: true, providerOrderId: true } },
+      },
     });
     if (!booking) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);
@@ -1967,6 +2375,7 @@ export class BookingsService {
     return this.releaseUnpaid(booking, {
       actorUserId: user.id,
       cancelledBy: 'BUYER',
+      consultProvider: true,
     });
   }
 
@@ -1995,7 +2404,10 @@ export class BookingsService {
   ): Promise<{ id: string; status: string; refundPending: false }> {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { items: true, payment: { select: { status: true } } },
+      include: {
+        items: true,
+        payment: { select: { status: true, provider: true, providerOrderId: true } },
+      },
     });
     if (!booking) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);
@@ -2013,7 +2425,11 @@ export class BookingsService {
         HttpStatus.FORBIDDEN,
       );
     }
-    return this.releaseUnpaid(booking, { actorUserId: null, cancelledBy: 'GUEST' });
+    return this.releaseUnpaid(booking, {
+      actorUserId: null,
+      cancelledBy: 'GUEST',
+      consultProvider: true,
+    });
   }
 
   /**
@@ -2048,22 +2464,70 @@ export class BookingsService {
       id: string;
       status: string;
       organizationId: string;
-      payment: { status: string } | null;
+      payment: { status: string; provider?: string; providerOrderId?: string | null } | null;
     },
     by: {
       actorUserId: string | null;
       cancelledBy: 'BUYER' | 'PLATFORM_STAFF' | 'GUEST' | 'COUNTER';
+      /** Ask the payment provider before cancelling. A counter sale has no gateway. */
+      consultProvider?: boolean;
     },
   ): Promise<{ id: string; status: string; refundPending: false }> {
     if (booking.status !== BookingStatus.PENDING_PAYMENT) {
       throw this.notCancellable(booking.status);
     }
 
+    /*
+      Before anything is released: did the buyer pay? Only asked when the checkout reached the
+      gateway, so a cart abandoned before the payment screen costs no network call.
+    */
+    let check: CancelCheck = { outcome: 'cancel' };
+    const payment = booking.payment;
+    if (
+      by.consultProvider &&
+      this.recovery &&
+      payment?.provider &&
+      this.recovery.needsCancelCheck({
+        provider: payment.provider,
+        status: payment.status,
+        providerOrderId: payment.providerOrderId ?? null,
+      })
+    ) {
+      check = await this.recovery.checkBeforeCancel({
+        id: booking.id,
+        payment: {
+          provider: payment.provider,
+          status: payment.status,
+          providerOrderId: payment.providerOrderId ?? null,
+        },
+      });
+    }
+    if (check.outcome === 'paid') {
+      await this.audit.record({
+        actorUserId: by.actorUserId,
+        organizationId: booking.organizationId,
+        action: 'BOOKING_CANCEL_REFUSED_PAID',
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: { cancelledBy: by.cancelledBy, providerRef: check.providerRef },
+      });
+      throw new AppException(
+        ErrorCodes.BOOKING_PAYMENT_RECEIVED,
+        'Your payment has gone through, so this booking cannot be cancelled now. It will be confirmed shortly.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
     const cancelled = await this.prisma.$transaction((tx) =>
-      cancelPendingBooking(tx, booking, {
-        inventory: this.inventory,
-        addOnInventory: this.addOnInventory,
-      }),
+      cancelPendingBooking(
+        tx,
+        booking,
+        {
+          inventory: this.inventory,
+          addOnInventory: this.addOnInventory,
+        },
+        check.noPayment,
+      ),
     );
     if (!cancelled) {
       // Lost the claim: something moved the booking between the read and the update.
@@ -2083,8 +2547,30 @@ export class BookingsService {
       metadata: {
         cancelledBy: by.cancelledBy,
         paymentStatus: booking.payment?.status ?? null,
+        ...(check.noPayment ? { paymentOutcome: 'CHECKOUT_CANCELLED' } : {}),
+        ...(check.awaiting ? { paymentOutcome: 'AWAITING_RECONCILIATION' } : {}),
       },
     });
+    if (check.awaiting && payment?.provider) {
+      /*
+        The pending reconciliation state: the payment stays PROCESSING / AUTHORIZED and this
+        entry says why. It is also attempt 1 of the resolver's bounded retries.
+      */
+      await this.audit.record({
+        actorUserId: by.actorUserId,
+        organizationId: booking.organizationId,
+        action: CHECKOUT_AWAITING_RECONCILIATION,
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: {
+          source: 'cancel',
+          provider: payment.provider,
+          providerOrderId: payment.providerOrderId ?? null,
+          verdict: check.awaiting.verdict,
+          reason: check.awaiting.reason.slice(0, 300),
+        },
+      });
+    }
     return { id: booking.id, status: BookingStatus.CANCELLED, refundPending: false };
   }
 
@@ -2155,10 +2641,17 @@ export class BookingsService {
   private assertOrganizerSelling(
     organization: { status?: string | null; name?: string | null } | null | undefined,
   ) {
-    if (organization?.status !== OrganizationStatus.SUSPENDED) return;
+    /*
+      Only an APPROVED organizer sells (organizations/public-organizer.ts). This refused
+      SUSPENDED only, so a pending or rejected organizer's published session could still be
+      booked by anybody holding its id, although no page lists it. Every caller selects
+      `status`; a status that was not loaded at all is not read as a refusal.
+    */
+    const status = organization?.status;
+    if (status == null || isPublicOrganizer(status)) return;
     throw new AppException(
-      ErrorCodes.CONFLICT,
-      `${organization.name ?? 'This organizer'} is not selling tickets at the moment. Please try again later.`,
+      ErrorCodes.ORGANIZER_NOT_SELLING,
+      `${organization?.name ?? 'This organizer'} is not selling tickets at the moment. Please try again later.`,
       HttpStatus.CONFLICT,
     );
   }
@@ -2267,6 +2760,11 @@ export class BookingsService {
             refundsEnabled: true,
             refundCutoffHours: true,
             refundPolicy: true,
+            // IN_PERSON, ONLINE or HYBRID: an ONLINE event's venue is a placeholder, and the
+            // booking page must say "Online" rather than print it.
+            attendanceMode: true,
+            // Who ran it: the confirmation offers to follow them. Public profile fields only.
+            organization: { select: { id: true, name: true } },
             // The venue's clock, for events that are not cinema showings — which is most
             // of them, and which the first pass at this missed entirely.
             // Name and city too: the confirmation said "Seat A4 - Screen 1" and never where.
@@ -2337,6 +2835,12 @@ export class BookingsService {
         sends somebody with two bookings in one city to the wrong one.
       */
       place: bookingPlace(booking),
+      /*
+        A payment that reached us after this booking ended, and what became of it (restored, or
+        refunded with a reference). The payment page reads it so a buyer whose money arrived
+        late is told it is safe, instead of only "your booking expired".
+      */
+      latePayment: await latePaymentForBooking(this.prisma, booking.id),
       tickets: booking.tickets.map((t) => ({
         ...t,
         seatLabel: t.seatLabel ?? (t.seat ? `${t.seat.row.label}${t.seat.label}` : null),
@@ -2381,6 +2885,22 @@ export class BookingsService {
     const data = rows.map((booking) => ({ ...booking, timeZone: bookingTimeZone(booking) }));
     return { data, meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
   }
+}
+
+/**
+ * The per-ticket fee snapshot for a booking row: the breakdown plus where the terms came from
+ * (the schedule's band, or a policy). Empty for every other fee, so nothing else is written.
+ */
+function platformFeeBreakdownData(fees: PricedFees): {
+  platformFeeBreakdown?: Prisma.InputJsonObject;
+} {
+  if (!fees.platformFeeBreakdown) return {};
+  return {
+    platformFeeBreakdown: {
+      ...fees.platformFeeBreakdown,
+      source: fees.appliedFeePolicy ? 'POLICY' : 'SCHEDULE',
+    },
+  };
 }
 
 /**

@@ -6,6 +6,8 @@
  * with no I/O in it.
  */
 
+import { LEGAL_ENTITIES, issuesTaxInvoices, type DocumentOperator } from '@eticketsgo/shared-types';
+
 export const RECEIPT_DOCUMENT_VERSION = 1;
 
 export type ReceiptKindName = 'RECEIPT' | 'TAX_INVOICE' | 'CREDIT_NOTE';
@@ -90,6 +92,68 @@ export interface ReceiptFeeParts {
   paymentFeeMinor: number;
 }
 
+/**
+ * The platform fee, and the tax on it, as the PLATFORM's supply rather than the organizer's.
+ *
+ * ── WHY A SECTION OF ITS OWN ───────────────────────────────────────────────────────
+ * The document's `seller` is the organizer: they sold the ticket. The booking and payment
+ * fees are a different supply by a different company - the DeepTrics entity that operates
+ * ETicketsGo - and so is the tax levied on them (`basis: 'FEES'`). Printing that tax among
+ * the organizer's lines put GST the organizer never charged, and does not owe, under the
+ * organizer's name and registration (AR-57). This section names the platform as the seller
+ * of the fee and carries the fee's own tax lines.
+ *
+ * ── WHAT DID NOT MOVE ──────────────────────────────────────────────────────────────
+ * `taxLines` and `totals` still describe the whole order: they are what the buyer paid, what
+ * the Receipt row's money columns hold, and what the tax report sums. This section is the
+ * attribution of part of that money, not new money.
+ *
+ * Present only when the order carries tax on its fee. With no fee tax there is nothing
+ * misattributed, so a document issued with tax off is exactly what it was before this.
+ */
+export interface ReceiptPlatformFee {
+  /** The platform's operating company, frozen at issue like `operator`. */
+  seller: {
+    legalName: string;
+    country: string;
+    /** The entity's GSTIN or equivalent, when the registry records one. */
+    taxRegistrationNumber: string | null;
+  };
+  /** The fee the customer bears, as in `totals.feeMinor`. Negative on a credit note. */
+  feeMinor: number;
+  /** The tax lines levied on the fee: the `basis: 'FEES'` lines of `taxLines`. */
+  taxLines: ReceiptTaxLine[];
+  /** Fee plus the fee tax ADDED to it: what the fee cost the buyer. Negative on a credit note. */
+  totalMinor: number;
+}
+
+/**
+ * The platform-fee section for a document, or undefined when the fee carries no tax.
+ *
+ * Pure, so the sale document and both kinds of credit note build it the same way.
+ */
+export function platformFeeSection(
+  taxLines: readonly ReceiptTaxLine[],
+  feeMinor: number,
+  operator: DocumentOperator | undefined,
+): ReceiptPlatformFee | undefined {
+  const feeTaxLines = taxLines.filter((l) => l.basis === 'FEES');
+  if (feeTaxLines.length === 0 || !operator) return undefined;
+  const addedFeeTaxMinor = feeTaxLines
+    .filter((l) => l.inclusive !== true)
+    .reduce((sum, l) => sum + l.amountMinor, 0);
+  return {
+    seller: {
+      legalName: operator.legalName,
+      country: operator.country,
+      taxRegistrationNumber: LEGAL_ENTITIES[operator.country]?.taxId ?? null,
+    },
+    feeMinor,
+    taxLines: feeTaxLines,
+    totalMinor: feeMinor + addedFeeTaxMinor,
+  };
+}
+
 export interface ReceiptDocument {
   version: number;
   kind: ReceiptKindName;
@@ -115,6 +179,19 @@ export interface ReceiptDocument {
   /** Set on a credit note: the number of the sale document it reverses. */
   reverses?: { number: string; issuedAt: string } | null;
   reason?: string | null;
+  /**
+   * The DeepTrics company that operates ETicketsGo for this sale, frozen at issue.
+   *
+   * The SELLER above is the organizer; this is the platform, printed as one line in the
+   * footer. Optional, because every document issued before it existed has none, and those
+   * keep rendering exactly as they were issued: the field is never back-filled.
+   */
+  operator?: DocumentOperator;
+  /**
+   * The platform fee and its tax, attributed to the platform as their seller. Absent when the
+   * fee carries no tax, and on every document issued before AR-57.
+   */
+  platformFee?: ReceiptPlatformFee;
 }
 
 export interface BuildReceiptInput {
@@ -132,6 +209,8 @@ export interface BuildReceiptInput {
   feeParts?: ReceiptFeeParts;
   reverses?: { number: string; issuedAt: Date } | null;
   reason?: string | null;
+  operator?: DocumentOperator;
+  platformFee?: ReceiptPlatformFee;
 }
 
 /**
@@ -146,9 +225,21 @@ export interface BuildReceiptInput {
  * TaxRule configuration and nothing else.
  */
 export function resolveSaleKind(
-  seller: Pick<ReceiptSeller, 'taxRegistrationNumber'>,
+  seller: Pick<ReceiptSeller, 'taxRegistrationNumber'> & {
+    taxRegistrationKind?: string | null;
+    address?: { country: string | null } | null;
+  },
 ): ReceiptKindName {
-  return seller.taxRegistrationNumber?.trim() ? 'TAX_INVOICE' : 'RECEIPT';
+  /*
+    Only where the country HAS tax invoices. In the US an EIN identifies a business for income
+    tax; it is not a sales-tax registration and makes nothing a "tax invoice", so a US sale is a
+    receipt with the EIN printed on it (owner decision, 2026-11-04). India's GST invoice is
+    unchanged. Decided at issue time only: documents already issued keep their kind and number.
+  */
+  if (!seller.taxRegistrationNumber?.trim()) return 'RECEIPT';
+  return issuesTaxInvoices(seller.address?.country, seller.taxRegistrationKind)
+    ? 'TAX_INVOICE'
+    : 'RECEIPT';
 }
 
 /**
@@ -164,7 +255,12 @@ function buildNotes(input: BuildReceiptInput): string[] {
   if (input.taxLines.length === 0) {
     notes.push('No tax was charged on this sale.');
   }
-  if (input.kind !== 'CREDIT_NOTE' && !input.seller.taxRegistrationNumber?.trim()) {
+  if (
+    input.kind !== 'CREDIT_NOTE' &&
+    !input.seller.taxRegistrationNumber?.trim() &&
+    // Where no tax invoice exists, saying this is "not a tax invoice" only confuses the buyer.
+    issuesTaxInvoices(input.seller.address.country, input.seller.taxRegistrationKind)
+  ) {
     notes.push('The seller has not recorded a tax registration, so this is not a tax invoice.');
   }
   if (input.kind === 'CREDIT_NOTE') {
@@ -193,6 +289,9 @@ export function buildReceiptDocument(input: BuildReceiptInput): ReceiptDocument 
       ? { number: input.reverses.number, issuedAt: input.reverses.issuedAt.toISOString() }
       : null,
     reason: input.reason ?? null,
+    ...(input.operator ? { operator: input.operator } : {}),
+    // Only when present, so a document with no fee tax is byte-for-byte what it was.
+    ...(input.platformFee ? { platformFee: input.platformFee } : {}),
   };
 }
 

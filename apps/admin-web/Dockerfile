@@ -9,7 +9,7 @@
 ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api
 
 # ---------- Stage 1: deps ----------
-FROM node:20-alpine AS deps
+FROM node:24.22.2-alpine AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
@@ -32,13 +32,18 @@ RUN npm ci
 FROM deps AS build
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# Report-only Content-Security-Policy is baked into the build (next.config headers): on only where set.
+ARG CSP_REPORT_ONLY=
+ENV CSP_REPORT_ONLY=${CSP_REPORT_ONLY}
+ARG CSP_IMG_ORIGINS=
+ENV CSP_IMG_ORIGINS=${CSP_IMG_ORIGINS}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY . .
 RUN npx turbo run build --filter=@eticketsgo/admin-web
 
 # ---------- Stage 3: runtime (standalone) ----------
-FROM node:20-alpine AS runtime
+FROM node:24.22.2-alpine AS runtime
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
@@ -56,6 +61,6 @@ ENV PORT=3002
 ENV HOSTNAME=0.0.0.0
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3002').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3002/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "apps/admin-web/server.js"]

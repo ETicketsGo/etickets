@@ -29,6 +29,17 @@ export interface CreatePaymentInput {
   metadata?: Record<string, string>;
   /** Human-readable line-item label for the hosted checkout. */
   description?: string;
+  /**
+   * When the provider's checkout must stop accepting payment. Providers with a floor (Stripe
+   * Checkout: 30 minutes) are given a value that already respects it; the hold itself is
+   * enforced by closing the checkout when the hold lapses. See payments/checkout-expiry.ts.
+   */
+  expiresAt?: Date;
+  /**
+   * The buyer is in the native app: return them through the app-return route rather than
+   * leaving them on the website. Never changes what is charged or how payment is confirmed.
+   */
+  returnToApp?: boolean;
 }
 
 export interface PaymentIntent {
@@ -36,6 +47,12 @@ export interface PaymentIntent {
   /** URL/redirect or client secret the frontend uses to complete payment. */
   clientActionUrl: string;
   status: 'REQUIRES_PAYMENT';
+  /**
+   * The provider-side checkout that can be asked about and closed later (a Stripe Checkout
+   * Session id). Stored as `Payment.providerOrderId`, which is what lets the hold expiry close
+   * and consult the checkout instead of releasing the stock blind.
+   */
+  providerOrderId?: string;
 }
 
 export interface WebhookInput {
@@ -56,6 +73,18 @@ export interface PaymentEvent {
   providerRef: string;
   bookingId: string;
   amountMinor: number;
+  /**
+   * ISO-4217 code of the money the provider actually took, when the provider says (Razorpay's
+   * `payment.entity.currency`, Stripe's session / PaymentIntent `currency`). The mock and the
+   * free and cash paths do not set it, and an absent currency is not checked. When present it
+   * must equal the booking's currency, or the booking is not confirmed (PaymentsService.confirm).
+   */
+  currency?: string;
+  /**
+   * The checkout this payment was made through, when the provider reports it (Stripe Checkout
+   * Session events). Must be the checkout the booking opened (PaymentsService.confirm).
+   */
+  checkoutSessionId?: string;
   /**
    * Why a `payment.failed` failed, when the provider said. `reason` is ours and is what the
    * buyer is told; `providerCode` is the provider's own token (e.g.
@@ -141,6 +170,27 @@ export interface PaymentStatusResult {
   status: PaymentLifecycleStatus;
   amountMinor: number;
   currency: string;
+  /**
+   * The provider's own status word, where it carries more than `status` can. Razorpay's
+   * `created` (a UPI request sent to the buyer's app and not yet answered) maps to
+   * REQUIRES_PAYMENT, and the expiry guard needs to tell it apart from no attempt at all.
+   */
+  rawStatus?: string;
+  /** The provider order this payment was made against - proof it belongs to our checkout. */
+  orderId?: string | null;
+  /** When the provider created the payment attempt. */
+  createdAt?: Date | null;
+}
+
+/** One provider order, as `findOrdersByReceipt` reports it. Identifiers and money only. */
+export interface ProviderOrderRecord {
+  orderId: string;
+  amountMinor: number;
+  currency: string;
+  /** The provider's word: Razorpay `created` | `attempted` | `paid`. */
+  status: string;
+  receipt: string | null;
+  createdAt: Date | null;
 }
 
 export interface CaptureInput {
@@ -411,6 +461,18 @@ export interface PaymentProvider {
   cancel?(input: CancelInput): Promise<PaymentStatusResult>;
   getPayment?(providerRef: string): Promise<PaymentStatusResult>;
   /**
+   * The URL of a checkout that is still open and payable, or null when it is not (completed,
+   * expired, unknown). Lets a repeated "pay" resume the same checkout instead of opening a
+   * second payable one for the same booking.
+   */
+  resumeCheckout?(orderId: string): Promise<string | null>;
+  /**
+   * Close a checkout so it can no longer be paid. `closed`: it was open and is now closed.
+   * `not_open`: it had already completed or expired - the caller must look at what happened.
+   * Throws when the provider cannot be reached; callers treat that as "unknown".
+   */
+  closeOrder?(orderId: string): Promise<'closed' | 'not_open'>;
+  /**
    * Every payment the provider has recorded against an ORDER.
    *
    * Distinct from `getPayment`, and the distinction is the whole point: before a webhook
@@ -421,6 +483,15 @@ export interface PaymentProvider {
    * return an empty list, because "no" and "I cannot say" must not be confused.
    */
   findOrderPayments?(orderId: string): Promise<PaymentStatusResult[]>;
+  /**
+   * Every order the provider holds under our receipt (the booking id), newest first.
+   *
+   * The reconciliation read after an order creation whose answer was lost: the call may have
+   * created an order we never heard about, and a retry must reuse it rather than open a second
+   * one. Throws when the provider cannot answer - an empty list means "no order", and must never
+   * stand in for "could not ask".
+   */
+  findOrdersByReceipt?(receipt: string): Promise<ProviderOrderRecord[]>;
   getRefund?(refundRef: string): Promise<RefundResult>;
   /**
    * Every refund the provider holds against a payment (`paymentRef` is what `refund` takes).

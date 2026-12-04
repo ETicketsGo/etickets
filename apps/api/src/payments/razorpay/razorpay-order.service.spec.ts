@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+import { PaymentErrorCode, PaymentProviderError } from '../domain/payment-errors';
 import { RazorpayOrderService, type RazorpayBookingContext } from './razorpay-order.service';
 import type { MarketplaceSplit } from '@eticketsgo/shared-types';
 
@@ -67,17 +69,74 @@ function makeService(opts: {
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const methods = { upiEnabled: jest.fn().mockResolvedValue(opts.upiEnabled ?? false) };
+  // Always a fresh attempt: these tests are about the payload, not about duplicates (see
+  // order-attempts/order-attempts.spec.ts for those).
+  const attemptsService = {
+    acquire: jest.fn(async () => ({
+      kind: 'fresh',
+      attempt: { id: 'att_1', idempotencyKey: 'ord_b1_1', createdAt: new Date() },
+    })),
+    resolveCreated: jest.fn(
+      async (_a: unknown, _o: string, _p: string, store: (tx: unknown) => Promise<unknown>) => {
+        await store(prisma);
+        return true;
+      },
+    ),
+    markUncertain: jest.fn(),
+    markRejected: jest.fn(),
+    adoptLegacyNote: jest.fn(),
+  };
   const service = new RazorpayOrderService(
     prisma as never,
     resolver as never,
     config as never,
     audit as never,
     methods as never,
+    attemptsService as never,
   );
-  return { service, prisma, provider, createPayment, updates, attempts, methods };
+  return { service, prisma, provider, createPayment, updates, attempts, methods, attemptsService };
 }
 
 describe('RazorpayOrderService.createOrder', () => {
+  it('a provider failure is logged as one line, answered as unconfirmed, and only marks the attempt', async () => {
+    const { service, createPayment, updates, attemptsService } = makeService({
+      payment: { status: 'REQUIRES_PAYMENT' },
+    });
+    const failure = new PaymentProviderError(
+      PaymentErrorCode.PROVIDER_UNAVAILABLE,
+      'Razorpay could not be reached to create the order.',
+      'razorpay',
+      new TypeError("Cannot read properties of undefined (reading 'status')"),
+    );
+    createPayment.mockRejectedValueOnce(failure);
+    const errorSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(service.createOrder(booking, split, {})).rejects.toMatchObject({
+        code: 'PAYMENT_SETUP_UNCONFIRMED',
+      });
+      // No payment write at all: the attempt row records that the outcome is unknown.
+      expect(updates).toEqual([]);
+      expect(attemptsService.markUncertain).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'att_1' }),
+        'PROVIDER_UNAVAILABLE',
+      );
+      const lines = errorSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
+      expect(lines).toEqual([
+        expect.objectContaining({
+          event: 'payment_provider_call_failed',
+          provider: 'razorpay',
+          operation: 'createOrder',
+          bookingId: 'b1',
+          errorCode: 'PROVIDER_UNAVAILABLE',
+          errorName: 'TypeError',
+        }),
+      ]);
+      expect(JSON.stringify(lines)).not.toContain('asha@example.test');
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('creates an Order and stores the split, provider, and order id (no PII in payload notes)', async () => {
     const { service, updates, createPayment } = makeService({
       payment: { status: 'REQUIRES_PAYMENT' },
@@ -244,5 +303,37 @@ describe('the Razorpay contact prefill', () => {
     const out = await service.createOrder(booking, split, { eventId: 'e1', organizerId: 'org1' });
     expect(out.razorpay.orderId).toBe('order_new');
     expect(out.razorpay.prefill).not.toHaveProperty('contact');
+  });
+});
+
+/*
+  2026-11-25: Checkout was opened with no timeout and paid 3.5 minutes after the hold lapsed.
+  It now carries the hold's remaining time, and no order is created with too little left.
+*/
+describe('RazorpayOrderService: the checkout closes before the seats do', () => {
+  it('passes the remaining hold, less the safety margin, as Checkout timeout', async () => {
+    const { service } = makeService({ payment: { status: 'REQUIRES_PAYMENT' } });
+    const holdExpiresAt = new Date(Date.now() + 600_000);
+    const out = await service.createOrder({ ...booking, holdExpiresAt }, split, {});
+    expect(out.razorpay.timeoutSeconds).toBeGreaterThanOrEqual(568);
+    expect(out.razorpay.timeoutSeconds).toBeLessThanOrEqual(570);
+    expect(out.razorpay.holdExpiresAt).toBe(holdExpiresAt.toISOString());
+  });
+
+  it('refuses to open an order with under a minute and a half left, before any provider call', async () => {
+    const { service, createPayment } = makeService({ payment: { status: 'REQUIRES_PAYMENT' } });
+    await expect(
+      service.createOrder({ ...booking, holdExpiresAt: new Date(Date.now() + 80_000) }, split, {}),
+    ).rejects.toMatchObject({ code: 'BOOKING_EXPIRED' });
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('refuses the retry-safe path too: an open order is not handed out with no time left', async () => {
+    const { service } = makeService({
+      payment: { status: 'PROCESSING', providerOrderId: 'order_old' },
+    });
+    await expect(
+      service.createOrder({ ...booking, holdExpiresAt: new Date(Date.now() + 10_000) }, split, {}),
+    ).rejects.toMatchObject({ code: 'BOOKING_EXPIRED' });
   });
 });

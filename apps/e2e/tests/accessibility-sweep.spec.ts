@@ -37,6 +37,13 @@ const CUSTOMER_PUBLIC = [
   '/docs',
   '/docs/api',
   '/events',
+  /*
+    City landing pages (/events/<country code>/<city>): two seeded Indian cities, so both the
+    list and the few-or-no-events (noindex) state are scanned, whichever the seed leaves each
+    in. A city with no venue at all is a 404, which the not-found routes already cover.
+  */
+  '/events/in/bengaluru',
+  '/events/in/mumbai',
   '/explore',
   '/faq',
   '/features',
@@ -79,12 +86,15 @@ const ORGANIZER_ROUTES = [
   '/organizer/movies',
   '/organizer/cinemas',
   '/organizer/promotions',
+  '/organizer/audience',
+  '/organizer/campaigns',
+  '/organizer/campaigns/analytics',
   '/organizer/payouts',
   '/organizer/receipts',
   '/organizer/refunds',
   '/organizer/notifications',
   '/organizer/team',
-  '/organizer/premium',
+  '/organizer/billing',
   '/organizer/help',
   '/organizer/settings',
 ];
@@ -92,6 +102,7 @@ const ORGANIZER_ROUTES = [
 const ADMIN_ROUTES = [
   '/admin',
   '/admin/organizers',
+  '/admin/campaigns',
   '/admin/events',
   '/admin/movies',
   '/admin/users',

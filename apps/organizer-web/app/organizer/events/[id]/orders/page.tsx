@@ -24,6 +24,7 @@ import {
 import { useOrg } from '@/components/org-context';
 import { timeAtVenue } from '@/components/events/event-list-model';
 import { cashPaymentLabel } from '@/lib/booking-status';
+import { PAYMENT_OUTCOME_LABELS, outcomeNeedsExplaining } from '@eticketsgo/shared-types';
 
 /* The filter in the words the table's own status pills use, not the stored names. */
 const STATUSES: { value: string; label: string }[] = [
@@ -42,7 +43,20 @@ const STATUSES: { value: string; label: string }[] = [
 function PaymentCell({ order }: { order: OrderRow }) {
   const cash = cashPaymentLabel(order);
   if (cash) return <span className="whitespace-nowrap text-sm text-text-primary">{cash}</span>;
-  return order.paymentStatus ? <StatusBadge status={order.paymentStatus} /> : <span>-</span>;
+  if (!order.paymentStatus) return <span>-</span>;
+  /*
+    FAILED also means "nobody paid" (the hold ran out, or the buyer cancelled) and "paid late,
+    refunded" (ADR-055). Those are not a failed card, so the order says which it was.
+  */
+  const outcome = order.paymentOutcome;
+  if (outcome && outcomeNeedsExplaining(order.paymentStatus, outcome)) {
+    return (
+      <span className="whitespace-nowrap text-sm text-text-primary">
+        {PAYMENT_OUTCOME_LABELS[outcome]}
+      </span>
+    );
+  }
+  return <StatusBadge status={order.paymentStatus} />;
 }
 
 export default function OrdersTab() {

@@ -5,7 +5,9 @@ import { usePathname } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronsLeft, ChevronsRight, LogOut, Menu, Plus, X, type LucideIcon } from 'lucide-react';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -13,11 +15,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { useAuthUser, useLogout } from './hooks';
+import { useAuthUser, useHydrated, useLogout } from './hooks';
 import { apiAssetUrl } from './api';
+import { SIDEBAR_COLLAPSED_COOKIE } from './shell-preferences';
 import { Wordmark, WordmarkMonogram } from './wordmark';
 import { consolePageTitle, navCurrentLabel, visibleNav, type NavItem } from './nav';
 import { IconButton } from './primitives';
+import { ConsoleAccountMenu, type ConsoleAccountLink } from './console-account-menu';
 import { brandButtonClasses } from './brand';
 import {
   NavRail,
@@ -35,6 +39,32 @@ import {
  * a preference that cannot be read is not worth failing a page over.
  */
 const SIDEBAR_KEY = 'etg_sidebar_collapsed';
+
+/** What the server read from `SIDEBAR_COLLAPSED_COOKIE`; see shell-preferences.ts. */
+const ServerCollapsedContext = createContext(false);
+export function SidebarPreferenceProvider({
+  collapsed,
+  children,
+}: {
+  collapsed: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ServerCollapsedContext.Provider value={collapsed}>{children}</ServerCollapsedContext.Provider>
+  );
+}
+
+/** Mirrors the stored choice into the cookie the server reads, only when they differ. */
+function syncCollapsedCookie(value: boolean): void {
+  try {
+    const want = `${SIDEBAR_COLLAPSED_COOKIE}=${value ? '1' : '0'}`;
+    if (document.cookie.split('; ').includes(want)) return;
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${want}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+  } catch {
+    /* the server keeps drawing it open; the effect below still folds it */
+  }
+}
 function readCollapsed(): boolean {
   try {
     return typeof window !== 'undefined' && window.localStorage.getItem(SIDEBAR_KEY) === '1';
@@ -48,6 +78,7 @@ function writeCollapsed(value: boolean): void {
   } catch {
     /* not saved; the sidebar still works for this visit */
   }
+  syncCollapsedCookie(value);
 }
 
 /**
@@ -165,9 +196,10 @@ export interface ShellAction {
  * ── THE TOP BAR ────────────────────────────────────────────────────────────────────
  * Left to right: the workspace masthead (an organization's own name and logo; admin has
  * none), "Find a page" (quick navigation, Ctrl/Cmd+K), then the one primary action, the
- * notifications bell, `headerAccessory` (the appearance switch), the person with their role,
- * and Sign out. Only the masthead and the search field are flexible: they truncate, and
- * everything else keeps its size, so nothing can overlap at any width
+ * notifications bell, `headerAccessory` (the appearance switch), then the account: the avatar
+ * and address, opening a menu with the role and Sign out (`console-account-menu.tsx`). Only
+ * the masthead and the search field are flexible: they truncate, and everything else keeps its
+ * size, so nothing can overlap at any width
  * (`console-header-long-names.spec.ts`, `shell-header-overlap.spec.ts`).
  *
  * ── WHO SEES WHAT ──────────────────────────────────────────────────────────────────
@@ -189,6 +221,8 @@ export function AppShell({
   primaryAction,
   notifications,
   accountRole,
+  accountDetails,
+  accountLinks,
   sidebarNotice,
   navLabel = 'Main',
   drawerLabel = 'Navigation',
@@ -213,8 +247,12 @@ export function AppShell({
   primaryAction?: ShellAction | null;
   /** The notifications control (`NotificationsButton`), from `sm` up, where the app has one. */
   notifications?: ReactNode;
-  /** The line under the person's name. Defaults to their platform role. */
+  /** The role beside the address and in the account menu. Defaults to the platform role. */
   accountRole?: string | null;
+  /** More in the account menu, under the role: see `ConsoleAccountMenu`. */
+  accountDetails?: ReactNode | ((close: () => void) => ReactNode);
+  /** The account's own pages in the account menu ("Account security"). */
+  accountLinks?: ConsoleAccountLink[];
   /** A notice above the sidebar's list (desk only): see `ShellNotice`. */
   sidebarNotice?: ShellNotice | null;
   /** The accessible name of the navigation landmark ("Main" for organizers, "Admin"). */
@@ -241,11 +279,20 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   /*
-    Read after mount, not during render: the server has no localStorage, and a sidebar that
-    rendered collapsed on the server and expanded on the client would be a hydration error.
+    The server cannot read localStorage, so it draws what the cookie the shell keeps beside it
+    says (`SIDEBAR_COLLAPSED_COOKIE`, handed down by the root layout) and hydration starts from
+    the same answer. localStorage stays the truth: read after mount, it wins, and the cookie is
+    brought in line for the next load (a choice made before the cookie existed folds once more).
+    A shell mounted AFTER hydration reads it at once.
   */
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => setCollapsed(readCollapsed()), []);
+  const serverCollapsed = useContext(ServerCollapsedContext);
+  const hydrated = useHydrated();
+  const [collapsed, setCollapsed] = useState(() => (hydrated ? readCollapsed() : serverCollapsed));
+  useEffect(() => {
+    const stored = readCollapsed();
+    setCollapsed(stored);
+    syncCollapsedCookie(stored);
+  }, []);
   const toggleCollapsed = () =>
     setCollapsed((c) => {
       writeCollapsed(!c);
@@ -456,36 +503,28 @@ export function AppShell({
             )}
             {notifications && <div className="hidden sm:flex">{notifications}</div>}
             {headerAccessory}
-            {user && (
+            {user ? (
               <>
                 <span aria-hidden className={`mx-1 hidden h-6 w-px lg:block ${c.divider}`} />
-                <div className={`flex items-center ${desk ? 'gap-3' : 'gap-2.5'}`}>
-                  <div
-                    className={`hidden h-9 w-9 shrink-0 items-center justify-center rounded-full sm:flex ${c.avatar}`}
-                    aria-hidden
-                  >
-                    {initials(user.fullName)}
-                  </div>
-                  {/*
-                    Capped and truncated, like the masthead: a long name is the other way the
-                    top bar used to push its own controls into each other. The address is in
-                    `title`, so the role can have the second line. The desk names the person from
-                    `xl` only: at 1024px the avatar says who, and the room goes to the action.
-                  */}
-                  <div
-                    data-testid="account-name"
-                    className={`hidden min-w-0 max-w-[9rem] xl:max-w-[12rem] ${desk ? 'xl:block' : 'lg:block'}`}
-                    title={[user.fullName, user.email].filter(Boolean).join(', ')}
-                  >
-                    <p className={`truncate leading-tight ${c.accountName}`}>{user.fullName}</p>
-                    <p className={`truncate leading-tight ${c.accountRole}`}>
-                      {role ?? user.email}
-                    </p>
-                  </div>
-                </div>
+                {/*
+                  The account: the avatar, the address on a wide screen, and a menu with the
+                  name, the role held here, the app's own details and Sign out. On a phone it is
+                  the avatar alone, and the menu opens on a tap.
+                */}
+                <ConsoleAccountMenu
+                  user={user}
+                  role={role}
+                  details={accountDetails}
+                  links={accountLinks}
+                  onSignOut={logout}
+                  appearance={desk ? 'desk' : 'classic'}
+                />
               </>
-            )}
-            {desk ? (
+            ) : desk ? (
+              /*
+                Until "who am I" answers there is nobody to name, but the way out stays: the same
+                Sign out the menu holds.
+              */
               <button
                 type="button"
                 onClick={logout}
@@ -756,9 +795,6 @@ const CLASSIC = {
   mastheadName:
     'font-display text-[0.9375rem] font-bold tracking-tight text-text-primary sm:text-[1.0625rem]',
   divider: 'bg-border',
-  avatar: 'bg-tint-primary text-[0.8125rem] font-semibold text-action-primary',
-  accountName: 'text-ui font-semibold text-text-primary',
-  accountRole: 'text-micro text-text-muted',
   aside: 'bg-nav text-nav-foreground',
   asideWidth: 'w-shell-sidebar',
   asideBorder: 'border-nav-border',
@@ -778,9 +814,6 @@ const DESK: Record<keyof typeof CLASSIC, string> = {
     'rounded-brand-control bg-brand-ink font-brand-display text-[0.8125rem] font-bold text-brand-canvas',
   mastheadName: 'text-brand-ui font-semibold text-brand-ink sm:text-brand-body sm:font-semibold',
   divider: 'bg-brand-line',
-  avatar: 'border border-brand-line bg-brand-surface text-brand-meta font-semibold text-brand-ink',
-  accountName: 'text-brand-ui font-semibold text-brand-ink',
-  accountRole: 'text-brand-meta text-brand-ink-3',
   // 232px: the specimen's sidebar; the page gets the rest of a 1024px laptop.
   aside: 'border-r border-brand-line bg-brand-canvas text-brand-ink',
   asideWidth: 'w-[14.5rem]',

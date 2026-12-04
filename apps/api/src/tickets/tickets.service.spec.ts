@@ -2,6 +2,7 @@ import { TicketsService } from './tickets.service';
 import { QrService } from './qr.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RequestUser } from '../common/decorators';
+import { organizerStatusFilters } from '../organizations/test-support/organizer-status-filter';
 
 const USER: RequestUser = {
   id: 'user-1',
@@ -64,6 +65,29 @@ describe('TicketsService.wallet', () => {
     // rather than assuming it away.
     expect(t.qrDataUrl).not.toBeNull();
     expect(t.qrDataUrl!.startsWith('data:image/png')).toBe(true);
+  });
+
+  it('sends no venue for an ONLINE event, only its mode, so no ticket prints a placeholder place', async () => {
+    const base = row();
+    const online = row({
+      eventSession: {
+        ...base.eventSession,
+        event: {
+          ...base.eventSession.event,
+          attendanceMode: 'ONLINE',
+          venue: { name: 'Webinar placeholder', city: 'Boise' },
+        },
+      },
+    });
+    const { svc, findMany } = setup([online, row()]);
+    const [o, inPerson] = await svc.wallet(USER);
+    expect(o.venueName).toBeNull();
+    expect(o.attendanceMode).toBe('ONLINE');
+    // An in-person ticket keeps its real venue.
+    expect(inPerson.venueName).toBe('Hall A');
+    expect(inPerson.attendanceMode).toBe('IN_PERSON');
+    // And the mode is actually asked of the database.
+    expect(JSON.stringify(findMany.mock.calls[0][0])).toContain('"attendanceMode":true');
   });
 
   it('falls back to a derived short code when no reference is set (legacy booking)', async () => {
@@ -280,5 +304,42 @@ describe('TicketsService — a transferred ticket', () => {
         some: { kind: 'TRANSFER', status: 'ACCEPTED', acceptedByUserId: 'user-2' },
       },
     });
+  });
+});
+
+/*
+  Owner rule (2026-12): a suspended organizer is hidden from the public, but their customers keep
+  their tickets. The wallet, the ticket page and a guest's tickets are read by owner or booking,
+  never through the public catalogue, and none of them may start filtering on the organizer's
+  status - a ticket bought before a suspension still has to get its holder through the door
+  (whether the organizer can still scan it is the check-in rule, unchanged here).
+*/
+describe("TicketsService - a suspended organizer's customers keep their tickets", () => {
+  const suspended = () => {
+    const base = row();
+    return row({
+      eventSession: {
+        ...base.eventSession,
+        event: { ...base.eventSession.event, organization: { status: 'SUSPENDED' } },
+      },
+    });
+  };
+
+  it('the wallet still lists the ticket with its QR, and no query asks about the organizer', async () => {
+    const { svc, findMany } = setup([suspended()]);
+    const [t] = await svc.wallet(USER);
+    expect(t.qrDataUrl).not.toBeNull();
+    expect(organizerStatusFilters({ findMany })).toEqual([]);
+  });
+
+  it('a guest booking link still returns the tickets with their QR', async () => {
+    const guestRow = row({ booking: { reference: 'ETG-IND-2026-000043', userId: null } });
+    const { svc, findMany } = setup([
+      { ...suspended(), booking: guestRow.booking, attendeeUserId: null } as never,
+    ]);
+    const tickets = await svc.ticketsForGuestBooking('bk_abc123DEF');
+    expect(tickets).toHaveLength(1);
+    expect(tickets[0].qrDataUrl).not.toBeNull();
+    expect(organizerStatusFilters({ findMany })).toEqual([]);
   });
 });

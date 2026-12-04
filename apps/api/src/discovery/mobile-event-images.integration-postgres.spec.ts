@@ -74,7 +74,7 @@ describe('integration-real-postgres: event pictures on the endpoints the app rea
     }
 
     const org = await db!.organization.create({
-      data: { name: `Mobile ${suffix}`, slug: `mobile-${suffix}` },
+      data: { name: `Mobile ${suffix}`, slug: `mobile-${suffix}`, status: 'APPROVED' },
     });
     orgId = org.id;
     const venue = await db!.venue.create({

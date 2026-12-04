@@ -8,6 +8,8 @@ import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { RazorpayWebhookProcessor } from './razorpay-webhook.processor';
 import { OpsAlertService } from '../../ops/alerts/ops-alert.service';
 import { webhookSignatureAlert } from '../../ops/alerts/ops-alert-messages';
+import { isUniqueViolation } from '../../events/request-key';
+import { redactProviderPayload } from '../webhooks/payload-redaction';
 
 const PROVIDER = 'razorpay';
 
@@ -88,7 +90,11 @@ export class RazorpayWebhookService {
       return { received: true, duplicate: true };
     }
 
-    const data = { account: envelope.account ?? null, object: envelope.object };
+    // Stored without the payer: see payload-redaction.ts. The processor reads this copy.
+    const data = redactProviderPayload({
+      account: envelope.account ?? null,
+      object: envelope.object,
+    });
     const record = existing
       ? await this.prisma.webhookEvent.update({
           where: { id: existing.id },
@@ -99,16 +105,32 @@ export class RazorpayWebhookService {
             payload: data as object,
           },
         })
-      : await this.prisma.webhookEvent.create({
-          data: {
-            provider: PROVIDER,
-            providerEventId,
-            eventType: envelope.type,
-            payloadHash,
-            payload: data as object,
-            processingStatus: WebhookProcessingStatus.RECEIVED,
-          },
-        });
+      : await this.prisma.webhookEvent
+          .create({
+            data: {
+              provider: PROVIDER,
+              providerEventId,
+              eventType: envelope.type,
+              payloadHash,
+              payload: data as object,
+              processingStatus: WebhookProcessingStatus.RECEIVED,
+            },
+          })
+          .catch((err: unknown) => {
+            /*
+              The same event delivered twice AT ONCE (Razorpay and Stripe both retry, and with
+              two API replicas each copy can land on a different one): both read "no row", and
+              the second insert hits the (provider, providerEventId) unique key. The first insert
+              won and will be processed; this copy is a duplicate, not an error. Answering 500
+              here made the provider retry and raised a false alarm. Anything else rethrows.
+            */
+            if (isUniqueViolation(err)) return null;
+            throw err;
+          });
+    if (!record) {
+      this.metrics.recordPaymentWebhook?.(PROVIDER, 'duplicate');
+      return { received: true, duplicate: true };
+    }
 
     this.metrics.recordPaymentWebhook?.(PROVIDER, envelope.type);
 

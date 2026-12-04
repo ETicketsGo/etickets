@@ -56,6 +56,11 @@ export interface FallbackPolicy {
   afterMinutes: number;
   /** The channels whose success makes the fallback unnecessary. */
   satisfiedBy: readonly ChannelKey[];
+  /**
+   * When to stop trying, after the original (default 24 h, DEFAULT_FALLBACK_HORIZON_MINUTES in
+   * fallback.service.ts). An intent that could not get a fallback is not retried for ever.
+   */
+  giveUpAfterMinutes?: number;
 }
 
 export interface EventPolicy {
@@ -178,6 +183,17 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     optInRequired: [W],
   },
 
+  /*
+    Money that arrived after the booking ended: what happened to it, and the refund. Email is
+    the record (it carries the refund reference); in-app and push for a signed-in buyer. No SMS:
+    an Indian SMS needs a DLT-registered template, which this message does not have yet.
+  */
+  [NotificationType.LATE_PAYMENT_UPDATE]: {
+    channels: [E, A, P],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+
   /* A failure the customer must act on — email for the detail, push to catch them now. */
   [NotificationType.PAYMENT_FAILED]: {
     channels: [E, A, P],
@@ -228,6 +244,17 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
   },
 
   /*
+    The plan payment failed. Email and the console, like every other message about the
+    organization's own money; never a paid channel. Guaranteed on both: an owner who does not
+    hear about it loses the plan at the end of grace.
+  */
+  [NotificationType.BILLING_PAYMENT_FAILED]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+
+  /*
     Somebody changed where the organization's money is sent. The owners need to see this fast
     enough to say "that was not me", so it is IMPORTANT and guaranteed on both channels. Email and
     the console only: a bank account change is no business of a messaging app, and the message
@@ -249,8 +276,34 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     guaranteed: [E, A],
   },
 
+  /*
+    The fee-schedule approval queue, and the decision back to the maker. A desk task like the
+    bank-account queue: email and inbox, never push.
+  */
+  [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+  [NotificationType.FEE_SCHEDULE_DECIDED]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+
   /* Organizer money. Their console and their email; not their WhatsApp, not at 3am. */
   [NotificationType.SETTLEMENT_RELEASED]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+  // The manual ledger's equivalents: a settlement is ready, and it was paid (with the reference).
+  [NotificationType.PAYOUT_READY]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
+  [NotificationType.PAYOUT_PAID]: {
     channels: [E, A],
     urgency: 'IMPORTANT',
     guaranteed: [E, A],

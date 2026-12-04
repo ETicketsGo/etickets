@@ -22,6 +22,7 @@ import { movieRatingsFor } from '../reviews/movie-ratings';
 import { showTimezone } from '../spaces/space-owner';
 import type { RequestUser } from '../common/decorators';
 import { contentLabelFor, contentLabelPolicy, demoFirst } from '../common/content-label';
+import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -34,6 +35,19 @@ export function slugify(title: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '')}-${randomBytes(3).toString('hex')}`;
+}
+
+/**
+ * At least one session that can be booked now: SCHEDULED, still to come, on a screen. The
+ * events passed are already the film's PUBLISHED listings. Pure, for the tests.
+ */
+export function hasBookableShow(
+  events: { sessions: { status: string; startsAt: Date; screenId: string | null }[] }[],
+  now: Date = new Date(),
+): boolean {
+  return events.some((e) =>
+    e.sessions.some((s) => s.status === 'SCHEDULED' && s.screenId !== null && s.startsAt > now),
+  );
 }
 
 /** Below this many seats remaining, a screening reports LIMITED rather than AVAILABLE. */
@@ -74,7 +88,18 @@ export interface PublicShowDto {
   eventSlug: string;
   startsAt: string;
   endsAt: string;
-  venue: { id: string; name: string; city: string; country: string | null };
+  /**
+   * `timezone`: the IANA zone the show is listed in — the same zone as `cinema.timezone` and
+   * the ticket's `timezone`. Added so a general-admission show, which has no cinema, still
+   * tells a client which clock to print. Additive and nullable: older clients ignore it.
+   */
+  venue: {
+    id: string;
+    name: string;
+    city: string;
+    country: string | null;
+    timezone: string | null;
+  };
   cinema: { id: string; name: string; brand: string | null; timezone: string } | null;
   /**
    * The show's LOCAL calendar date at the cinema, e.g. "2026-08-09".
@@ -314,11 +339,16 @@ export class PublicMoviesService {
     const bookable: Prisma.EventWhereInput = {
       experienceType: ExperienceType.MOVIE,
       status: EventStatus.PUBLISHED,
+      // Sold by an approved organizer: a suspended cinema's showings sell nothing and are not
+      // listed (organizations/public-organizer.ts).
+      organization: PUBLIC_ORGANIZER,
       sessions: { some: { startsAt: { gte: new Date() } } },
     };
 
     const where: Prisma.MovieWhereInput = {
       status: MovieStatus.PUBLISHED,
+      // The film's own organization too: a suspended organizer's film is not in the catalogue.
+      organization: PUBLIC_ORGANIZER,
       ...(filters.q ? { title: { contains: filters.q, mode: 'insensitive' } } : {}),
       ...(filters.genre ? { genres: { has: filters.genre } } : {}),
       events: {
@@ -385,6 +415,7 @@ export class PublicMoviesService {
           movieId: { in: movies.map((m) => m.id) },
           experienceType: ExperienceType.MOVIE,
           status: EventStatus.PUBLISHED,
+          organization: PUBLIC_ORGANIZER,
           ...(filters.city
             ? { venue: { city: { equals: filters.city, mode: 'insensitive' as const } } }
             : filters.country
@@ -411,8 +442,13 @@ export class PublicMoviesService {
     const movie = await this.prisma.movie.findUnique({
       where: { slug },
       include: {
+        organization: { select: { status: true } },
         events: {
-          where: { experienceType: ExperienceType.MOVIE, status: EventStatus.PUBLISHED },
+          where: {
+            experienceType: ExperienceType.MOVIE,
+            status: EventStatus.PUBLISHED,
+            organization: PUBLIC_ORGANIZER,
+          },
           include: {
             sessions: {
               where: { startsAt: { gt: new Date() }, screenId: { not: null } },
@@ -429,7 +465,11 @@ export class PublicMoviesService {
         },
       },
     });
-    if (!movie || movie.status !== MovieStatus.PUBLISHED) {
+    if (
+      !movie ||
+      movie.status !== MovieStatus.PUBLISHED ||
+      !isPublicOrganizer(movie.organization?.status)
+    ) {
       throw new AppException(
         ErrorCodes.NOT_FOUND,
         'Movie not found or not available.',
@@ -471,6 +511,13 @@ export class PublicMoviesService {
     const rating = (await movieRatingsFor(this.prisma, [movie.id])).get(movie.id) ?? null;
     return {
       rating,
+      /*
+        Whether at least one screening can be booked now: a SCHEDULED session still to come, on
+        a screen, of a published listing. `shows` keeps every future session as before (a
+        cancelled or paused one included), so the film page asks this instead before it says
+        anything about tickets to a search engine.
+      */
+      bookable: hasBookableShow(movie.events),
       id: movie.id,
       contentLabel: contentLabelFor(movie.organizationId),
       title: movie.title,
@@ -510,11 +557,19 @@ export class PublicMoviesService {
    * 00:30 Hyderabad show under the previous day for anyone west of India.
    */
   async shows(slug: string, filters: PublicShowFilters) {
-    const movie = await this.prisma.movie.findUnique({ where: { slug } });
+    const movie = await this.prisma.movie.findUnique({
+      where: { slug },
+      // Whether its organization is public: a suspended organizer's film page is not served.
+      include: { organization: { select: { status: true } } },
+    });
 
     // A DRAFT or ARCHIVED film is indistinguishable from a missing one, so slug-guessing
     // cannot enumerate the unreleased catalogue.
-    if (!movie || movie.status !== MovieStatus.PUBLISHED) {
+    if (
+      !movie ||
+      movie.status !== MovieStatus.PUBLISHED ||
+      !isPublicOrganizer(movie.organization?.status)
+    ) {
       throw new AppException(
         ErrorCodes.NOT_FOUND,
         'Movie not found or not available.',
@@ -537,6 +592,7 @@ export class PublicMoviesService {
         movieId: movie.id,
         experienceType: ExperienceType.MOVIE,
         status: EventStatus.PUBLISHED,
+        organization: PUBLIC_ORGANIZER,
         /*
           Where the visitor is. A film page opened with "United States" chosen asked only for
           a city, so it listed a Boise screening at $250.00 beside a Hyderabad one at Rs 250 -
@@ -632,6 +688,7 @@ export class PublicMoviesService {
                   country: session.event.venue.country,
                   region: session.event.venue.region,
                 },
+                { eventId: session.event.id, organizationId: session.event.organizationId },
               ),
             ] as const,
         ),
@@ -681,6 +738,7 @@ export class PublicMoviesService {
           name: session.event.venue.name,
           city: session.event.venue.city,
           country: session.event.venue.country,
+          timezone: zone,
         },
         cinema: session.screen?.cinema
           ? {

@@ -1,3 +1,4 @@
+import { emptyOutcomeCounts } from '@eticketsgo/shared-types';
 import { AnalyticsService } from './analytics.service';
 
 const owner = { id: 'u-owner', roles: [] } as never;
@@ -257,9 +258,26 @@ describe('AnalyticsService.organizer', () => {
         ]);
       }
       if (sql.includes('"Payment"')) {
+        const failed = { status: 'FAILED', failureCode: null, bookingStatus: 'EXPIRED' };
         return Promise.resolve([
-          { currency: 'INR', count: 3n },
-          { currency: 'usd', count: 2n },
+          { ...failed, currency: 'INR', unopened: false, count: 3n },
+          { ...failed, currency: 'usd', unopened: false, count: 2n },
+          // Abandoned and cancelled checkouts: FAILED in the database, never a failure here.
+          {
+            ...failed,
+            currency: 'INR',
+            failureCode: 'CHECKOUT_ABANDONED',
+            unopened: false,
+            count: 6n,
+          },
+          {
+            ...failed,
+            currency: 'INR',
+            failureCode: 'CHECKOUT_CANCELLED',
+            unopened: false,
+            count: 2n,
+          },
+          { ...failed, currency: 'usd', unopened: true, count: 9n },
         ]);
       }
       return Promise.resolve([]);
@@ -277,6 +295,12 @@ describe('AnalyticsService.organizer', () => {
         paidBookings: 4,
         totalBookings: 4,
         paymentFailures: 3,
+        paymentOutcomes: {
+          ...emptyOutcomeCounts(),
+          PAYMENT_FAILED: 3,
+          CHECKOUT_ABANDONED: 6,
+          CHECKOUT_CANCELLED: 2,
+        },
       },
       {
         country: 'US',
@@ -287,15 +311,16 @@ describe('AnalyticsService.organizer', () => {
         paidBookings: 0,
         totalBookings: 0,
         paymentFailures: 2,
+        paymentOutcomes: { ...emptyOutcomeCounts(), PAYMENT_FAILED: 2, CHECKOUT_ABANDONED: 9 },
       },
     ]);
 
-    // Failures are this organization's, and the status is a literal (an enum refuses a bound text).
+    // Payments are this organization's only.
     const failures = $queryRaw.mock.calls.find(([strings]) =>
       strings.join('?').includes('"Payment"'),
     ) as unknown as [TemplateStringsArray, ...unknown[]];
-    expect(failures[0].join('?')).toContain(`p."status" = 'FAILED'`);
-    expect(failures.slice(1)).toEqual(['o1']);
+    expect(failures[0].join('?')).toContain('b."organizationId" = ?');
+    expect(failures.slice(1)).toContain('o1');
   });
 
   it('does not show money for a platform role alone: membership decides', async () => {

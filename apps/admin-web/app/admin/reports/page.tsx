@@ -1038,7 +1038,29 @@ function PaymentHealthSection({ range }: { range: ReportRange }) {
                     ? 'warning'
                     : 'neutral'
               }
+              hint="Paid against provider failures. Checkouts nobody paid are not in the rate."
             />
+            {d.outcomes && (
+              <StatCard
+                label="Checkouts not paid"
+                value={(
+                  d.outcomes.CHECKOUT_ABANDONED + d.outcomes.CHECKOUT_CANCELLED
+                ).toLocaleString()}
+                icon={Activity}
+                tile="amber"
+                hint={`${d.outcomes.CHECKOUT_ABANDONED.toLocaleString()} abandoned, ${d.outcomes.CHECKOUT_CANCELLED.toLocaleString()} cancelled by buyer`}
+              />
+            )}
+            {d.outcomes && (
+              <StatCard
+                label="Awaiting reconciliation"
+                value={d.outcomes.AWAITING_RECONCILIATION.toLocaleString()}
+                icon={Activity}
+                tile="blue"
+                tone={d.outcomes.AWAITING_RECONCILIATION > 0 ? 'warning' : 'neutral'}
+                hint={`${d.outcomes.LATE_CAPTURE_REFUNDED.toLocaleString()} paid late, refunded`}
+              />
+            )}
           </StatGrid>
           <Card title="By provider">
             <ul className="divide-y divide-border text-ui">
@@ -1056,11 +1078,28 @@ function PaymentHealthSection({ range }: { range: ReportRange }) {
                       {p.succeeded.toLocaleString()} paid
                     </StatusPill>
                     <StatusPill tone={p.failed > 0 ? 'error' : 'neutral'} size="sm">
-                      {p.failed.toLocaleString()} failed
+                      {p.failed.toLocaleString()} payment failed
                     </StatusPill>
                     {p.pending > 0 && (
                       <StatusPill tone="info" size="sm">
                         {p.pending.toLocaleString()} pending
+                      </StatusPill>
+                    )}
+                    {/* Not failures (ADR-055): shown beside the rate, never inside it. */}
+                    {(p.abandoned ?? 0) + (p.cancelled ?? 0) > 0 && (
+                      <StatusPill tone="neutral" size="sm">
+                        {((p.abandoned ?? 0) + (p.cancelled ?? 0)).toLocaleString()} not paid
+                        (abandoned or cancelled)
+                      </StatusPill>
+                    )}
+                    {(p.lateRefunded ?? 0) > 0 && (
+                      <StatusPill tone="neutral" size="sm">
+                        {(p.lateRefunded ?? 0).toLocaleString()} paid late, refunded
+                      </StatusPill>
+                    )}
+                    {(p.awaitingReconciliation ?? 0) > 0 && (
+                      <StatusPill tone="warning" size="sm">
+                        {(p.awaitingReconciliation ?? 0).toLocaleString()} awaiting reconciliation
                       </StatusPill>
                     )}
                   </span>

@@ -8,6 +8,7 @@ import {
   type GuestBookingView,
   type GuestReceiptsView,
 } from '@eticketsgo/shared-types';
+import { latePaymentForBooking } from '../payments/recovery/late-capture-record';
 import { showTimezone } from '../spaces/space-owner';
 import { resolveLocale } from '@eticketsgo/i18n';
 import { feeTaxSummary } from '../pricing/fee-tax';
@@ -844,6 +845,7 @@ export class GuestBookingService {
       status: booking.status,
       currency: booking.currency,
       holdExpiresAt: iso(booking.holdExpiresAt),
+      latePayment: await latePaymentForBooking(this.prisma, booking.id),
       event: {
         title: booking.event.title,
         slug: booking.event.slug,

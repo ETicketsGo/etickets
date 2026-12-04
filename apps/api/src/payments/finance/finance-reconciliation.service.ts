@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { PaymentEnv, ReconciliationDiscrepancy } from '@prisma/client';
+import { Prisma, type PaymentEnv, type ReconciliationDiscrepancy } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { AppException, ErrorCodes } from '../../common/errors';
@@ -21,6 +21,18 @@ interface Actor {
   userId?: string;
   ip?: string | null;
 }
+
+/**
+ * Discrepancies about a CUSTOMER'S MONEY held by the platform: captured, and applied to no
+ * booking. Their only true resolutions are "refunded" or "the booking was restored", and both
+ * are facts the provider and our records can prove - so a person cannot resolve or ignore one
+ * by saying so. 2026-11-25: "Resolve" was pressed to mean "seen", and the queue then reported a
+ * customer's ₹712.98 as dealt with while nothing had been refunded.
+ */
+export const MONEY_HELD_TYPES = ['PAYMENT_MISSING_INTERNALLY', 'DUPLICATE_CAPTURE'] as const;
+
+/** Workflow states a person may set by acknowledging; later ones are set by the workflow. */
+const ACKNOWLEDGE_FROM = [null, 'ACKNOWLEDGED'];
 
 /**
  * Finance reconciliation + discrepancy queue (ADR-029). Detects differences between
@@ -196,9 +208,68 @@ export class FinanceReconciliationService {
     return row;
   }
 
+  /**
+   * Mark an item seen, with a note, without claiming anything about the money. The item stays
+   * open. This is what "Resolve" was being used for.
+   */
+  async acknowledge(id: string, notes: string, actor: Actor): Promise<ReconciliationDiscrepancy> {
+    const existing = await this.prisma.reconciliationDiscrepancy.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Discrepancy not found.', HttpStatus.NOT_FOUND);
+    }
+    const row = ACKNOWLEDGE_FROM.includes(existing.workflowState)
+      ? await this.prisma.reconciliationDiscrepancy.update({
+          where: { id },
+          data: { workflowState: 'ACKNOWLEDGED' },
+        })
+      : existing;
+    await this.record(actor, 'PAYMENT_DISCREPANCY_ACKNOWLEDGED', id, { notes });
+    return row;
+  }
+
+  /**
+   * Money items resolved or ignored WITHOUT provider evidence: the read-only audit that finds
+   * every item closed the way the 2026-11-25 one was. Changes nothing.
+   */
+  async resolvedWithoutEvidence(): Promise<ReconciliationDiscrepancy[]> {
+    return this.prisma.reconciliationDiscrepancy.findMany({
+      where: {
+        env: this.env as PaymentEnv,
+        type: { in: [...MONEY_HELD_TYPES] },
+        status: { in: ['RESOLVED', 'IGNORED'] },
+        evidence: { equals: Prisma.DbNull },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /**
+   * Refuse to close a money item on a person's say-so. It closes itself, with evidence, when the
+   * late-capture workflow sees the refund processed or the booking restored.
+   */
+  private async assertMayClose(id: string): Promise<void> {
+    const existing = await this.prisma.reconciliationDiscrepancy.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Discrepancy not found.', HttpStatus.NOT_FOUND);
+    }
+    if (!(MONEY_HELD_TYPES as readonly string[]).includes(existing.type)) return;
+    if (existing.evidence) return;
+    throw new AppException(
+      ErrorCodes.CONFLICT,
+      'This is a customer payment the platform is still holding. It is resolved only when the ' +
+        'payment provider confirms the refund, or the booking is restored, and then it resolves ' +
+        'itself with that evidence. Use Acknowledge to mark it as seen, and the refund actions ' +
+        'on this item to return the money.',
+      HttpStatus.CONFLICT,
+      { discrepancyId: id, type: existing.type },
+    );
+  }
+
   async resolve(id: string, notes: string, actor: Actor): Promise<ReconciliationDiscrepancy> {
+    await this.assertMayClose(id);
     const row = await this.update(id, {
       status: 'RESOLVED',
+      workflowState: 'FINANCIALLY_RESOLVED',
       resolutionNotes: notes,
       resolvedAt: new Date(),
     });
@@ -207,6 +278,7 @@ export class FinanceReconciliationService {
   }
 
   async ignore(id: string, notes: string, actor: Actor): Promise<ReconciliationDiscrepancy> {
+    await this.assertMayClose(id);
     const row = await this.update(id, {
       status: 'IGNORED',
       resolutionNotes: notes,

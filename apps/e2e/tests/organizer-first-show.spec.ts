@@ -112,7 +112,15 @@ test.describe('the first show', () => {
     await openScheduleDialog(page, movieId);
 
     await page.getByRole('link', { name: /Create a cinema/ }).click();
-    await expect(page).toHaveURL(/\/organizer\/cinemas\/new/, { timeout: 20_000 });
+    // The link points at /organizer/cinemas/new, which redirects to the new-space page with a
+    // cinema screen already chosen. Assert where the organizer ENDS UP: the old address is only
+    // visible for an instant, and waiting for it failed whenever the redirect won the race.
+    await expect(page).toHaveURL(/\/organizer\/spaces\/new\?kind=CINEMA_SCREEN/, {
+      timeout: 20_000,
+    });
+    await expect(page.getByRole('heading', { name: 'New space' })).toBeVisible();
+    // A cinema screen is the chosen kind, so the form offers the screen format.
+    await expect(page.getByLabel('Screen format')).toBeVisible();
   });
 
   test('6-8: with a cinema but no screen, it says THAT instead', async ({ page }) => {

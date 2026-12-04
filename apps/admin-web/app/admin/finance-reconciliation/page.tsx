@@ -26,6 +26,16 @@ import {
 import { useUrlFilters } from '../../../components/list-filters';
 import { missingDutyNote, useHolds } from '@/lib/capabilities';
 import { describeDiscrepancy } from '@/lib/discrepancy-detail';
+import { LatePaymentPanel, MONEY_HELD_TYPES } from '@/components/late-payment-panel';
+
+/** Where a person has got to, short of resolving. Shown beside an open item's status. */
+const WORKFLOW_LABELS: Record<string, string> = {
+  ACKNOWLEDGED: 'Acknowledged',
+  INVESTIGATING: 'Investigating',
+  RECOVERY_PENDING: 'Recovery under way',
+  REFUND_PENDING: 'Refund under way',
+  FINANCIALLY_RESOLVED: 'Proven by the provider',
+};
 
 /*
   The queue is read by a finance person, not by the code that files the rows, so the row says
@@ -102,6 +112,14 @@ export default function FinanceReconciliationPage() {
     queryKey: ['admin', 'aging'],
     queryFn: () => api.admin.finance.aging(),
   });
+  /*
+    Read-only: customer-money items closed WITHOUT proof from the provider, the way the
+    2026-11-25 one was. Each is listed so somebody starts its recovery.
+  */
+  const unproven = useQuery({
+    queryKey: ['admin', 'resolved-without-evidence'],
+    queryFn: () => api.admin.finance.resolvedWithoutEvidence(),
+  });
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['admin', 'discrepancies'] });
     void qc.invalidateQueries({ queryKey: ['admin', 'aging'] });
@@ -148,6 +166,7 @@ export default function FinanceReconciliationPage() {
             {r.provider}
             {r.entityRef ? ` · ${r.entityRef}` : ''}
           </p>
+          {MONEY_HELD_TYPES.includes(r.type) && <LatePaymentPanel row={r} mayAct={mayResolve} />}
         </div>
       ),
     },
@@ -161,9 +180,26 @@ export default function FinanceReconciliationPage() {
       key: 'status',
       header: 'Status',
       className: 'whitespace-nowrap',
-      render: (r) => (
-        <StatusPill tone={STATUS_TONE[r.status]}>{STATUS_LABELS[r.status]}</StatusPill>
-      ),
+      render: (r) => {
+        /*
+          A customer-money item marked resolved with no provider proof is NOT shown as resolved:
+          that is exactly the state that hid a held payment on 2026-11-25.
+        */
+        const unprovenClose =
+          MONEY_HELD_TYPES.includes(r.type) &&
+          (r.status === 'RESOLVED' || r.status === 'IGNORED') &&
+          !r.evidence;
+        return (
+          <div className="space-y-1">
+            <StatusPill tone={unprovenClose ? 'error' : STATUS_TONE[r.status]}>
+              {unprovenClose ? 'Closed without proof' : STATUS_LABELS[r.status]}
+            </StatusPill>
+            {r.workflowState && WORKFLOW_LABELS[r.workflowState] && !unprovenClose && (
+              <p className="text-caption text-text-muted">{WORKFLOW_LABELS[r.workflowState]}</p>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'actions',
@@ -171,7 +207,30 @@ export default function FinanceReconciliationPage() {
       mobileLabel: 'Next step',
       className: 'whitespace-nowrap',
       render: (r) =>
-        mayResolve && (r.status === 'OPEN' || r.status === 'ASSIGNED') ? (
+        mayResolve &&
+        (r.status === 'OPEN' || r.status === 'ASSIGNED') &&
+        MONEY_HELD_TYPES.includes(r.type) ? (
+          /*
+            A customer's money is resolved by the provider's evidence (refund processed, or the
+            booking restored), never by a button. What a person can say is that they have seen it.
+          */
+          r.workflowState ? null : (
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  act(
+                    () => api.admin.finance.acknowledge(r.id, 'acknowledged by admin'),
+                    'Acknowledged. It stays open until the money is returned or applied.',
+                  )
+                }
+              >
+                Acknowledge
+              </Button>
+            </div>
+          )
+        ) : mayResolve && (r.status === 'OPEN' || r.status === 'ASSIGNED') ? (
           <div className="flex justify-end gap-2">
             <Button
               size="sm"
@@ -218,6 +277,24 @@ export default function FinanceReconciliationPage() {
         <p className="text-caption text-text-muted">
           {missingDutyNote('run detection or resolve discrepancies', 'FINANCE_RESOLVE')}
         </p>
+      )}
+
+      {(unproven.data?.length ?? 0) > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-border-strong bg-background-elevated p-4 text-body"
+        >
+          <p className="font-semibold text-text-primary">
+            {unproven.data!.length === 1
+              ? '1 customer payment was closed without proof that the money went back'
+              : `${unproven.data!.length} customer payments were closed without proof that the money went back`}
+          </p>
+          <p className="mt-1 text-text-secondary">
+            Each one below shows Closed without proof. Open it and start recovery: the payment is
+            checked with the provider, and a refund already made in the provider dashboard is
+            recognised and never repeated.
+          </p>
+        </div>
       )}
 
       {/*

@@ -15,6 +15,7 @@ import type {
   PublicEventCardLike,
   RecommendationContext,
 } from './recommendation-strategy.interface';
+import { PUBLIC_ORGANIZER } from '../../organizations/public-organizer';
 
 /**
  * Shared read helpers for recommendation strategies. All reads are scoped to
@@ -27,6 +28,8 @@ import type {
 const PUBLISHED_EVENTS: Prisma.EventWhereInput = {
   status: EventStatus.PUBLISHED,
   experienceType: ExperienceType.EVENT,
+  // Only an approved organizer's events: never recommend a suspended organizer's show.
+  organization: PUBLIC_ORGANIZER,
 };
 
 /** How many candidates to over-fetch so exclusions never starve the result. */
@@ -73,7 +76,8 @@ export async function fetchEventCards(
   advertised?: AdvertisedPriceService,
 ): Promise<PublicEventCardLike[]> {
   const events = await prisma.event.findMany({
-    where: { ...PUBLISHED_EVENTS, ...where },
+    // The base last, so a strategy's own filter can narrow it but never widen it.
+    where: { ...where, ...PUBLISHED_EVENTS },
     take,
     orderBy: { publishedAt: 'desc' },
     include: {
@@ -112,17 +116,22 @@ export async function fetchEventCards(
         title: e.title,
         slug: e.slug,
         category: e.category,
+        typeLabel: e.typeLabel ?? null,
         // The same card venue as the browse list, so a carousel names the country the same way.
         venue: cardVenue(e.venue),
+        attendanceMode: e.attendanceMode,
         organizer: e.organization.name,
         imagePath: coverImagePath(e.id, e.images),
         imageVariants: coverImageVariants(e.id, e.images),
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
         fromPriceMinor: advertised
-          ? await advertised.forTicket(base, e.feeMode as FeeMode, currency, {
-              country: e.venue.country,
-              region: e.venue.region,
-            })
+          ? await advertised.forTicket(
+              base,
+              e.feeMode as FeeMode,
+              currency,
+              { country: e.venue.country, region: e.venue.region },
+              { eventId: e.id, organizationId: e.organizationId },
+            )
           : base,
         currency,
       };

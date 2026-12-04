@@ -8,7 +8,17 @@
     ".": "./src/index.ts",
     "./fonts/inter": "./src/fonts/inter.ts",
     "./fonts/display": "./src/fonts/display.ts",
-    "./fonts/brand-display": "./src/fonts/brand-display.ts"
+    "./fonts/brand-display": "./src/fonts/brand-display.ts",
+    "./server": "./src/server.ts",
+    "./runtime-config": "./src/runtime-config.ts",
+    "./csp": {
+      "types": "./csp.d.mts",
+      "default": "./csp.mjs"
+    },
+    "./csp-report-route": {
+      "types": "./csp-report-route.d.mts",
+      "default": "./csp-report-route.mjs"
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -29,7 +39,7 @@
   "devDependencies": {
     "@tanstack/react-query": "^5.59.0",
     "@types/react": "^18.3.11",
-    "next": "^15.5.24",
+    "next": "15.5.29",
     "react": "^18.3.1",
     "typescript": "^5.6.3",
     "vitest": "^4.1.11"

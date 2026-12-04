@@ -1,7 +1,11 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cspReportOnlyHeader } from '@eticketsgo/web-kit/csp';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// Report-only CSP, only in builds with CSP_REPORT_ONLY=on (packages/web-kit/csp.mjs).
+const CSP_REPORT_ONLY = cspReportOnlyHeader({ app: 'admin-web' });
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -34,6 +38,10 @@ const nextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          ...(CSP_REPORT_ONLY ? [CSP_REPORT_ONLY] : []),
+          // Never in search results (with app/robots.ts and the layout's robots metadata).
+          // Not a security control: the access gate in middleware.ts is.
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
         ],
       },
     ];

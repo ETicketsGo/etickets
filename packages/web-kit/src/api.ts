@@ -1,4 +1,6 @@
+import { runtimeValue } from './runtime-config';
 import type {
+  PaymentOutcome,
   SpaceKind,
   EventSaleState,
   SaleReason,
@@ -29,6 +31,26 @@ import type {
   LayoutDocument,
   LayoutDocumentCounts,
 } from '@eticketsgo/shared-types';
+import type {
+  AdminCampaignDetail,
+  AdminCampaignListParams,
+  AdminCampaignOverview,
+  AdminCampaignPage,
+  AudiencePreview,
+  Campaign,
+  CampaignAnalyticsOverview,
+  CampaignAudienceDefinition,
+  CampaignDraftBody,
+  CampaignHistoryItem,
+  CampaignPreview,
+  CampaignPurpose,
+  CampaignReview,
+  CampaignSendingHealth,
+  CampaignsStatus,
+  CampaignStats,
+  CampaignStatus,
+  SavedSegment,
+} from './campaign-types';
 
 /*
   The guest view is declared once, in shared-types, and re-exported here.
@@ -54,18 +76,97 @@ export type {
   GuestReceiptDocument,
   GuestReceiptsView,
   GuestBookingClaim,
+  LatePaymentView,
   PayoutProviderEntry,
   PayoutProviderSummary,
 } from '@eticketsgo/shared-types';
 
 import { markApiReachable, markApiUnreachable } from './connectivity';
+import type { PlatformFeeBreakdown } from './price-breakdown';
+import type {
+  AdminBillingAccountDetail,
+  AdminBillingMetrics,
+  AdminBillingPlan,
+  AdminBillingPrice,
+  AdminCreditPack,
+  AdminSubscriptionPage,
+  BillingCheckoutSession,
+  BillingCheckoutStatus,
+  BillingPlanQuote,
+  OrganizationEntitlements,
+  OrganizerBilling,
+  OrganizerInvoiceRow,
+} from './billing-types';
+import type {
+  CrmActivity,
+  CrmActivityReport,
+  CrmAgingReport,
+  CrmConversionReport,
+  CrmCsvReport,
+  CrmDuplicateMatch,
+  CrmEmployeeReport,
+  CrmFollowUp,
+  CrmFunnel,
+  CrmGroupRow,
+  CrmImportResult,
+  CrmLead,
+  CrmLeadDetail,
+  CrmLeadFilters,
+  CrmMe,
+  CrmOrganizationMatch,
+  CrmOverview,
+  CrmReportFilters,
+  CrmTeam,
+} from './crm-types';
 
+/**
+ * The API base this BUILD was given (`NEXT_PUBLIC_API_URL`, inlined by Next). Kept for callers
+ * that need a constant; requests use `apiUrl()`, which prefers the value of the environment the
+ * app is RUNNING in (see runtime-config.ts), so one image can move between environments.
+ */
 export const API_URL =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_API_URL) ||
   'http://localhost:4000/api';
 
+/** The API base for a request now: the running environment's, else the build's. */
+export function apiUrl(): string {
+  return runtimeValue('API_URL', API_URL) ?? API_URL;
+}
+
+/**
+ * Where a SERVER-SIDE read goes, and what it carries: set once by an app's server code
+ * (the storefront: `lib/internal-api.ts`), never in a browser.
+ *
+ * Page renders read the public catalogue. Through the public URL, every visitor's render
+ * reached the API from the app's own address and spent one shared rate-limit budget; the
+ * route this returns sends them over the private network, with the headers the API needs to
+ * count each render against its own visitor (apps/api/src/common/client-ip.ts).
+ *
+ * Only for anonymous GETs: anything signed in or changing state keeps the public path.
+ * Returning null keeps the public path too, as does never setting it (every other app).
+ */
+export type ServerApiRoute = { base: string; headers: Record<string, string> } | null;
+let serverApiRoute: (() => Promise<ServerApiRoute> | ServerApiRoute) | null = null;
+
+export function setServerApiRoute(route: typeof serverApiRoute): void {
+  serverApiRoute = route;
+}
+
+async function serverRouteFor(options: Options, headers: Headers): Promise<ServerApiRoute> {
+  if (typeof window !== 'undefined' || !serverApiRoute) return null;
+  const method = (options.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' || headers.has('authorization')) return null;
+  try {
+    return (await serverApiRoute()) ?? null;
+  } catch {
+    return null; // a route that cannot be worked out is the public path, never a failed read
+  }
+}
+
 const ACCESS_KEY = 'etg_access';
 const REFRESH_KEY = 'etg_refresh';
+/** When the stored refresh token was sent to /auth/refresh with no answer recorded (see below). */
+const REFRESH_PENDING_KEY = 'etg_refresh_pending';
 
 /**
  * Listeners notified whenever the stored session changes.
@@ -102,6 +203,8 @@ const notifyTokenChange = (): void => {
  * a cookie that will not set in development is a cookie nobody tests.
  */
 const SESSION_HINT = 'etg_session';
+/** The hint's name, for a server layout that reads it (`SessionHintProvider` in hooks.tsx). */
+export const SESSION_HINT_COOKIE = SESSION_HINT;
 
 function writeSessionHint(signedIn: boolean): void {
   if (typeof document === 'undefined') return;
@@ -109,6 +212,16 @@ function writeSessionHint(signedIn: boolean): void {
   document.cookie = signedIn
     ? `${SESSION_HINT}=1; Path=/; Max-Age=31536000; SameSite=Lax${secure}`
     : `${SESSION_HINT}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+}
+
+/**
+ * Writes the hint for a session that predates it (it exists since 2026-09), so the next page
+ * load is drawn right. Only ever writes the signed-in direction, and only when it is missing.
+ */
+export function backfillSessionHintCookie(): void {
+  if (typeof document === 'undefined' || !localStorage.getItem(ACCESS_KEY)) return;
+  if (document.cookie.split('; ').includes(`${SESSION_HINT}=1`)) return;
+  writeSessionHint(true);
 }
 
 export const tokenStore = {
@@ -121,6 +234,8 @@ export const tokenStore = {
   set(tokens: AuthTokens) {
     localStorage.setItem(ACCESS_KEY, tokens.accessToken);
     localStorage.setItem(REFRESH_KEY, tokens.refreshToken);
+    // A new refresh token has never been sent anywhere: nothing about it is in doubt.
+    localStorage.removeItem(REFRESH_PENDING_KEY);
     // Written beside the tokens, so the hint cannot drift from the thing it hints at.
     writeSessionHint(true);
     notifyTokenChange();
@@ -128,6 +243,7 @@ export const tokenStore = {
   clear() {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
+    localStorage.removeItem(REFRESH_PENDING_KEY);
     writeSessionHint(false);
     notifyTokenChange();
   },
@@ -189,11 +305,32 @@ export function errorMessage(err: unknown): string {
  * it on — the same event is served to the storefront, the organizer console and the app.
  */
 export function apiAssetUrl(path: string | null | undefined): string | null {
-  return path ? `${API_URL}${path}` : null;
+  return path ? `${apiUrl()}${path}` : null;
 }
 
 /** The API's code for a session that a team removal ended (see JwtStrategy). */
 export const ACCESS_REMOVED_CODE = 'ACCESS_REMOVED';
+/**
+ * The API's code for an organizer API refused because the ORGANIZATION is suspended (owner
+ * decision, 2026-10-26). The organizer console shows its suspended screen on it.
+ */
+export const ORGANIZATION_SUSPENDED_CODE = 'ORGANIZATION_SUSPENDED';
+/** A team invitation opened while signed in as a different account than the one invited. */
+export const INVITATION_WRONG_ACCOUNT_CODE = 'INVITATION_WRONG_ACCOUNT';
+/** The account must confirm its email address (a code sent there) before this step. */
+export const EMAIL_NOT_VERIFIED_CODE = 'EMAIL_NOT_VERIFIED';
+
+/*
+  An organization was suspended while its console was open. The console registers ONE handler
+  (it refetches the organization list, which then says SUSPENDED and shows the suspended screen).
+  The error still reaches the caller; nothing is retried.
+*/
+let organizationSuspendedHandler: ((organizationId: string | null) => void) | null = null;
+export function setOrganizationSuspendedHandler(
+  fn: ((organizationId: string | null) => void) | null,
+): void {
+  organizationSuspendedHandler = fn;
+}
 const SIGNED_OUT_NOTICE_KEY = 'etg_signed_out_notice';
 
 /*
@@ -224,39 +361,224 @@ export function takeSignedOutNotice(): string | null {
   }
 }
 
+/*
+  ── RENEWING THE SESSION ──────────────────────────────────────────────────────────────
+  The API rotates refresh tokens: every renewal spends the token it was given and returns a new
+  pair. A spent token presented again more than ten seconds later is treated as stolen, and every
+  session the account has is ended (auth.service.ts `refresh`). That is the right response to
+  theft, so the rules below exist to make sure THIS client never looks like a thief.
+
+  1. One renewal at a time across every tab of this site, not just within one tab: a Web Lock
+     where the browser has them (all current ones), the per-tab single flight where it does not.
+  2. Re-read storage after taking the lock. If another tab renewed while this one waited, its
+     tokens are used and nothing is sent.
+  3. Never clear credentials this tab did not present. A tab that lost a race, or whose request
+     was stale, leaves a newer token another tab saved exactly where it is.
+  4. The lost reply (production, 2026-11-26). The server rotated a token, the answer never reached
+     the page (the network changed, or Android froze the tab mid-request), and the page kept the
+     old token and presented it nine hours later: every session the customer had was ended and a
+     theft alert was raised. So before the token is sent, the time is written down beside it.
+     Until an answer is recorded the outcome is unknown. Inside SAFE_RETRY_MS (kept well under the
+     server's ten-second sibling allowance) one prompt retry settles it either way: a new pair, or
+     SUPERSEDED, meaning the earlier request did spend it. After that window the token is NOT
+     presented again: only this browser is signed out, with a plain sentence saying why, instead
+     of looking like a stolen token to the server.
+  5. A tab that is not visible does not start a renewal. Browsers freeze hidden tabs, which is how
+     a reply gets lost. The request fails as it would have, and the page renews when it is shown
+     again (its queries refetch on focus). A UPI app open over the payment page is the common case.
+*/
+export const SAFE_RETRY_MS = 6_000;
+const REFRESH_LOCK = 'etg-auth-refresh';
+/** How long a tab waits for another tab's renewal before giving up for now (nothing is cleared). */
+const REFRESH_LOCK_WAIT_MS = 20_000;
+/** After SUPERSEDED, how long to wait for a sibling tab to save the pair it won. */
+const SUPERSEDED_SETTLE_MS = 1_500;
+/** Between two attempts inside the window. */
+const RETRY_PAUSE_MS = 750;
+
+/** The sentences the sign-in page shows once (plain ASCII, see the house copy rule). */
+export const SESSION_ENDED_NOTICES = {
+  lostReply:
+    'We could not confirm your session after a connection problem, so we signed you out on this device. Please sign in again.',
+  reuse: 'For your security we signed you out on all your devices. Please sign in again.',
+} as const;
+
+/** The API's `details.reason` on a refused renewal (auth.service.ts `RefreshRefusalReason`). */
+export type RefreshRefusalReason = 'SUPERSEDED' | 'REUSE_DETECTED' | 'SESSION_ENDED';
+
+function readRefreshPending(): number | null {
+  try {
+    const raw = localStorage.getItem(REFRESH_PENDING_KEY);
+    const at = raw ? Number(raw) : NaN;
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRefreshPending(at: number | null): void {
+  try {
+    if (at === null) localStorage.removeItem(REFRESH_PENDING_KEY);
+    else localStorage.setItem(REFRESH_PENDING_KEY, String(at));
+  } catch {
+    // Storage blocked: the retry window below still applies within this page.
+  }
+}
+
+/**
+ * End the session this tab presented, and only that one. Returns true when another tab has
+ * already saved a newer session, which this tab then simply uses.
+ */
+function endPresentedSession(presented: string, notice: string | null): boolean {
+  const current = tokenStore.refresh;
+  if (current !== presented) return !!current;
+  if (notice) rememberSignedOutNotice(notice);
+  tokenStore.clear();
+  return false;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function withRefreshLock(work: () => Promise<boolean>): Promise<boolean> {
+  const locks =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { locks?: LockManager }).locks
+      : undefined;
+  if (!locks?.request) return work();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_LOCK_WAIT_MS);
+  let acquired = false;
+  try {
+    return await locks.request(REFRESH_LOCK, { signal: controller.signal }, () => {
+      acquired = true;
+      clearTimeout(timer);
+      return work();
+    });
+  } catch (err) {
+    // The lock never came (another tab is stuck). Nothing is cleared; the next request tries again.
+    if (!acquired) return false;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * One renewal, run while this tab holds the lock. `rejectedAccess` is the access token the API
+ * just refused; null forces a renewal (a role changed, see `renewSession`).
+ */
+async function renewUnderLock(rejectedAccess: string | null): Promise<boolean> {
+  const presented = tokenStore.refresh;
+  if (!presented) return false;
+  // Rule 2: another tab renewed while this one waited. Use its session and send nothing.
+  const access = tokenStore.access;
+  if (rejectedAccess !== null && access && access !== rejectedAccess) return true;
+
+  let pendingAt = readRefreshPending();
+  if (pendingAt !== null && Date.now() - pendingAt > SAFE_RETRY_MS) {
+    // Rule 4: sent earlier, no answer recorded, and too long ago to present again safely.
+    return endPresentedSession(presented, SESSION_ENDED_NOTICES.lostReply);
+  }
+  // Offline: the request cannot be sent, so nothing about the token comes into doubt.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (pendingAt === null) {
+    pendingAt = Date.now();
+    writeRefreshPending(pendingAt);
+  }
+
+  for (;;) {
+    const left = SAFE_RETRY_MS - (Date.now() - pendingAt);
+    // Unresolved inside the window: keep everything; the next attempt applies rule 4.
+    if (left <= 0) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(1_000, left));
+    let status = 0;
+    let body: unknown = null;
+    try {
+      const res = await fetch(`${apiUrl()}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: presented }),
+        signal: controller.signal,
+      });
+      status = res.status;
+      const text = await res.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      status = 0; // no complete answer: the server may or may not have spent the token
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (status >= 200 && status < 300) {
+      const tokens = body as AuthTokens | null;
+      if (tokens?.accessToken && tokens?.refreshToken) {
+        tokenStore.set(tokens);
+        return true;
+      }
+      // A mangled answer is no answer: the token may be spent. Ask again inside the window.
+    } else if (status === 429) {
+      // Throttled before the token was looked at: it is exactly as good as before.
+      writeRefreshPending(null);
+      return false;
+    } else if (status >= 400 && status < 500) {
+      // The server read the token and refused it.
+      const err = body as ApiError | null;
+      const reason = (err?.details as { reason?: RefreshRefusalReason } | undefined)?.reason;
+      if (reason === 'SUPERSEDED') {
+        // Spent a moment ago: by a sibling tab (its pair is on the way) or by this page's own
+        // earlier request whose reply was lost. Give a sibling a moment to save what it won.
+        if (tokenStore.refresh !== presented) return !!tokenStore.refresh;
+        await pause(SUPERSEDED_SETTLE_MS);
+        return endPresentedSession(presented, SESSION_ENDED_NOTICES.lostReply);
+      }
+      if (reason === 'REUSE_DETECTED') {
+        return endPresentedSession(presented, err?.message || SESSION_ENDED_NOTICES.reuse);
+      }
+      return endPresentedSession(presented, null);
+    }
+    // 0 (no answer) or 5xx (a proxy or crash mid-way): as unknown as a dropped connection.
+    await pause(RETRY_PAUSE_MS);
+  }
+}
+
 let refreshInFlight: Promise<boolean> | null = null;
 
-async function tryRefresh(): Promise<boolean> {
-  const refreshToken = tokenStore.refresh;
-  if (!refreshToken) return false;
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      try {
-        const res = await fetch(`${API_URL}/auth/refresh`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-        if (!res.ok) {
-          tokenStore.clear();
-          return false;
-        }
-        tokenStore.set((await res.json()) as AuthTokens);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        refreshInFlight = null;
-      }
-    })();
-  }
-  return refreshInFlight;
+function startRenewal(rejectedAccess: string | null): Promise<boolean> {
+  const run: Promise<boolean> = withRefreshLock(() => renewUnderLock(rejectedAccess))
+    .catch(() => false)
+    .finally(() => {
+      if (refreshInFlight === run) refreshInFlight = null;
+    });
+  refreshInFlight = run;
+  return run;
+}
+
+async function tryRefresh(rejectedAccess: string | null): Promise<boolean> {
+  if (!tokenStore.refresh) return false;
+  // Rule 5: a hidden tab may be frozen mid-request. It renews when it is shown again.
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+  return refreshInFlight ?? startRenewal(rejectedAccess);
+}
+
+/**
+ * Renew the session NOW, although the access token still works: a role was granted mid-session
+ * (creating an organization makes a customer ORGANIZER_OWNER) and the server re-reads roles when
+ * it rotates. Same lock and rules as every other renewal; the "become an organizer" screens used
+ * to call /auth/refresh themselves, outside both.
+ */
+export async function renewSession(): Promise<boolean> {
+  if (!tokenStore.refresh) return false;
+  // A renewal already running may have read the roles before the change: wait, then renew again.
+  if (refreshInFlight) await refreshInFlight;
+  return startRenewal(null);
 }
 
 interface Options extends RequestInit {
   auth?: boolean;
   _retried?: boolean;
   _steppedUp?: boolean;
+  _humanChecked?: boolean;
 }
 
 /*
@@ -271,22 +593,79 @@ export function setStepUpHandler(fn: (() => Promise<boolean>) | null): void {
   stepUpHandler = fn;
 }
 
+/*
+  MFA_ENROLLMENT=deferred: a sensitive action by staff with no authenticator comes back
+  MFA_SETUP_REQUIRED (they can fix it: set one up) or MFA_NOT_CONFIGURED (the server has no MFA
+  key; only an operator can fix it). The admin console registers ONE handler that explains this
+  and offers the setup screen. It is told, not asked: the request is NOT repeated and the error
+  still reaches the caller, so the page shows its own failure state as well.
+*/
+export type MfaSetupCode = 'MFA_SETUP_REQUIRED' | 'MFA_NOT_CONFIGURED';
+let mfaSetupHandler: ((code: MfaSetupCode, message: string) => void) | null = null;
+export function setMfaSetupHandler(fn: ((code: MfaSetupCode, message: string) => void) | null) {
+  mfaSetupHandler = fn;
+}
+
+/*
+  The human check (Cloudflare Turnstile). On a few public routes (sign-in, sign-up, phone codes,
+  password reset, guest checkout and lookup, the support form, organizer sign-up) the API can
+  answer 428 HUMAN_CHECK_REQUIRED, or 403 HUMAN_CHECK_FAILED for a token that proved nothing.
+  Both carry the action and the public site key. The app registers ONE handler (see
+  `HumanCheckProvider`) that draws the widget and returns a token, or null when the person
+  cancels or the widget cannot load; the request is then repeated ONCE with the token in a
+  header. With no handler, or with the check switched off on the API, nothing changes.
+*/
+export const HUMAN_CHECK_HEADER = 'x-turnstile-token';
+export const HUMAN_CHECK_REQUIRED_CODE = 'HUMAN_CHECK_REQUIRED';
+export const HUMAN_CHECK_FAILED_CODE = 'HUMAN_CHECK_FAILED';
+
+export interface HumanCheckChallenge {
+  /** The Turnstile action the API will check the token against. */
+  action: string;
+  /** Public widget key for this environment. Null when the API did not say. */
+  siteKey: string | null;
+}
+
+let humanCheckHandler: ((challenge: HumanCheckChallenge) => Promise<string | null>) | null = null;
+export function setHumanCheckHandler(
+  fn: ((challenge: HumanCheckChallenge) => Promise<string | null>) | null,
+): void {
+  humanCheckHandler = fn;
+}
+
+/** The challenge in an API refusal, or null when the refusal is something else. */
+export function humanCheckChallengeFrom(
+  status: number,
+  body: Pick<ApiError, 'code' | 'details'> | null | undefined,
+): HumanCheckChallenge | null {
+  const asked =
+    (status === 428 && body?.code === HUMAN_CHECK_REQUIRED_CODE) ||
+    (status === 403 && body?.code === HUMAN_CHECK_FAILED_CODE);
+  if (!asked) return null;
+  const details = (body?.details ?? {}) as Record<string, unknown>;
+  const action = typeof details.action === 'string' ? details.action : '';
+  const siteKey = typeof details.siteKey === 'string' && details.siteKey ? details.siteKey : null;
+  return action ? { action, siteKey } : null;
+}
+
 async function request<T>(path: string, options: Options = {}): Promise<T> {
   const headers = new Headers(options.headers);
   // A file upload sets its own multipart boundary; forcing JSON onto it makes the body unreadable.
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
   if (options.body && !isForm) headers.set('content-type', 'application/json');
-  if (options.auth !== false && tokenStore.access) {
-    headers.set('authorization', `Bearer ${tokenStore.access}`);
-  }
+  const sentAccess = options.auth !== false ? tokenStore.access : null;
+  const sentToken = !!sentAccess;
+  if (sentToken) headers.set('authorization', `Bearer ${sentAccess}`);
 
   // Reachability signal (ADR-034): a network-level fetch failure means our API origin is
   // unreachable; any HTTP response — including 4xx/5xx — means it IS reachable (an application
   // error is not a connectivity problem). This drives the offline indicator independently of the
   // sometimes-stale `navigator.onLine`.
+  const route = await serverRouteFor(options, headers);
+  if (route) for (const [name, value] of Object.entries(route.headers)) headers.set(name, value);
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { ...options, headers });
+    res = await fetch(`${route?.base ?? apiUrl()}${path}`, { ...options, headers });
   } catch (err) {
     markApiUnreachable();
     throw err;
@@ -315,13 +694,33 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     !options._retried &&
     tokenStore.refresh
   ) {
-    if (await tryRefresh()) {
+    if (await tryRefresh(sentAccess)) {
       return request<T>(path, { ...options, _retried: true });
     }
+  } else if (res.status === 401 && sentToken && !tokenStore.refresh) {
+    /*
+      ── A SESSION THAT CANNOT BE RECOVERED ─────────────────────────────────────────────
+      The API rejected the access token and there is no refresh token to try. Keeping the token
+      left the console "signed in" with nobody behind it: the guard drew the page, every query on
+      it failed, and "who am I" was asked again and again (335 times in 20 s on QA). Closing the
+      session here sends the person to sign in. Only a token we sent is cleared; a 401 from a
+      sign-in attempt (auth: false) never is.
+    */
+    tokenStore.clear();
   }
 
   if (!res.ok) {
     const err = data as ApiError;
+    const challenge = humanCheckChallengeFrom(res.status, err);
+    if (challenge && humanCheckHandler && !options._humanChecked) {
+      const token = await humanCheckHandler(challenge);
+      if (token) {
+        // Only once: a second refusal surfaces as an error, so a broken widget cannot loop.
+        const retryHeaders = new Headers(options.headers);
+        retryHeaders.set(HUMAN_CHECK_HEADER, token);
+        return request<T>(path, { ...options, headers: retryHeaders, _humanChecked: true });
+      }
+    }
     if (
       res.status === 403 &&
       err?.code === 'MFA_STEP_UP_REQUIRED' &&
@@ -330,6 +729,17 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
       (await stepUpHandler())
     ) {
       return request<T>(path, { ...options, _steppedUp: true });
+    }
+    if (
+      res.status === 403 &&
+      (err?.code === 'MFA_SETUP_REQUIRED' || err?.code === 'MFA_NOT_CONFIGURED') &&
+      mfaSetupHandler
+    ) {
+      mfaSetupHandler(err.code, err.message ?? '');
+    }
+    if (res.status === 403 && err?.code === ORGANIZATION_SUSPENDED_CODE) {
+      const id = (err.details as { organizationId?: unknown } | undefined)?.organizationId;
+      organizationSuspendedHandler?.(typeof id === 'string' ? id : null);
     }
     throw new ApiRequestError(
       err?.code ?? 'ERROR',
@@ -352,7 +762,7 @@ function qs(params: Record<string, unknown>): string {
 
 /** Fetch a CSV export (authed) and trigger a browser download. */
 async function downloadCsv(path: string, filename: string): Promise<void> {
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
   });
   if (!res.ok) throw new ApiRequestError('CSV_EXPORT_FAILED', 'Could not export CSV.');
@@ -412,9 +822,15 @@ const discovery = Object.assign(
  * `phoneSignInCountries` is absent from an API older than it; a caller treats absent as "not
  * known" and keeps its previous behaviour rather than as "nowhere".
  */
-export type PlatformCapabilities = Record<string, boolean | string[] | undefined> & {
+export type PlatformCapabilities = Record<
+  string,
+  boolean | string | string[] | null | undefined
+> & {
   phoneSignIn?: boolean;
   phoneSignInCountries?: string[];
+  /** The human check's mode on this deployment, and its public widget key (null when off). */
+  humanCheckMode?: 'off' | 'adaptive' | 'always';
+  humanCheckSiteKey?: string | null;
 };
 
 function refuseChallenge<T extends object>(r: T | MfaChallengeResponse): T {
@@ -442,6 +858,46 @@ export interface MfaEnrollment {
   otpauthUri: string;
   /** SVG drawn by our own API; never fetched from a third-party QR service. */
   qrSvg: string;
+}
+
+export type PublicFeeBandType = 'FLAT' | 'PERCENT' | 'COMBINED' | 'FIXED_PER_TICKET';
+export interface PublicFeeBand {
+  minMinor: number;
+  maxMinor: number | null;
+  type: PublicFeeBandType;
+  feeMinor: number;
+  percentBps: number | null;
+  minFeeMinor: number | null;
+  maxFeeMinor: number | null;
+}
+export interface PublicFeeSchedule {
+  country: string;
+  countryName: string;
+  currency: string;
+  configured: boolean;
+  bandBasis: 'TICKET_PRICE';
+  bands: PublicFeeBand[];
+  hasRegionalBands: boolean;
+  paymentProcessingBps: number;
+  scheduleVersion: string;
+  operator: string;
+}
+export interface PublicFeeEstimate {
+  country: string;
+  currency: string;
+  subtotalMinor: number;
+  discountMinor: number;
+  netSubtotalMinor: number;
+  paidTickets: number;
+  platformFeeMinor: number;
+  paymentProcessingMinor: number;
+  totalBeforeTaxMinor: number;
+  /** The band that priced it when one band priced every ticket; null otherwise. */
+  band: PublicFeeBand | null;
+  /** Every band that priced part of the order (each ticket is banded by its own price). */
+  bands: { band: PublicFeeBand; ticketCount: number; feeMinor: number }[];
+  scheduleVersion: string;
+  excludes: string[];
 }
 
 export const api = {
@@ -570,6 +1026,61 @@ export const api = {
         },
       ).then((r) => refuseChallenge<AuthTokens & { isNewAccount: boolean }>(r)),
     /**
+     * The organizer console's phone sign-in: tokens, or a back-office account's second-factor
+     * challenge to complete there - exactly what `signIn` answers for a password. Same route and
+     * the same human check as the storefront's `verifyPhoneCode`; only the answer is not refused.
+     */
+    verifyPhoneCodeOrChallenge: (phone: string, code: string) =>
+      request<(AuthTokens & { isNewAccount: boolean }) | MfaChallengeResponse>(
+        '/auth/phone/verify',
+        { method: 'POST', body: JSON.stringify({ phone, code }), auth: false },
+      ),
+    /**
+     * A one-time code that carries THIS signed-in session to a console (see the API's
+     * handoff.service.ts). The reply is a code, never a token; it lives 60 seconds and works once.
+     */
+    createHandoff: (audience: 'organizer') =>
+      request<{ code: string; expiresInSeconds: number }>('/auth/handoff', {
+        method: 'POST',
+        body: JSON.stringify({ audience }),
+      }),
+    /** On the console: spend a handoff code for a session of its own, or an MFA challenge. */
+    exchangeHandoff: (code: string, audience: 'organizer') =>
+      request<AuthTokens | MfaChallengeResponse>('/auth/handoff/exchange', {
+        method: 'POST',
+        body: JSON.stringify({ code, audience }),
+        auth: false,
+      }),
+    /** End every session this account has, on every device (POST /auth/logout-all). */
+    logoutAll: () =>
+      request<{ success: boolean; revoked: number }>('/auth/logout-all', { method: 'POST' }),
+    /** A phone-only account adding an email address: send a code to it. */
+    requestEmailCode: (email: string) =>
+      request<{ sent: true; expiresInMinutes: number }>('/auth/email/request-code', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      }),
+    /**
+     * Confirm the address this account ALREADY has: a code is sent there. Asked before a team
+     * invitation can be accepted, when the account has never proved its email.
+     */
+    requestEmailConfirmCode: () =>
+      request<{ sent: true; expiresInMinutes: number; email: string }>(
+        '/auth/email/confirm/request-code',
+        { method: 'POST' },
+      ),
+    confirmEmail: (code: string) =>
+      request<{ email: string; emailVerifiedAt: string }>('/auth/email/confirm/verify', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      }),
+    /** Prove the code; the address becomes the account's email. No password is involved. */
+    verifyEmailCode: (email: string, code: string) =>
+      request<{ email: string }>('/auth/email/verify', {
+        method: 'POST',
+        body: JSON.stringify({ email, code }),
+      }),
+    /**
      * Send a code to a number the SIGNED-IN customer wants to add to their account.
      *
      * `auth: true`, unlike the sign-in pair above: these two attach a number to the account the
@@ -610,30 +1121,20 @@ export const api = {
         auth: false,
       }),
     me: () => request<AuthUser>('/auth/me'),
-    /**
-     * Exchange the refresh token for a new pair, explicitly.
-     *
-     * `request` already refreshes on a 401, but that only helps once the access token is
-     * REJECTED. A role granted mid-session — creating an organization promotes a customer to
-     * ORGANIZER_OWNER — is not a 401: the old token is still valid, it just describes a
-     * person who no longer exists. Without this, the new organizer keeps being told they
-     * cannot access the organizer console until their token happens to expire.
-     *
-     * The server re-reads roles from the database when it rotates, so the new pair carries
-     * the new role.
-     */
-    refresh: (refreshToken: string) =>
-      request<AuthTokens>('/auth/refresh', {
-        method: 'POST',
-        body: JSON.stringify({ refreshToken }),
-        auth: false,
-      }),
+    // Renewing on purpose (a role changed mid-session) is `renewSession()`, which shares the
+    // cross-tab lock with every other renewal. There is deliberately no raw /auth/refresh here.
   },
 
   users: {
     profile: () => request<UserProfile>('/users/me'),
     updateProfile: (fullName: string) =>
       request<AuthUser>('/users/me', { method: 'PATCH', body: JSON.stringify({ fullName }) }),
+    /** Where the person says they live, or null to clear it. Optional, never inferred. */
+    updateResidence: (countryOfResidence: string | null) =>
+      request<AuthUser & { countryOfResidence: string | null }>('/users/me', {
+        method: 'PATCH',
+        body: JSON.stringify({ countryOfResidence }),
+      }),
     adminList: (params: PageParams & UserDirectoryFilters) =>
       request<Paged<AdminUser>>(`/users${qs(params)}`),
     directorySummary: () => request<UserDirectorySummary>('/users/directory-summary'),
@@ -664,6 +1165,24 @@ export const api = {
   publicCategories: () =>
     request<{ category: string; count: number }[]>('/public/categories', { auth: false }),
 
+  /**
+   * The published platform fee schedule per market, and an estimate from it (Pricing & Fees
+   * page). Same rows and same calculator as checkout; no event, no tax, no fee policy.
+   */
+  publicFees: {
+    schedules: () => request<PublicFeeSchedule[]>('/public/fees', { auth: false }),
+    estimate: (body: {
+      country: string;
+      lines: { unitPriceMinor: number; quantity: number }[];
+      discountMinor?: number;
+    }) =>
+      request<PublicFeeEstimate>('/public/fees/estimate', {
+        method: 'POST',
+        auth: false,
+        body: JSON.stringify(body),
+      }),
+  },
+
   /** Resolved platform feature flags (drives capability-gated UI). */
   capabilities: () => request<PlatformCapabilities>('/capabilities', { auth: false }),
 
@@ -691,7 +1210,12 @@ export const api = {
      * signed-in user; `auth` is left default so refresh-on-401 still applies.
      */
     submit: (body: FeedbackSubmission) =>
-      request<{ id: string; status: FeedbackStatusValue }>('/support', {
+      request<{
+        id: string;
+        /** The readable reference the sender is given (ETG-SUP-2026-000142). */
+        reference: string | null;
+        status: FeedbackStatusValue;
+      }>('/support', {
         method: 'POST',
         body: JSON.stringify(body),
       }),
@@ -857,6 +1381,12 @@ export const api = {
       request<{ status: string; bookingId: string }>(`/payments/${bookingId}/collect-cash`, {
         method: 'POST',
       }),
+    /**
+     * Whether a pending booking can be paid for right now, and why not: asked before Pay is
+     * pressed so the checkout can disable it with the real reason.
+     */
+    availability: (bookingId: string) =>
+      request<PaymentAvailability>(`/payments/availability/${bookingId}`, { auth: false }),
     mockPay: (bookingId: string, outcome: 'succeeded' | 'failed') =>
       request<{ status: string; bookingId: string }>(`/payments/${bookingId}/mock-pay`, {
         method: 'POST',
@@ -962,6 +1492,68 @@ export const api = {
       }),
   },
 
+  /**
+   * Organizer billing (plans, usage, platform invoices). Owners and managers; entitlements are
+   * readable by any member. Checkout is refused with BILLING_NOT_ENABLED while paid plans are
+   * not open - the console does not call it then.
+   */
+  billing: {
+    get: (organizationId: string) =>
+      request<OrganizerBilling>(`/organizations/${organizationId}/billing`),
+    entitlements: (organizationId: string) =>
+      request<OrganizationEntitlements>(`/organizations/${organizationId}/entitlements`),
+    invoices: (organizationId: string) =>
+      request<OrganizerInvoiceRow[]>(`/organizations/${organizationId}/billing/invoices`),
+    /** A plan price with tax, itemised, and whether the provider plan charges the same. */
+    quote: (organizationId: string, priceId: string) =>
+      request<BillingPlanQuote>(
+        `/organizations/${organizationId}/billing/quote?priceId=${encodeURIComponent(priceId)}`,
+      ),
+    /** Where a checkout stands, from the server. Never activates anything. */
+    checkoutStatus: (organizationId: string, ref: string) =>
+      request<BillingCheckoutStatus>(
+        `/organizations/${organizationId}/billing/checkout-status?ref=${encodeURIComponent(ref)}`,
+      ),
+    /** A hosted provider page. The plan arrives only when the provider's verified payment does. */
+    checkout: (organizationId: string, priceId: string) =>
+      request<BillingCheckoutSession>(`/organizations/${organizationId}/billing/checkout`, {
+        method: 'POST',
+        body: JSON.stringify({ priceId }),
+      }),
+    /** A hosted one-time page for a credit pack. Credits arrive with the verified payment. */
+    buyCredits: (organizationId: string, packCode: string) =>
+      request<BillingCheckoutSession>(
+        `/organizations/${organizationId}/billing/credit-packs/checkout`,
+        { method: 'POST', body: JSON.stringify({ packCode }) },
+      ),
+    /** Stripe's Billing Portal: payment method and cancellation. Owners only. */
+    portal: (organizationId: string) =>
+      request<{ url: string }>(`/organizations/${organizationId}/billing/portal`, {
+        method: 'POST',
+      }),
+    /** Cancel the paid plan at the end of its period. Owners only. */
+    cancel: (organizationId: string, reason?: string) =>
+      request<{ status: string; cancelAtPeriodEnd: boolean; currentPeriodEnd: string | null }>(
+        `/organizations/${organizationId}/billing/cancel`,
+        { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) },
+      ),
+    /**
+     * Opens a platform invoice (ETG-BIL) as printable HTML in a new tab. Fetched with the token
+     * and handed over as a blob, for the same reason as receipts.openHtml: a plain link sends no
+     * Authorization header.
+     */
+    openInvoiceHtml: async (organizationId: string, invoiceId: string): Promise<void> => {
+      const res = await fetch(
+        `${apiUrl()}/organizations/${organizationId}/billing/invoices/${invoiceId}/html`,
+        { headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {} },
+      );
+      if (!res.ok) throw new Error(`Could not load the invoice (${res.status}).`);
+      const url = URL.createObjectURL(await res.blob());
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    },
+  },
+
   organizations: {
     create: (body: {
       name: string;
@@ -998,6 +1590,18 @@ export const api = {
     uploadCover: (id: string, image: Blob, filename = 'cover.jpg') =>
       uploadOrgImage(id, 'cover', image, filename),
     removeCover: (id: string) => removeOrgImage(id, 'cover'),
+    /**
+     * The stored picture as a Blob, for the crop dialog's "Adjust". From the API itself, never
+     * the public URL: that may redirect to a CDN with no CORS headers, whose pixels the browser
+     * will not let a canvas read.
+     */
+    imageSource: async (id: string, kind: 'logo' | 'cover'): Promise<Blob> => {
+      const res = await fetch(`${apiUrl()}/organizations/${id}/${kind}/source`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok) throw new Error(`Could not open the saved picture (${res.status}).`);
+      return res.blob();
+    },
     get: (id: string) => request<Organization>(`/organizations/${id}`),
     updateProfile: (id: string, body: OrganizationProfileInput) =>
       request<Organization>(`/organizations/${id}`, {
@@ -1059,9 +1663,12 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       }),
-    /** A fresh link for somebody who has not accepted yet. Refused once they have joined. */
+    /**
+     * Email a fresh link to somebody who has not accepted yet; the old link stops working.
+     * Refused once they have joined. The answer says whether the email left - never the link.
+     */
     resendInvite: (id: string, memberId: string) =>
-      request<{ inviteUrl: string; email: string }>(
+      request<{ email: string; invitationEmail: InvitationEmailStatus }>(
         `/organizations/${id}/members/${memberId}/resend-invite`,
         { method: 'POST' },
       ),
@@ -1077,15 +1684,34 @@ export const api = {
   },
 
   /**
-   * Accepting a team invitation — unauthenticated, because the invitee may have no account.
-   * The token in the URL is the credential.
+   * A team invitation, as its link reaches the invitee.
+   *
+   * Owner decision (2026-10-26): only the invited person accepts. Describing the link is public;
+   * an account the invitation CREATED is claimed with a code sent to the invited address; and
+   * accepting needs the invited account's own session with its email confirmed. The link alone
+   * never signs anybody in or joins anybody to a team.
    */
   invitations: {
-    describe: (token: string) => request<InvitationSummary>(`/public/invitations/${token}`),
-    accept: (token: string, body: { fullName?: string; password?: string }) =>
-      request<AcceptedInvitation>(`/public/invitations/${token}/accept`, {
+    describe: (token: string) =>
+      request<InvitationSummary>(`/public/invitations/${token}`, { auth: false }),
+    /** Send a code to the invited address, to claim the account the invitation made. */
+    requestAccountCode: (token: string) =>
+      request<{ sent: true; expiresInMinutes: number; email: string }>(
+        `/public/invitations/${token}/account/request-code`,
+        { method: 'POST', auth: false },
+      ),
+    /** Claim it: the code, a name and a password. Joining a team is a separate step. */
+    claimAccount: (token: string, body: { code: string; fullName: string; password: string }) =>
+      request<{ email: string; accepted: boolean }>(`/public/invitations/${token}/account`, {
         method: 'POST',
         body: JSON.stringify(body),
+        auth: false,
+      }),
+    /** Accept, signed in as the invited account (sends the session; no body). */
+    accept: (token: string) =>
+      request<AcceptedInvitation>(`/public/invitations/${token}/accept`, {
+        method: 'POST',
+        body: JSON.stringify({}),
       }),
   },
 
@@ -1171,11 +1797,216 @@ export const api = {
      * one with the other is how a person who declined offers stops receiving their tickets.
      */
     consent: () => request<ConsentView>('/me/marketing-consent'),
-    setConsent: (body: { channel: string; granted: boolean }) =>
+    /** `country`: the market whose disclosure was shown, so the record names that version. */
+    setConsent: (body: { channel: string; granted: boolean; country?: string }) =>
       request<ConsentView['channels']>('/me/marketing-consent', {
         method: 'PUT',
         body: JSON.stringify(body),
       }),
+  },
+
+  /**
+   * Following organizers (the signed-in person's own follows). Following grants NO email
+   * consent: the email switches live on the preferences and write their own consent rows.
+   */
+  following: {
+    list: (params: { page?: number; pageSize?: number } = {}) =>
+      request<FollowingList>(`/me/following${qs(params)}`),
+    status: (organizationId: string) =>
+      request<FollowStatus>(`/me/following/${encodeURIComponent(organizationId)}`),
+    follow: (organizationId: string, source: FollowSource = 'ORGANIZER_PAGE') =>
+      request<FollowStatus>(`/me/following/${encodeURIComponent(organizationId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ source }),
+      }),
+    unfollow: (organizationId: string) =>
+      request<FollowStatus>(`/me/following/${encodeURIComponent(organizationId)}`, {
+        method: 'DELETE',
+      }),
+    preferences: (organizationId: string) =>
+      request<FollowPreferences>(`/me/following/${encodeURIComponent(organizationId)}/preferences`),
+    setPreferences: (
+      organizationId: string,
+      body: Partial<Omit<FollowPreferences, 'organizationId'>>,
+    ) =>
+      request<FollowPreferences>(
+        `/me/following/${encodeURIComponent(organizationId)}/preferences`,
+        { method: 'PUT', body: JSON.stringify(body) },
+      ),
+  },
+
+  /** Marketing email from ETicketsGo, email from each organizer, and the full history. */
+  communicationConsent: {
+    get: () => request<CommunicationConsentView>('/me/communication-consent'),
+    setMarketingEmail: (granted: boolean) =>
+      request<CommunicationConsentView>('/me/communication-consent/marketing-email', {
+        method: 'PUT',
+        body: JSON.stringify({ granted }),
+      }),
+    setOrganizer: (organizationId: string, purpose: OrganizerConsentPurpose, granted: boolean) =>
+      request<CommunicationConsentView>(
+        `/me/communication-consent/organizers/${encodeURIComponent(organizationId)}`,
+        { method: 'PUT', body: JSON.stringify({ purpose, granted }) },
+      ),
+  },
+
+  /**
+   * The signed unsubscribe link. No session: the signature is the authority. `preview`
+   * changes nothing (mail scanners open links); `confirm` unsubscribes.
+   */
+  unsubscribe: {
+    preview: (token: string) =>
+      request<UnsubscribePreview>(`/public/unsubscribe/${encodeURIComponent(token)}`, {
+        auth: false,
+      }),
+    confirm: (token: string) =>
+      request<UnsubscribePreview & { unsubscribed: true }>(
+        `/public/unsubscribe/${encodeURIComponent(token)}`,
+        { method: 'POST', auth: false },
+      ),
+  },
+
+  /**
+   * Organizer email campaigns. Owners and managers; every route also checks the plan. Counts
+   * and statuses only - the API never returns a recipient.
+   */
+  campaigns: {
+    status: (orgId: string) =>
+      request<CampaignsStatus>(`/organizations/${encodeURIComponent(orgId)}/campaigns/status`),
+    list: (
+      orgId: string,
+      params: { status?: CampaignStatus; page?: number; pageSize?: number } = {},
+    ) =>
+      request<{ total: number; page: number; pageSize: number; items: Campaign[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns${qs(params)}`,
+      ),
+    get: (orgId: string, id: string) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}`,
+      ),
+    create: (orgId: string, body: CampaignDraftBody) =>
+      request<Campaign>(`/organizations/${encodeURIComponent(orgId)}/campaigns`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    update: (orgId: string, id: string, body: CampaignDraftBody & { version: number }) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        },
+      ),
+    duplicate: (orgId: string, id: string) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/duplicate`,
+        { method: 'POST' },
+      ),
+    previewAudience: (
+      orgId: string,
+      body: { audience: CampaignAudienceDefinition; purpose: CampaignPurpose },
+    ) =>
+      request<AudiencePreview>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/audience-preview`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      ),
+    preview: (orgId: string, id: string) =>
+      request<CampaignPreview>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/preview`,
+      ),
+    testSend: (orgId: string, id: string, to: string[]) =>
+      request<{ sent: number; results: { email: string; accepted: boolean }[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/test-send`,
+        { method: 'POST', body: JSON.stringify({ to }) },
+      ),
+    review: (orgId: string, id: string) =>
+      request<CampaignReview>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/review`,
+        { method: 'POST' },
+      ),
+    schedule: (
+      orgId: string,
+      id: string,
+      body: { version: number; scheduledAt: string; confirmationToken: string },
+    ) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/schedule`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    reschedule: (orgId: string, id: string, body: { version: number; scheduledAt: string }) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/reschedule`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    unschedule: (orgId: string, id: string, version: number) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/unschedule`,
+        { method: 'POST', body: JSON.stringify({ version }) },
+      ),
+    send: (orgId: string, id: string, body: { version: number; confirmationToken: string }) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/send`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    cancel: (orgId: string, id: string, version: number) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/cancel`,
+        { method: 'POST', body: JSON.stringify({ version }) },
+      ),
+    pause: (orgId: string, id: string, version: number) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/pause`,
+        { method: 'POST', body: JSON.stringify({ version }) },
+      ),
+    resume: (orgId: string, id: string, version: number) =>
+      request<Campaign>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/resume`,
+        { method: 'POST', body: JSON.stringify({ version }) },
+      ),
+    history: (orgId: string, id: string) =>
+      request<{ total: number; items: CampaignHistoryItem[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/history`,
+      ),
+    stats: (orgId: string, id: string) =>
+      request<CampaignStats>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/${encodeURIComponent(id)}/stats`,
+      ),
+    segments: (orgId: string) =>
+      request<SavedSegment[]>(`/organizations/${encodeURIComponent(orgId)}/campaigns/segments`),
+    createSegment: (
+      orgId: string,
+      body: { name: string; definition: Omit<CampaignAudienceDefinition, 'savedSegmentId'> },
+    ) =>
+      request<SavedSegment>(`/organizations/${encodeURIComponent(orgId)}/campaigns/segments`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    deleteSegment: (orgId: string, segmentId: string) =>
+      request<{ deleted: boolean }>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/segments/${encodeURIComponent(segmentId)}`,
+        { method: 'DELETE' },
+      ),
+    analytics: (orgId: string, params: { from?: string; to?: string; windowDays?: number } = {}) =>
+      request<CampaignAnalyticsOverview>(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/analytics${qs(params)}`,
+      ),
+    /** Aggregates only, never a row per person. */
+    downloadAnalyticsCsv: (orgId: string, params: { from?: string; to?: string } = {}) =>
+      downloadCsv(
+        `/organizations/${encodeURIComponent(orgId)}/campaigns/analytics/export${qs(params)}`,
+        'audience-and-campaigns.csv',
+      ),
+  },
+
+  /** The organizer's audience as counts. No follower is ever named. */
+  audience: {
+    summary: (organizationId: string) =>
+      request<AudienceSummary>(
+        `/organizations/${encodeURIComponent(organizationId)}/audience/summary`,
+      ),
   },
 
   venues: {
@@ -1723,8 +2554,13 @@ export const api = {
   },
 
   checkins: {
-    scan: (body: { token: string; expectedSessionId?: string; deviceInfo?: string }) =>
-      request<CheckInOutcome>('/checkins', { method: 'POST', body: JSON.stringify(body) }),
+    scan: (body: {
+      token: string;
+      expectedSessionId?: string;
+      /** The event whose check-in page is open: another event's ticket is refused. */
+      expectedEventId?: string;
+      deviceInfo?: string;
+    }) => request<CheckInOutcome>('/checkins', { method: 'POST', body: JSON.stringify(body) }),
     reverse: (ticketId: string) =>
       request<{ result: string; ticketId: string }>('/checkins/reverse', {
         method: 'POST',
@@ -1743,8 +2579,16 @@ export const api = {
           id: string;
           eventTitle: string;
           startsAt: string;
+          /** Absent from an older API. */
+          endsAt?: string | null;
           venueName: string | null;
+          /** The venue's zone, or null where nothing records one (labels are then in UTC). */
+          timeZone?: string | null;
+          /** Day and time at the venue, e.g. "Thu 19 Nov, 19:30". */
           startsAtLabel: string;
+          endsAtLabel?: string | null;
+          /** Where the show stands. Listed is not "doors open": scanning is not held by time. */
+          phase?: 'UPCOMING' | 'ON_NOW' | 'ENDED';
         }[]
       >(`/checkins/sessions${qs({ organizationId })}`),
     roster: (eventSessionId: string, q?: string) =>
@@ -1758,12 +2602,28 @@ export const api = {
     findBookings: (organizationId: string, q: string) =>
       request<CounterBookingRow[]>(`/checkins/bookings${qs({ organizationId, q })}`),
     /**
+     * The organization's bookings, newest first, a page at a time: what Bookings & attendees
+     * shows before anybody searches. No contact details, like the search.
+     */
+    recentBookings: (
+      organizationId: string,
+      params: { cursor?: string; limit?: number; status?: string; eventId?: string } = {},
+    ) =>
+      request<{ data: CounterBookingRow[]; nextCursor: string | null }>(
+        `/checkins/bookings/recent${qs({ organizationId, ...params })}`,
+      ),
+    /**
      * Admit a ticket identified by eye rather than scanned.
      *
      * Recorded as a VISUAL check-in, which is a different claim from a scan: one verifies a
      * signed token, the other verifies that somebody looked.
      */
-    admitVisually: (body: { ticketId: string; expectedSessionId?: string; deviceInfo?: string }) =>
+    admitVisually: (body: {
+      ticketId: string;
+      expectedSessionId?: string;
+      expectedEventId?: string;
+      deviceInfo?: string;
+    }) =>
       request<CheckInOutcome>('/checkins/visual', {
         method: 'POST',
         body: JSON.stringify(body),
@@ -1903,6 +2763,8 @@ export const api = {
     }) =>
       request<{
         fees: BookingResult['fees'];
+        /** Send back on the booking, so a schedule published in between is not charged. */
+        feeScheduleVersion?: string | null;
         coupon: { code: string | null; applied: boolean };
       }>('/bookings/quote', { method: 'POST', body: JSON.stringify(body), auth: false }),
     /** Codes the organizer chose to advertise. Private codes are never listed. */
@@ -1972,7 +2834,7 @@ export const api = {
      * save-as-PDF still work, because it is the same HTML in a real tab.
      */
     openHtml: async (id: string): Promise<void> => {
-      const res = await fetch(`${API_URL}/receipts/${id}/html`, {
+      const res = await fetch(`${apiUrl()}/receipts/${id}/html`, {
         headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
       });
       if (!res.ok) throw new Error(`Could not load the document (${res.status}).`);
@@ -1985,6 +2847,8 @@ export const api = {
 
   payouts: {
     forOrg: (organizationId: string) => request<Payout[]>(`/payouts${qs({ organizationId })}`),
+    /** One settlement's statement: every booking it pays or deducts. Owners and managers. */
+    statement: (payoutId: string) => request<PayoutStatement>(`/payouts/${payoutId}/statement`),
     /** The organizer's own bank accounts, masked. */
     accounts: (organizationId: string) =>
       request<PayoutAccount[]>(`/payouts/accounts${qs({ organizationId })}`),
@@ -2002,6 +2866,24 @@ export const api = {
       accountNumber: string;
     }) =>
       request<PayoutAccount>('/payouts/accounts', { method: 'POST', body: JSON.stringify(body) }),
+    /**
+     * An owner confirms the CURRENT version is theirs by typing the full number and bank code
+     * again. Refused (400) when they do not match what is on file.
+     */
+    confirmAccount: (
+      id: string,
+      body: { version: number; accountNumber: string; bankCode: string },
+    ) =>
+      request<PayoutAccount>(`/payouts/accounts/${id}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** An owner reports the details are not theirs or are wrong. Holds every payout into it. */
+    disputeAccount: (id: string, body: { version: number; reason: string }) =>
+      request<PayoutAccount>(`/payouts/accounts/${id}/dispute`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
     /**
      * Where payout setup stands, decided by the server.
      *
@@ -2129,6 +3011,335 @@ export const api = {
   admin: {
     dashboard: () => request<AdminDashboard>('/admin/dashboard'),
 
+    /**
+     * Organizer campaigns across the platform. Reading is ORGANIZER_READ; pausing and lifting a
+     * pause are ORGANIZER_REVIEW with a recent second factor. No recipient is ever returned.
+     */
+    campaigns: {
+      list: (params: AdminCampaignListParams = {}) =>
+        request<AdminCampaignPage>(`/admin/campaigns${qs(params)}`),
+      overview: () => request<AdminCampaignOverview>('/admin/campaigns/overview'),
+      get: (id: string) =>
+        request<AdminCampaignDetail>(`/admin/campaigns/${encodeURIComponent(id)}`),
+      health: () => request<CampaignSendingHealth>('/admin/campaigns/health'),
+      pause: (id: string, reason: string) =>
+        request<{ id: string; status: CampaignStatus }>(
+          `/admin/campaigns/${encodeURIComponent(id)}/pause`,
+          {
+            method: 'POST',
+            body: JSON.stringify({ reason }),
+          },
+        ),
+      release: (id: string) =>
+        request<{ id: string; status: CampaignStatus }>(
+          `/admin/campaigns/${encodeURIComponent(id)}/release`,
+          {
+            method: 'POST',
+          },
+        ),
+    },
+
+    /**
+     * Organizer billing. Reads need BILLING_READ; catalogue writes BILLING_MANAGE; offers
+     * BILLING_ADJUST; single-feature grants ENTITLEMENT_GRANT. Every write needs a recent
+     * second factor (the step-up handler retries once).
+     */
+    billing: {
+      plans: () => request<AdminBillingPlan[]>('/admin/billing/plans'),
+      loadProvisional: () =>
+        request<{ plansCreated: number; entitlementsWritten: number; pricesCreated: number }>(
+          '/admin/billing/catalog/load-provisional',
+          { method: 'POST', body: JSON.stringify({}) },
+        ),
+      /** Point the Stripe catalogue prices at their Stripe prices by lookup key (all or nothing). */
+      syncProviderRefs: (mode: 'live' | 'test', dryRun: boolean) =>
+        request<{
+          mode: 'live' | 'test';
+          dryRun: boolean;
+          written: Array<{ lookupKey: string; providerPriceRef: string }>;
+          unchanged: Array<{ lookupKey: string; providerPriceRef: string }>;
+        }>(
+          `/admin/billing/catalog/sync-provider-refs?mode=${mode}&dryRun=${dryRun ? 'true' : 'false'}`,
+          { method: 'POST', body: JSON.stringify({}) },
+        ),
+      updatePlan: (
+        id: string,
+        body: { name?: string; description?: string | null; active?: boolean; sortOrder?: number },
+      ) =>
+        request<AdminBillingPlan>(`/admin/billing/plans/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        }),
+      setPlanEntitlements: (
+        id: string,
+        entitlements: { key: string; boolValue?: boolean | null; intValue?: number | null }[],
+      ) =>
+        request<unknown>(`/admin/billing/plans/${id}/entitlements`, {
+          method: 'PUT',
+          body: JSON.stringify({ entitlements }),
+        }),
+      createPrice: (body: {
+        planId: string;
+        country: string;
+        currency: string;
+        interval: 'MONTH' | 'YEAR';
+        amountMinor: number;
+        trialDays?: number | null;
+      }) =>
+        request<AdminBillingPrice>('/admin/billing/prices', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      updatePrice: (id: string, body: { amountMinor?: number; trialDays?: number | null }) =>
+        request<AdminBillingPrice>(`/admin/billing/prices/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        }),
+      deactivatePrice: (id: string) =>
+        request<AdminBillingPrice>(`/admin/billing/prices/${id}/deactivate`, { method: 'POST' }),
+      /** Email credit packs and their per-country prices. Writes need BILLING_MANAGE + step-up. */
+      creditPacks: () => request<AdminCreditPack[]>('/admin/billing/credit-packs'),
+      setCreditPackPrice: (
+        packCode: string,
+        country: string,
+        body: { currency: string; amountMinor: number; expectedVersion?: number },
+      ) =>
+        request<unknown>(`/admin/billing/credit-packs/${packCode}/prices/${country}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        }),
+      publishCreditPack: (packCode: string, country: string, expectedVersion?: number) =>
+        request<unknown>(`/admin/billing/credit-packs/${packCode}/prices/${country}/publish`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion }),
+        }),
+      unpublishCreditPack: (packCode: string, country: string, expectedVersion?: number) =>
+        request<unknown>(`/admin/billing/credit-packs/${packCode}/prices/${country}/unpublish`, {
+          method: 'POST',
+          body: JSON.stringify({ expectedVersion }),
+        }),
+      subscriptions: (
+        params: {
+          status?: string;
+          planCode?: string;
+          country?: string;
+          search?: string;
+          currentOnly?: 'true' | 'false';
+          page?: number;
+          pageSize?: number;
+        } = {},
+      ) =>
+        request<AdminSubscriptionPage>(
+          `/admin/billing/subscriptions${qs(params as Record<string, unknown>)}`,
+        ),
+      account: (organizationId: string) =>
+        request<AdminBillingAccountDetail>(`/admin/billing/accounts/${organizationId}`),
+      metrics: (days = 30) => request<AdminBillingMetrics>(`/admin/billing/metrics${qs({ days })}`),
+      grantTrial: (
+        organizationId: string,
+        body: { planCode: 'PRO' | 'PREMIUM'; days: number; reason: string },
+      ) =>
+        request<unknown>(`/admin/billing/accounts/${organizationId}/trial`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      grantComplimentary: (
+        organizationId: string,
+        body: { planCode: 'PRO' | 'PREMIUM'; endsAt?: string | null; reason: string },
+      ) =>
+        request<unknown>(`/admin/billing/accounts/${organizationId}/complimentary`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      endGrant: (organizationId: string, reason: string) =>
+        request<unknown>(`/admin/billing/accounts/${organizationId}/end-grant`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        }),
+      grantCredits: (
+        organizationId: string,
+        body: { amount: number; reason: string; idempotencyKey: string },
+      ) =>
+        request<unknown>(`/admin/billing/accounts/${organizationId}/credits`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      recordDiscount: (
+        organizationId: string,
+        body: {
+          percentOffBps?: number | null;
+          amountMinor?: number | null;
+          endsAt?: string | null;
+          reason: string;
+        },
+      ) =>
+        request<unknown>(`/admin/billing/accounts/${organizationId}/discounts`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      grantOverride: (
+        organizationId: string,
+        body: {
+          key: string;
+          boolValue?: boolean | null;
+          intValue?: number | null;
+          startsAt?: string | null;
+          endsAt?: string | null;
+          reason: string;
+        },
+      ) =>
+        request<unknown>(`/admin/billing/accounts/${organizationId}/overrides`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      revokeOverride: (id: string, reason: string) =>
+        request<unknown>(`/admin/billing/overrides/${id}/revoke`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        }),
+    },
+
+    /**
+     * Organizer acquisition (sales CRM). Every call needs CRM_AGENT; the team routes also
+     * CRM_MANAGER. The server narrows each answer to the caller's teams.
+     */
+    crm: {
+      me: () => request<CrmMe>('/admin/crm/me'),
+      leads: (params: CrmLeadFilters = {}) =>
+        request<Paged<CrmLead>>(`/admin/crm/leads${qs(params as Record<string, unknown>)}`),
+      lead: (id: string) => request<CrmLeadDetail>(`/admin/crm/leads/${id}`),
+      createLead: (body: Record<string, unknown>) =>
+        request<CrmLead>('/admin/crm/leads', { method: 'POST', body: JSON.stringify(body) }),
+      checkDuplicates: (body: Record<string, unknown>) =>
+        request<{ matches: CrmDuplicateMatch[] }>('/admin/crm/leads/duplicates', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      updateLead: (id: string, body: Record<string, unknown> & { version: number }) =>
+        request<{ lead: CrmLead; duplicates: CrmDuplicateMatch[] }>(`/admin/crm/leads/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        }),
+      assign: (
+        id: string,
+        body: { version: number; assignedToUserId: string | null; note?: string },
+      ) =>
+        request<CrmLead>(`/admin/crm/leads/${id}/assign`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      changeStage: (
+        id: string,
+        body: { version: number; stage: string; note?: string; lostReason?: string },
+      ) =>
+        request<CrmLead>(`/admin/crm/leads/${id}/stage`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      archive: (id: string, body: { version: number; archived: boolean }) =>
+        request<CrmLead>(`/admin/crm/leads/${id}/archive`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      searchOrganizations: (q: string) =>
+        request<CrmOrganizationMatch[]>(`/admin/crm/organizations${qs({ q })}`),
+      linkOrganization: (id: string, body: { version: number; organizationId: string }) =>
+        request<CrmLead>(`/admin/crm/leads/${id}/organization`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      unlinkOrganization: (id: string, body: { version: number }) =>
+        request<CrmLead>(`/admin/crm/leads/${id}/organization/unlink`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      logActivity: (id: string, body: Record<string, unknown>) =>
+        request<{ activity: CrmActivity; followUp: CrmFollowUp | null }>(
+          `/admin/crm/leads/${id}/activities`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      createFollowUp: (id: string, body: Record<string, unknown>) =>
+        request<CrmFollowUp>(`/admin/crm/leads/${id}/follow-ups`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      activities: (params: Record<string, unknown> = {}) =>
+        request<Paged<CrmActivity>>(`/admin/crm/activities${qs(params)}`),
+      followUps: (params: Record<string, unknown> = {}) =>
+        request<Paged<CrmFollowUp>>(`/admin/crm/follow-ups${qs(params)}`),
+      completeFollowUp: (id: string, body: { version: number; note?: string }) =>
+        request<CrmFollowUp>(`/admin/crm/follow-ups/${id}/complete`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      cancelFollowUp: (id: string, body: { version: number }) =>
+        request<CrmFollowUp>(`/admin/crm/follow-ups/${id}/cancel`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      reassignFollowUp: (
+        id: string,
+        body: { version: number; ownerUserId: string; dueAt?: string },
+      ) =>
+        request<CrmFollowUp>(`/admin/crm/follow-ups/${id}/reassign`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      importLeads: (body: {
+        teamId: string;
+        csv: string;
+        commit: boolean;
+        onDuplicate?: 'skip' | 'create';
+      }) =>
+        request<CrmImportResult>('/admin/crm/leads/import', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+      downloadLeads: (params: CrmLeadFilters = {}) =>
+        downloadCsv(
+          `/admin/crm/leads/export${qs(params as Record<string, unknown>)}`,
+          'prospects.csv',
+        ),
+      teams: () => request<CrmTeam[]>('/admin/crm/teams'),
+      candidates: (teamId: string) =>
+        request<Array<{ id: string; fullName: string; email: string; holdsManager: boolean }>>(
+          `/admin/crm/teams/${teamId}/candidates`,
+        ),
+      setMember: (teamId: string, userId: string, role: 'AGENT' | 'MANAGER') =>
+        request<{ teamId: string; userId: string; role: string }>(
+          `/admin/crm/teams/${teamId}/members/${userId}`,
+          { method: 'PUT', body: JSON.stringify({ role }) },
+        ),
+      removeMember: (teamId: string, userId: string) =>
+        request<{ removed: boolean; stillAssigned: number }>(
+          `/admin/crm/teams/${teamId}/members/${userId}`,
+          { method: 'DELETE' },
+        ),
+      reports: {
+        overview: (f: CrmReportFilters = {}) =>
+          request<CrmOverview>(`/admin/crm/reports/overview${qs({ ...f })}`),
+        funnel: (f: CrmReportFilters = {}) =>
+          request<CrmFunnel>(`/admin/crm/reports/funnel${qs({ ...f })}`),
+        byCountry: (f: CrmReportFilters = {}) =>
+          request<{ rows: CrmGroupRow[] }>(`/admin/crm/reports/by-country${qs({ ...f })}`),
+        bySource: (f: CrmReportFilters = {}) =>
+          request<{ rows: CrmGroupRow[] }>(`/admin/crm/reports/by-source${qs({ ...f })}`),
+        byEmployee: (f: CrmReportFilters = {}) =>
+          request<CrmEmployeeReport>(`/admin/crm/reports/by-employee${qs({ ...f })}`),
+        activity: (f: CrmReportFilters = {}) =>
+          request<CrmActivityReport>(`/admin/crm/reports/activity${qs({ ...f })}`),
+        aging: (f: CrmReportFilters = {}) =>
+          request<CrmAgingReport>(`/admin/crm/reports/aging${qs({ ...f })}`),
+        conversion: (f: CrmReportFilters = {}) =>
+          request<CrmConversionReport>(`/admin/crm/reports/conversion${qs({ ...f })}`),
+        downloadCsv: (report: CrmCsvReport, f: CrmReportFilters = {}) =>
+          downloadCsv(
+            `/admin/crm/reports/${report}${qs({ ...f, format: 'csv' })}`,
+            `acquisition-${report}.csv`,
+          ),
+      },
+    },
+
     /** Back-office staff and what each of them may do. Needs ADMIN_MANAGE. */
     staff: {
       catalogue: () =>
@@ -2141,14 +3352,14 @@ export const api = {
       resetMfa: (userId: string) =>
         request<{ success: boolean }>(`/admin/staff/${userId}/mfa/reset`, { method: 'POST' }),
       /**
-       * Add somebody who has no account yet. Returns the link that lets them claim it and
-       * choose their own password, so no administrator ever sees a credential.
+       * Add somebody who has no account yet. The link that lets them claim it is EMAILED to
+       * them; the answer only says whether the email left, so no administrator ever holds it.
        */
       invite: (email: string, permissions: string[]) =>
-        request<{ id: string; email: string; inviteUrl: string }>('/admin/staff/invite', {
-          method: 'POST',
-          body: JSON.stringify({ email, permissions }),
-        }),
+        request<{ id: string; email: string; invitationEmail: InvitationEmailStatus }>(
+          '/admin/staff/invite',
+          { method: 'POST', body: JSON.stringify({ email, permissions }) },
+        ),
       setPermissions: (userId: string, permissions: string[], note?: string) =>
         request<{ userId: string; permissions: string[] }>(`/admin/staff/${userId}/permissions`, {
           method: 'PUT',
@@ -2164,6 +3375,28 @@ export const api = {
         request<{ userId: string; removed: boolean }>(`/admin/staff/${userId}/admin-role`, {
           method: 'DELETE',
         }),
+    },
+    /**
+     * Stopping an account and ending its sessions. Needs USER_SUSPEND and a fresh authenticator
+     * code (the shared step-up handler asks for one). Not your own account; a super admin only
+     * by a super admin.
+     */
+    accounts: {
+      suspend: (userId: string, reason: string) =>
+        request<{ userId: string; status: string; sessionsRevoked: number }>(
+          `/admin/users/${userId}/suspend`,
+          { method: 'POST', body: JSON.stringify({ reason }) },
+        ),
+      reinstate: (userId: string, reason?: string) =>
+        request<{ userId: string; status: string }>(`/admin/users/${userId}/reinstate`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        }),
+      revokeSessions: (userId: string, reason?: string) =>
+        request<{ userId: string; sessionsRevoked: number }>(
+          `/admin/users/${userId}/revoke-sessions`,
+          { method: 'POST', body: JSON.stringify({ reason }) },
+        ),
     },
     platformAnalytics: () => request<PlatformAnalytics>('/admin/analytics/platform'),
     aiStatus: () => request<AiStatus>('/admin/ai/status'),
@@ -2226,6 +3459,17 @@ export const api = {
     /** Cinema pricing policies. See the admin service for why history is superseded. */
     cinemaPricingPolicies: () =>
       request<CinemaPricingPolicyRow[]>('/admin/cinema-pricing-policies'),
+    /**
+     * One page of the policies in a jurisdiction, with the choices the filter form may offer
+     * there. Blank place fields mean "any"; the server applies the resolver's own scope test.
+     */
+    cinemaPricingPolicyPage: (params: {
+      country?: string;
+      region?: string;
+      city?: string;
+      page: number;
+      pageSize?: number;
+    }) => request<CinemaPricingPolicyPage>(`/admin/cinema-pricing-policies${qs(params)}`),
     inspectCinemaPricing: (q: Record<string, string>) =>
       request<{ status: string; explanation: string; policy: CinemaPricingPolicyRow | null }>(
         `/admin/cinema-pricing-policies/inspect${qs(q)}`,
@@ -2264,14 +3508,42 @@ export const api = {
       }),
     organizerLegalIdentity: (id: string) =>
       request<OrganizationLegalIdentity>(`/admin/organizers/${id}/legal-identity`),
+    /**
+     * An independent decision on a changed legal identity. Refused (403) for whoever made the
+     * change or a member of the organization. Approving a new name or legal form sends the
+     * organizer's verified bank accounts back for verification.
+     */
+    reviewOrganizerLegalIdentity: (
+      id: string,
+      body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+    ) =>
+      request<{ status: 'APPROVED' | 'CHANGES_REQUESTED'; bankAccountsToReverify: string[] }>(
+        `/admin/organizers/${id}/legal-identity/review`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
     updateOrganizerLegalIdentity: (id: string, patch: Partial<OrganizationLegalIdentityFields>) =>
       request<Organization>(`/admin/organizers/${id}/legal-identity`, {
         method: 'PATCH',
         body: JSON.stringify(patch),
       }),
-    events: (
-      params: PageParams & { status?: string; q?: string; country?: string } & AdminGroupFilter,
-    ) => request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /**
+     * The event list. Everything is filtered, sorted and paged in the database; `from`/`to` keep
+     * an event with at least one show starting in that window (whole UTC days, both included).
+     */
+    events: (params: PageParams & AdminEventListFilters & AdminEventListOrder & AdminGroupFilter) =>
+      request<Paged<AdminEventRow>>(`/admin/events${qs(params)}`),
+    /** How many events match in each status under the other filters: the tab counts, one query. */
+    eventStatusCounts: (params: AdminEventListFilters & AdminGroupFilter) =>
+      request<AdminEventStatusCounts>(`/admin/events/status-counts${qs(params)}`),
+    /**
+     * Organizers with events, by name (two letters at least), or one by `id`. Ten at most. Under
+     * EVENT_REVIEW like the event list, so the list's organizer filter needs nothing more.
+     */
+    eventOrganizers: (params: { q?: string; id?: string }) =>
+      request<AdminEventOrganizerOption[]>(`/admin/events/organizers${qs(params)}`),
+    /** One event's ticket stock per tier and sellability. EVENT_REVIEW; counts, no money. */
+    eventOverview: (id: string) =>
+      request<AdminEventOverview>(`/admin/events/${encodeURIComponent(id)}/overview`),
     /**
      * Every session in a window of whole UTC days (both inclusive, at most 62), across
      * organizers, for the admin calendar. Needs EVENT_REVIEW, like the moderation queue.
@@ -2340,8 +3612,99 @@ export const api = {
         body: JSON.stringify(body),
       }),
     payouts: () => request<Payout[]>('/admin/payouts'),
-    markPayoutPaid: (id: string, body: { reference?: string; note?: string } = {}) =>
+    /** One payout with its bookings, destination (masked), hold and history. */
+    /** The platform's money per currency: collections, fees, organizer earnings, payouts. */
+    financeOverview: () => request<FinanceOverview>('/admin/payouts/overview'),
+    /** The payout desk: every organizer owed money, what is payable and what blocks it. */
+    payoutDesk: () => request<PayoutDesk>('/admin/payouts/desk'),
+    payoutDeskOrganization: (organizationId: string) =>
+      request<PayoutDeskOrganization>(`/admin/payouts/organizations/${organizationId}`),
+    /** Live and read only: has Razorpay/Stripe paid the platform for this organizer's money? */
+    payoutDeskFunds: (organizationId: string, currency: string) =>
+      request<ProviderFundsReport>(
+        `/admin/payouts/organizations/${organizationId}/provider-funds?currency=${encodeURIComponent(currency)}`,
+      ),
+    /**
+     * Prepare the organizer's payout without the organizer: one consolidated payout per currency
+     * (or for one event). Sends no money. Asks for a fresh second factor (shared step-up handler).
+     */
+    preparePayout: (organizationId: string, eventId?: string) =>
+      request<Payout[]>(`/admin/payouts/organizations/${organizationId}/prepare`, {
+        method: 'POST',
+        body: JSON.stringify(eventId ? { eventId } : {}),
+      }),
+    payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
+    /** Which of a payout's payments the provider has settled to the platform. Read only. */
+    payoutProviderFunds: (id: string) =>
+      request<ProviderFundsReport>(`/admin/payouts/${id}/provider-funds`),
+    /**
+     * `amountConfirmedMinor` (the amount typed again) is refused when it differs from the payout.
+     * `soleOperatorAttestation` is needed only when the payer also verified the bank account and
+     * founder-operated controls are on; the refusal (SEPARATION_OF_DUTIES) says what is missing.
+     */
+    markPayoutPaid: (
+      id: string,
+      body: {
+        reference?: string;
+        note?: string;
+        amountConfirmedMinor?: number;
+        soleOperatorAttestation?: boolean;
+      } = {},
+    ) =>
       request<Payout>(`/admin/payouts/${id}/pay`, { method: 'POST', body: JSON.stringify(body) }),
+    /**
+     * Bookings an external payment (already made by UPI, PhonePe, a bank transfer) can be recorded
+     * against, with their holding-period and provider-funds state. Read only.
+     */
+    externalPayoutCandidates: (organizationId: string, currency: string) =>
+      request<ExternalPayoutCandidates>(
+        `/admin/payouts/organizations/${organizationId}/external-candidates?currency=${encodeURIComponent(currency)}`,
+      ),
+    /** Upload the receipt first (PDF, PNG, JPEG or WebP, 5 MB). Super Admin, fresh MFA. */
+    uploadExternalPayoutReceipt: (file: Blob, filename = 'receipt') => {
+      const form = new FormData();
+      form.append('file', file, filename);
+      return request<ExternalPayoutReceiptUpload>('/admin/payouts/external/receipts', {
+        method: 'POST',
+        body: form,
+      });
+    },
+    /** Record a payment that has ALREADY been made. Sends nothing. Super Admin, fresh MFA. */
+    recordExternalPayout: (organizationId: string, body: ExternalPayoutInput) =>
+      request<PayoutDetail>(`/admin/payouts/organizations/${organizationId}/external`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** An owner-funded advance was paid back by the company. Once. */
+    recordExternalReimbursement: (
+      payoutId: string,
+      body: { reference: string; reimbursedAt: string },
+    ) =>
+      request<PayoutDetail>(`/admin/payouts/${payoutId}/external/reimbursed`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** Owner-funded advances and what the company still owes the owner. */
+    ownerAdvances: () => request<OwnerAdvances>('/admin/payouts/external/advances'),
+    /** Download an external payment's receipt (authed). */
+    downloadExternalPayoutReceipt: async (payoutId: string): Promise<void> => {
+      const res = await fetch(`${apiUrl()}/admin/payouts/${payoutId}/external/receipt`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok)
+        throw new ApiRequestError('RECEIPT_DOWNLOAD_FAILED', 'Could not open the receipt.');
+      const blob = await res.blob();
+      if (typeof window === 'undefined') return;
+      const named = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1];
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = named ?? 'receipt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
     markPayoutFailed: (id: string, reason: string) =>
       request<Payout>(`/admin/payouts/${id}/fail`, {
         method: 'POST',
@@ -2375,10 +3738,18 @@ export const api = {
      * Maker-checker: refused for whoever entered the details and for members of the organization.
      * `version` is the version the reviewer was looking at; a newer one is refused (409).
      */
-    verifyPayoutAccount: (id: string, version: number) =>
+    verifyPayoutAccount: (
+      id: string,
+      version: number,
+      evidence: {
+        method?: PayoutVerificationMethod;
+        evidenceReference?: string;
+        accountLast4?: string;
+      } = {},
+    ) =>
       request<PayoutAccount>(`/admin/payouts/accounts/${id}/verified`, {
         method: 'POST',
-        body: JSON.stringify({ version }),
+        body: JSON.stringify({ version, ...evidence }),
       }),
     /** Turn the details down. The reason is stored and emailed to the owners. */
     rejectPayoutAccount: (id: string, reason: string, version: number) =>
@@ -2388,12 +3759,94 @@ export const api = {
       }),
     payoutAccountHistory: (id: string) =>
       request<AdminPayoutAccountVersion[]>(`/admin/payouts/accounts/${id}/history`),
+    /** One event's holding period and when its money becomes payable. */
+    eventHold: (eventId: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`),
+    /**
+     * Set or clear one event's holding period, with a reason. Shorter than the platform's is an
+     * early release: super admin only, under a fresh second factor (shared step-up handler).
+     */
+    setEventHold: (eventId: string, holdDays: number | null, reason: string) =>
+      request<EventPayoutHold>(`/admin/payout-settings/events/${eventId}/hold`, {
+        method: 'POST',
+        body: JSON.stringify({ holdDays, reason }),
+      }),
     savePayoutSettings: (organizationId: string | null, body: PayoutSettingsInput) =>
       request<PayoutSetting>(
         organizationId ? `/admin/payout-settings/${organizationId}` : '/admin/payout-settings',
         { method: 'POST', body: JSON.stringify(body) },
       ),
-    feeRules: () => request<FeeRule[]>('/admin/fee-rules'),
+    /**
+     * Booking-fee schedules edited as a draft and published whole (see FeeSchedulesService).
+     * Saving a draft changes no price; only `publish` does, and it asks for a fresh second
+     * factor through the shared step-up handler.
+     */
+    feeSchedules: {
+      overview: (currency: string) =>
+        request<FeeScheduleOverview>(`/admin/fee-schedules/${encodeURIComponent(currency)}`),
+      draft: (id: string) =>
+        request<FeeScheduleDraft>(`/admin/fee-schedules/drafts/${encodeURIComponent(id)}`),
+      createDraft: (currency: string) =>
+        request<FeeScheduleDraft>('/admin/fee-schedules/drafts', {
+          method: 'POST',
+          body: JSON.stringify({ currency }),
+        }),
+      saveDraft: (id: string, bands: FeeScheduleBand[]) =>
+        request<FeeScheduleDraft>(`/admin/fee-schedules/drafts/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ bands }),
+        }),
+      discardDraft: (id: string) =>
+        request<{ id: string; status: 'DISCARDED' }>(
+          `/admin/fee-schedules/drafts/${encodeURIComponent(id)}`,
+          { method: 'DELETE' },
+        ),
+      /** Real recent orders re-priced under the live schedule and the draft (an estimate). */
+      impact: (id: string, days = 30) =>
+        request<FeeScheduleImpact>(
+          `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/impact?days=${days}`,
+        ),
+      /** Maker: send the draft for approval. It is frozen until a checker decides. */
+      submit: (id: string, note?: string) =>
+        request<FeeScheduleDraft>(`/admin/fee-schedules/drafts/${encodeURIComponent(id)}/submit`, {
+          method: 'POST',
+          body: JSON.stringify(note ? { note } : {}),
+        }),
+      /** Maker: take a submitted draft back to edit it. */
+      withdraw: (id: string) =>
+        request<FeeScheduleDraft>(
+          `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/withdraw`,
+          { method: 'POST' },
+        ),
+      /**
+       * Checker (FEE_SCHEDULE_APPROVE, fresh second factor, not a maker): publish it. A Super
+       * Admin who made the draft passes `self` - the explicit confirmation and a reason.
+       */
+      approve: (id: string, note?: string, self?: { selfApproval: true; reason: string }) =>
+        request<FeeSchedulePublished>(
+          `/admin/fee-schedules/drafts/${encodeURIComponent(id)}/approve`,
+          { method: 'POST', body: JSON.stringify({ ...(note ? { note } : {}), ...(self ?? {}) }) },
+        ),
+      /** Checker: send it back to its maker with a reason (5 characters or more). */
+      reject: (id: string, note: string) =>
+        request<FeeScheduleDraft>(`/admin/fee-schedules/drafts/${encodeURIComponent(id)}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        }),
+      /** Break glass: restore an earlier published version now, alone, with a reason. */
+      emergencyRollback: (currency: string, version: number, reason: string) =>
+        request<FeeSchedulePublished & { restoredVersion: number }>(
+          `/admin/fee-schedules/${encodeURIComponent(currency)}/emergency-rollback`,
+          { method: 'POST', body: JSON.stringify({ version, reason }) },
+        ),
+    },
+    /**
+     * Fee bands. Deleted ones are left out unless `includeDeleted` is set. Read only: bands
+     * change through `feeSchedules` (draft, submit, approve); the old single-band writes answer
+     * 410 Gone.
+     */
+    feeRules: (opts: { includeDeleted?: boolean } = {}) =>
+      request<FeeRule[]>(`/admin/fee-rules${opts.includeDeleted ? '?includeDeleted=true' : ''}`),
 
     /** Every tax rule, with whether each is in force right now. */
     taxRules: () => request<TaxRule[]>('/admin/tax-rules'),
@@ -2422,37 +3875,6 @@ export const api = {
     /** Delete a rule that is switched off. A live one is refused. */
     deleteTaxRule: (id: string) =>
       request<{ deleted: true }>(`/admin/tax-rules/${id}`, { method: 'DELETE' }),
-    /** Create a band. `currency` is required — a band only means anything within one. */
-    createFeeRule: (input: Omit<FeeRule, 'id'>) =>
-      request<FeeRule>('/admin/fee-rules', { method: 'POST', body: JSON.stringify(input) }),
-    /**
-     * Update one fee rule. `currency` is not editable — the amounts are minor units, so
-     * switching currency would reinterpret ₹5 as $5. Omit a field to leave it unchanged;
-     * pass `maxMinor: null` to make a band open-ended ("and above").
-     */
-    updateFeeRule: (
-      id: string,
-      patch: Partial<
-        Pick<
-          FeeRule,
-          | 'label'
-          | 'minMinor'
-          | 'maxMinor'
-          | 'feeMinor'
-          | 'feeType'
-          | 'feePercentBps'
-          | 'minFeeMinor'
-          | 'maxFeeMinor'
-          | 'country'
-          | 'region'
-          | 'active'
-        >
-      >,
-    ) =>
-      request<FeeRule>(`/admin/fee-rules/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      }),
 
     // ─── Marketplace settlements (admin/finance) ───
     /**
@@ -2634,7 +4056,41 @@ export const api = {
           method: 'POST',
           body: JSON.stringify({ notes }),
         }),
-      csvUrl: () => `${API_URL}/admin/payments/finance/discrepancies.csv`,
+      /** Mark an item seen, without claiming anything about the money. It stays open. */
+      acknowledge: (id: string, notes: string) =>
+        request<DiscrepancyRow>(`/admin/payments/finance/discrepancies/${id}/acknowledge`, {
+          method: 'POST',
+          body: JSON.stringify({ notes }),
+        }),
+      /** Read-only audit: customer-money items closed without provider evidence. */
+      resolvedWithoutEvidence: () =>
+        request<DiscrepancyRow[]>('/admin/payments/finance/resolved-without-evidence'),
+      csvUrl: () => `${apiUrl()}/admin/payments/finance/discrepancies.csv`,
+      /** Captured payments no booking applied, and the work of returning or applying them. */
+      lateCaptures: {
+        list: () => request<LateCaptureRow[]>('/admin/payments/late-captures'),
+        forDiscrepancy: (discrepancyId: string) =>
+          request<LateCaptureRow | null>(
+            `/admin/payments/late-captures/by-discrepancy/${discrepancyId}`,
+          ),
+        start: (discrepancyId: string) =>
+          request<LateCaptureRow>(
+            `/admin/payments/late-captures/from-discrepancy/${discrepancyId}`,
+            {
+              method: 'POST',
+            },
+          ),
+        /** Needs a fresh second factor (the shared client asks) and a written reason. */
+        decide: (id: string, decision: 'REFUND' | 'RESTORE', reason: string) =>
+          request<LateCaptureRow>(`/admin/payments/late-captures/${id}/decide`, {
+            method: 'POST',
+            body: JSON.stringify({ decision, reason }),
+          }),
+        recheck: (id: string) =>
+          request<LateCaptureRow>(`/admin/payments/late-captures/${id}/recheck`, {
+            method: 'POST',
+          }),
+      },
     },
     support: (
       params?: PageParams & {
@@ -2696,7 +4152,7 @@ export const api = {
 
       /** Absolute URL for a report's CSV export (bearer auth still required). */
       csvUrl: (report: ReportCsvName, params?: ReportRange & { limit?: number }) =>
-        `${API_URL}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
+        `${apiUrl()}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
 
       /**
        * Fetch a report's CSV with the bearer token and trigger a browser download.
@@ -2704,7 +4160,7 @@ export const api = {
        */
       downloadCsv: async (report: ReportCsvName, params?: ReportRange & { limit?: number }) => {
         const res = await fetch(
-          `${API_URL}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
+          `${apiUrl()}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
           { headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {} },
         );
         if (!res.ok) throw new ApiRequestError('CSV_EXPORT_FAILED', 'Could not export CSV.');
@@ -2782,9 +4238,17 @@ export interface AuthUser {
   /**
    * Where this session stands on the second factor. Only meaningful for back-office accounts:
    * `required` with `verified: false` means the console must send the person to enrollment
-   * (`enrolled: false`) or back to sign-in (`enrolled: true`).
+   * (`enrolled: false`) or back to sign-in (`enrolled: true`). `stepUp` says whether the server
+   * can hold an authenticator at all ('available'), cannot ('unconfigured': sensitive actions are
+   * blocked until an operator sets MFA up), or is a developer machine with MFA off ('dormant').
    */
-  mfa?: { required: boolean; enrolled: boolean; verified: boolean; verifiedAt: number | null };
+  mfa?: {
+    required: boolean;
+    enrolled: boolean;
+    verified: boolean;
+    verifiedAt: number | null;
+    stepUp?: 'available' | 'unconfigured' | 'dormant';
+  };
   /**
    * The state this customer last told us they were in, for the place-of-supply field.
    *
@@ -2803,6 +4267,8 @@ export interface AuthUser {
   phoneVerified?: boolean;
   memberSince?: string;
   locale?: string | null;
+  /** Where the person says they live (ISO alpha-2), or null. Absent from an older API. */
+  countryOfResidence?: string | null;
 }
 export interface UserProfile extends AuthUser {
   status: string;
@@ -2820,23 +4286,45 @@ export interface AdminUser {
   status: string;
   createdAt: string;
   /**
-   * The countries this account belongs to, derived from what it did.
-   *
-   * A `User` has no country column and should not get one: nobody is asked at sign-up, a locale
-   * is a language setting, and a calling code cannot tell the United States from Canada. These
-   * are the countries of the venues the account bought at, plus the countries of the
-   * organizations it belongs to. Empty means we do not know, which is a real answer.
+   * ACTIVITY countries: where the account bought tickets, plus where the organizations it belongs
+   * to are registered. Kept under its old name for compatibility; `activityCountries` is the same.
    */
   countries: string[];
+  /*
+    Country EVIDENCE, each kind kept apart and labelled by where it came from. All optional:
+    an API older than them sends none, and the console then shows activity only, as before.
+  */
+  /** Same as `countries`. */
+  activityCountries?: string[];
+  /** Where the person says they live (chosen in their profile), ISO alpha-2. Never inferred. */
+  countryOfResidence?: string | null;
+  /** The network's country at sign-up (edge header) - a hint, not a residence. */
+  detectedCountry?: string | null;
+  /** How `detectedCountry` was obtained ('network'). */
+  detectedCountrySource?: string | null;
+  /** The VERIFIED number's calling code, `+91` / `+1` - a fact about the number, not the person. */
+  phoneCallingCode?: string | null;
+  /** The same with the countries sharing it, `+1 (US/CA)`. */
+  phoneCallingCodeLabel?: string | null;
 }
 
 /** Account counts by country, role and status, for the directory overview. */
 export interface UserDirectorySummary {
   total: number;
-  /** Accounts no country could be derived for - the same rows the list shows as unknown. */
+  /** Accounts with no ACTIVITY country (no booking or organizer country). */
   withoutCountry: number;
-  /** An account active in two countries is counted in both, so these exceed `total`. */
+  /** ACTIVITY countries. An account active in two is counted in both, so these exceed `total`. */
   byCountry: { country: string; count: number }[];
+  /** Same as `withoutCountry`, under the name that says what it counts. */
+  withoutActivityCountry?: number;
+  /** Accounts with no country evidence of any kind (no residence, network, phone or activity). */
+  withoutAnyCountryEvidence?: number;
+  /** Residence, as chosen by the person. */
+  byResidence?: { country: string; count: number }[];
+  /** The network's country at sign-up. */
+  byDetected?: { country: string; count: number }[];
+  /** Verified numbers by calling code, `+1 (US/CA)`. */
+  byPhoneCallingCode?: { code: string; count: number }[];
   byRole: { role: string; count: number }[];
   byStatus: { status: string; count: number }[];
 }
@@ -2882,12 +4370,16 @@ export interface PublicEventCard {
   title: string;
   slug: string;
   category: string;
+  /** The organizer's own event type for "Other event type"; shown in place of the category. */
+  typeLabel?: string | null;
   venue: {
     name: string;
     city: string;
     country: string;
     /** ISO alpha-2 of the venue's country when it is a declared market. Absent on an older API. */
     countryCode?: string | null;
+    /** The venue's state or province. Absent on an older API. */
+    region?: string | null;
     /**
      * The venue's IANA zone, so the card's date is the time at the venue rather than in the
      * reader's browser. Optional: an older API and cards saved before it do not carry one.
@@ -2902,6 +4394,8 @@ export interface PublicEventCard {
   imagePath?: string | null;
   /** The cover's copies; see `eventImageSource`. Absent on saved cards from before. */
   imageVariants?: Partial<Record<EventImageVariantName, string>> | null;
+  /** How people attend: ONLINE and HYBRID cards say "Online". Absent on older APIs. */
+  attendanceMode?: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
 }
 /** A performer or presenter on an event. Name is required; the rest is optional. */
 export interface EventArtist {
@@ -2929,6 +4423,7 @@ export interface PublicEvent extends EventDetails {
   title: string;
   slug: string;
   category: string;
+  typeLabel?: string | null;
   /** The cover image, as a path for `apiAssetUrl`. Null when none was uploaded. */
   imagePath?: string | null;
   /** The cover's copies; see `eventImageSource`. */
@@ -2942,6 +4437,15 @@ export interface PublicEvent extends EventDetails {
   isFree: boolean;
   /** The organizer takes cash at the venue, so the buyer may reserve and pay on arrival. */
   cashAccepted?: boolean;
+  /** False while paid tickets cannot be paid for yet (organizer still finishing payout setup). */
+  paidSalesReady?: boolean;
+  /**
+   * The event is over: its last date has finished. The page says so and offers nothing to
+   * buy (`sessions` is empty). Absent on an older API, which answered 404 instead.
+   */
+  ended?: boolean;
+  /** When the last date that was not cancelled finished. Null unless `ended`. */
+  endedAt?: string | null;
   venue: {
     name: string;
     city: string;
@@ -2968,6 +4472,14 @@ export interface PublicEvent extends EventDetails {
     description?: string | null;
     website?: string | null;
     instagramUrl?: string | null;
+    /** The seller's legal identity, shown before payment. Null until approved with a legal name. */
+    seller?: {
+      legalName: string;
+      legalEntityType: string | null;
+      city: string | null;
+      region: string | null;
+      country: string | null;
+    } | null;
   };
   sessions: {
     id: string;
@@ -3001,6 +4513,7 @@ export interface PublicEvent extends EventDetails {
       salesStartAt?: string | null;
     }[];
   }[];
+  attendanceMode?: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
 }
 
 export interface BookingRequest {
@@ -3013,6 +4526,11 @@ export interface BookingRequest {
   couponCode?: string;
   /** Ask to pay in cash at the venue. Refused unless the organizer has enabled it. */
   paymentMethod?: 'ONLINE' | 'CASH';
+  /**
+   * The `feeScheduleVersion` of the quote the buyer was shown. When the booking fee schedule
+   * changed since, the API refuses with 409 FEE_SCHEDULE_CHANGED and the client re-quotes.
+   */
+  feeScheduleVersion?: string | null;
 }
 export interface BookingResult {
   id: string;
@@ -3051,6 +4569,8 @@ export interface BookingResult {
     /** The combined rate inside that figure — 1800 for 18%, 0 when nothing is taxed. */
     feeTaxRateBasisPoints?: number;
     feeTaxMinor?: number;
+    /** How a per-ticket platform fee (COMBINED or FIXED_PER_TICKET) was worked out. */
+    platformFeeBreakdown?: PlatformFeeBreakdown | null;
     totalMinor: number;
     discountMinor: number;
     /** Zero unless the seller's market has a configured tax rule. */
@@ -3067,6 +4587,8 @@ export interface BookingDetail {
   reference: string | null;
   status: string;
   holdExpiresAt: string;
+  /** A payment that reached us after this booking ended, and its refund. Absent on older APIs. */
+  latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;
@@ -3093,6 +4615,8 @@ export interface BookingDetail {
   maintenanceMinor?: number;
   maintenanceTreatment?:
     'NOT_APPLICABLE' | 'INCLUDED_IN_TICKET_PRICE' | 'ADDED_TO_TICKET_PRICE' | 'UNCONFIRMED';
+  /** The booking's snapshot of a per-ticket platform fee, when one priced it. */
+  platformFeeBreakdown?: PlatformFeeBreakdown | null;
   buyerName: string;
   buyerEmail: string;
   event: {
@@ -3105,6 +4629,8 @@ export interface BookingDetail {
     refundCutoffHours?: number;
     /** The organizer's own words about refunds, when they wrote any. */
     refundPolicy?: string | null;
+    /** Who ran it. The confirmation offers to follow them. */
+    organization?: { id: string; name: string };
   };
   eventSession: { id: string; startsAt: string };
   items: {
@@ -3123,7 +4649,14 @@ export interface BookingDetail {
     seatLabel?: string | null;
     ticketTypeName?: string | null;
   }[];
-  payment: { status: string } | null;
+  payment: {
+    status: string;
+    /** The reason beside FAILED (ADR-055), and the facts the outcome is read from. */
+    failureCode?: string | null;
+    providerStatus?: string | null;
+    providerRef?: string | null;
+    providerOrderId?: string | null;
+  } | null;
   /**
    * The VENUE's timezone. A showtime is the time at the cinema, not in the reader's
    * browser — rendering it locally is how a ticket and its confirmation disagreed.
@@ -3417,6 +4950,26 @@ export interface CinemaPricingPolicyRow {
   updatedAt: string;
 }
 
+/** What the cinema pricing filter form may offer for the selected jurisdiction. */
+export interface CinemaPricingPolicyFacets {
+  /** Cities a cinema is in or a policy names, in the chosen state. Empty until one is chosen. */
+  cities: string[];
+  /** Whether any policy, in any status, applies in the chosen country at all. */
+  countryHasPolicies: boolean;
+  /** Which classification questions a policy in the chosen country actually asks. */
+  classifications: {
+    localBodyType: boolean;
+    cinemaFormat: boolean;
+    climateType: boolean;
+    seatCategories: string[];
+  };
+}
+
+/** One page of the cinema pricing rule table, filtered to a jurisdiction. */
+export interface CinemaPricingPolicyPage extends Paged<CinemaPricingPolicyRow> {
+  facets: CinemaPricingPolicyFacets;
+}
+
 /** What an organizer is told about the order their cinema is sold under. */
 /**
  * A seat category as the operator sees it, alongside the class a regulator prices it by.
@@ -3513,6 +5066,30 @@ export interface OrganizationLegalIdentityFields {
   grievanceOfficerName: string | null;
   grievanceOfficerEmail: string | null;
   grievanceOfficerPhone: string | null;
+  /** Registrations beyond the main one, e.g. a PAN beside a GSTIN. Recorded, not printed. */
+  additionalTaxRegistrations?: { kind: string; number: string }[] | null;
+}
+
+/** The payout-critical identity fields, as approved or as proposed. */
+export interface LegalIdentitySnapshot {
+  legalName: string | null;
+  legalEntityType: string | null;
+  registeredCountry: string | null;
+  taxRegistrationKind: string | null;
+  taxRegistrationNumber: string | null;
+}
+
+/** The review a payout waits on (admin read only). */
+export interface LegalIdentityReview {
+  status: 'UNREVIEWED' | 'APPROVED' | 'PENDING_REVIEW' | 'CHANGES_REQUESTED';
+  approved: LegalIdentitySnapshot | null;
+  proposed: LegalIdentitySnapshot;
+  changedFields: (keyof LegalIdentitySnapshot)[];
+  approvedAt: string | null;
+  approvedByUserId: string | null;
+  changedAt: string | null;
+  changedByUserId: string | null;
+  note: string | null;
 }
 
 export interface OrganizationLegalIdentity extends OrganizationLegalIdentityFields {
@@ -3520,6 +5097,8 @@ export interface OrganizationLegalIdentity extends OrganizationLegalIdentityFiel
   missing: string[];
   /** A registration on file AND nothing missing. Below that, documents are plain receipts. */
   canIssueTaxInvoice: boolean;
+  /** Present on the admin read: whether the identity payouts are judged against is approved. */
+  identityReview?: LegalIdentityReview;
 }
 
 /** Both organization pictures are uploaded the same way; only the path differs. */
@@ -3572,6 +5151,13 @@ export interface Organization {
   registeredRegion?: string | null;
   /** What they registered as: sole proprietorship, Pvt Ltd, LLC. */
   legalEntityType?: string | null;
+  /**
+   * Whether the payout-critical legal identity on file is the one staff approved. Payouts are
+   * judged against the approved snapshot below, never the editable fields above.
+   */
+  legalIdentityStatus?: 'UNREVIEWED' | 'APPROVED' | 'PENDING_REVIEW' | 'CHANGES_REQUESTED';
+  approvedLegalName?: string | null;
+  approvedLegalEntityType?: string | null;
   /** Whether this organizer takes cash at the venue. Off unless deliberately turned on. */
   cashPaymentsEnabled?: boolean;
   // Public organizer profile (v1.2 WS6).
@@ -3660,14 +5246,18 @@ export interface RemovedMember extends OrgMember {
     signedOut: boolean;
   };
 }
-/** What `invite` returns: the member, plus the link to actually send them. */
+/**
+ * Whether an invitation email left. SENT: a provider took it. NOT_SENT: email is not working
+ * here right now; the member stays invited and "Send again" works once it is.
+ */
+export type InvitationEmailStatus = 'SENT' | 'NOT_SENT';
+/**
+ * What `invite` returns: the member, and whether the invitation email left. Never the link: it
+ * goes to the invitee's address only, so whoever invites cannot accept on their behalf.
+ */
 export interface InvitedMember extends OrgMember {
-  /**
-   * Returned as well as emailed, because `EMAIL_PROVIDER=log` swallows mail in every
-   * environment configured so far. The owner can copy this and send it themselves.
-   */
-  inviteUrl: string;
-  /** True when the invite created the account, so accepting must set a password. */
+  invitationEmail: InvitationEmailStatus;
+  /** True when the invite created the account, so the invitee must claim it first. */
   needsPassword: boolean;
 }
 export interface InvitationSummary {
@@ -3710,7 +5300,13 @@ export interface NotificationPreferenceView {
    * Whether each channel has anywhere to send to. A WhatsApp switch offered to somebody with
    * no phone number is a switch that cannot work; this is what lets the UI say so.
    */
-  destinations: { hasPhone: boolean; phoneVerified: boolean; emailUsable: boolean };
+  destinations: {
+    hasPhone: boolean;
+    phoneVerified: boolean;
+    emailUsable: boolean;
+    /** Texts to this number need the person's own SMS consent (US and Canada). */
+    smsConsentRequired?: boolean;
+  };
   types: {
     type: string;
     urgency: 'ROUTINE' | 'IMPORTANT' | 'URGENT';
@@ -4392,6 +5988,8 @@ export interface CancelShowResult extends ShowSalesResult {
    * the UI must not imply customers have their money back.
    */
   bookingsRequiringRefund: string[];
+  /** Free bookings on the session: cancelled and told, never refunded (nothing was paid). */
+  freeBookingsCancelled?: string[];
 }
 
 export interface PublicMovieCard {
@@ -4418,6 +6016,11 @@ export interface PublicMovie extends PublicMovieCard {
   cast: string[];
   director: string | null;
   releaseDate: string | null;
+  /**
+   * At least one screening can be booked now (scheduled, still to come). The page says nothing
+   * about tickets to a search engine without it. Absent on an older API: treated as false.
+   */
+  bookable?: boolean;
   /** Bookable show listings for this film (movie experiences). */
   shows: {
     eventId: string;
@@ -4539,6 +6142,7 @@ export interface OrgEventRow {
   title: string;
   slug: string;
   category: string;
+  typeLabel?: string | null;
   status: string;
   createdAt: string;
   venue: { name: string; city: string };
@@ -4682,6 +6286,8 @@ export interface EventCancelResult {
   datesCancelled: number;
   /** References of the paid bookings a refund was opened for. */
   bookingsRequiringRefund: string[];
+  /** Free bookings on the session: cancelled and told, never refunded (nothing was paid). */
+  freeBookingsCancelled?: string[];
   /** Cash bookings on this event still owed back: the platform cannot refund cash. */
   cashToReturn: number;
   /** Refund requests on this event waiting for approval, with their totals per currency. */
@@ -4776,6 +6382,7 @@ export interface OrgEventDetail extends EventDetails {
   title: string;
   slug: string;
   category: string;
+  typeLabel?: string | null;
   description: string | null;
   status: string;
   feeMode: string;
@@ -4809,11 +6416,17 @@ export interface OrgEventDetail extends EventDetails {
 }
 /** What resuming did: `sentForReview` when edits made while paused sent it to the review queue. */
 export type EventResumeResult = OrgEventDetail & { sentForReview: boolean };
+/** How an event is attended. Never inferred from its time zone. */
+export type AttendanceMode = 'IN_PERSON' | 'ONLINE' | 'HYBRID';
+
 export interface CreateEventBody extends EventDetails {
   organizationId: string;
   venueId: string;
+  /** How people attend. ONLINE/HYBRID are listed in every city of the event's country. */
+  attendanceMode?: AttendanceMode;
   title: string;
   category: string;
+  typeLabel?: string | null;
   description?: string;
   /** Prose shown to buyers. Describes the terms; the two below enforce them. */
   refundPolicy?: string;
@@ -4866,6 +6479,8 @@ export interface OrderRow {
   createdAt: string;
   ticketCount: number;
   paymentStatus: string | null;
+  /** What the payment status means for this order (ADR-055). Absent on older APIs. */
+  paymentOutcome?: PaymentOutcome | null;
   /** ONLINE or CASH. A cash booking has no payment row, so `paymentStatus` is null for it. */
   paymentMethod?: string;
   cashCollected?: boolean;
@@ -5204,6 +6819,10 @@ export interface CounterBookingRow {
   timezone: string | null;
   currency: string;
   totalMinor: number;
+  /** On the recent list: how many of its tickets have been admitted. */
+  checkedInCount?: number;
+  eventId?: string;
+  createdAt?: string;
 }
 
 export interface CheckInRosterRow {
@@ -5352,6 +6971,7 @@ export interface OrganizationLegalIdentityInput {
   grievanceOfficerName?: string;
   grievanceOfficerEmail?: string;
   grievanceOfficerPhone?: string;
+  additionalTaxRegistrations?: { kind: string; number: string }[];
 }
 
 export type ReceiptKind = 'RECEIPT' | 'TAX_INVOICE' | 'CREDIT_NOTE';
@@ -5610,6 +7230,136 @@ export interface Payout {
   failureReason?: string | null;
   createdAt: string;
   organization?: { name: string };
+  /**
+   * Admin list only, on an open payout: why "mark paid" would be refused right now (no verified
+   * bank account, a changed legal identity waiting for review, an account not in the business's
+   * name), in the words the refusal uses. Null when nothing holds it. Advisory: paying re-checks.
+   */
+  hold?: {
+    code: string;
+    message: string;
+    /** VERIFIER_CANNOT_PAY only: the sole-operator conditions still unmet for this viewer. */
+    unmet?: string[];
+  } | null;
+  /**
+   * Recorded paid under founder-operated controls: the person who verified the bank account
+   * also recorded the payment, after the organizer's confirmation and the 48-hour wait.
+   */
+  soleOperator?: boolean;
+  /**
+   * An open payout that sends money: whether the payment provider has paid the platform for it,
+   * from recorded settlement evidence. A transfer is recorded only when `proven`. Null on a paid,
+   * failed or zero payout.
+   */
+  funds?: PayoutFunds | null;
+  /** LEDGER (prepared, then paid) or EXTERNAL (a payment already made, recorded afterwards). */
+  origin?: 'LEDGER' | 'EXTERNAL';
+  /**
+   * How an EXTERNAL payout was paid. The organizer's list carries method and date only; the admin
+   * detail adds the rest of the evidence.
+   */
+  external?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    paidAt: string;
+    fundingSource?: 'COMPANY' | 'OWNER_FUNDED';
+    reimbursedAt?: string | null;
+  } | null;
+}
+
+export type ExternalPayoutMethod =
+  'UPI' | 'PHONEPE' | 'NEFT' | 'IMPS' | 'RTGS' | 'BANK_TRANSFER' | 'OTHER';
+
+export const EXTERNAL_PAYOUT_METHOD_LABEL: Record<ExternalPayoutMethod, string> = {
+  UPI: 'UPI',
+  PHONEPE: 'PhonePe',
+  NEFT: 'NEFT',
+  IMPS: 'IMPS',
+  RTGS: 'RTGS',
+  BANK_TRANSFER: 'Bank transfer',
+  OTHER: 'Other',
+};
+
+/** What the console sends to record a payment already made. Minor units. */
+export interface ExternalPayoutInput {
+  currency: string;
+  bookingIds: string[];
+  amountMinor: number;
+  method: ExternalPayoutMethod;
+  methodDetail?: string | null;
+  reference: string;
+  paidAt: string;
+  fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+  beneficiaryName: string;
+  beneficiaryAccount: string;
+  reason: string;
+  receiptId: string;
+  attestation: true;
+}
+
+export interface ExternalPayoutReceiptUpload {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+/** The bookings an external payment may be recorded against, one currency. */
+export interface ExternalPayoutCandidates {
+  organizationId: string;
+  organizationName: string;
+  currency: string;
+  asOf: string;
+  outstandingMinor: number;
+  holdPassedMinor: number;
+  inHoldMinor: number;
+  providerSettledMinor: number;
+  providerPendingMinor: number;
+  lines: Array<{
+    bookingId: string;
+    reference: string | null;
+    eventId: string;
+    eventTitle: string | null;
+    confirmedAt: string | null;
+    kind: 'SALE' | 'DEDUCTION';
+    netMinor: number;
+    saleMinor: number;
+    deductionMinor: number;
+    holdPassed: boolean;
+    providerFunds: 'SETTLED' | 'PENDING' | 'NO_PAYMENT' | 'NOT_NEEDED';
+    settlementRef: string | null;
+  }>;
+}
+
+export interface OwnerAdvances {
+  outstanding: Array<{ currency: string; amountMinor: number }>;
+  advances: Array<{
+    payoutId: string;
+    organizationId: string;
+    organizationName: string;
+    amountMinor: number;
+    currency: string;
+    paidAt: string;
+    method: ExternalPayoutMethod;
+    reimbursedAt: string | null;
+    reimbursementReference: string | null;
+  }>;
+}
+
+/** What the recorded provider settlement evidence says about a payout's money. */
+export interface PayoutFunds {
+  paymentCount: number;
+  settledCount: number;
+  requiredMinor: number;
+  settledMinor: number;
+  /** Captured but not yet proven settled by the provider. */
+  waitingMinor: number;
+  /** Bookings in it with no captured payment on record at all. */
+  unbackedBookingCount: number;
+  proven: boolean;
+  /** Estimated date the last waiting payment settles (capture + 2 working days). */
+  expectedBy?: string | null;
 }
 
 /** One thing an organizer still has to complete, and what it costs them until they do. */
@@ -5862,6 +7612,15 @@ export interface PayoutSummaryCurrency {
   refund: number;
   /** What a payout raised right now would come to. May be negative. */
   net: number;
+  /**
+   * Whether the payment provider has paid the platform for `net` (recorded evidence). Null when
+   * `net` sends nothing. Optional only because an older API does not send it.
+   */
+  funds?: PayoutFunds | null;
+  /** `net` once every payment in it is settled by the provider, else 0: what may be prepared. */
+  ready?: number;
+  /** Of `paid`, what was paid outside the console and recorded afterwards. */
+  paidExternally?: number;
   /** Already paid out. */
   paid: number;
   /** Committed but not yet paid. */
@@ -5902,6 +7661,11 @@ export interface PayoutSummary {
     currency: string;
     grossMinor: number;
     payableFrom: string;
+    /** The holding period that applies to this event and where it came from. */
+    holdDays?: number;
+    holdSource?: 'event' | 'terms';
+    /** An admin's reason for this event's own holding period, when it has one. */
+    holdReason?: string | null;
   }[];
   /** Money these figures deliberately do not account for. See the server contract. */
   excluded: { providerSettledEvents: number };
@@ -5923,6 +7687,121 @@ export interface PayoutSetting {
   organization?: { id: string; name: string } | null;
 }
 
+/** Why an organizer's money cannot be paid right now, and where to go about it. */
+export interface PayoutDeskBlocker {
+  code: string;
+  message: string;
+  action?: { label: string; href: string };
+}
+
+/** One organizer and currency on the admin payout desk. Minor units throughout. */
+export interface PayoutDeskRow {
+  organizationId: string;
+  name: string;
+  currency: string;
+  bookings: number;
+  ticketSalesMinor: number;
+  discountMinor: number;
+  customerPlatformFeesMinor: number;
+  customerProcessingFeesMinor: number;
+  organizerDeductionsMinor: number;
+  netEarningsMinor: number;
+  /** Past the holding period, not in a payout (provider funds aside). */
+  availableMinor: number;
+  /** What may actually be prepared now: available AND settled by the provider. */
+  readyMinor?: number;
+  availableFunds?: PayoutFunds | null;
+  /** The last provider check (remembered across reloads). */
+  lastFundsCheck?: {
+    checkedAt: string;
+    paymentCount: number;
+    settledCount: number;
+    settledMinor: number;
+    pendingMinor: number;
+    unknownMinor: number;
+  } | null;
+  /** Of paidMinor, paid outside the console and recorded afterwards. */
+  paidExternallyMinor?: number;
+  heldMinor: number;
+  inPayoutMinor: number;
+  paidMinor: number;
+  outstandingMinor: number;
+  heldEvents: Array<{
+    eventId: string;
+    eventTitle: string;
+    amountMinor: number;
+    payableFrom: string;
+    holdDays: number | null;
+    holdSource: string | null;
+  }>;
+  openPayouts: Array<{ id: string; netMinor: number; status: string; createdAt: string }>;
+  nextStep: 'RECORD_TRANSFER' | 'WAIT_FOR_FUNDS' | 'PREPARE' | 'WAIT' | 'RESOLVE' | 'NONE';
+  blockers: PayoutDeskBlocker[];
+}
+
+export interface PayoutDesk {
+  asOf: string;
+  rows: PayoutDeskRow[];
+}
+
+export interface PayoutDeskOrganization {
+  organization: { id: string; name: string; status: string; registeredCountry: string | null };
+  terms: { holdDays: number; autoGenerate: boolean };
+  /** Events with their own holding period (the effective override). */
+  eventHolds?: Array<{
+    eventId: string;
+    eventTitle: string;
+    holdDays: number | null;
+    reason: string | null;
+  }>;
+  rows: PayoutDeskRow[];
+  payouts: Array<{
+    id: string;
+    currency: string;
+    netMinor: number;
+    status: string;
+    createdAt: string;
+    paidAt: string | null;
+    paidReference: string | null;
+    eventId: string | null;
+    origin?: 'LEDGER' | 'EXTERNAL';
+    external?: {
+      method: ExternalPayoutMethod;
+      methodDetail: string | null;
+      fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+      paidAt: string;
+      reimbursedAt: string | null;
+    } | null;
+  }>;
+  accounts: Array<{
+    id: string;
+    currency: string;
+    holderName: string;
+    bankName: string;
+    accountLast4: string;
+    verifiedAt: string | null;
+    rejectedAt: string | null;
+    disputedAt: string | null;
+    ownerConfirmedAt: string | null;
+  }>;
+}
+
+/** One event's holding period: its own, or inherited from the organizer's terms. */
+export interface EventPayoutHold {
+  eventId: string;
+  eventTitle?: string;
+  holdDays: number;
+  source: 'event' | 'terms';
+  reason: string | null;
+  setAt: string | null;
+  organizerHoldDays?: number;
+  platformHoldDays: number;
+  earlyRelease: boolean;
+  lastSessionEndsAt?: string | null;
+  payableFrom?: string | null;
+  maxHoldDays?: number;
+}
+
 export interface PayoutSettings {
   /** What applies when nothing is configured at all. */
   environmentHoldDays: number;
@@ -5939,6 +7818,8 @@ export interface PayoutSettingsInput {
   runFrequency?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | null;
   /** WEEKLY: ISO weekday 1-7. MONTHLY: day of month 1-28. */
   runAnchorDay?: number | null;
+  /** Required when an organizer's hold goes below the platform's (an early release). */
+  reason?: string | null;
 }
 
 /**
@@ -5962,6 +7843,14 @@ export interface PayoutAccount {
   rejectedAt: string | null;
   /** Why staff turned the details down, in their words. */
   rejectionReason: string | null;
+  /** How the verifier checked this version, and their evidence reference. */
+  verificationMethod?: PayoutVerificationMethod | null;
+  verificationEvidence?: string | null;
+  /** An owner confirmed THIS version in their own console. Null when not (or for an older one). */
+  ownerConfirmedAt?: string | null;
+  /** An owner reported these details are not theirs or are wrong. Every payout into it is held. */
+  disputedAt?: string | null;
+  disputeReason?: string | null;
   organization?: { id: string; name: string };
   /** Admin list only: who entered these details. */
   savedBy?: { id: string; email: string } | null;
@@ -5974,6 +7863,10 @@ export interface PayoutAccount {
    */
   independenceBlock?: 'SAME_PERSON' | 'ORGANIZATION_MEMBER' | null;
 }
+
+/** How a verifier checked a payout bank account. */
+export type PayoutVerificationMethod =
+  'PENNY_DROP' | 'BANK_LETTER' | 'CANCELLED_CHEQUE' | 'BANK_STATEMENT';
 
 /** One saved version of a payout bank account. Masked: nothing here can hold a full number. */
 export interface PayoutAccountVersion {
@@ -6020,7 +7913,23 @@ export interface RazorpayCheckout {
    * App" (QR / intent). Optional: an older API omits it, which means "do not add the block".
    */
   upiEnabled?: boolean;
+  /**
+   * Seconds Checkout may stay open: the hold left, less a safety margin. Passed as Checkout's
+   * `timeout` so the gateway closes before the seats are released (2026-11-25). Optional: an
+   * older API omits it.
+   */
+  timeoutSeconds?: number;
+  /** When the seats stop being held. */
+  holdExpiresAt?: string;
 }
+/** What `/payments/availability/:bookingId` answers. */
+export interface PaymentAvailability {
+  available: boolean;
+  /** Why not: the platform has no gateway for it, or this organizer has not finished setup. */
+  reason?: 'platform_not_configured' | 'organizer_not_onboarded' | 'not_payable';
+  provider?: string;
+}
+
 export interface PayResult {
   providerRef: string;
   clientActionUrl: string;
@@ -6079,12 +7988,219 @@ export interface SettlementRow {
   status: string;
   releasedAt: string | null;
   createdAt: string;
+  /** razorpay | stripe: decided by the payments, not the organizer. */
+  provider?: string;
+  /** Why staff blocked it, when they did. */
+  blockedReason?: string | null;
+  /** The provider's refusal, on a FAILED transfer. */
+  failureMessage?: string | null;
   event?: { title: string; status?: string };
   organization?: { name: string };
 }
 
+/** One booking paid into a settlement, with the booking's own money columns. */
+export interface SettlementPayment {
+  id: string;
+  /** What the buyer paid in total: tickets plus any fees they bore, plus tax added on top. */
+  amountMinor: number;
+  /** The organizer's share of this payment (tickets less discount and organizer-borne fees). */
+  organizerNetMinor: number;
+  /** Everything the platform kept, whoever bore it. Never deducted from `organizerNetMinor`. */
+  platformFeeMinor: number;
+  /** Returned to the buyer so far, fees included. */
+  refundedMinor: number;
+  status: string;
+  provider?: string;
+  providerRef?: string | null;
+  paidAt?: string | null;
+  booking?: {
+    id: string;
+    reference: string | null;
+    status: string;
+    confirmedAt: string | null;
+    feeMode: string;
+    ticketCount: number;
+    subtotalMinor: number;
+    discountMinor: number;
+    customerFeeMinor: number;
+    organizerFeeMinor: number;
+    taxMinor: number;
+  } | null;
+}
+
 export interface SettlementDetail extends SettlementRow {
-  payments: Array<{ id: string; amountMinor: number; organizerNetMinor: number; status: string }>;
+  payments: SettlementPayment[];
+  /** When the event's last session ends; the payout hold counts from here. */
+  eventEndsAt?: string | null;
+  /** Sums of the linked bookings' own columns. The settlement's stored totals are unchanged. */
+  breakdown?: {
+    ticketSalesMinor: number;
+    discountMinor: number;
+    customerFeesMinor: number;
+    organizerFeesMinor: number;
+    taxMinor: number;
+    collectedMinor: number;
+    refundedToBuyersMinor: number;
+    organizerNetMinor: number;
+    ticketCount: number;
+  };
+  /** Whether releasing could move money at all, and why not. Advisory: release re-checks. */
+  automaticTransfers?: { enabled: boolean; reason: string | null };
+  /** Manual (bank-transfer) payouts that settled this event's bookings. */
+  ledgerPayouts?: Array<{
+    id: string;
+    status: string;
+    netMinor: number;
+    currency: string;
+    createdAt: string;
+    paidAt: string | null;
+    paidReference: string | null;
+    /** This event's share of the payout; null for a payout raised before allocations existed. */
+    allocatedToEventMinor: number | null;
+  }>;
+}
+
+/** The admin finance overview. Sums of stored columns; currencies never combined. */
+export interface FinanceOverview {
+  asOf: string;
+  currencies: Array<{
+    currency: string;
+    bookings: number;
+    ticketSalesMinor: number;
+    discountMinor: number;
+    buyerFeesMinor: number;
+    organizerFeesMinor: number;
+    taxMinor: number;
+    collectedMinor: number;
+    capturedPayments: number;
+    providerCostMinor: number;
+    providerCostUnknown: number;
+    refundedToBuyersMinor: number;
+    organizerRefundShareMinor: number;
+    organizerEarningsMinor: number;
+    paidMinor: number;
+    inPayoutMinor: number;
+    notYetInPayoutMinor: number;
+    failedPayouts: number;
+    openDisputes: number;
+  }>;
+  topUnpaid: Array<{
+    organizationId: string;
+    name: string;
+    currency: string;
+    earnedMinor: number;
+    paidMinor: number;
+    inPayoutMinor: number;
+    notYetInPayoutMinor: number;
+  }>;
+}
+
+/** An organizer's statement for one settlement. No staff trail, no account number. */
+export interface PayoutStatement {
+  id: string;
+  organizationId: string;
+  organization?: { name: string };
+  eventId: string | null;
+  eventTitle: string | null;
+  currency: string;
+  status: string;
+  grossMinor: number;
+  bookingFeeMinor: number;
+  paymentFeeMinor: number;
+  refundMinor: number;
+  netMinor: number;
+  createdAt: string;
+  scheduledAt: string | null;
+  paidAt: string | null;
+  paidReference?: string | null;
+  origin?: 'LEDGER' | 'EXTERNAL';
+  /** Paid outside the console (UPI, PhonePe, a bank transfer) and recorded afterwards. */
+  paidOutside?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    paidAt: string;
+  } | null;
+  allocations: PayoutDetail['allocations'];
+  destination: { bankName: string; accountLast4: string } | null;
+}
+
+/** Which of a payout's payments the provider has settled to the platform account. */
+export interface ProviderFundsReport {
+  payoutId: string;
+  checkedAt: string;
+  currency: string;
+  settledMinor: number;
+  pendingMinor: number;
+  unknownMinor: number;
+  items: Array<{
+    bookingReference: string | null;
+    provider: string;
+    providerRef: string | null;
+    amountMinor: number;
+    state: 'SETTLED' | 'PENDING' | 'UNKNOWN';
+    detail: string | null;
+  }>;
+  notes: string[];
+}
+
+/** One manual payout on its own admin page. */
+export interface PayoutDetail extends Omit<Payout, 'external'> {
+  eventTitle: string | null;
+  /** The evidence of an EXTERNAL payout. Null for a prepared one. */
+  external?: {
+    method: ExternalPayoutMethod;
+    methodDetail: string | null;
+    reference: string;
+    paidAt: string;
+    amountMinor: number;
+    currency: string;
+    fundingSource: 'COMPANY' | 'OWNER_FUNDED';
+    beneficiaryName: string;
+    beneficiaryAccount: string;
+    reason: string;
+    recordedAt: string;
+    reimbursedAt: string | null;
+    reimbursementReference: string | null;
+    receipt: { fileName: string; contentType: string; sizeBytes: number; sha256: string };
+  } | null;
+  allocations: Array<{
+    bookingId: string;
+    bookingReference: string | null;
+    bookingStatus: string | null;
+    confirmedAt: string | null;
+    ticketCount: number;
+    eventId: string;
+    eventTitle: string | null;
+    subtotalMinor: number;
+    discountMinor: number;
+    organizerFeeMinor: number;
+    refundShareMinor: number;
+    bookingFeeMinor: number;
+    paymentFeeMinor: number;
+    allocatedNetMinor: number;
+  }>;
+  /** The bank account it is paid into. Never the number: revealing it is its own audited step. */
+  destination: {
+    id: string;
+    holderName: string;
+    bankName: string;
+    bankCode: string;
+    accountLast4: string;
+    version: number;
+    verifiedAt: string | null;
+    verificationMethod: string | null;
+    ownerConfirmedAt: string | null;
+    ownerConfirmedVersion: number | null;
+    rejectedAt: string | null;
+    disputedAt: string | null;
+    confirmedByOrganizer: boolean;
+  } | null;
+  history: Array<{
+    action: string;
+    at: string;
+    actorEmail: string | null;
+    details: Record<string, unknown>;
+  }>;
 }
 
 export interface EventReport {
@@ -6343,7 +8459,10 @@ export interface AnalyticsOrganizerMarket {
   paidBookings: number;
   /** Bookings of any status, paid or not. */
   totalBookings: number;
+  /** Payments the provider failed. Not abandoned or cancelled checkouts. */
   paymentFailures: number;
+  /** Every payment by what became of it. Absent on older APIs. */
+  paymentOutcomes?: Record<PaymentOutcome, number>;
 }
 export interface OrganizerAnalytics {
   organizationId: string;
@@ -6421,7 +8540,10 @@ export interface AdminDashboard {
   money?: CurrencyMoney[];
   activeOrganizers: number;
   publishedEvents: number;
+  /** Payments the provider failed, every market. Not abandoned or cancelled checkouts. */
   paymentFailures: number;
+  /** Every payment by what became of it, every market. Absent on older APIs. */
+  paymentOutcomes?: Record<PaymentOutcome, number>;
   upcomingPayouts: number;
   confirmedBookings: number;
   pendingOrganizers?: number;
@@ -6436,8 +8558,10 @@ export interface CurrencyMoney {
   paidBookings: number;
   /** Bookings of any status in this currency, paid or not. */
   totalBookings: number;
-  /** Failed payments on bookings in this currency. */
+  /** Payments the provider failed on bookings in this currency. Not abandoned checkouts. */
   paymentFailures: number;
+  /** Every payment in this currency by what became of it. Absent on older APIs. */
+  paymentOutcomes?: Record<PaymentOutcome, number>;
   /** ISO alpha-2 of the country this currency is sold from, or null when unknown. */
   country: string | null;
 }
@@ -6448,7 +8572,20 @@ export interface AdminEventRow {
   category: string;
   createdAt: string;
   updatedAt: string;
-  organization: { name: string };
+  organizationId: string;
+  /** `id` and `status` are absent from an older API. */
+  organization: { id?: string; name: string; status?: string };
+  isFree?: boolean;
+  /**
+   * Free or paid, the list price range per currency, and tickets sold out of capacity (the
+   * inventory's own counters). Absent from an older API.
+   */
+  ticketing?: {
+    isFree: boolean;
+    prices: { currency: string; minMinor: number; maxMinor: number }[];
+    capacity: number | null;
+    sold: number | null;
+  };
   /** `country` is as stored - any spelling; name it with `countryDisplay`. */
   venue: {
     name: string;
@@ -6469,12 +8606,84 @@ export interface AdminEventRow {
   sessionCount: number;
 }
 /**
+ * The admin event list's filters, as the API reads them. A type alias, not an interface, for the
+ * same `qs()` reason as `AdminGroupFilter`.
+ *
+ * `city` is the whole city name, ignoring case and surrounding spaces. `from` and `to` are
+ * `YYYY-MM-DD`, whole UTC days, both included, and keep an event with AT LEAST ONE SHOW
+ * starting in that window - a run from November to January is on in December.
+ */
+export type AdminEventListFilters = {
+  status?: string;
+  q?: string;
+  country?: string;
+  organizationId?: string;
+  city?: string;
+  from?: string;
+  to?: string;
+};
+
+/** The orders the API can sort the event list by. Each has a natural direction if none is sent. */
+export type AdminEventSort = 'date' | 'title' | 'updated' | 'sold';
+export type AdminEventListOrder = { sort?: AdminEventSort; dir?: 'asc' | 'desc' };
+
+/** `GET /admin/events/status-counts`: every status with a number, and the total across them. */
+export interface AdminEventStatusCounts {
+  counts: Record<string, number>;
+  total: number;
+}
+
+/** One answer of the event list's organizer type-ahead. */
+export interface AdminEventOrganizerOption {
+  id: string;
+  name: string;
+  status: string;
+  registeredCountry: string | null;
+  eventCount: number;
+}
+
+/**
  * One session on the admin calendar.
  *
  * `timezone` is the zone the session's local day and time are read in - the venue's, then its
  * room's - or null when nothing records one. It is never guessed; the console shows a null-zone
  * session in UTC and says so.
  */
+/** `GET /admin/events/:id/overview`: stock per tier and sellability. Counts only, no money. */
+export interface AdminEventOverview {
+  eventId: string;
+  isFree: boolean;
+  sessions: {
+    id: string;
+    startsAt: string;
+    endsAt: string | null;
+    status: string;
+    timeZone: string | null;
+    confirmedBookings: number;
+    ticketTypes: {
+      id: string;
+      name: string;
+      priceMinor: number;
+      currency: string;
+      status: string;
+      salesEndAt: string | null;
+      total: number;
+      sold: number;
+      held: number;
+      available: number;
+    }[];
+    totals: { total: number; sold: number; held: number; available: number };
+  }[];
+  totals: {
+    total: number;
+    sold: number;
+    held: number;
+    available: number;
+    confirmedBookings: number;
+  };
+  sellability: EventSellability;
+}
+
 export interface AdminCalendarSession {
   id: string;
   startsAt: string;
@@ -6492,7 +8701,8 @@ export interface AdminCalendarResponse {
   meta: { from: string; to: string; limit: number; truncated: boolean };
 }
 /** What an admin queue can be grouped by. Which ones a given queue accepts is server-side. */
-export type AdminGroupBy = 'country' | 'organizer' | 'event' | 'currency';
+export type AdminGroupBy =
+  'country' | 'organizer' | 'event' | 'currency' | 'city' | 'category' | 'status';
 
 export interface AdminGroupRow {
   /**
@@ -6540,6 +8750,9 @@ export type AdminGroupQuery = {
   groupBy: AdminGroupBy;
   status?: string;
   q?: string;
+  /** A page of groups (events only). Without it the largest groups are returned. */
+  groupPage?: number;
+  groupPageSize?: number;
 } & AdminListFilters;
 
 /**
@@ -6555,6 +8768,13 @@ export type AdminListFilters = {
   eventId?: string;
   from?: string;
   to?: string;
+  /** The event list's city; every other queue's summary ignores it, as its list does. */
+  city?: string;
+  /**
+   * The payment ledger's outcome (`payment-outcome.ts` in shared-types). Only the payments list
+   * and its summaries read it; every other queue ignores it.
+   */
+  outcome?: PaymentOutcome;
 };
 
 export type AdminGroupFilter = {
@@ -6574,6 +8794,10 @@ export interface AdminGroupedSummary {
   groups: AdminGroupRow[];
   /** True when there were more groups than the summary returns. The list below is still whole. */
   truncated: boolean;
+  /** Present when a page of groups was asked for. */
+  page?: number;
+  pageSize?: number;
+  totalGroups?: number;
 }
 
 export interface AdminBookingRow {
@@ -6590,6 +8814,8 @@ export interface AdminBookingRow {
   /** The venue's country, as stored. Name it with `countryDisplay`. */
   country?: string | null;
   paymentStatus: string | null;
+  /** What the payment status means for this booking. Absent on older APIs. */
+  paymentOutcome?: PaymentOutcome | null;
 }
 export interface AdminPaymentRow {
   id: string;
@@ -6599,6 +8825,17 @@ export interface AdminPaymentRow {
   currency: string;
   provider: string;
   providerRef: string | null;
+  /**
+   * What became of the payment: splits FAILED into provider failures, abandoned and cancelled
+   * checkouts and refunded late captures (ADR-055). Absent on older APIs.
+   */
+  outcome?: PaymentOutcome;
+  /** The stored reason beside FAILED, e.g. CHECKOUT_ABANDONED. Shown as written. */
+  failureCode?: string | null;
+  failureMessage?: string | null;
+  /** What the provider last said, e.g. `refunded`. */
+  providerStatus?: string | null;
+  bookingStatus?: string;
   createdAt: string;
   bookingId: string;
   buyerEmail: string;
@@ -6722,7 +8959,8 @@ export interface TaxRule {
   id: string;
   label: string;
   rateBasisPoints: number;
-  appliesTo: 'TICKETS' | 'FEES' | 'TICKETS_AND_FEES';
+  /** PLATFORM_SERVICES: tax on organizer plans and email credit packs, never on tickets. */
+  appliesTo: 'TICKETS' | 'FEES' | 'TICKETS_AND_FEES' | 'PLATFORM_SERVICES';
   /** Rules sharing a group are alternatives; one wins. Empty means it always applies. */
   taxGroup: string;
   country: string;
@@ -6748,6 +8986,146 @@ export interface TaxRule {
   inForceNow?: boolean;
 }
 
+/** One band of a draft fee schedule. Amounts in minor units; a percentage in basis points. */
+export interface FeeScheduleBand {
+  key: string;
+  /** The live band this row was copied from, or null for a new band. */
+  sourceId: string | null;
+  minMinor: number;
+  maxMinor: number | null;
+  feeType: 'FLAT' | 'PERCENT' | 'COMBINED' | 'FIXED_PER_TICKET';
+  feeMinor: number;
+  feePercentBps: number | null;
+  minFeeMinor: number | null;
+  maxFeeMinor: number | null;
+  country: string;
+  region: string;
+  active: boolean;
+}
+
+/** A problem (error) or a remark (note) the check found in a draft schedule. */
+export interface FeeScheduleIssue {
+  code: 'BAND_INVALID' | 'WRONG_MARKET' | 'OVERLAP' | 'GAP' | 'NO_BAND';
+  severity: 'error' | 'note';
+  message: string;
+  bandKeys: string[];
+  place: string;
+  fromMinor?: number;
+  toMinor?: number | null;
+}
+
+export interface FeeSchedulePerson {
+  id: string;
+  email: string;
+  name: string | null;
+}
+
+export type FeeScheduleDecisionAction =
+  'SUBMITTED' | 'WITHDRAWN' | 'APPROVED' | 'REJECTED' | 'EMERGENCY_ROLLBACK';
+
+export interface FeeScheduleDraft {
+  id: string;
+  currency: string;
+  status: 'OPEN' | 'PENDING_APPROVAL' | 'PUBLISHED' | 'DISCARDED';
+  version: number | null;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  createdBy?: FeeSchedulePerson | null;
+  /** Everybody who created, saved or submitted it. None of them may approve it. */
+  contributors?: FeeSchedulePerson[];
+  submittedBy?: FeeSchedulePerson | null;
+  submittedAt?: string | null;
+  submissionNote?: string | null;
+  approvedBy?: FeeSchedulePerson | null;
+  approvedAt?: string | null;
+  approvalNote?: string | null;
+  lastRejectionNote?: string | null;
+  emergency?: boolean;
+  rollbackOfVersion?: number | null;
+  /** Approval publishes immediately; there is no scheduled activation yet. */
+  effective?: { at: string | null; mode: 'ON_APPROVAL' | 'PUBLISHED' };
+  decisions?: {
+    id: string;
+    action: FeeScheduleDecisionAction;
+    actor: FeeSchedulePerson | null;
+    note: string | null;
+    version: number | null;
+    createdAt: string;
+  }[];
+  /** For the person asking: may they approve or reject it, and if not, why. */
+  viewer?: {
+    mayDecide: boolean;
+    independenceBlock: 'SUBMITTER' | 'CONTRIBUTOR' | null;
+    /** Their own draft, and they are an active Super Admin: they may approve it themselves. */
+    maySelfApprove?: boolean;
+  };
+  bands: FeeScheduleBand[];
+  /** The live schedule changed after this draft was started; it cannot be published. */
+  stale: boolean;
+  validation: { valid: boolean; issues: FeeScheduleIssue[] };
+  /** Booking fee for sample orders, now and after publish, from the checkout's own engine. */
+  preview: {
+    place: string;
+    rows: { orderMinor: number; tickets: number; liveFeeMinor: number; draftFeeMinor: number }[];
+  };
+}
+
+export interface FeeScheduleOverview {
+  currency: string;
+  /** 0 until the first draft is published. */
+  liveVersion: number;
+  liveFingerprint: string;
+  live: FeeScheduleBand[];
+  openDraft: { id: string; createdAt: string; createdByUserId: string; updatedAt: string } | null;
+  pendingDraft?: {
+    id: string;
+    createdAt: string;
+    createdByUserId: string;
+    submittedByUserId: string | null;
+    submittedAt: string | null;
+    submittedBy: FeeSchedulePerson | null;
+  } | null;
+  history: {
+    id: string;
+    version: number;
+    publishedAt: string;
+    publishedByUserId: string;
+    submittedByUserId?: string | null;
+    approvedByUserId?: string | null;
+    approvalNote?: string | null;
+    emergency?: boolean;
+    rollbackOfVersion?: number | null;
+    publishedBy?: FeeSchedulePerson | null;
+    submittedBy?: FeeSchedulePerson | null;
+    approvedBy?: FeeSchedulePerson | null;
+  }[];
+}
+
+/** Recent real orders re-priced under the live schedule and the draft. An estimate. */
+export interface FeeScheduleImpact {
+  place: string;
+  windowDays: number;
+  orders: number;
+  liveFeeMinor: number;
+  draftFeeMinor: number;
+  deltaMinor: number;
+  higher: number;
+  lower: number;
+  unchanged: number;
+  largestIncreaseMinor: number;
+  largestDecreaseMinor: number;
+}
+
+export interface FeeSchedulePublished {
+  id: string;
+  currency: string;
+  version: number;
+  created: number;
+  updated: number;
+  deleted: number;
+}
+
 export interface FeeRule {
   id: string;
   label: string;
@@ -6760,12 +9138,13 @@ export interface FeeRule {
    * How the band charges. Optional on input (a band with no type is a fixed amount, as every
    * band was before percentages); always present on what the API returns.
    */
-  feeType?: 'FLAT' | 'PERCENT';
-  /** PERCENT: the share of the order in basis points. 500 is 5%. */
+  feeType?: 'FLAT' | 'PERCENT' | 'COMBINED' | 'FIXED_PER_TICKET';
+  /** PERCENT and COMBINED: the share of the order in basis points. 500 is 5%. COMBINED also
+   * charges `feeMinor` once per paid ticket; FIXED_PER_TICKET charges only that. */
   feePercentBps?: number | null;
-  /** PERCENT, optional: the least the band charges, in minor units. */
+  /** PERCENT, COMBINED, FIXED_PER_TICKET, optional: the least the band charges an order. */
   minFeeMinor?: number | null;
-  /** PERCENT, optional: the most the band charges, in minor units. */
+  /** PERCENT, COMBINED, FIXED_PER_TICKET, optional: the most the band charges an order. */
   maxFeeMinor?: number | null;
   /**
    * Where the band applies — '*' for anywhere.
@@ -6777,6 +9156,15 @@ export interface FeeRule {
   country: string;
   region: string;
   active: boolean;
+  /**
+   * The name to show, written by the API from the band's boundaries ("Tickets ₹0 -
+   * ₹499", "Tickets $50.00 and above"). Always present on what the API returns. `label`
+   * is the stored historical name and is no longer shown.
+   */
+  displayLabel?: string;
+  /** Set when the band was deleted (soft). Deleted bands price nothing. */
+  deletedAt?: string | null;
+  deletedByUserId?: string | null;
 }
 
 // ─── Runtime payment configuration (admin) ───
@@ -6928,7 +9316,54 @@ export interface DiscrepancyRow {
   status: DiscrepancyStatusValue;
   assignedToUserId: string | null;
   resolutionNotes: string | null;
+  /**
+   * How far a person has got, short of resolving: ACKNOWLEDGED, INVESTIGATING, RECOVERY_PENDING,
+   * REFUND_PENDING, FINANCIALLY_RESOLVED. Absent on an older API.
+   */
+  workflowState?: string | null;
+  /** The provider facts a customer-money item was resolved on; null when it never was. */
+  evidence?: Record<string, unknown> | null;
+  resolvedAt?: string | null;
   createdAt: string;
+}
+
+export type LateCaptureState =
+  | 'DETECTED'
+  | 'AWAITING_DECISION'
+  | 'RESTORED'
+  | 'REFUND_SENDING'
+  | 'REFUND_PENDING'
+  | 'REFUND_PROCESSED'
+  | 'REFUND_FAILED'
+  | 'MANUAL_REVIEW';
+
+/** A captured payment no booking applied (paid after the hold lapsed, or paid twice). */
+export interface LateCaptureRow {
+  id: string;
+  kind: 'UNPAYABLE_BOOKING' | 'DUPLICATE_CAPTURE';
+  provider: string;
+  providerPaymentId: string;
+  providerOrderId: string | null;
+  bookingId: string;
+  amountMinor: number;
+  currency: string;
+  state: LateCaptureState;
+  stateReason: string | null;
+  decidedBy: string | null;
+  attempts: number;
+  lastError: string | null;
+  nextAttemptAt: string;
+  refundKey: string | null;
+  providerRefundId: string | null;
+  providerRefundStatus: string | null;
+  refundedMinor: number;
+  refundInitiatedAt: string | null;
+  refundProcessedAt: string | null;
+  restoredAt: string | null;
+  notifiedStages: string[];
+  discrepancyId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 export interface AgingBucket {
   bucket: string;
@@ -7137,6 +9572,8 @@ export interface FeedbackSubmission {
 /** A support submission row as returned by the admin inbox. */
 export interface FeedbackRow {
   id: string;
+  /** The readable reference the sender was given (ETG-SUP-2026-000142); null only on a row from before references. */
+  reference: string | null;
   kind: FeedbackKindValue;
   status: FeedbackStatusValue;
   email: string | null;
@@ -7170,7 +9607,111 @@ export interface OrganizerProfile {
   twitterUrl?: string | null;
   instagramUrl?: string | null;
   facebookUrl?: string | null;
+  /** How many people follow this organizer. A count only; never who. */
+  followerCount?: number;
+  /** The platform approved them (false while pending, rejected or suspended). Older API: absent. */
+  approved?: boolean;
+  /** Events of theirs that went out to the public, upcoming or over. Older API: absent. */
+  publishedEventCount?: number;
   events: PublicEventCard[];
+}
+
+// ─── Following organizers and communication consent ───
+
+export type FollowSource =
+  'ORGANIZER_PAGE' | 'BOOKING_CONFIRMATION' | 'EVENT_PAGE' | 'LOCAL_MIGRATION';
+export type OrganizerConsentPurpose = 'ORGANIZER_UPDATES' | 'EARLY_ACCESS' | 'OFFERS';
+
+export interface FollowStatus {
+  organizationId: string;
+  following: boolean;
+  followedAt?: string | null;
+  created?: boolean;
+}
+
+export interface FollowPreferences {
+  organizationId: string;
+  /** In the account. On by default: the person asked by following. */
+  newEvents: boolean;
+  /** Email about presales. Off by default. */
+  earlyAccess: boolean;
+  /** Email with offers. Off by default. */
+  offers: boolean;
+  cadence: 'INSTANT' | 'WEEKLY_DIGEST';
+  /** Email about new events. Off by default. */
+  emailUpdates: boolean;
+  /**
+   * True while the person's "unsubscribe from all marketing email" stands. The email choices
+   * are still saved, but no organizer email is sent until marketing email is turned back on in
+   * the account notification settings. Optional for an older API that does not send it.
+   */
+  globalMarketingUnsubscribed?: boolean;
+}
+
+export interface FollowedOrganizer {
+  followedAt: string;
+  organization: {
+    id: string;
+    name: string;
+    logoUrl: string | null;
+    verified: boolean;
+    memberSince: string;
+    eventCount: number;
+  };
+  preferences: FollowPreferences;
+}
+
+export interface FollowingList {
+  items: FollowedOrganizer[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface CommunicationConsentView {
+  marketingEmail: { granted: boolean; decidedAt: string | null };
+  organizers: {
+    organizationId: string;
+    name: string;
+    following: boolean;
+    purposes: Record<OrganizerConsentPurpose, { granted: boolean; decidedAt: string | null }>;
+  }[];
+  history: {
+    purpose: string;
+    organizationId: string | null;
+    organizationName: string | null;
+    channel: string;
+    granted: boolean;
+    source: string;
+    createdAt: string;
+  }[];
+}
+
+export interface UnsubscribePreview {
+  scope: 'global' | 'organizer';
+  purposes: string[];
+  organization: { id: string; name: string } | null;
+  emailMask: string;
+}
+
+export interface AudienceSeriesPoint {
+  start: string;
+  newFollowers: number;
+  followers: number;
+}
+
+export interface AudienceSummary {
+  organizationId: string;
+  generatedAt: string;
+  followers: { total: number; new7d: number; new30d: number };
+  eligibleSubscribers: number;
+  returningBuyers: number;
+  growth: { daily: AudienceSeriesPoint[]; weekly: AudienceSeriesPoint[] };
+  cities: {
+    buckets: { city: string; country: string | null; followers: number }[];
+    hiddenBuckets: number;
+    threshold: number;
+  };
 }
 
 // ─── Internal operations console ───
@@ -7494,11 +10035,20 @@ export interface PaymentHealthReport {
   overallSuccessRate: number | null;
   providers: {
     provider: string;
+    /** Paid, refunded later or not. */
     succeeded: number;
+    /** Provider failures only. */
     failed: number;
     pending: number;
+    /** Not in the rate: nobody paid, for a reason other than the provider. Absent on older APIs. */
+    abandoned?: number;
+    cancelled?: number;
+    lateRefunded?: number;
+    awaitingReconciliation?: number;
     successRate: number | null;
   }[];
+  /** Every payment in the window by what became of it. Absent on older APIs. */
+  outcomes?: Record<PaymentOutcome, number>;
 }
 
 // ── Theater operations ────────────────────────────────────────────────────────────

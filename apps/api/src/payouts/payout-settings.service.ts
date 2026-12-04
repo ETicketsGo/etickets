@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
+import { Role } from '@eticketsgo/shared-types';
 
 /**
  * The commercial terms a settlement runs under, and who may change them.
@@ -47,7 +48,14 @@ export interface PayoutSettingsInput {
   autoGenerate?: boolean | null;
   runFrequency?: string | null;
   runAnchorDay?: number | null;
+  /** Why. Required when the holding period is shortened below the platform's (an early release). */
+  reason?: string | null;
 }
+
+/** The longest holding period anybody may set, organizer or event. */
+export const MAX_HOLD_DAYS = 30;
+/** A reason must say something: "ok" is not an audit trail. */
+const MIN_REASON_LENGTH = 10;
 
 /** How often a settlement run comes round. */
 export const RUN_FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const;
@@ -161,13 +169,24 @@ export class PayoutSettingsService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    if (input.holdDays != null && input.holdDays > 365) {
+    if (input.holdDays != null && input.holdDays > MAX_HOLD_DAYS) {
       throw new AppException(
         ErrorCodes.VALIDATION_FAILED,
-        'A holding period longer than a year is not a term, it is a refusal to pay.',
+        `The holding period is 0 to ${MAX_HOLD_DAYS} days.`,
         HttpStatus.BAD_REQUEST,
       );
     }
+    /*
+      ── AN EARLY RELEASE IS A DECISION, NOT A SETTING ────────────────────────────────────
+      An organizer's hold below the platform's lets their money be settled sooner than every
+      other organizer's. That is a super admin's call, with a reason on the record - never a
+      side effect of somebody tidying the terms screen.
+    */
+    const earlyRelease =
+      organizationId != null &&
+      input.holdDays != null &&
+      input.holdDays < (await this.platformHoldDays());
+    if (earlyRelease) this.assertEarlyReleaseAllowed(actor, input.reason);
     const minimums = input.minPayoutMinor === undefined ? undefined : input.minPayoutMinor;
     if (minimums) {
       for (const [currency, amount] of Object.entries(minimums)) {
@@ -265,6 +284,8 @@ export class PayoutSettingsService {
       entityId: saved.id,
       metadata: {
         scope: organizationId ? 'organization' : 'platform',
+        ...(earlyRelease ? { earlyRelease: true } : {}),
+        ...(input.reason ? { reason: input.reason.trim() } : {}),
         before: {
           holdDays: before?.holdDays ?? null,
           minPayoutMinor: before?.minPayoutMinor ?? null,
@@ -282,6 +303,152 @@ export class PayoutSettingsService {
       },
     });
     return saved;
+  }
+
+  /** The platform's holding period: its row, else the environment default. */
+  async platformHoldDays(
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ): Promise<number> {
+    const platform = await client.payoutSetting.findFirst({
+      where: { organizationId: null },
+      select: { holdDays: true },
+    });
+    return Math.max(0, platform?.holdDays ?? this.envHoldDays());
+  }
+
+  private assertEarlyReleaseAllowed(actor: RequestUser, reason: string | null | undefined) {
+    if (!actor.roles.includes(Role.SUPER_ADMIN)) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        "Only a super admin may shorten a holding period below the platform's.",
+        HttpStatus.FORBIDDEN,
+        { reason: 'EARLY_RELEASE_NEEDS_SUPER_ADMIN' },
+      );
+    }
+    if (!reason || reason.trim().length < MIN_REASON_LENGTH) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Say why this money may be settled early. The reason is kept with the change.',
+        HttpStatus.BAD_REQUEST,
+        { reason: 'EARLY_RELEASE_NEEDS_REASON' },
+      );
+    }
+  }
+
+  /**
+   * The holding period one event settles on, where it came from, and when its money becomes
+   * payable: for the admin screen that changes it, so the change is made against the facts.
+   */
+  async eventHold(eventId: string) {
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: {
+        id: true,
+        title: true,
+        organizationId: true,
+        payoutHoldDays: true,
+        payoutHoldReason: true,
+        payoutHoldSetAt: true,
+        sessions: { select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
+      },
+    });
+    if (!event) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    }
+    const [terms, platformHold] = await Promise.all([
+      this.effectiveFor(event.organizationId),
+      this.platformHoldDays(),
+    ]);
+    const holdDays = event.payoutHoldDays ?? terms.holdDays;
+    const lastEnd = event.sessions[0]?.endsAt ?? null;
+    return {
+      eventId: event.id,
+      eventTitle: event.title,
+      holdDays,
+      source: event.payoutHoldDays != null ? 'event' : 'terms',
+      reason: event.payoutHoldReason,
+      setAt: event.payoutHoldSetAt,
+      organizerHoldDays: terms.holdDays,
+      platformHoldDays: platformHold,
+      earlyRelease: holdDays < platformHold,
+      lastSessionEndsAt: lastEnd,
+      payableFrom: lastEnd ? new Date(lastEnd.getTime() + holdDays * 86_400_000) : null,
+      maxHoldDays: MAX_HOLD_DAYS,
+    };
+  }
+
+  /**
+   * One event's own holding period (0-30 days), or null to inherit the organizer's terms.
+   *
+   * Always with a reason, always audited with before and after. Shorter than the platform's
+   * hold is an early release: super admin only. It moves the date the money may be settled and
+   * nothing else - a payout that contains early-released money is still refused at "mark paid"
+   * until the payment provider has settled every payment in it (see `PayoutsService.markPaid`).
+   */
+  async setEventHold(actor: RequestUser, eventId: string, holdDays: number | null, reason: string) {
+    if (
+      holdDays != null &&
+      (!Number.isInteger(holdDays) || holdDays < 0 || holdDays > MAX_HOLD_DAYS)
+    ) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        `The holding period is 0 to ${MAX_HOLD_DAYS} days, or none to use the organizer's.`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    if (!reason || reason.trim().length < MIN_REASON_LENGTH) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        "Say why this event's holding period is changing. The reason is kept with the change.",
+        HttpStatus.BAD_REQUEST,
+        { reason: 'HOLD_CHANGE_NEEDS_REASON' },
+      );
+    }
+    const event = await this.prisma.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, organizationId: true, payoutHoldDays: true, payoutHoldReason: true },
+    });
+    if (!event) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    }
+    const platformHold = await this.platformHoldDays();
+    const earlyRelease = holdDays != null && holdDays < platformHold;
+    if (earlyRelease) this.assertEarlyReleaseAllowed(actor, reason);
+
+    const saved = await this.prisma.event.update({
+      where: { id: eventId },
+      data: {
+        payoutHoldDays: holdDays,
+        payoutHoldReason: holdDays == null ? null : reason.trim(),
+        payoutHoldSetById: actor.id,
+        payoutHoldSetAt: new Date(),
+      },
+      select: { id: true, payoutHoldDays: true, payoutHoldReason: true, payoutHoldSetAt: true },
+    });
+    await this.audit.record({
+      actorUserId: actor.id,
+      organizationId: event.organizationId,
+      action: 'PAYOUT_HOLD_OVERRIDE_SET',
+      entityType: 'Event',
+      entityId: eventId,
+      metadata: {
+        before: { holdDays: event.payoutHoldDays, reason: event.payoutHoldReason },
+        after: { holdDays: saved.payoutHoldDays },
+        reason: reason.trim(),
+        platformHoldDays: platformHold,
+        earlyRelease,
+      },
+    });
+    const terms = await this.effectiveFor(event.organizationId);
+    return {
+      eventId,
+      holdDays: saved.payoutHoldDays ?? terms.holdDays,
+      source: saved.payoutHoldDays != null ? 'event' : 'terms',
+      reason: saved.payoutHoldReason,
+      setAt: saved.payoutHoldSetAt,
+      platformHoldDays: platformHold,
+      earlyRelease,
+    };
   }
 }
 

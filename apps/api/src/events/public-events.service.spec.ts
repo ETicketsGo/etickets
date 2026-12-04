@@ -1,6 +1,15 @@
 import { PublicEventsService } from './public-events.service';
 import { AdvertisedPriceService } from '../pricing/advertised-price.service';
 
+/**
+ * The in-person city clause. It sits inside AND/OR beside the online branch (online and hybrid
+ * events are listed in every city of their country), so the test reads it from there.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const cityVenue = (where: any) => where.AND?.[0]?.OR?.[0]?.venue ?? where.venue;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const onlineBranch = (where: any) => where.AND?.[0]?.OR?.[1];
+
 // PRICE_DISPLAY_MODE defaults to `itemised`, in which the advertised-price service returns
 // prices exactly as stored and never touches the database. Passing the real service (rather
 // than a stub returning a fixed number) keeps these tests honest about the default: if the
@@ -80,7 +89,7 @@ describe('PublicEventsService.list place scope', () => {
   it('ignores excludeCity when a city is named: that city is the one wanted', async () => {
     const { service, count } = makeService();
     await service.list({ page: 1, pageSize: 8, city: 'Mumbai', excludeCity: 'Mumbai' });
-    expect(JSON.stringify(count.mock.calls[0][0].where.venue)).not.toContain('NOT');
+    expect(JSON.stringify(cityVenue(count.mock.calls[0][0].where))).not.toContain('NOT');
   });
 });
 
@@ -138,7 +147,7 @@ describe('PublicEventsService.list geography', () => {
 
     await service.list({ city: 'Mumbai', country: 'US', page: 1, pageSize: 10 });
 
-    const venue = count.mock.calls[0][0].where.venue;
+    const venue = cityVenue(count.mock.calls[0][0].where);
     expect(venue).toEqual({ city: { equals: 'Mumbai', mode: 'insensitive' } });
     expect(venue.country).toBeUndefined();
   });
@@ -153,7 +162,7 @@ describe('PublicEventsService.list geography', () => {
       page: 1,
       pageSize: 10,
     });
-    const venue = count.mock.calls[0][0].where.venue;
+    const venue = cityVenue(count.mock.calls[0][0].where);
     expect(venue.city).toEqual({ equals: 'Springfield', mode: 'insensitive' });
     expect(venue.country.in).toEqual(expect.arrayContaining(['us', 'united states']));
     // A venue that never recorded its state is kept, not hidden.
@@ -161,6 +170,30 @@ describe('PublicEventsService.list geography', () => {
       { region: { equals: 'Illinois', mode: 'insensitive' } },
       { region: null },
     ]);
+  });
+
+  it('lists online and hybrid events in every city of their own country, never another (PROD, 2026-11-05)', async () => {
+    /*
+      The PROD case: an online US event was missing for a buyer who chose Meridian, because
+      its venue city ("Online") never equals "Meridian". Online events now match any city of
+      their country, and only that country, so a US event cannot reach an Indian city.
+    */
+    const { service, count } = makeService();
+    await service.list({ city: 'Meridian', cityCountry: 'US', page: 1, pageSize: 10 });
+    const online = onlineBranch(count.mock.calls[0][0].where);
+    expect(online.attendanceMode).toEqual({ in: ['ONLINE', 'HYBRID'] });
+    expect(online.venue.country.in).toEqual(expect.arrayContaining(['us', 'united states']));
+    expect(online.venue.country.in).not.toContain('india');
+    expect(cityVenue(count.mock.calls[0][0].where).city).toEqual({
+      equals: 'Meridian',
+      mode: 'insensitive',
+    });
+  });
+
+  it('adds no online branch when the city has no known country (no market, no leak)', async () => {
+    const { service, count } = makeService();
+    await service.list({ city: 'Meridian', page: 1, pageSize: 10 });
+    expect(onlineBranch(count.mock.calls[0][0].where)).toBeUndefined();
   });
 
   it('applies no geography at all when neither is given', async () => {
@@ -284,9 +317,11 @@ describe('PublicEventsService only lists dates that are still on', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const prisma = {
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Org', createdAt: new Date() }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'o1', name: 'Org', status: 'APPROVED', createdAt: new Date() }),
       },
-      event: { findMany },
+      event: { findMany, count: jest.fn().mockResolvedValue(0) },
     };
     const service = new PublicEventsService(prisma as never, advertised);
     await service.organizer('o1');
@@ -308,10 +343,16 @@ describe('PublicEventsService.getBySlug', () => {
       isFree: false,
       images: [],
       venue: null,
-      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
+      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
       sessions: [],
     });
-    const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+    const service = new PublicEventsService(
+      {
+        event: { findUnique },
+        eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+      } as never,
+      advertised,
+    );
 
     await service.getBySlug('e1');
 
@@ -334,10 +375,16 @@ describe('PublicEventsService.getBySlug', () => {
       isFree: false,
       images: [],
       venue: null,
-      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
+      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
       sessions: [],
     });
-    const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+    const service = new PublicEventsService(
+      {
+        event: { findUnique },
+        eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+      } as never,
+      advertised,
+    );
     const before = new Date();
 
     await service.getBySlug('e1');
@@ -362,7 +409,7 @@ describe('PublicEventsService.getBySlug', () => {
         isFree: false,
         images: [],
         venue,
-        organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false },
+        organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
         sessions,
       });
     const session = (screen: unknown) => ({
@@ -382,7 +429,13 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Meridian', country: 'United States', timezone: 'America/Denver' },
         [session({ cinema: { timezone: 'Asia/Kolkata' } })],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(findUnique.mock.calls[0][0].include.sessions.include.screen).toEqual({
         select: {
@@ -399,7 +452,13 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Chicago', country: 'United States', timezone: null },
         [session({ cinema: { timezone: 'America/Chicago' } })],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(event.sessions[0].timeZone).toBe('America/Chicago');
     });
@@ -409,7 +468,13 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Hyderabad', country: 'India', timezone: null },
         [session(null)],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(event.timeZone).toBe('Asia/Kolkata');
       expect(event.sessions[0].timeZone).toBe('Asia/Kolkata');
@@ -422,11 +487,159 @@ describe('PublicEventsService.getBySlug', () => {
         { name: 'Hall', city: 'Boise', country: 'United States', timezone: null },
         [session(null)],
       );
-      const service = new PublicEventsService({ event: { findUnique } } as never, advertised);
+      const service = new PublicEventsService(
+        {
+          event: { findUnique },
+          eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+        } as never,
+        advertised,
+      );
       const event = await service.getBySlug('e1');
       expect(event.timeZone).toBeNull();
       expect(event.sessions[0].timeZone).toBeNull();
     });
+  });
+});
+
+describe('PublicEventsService.getBySlug for an event that has ended', () => {
+  const base = {
+    id: 'e1',
+    slug: 'e1',
+    title: 'Gig',
+    isFree: true,
+    images: [],
+    venue: null,
+    publishedAt: new Date('2026-01-01T00:00:00Z'),
+    pausedByAdminAt: null,
+    organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
+    sessions: [],
+  };
+  const endedAt = new Date('2026-02-01T22:00:00Z');
+  function serviceFor(event: unknown, last: { endsAt: Date } | null = { endsAt: endedAt }) {
+    const findUnique = jest.fn().mockResolvedValue(event);
+    const findFirst = jest.fn().mockResolvedValue(last);
+    const service = new PublicEventsService(
+      { event: { findUnique }, eventSession: { findFirst } } as never,
+      advertised,
+    );
+    return { service, findFirst };
+  }
+
+  it('answers for a COMPLETED event that was published, marked as ended with nothing to buy', async () => {
+    const { service, findFirst } = serviceFor({ ...base, status: 'COMPLETED' });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(true);
+    expect(event.endedAt).toEqual(endedAt);
+    expect(event.sessions).toEqual([]);
+    // The last date that actually happened: a cancelled one is not when the event ended.
+    expect(findFirst.mock.calls[0][0].where).toEqual({
+      eventId: 'e1',
+      status: { not: 'CANCELLED' },
+    });
+  });
+
+  it('marks a PUBLISHED event whose last date is over as ended before the worker does', async () => {
+    const { service } = serviceFor({ ...base, status: 'PUBLISHED' });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(true);
+  });
+
+  it('does not call an event with nothing scheduled yet ended', async () => {
+    const { service } = serviceFor({ ...base, status: 'PUBLISHED' }, null);
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(false);
+    expect(event.endedAt).toBeNull();
+  });
+
+  it.each([
+    ['never published', { status: 'COMPLETED', publishedAt: null }],
+    ['paused by an admin', { status: 'COMPLETED', pausedByAdminAt: new Date() }],
+    [
+      'from a suspended organizer',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'SUSPENDED' } },
+    ],
+    [
+      'from an organizer still pending review',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'PENDING' } },
+    ],
+    [
+      'from a rejected organizer',
+      { status: 'COMPLETED', organization: { ...base.organization, status: 'REJECTED' } },
+    ],
+    ['cancelled', { status: 'CANCELLED' }],
+    ['cancelled before it was ever published', { status: 'CANCELLED', publishedAt: null }],
+    ['a draft', { status: 'DRAFT', publishedAt: null }],
+    ['under review', { status: 'UNDER_REVIEW', publishedAt: null }],
+    ['paused', { status: 'PAUSED' }],
+    ['sold out (status)', { status: 'SOLD_OUT' }],
+    ['archived', { status: 'ARCHIVED' }],
+  ])('still answers 404 for an event %s', async (_label, patch) => {
+    const { service } = serviceFor({ ...base, ...patch });
+    await expect(service.getBySlug('e1')).rejects.toMatchObject({ code: 'EVENT_NOT_PUBLISHED' });
+  });
+
+  it.each([
+    ['its organizer is suspended', { organization: { ...base.organization, status: 'SUSPENDED' } }],
+    ['an admin paused it', { pausedByAdminAt: new Date() }],
+    ['it was never published', { publishedAt: null }],
+  ])(
+    'answers 404 for a PUBLISHED event that is over when %s, before the worker marks it',
+    async (_label, patch) => {
+      const { service } = serviceFor({ ...base, status: 'PUBLISHED', ...patch });
+      await expect(service.getBySlug('e1')).rejects.toMatchObject({
+        code: 'EVENT_NOT_PUBLISHED',
+      });
+    },
+  );
+
+  /*
+    The gap this closes: the ended rule hid a suspended organizer's PAST events, but an upcoming
+    PUBLISHED one was still served (suspension does not unpublish), linked to its organizer and
+    shareable. Owner rule (2026-12): it must not stay publicly accessible.
+  */
+  it.each(['SUSPENDED', 'PENDING', 'REJECTED'])(
+    'answers 404 for an UPCOMING published event whose organizer is %s',
+    async (status) => {
+      const upcoming = {
+        id: 's1',
+        startsAt: new Date(Date.now() + 86_400_000),
+        endsAt: new Date(Date.now() + 90_000_000),
+        status: 'SCHEDULED',
+        ticketTypes: [],
+        showZones: [],
+        screen: null,
+      };
+      const { service } = serviceFor({
+        ...base,
+        status: 'PUBLISHED',
+        sessions: [upcoming],
+        organization: { ...base.organization, status },
+      });
+      await expect(service.getBySlug('e1')).rejects.toMatchObject({
+        code: 'EVENT_NOT_PUBLISHED',
+      });
+    },
+  );
+
+  it('keeps showing an upcoming PUBLISHED event as before (the ended rule does not apply)', async () => {
+    const upcoming = {
+      id: 's1',
+      startsAt: new Date(Date.now() + 86_400_000),
+      endsAt: new Date(Date.now() + 90_000_000),
+      status: 'SCHEDULED',
+      ticketTypes: [],
+      showZones: [],
+      screen: null,
+    };
+    const { service, findFirst } = serviceFor({
+      ...base,
+      status: 'PUBLISHED',
+      sessions: [upcoming],
+    });
+    const event = await service.getBySlug('e1');
+    expect(event.ended).toBe(false);
+    expect(event.sessions).toHaveLength(1);
+    expect(findFirst).not.toHaveBeenCalled();
   });
 });
 
@@ -449,9 +662,11 @@ describe('PublicEventsService cards carry the venue zone', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const prisma = {
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'o1', name: 'Org', createdAt: new Date() }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'o1', name: 'Org', status: 'APPROVED', createdAt: new Date() }),
       },
-      event: { findMany },
+      event: { findMany, count: jest.fn().mockResolvedValue(0) },
     };
     const service = new PublicEventsService(prisma as never, advertised);
 
@@ -511,5 +726,146 @@ describe('PublicEventsService.list by id', () => {
     expect(where.experienceType).toBe('EVENT');
     expect(where.sessions.some.startsAt.gte).toBeInstanceOf(Date);
     expect(where.sessions.some.status).toEqual({ in: ['SCHEDULED', 'PAUSED'] });
+  });
+});
+
+describe('PublicEventsService.organizer: what decides whether the profile is indexed', () => {
+  function serviceFor(status: string, published: number) {
+    const count = jest.fn().mockResolvedValue(published);
+    const prisma = {
+      organization: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'o1', name: 'Org', status, createdAt: new Date() }),
+      },
+      event: { findMany: jest.fn().mockResolvedValue([]), count },
+    };
+    return { service: new PublicEventsService(prisma as never, advertised), count };
+  }
+
+  it('counts every event that went out to the public, upcoming or over', async () => {
+    const { service, count } = serviceFor('APPROVED', 4);
+    const org = await service.organizer('o1');
+    expect(org.publishedEventCount).toBe(4);
+    expect(count.mock.calls[0][0].where).toEqual({
+      organizationId: 'o1',
+      publishedAt: { not: null },
+      status: { in: ['PUBLISHED', 'COMPLETED'] },
+    });
+  });
+
+  it('serves an APPROVED organizer, marked approved, without exposing the status itself', async () => {
+    const { service } = serviceFor('APPROVED', 1);
+    const org = await service.organizer('o1');
+    expect(org.approved).toBe(true);
+    expect(org).not.toHaveProperty('status');
+  });
+});
+
+/*
+  Owner rule (2026-12): "Suspended organizers and their upcoming events must not remain publicly
+  accessible or discoverable." The profile answered 200 (noindex) for a suspended organizer, with
+  its contact details and its still-published events. Now it is "not found", exactly like an id
+  that never existed, so the response does not reveal why.
+*/
+describe('PublicEventsService.organizer: only an approved organizer has a public profile', () => {
+  function serviceFor(status: string | null) {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const count = jest.fn().mockResolvedValue(3);
+    const prisma = {
+      organization: {
+        findUnique: jest.fn().mockResolvedValue(
+          status === null
+            ? null
+            : {
+                id: 'o1',
+                name: 'Org',
+                status,
+                createdAt: new Date(),
+                contactEmail: 'box@org.test',
+                contactPhone: '+15550100',
+              },
+        ),
+      },
+      event: { findMany, count },
+    };
+    return { service: new PublicEventsService(prisma as never, advertised), findMany, count };
+  }
+
+  it.each(['SUSPENDED', 'PENDING', 'REJECTED'])(
+    'answers 404 for an organizer who is %s, and reads none of their events',
+    async (status) => {
+      const { service, findMany, count } = serviceFor(status);
+      const err = await service.organizer('o1').catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'NOT_FOUND' });
+      expect((err as { getStatus(): number }).getStatus()).toBe(404);
+      // Nothing about them is assembled: no events, no contact details.
+      expect(findMany).not.toHaveBeenCalled();
+      expect(count).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers a suspended organizer exactly like an id that never existed', async () => {
+    const suspended = await serviceFor('SUSPENDED')
+      .service.organizer('o1')
+      .catch((e: { getResponse(): unknown }) => e.getResponse());
+    const missing = await serviceFor(null)
+      .service.organizer('o1')
+      .catch((e: { getResponse(): unknown }) => e.getResponse());
+    expect(suspended).toEqual(missing);
+  });
+});
+
+/*
+  Owner rule (2026-12): a suspended organizer's events are not listed, searched, counted in a
+  category or put in the sitemap (which is built from this listing). The suspension leaves the
+  events PUBLISHED, so the listing has to ask about the organizer itself.
+*/
+describe('PublicEventsService.list and categories: only approved organizers', () => {
+  function makeService() {
+    const count = jest.fn().mockReturnValue(0);
+    const findMany = jest.fn().mockReturnValue([]);
+    const groupBy = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      event: { count, findMany, groupBy },
+      $transaction: jest.fn().mockResolvedValue([0, []]),
+    };
+    return {
+      service: new PublicEventsService(prisma as never, advertised),
+      count,
+      findMany,
+      groupBy,
+    };
+  }
+
+  it('lists only events whose organizer is APPROVED, for the count and the page alike', async () => {
+    const { service, count, findMany } = makeService();
+    await service.list({ page: 1, pageSize: 10 } as never);
+    expect(count.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
+    expect(findMany.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
+  });
+
+  it('keeps the organizer rule when searching, also by organizer name', async () => {
+    const { service, findMany } = makeService();
+    await service.list({ page: 1, pageSize: 10, q: 'Aurora' } as never);
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.organization).toEqual({ status: 'APPROVED' });
+    expect(where.OR).toContainEqual({
+      organization: { name: { contains: 'Aurora', mode: 'insensitive' } },
+    });
+  });
+
+  it('keeps the organizer rule for a list by ids (recently viewed, home rails)', async () => {
+    const { service, findMany } = makeService();
+    await service.list({ page: 1, pageSize: 10, ids: ['e1', 'e2'] } as never);
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.id).toEqual({ in: ['e1', 'e2'] });
+    expect(where.organization).toEqual({ status: 'APPROVED' });
+  });
+
+  it('counts categories from approved organizers only', async () => {
+    const { service, groupBy } = makeService();
+    await service.categoriesWithCounts();
+    expect(groupBy.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
   });
 });

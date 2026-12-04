@@ -1,4 +1,6 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { organizerPaymentsGap, stripeConfiguredIn } from '../payments/organizer-payment-readiness';
 import {
   EventStatus,
   ExperienceType,
@@ -6,7 +8,7 @@ import {
   marketFor,
   venueZone,
 } from '@eticketsgo/shared-types';
-import { Prisma } from '@prisma/client';
+import { AttendanceMode, Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdvertisedPriceService } from '../pricing/advertised-price.service';
@@ -14,6 +16,7 @@ import { AppException, ErrorCodes } from '../common/errors';
 import { availableUnits } from '../inventory/inventory-strategy.interface';
 import { countryAliases } from '../common/country';
 import { contentLabelFor, contentLabelPolicy } from '../common/content-label';
+import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
 import {
   EVENT_IMAGE_URL_SELECT,
@@ -118,6 +121,9 @@ export function cardVenue(venue: {
     city: venue.city,
     country: market?.name ?? venue.country,
     countryCode: market?.code ?? null,
+    // The state or province, so a card can tell Springfield, IL from Springfield, MO. Optional
+    // in the type, so the card fixtures written before it still describe a valid card.
+    ...(venue.region ? { region: venue.region } : {}),
     timezone: venueZone(venue.timezone, venue.country),
   };
 }
@@ -135,6 +141,55 @@ export function ticketSaleWindow(
   return { saleState: 'ON_SALE', salesStartAt: null };
 }
 
+/**
+ * Whether the event page may show this event at all.
+ *
+ * PUBLISHED, as before. And COMPLETED, which the worker sets on a published event once its
+ * last date is over, so a past event keeps its page (shown as ended, nothing for sale).
+ *
+ * An ENDED event is shown only while `endedEventVisible` says so (below). Draft, under review,
+ * cancelled, paused, sold-out and archived events stay hidden, as before.
+ *
+ * There is no "private" or "unlisted" event in the schema (Event has no visibility column): an
+ * event is public exactly when it is published. If one is ever added, it belongs here and in
+ * `endedEventVisible`, and in the browse listing's `where`.
+ */
+export function publicOrEnded(event: {
+  status: string;
+  publishedAt?: Date | null;
+  pausedByAdminAt?: Date | null;
+  organization?: { status?: string | null } | null;
+}): boolean {
+  if (event.status === EventStatus.PUBLISHED) return true;
+  return event.status === EventStatus.COMPLETED && endedEventVisible(event);
+}
+
+/**
+ * Whether an event whose dates are all over may still be shown, as an ended page.
+ *
+ * Only one that really went out to the public and was never taken down:
+ *  - it was published (`publishedAt` is set; a COMPLETED row the worker reached without a
+ *    publish never had a public page, so it does not get one now);
+ *  - no admin paused it (an event an admin took down must not come back because its date
+ *    passed);
+ *  - its organizer is APPROVED. A suspended organizer's past events go (the page links to the
+ *    organizer and keeps their name in search results), and so does any organizer not, or no
+ *    longer, approved.
+ *
+ * An upcoming PUBLISHED event is not judged by this: what the page does for it is unchanged.
+ */
+export function endedEventVisible(event: {
+  publishedAt?: Date | null;
+  pausedByAdminAt?: Date | null;
+  organization?: { status?: string | null } | null;
+}): boolean {
+  return (
+    Boolean(event.publishedAt) &&
+    !event.pausedByAdminAt &&
+    event.organization?.status === 'APPROVED'
+  );
+}
+
 @Injectable()
 export class PublicEventsService {
   constructor(
@@ -142,12 +197,19 @@ export class PublicEventsService {
     // What a LISTING advertises, per PRICE_DISPLAY_MODE. Returns prices unchanged in the
     // default `itemised` mode without touching the database.
     private readonly advertised: AdvertisedPriceService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async list(filters: PublicEventFilters) {
     const now = new Date();
     const where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
+      /*
+        Only an approved organizer's events. A suspended organizer's events stay PUBLISHED (the
+        suspension is a switch, not an unpublish, so reinstating loses nothing) and were still
+        listed, searched and put in the sitemap from here. See organizations/public-organizer.ts.
+      */
+      organization: PUBLIC_ORGANIZER,
       ...(filters.ids ? { id: { in: filters.ids } } : {}),
       // Keep the generic browse events-only; movie experiences surface via /public/movies.
       experienceType: ExperienceType.EVENT,
@@ -171,21 +233,54 @@ export class PublicEventsService {
               Hyderabad is in India and in Pakistan, so a city sent with ITS OWN country
               (`cityCountry`) and, when known, its state is filtered by them. The visitor's
               scope `country` is still ignored here: a city picked by hand wins over it.
+
+              ── ONLINE EVENTS ─────────────────────────────────────────────────────────
+              An online (or hybrid) event is attended from anywhere, so it is listed in every
+              city of ITS country: a buyer who chose Meridian saw nothing, because the event's
+              venue city ("Online") never equals "Meridian". Only with the city's country
+              known, so a US online event never reaches an Indian city or the reverse. Inside
+              AND, so the free-text `q` filter's own OR above is not overwritten.
             */
-            venue: {
-              city: { equals: filters.city, mode: 'insensitive' },
-              ...(filters.cityCountry
-                ? { country: { in: countryAliases(filters.cityCountry), mode: 'insensitive' } }
-                : {}),
-              ...(filters.region
-                ? {
-                    OR: [
-                      { region: { equals: filters.region, mode: 'insensitive' } },
-                      { region: null },
-                    ],
-                  }
-                : {}),
-            },
+            AND: [
+              {
+                OR: [
+                  {
+                    venue: {
+                      city: { equals: filters.city, mode: 'insensitive' },
+                      ...(filters.cityCountry
+                        ? {
+                            country: {
+                              in: countryAliases(filters.cityCountry),
+                              mode: 'insensitive',
+                            },
+                          }
+                        : {}),
+                      ...(filters.region
+                        ? {
+                            OR: [
+                              { region: { equals: filters.region, mode: 'insensitive' } },
+                              { region: null },
+                            ],
+                          }
+                        : {}),
+                    },
+                  },
+                  ...(filters.cityCountry
+                    ? [
+                        {
+                          attendanceMode: { in: [AttendanceMode.ONLINE, AttendanceMode.HYBRID] },
+                          venue: {
+                            country: {
+                              in: countryAliases(filters.cityCountry),
+                              mode: 'insensitive' as const,
+                            },
+                          },
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ],
           }
         : filters.country
           ? {
@@ -318,7 +413,10 @@ export class PublicEventsService {
           title: e.title,
           slug: e.slug,
           category: e.category,
+          typeLabel: e.typeLabel ?? null,
           venue: cardVenue(e.venue),
+          // So a card says "Online" rather than naming a venue nobody goes to.
+          attendanceMode: e.attendanceMode,
           organizer: e.organization.name,
           imagePath: coverImagePath(e.id, e.images),
           imageVariants: coverImageVariants(e.id, e.images),
@@ -328,6 +426,7 @@ export class PublicEventsService {
             e.feeMode as FeeMode,
             currency,
             { country: e.venue.country, region: e.venue.region },
+            { eventId: e.id, organizationId: e.organizationId },
           ),
           currency,
         };
@@ -353,12 +452,38 @@ export class PublicEventsService {
   async categoriesWithCounts(): Promise<{ category: string; count: number }[]> {
     const rows = await this.prisma.event.groupBy({
       by: ['category'],
-      where: { status: EventStatus.PUBLISHED, experienceType: ExperienceType.EVENT },
+      where: {
+        status: EventStatus.PUBLISHED,
+        experienceType: ExperienceType.EVENT,
+        organization: PUBLIC_ORGANIZER,
+      },
       _count: { _all: true },
     });
     return rows
       .map((r) => ({ category: r.category, count: r._count._all }))
       .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+  }
+
+  private async paidSalesReady(event: {
+    isFree: boolean;
+    organizationId: string;
+    sessions: { ticketTypes: { priceMinor: number; currency: string | null }[] }[];
+  }): Promise<boolean> {
+    if (event.isFree || !this.config) return true;
+    const stripeConfigured = stripeConfiguredIn((k) => this.config?.get<string>(k));
+    const currencies = new Set(
+      event.sessions.flatMap((s) =>
+        s.ticketTypes.filter((t) => t.priceMinor > 0).map((t) => t.currency),
+      ),
+    );
+    for (const currency of currencies) {
+      if (
+        await organizerPaymentsGap(this.prisma, stripeConfigured, event.organizationId, currency)
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
 
   async getBySlug(slug: string) {
@@ -388,6 +513,18 @@ export class PublicEventsService {
             description: true,
             website: true,
             instagramUrl: true,
+            /*
+              The seller's legal identity, shown BEFORE payment (pilot walk 2026-11-07: it
+              appeared only on the receipt). Approval requires these, and the receipt already
+              prints them, so nothing here is new to the public. Returned only for an
+              approved organizer (below).
+            */
+            status: true,
+            legalName: true,
+            legalEntityType: true,
+            registeredCity: true,
+            registeredRegion: true,
+            registeredCountry: true,
           },
         },
         sessions: {
@@ -420,13 +557,51 @@ export class PublicEventsService {
         },
       },
     });
-    if (!event || event.status !== EventStatus.PUBLISHED) {
+    /*
+      An organizer who is not approved (suspended, pending, rejected) has no public event pages,
+      upcoming or over. The ended rule below already said so for a past event; an upcoming one
+      was still served, linked to its organizer and could be shared. Answered exactly like an
+      unpublished event, so the page does not say why.
+    */
+    if (!event || !publicOrEnded(event) || !isPublicOrganizer(event.organization.status)) {
       throw new AppException(
         ErrorCodes.EVENT_NOT_PUBLISHED,
         'Event not found or not available.',
         HttpStatus.NOT_FOUND,
       );
     }
+
+    /*
+      ── AN EVENT THAT HAS ENDED ───────────────────────────────────────────────────
+      The worker moves a published event to COMPLETED once its last date is over, and this
+      used to answer 404 for it: every shared link and every search result for last month's
+      gig became "Event not found", as if it had never existed. It now answers with the event
+      and `ended: true`, so the page can say "This event has ended" and offer nothing to buy.
+
+      A PUBLISHED event whose last date is over but which the worker has not reached yet is
+      ended too. `endedAt` is when its last date that was not cancelled finished.
+    */
+    const completed = event.status === EventStatus.COMPLETED;
+    const lastDate =
+      completed || event.sessions.length === 0
+        ? await this.prisma.eventSession.findFirst({
+            where: { eventId: event.id, status: { not: SessionStatus.CANCELLED } },
+            orderBy: { endsAt: 'desc' },
+            select: { endsAt: true },
+          })
+        : null;
+    const ended = completed || Boolean(lastDate && lastDate.endsAt < new Date());
+    // A PUBLISHED event that is over is judged like a COMPLETED one, so the worker's timing
+    // never decides whether a suspended organizer's past event is still on show.
+    if (ended && !endedEventVisible(event)) {
+      throw new AppException(
+        ErrorCodes.EVENT_NOT_PUBLISHED,
+        'Event not found or not available.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    // Nothing is offered for an ended event, whatever the sessions query found.
+    const sessions = ended ? [] : event.sessions;
 
     return {
       id: event.id,
@@ -439,11 +614,13 @@ export class PublicEventsService {
       images: eventImagesView(event.id, event.images),
       experienceType: event.experienceType,
       category: event.category,
+      typeLabel: event.typeLabel ?? null,
       description: event.description,
       refundPolicy: event.refundPolicy,
       feeMode: event.feeMode,
       // So the buyer is told "Free" rather than "₹0.00", and the checkout can skip itself.
       isFree: event.isFree,
+      attendanceMode: event.attendanceMode,
       venue: event.venue,
       /*
         The zone the event's times are printed in when no session says otherwise: the venue's,
@@ -459,6 +636,16 @@ export class PublicEventsService {
         description: event.organization.description,
         website: event.organization.website,
         instagramUrl: event.organization.instagramUrl,
+        seller:
+          event.organization.status === 'APPROVED' && event.organization.legalName
+            ? {
+                legalName: event.organization.legalName,
+                legalEntityType: event.organization.legalEntityType ?? null,
+                city: event.organization.registeredCity ?? null,
+                region: event.organization.registeredRegion ?? null,
+                country: event.organization.registeredCountry ?? null,
+              }
+            : null,
       },
       // What a buyer checks before paying. Null when the organizer has not said.
       ageLimit: event.ageLimit,
@@ -467,7 +654,15 @@ export class PublicEventsService {
       // Surfaced on the event rather than nested in `organizer`, because it is a fact about
       // how you can pay for THIS event, not a detail of who is running it.
       cashAccepted: event.organization.cashPaymentsEnabled && !event.isFree,
-      sessions: event.sessions.map((s) => ({
+      /*
+        False when paid tickets cannot be paid for yet (a US organizer still finishing Stripe
+        payout setup). The storefront then shows paid tickets as not on sale instead of letting
+        a buyer reserve seats the payment step will refuse. Free tickets are unaffected.
+      */
+      paidSalesReady: await this.paidSalesReady(event),
+      ended,
+      endedAt: ended && lastDate ? lastDate.endsAt : null,
+      sessions: sessions.map((s) => ({
         id: s.id,
         startsAt: s.startsAt,
         endsAt: s.endsAt,
@@ -542,12 +737,34 @@ export class PublicEventsService {
         instagramUrl: true,
         facebookUrl: true,
         verified: true,
+        // A count only. Who follows an organizer is never part of a public response.
+        _count: { select: { followers: true } },
       },
     });
-    if (!org) {
+    /*
+      Only an approved organizer has a public profile. A suspended one used to answer 200 here
+      (kept out of search with noindex), with its contact details and its still-published events;
+      the owner's rule is that a suspended organizer must not stay publicly reachable. Pending
+      and rejected are treated the same: neither may sell, so neither has anything public to
+      show. Answered as "not found", the same as an id that never existed, so the response does
+      not reveal the status. See organizations/public-organizer.ts.
+    */
+    if (!org || !isPublicOrganizer(org.status)) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Organizer not found.', HttpStatus.NOT_FOUND);
     }
     const now = new Date();
+    /*
+      Every event of theirs that went out to the public, upcoming or over (the list below is
+      only the ones still PUBLISHED). Whether the profile is worth indexing is decided from
+      this: an established organizer stays findable between seasons, an empty one does not.
+    */
+    const publishedEventCount = await this.prisma.event.count({
+      where: {
+        organizationId: id,
+        publishedAt: { not: null },
+        status: { in: [EventStatus.PUBLISHED, EventStatus.COMPLETED] },
+      },
+    });
     const events = await this.prisma.event.findMany({
       where: { organizationId: id, status: EventStatus.PUBLISHED },
       orderBy: { publishedAt: 'desc' },
@@ -588,6 +805,7 @@ export class PublicEventsService {
                 e.feeMode as FeeMode,
                 e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
                 { country: e.venue.country, region: e.venue.region },
+                { eventId: e.id, organizationId: e.organizationId },
               ),
             ] as const,
         ),
@@ -600,6 +818,13 @@ export class PublicEventsService {
       verified: org.verified,
       memberSince: org.createdAt,
       eventCount: events.length,
+      /*
+        Always true now: a profile that is not approved is not served at all (above). Kept so a
+        storefront that reads it (`organizerIndexable`) keeps working unchanged.
+      */
+      approved: true,
+      publishedEventCount,
+      followerCount: org._count?.followers ?? 0,
       description: org.description,
       logoUrl: org.logoUrl,
       coverImageUrl: org.coverImageUrl,
@@ -615,6 +840,7 @@ export class PublicEventsService {
         title: e.title,
         slug: e.slug,
         category: e.category,
+        typeLabel: e.typeLabel ?? null,
         venue: cardVenue(e.venue),
         organizer: org.name,
         imagePath: coverImagePath(e.id, e.images),

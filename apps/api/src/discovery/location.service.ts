@@ -1,8 +1,9 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { EventStatus } from '@prisma/client';
+import { AttendanceMode, EventStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { countryMatches } from '../common/country';
+import { COUNTRY_HEADERS } from './network-country';
 import { marketFor } from '@eticketsgo/shared-types';
 import {
   NoReverseGeocoder,
@@ -10,6 +11,7 @@ import {
   REVERSE_GEOCODER,
   type ReverseGeocoder,
 } from './geocoding/reverse-geocoder';
+import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 /**
  * Where the person browsing is, and which cities we can actually sell them a ticket in.
@@ -68,6 +70,17 @@ export function discoveryCountry(
   const market = marketFor(value);
   if (!market || !(DISCOVERY_COUNTRIES as readonly string[]).includes(market.code)) return null;
   return { name: market.name, code: market.code };
+}
+
+/** A city with at least one venue on the platform (see `LocationService.knownCities`). */
+export interface KnownCity {
+  city: string;
+  /** The market's name ("India"). */
+  country: string;
+  /** ISO 3166-1 alpha-2 of `country`. */
+  countryCode: string;
+  /** The states or provinces its venues are in, so two same-named places can be told apart. */
+  regions: string[];
 }
 
 export interface SellableCity {
@@ -156,7 +169,6 @@ export interface ResolvedLocation {
  * sets them, which is why an unknown deployment resolves to 'none' rather than to whatever
  * a client chose to send.
  */
-const COUNTRY_HEADERS = ['cf-ipcountry', 'x-vercel-ip-country', 'x-appengine-country'] as const;
 const CITY_HEADERS = ['cf-ipcity', 'x-vercel-ip-city'] as const;
 
 const CITIES_CACHE_TTL_SECONDS = 300;
@@ -252,10 +264,79 @@ export class LocationService {
   }
 
   /** Every sellable city, cached. The filtered view above is derived from this one list. */
+  /**
+   * The cities of one country that have a venue on the platform, whether or not anything is
+   * on there now: the cities a city landing page may exist for.
+   *
+   * Owner rule (SEO review, 2026-12): "Do not create thousands of empty or thin city pages."
+   * A city with no venue at all is a 404 on the storefront, not an empty page. A venue counts
+   * once it has hosted an event that went out to the public (`publishedAt` set) and is not
+   * online-only, so a venue somebody typed into a draft that never went live does not make a
+   * page, and an online event's "venue" (a time zone, not a place) never does.
+   *
+   * Only names: the same public facts the event pages already print. Cached like `cities`.
+   */
+  async knownCities(country: string): Promise<KnownCity[]> {
+    const market = discoveryCountry(country);
+    if (!market) return [];
+    const all = await this.cache.getOrSet(
+      'location:known-cities',
+      CITIES_CACHE_TTL_SECONDS,
+      async () => {
+        const venues = await this.prisma.venue.findMany({
+          where: {
+            events: {
+              some: {
+                publishedAt: { not: null },
+                attendanceMode: { not: AttendanceMode.ONLINE },
+                // Hosted by an approved organizer: a city known only from a suspended (or
+                // never approved) organizer's events does not get a page.
+                organization: PUBLIC_ORGANIZER,
+              },
+            },
+          },
+          select: { city: true, country: true, region: true },
+        });
+        const byCity = new Map<string, KnownCity>();
+        for (const v of venues) {
+          const where = discoveryCountry(v.country);
+          const city = v.city?.trim();
+          if (!where || !city) continue;
+          const key = `${where.code}|${fold(city)}`;
+          const region = v.region?.trim() || null;
+          const existing = byCity.get(key);
+          if (existing) {
+            if (region && !existing.regions.includes(region)) existing.regions.push(region);
+          } else {
+            byCity.set(key, {
+              city,
+              country: where.name,
+              countryCode: where.code,
+              regions: region ? [region] : [],
+            });
+          }
+        }
+        return [...byCity.values()]
+          .map((c) => ({ ...c, regions: [...c.regions].sort() }))
+          .sort((a, b) => a.city.localeCompare(b.city));
+      },
+    );
+    return all.filter((c) => c.countryCode === market.code);
+  }
+
   private async allCities(): Promise<SellableCity[]> {
     return this.cache.getOrSet('location:cities', CITIES_CACHE_TTL_SECONDS, async () => {
+      /*
+        In-person and hybrid events only: an ONLINE event's venue is where its time zone and
+        country come from, not a place, and listing "Online" as a city to pick was the result.
+        Online events are found from every city of their country instead (public-events).
+      */
       const live = {
         status: EventStatus.PUBLISHED,
+        // A city with only a suspended (or not yet approved) organizer's events is not offered:
+        // picking it would open an empty page. See organizations/public-organizer.ts.
+        organization: PUBLIC_ORGANIZER,
+        attendanceMode: { not: AttendanceMode.ONLINE },
         sessions: { some: { startsAt: { gte: new Date() } } },
       };
       const venues = await this.prisma.venue.findMany({

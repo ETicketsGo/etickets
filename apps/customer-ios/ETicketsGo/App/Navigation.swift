@@ -1,0 +1,148 @@
+import SwiftUI
+import Observation
+
+enum AppTab: String, Hashable {
+    case home, explore, movies, tickets, profile
+}
+
+/// Pushed destinations, shared by every tab's NavigationStack.
+enum Route: Hashable {
+    case event(slug: String)
+    case movie(MovieSummary)
+    /// A shared movie link: only the slug is known until the movie loads.
+    case movieLink(slug: String)
+    case ticket(Ticket)
+    case bookings
+    case booking(Booking)
+    case selectTickets(EventDetail, sessionId: String?)
+}
+
+/// Cross-tab navigation: switching tabs, and opening Explore with a category chosen on Home.
+@MainActor
+@Observable
+final class AppRouter {
+    var selectedTab: AppTab = .home
+    /// Each tab's navigation stack, so links (and later, deep links) can push onto it.
+    var paths: [AppTab: [Route]] = [:]
+    /// Set by Home; consumed once by Explore.
+    var pendingExploreCategory: String?
+    /// A payment-return link the app was opened with. Only ever triggers a status check.
+    var paymentReturn: PaymentReturn?
+
+    init(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        #if DEBUG
+        // Debug builds only: `-ETGTab movies` and `-ETGEvent <slug>` open a screen at launch,
+        // for screenshots and UI checks without tapping.
+        if let tab = Self.value(after: "-ETGTab", in: arguments).flatMap(AppTab.init(rawValue:)) {
+            selectedTab = tab
+        }
+        if let slug = Self.value(after: "-ETGEvent", in: arguments) {
+            paths[selectedTab] = [.event(slug: slug)]
+        }
+        // `-ETGBookings` opens booking history; `-ETGTicket <id>` opens a MOCK fixture ticket.
+        if arguments.contains("-ETGBookings") { paths[selectedTab] = [.bookings] }
+        if let id = Self.value(after: "-ETGTicket", in: arguments),
+           let ticket = (try? FixtureStore().load("tickets", as: [Ticket].self))?.first(where: { $0.id == id }) {
+            paths[selectedTab] = [.ticket(ticket)]
+        }
+        #endif
+    }
+
+    /// Opens a shared website link on top of the current tab. A booking link opens booking
+    /// history, where the server decides what the signed-in customer may see.
+    func open(_ link: SharedLink) {
+        switch link {
+        case let .event(slug):
+            selectedTab = .home
+            paths[.home] = [.event(slug: slug)]
+        case let .movie(slug):
+            selectedTab = .movies
+            paths[.movies] = [.movieLink(slug: slug)]
+        case .booking:
+            selectedTab = .profile
+            paths[.profile] = [.bookings]
+        }
+    }
+
+    private static func value(after flag: String, in arguments: [String]) -> String? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
+    func explore(category: String? = nil) {
+        pendingExploreCategory = category
+        selectedTab = .explore
+    }
+}
+
+struct RootTabView: View {
+    @Environment(AppRouter.self) private var router
+    @Environment(AppContainer.self) private var container
+
+    var body: some View {
+        @Bindable var router = router
+        @Bindable var auth = container.auth
+        VStack(spacing: 0) {
+            // Above the tabs, so it pushes content down instead of covering a screen's title.
+            CheckoutRecoveryBanner()
+            TabView(selection: $router.selectedTab) {
+                tab(.home, "Home", "house") { HomeView() }
+                tab(.explore, "Explore", "magnifyingglass") { ExploreView() }
+                tab(.movies, "Movies", "film") { MoviesView() }
+                tab(.tickets, "Tickets", "ticket") { MyTicketsView() }
+                tab(.profile, "Profile", "person.crop.circle") { ProfileView() }
+            }
+        }
+        .background(ETGColor.canvas.ignoresSafeArea())
+        .tint(ETGColor.ink)
+        .sheet(isPresented: $auth.isPresentingSignIn) { SignInView() }
+        .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView() }
+        .onChange(of: container.auth.state) { _, state in
+            // A signed-out phone keeps no record of anyone's checkout.
+            if state == .signedOut { container.pendingCheckout.clear() }
+        }
+        .task {
+            await container.auth.start()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-ETGSignIn") { container.auth.isPresentingSignIn = true }
+            #endif
+        }
+    }
+
+    private func tab<Content: View>(
+        _ tab: AppTab, _ title: String, _ symbol: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        NavigationStack(path: Binding(
+            get: { router.paths[tab, default: []] },
+            set: { router.paths[tab] = $0 }
+        )) {
+            content()
+                .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+        }
+        .tabItem { Label(title, systemImage: symbol) }
+        .tag(tab)
+    }
+}
+
+struct RouteDestination: View {
+    let route: Route
+
+    var body: some View {
+        switch route {
+        case let .event(slug): EventDetailView(slug: slug)
+        case let .movie(movie): MovieDetailView(movie: movie)
+        case let .movieLink(slug): MovieLinkView(slug: slug)
+        case let .ticket(ticket): TicketDetailView(ticket: ticket)
+        case .bookings: BookingsView()
+        case let .booking(booking): BookingDetailView(booking: booking)
+        case let .selectTickets(event, sessionId): TicketSelectionView(event: event, preselectedSessionId: sessionId)
+        }
+    }
+}
+
+extension View {
+    /// The ivory canvas behind a whole screen, including under the bars.
+    func etgScreenBackground() -> some View {
+        background(ETGColor.canvas.ignoresSafeArea())
+    }
+}
