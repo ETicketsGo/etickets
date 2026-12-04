@@ -11,6 +11,8 @@ import {
   SessionStatus,
   NotificationType,
   effectiveSpaceKind,
+  paymentOutcome,
+  reachedGatewayOf,
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
@@ -986,7 +988,12 @@ export class EventsService {
         skip: (params.page - 1) * params.pageSize,
         take: params.pageSize,
         orderBy: { createdAt: 'desc' },
-        include: { payment: { select: { status: true } }, _count: { select: { tickets: true } } },
+        include: {
+          payment: {
+            select: { status: true, failureCode: true, providerRef: true, providerOrderId: true },
+          },
+          _count: { select: { tickets: true } },
+        },
       }),
     ]);
     return {
@@ -1002,6 +1009,18 @@ export class EventsService {
         createdAt: b.createdAt,
         ticketCount: b._count.tickets,
         paymentStatus: b.payment?.status ?? null,
+        /*
+          What the payment status means for this order. FAILED alone read "Failed" for a buyer
+          who simply let the hold run out (ADR-055); the outcome says which it was.
+        */
+        paymentOutcome: b.payment
+          ? paymentOutcome({
+              status: b.payment.status,
+              failureCode: b.payment.failureCode,
+              bookingStatus: b.status,
+              reachedGateway: reachedGatewayOf(b.payment),
+            })
+          : null,
         /*
           How it was paid. A cash booking has no Payment row, so `paymentStatus` alone read "-"
           for a sale the counter was paid for in full.

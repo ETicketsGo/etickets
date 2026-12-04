@@ -77,6 +77,7 @@ test.describe('organizer dashboard: payments by market', () => {
       'Paid bookings',
       'All bookings',
       'Payment failures',
+      'Checkouts not paid',
     ]) {
       await expect(table.getByRole('columnheader', { name: column, exact: true })).toBeVisible();
     }

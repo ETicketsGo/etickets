@@ -13,7 +13,13 @@ import {
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiGoneResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { AdminPermission, MovieStatus, Role } from '@eticketsgo/shared-types';
+import {
+  AdminPermission,
+  MovieStatus,
+  PAYMENT_OUTCOMES,
+  Role,
+  type PaymentOutcome,
+} from '@eticketsgo/shared-types';
 import { paginationSchema } from '@eticketsgo/validation';
 import { PaymentStatus } from '@prisma/client';
 import { AdminService } from './admin.service';
@@ -142,6 +148,8 @@ const groupQuerySchema = z
   */
     status: z.string().trim().optional(),
     q: z.string().trim().optional(),
+    // The payment ledger's outcome filter (payments only; every other queue ignores it).
+    outcome: z.enum(PAYMENT_OUTCOMES).optional(),
     // The list's country filter too, for the same reason.
     country: countryFilterField,
     /*
@@ -216,6 +224,11 @@ export class AdminController {
           .extend({
             // The payment's own lifecycle, so a typo is a 400 and not an empty ledger.
             status: z.nativeEnum(PaymentStatus).optional(),
+            /*
+              What became of the payment (`payment-outcome.ts`): splits FAILED into provider
+              failures, abandoned and cancelled checkouts and refunded late captures.
+            */
+            outcome: z.enum(PAYMENT_OUTCOMES).optional(),
             // Searched in the DATABASE: buyer email, booking reference or provider reference.
             q: z.string().trim().optional(),
             ...groupScopeFields,
@@ -229,6 +242,7 @@ export class AdminController {
       page: number;
       pageSize: number;
       status?: PaymentStatus;
+      outcome?: PaymentOutcome;
       q?: string;
     } & GroupScope &
       ListFilters,

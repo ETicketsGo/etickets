@@ -842,7 +842,9 @@ export function MarketsDisclosure({ markets }: { markets: AnalyticsOrganizerMark
                   'Refunds',
                   'Paid bookings',
                   'All bookings',
+                  // Provider failures only; abandoned and cancelled checkouts are counted apart.
                   'Payment failures',
+                  'Checkouts not paid',
                 ].map((h) => (
                   <th
                     key={h}
@@ -870,6 +872,12 @@ export function MarketsDisclosure({ markets }: { markets: AnalyticsOrganizerMark
                     count(m.paidBookings),
                     count(m.totalBookings),
                     count(m.paymentFailures),
+                    m.paymentOutcomes
+                      ? count(
+                          m.paymentOutcomes.CHECKOUT_ABANDONED +
+                            m.paymentOutcomes.CHECKOUT_CANCELLED,
+                        )
+                      : '-',
                   ].map((v, i) => (
                     <td
                       key={i}

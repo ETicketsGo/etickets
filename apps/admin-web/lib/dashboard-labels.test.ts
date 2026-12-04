@@ -4,6 +4,7 @@ import {
   bookingsLabel,
   failedPaymentsAllTimeLabel,
   FAILED_PAYMENTS_WEEK_SCOPE,
+  notCountedAsFailures,
 } from './dashboard-labels';
 
 describe('platform overview labels', () => {
@@ -23,6 +24,20 @@ describe('platform overview labels', () => {
 
   it('the two failure counts can never carry the same words', () => {
     expect(week).not.toBe(failedPaymentsAllTimeLabel('INR'));
+  });
+
+  it('names what the failure count leaves out, and says nothing when there is none', () => {
+    expect(
+      notCountedAsFailures({
+        PAYMENT_FAILED: 4,
+        CHECKOUT_ABANDONED: 1200,
+        CHECKOUT_CANCELLED: 3,
+        LATE_CAPTURE_REFUNDED: 1,
+        AWAITING_RECONCILIATION: 0,
+      }),
+    ).toBe('Not counted: 1,200 abandoned, 3 cancelled by buyer, 1 paid late, refunded');
+    expect(notCountedAsFailures({ PAYMENT_FAILED: 4 })).toBe('');
+    expect(notCountedAsFailures(undefined)).toBe('');
   });
 
   it('a bookings count names its market', () => {
