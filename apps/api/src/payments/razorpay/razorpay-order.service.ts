@@ -34,12 +34,14 @@ export const ORDER_UNCERTAIN_KEY = 'razorpayOrderUncertainSince';
 /**
  * How long after a lost order-creation answer an empty receipt lookup is NOT believed.
  *
- * A provider lists an object only once the call that makes it has been answered (measured for
- * Razorpay refunds; see `refunds/refund-provider-call.ts`), and a timed-out call may still be in
- * flight. So right after a timeout "no order under this receipt" proves nothing, and making a
- * new order then could make a second one. Past this window, the lost call has long finished.
+ * A timed-out call may still be in flight, and Razorpay's receipt search lags behind order
+ * creation: on QA (test mode, 2026-12-04) an order first appeared under its receipt 18.5 s after
+ * it was created, and a retry 18 s after a lost answer made a SECOND order with a 6 s window.
+ * So for a full minute after a lost answer "no order under this receipt" proves nothing, and the
+ * buyer is asked to try again in a minute (the message already says so). Past this window, an
+ * empty lookup is believed.
  */
-export const UNCERTAIN_SETTLE_EXTRA_MS = 5_000;
+export const UNCERTAIN_SETTLE_EXTRA_MS = 60_000;
 
 /** Compare-and-delete: only the holder of a claim releases it. */
 const RELEASE_CLAIM = `

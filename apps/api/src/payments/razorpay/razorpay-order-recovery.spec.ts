@@ -114,7 +114,7 @@ function world(initial: Record<string, unknown> = { status: 'REQUIRES_PAYMENT', 
 
 /** Put the lost-answer note far enough in the past that an empty lookup is believed. */
 function settled(row: Record<string, unknown>): void {
-  row.metadata = { [ORDER_UNCERTAIN_KEY]: new Date(Date.now() - 60_000).toISOString() };
+  row.metadata = { [ORDER_UNCERTAIN_KEY]: new Date(Date.now() - 5 * 60_000).toISOString() };
 }
 
 let errorSpy: jest.SpyInstance;
@@ -184,6 +184,17 @@ describe('Razorpay order creation: unknown outcomes', () => {
       code: PaymentErrorCode.PROVIDER_TIMEOUT,
     });
     expect(w.createPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it('20 s after a lost answer an empty lookup still proves nothing (Razorpay search lag)', async () => {
+    // QA 2026-12-04: Razorpay listed a new order under its receipt only after 18.5 s.
+    const w = world();
+    w.row.metadata = { [ORDER_UNCERTAIN_KEY]: new Date(Date.now() - 20_000).toISOString() };
+    w.findOrdersByReceipt.mockResolvedValueOnce([]);
+    await expect(w.service.createOrder(booking, split, {})).rejects.toMatchObject({
+      code: PaymentErrorCode.PROVIDER_TIMEOUT,
+    });
+    expect(w.createPayment).not.toHaveBeenCalled();
   });
 
   it('when Razorpay cannot be asked, nothing is created', async () => {
