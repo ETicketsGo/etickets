@@ -246,7 +246,6 @@ describe('integration-real-postgres: account country evidence', () => {
   });
 
   maybe('11. an email account with no evidence is counted as knowing nothing', async () => {
-    const before = await directory.directorySummary();
     const tokens = await auth.register(
       {
         email: `nobody-${tail}@test.invalid`,
@@ -268,17 +267,16 @@ describe('integration-real-postgres: account country evidence', () => {
     expect(admin.activityCountries).toEqual([]);
 
     /*
-      The summary counts the whole table, and other suites write to it concurrently, so the
-      card is checked for counting this account (at least one, and no fewer than before) rather
-      than for an exact delta.
+      The summary counts the whole User table, and other suites create AND delete accounts in
+      the same database while this runs. So no comparison between two readings can hold:
+      "no fewer than before" failed in CI (9 before, 7 after) when another suite cleaned up its
+      accounts in between, and "no more than the no-activity count" compares two queries that
+      run moments apart. This account's own row was proved above to have no evidence of any
+      kind; the card only has to count at least it.
     */
     const after = await directory.directorySummary();
     expect(after.withoutAnyCountryEvidence).toBeGreaterThanOrEqual(1);
-    expect(after.withoutAnyCountryEvidence).toBeGreaterThanOrEqual(
-      before.withoutAnyCountryEvidence,
-    );
-    // Never more "nothing known" accounts than accounts without an activity country.
-    expect(after.withoutAnyCountryEvidence).toBeLessThanOrEqual(after.withoutActivityCountry);
+    expect(after.withoutActivityCountry).toBeGreaterThanOrEqual(1);
   });
 
   maybe('an email sign-up records the network country it arrived from', async () => {
