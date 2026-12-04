@@ -236,3 +236,149 @@ describe('BookingsService.cancelUnpaidAsGuest', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * Cancelling while the checkout the buyer opened is still open (2026-12).
+ *
+ * A cancel is not a payment failure: the provider is asked first. These pin what the booking
+ * service does with each answer; what the question itself returns is `cancel-check.spec.ts`.
+ */
+describe('cancel with a checkout open at the gateway', () => {
+  function withRecovery(check: unknown, paymentStatus: string = PaymentStatus.PROCESSING) {
+    const s = setup({ paymentStatus });
+    const booking = {
+      id: 'bk-1',
+      organizationId: 'org-1',
+      userId: 'u-1',
+      status: BookingStatus.PENDING_PAYMENT,
+      eventSessionId: 'sess-1',
+      holdExpiresAt: new Date(Date.now() + 5 * 60_000),
+      seatBased: true,
+      items: [{ ticketTypeId: 'tt-1', addOnId: null, quantity: 2 }],
+      payment: { status: paymentStatus, provider: 'razorpay', providerOrderId: 'order_1' },
+    };
+    s.prisma.booking.findUnique = jest
+      .fn()
+      .mockResolvedValueOnce(booking)
+      .mockResolvedValue({ status: BookingStatus.CONFIRMED });
+    const recovery = {
+      needsCancelCheck: jest.fn(
+        (p: { status: string; providerOrderId: string | null }) =>
+          (p.status === 'PROCESSING' || p.status === 'AUTHORIZED') && !!p.providerOrderId,
+      ),
+      checkBeforeCancel: jest.fn().mockResolvedValue(check),
+    };
+    const stub = {} as never;
+    const service = new BookingsService(
+      s.prisma as never,
+      stub,
+      stub,
+      s.audit as never,
+      s.inventory as never,
+      { release: jest.fn() } as never,
+      stub,
+      stub,
+      stub,
+      undefined, // config
+      undefined, // payments
+      undefined, // policyService
+      recovery as never,
+    );
+    (s.tx as Record<string, unknown>).auditLog = { create: jest.fn().mockResolvedValue({}) };
+    return { ...s, service, recovery };
+  }
+
+  it('cancel before any payment attempt: no provider question at all', async () => {
+    const m = withRecovery({ outcome: 'cancel' }, PaymentStatus.REQUIRES_PAYMENT);
+    await expect(m.service.cancelUnpaid(OWNER, 'bk-1')).resolves.toMatchObject({
+      status: BookingStatus.CANCELLED,
+    });
+    expect(m.recovery.checkBeforeCancel).not.toHaveBeenCalled();
+    expect(m.tx.payment.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('provider shows no payment: cancelled, and the payment closed as CHECKOUT_CANCELLED', async () => {
+    const noPayment = { provider: 'razorpay', providerOrderId: 'order_1', checkedAt: new Date() };
+    const m = withRecovery({ outcome: 'cancel', noPayment });
+    await m.service.cancelUnpaid(OWNER, 'bk-1');
+    expect(m.recovery.checkBeforeCancel).toHaveBeenCalledWith({
+      id: 'bk-1',
+      payment: { provider: 'razorpay', status: 'PROCESSING', providerOrderId: 'order_1' },
+    });
+    expect(m.tx.payment.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: 'FAILED', failureCode: 'CHECKOUT_CANCELLED' }),
+      }),
+    );
+    expect(m.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'BOOKING_CANCELLED',
+        metadata: expect.objectContaining({ paymentOutcome: 'CHECKOUT_CANCELLED' }),
+      }),
+    );
+  });
+
+  it.each(['in_progress', 'unverifiable'] as const)(
+    'cancel during an attempt (%s): cancelled, payment left open and marked awaiting reconciliation',
+    async (verdict) => {
+      const m = withRecovery({ outcome: 'cancel', awaiting: { verdict, reason: 'busy' } });
+      await expect(m.service.cancelUnpaid(OWNER, 'bk-1')).resolves.toMatchObject({
+        status: BookingStatus.CANCELLED,
+      });
+      expect(m.strategy.release).toHaveBeenCalledTimes(1);
+      // Only the never-opened payment state is touched; nothing is marked failed.
+      expect(m.tx.payment.updateMany).toHaveBeenCalledTimes(1);
+      expect(m.tx.payment.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { bookingId: 'bk-1', status: 'REQUIRES_PAYMENT' } }),
+      );
+      expect(m.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'PAYMENT_CHECKOUT_AWAITING_RECONCILIATION',
+          entityId: 'bk-1',
+          metadata: expect.objectContaining({ source: 'cancel', verdict }),
+        }),
+      );
+    },
+  );
+
+  it('provider already captured: refused with BOOKING_PAYMENT_RECEIVED, nothing released', async () => {
+    const m = withRecovery({ outcome: 'paid', providerRef: 'pay_1' });
+    await expect(m.service.cancelUnpaid(OWNER, 'bk-1')).rejects.toMatchObject({
+      code: 'BOOKING_PAYMENT_RECEIVED',
+      message: expect.stringMatching(/payment has gone through/),
+    });
+    expect(m.prisma.$transaction).not.toHaveBeenCalled();
+    expect(m.strategy.release).not.toHaveBeenCalled();
+  });
+
+  it('a guest cancel asks the provider the same way', async () => {
+    const m = withRecovery({ outcome: 'paid', providerRef: 'pay_1' });
+    m.prisma.booking.findUnique = jest.fn().mockResolvedValue({
+      id: 'bk-1',
+      organizationId: 'org-1',
+      userId: null,
+      status: BookingStatus.PENDING_PAYMENT,
+      items: [],
+      payment: { status: 'AUTHORIZED', provider: 'stripe', providerOrderId: 'cs_1' },
+    });
+    await expect(m.service.cancelUnpaidAsGuest('bk-1')).rejects.toMatchObject({
+      code: 'BOOKING_PAYMENT_RECEIVED',
+    });
+  });
+
+  it('a counter sale never asks a provider', async () => {
+    const m = withRecovery({ outcome: 'paid', providerRef: 'x' });
+    await m.service.releaseCounterSale('bk-1', 'staff-1');
+    expect(m.recovery.checkBeforeCancel).not.toHaveBeenCalled();
+  });
+
+  it('a webhook confirming between the question and the claim: refused, nothing closed', async () => {
+    const noPayment = { provider: 'razorpay', providerOrderId: 'order_1', checkedAt: new Date() };
+    const m = withRecovery({ outcome: 'cancel', noPayment });
+    m.tx.booking.updateMany.mockResolvedValue({ count: 0 });
+    await expect(m.service.cancelUnpaid(OWNER, 'bk-1')).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(m.tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+});

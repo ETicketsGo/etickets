@@ -100,6 +100,13 @@ export function classifyStuckPayment(input: {
     };
   }
   const v = input.verdict;
+  /*
+    A booking the buyer cancelled while its checkout was open. The minute sweep
+    (`CancelledCheckoutResolverService`) settles these for a week with bounded retries; one that
+    reaches this report is one it could not settle, and says so.
+  */
+  const cancelled = input.bookingStatus === 'CANCELLED';
+  const lead = cancelled ? 'The buyer cancelled while the checkout was open. ' : '';
   if (!v) {
     return {
       finding: 'UNVERIFIABLE',
@@ -117,15 +124,20 @@ export function classifyStuckPayment(input: {
   if (v.kind === 'in_progress') {
     return {
       finding: 'STILL_IN_PROGRESS',
-      detail: `An attempt is still unfinished at the provider (${v.providerRef}: ${v.reason}).`,
+      detail: `${lead}An attempt is still unfinished at the provider (${v.providerRef}: ${v.reason}).`,
     };
   }
   if (v.kind === 'unverifiable') {
-    return { finding: 'UNVERIFIABLE', detail: `The provider could not be asked: ${v.reason}.` };
+    return {
+      finding: 'UNVERIFIABLE',
+      detail: `${lead}The provider could not be asked: ${v.reason}.`,
+    };
   }
   return {
     finding: 'ABANDONED_NOT_CLOSED',
-    detail: 'The provider shows no payment on the order; the checkout was abandoned.',
+    detail: cancelled
+      ? `${lead}The provider shows no payment on the order; the payment should read FAILED / CHECKOUT_CANCELLED.`
+      : 'The provider shows no payment on the order; the checkout was abandoned.',
   };
 }
 
