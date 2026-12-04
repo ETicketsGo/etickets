@@ -345,7 +345,8 @@
     "paymentsOrganizerNotReadyTitle": "Cet organisateur ne peut pas encore accepter les paiements par carte",
     "paymentsOrganizerNotReadyBody": "L'organisateur configure encore les paiements pour cet evenement. Vos places ne sont pas facturees et aucun paiement n'a ete pris. Annulez la reservation pour liberer les places, ou reessayez plus tard.",
     "checkoutTimedOut": "Le delai pour payer est ecoule avant la liberation de vos places. Si de l'argent a quitte votre compte, il est en securite : nous confirmerons votre reservation ou vous rembourserons en totalite, et vous ecrirons dans les deux cas.",
-    "holdTooShort": "Il ne reste pas assez de temps sur votre retenue pour payer. Recommencez pour retenir vos places de nouveau."
+    "holdTooShort": "Il ne reste pas assez de temps sur votre retenue pour payer. Recommencez pour retenir vos places de nouveau.",
+    "setupUnconfirmed": "Nous confirmons encore la preparation de votre paiement aupres du fournisseur de paiement. Vous n'avez pas ete debite. Appuyez de nouveau sur Payer dans une minute."
   },
   "confirmation": {
     "steps": {

@@ -2,6 +2,7 @@ import type { Logger } from '@nestjs/common';
 import { currentRequest } from '../../common/request-context';
 import { errorCode, scrubText } from '../../common/error-log-line';
 import { PaymentProviderError } from '../domain/payment-errors';
+import { providerErrorOutcome } from './provider-timeouts';
 
 /**
  * One line, in JSON, when a call to a payment provider fails.
@@ -45,6 +46,8 @@ export function providerFailureLine(f: ProviderCallFailure, now: number = Date.n
     ...(f.bookingId ? { bookingId: f.bookingId } : {}),
     ...(f.attempt !== undefined ? { attempt: f.attempt } : {}),
     durationMs: Math.max(0, now - f.startedAt),
+    // timeout | connection | http_<status> | error: codes and statuses only, never a body.
+    outcome: providerErrorOutcome(f.error),
     // The normalized code, or UNNORMALIZED: an adapter let a raw SDK error through.
     errorCode: normalized ? normalized.code : 'UNNORMALIZED',
     ...(providerCode ? { providerCode } : {}),

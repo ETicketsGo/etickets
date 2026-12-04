@@ -21,6 +21,7 @@ import { checkoutExpiry } from './checkout-expiry';
 import {
   PAYMENT_PROVIDER,
   type PaymentEvent,
+  type PaymentIntent,
   type PaymentProvider,
   type WebhookInput,
 } from './provider/payment-provider.interface';
@@ -36,6 +37,14 @@ import { guestAccessLink, issueGuestAccessToken } from '../bookings/guest-access
 import { accountTicketsLink } from '../bookings/account-tickets-link';
 import { SettlementService } from './settlement/settlement.service';
 import { RazorpayOrderService } from './razorpay/razorpay-order.service';
+import {
+  OrderAttemptsService,
+  outcomeUnknown,
+  setupUnconfirmed,
+} from './order-attempts/order-attempts.service';
+import { CEILING_GRACE_MS, providerTimeouts } from './provider/provider-timeouts';
+import { PaymentProviderError } from './domain/payment-errors';
+import type { Prisma } from '@prisma/client';
 import {
   type DomainEvent,
   bookingConfirmedEvent,
@@ -96,6 +105,9 @@ export class PaymentsService {
     @Optional() private readonly alerts?: OpsAlertService,
     // The controlled India pilot's limits, asked once more at payment start. Absent or off: no-op.
     @Optional() private readonly pilot?: PilotGuardService,
+    // Write-ahead record of every checkout request (one checkout per attempt). Always injected
+    // by Nest; optional only so hand-built unit tests of unrelated paths need not supply it.
+    @Optional() private readonly orderAttempts?: OrderAttemptsService,
   ) {}
 
   private readonly logger = new Logger(PaymentsService.name);
@@ -473,11 +485,9 @@ export class PaymentsService {
         try {
           url = await adapter.resumeCheckout!(existingOrder);
         } catch {
-          throw new AppException(
-            ErrorCodes.PAYMENT_PROVIDER_UNAVAILABLE,
-            'The payment provider could not be reached. Please try again in a moment.',
-            HttpStatus.SERVICE_UNAVAILABLE,
-          );
+          // Not "payments unavailable" (which the storefront answers by disabling Pay): the
+          // checkout exists, the provider just did not answer. Pay again shortly.
+          throw setupUnconfirmed(bookingId);
         }
         if (url) {
           return {
@@ -512,53 +522,168 @@ export class PaymentsService {
     // Route through the orchestrator: it resolves the configured provider chain for
     // this currency and fails over across constructed adapters. In local/dev (dummy
     // only) it resolves to the mock, preserving the existing flow exactly.
-    const { intent, provider } = await this.orchestrator.createPayment(
-      { currency: booking.currency, country: booking.event?.venue?.country ?? undefined },
-      {
-        bookingId,
-        amountMinor: booking.totalMinor,
-        currency: booking.currency,
-        buyerEmail: booking.buyerEmail,
-        idempotencyKey: booking.id,
-        // Marketplace (ignored by non-Connect providers). The charge stays on the
-        // platform; transferGroup links it to the post-event settlement transfer.
-        ...(connectedAccountId
-          ? {
-              connectedAccountId,
-              platformFeeAmountMinor: split.platformFeeMinor,
-              transferGroup: `etg_event_${booking.eventId}`,
-            }
-          : {}),
-        metadata,
-        // The shortest checkout lifetime the provider accepts that still covers the hold; the
-        // hold itself is enforced by closing the checkout at expiry (checkout-expiry.ts).
-        expiresAt: checkoutExpiry(booking.holdExpiresAt),
-        // App return only where the environment opts in (APP_CHECKOUT_RETURN_ENABLED).
-        returnToApp: options.returnToApp === true && this.appReturnEnabled(),
-      },
-    );
-    await this.prisma.payment.update({
-      where: { bookingId },
-      data: {
-        status: PaymentStatus.PROCESSING,
-        providerRef: intent.providerRef,
-        // Record which gateway actually handled the intent (default 'mock').
-        ...(provider ? { provider } : {}),
-        // Snapshot the split + Connect linkage for reconciliation and settlement.
-        providerPaymentIntentId: intent.providerRef,
-        // The checkout to close and consult when the hold lapses (Stripe: the Session id).
-        ...(intent.providerOrderId ? { providerOrderId: intent.providerOrderId } : {}),
-        connectedAccountId: connectedAccountId ?? null,
-        idempotencyKey: booking.id,
-        subtotalMinor: split.subtotalMinor,
-        taxMinor: split.taxMinor,
-        platformFeeMinor: split.platformFeeMinor,
-        organizerNetMinor: split.organizerNetMinor,
-        metadata,
-      },
+    const request = (attemptKey: string, expiresAt: Date, returnToApp: boolean) => ({
+      bookingId,
+      amountMinor: booking.totalMinor,
+      currency: booking.currency,
+      buyerEmail: booking.buyerEmail,
+      idempotencyKey: attemptKey,
+      // Marketplace (ignored by non-Connect providers). The charge stays on the
+      // platform; transferGroup links it to the post-event settlement transfer.
+      ...(connectedAccountId
+        ? {
+            connectedAccountId,
+            platformFeeAmountMinor: split.platformFeeMinor,
+            transferGroup: `etg_event_${booking.eventId}`,
+          }
+        : {}),
+      metadata,
+      // The shortest checkout lifetime the provider accepts that still covers the hold; the
+      // hold itself is enforced by closing the checkout at expiry (checkout-expiry.ts).
+      expiresAt,
+      // App return only where the environment opts in (APP_CHECKOUT_RETURN_ENABLED).
+      returnToApp,
     });
-    // Which gateway took it, so the checkout never treats a real gateway's answer as the mock's.
-    return { ...intent, provider: provider ?? 'mock' };
+    const store = (tx: Prisma.TransactionClient, intent: PaymentIntent, provider: string) =>
+      tx.payment.update({
+        where: { bookingId },
+        data: {
+          status: PaymentStatus.PROCESSING,
+          providerRef: intent.providerRef,
+          // Record which gateway actually handled the intent (default 'mock').
+          ...(provider ? { provider } : {}),
+          // Snapshot the split + Connect linkage for reconciliation and settlement.
+          providerPaymentIntentId: intent.providerRef,
+          // The checkout to close and consult when the hold lapses (Stripe: the Session id).
+          ...(intent.providerOrderId ? { providerOrderId: intent.providerOrderId } : {}),
+          connectedAccountId: connectedAccountId ?? null,
+          idempotencyKey: booking.id,
+          subtotalMinor: split.subtotalMinor,
+          taxMinor: split.taxMinor,
+          platformFeeMinor: split.platformFeeMinor,
+          organizerNetMinor: split.organizerNetMinor,
+          metadata,
+        },
+      });
+    const context = {
+      currency: booking.currency,
+      country: booking.event?.venue?.country ?? undefined,
+    };
+
+    /*
+      ── ONE CHECKOUT PER ATTEMPT, DECIDED BY THE DATABASE ─────────────────────────────
+      See OrderAttemptsService. Each attempt carries its own idempotency key and the deadline
+      it was first sent with, so a retry after a lost answer replays EXACTLY the same request
+      and Stripe hands back the Session the lost call made (Stripe keeps a key's result for 24
+      hours). Before this, the key was the booking id plus a 5-minute deadline bucket, and a
+      retry that crossed a bucket opened a second Session.
+    */
+    const paymentId = booking.payment?.id;
+    if (!this.orderAttempts || !paymentId) {
+      // Only reachable in unit tests that build the service by hand; Nest always injects it.
+      const { intent, provider } = await this.orchestrator.createPayment(
+        context,
+        request(
+          booking.id,
+          checkoutExpiry(booking.holdExpiresAt),
+          options.returnToApp === true && this.appReturnEnabled(),
+        ),
+      );
+      await store(this.prisma, intent, provider);
+      return { ...intent, provider: provider ?? 'mock' };
+    }
+    const attempts = this.orderAttempts;
+    const closedOrderId = existingOrder ?? null;
+    const liveOrderId = async () => {
+      const p = await this.prisma.payment.findUnique({ where: { bookingId } });
+      return p?.providerOrderId &&
+        p.status === PaymentStatus.PROCESSING &&
+        p.providerOrderId !== closedOrderId
+        ? p.providerOrderId
+        : null;
+    };
+    const send = async (attempt: {
+      id: string;
+      idempotencyKey: string;
+      requestExpiresAt: Date | null;
+      returnToApp: boolean;
+    }) => {
+      const { intent, provider } = await this.orchestrator.createPayment(
+        context,
+        request(
+          attempt.idempotencyKey,
+          attempt.requestExpiresAt ?? checkoutExpiry(booking.holdExpiresAt),
+          attempt.returnToApp,
+        ),
+      );
+      const used = provider || 'mock';
+      const stored = await attempts.resolveCreated(
+        attempt,
+        intent.providerOrderId ?? intent.providerRef,
+        used,
+        (tx) => store(tx, intent, used),
+      );
+      if (!stored) throw setupUnconfirmed(bookingId);
+      return { ...intent, provider: used };
+    };
+
+    for (let round = 0; round < 2; round++) {
+      const got = await attempts.acquire({
+        paymentId,
+        bookingId,
+        provider: marketplace?.name ?? null,
+        liveOrderId,
+        leaseMs: this.checkoutLeaseMs(),
+        waitMs: Math.min(this.checkoutLeaseMs(), 15_000),
+        requestExpiresAt: checkoutExpiry(booking.holdExpiresAt),
+        returnToApp: options.returnToApp === true && this.appReturnEnabled(),
+      });
+      if (got.kind === 'stored') {
+        // Another request opened it while this one waited: hand back the same checkout.
+        const live = await this.prisma.payment.findUnique({ where: { bookingId } });
+        const adapter = live ? this.resumableProvider(live.provider) : null;
+        const url =
+          live?.providerOrderId && adapter
+            ? await adapter.resumeCheckout!(live.providerOrderId).catch(() => null)
+            : null;
+        if (!live?.providerOrderId || !url) throw setupUnconfirmed(bookingId);
+        return {
+          providerRef: live.providerRef ?? live.providerOrderId,
+          clientActionUrl: url,
+          status: 'REQUIRES_PAYMENT' as const,
+          providerOrderId: live.providerOrderId,
+          provider: live.provider,
+        };
+      }
+      try {
+        // Fresh: the first send under this key. Uncertain: the SAME request replayed, which the
+        // provider answers with what the lost call made (or makes it once, if it never arrived).
+        return await send(got.attempt);
+      } catch (err) {
+        if (err instanceof AppException && err.code === ErrorCodes.PAYMENT_SETUP_UNCONFIRMED) {
+          throw err;
+        }
+        if (outcomeUnknown(err)) {
+          if (got.kind === 'fresh')
+            await attempts.markUncertain(got.attempt, attemptErrorCode(err));
+          else await attempts.noteChecked(got.attempt);
+          throw setupUnconfirmed(bookingId);
+        }
+        // Refused before acting. Under a replayed key that proves the first call never ran
+        // (the provider would have returned its saved result), so one fresh attempt may follow.
+        await attempts.markRejected(got.attempt, attemptErrorCode(err));
+        if (got.kind === 'fresh') throw err;
+      }
+    }
+    throw setupUnconfirmed(bookingId);
+  }
+
+  /**
+   * How long one orchestrated checkout creation may take (each provider call bounded, retried up
+   * to twice), plus margin. Past it a silent request is presumed gone and its attempt UNCERTAIN.
+   */
+  private checkoutLeaseMs(): number {
+    return 3 * (providerTimeouts(this.config).orderMs + CEILING_GRACE_MS) + 3_000;
   }
 
   /**
@@ -1599,4 +1724,13 @@ export class PaymentsService {
     // The inventory hold stays until it expires, allowing the buyer to retry.
     return { status: 'failed', bookingId: booking.id };
   }
+}
+
+/** The normalized code of a failed call, for the attempt record. Never the provider's text. */
+function attemptErrorCode(err: unknown): string {
+  return err instanceof PaymentProviderError
+    ? err.code
+    : err instanceof Error
+      ? err.name
+      : 'UNKNOWN';
 }
