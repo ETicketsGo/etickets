@@ -27,6 +27,7 @@ import {
   PrismaService,
   RazorpayWebhookProcessor,
   LateCaptureService,
+  StuckPaymentReconciliationService,
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
@@ -254,6 +255,7 @@ async function main(): Promise<void> {
   const reminders = app.get(ShowReminderService);
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
+  const stuckPayments = app.get(StuckPaymentReconciliationService);
   const auth = app.get(AuthService);
   const authRecordRetention = app.get(AuthRecordRetentionService);
   const receiptRetention = app.get(ReceiptRetentionService);
@@ -802,7 +804,19 @@ async function main(): Promise<void> {
       if (job.name === 'reconcile-finance') {
         const summary = await finance.runDailyDetection();
         if (summary.created > 0) log('info', 'filed reconciliation discrepancies', { ...summary });
-        return summary;
+        /*
+          Payments still open past their hold, checked against the provider. Report only: it
+          changes no row and raises one alert a day when something disagrees.
+        */
+        const stuck = await stuckPayments.run();
+        if (stuck.examined > 0) {
+          log(stuck.actionable > 0 ? 'warn' : 'info', 'payment reconciliation', {
+            examined: stuck.examined,
+            actionable: stuck.actionable,
+            ...stuck.counts,
+          });
+        }
+        return { ...summary, stuckPayments: { examined: stuck.examined, ...stuck.counts } };
       }
       if (job.name === 'dispatch-notifications') {
         const summary = await notifications.dispatchDue();

@@ -30,7 +30,11 @@ import { PricingStrategiesService } from '../pricing/pricing-strategies.service'
 import { computeCouponDiscountMinor } from '../pricing/coupon-pricing';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
-import { cancelPendingBooking, expirePendingBooking } from '../inventory/expire-pending-booking';
+import {
+  cancelPendingBooking,
+  expirePendingBooking,
+  type AbandonedCheckoutEvidence,
+} from '../inventory/expire-pending-booking';
 import { AddOnInventoryService, type AddOnLine } from '../commerce/addon-inventory.service';
 import { onSale } from '../commerce/addons.service';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -2272,10 +2276,13 @@ export class BookingsService {
         Only bookings that reached the payment gateway are ever asked about, so an abandoned
         cart still costs no network call - see `needsProviderCheck`.
       */
+      let abandoned: AbandonedCheckoutEvidence | undefined;
       if (this.recovery) {
         if (options.consultProvider) {
-          const outcome = await this.recovery.guardExpiry(booking);
-          if (outcome !== 'release') continue;
+          const guard = await this.recovery.guardExpiryWithEvidence(booking);
+          if (guard.outcome !== 'release') continue;
+          // The provider's word that nobody paid: the PROCESSING payment closes with the booking.
+          abandoned = guard.abandoned;
         } else if (this.recovery.needsProviderCheck(booking)) {
           /*
             A caller that must not make a network call - `create()`, on the booking hot path -
@@ -2293,6 +2300,7 @@ export class BookingsService {
           booking,
           { inventory: this.inventory, addOnInventory: this.addOnInventory },
           now,
+          abandoned,
         ),
       );
       if (claimed) expired += 1;

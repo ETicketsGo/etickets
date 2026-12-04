@@ -374,6 +374,25 @@ describe('integration-real-postgres: payments that arrive after the booking ende
     });
   }
 
+  /** The booking's Payment row: must read closed once its late capture is refunded in full. */
+  async function paymentOf(bookingId: string) {
+    return db!.payment.findUniqueOrThrow({ where: { bookingId } });
+  }
+  function expectClosedAfterLateRefund(p: {
+    status: string;
+    failureCode: string | null;
+    providerStatus: string | null;
+    refundedMinor: number;
+  }) {
+    // FAILED, never REFUNDED: settlement would count a REFUNDED payment as organizer sales.
+    expect(p).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'LATE_CAPTURE_REFUNDED',
+      providerStatus: 'refunded',
+      refundedMinor: 0,
+    });
+  }
+
   async function row(bookingId: string) {
     return db!.lateCapture.findFirstOrThrow({ where: { bookingId } });
   }
@@ -446,6 +465,8 @@ describe('integration-real-postgres: payments that arrive after the booking ende
       ]);
       let now = await row(f.bookingId);
       expect(now).toMatchObject({ state: 'REFUND_PENDING', providerRefundStatus: 'pending' });
+      // Not yet: the payment is closed only once the provider says the refund is processed.
+      expect((await paymentOf(f.bookingId)).failureCode).not.toBe('LATE_CAPTURE_REFUNDED');
       expect((await db!.booking.findUniqueOrThrow({ where: { id: f.bookingId } })).status).toBe(
         'EXPIRED',
       );
@@ -460,6 +481,7 @@ describe('integration-real-postgres: payments that arrive after the booking ende
       await late.advance(r.id);
       now = await row(f.bookingId);
       expect(now).toMatchObject({ state: 'REFUND_PROCESSED', refundedMinor: 71298 });
+      expectClosedAfterLateRefund(await paymentOf(f.bookingId));
       expect(await stagesSent(f.email)).toEqual(['REFUND_COMPLETED', 'REFUND_INITIATED']);
       const d = await db!.reconciliationDiscrepancy.findUniqueOrThrow({
         where: { id: r.discrepancyId },
@@ -689,6 +711,7 @@ describe('integration-real-postgres: payments that arrive after the booking ende
         refundedMinor: 71298,
       });
       expect(now.refundProcessedAt).not.toBeNull();
+      expectClosedAfterLateRefund(await paymentOf(f.bookingId));
       // The immediate path tells the customer once; the delayed path above tells them twice.
       expect(await stagesSent(f.email)).toEqual(['REFUND_COMPLETED']);
       expect(now.notifiedStages).toContain('REFUND_COMPLETED');
@@ -1020,6 +1043,7 @@ describe('integration-real-postgres: payments that arrive after the booking ende
           decidedBy: 'RECONCILIATION',
           refundedMinor: f.total,
         });
+        expectClosedAfterLateRefund(await paymentOf(f.bookingId));
         const disc = await db!.reconciliationDiscrepancy.findUniqueOrThrow({ where: { id: d.id } });
         expect(disc.status).toBe('RESOLVED');
         expect(disc.workflowState).toBe('FINANCIALLY_RESOLVED');
