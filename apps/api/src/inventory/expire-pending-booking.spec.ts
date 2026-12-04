@@ -197,3 +197,82 @@ describe('closing an abandoned checkout on expiry', () => {
     expect(where).toEqual([PaymentStatus.REQUIRES_PAYMENT]);
   });
 });
+
+/*
+  2026-12: a buyer who cancels while the checkout they opened is still open. The cancel asks the
+  provider first; only its word that nobody paid closes the payment, and then as
+  CHECKOUT_CANCELLED, never as abandoned, and never over a capture already recorded.
+*/
+describe('closing a cancelled checkout', () => {
+  const evidence = {
+    provider: 'stripe',
+    providerOrderId: 'cs_test_1',
+    checkedAt: new Date('2026-12-04T01:00:00Z'),
+  };
+  function withAudit(closed = 1) {
+    const s = setup();
+    const seen: unknown[] = [];
+    s.tx.payment.updateMany = jest.fn(async (args: { where: { status: unknown } }) => {
+      seen.push(args.where);
+      const opened = typeof args.where.status === 'object';
+      s.calls.push(opened ? 'payment:open' : `payment:${String(args.where.status)}`);
+      return { count: opened ? closed : 1 };
+    }) as never;
+    const auditCreate = jest.fn(async () => {
+      s.calls.push('audit');
+      return {};
+    });
+    (s.tx as Record<string, unknown>).auditLog = { create: auditCreate };
+    return { ...s, seen, auditCreate };
+  }
+
+  it('with the evidence, closes that order as FAILED / CHECKOUT_CANCELLED and audits it', async () => {
+    const { tx, deps, booking, calls, auditCreate } = withAudit();
+    await expect(cancelPendingBooking(tx as never, booking, deps as never, evidence)).resolves.toBe(
+      true,
+    );
+    expect(tx.payment.updateMany).toHaveBeenLastCalledWith({
+      where: {
+        bookingId: 'bk-1',
+        provider: 'stripe',
+        providerOrderId: 'cs_test_1',
+        status: { in: [PaymentStatus.PROCESSING, 'AUTHORIZED'] },
+        OR: [{ failureCode: null }, { failureCode: { not: 'CAPTURED_ON_UNPAYABLE_BOOKING' } }],
+      },
+      data: expect.objectContaining({
+        status: PaymentStatus.FAILED,
+        failureCode: 'CHECKOUT_CANCELLED',
+        failureMessage: expect.stringMatching(/^The buyer cancelled the booking and stripe/),
+      }),
+    });
+    expect(calls).toEqual([
+      'claim',
+      'release',
+      'addOnRelease',
+      `payment:${PaymentStatus.REQUIRES_PAYMENT}`,
+      'payment:open',
+      'audit',
+    ]);
+    expect((auditCreate.mock.calls[0] as unknown[])[0]).toMatchObject({
+      data: {
+        action: 'PAYMENT_CHECKOUT_CANCELLED',
+        entityId: 'bk-1',
+        metadata: { providerOrderId: 'cs_test_1', providerVerdict: 'NO_PAYMENT' },
+      },
+    });
+  });
+
+  it('no audit entry when the payment had already moved on', async () => {
+    const { tx, deps, booking, auditCreate } = withAudit(0);
+    await cancelPendingBooking(tx as never, booking, deps as never, evidence);
+    expect(auditCreate).not.toHaveBeenCalled();
+  });
+
+  it('a lost claim closes nothing', async () => {
+    const s = setup(0);
+    await expect(
+      cancelPendingBooking(s.tx as never, s.booking, s.deps as never, evidence),
+    ).resolves.toBe(false);
+    expect(s.tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+});

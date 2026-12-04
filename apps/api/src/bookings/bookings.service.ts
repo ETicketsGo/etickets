@@ -57,7 +57,11 @@ import { MetricsService } from '../metrics/metrics.service';
 import { InventoryLockShadowService } from '../inventory/locking/inventory-lock-shadow.service';
 import { BookingShadowObserver } from './orchestration/booking-shadow-observer.service';
 import { PaymentsService } from '../payments/payments.service';
-import { PendingPaymentRecoveryService } from '../payments/recovery/pending-payment-recovery.service';
+import {
+  PendingPaymentRecoveryService,
+  type CancelCheck,
+} from '../payments/recovery/pending-payment-recovery.service';
+import { CHECKOUT_AWAITING_RECONCILIATION } from '../payments/recovery/cancelled-checkout-resolver';
 import { CinemaPricingPolicyService } from '../pricing/cinema-policy/cinema-pricing-policy.service';
 import { PilotGuardService } from '../pilot/pilot-guard.service';
 import type { PilotSale } from '../pilot/pilot-config';
@@ -2331,11 +2335,19 @@ export class BookingsService {
    * became instead.
    *
    * ── A PAYMENT ALREADY UNDER WAY ───────────────────────────────────────────────────
-   * An unopened payment (REQUIRES_PAYMENT) is failed with the booking. One already PROCESSING —
-   * a Razorpay order the buyer opened — is left as it is, and the booking is still cancelled:
-   * the buyer has asked to stop. If the gateway captures anyway, the confirm path finds a
-   * booking that can no longer be paid and records the capture as a finance discrepancy for a
-   * person to refund (`recordUnappliedCapture`), rather than issuing tickets for released seats.
+   * An unopened payment (REQUIRES_PAYMENT) is failed with the booking. One the buyer already
+   * took to the gateway (PROCESSING or AUTHORIZED, with a provider order) is NOT assumed failed:
+   * a cancel is not a payment failure. The provider is asked first, with a bounded timeout
+   * (`PendingPaymentRecoveryService.checkBeforeCancel`):
+   *   - it holds the buyer's money: the cancel is refused with BOOKING_PAYMENT_RECEIVED and the
+   *     capture is put through the confirmation path, so the booking confirms;
+   *   - it shows no payment: the booking is cancelled and the payment closed as FAILED /
+   *     CHECKOUT_CANCELLED in the same transaction;
+   *   - an attempt is still running, or there is no definite answer: the booking is cancelled
+   *     (the buyer asked to stop) and the payment stays open, awaiting reconciliation by
+   *     `CancelledCheckoutResolverService`.
+   * A capture that still lands after the cancel finds a booking that can no longer be paid and
+   * goes through the late-capture workflow (`recordUnappliedCapture`), which refunds it once.
    */
   async cancelUnpaid(
     user: RequestUser,
@@ -2343,7 +2355,10 @@ export class BookingsService {
   ): Promise<{ id: string; status: string; refundPending: false }> {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { items: true, payment: { select: { status: true } } },
+      include: {
+        items: true,
+        payment: { select: { status: true, provider: true, providerOrderId: true } },
+      },
     });
     if (!booking) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);
@@ -2360,6 +2375,7 @@ export class BookingsService {
     return this.releaseUnpaid(booking, {
       actorUserId: user.id,
       cancelledBy: 'BUYER',
+      consultProvider: true,
     });
   }
 
@@ -2388,7 +2404,10 @@ export class BookingsService {
   ): Promise<{ id: string; status: string; refundPending: false }> {
     const booking = await this.prisma.booking.findUnique({
       where: { id: bookingId },
-      include: { items: true, payment: { select: { status: true } } },
+      include: {
+        items: true,
+        payment: { select: { status: true, provider: true, providerOrderId: true } },
+      },
     });
     if (!booking) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);
@@ -2406,7 +2425,11 @@ export class BookingsService {
         HttpStatus.FORBIDDEN,
       );
     }
-    return this.releaseUnpaid(booking, { actorUserId: null, cancelledBy: 'GUEST' });
+    return this.releaseUnpaid(booking, {
+      actorUserId: null,
+      cancelledBy: 'GUEST',
+      consultProvider: true,
+    });
   }
 
   /**
@@ -2441,22 +2464,70 @@ export class BookingsService {
       id: string;
       status: string;
       organizationId: string;
-      payment: { status: string } | null;
+      payment: { status: string; provider?: string; providerOrderId?: string | null } | null;
     },
     by: {
       actorUserId: string | null;
       cancelledBy: 'BUYER' | 'PLATFORM_STAFF' | 'GUEST' | 'COUNTER';
+      /** Ask the payment provider before cancelling. A counter sale has no gateway. */
+      consultProvider?: boolean;
     },
   ): Promise<{ id: string; status: string; refundPending: false }> {
     if (booking.status !== BookingStatus.PENDING_PAYMENT) {
       throw this.notCancellable(booking.status);
     }
 
+    /*
+      Before anything is released: did the buyer pay? Only asked when the checkout reached the
+      gateway, so a cart abandoned before the payment screen costs no network call.
+    */
+    let check: CancelCheck = { outcome: 'cancel' };
+    const payment = booking.payment;
+    if (
+      by.consultProvider &&
+      this.recovery &&
+      payment?.provider &&
+      this.recovery.needsCancelCheck({
+        provider: payment.provider,
+        status: payment.status,
+        providerOrderId: payment.providerOrderId ?? null,
+      })
+    ) {
+      check = await this.recovery.checkBeforeCancel({
+        id: booking.id,
+        payment: {
+          provider: payment.provider,
+          status: payment.status,
+          providerOrderId: payment.providerOrderId ?? null,
+        },
+      });
+    }
+    if (check.outcome === 'paid') {
+      await this.audit.record({
+        actorUserId: by.actorUserId,
+        organizationId: booking.organizationId,
+        action: 'BOOKING_CANCEL_REFUSED_PAID',
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: { cancelledBy: by.cancelledBy, providerRef: check.providerRef },
+      });
+      throw new AppException(
+        ErrorCodes.BOOKING_PAYMENT_RECEIVED,
+        'Your payment has gone through, so this booking cannot be cancelled now. It will be confirmed shortly.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
     const cancelled = await this.prisma.$transaction((tx) =>
-      cancelPendingBooking(tx, booking, {
-        inventory: this.inventory,
-        addOnInventory: this.addOnInventory,
-      }),
+      cancelPendingBooking(
+        tx,
+        booking,
+        {
+          inventory: this.inventory,
+          addOnInventory: this.addOnInventory,
+        },
+        check.noPayment,
+      ),
     );
     if (!cancelled) {
       // Lost the claim: something moved the booking between the read and the update.
@@ -2476,8 +2547,30 @@ export class BookingsService {
       metadata: {
         cancelledBy: by.cancelledBy,
         paymentStatus: booking.payment?.status ?? null,
+        ...(check.noPayment ? { paymentOutcome: 'CHECKOUT_CANCELLED' } : {}),
+        ...(check.awaiting ? { paymentOutcome: 'AWAITING_RECONCILIATION' } : {}),
       },
     });
+    if (check.awaiting && payment?.provider) {
+      /*
+        The pending reconciliation state: the payment stays PROCESSING / AUTHORIZED and this
+        entry says why. It is also attempt 1 of the resolver's bounded retries.
+      */
+      await this.audit.record({
+        actorUserId: by.actorUserId,
+        organizationId: booking.organizationId,
+        action: CHECKOUT_AWAITING_RECONCILIATION,
+        entityType: 'Booking',
+        entityId: booking.id,
+        metadata: {
+          source: 'cancel',
+          provider: payment.provider,
+          providerOrderId: payment.providerOrderId ?? null,
+          verdict: check.awaiting.verdict,
+          reason: check.awaiting.reason.slice(0, 300),
+        },
+      });
+    }
     return { id: booking.id, status: BookingStatus.CANCELLED, refundPending: false };
   }
 

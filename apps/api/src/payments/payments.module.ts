@@ -5,6 +5,7 @@ import { PaymentsService } from './payments.service';
 import { PendingPaymentRecoveryService } from './recovery/pending-payment-recovery.service';
 import { LateCaptureService } from './recovery/late-capture.service';
 import { StuckPaymentReconciliationService } from './recovery/stuck-payment-reconciliation.service';
+import { CancelledCheckoutResolverService } from './recovery/cancelled-checkout-resolver.service';
 import { LateCaptureController } from './recovery/late-capture.controller';
 import { MockPaymentProvider } from './provider/mock-payment.provider';
 import { PAYMENT_PROVIDER } from './provider/payment-provider.interface';
@@ -86,6 +87,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     PendingPaymentRecoveryService,
     LateCaptureService,
     StuckPaymentReconciliationService,
+    CancelledCheckoutResolverService,
     PaymentsService,
     // Mock stays registered (default provider + PaymentsService's dev mock-pay path).
     MockPaymentProvider,
@@ -152,6 +154,8 @@ import { CommerceModule } from '../commerce/commerce.module';
     PendingPaymentRecoveryService,
     LateCaptureService,
     StuckPaymentReconciliationService,
+    // The worker's minute sweep settles payments left open when a buyer cancelled mid-checkout.
+    CancelledCheckoutResolverService,
     // The active provider (ADR-043 Phase 5) — the compensation void executor injects it.
     PAYMENT_PROVIDER,
     PaymentProviderFactory,

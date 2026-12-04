@@ -202,3 +202,82 @@ describe('StuckPaymentReconciliationService.run', () => {
     expect(alert.where).toContain('Nothing was changed');
   });
 });
+
+/*
+  2026-12: a booking the buyer cancelled while its checkout was open. The minute sweep settles
+  these with bounded retries; whatever it could not settle must reach the daily report as
+  actionable, and say that the buyer cancelled.
+*/
+describe('cancelled bookings in the daily report', () => {
+  const now = new Date('2026-12-05T00:00:00Z');
+  function run(orders: Record<string, unknown>) {
+    const payments = Object.keys(orders).map((order, i) => ({
+      id: `p${i}`,
+      bookingId: `b${i}`,
+      provider: order.startsWith('cs_') ? 'stripe' : 'razorpay',
+      providerOrderId: order,
+      amountMinor: 100,
+      currency: 'INR',
+      booking: { status: 'CANCELLED' },
+    }));
+    const prisma = {
+      payment: { findMany: jest.fn().mockResolvedValue(payments) },
+      lateCapture: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const provider = {
+      findOrderPayments: jest.fn(async (id: string) => {
+        const v = orders[id];
+        if (v instanceof Error) throw v;
+        return v;
+      }),
+    };
+    const alerts = { notify: jest.fn().mockResolvedValue({ raised: true }) };
+    const service = new StuckPaymentReconciliationService(
+      prisma as never,
+      { get: () => provider } as never,
+      { record: jest.fn() } as never,
+      alerts as never,
+    );
+    return { service, prisma, alerts };
+  }
+
+  it('the query does not exclude cancelled bookings', async () => {
+    const m = run({});
+    await m.service.run(now);
+    const where = m.prisma.payment.findMany.mock.calls[0][0].where;
+    expect(where.OR).toContainEqual({ booking: { status: { not: 'PENDING_PAYMENT' } } });
+  });
+
+  it('every unresolved cancelled checkout is actionable and names the cancel', async () => {
+    const m = run({
+      order_none: [],
+      order_busy: [
+        {
+          providerRef: 'pay_b',
+          status: 'PENDING',
+          rawStatus: 'created',
+          amountMinor: 1,
+          currency: 'INR',
+        },
+      ],
+      cs_down: new Error('timeout'),
+      order_paid: [{ providerRef: 'pay_p', status: 'CAPTURED', amountMinor: 100, currency: 'INR' }],
+    });
+    const report = await m.service.run(now);
+    expect(report.counts).toEqual({
+      ABANDONED_NOT_CLOSED: 1,
+      STILL_IN_PROGRESS: 1,
+      UNVERIFIABLE: 1,
+      CAPTURED_NOT_RECORDED: 1,
+    });
+    expect(report.actionable).toBe(4);
+    expect(m.alerts.notify).toHaveBeenCalledTimes(1);
+    const none = report.rows.find((r) => r.providerOrderId === 'order_none');
+    expect(none?.detail).toMatch(/buyer cancelled/);
+    expect(none?.detail).toContain('CHECKOUT_CANCELLED');
+    for (const r of report.rows.filter((x) => x.finding !== 'CAPTURED_NOT_RECORDED')) {
+      expect(r.detail).toMatch(/^The buyer cancelled while the checkout was open/);
+      expect(r.bookingStatus).toBe('CANCELLED');
+    }
+  });
+});

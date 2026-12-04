@@ -84,6 +84,12 @@ export const ErrorCodes = {
   BOOKING_INVENTORY_UNAVAILABLE: 'BOOKING_INVENTORY_UNAVAILABLE',
   BOOKING_EXPIRED: 'BOOKING_EXPIRED',
   BOOKING_NOT_PAYABLE: 'BOOKING_NOT_PAYABLE',
+  /**
+   * A buyer asked to cancel an unpaid booking, and the payment provider says they have just
+   * paid for it (the confirmation had not reached us yet). Not cancelled: it is being confirmed.
+   * Stable: the storefront may key its message on it. HTTP 409.
+   */
+  BOOKING_PAYMENT_RECEIVED: 'BOOKING_PAYMENT_RECEIVED',
   PAYMENT_WEBHOOK_INVALID: 'PAYMENT_WEBHOOK_INVALID',
   PAYMENT_PROVIDER_UNAVAILABLE: 'PAYMENT_PROVIDER_UNAVAILABLE',
   /*

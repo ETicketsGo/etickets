@@ -45,6 +45,39 @@ export interface GuardableBooking {
 export const IN_FLIGHT_GRACE_MS = 15 * 60_000;
 
 /**
+ * How long a buyer's cancel waits for the provider before treating the answer as unknown.
+ *
+ * The cancel is a request a person is waiting on, so it must never hang on a slow gateway. An
+ * unanswered question is `unverifiable`: the booking is still cancelled, the payment stays
+ * open, and `CancelledCheckoutResolverService` asks again.
+ */
+export const CANCEL_PROVIDER_TIMEOUT_MS = 8_000;
+
+/**
+ * What a buyer's cancel may do, once the provider has been asked.
+ *
+ * `paid` - the provider holds the buyer's money; the booking is NOT cancelled.
+ * `cancel` - cancel. `noPayment` is set only when the provider listed the order with nothing
+ *   settled, authorized or in progress: the payment closes with the booking. `awaiting` is set
+ *   when the payment must stay open for reconciliation (an attempt still running, or no
+ *   definite answer). Neither is set when no gateway checkout was ever opened.
+ */
+export type CancelCheck =
+  | { outcome: 'paid'; providerRef: string }
+  | {
+      outcome: 'cancel';
+      noPayment?: AbandonedCheckoutEvidence;
+      awaiting?: { verdict: 'in_progress' | 'unverifiable'; reason: string };
+    };
+
+/** The payment fields the cancel check needs. */
+export interface CancellablePayment {
+  provider: string;
+  status: string;
+  providerOrderId: string | null;
+}
+
+/**
  * Stops a captured payment being discarded as an abandoned cart.
  *
  * -- THE INCIDENT ---------------------------------------------------------------------
@@ -134,6 +167,121 @@ export class PendingPaymentRecoveryService {
       outcome,
       abandoned: { provider: payment.provider, providerOrderId: orderId, checkedAt },
     };
+  }
+
+  /**
+   * Has the buyer reached the gateway, so that cancelling must ask the provider first?
+   * PROCESSING (an opened order) or AUTHORIZED, with a provider order to ask about.
+   */
+  needsCancelCheck(payment: CancellablePayment | null | undefined): boolean {
+    return (
+      !!payment &&
+      (payment.status === PaymentStatus.PROCESSING || payment.status === 'AUTHORIZED') &&
+      !!payment.providerOrderId
+    );
+  }
+
+  /**
+   * Ask the provider before a buyer's cancel decides the payment's outcome.
+   *
+   * A cancel is not a payment failure. The buyer may have paid a moment ago and the webhook
+   * not reached us yet, or still be approving a UPI request. So:
+   *   - captured: refused (`paid`). The capture is put through the canonical confirmation path
+   *     now, exactly as the expiry guard does, so the booking confirms instead of being thrown
+   *     away; if that fails, the webhook or the expiry sweep confirms it later.
+   *   - none: cancel, and close the payment as CHECKOUT_CANCELLED in the same transaction.
+   *   - in_progress / unverifiable (including a timeout): cancel, and leave the payment open
+   *     for reconciliation. Never failed on uncertainty.
+   *
+   * Never throws, and never waits longer than `CANCEL_PROVIDER_TIMEOUT_MS`.
+   */
+  async checkBeforeCancel(booking: {
+    id: string;
+    payment: CancellablePayment | null;
+  }): Promise<CancelCheck> {
+    if (!this.needsCancelCheck(booking.payment)) return { outcome: 'cancel' };
+    const payment = booking.payment as CancellablePayment;
+    const orderId = payment.providerOrderId as string;
+    const checkedAt = new Date();
+    const verdict = await this.askProvider(payment.provider, orderId, CANCEL_PROVIDER_TIMEOUT_MS);
+
+    if (verdict.kind === 'none') {
+      this.metrics.recordPaymentWebhook?.(payment.provider, 'cancel_no_capture');
+      return {
+        outcome: 'cancel',
+        noPayment: { provider: payment.provider, providerOrderId: orderId, checkedAt },
+      };
+    }
+    if (verdict.kind === 'in_progress' || verdict.kind === 'unverifiable') {
+      this.logger.warn(
+        `Cancelling booking ${booking.id} with ${payment.provider} order ${orderId} unresolved ` +
+          `(${verdict.kind}: ${verdict.reason}). The payment stays open for reconciliation.`,
+      );
+      this.metrics.recordPaymentWebhook?.(payment.provider, `cancel_${verdict.kind}`);
+      return { outcome: 'cancel', awaiting: { verdict: verdict.kind, reason: verdict.reason } };
+    }
+
+    // Captured: the buyer has paid. Confirm it now rather than cancel it.
+    this.logger.error(
+      `Refusing to cancel booking ${booking.id}: ${payment.provider} reports order ${orderId} ` +
+        `PAID as ${verdict.providerRef}. Routing through the canonical confirmation path.`,
+    );
+    this.metrics.recordPaymentWebhook?.(payment.provider, 'cancel_capture_found');
+    try {
+      await this.payments.processVerifiedEvent({
+        type: 'payment.succeeded',
+        bookingId: booking.id,
+        providerRef: verdict.providerRef,
+        amountMinor: verdict.amountMinor,
+        currency: verdict.currency,
+        checkoutSessionId: orderId,
+      });
+    } catch (err) {
+      // The booking stays PENDING_PAYMENT; the webhook or the expiry guard confirms it later.
+      this.logger.error(
+        `Confirming booking ${booking.id} after a refused cancel failed; left for the webhook ` +
+          `and the expiry guard: ${(err as Error)?.message}`,
+      );
+    }
+    return { outcome: 'paid', providerRef: verdict.providerRef };
+  }
+
+  /**
+   * Shut the checkout where the provider can, then classify the order: the same two questions
+   * the expiry guard asks, bounded by `timeoutMs`. A checkout that cannot be shut, a timeout or
+   * any error is `unverifiable`. Never throws.
+   *
+   * Shutting first matters for Stripe: an open Checkout Session could still be paid, so its
+   * lookup refuses to answer until the session is expired. Razorpay has no way to shut an
+   * order, and the lookup alone decides.
+   */
+  async askProvider(
+    providerName: string,
+    orderId: string,
+    timeoutMs: number = CANCEL_PROVIDER_TIMEOUT_MS,
+  ): Promise<CapturedPaymentVerdict> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<CapturedPaymentVerdict>((resolve) => {
+      timer = setTimeout(
+        () =>
+          resolve(
+            verdictFromOrderPayments(null, `${providerName} did not answer in ${timeoutMs} ms`),
+          ),
+        timeoutMs,
+      );
+    });
+    const ask = (async (): Promise<CapturedPaymentVerdict> => {
+      const closed = await this.closeCheckout(providerName, orderId);
+      if (closed !== true) {
+        return verdictFromOrderPayments(null, `checkout could not be closed (${closed})`);
+      }
+      return this.classifyOrder(providerName, orderId);
+    })().catch((err: unknown) => verdictFromOrderPayments(null, (err as Error)?.message));
+    try {
+      return await Promise.race([ask, timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   private async decideExpiry(

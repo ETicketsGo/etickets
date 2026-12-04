@@ -28,6 +28,7 @@ import {
   RazorpayWebhookProcessor,
   LateCaptureService,
   StuckPaymentReconciliationService,
+  CancelledCheckoutResolverService,
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
@@ -256,6 +257,7 @@ async function main(): Promise<void> {
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
   const stuckPayments = app.get(StuckPaymentReconciliationService);
+  const cancelledCheckouts = app.get(CancelledCheckoutResolverService);
   const auth = app.get(AuthService);
   const authRecordRetention = app.get(AuthRecordRetentionService);
   const receiptRetention = app.get(ReceiptRetentionService);
@@ -942,6 +944,20 @@ async function main(): Promise<void> {
       */
       const released = await bookings.releaseExpiredHolds(undefined, { consultProvider: true });
       if (released > 0) log('info', 'released expired holds', { released });
+      /*
+        Payments left open when a buyer cancelled during checkout: asked about again with
+        growing delays (1, 2, 4 ... minutes, at most 12 times, within 7 days), then closed,
+        handed to the late-capture workflow, or left for the daily report. Bounded per tick
+        and never throws; isolated anyway so it can never undo the release above.
+      */
+      try {
+        const settled = await cancelledCheckouts.run();
+        if (settled.asked > 0) log('info', 'cancelled checkout reconciliation', { ...settled });
+      } catch (err) {
+        log('warn', 'cancelled checkout reconciliation failed (retried next tick)', {
+          error: (err as Error).message,
+        });
+      }
       // ADR-042 §4/§19 (P5.2B): AFTER the authoritative PostgreSQL release, reconcile any
       // booking workflows to EXPIRED (active mode only; idempotent; never re-releases
       // inventory, never expires a confirmed booking). Isolated so a workflow lag never
