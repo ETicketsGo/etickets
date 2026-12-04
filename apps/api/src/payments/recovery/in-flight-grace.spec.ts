@@ -36,9 +36,14 @@ describe('a payment attempt still in flight keeps the seats, for a while', () =>
         verdictFromOrderPayments([attempt('created'), attempt('captured', 'CAPTURED')]),
       ).toMatchObject({ kind: 'captured' });
     });
-    it('an adapter that reports no raw status keeps the old answer', () => {
+    it('an attempt still awaiting payment is not "nobody paid", even with no raw status', () => {
+      /*
+        This used to read as "nobody paid". Since 2026-12 only attempts that ENDED without
+        money (failed, cancelled) add up to that: an attempt still waiting for payment, however
+        the adapter words it, is not evidence of an abandoned cart.
+      */
       const { rawStatus: _ignored, ...bare } = attempt('created');
-      expect(verdictFromOrderPayments([bare as never])).toEqual({ kind: 'none' });
+      expect(verdictFromOrderPayments([bare as never])).toMatchObject({ kind: 'in_progress' });
     });
   });
 

@@ -4,7 +4,11 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { OpsAlertService, type OpsAlert } from '../../ops/alerts/ops-alert.service';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
-import { verdictFromOrderPayments, type CapturedPaymentVerdict } from './captured-payment-verdict';
+import {
+  lookUpOrderPayments,
+  verdictFromOrderPayments,
+  type CapturedPaymentVerdict,
+} from './captured-payment-verdict';
 import { IN_FLIGHT_GRACE_MS } from './pending-payment-recovery.service';
 
 /**
@@ -261,7 +265,9 @@ export class StuckPaymentReconciliationService {
       return verdictFromOrderPayments(null, `${providerName} cannot look up order payments`);
     }
     try {
-      return verdictFromOrderPayments((await provider.findOrderPayments(orderId)) as never);
+      return verdictFromOrderPayments(
+        (await lookUpOrderPayments(() => provider.findOrderPayments!(orderId))) as never,
+      );
     } catch (err) {
       return verdictFromOrderPayments(null, (err as Error).message);
     }
