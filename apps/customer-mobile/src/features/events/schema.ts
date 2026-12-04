@@ -81,6 +81,13 @@ export const eventDetailSchema = z.object({
    * yet (free ones still can). The API refuses the payment; the page must say so first.
    */
   paidSalesReady: z.boolean().nullish(),
+  /**
+   * The event is over: its last date has finished, and `sessions` is empty. The page says
+   * "This event has ended" and offers nothing to buy. Absent on an older API (it answered 404).
+   */
+  ended: z.boolean().nullish(),
+  /** When the last date that was not cancelled finished. Null unless `ended`. */
+  endedAt: z.string().nullish(),
   /** Minimum age, when the organizer set one. */
   ageLimit: z.number().int().nullish(),
   termsAndConditions: z.string().nullish(),

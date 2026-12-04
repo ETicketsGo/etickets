@@ -4,12 +4,18 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
-import { ErrorState, LoadingState, OfflineBanner } from '@/components/states';
+import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { Badge, Button, IconButton, Text, haptics } from '@/ui';
-import { formatMoney } from '@/services/locale';
+import { formatDate, formatMoney } from '@/services/locale';
 import { messageForError } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
+import {
+  ENDED_BROWSE,
+  ENDED_TITLE,
+  endedMessage,
+  isEventEnded,
+} from '@/features/events/event-status';
 import {
   SEAT_SELECTION_ON_WEBSITE,
   SeatSelectionUnavailableError,
@@ -47,6 +53,8 @@ export default function SeatSelectionScreen() {
 
   const { data: event } = useEvent(slug ?? '');
   const session = event?.sessions.find((s) => s.id === sessionId);
+  // A shared or saved seats link to an event that is over: say so, and offer no seats.
+  const eventEnded = !!event && isEventEnded(event);
   const {
     data: map,
     error,
@@ -176,20 +184,31 @@ export default function SeatSelectionScreen() {
       <TopBar
         title={event ? event.title : 'Choose your seats'}
         right={
-          <IconButton
-            icon={mode === 'map' ? 'list-outline' : 'grid-outline'}
-            tone="outlined"
-            size={20}
-            accessibilityLabel={
-              mode === 'map' ? 'Switch to seat list view' : 'Switch to seat map view'
-            }
-            onPress={() => setMode((m) => (m === 'map' ? 'list' : 'map'))}
-          />
+          eventEnded ? undefined : (
+            <IconButton
+              icon={mode === 'map' ? 'list-outline' : 'grid-outline'}
+              tone="outlined"
+              size={20}
+              accessibilityLabel={
+                mode === 'map' ? 'Switch to seat list view' : 'Switch to seat map view'
+              }
+              onPress={() => setMode((m) => (m === 'map' ? 'list' : 'map'))}
+            />
+          )
         }
       />
       {!online ? <OfflineBanner /> : null}
 
-      {isPending ? (
+      {eventEnded && event ? (
+        <EmptyState
+          icon="calendar-outline"
+          title={ENDED_TITLE}
+          message={endedMessage(event.endedAt, (v) => formatDate(v, event.timeZone ?? undefined))}
+          action={
+            <Button label={ENDED_BROWSE} fullWidth={false} onPress={() => router.push('/(tabs)')} />
+          }
+        />
+      ) : isPending ? (
         <LoadingState label="Loading seats..." />
       ) : onWebsiteOnly ? (
         <ErrorState title="Choose seats on the website" message={SEAT_SELECTION_ON_WEBSITE} />

@@ -10,6 +10,7 @@ import { useOnline } from '@/hooks/use-online';
 import { palette } from '@/theme';
 import { Button, Card, Eyebrow, GoldRule, IconButton, Separator, Text, haptics } from '@/ui';
 import {
+  formatDate,
   formatEventWhen,
   formatMoney,
   formatShortDate,
@@ -29,6 +30,13 @@ import {
 } from '@/features/events/schema';
 import { requiresSeatSelection } from '@/features/events/seating';
 import { eventPlace, isOnlineOnly, ONLINE } from '@/features/events/event-place';
+import {
+  ENDED_BROWSE,
+  ENDED_TITLE,
+  NOT_ON_SALE_YET,
+  endedMessage,
+  isEventEnded,
+} from '@/features/events/event-status';
 
 /**
  * Event page and ticket selection, laid out as the storefront's event page on a phone: the
@@ -50,10 +58,17 @@ export default function EventDetailScreen() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
 
+  /*
+    An event that has ENDED offers nothing to buy: no date, no ticket picker, no booking bar.
+    It used to fall into the "no sessions" branch and read "not on sale yet", as if tickets
+    were still to come. The website says "This event has ended"; so does the app.
+  */
+  const ended = !!event && isEventEnded(event);
+
   const session: EventSession | undefined = useMemo(() => {
-    if (!event?.sessions.length) return undefined;
+    if (!event?.sessions.length || ended) return undefined;
     return event.sessions.find((s) => s.id === sessionId) ?? event.sessions[0];
-  }, [event, sessionId]);
+  }, [event, sessionId, ended]);
 
   const selected = useMemo(
     () =>
@@ -77,7 +92,7 @@ export default function EventDetailScreen() {
     used to find out only at "Pay", after holding the seats ("Something went wrong"). Said on
     the page instead, as on the website; free tickets can still be booked.
   */
-  const paidNotOnSale = !!event && !event.isFree && event.paidSalesReady === false;
+  const paidNotOnSale = !!event && !ended && !event.isFree && event.paidSalesReady === false;
   const blockedByPayments = paidNotOnSale && subtotalMinor > 0;
   const currency = session?.ticketTypes[0]?.currency ?? 'INR';
   const fromMinor = useMemo(() => {
@@ -238,99 +253,118 @@ export default function EventDetailScreen() {
           ) : null}
         </View>
 
-        <View className="px-4 pt-10" onLayout={(e) => setPanelY(e.nativeEvent.layout.y)}>
-          <Card className="gap-5 p-5">
-            <View className="items-center gap-1.5">
-              <Eyebrow>Reservation</Eyebrow>
+        {ended ? (
+          <View className="px-4 pt-10">
+            <Card className="items-center gap-3 p-5">
               <Text variant="d3" accessibilityRole="header" className="text-center">
-                {reservedSeating ? 'Choose your seats' : 'Choose your tickets'}
+                {ENDED_TITLE}
               </Text>
-              {session ? (
-                <Text variant="meta" tone="secondary" className="text-center">
-                  {formatEventWhen(session.startsAt, tz)} - {eventPlace(event).name}
-                </Text>
-              ) : null}
-            </View>
-
-            {paidNotOnSale ? (
-              <View accessibilityRole="summary" className="gap-1 rounded-control bg-sunken p-3">
-                <Text variant="uiStrong">Paid tickets are not on sale yet</Text>
-                <Text variant="meta" tone="secondary">
-                  The organizer is finishing payment setup. Check back soon. Free tickets, if any,
-                  can still be booked.
-                </Text>
-              </View>
-            ) : null}
-
-            {event.sessions.length === 0 ? (
               <Text variant="ui" tone="secondary" className="text-center">
-                Tickets are not on sale for this event yet.
+                {endedMessage(event.endedAt, (v) => formatDate(v, tz))}
               </Text>
-            ) : (
-              <>
-                {event.sessions.length > 1 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerClassName="gap-2"
-                  >
-                    {event.sessions.map((s) => (
-                      <DateTile
-                        key={s.id}
-                        startsAt={s.startsAt}
-                        timeZone={tz}
-                        selected={session?.id === s.id}
-                        onPress={() => {
-                          setSessionId(s.id);
-                          // Ticket-type ids differ per session, so a selection cannot carry over.
-                          setQuantities({});
-                        }}
-                      />
-                    ))}
-                  </ScrollView>
+              <Button
+                label={ENDED_BROWSE}
+                size="lg"
+                className="mt-2"
+                onPress={() => router.push('/(tabs)')}
+              />
+            </Card>
+          </View>
+        ) : (
+          <View className="px-4 pt-10" onLayout={(e) => setPanelY(e.nativeEvent.layout.y)}>
+            <Card className="gap-5 p-5">
+              <View className="items-center gap-1.5">
+                <Eyebrow>Reservation</Eyebrow>
+                <Text variant="d3" accessibilityRole="header" className="text-center">
+                  {reservedSeating ? 'Choose your seats' : 'Choose your tickets'}
+                </Text>
+                {session ? (
+                  <Text variant="meta" tone="secondary" className="text-center">
+                    {formatEventWhen(session.startsAt, tz)} - {eventPlace(event).name}
+                  </Text>
                 ) : null}
+              </View>
 
-                {reservedSeating && session ? (
-                  /*
+              {paidNotOnSale ? (
+                <View accessibilityRole="summary" className="gap-1 rounded-control bg-sunken p-3">
+                  <Text variant="uiStrong">Paid tickets are not on sale yet</Text>
+                  <Text variant="meta" tone="secondary">
+                    The organizer is finishing payment setup. Check back soon. Free tickets, if any,
+                    can still be booked.
+                  </Text>
+                </View>
+              ) : null}
+
+              {event.sessions.length === 0 ? (
+                <Text variant="ui" tone="secondary" className="text-center">
+                  {NOT_ON_SALE_YET}
+                </Text>
+              ) : (
+                <>
+                  {event.sessions.length > 1 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerClassName="gap-2"
+                    >
+                      {event.sessions.map((s) => (
+                        <DateTile
+                          key={s.id}
+                          startsAt={s.startsAt}
+                          timeZone={tz}
+                          selected={session?.id === s.id}
+                          onPress={() => {
+                            setSessionId(s.id);
+                            // Ticket-type ids differ per session, so a selection cannot carry over.
+                            setQuantities({});
+                          }}
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : null}
+
+                  {reservedSeating && session ? (
+                    /*
                     Reserved seating: the ticket types are price CATEGORIES. A stepper would let
                     someone choose "3 Premium" without choosing which three, and the API requires
                     seat ids for a seated session, so seats are picked on the seat map.
                   */
-                  <View className="gap-3">
-                    {session.ticketTypes.map((t, i) => (
-                      <View key={t.id}>
-                        {i > 0 ? <Separator /> : null}
-                        <View className="flex-row items-center justify-between py-2">
-                          <Text variant="card">{t.name}</Text>
-                          <Text variant="body" className="font-semibold" tabular>
-                            {formatMoney(t.priceMinor, t.currency)}
-                          </Text>
+                    <View className="gap-3">
+                      {session.ticketTypes.map((t, i) => (
+                        <View key={t.id}>
+                          {i > 0 ? <Separator /> : null}
+                          <View className="flex-row items-center justify-between py-2">
+                            <Text variant="card">{t.name}</Text>
+                            <Text variant="body" className="font-semibold" tabular>
+                              {formatMoney(t.priceMinor, t.currency)}
+                            </Text>
+                          </View>
                         </View>
-                      </View>
-                    ))}
-                    <Text variant="meta" tone="muted">
-                      Pick your exact seats on the seat map.
-                    </Text>
-                  </View>
-                ) : (
-                  <View>
-                    {(session?.ticketTypes ?? []).map((t, i) => (
-                      <View key={t.id}>
-                        {i > 0 ? <Separator /> : null}
-                        <TicketTypeRow
-                          ticketType={t}
-                          timeZone={tz}
-                          quantity={quantities[t.id] ?? 0}
-                          onChange={(q) => setQuantities((cur) => ({ ...cur, [t.id]: q }))}
-                        />
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </>
-            )}
-          </Card>
-        </View>
+                      ))}
+                      <Text variant="meta" tone="muted">
+                        Pick your exact seats on the seat map.
+                      </Text>
+                    </View>
+                  ) : (
+                    <View>
+                      {(session?.ticketTypes ?? []).map((t, i) => (
+                        <View key={t.id}>
+                          {i > 0 ? <Separator /> : null}
+                          <TicketTypeRow
+                            ticketType={t}
+                            timeZone={tz}
+                            quantity={quantities[t.id] ?? 0}
+                            onChange={(q) => setQuantities((cur) => ({ ...cur, [t.id]: q }))}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </>
+              )}
+            </Card>
+          </View>
+        )}
       </ScrollView>
 
       {session ? (
