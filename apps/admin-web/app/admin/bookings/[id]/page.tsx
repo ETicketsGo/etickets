@@ -25,6 +25,8 @@ import {
 } from '@eticketsgo/web-kit';
 import { StatusBadge } from '@/components/status-badge';
 import { MoneyStatusPill } from '@/components/money-status';
+import { PaymentOutcomeNote } from '@/components/payment-outcome';
+import { paymentOutcome, reachedGatewayOf } from '@eticketsgo/shared-types';
 import { RecordHistory } from '@/components/record-history';
 import { BookingMessages } from '@/components/booking-messages';
 import { accountContactText } from '../../../../components/account-contact';
@@ -185,7 +187,20 @@ export default function AdminBookingDetail() {
               <dt className="text-text-muted">Payment</dt>
               <dd>
                 {b.payment ? (
-                  <MoneyStatusPill entity="payment" status={b.payment.status} />
+                  <div className="space-y-1 text-right">
+                    <MoneyStatusPill entity="payment" status={b.payment.status} />
+                    <PaymentOutcomeNote
+                      status={b.payment.status}
+                      outcome={paymentOutcome({
+                        status: b.payment.status,
+                        failureCode: b.payment.failureCode,
+                        bookingStatus: b.status,
+                        reachedGateway: reachedGatewayOf(b.payment),
+                      })}
+                      failureCode={b.payment.failureCode}
+                      providerStatus={b.payment.providerStatus}
+                    />
+                  </div>
                 ) : (
                   'No payment'
                 )}

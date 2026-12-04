@@ -1,5 +1,6 @@
 import { runtimeValue } from './runtime-config';
 import type {
+  PaymentOutcome,
   SpaceKind,
   EventSaleState,
   SaleReason,
@@ -4648,7 +4649,14 @@ export interface BookingDetail {
     seatLabel?: string | null;
     ticketTypeName?: string | null;
   }[];
-  payment: { status: string } | null;
+  payment: {
+    status: string;
+    /** The reason beside FAILED (ADR-055), and the facts the outcome is read from. */
+    failureCode?: string | null;
+    providerStatus?: string | null;
+    providerRef?: string | null;
+    providerOrderId?: string | null;
+  } | null;
   /**
    * The VENUE's timezone. A showtime is the time at the cinema, not in the reader's
    * browser — rendering it locally is how a ticket and its confirmation disagreed.
@@ -6471,6 +6479,8 @@ export interface OrderRow {
   createdAt: string;
   ticketCount: number;
   paymentStatus: string | null;
+  /** What the payment status means for this order (ADR-055). Absent on older APIs. */
+  paymentOutcome?: PaymentOutcome | null;
   /** ONLINE or CASH. A cash booking has no payment row, so `paymentStatus` is null for it. */
   paymentMethod?: string;
   cashCollected?: boolean;
@@ -8449,7 +8459,10 @@ export interface AnalyticsOrganizerMarket {
   paidBookings: number;
   /** Bookings of any status, paid or not. */
   totalBookings: number;
+  /** Payments the provider failed. Not abandoned or cancelled checkouts. */
   paymentFailures: number;
+  /** Every payment by what became of it. Absent on older APIs. */
+  paymentOutcomes?: Record<PaymentOutcome, number>;
 }
 export interface OrganizerAnalytics {
   organizationId: string;
@@ -8527,7 +8540,10 @@ export interface AdminDashboard {
   money?: CurrencyMoney[];
   activeOrganizers: number;
   publishedEvents: number;
+  /** Payments the provider failed, every market. Not abandoned or cancelled checkouts. */
   paymentFailures: number;
+  /** Every payment by what became of it, every market. Absent on older APIs. */
+  paymentOutcomes?: Record<PaymentOutcome, number>;
   upcomingPayouts: number;
   confirmedBookings: number;
   pendingOrganizers?: number;
@@ -8542,8 +8558,10 @@ export interface CurrencyMoney {
   paidBookings: number;
   /** Bookings of any status in this currency, paid or not. */
   totalBookings: number;
-  /** Failed payments on bookings in this currency. */
+  /** Payments the provider failed on bookings in this currency. Not abandoned checkouts. */
   paymentFailures: number;
+  /** Every payment in this currency by what became of it. Absent on older APIs. */
+  paymentOutcomes?: Record<PaymentOutcome, number>;
   /** ISO alpha-2 of the country this currency is sold from, or null when unknown. */
   country: string | null;
 }
@@ -8752,6 +8770,11 @@ export type AdminListFilters = {
   to?: string;
   /** The event list's city; every other queue's summary ignores it, as its list does. */
   city?: string;
+  /**
+   * The payment ledger's outcome (`payment-outcome.ts` in shared-types). Only the payments list
+   * and its summaries read it; every other queue ignores it.
+   */
+  outcome?: PaymentOutcome;
 };
 
 export type AdminGroupFilter = {
@@ -8791,6 +8814,8 @@ export interface AdminBookingRow {
   /** The venue's country, as stored. Name it with `countryDisplay`. */
   country?: string | null;
   paymentStatus: string | null;
+  /** What the payment status means for this booking. Absent on older APIs. */
+  paymentOutcome?: PaymentOutcome | null;
 }
 export interface AdminPaymentRow {
   id: string;
@@ -8800,6 +8825,17 @@ export interface AdminPaymentRow {
   currency: string;
   provider: string;
   providerRef: string | null;
+  /**
+   * What became of the payment: splits FAILED into provider failures, abandoned and cancelled
+   * checkouts and refunded late captures (ADR-055). Absent on older APIs.
+   */
+  outcome?: PaymentOutcome;
+  /** The stored reason beside FAILED, e.g. CHECKOUT_ABANDONED. Shown as written. */
+  failureCode?: string | null;
+  failureMessage?: string | null;
+  /** What the provider last said, e.g. `refunded`. */
+  providerStatus?: string | null;
+  bookingStatus?: string;
   createdAt: string;
   bookingId: string;
   buyerEmail: string;
@@ -9999,11 +10035,20 @@ export interface PaymentHealthReport {
   overallSuccessRate: number | null;
   providers: {
     provider: string;
+    /** Paid, refunded later or not. */
     succeeded: number;
+    /** Provider failures only. */
     failed: number;
     pending: number;
+    /** Not in the rate: nobody paid, for a reason other than the provider. Absent on older APIs. */
+    abandoned?: number;
+    cancelled?: number;
+    lateRefunded?: number;
+    awaitingReconciliation?: number;
     successRate: number | null;
   }[];
+  /** Every payment in the window by what became of it. Absent on older APIs. */
+  outcomes?: Record<PaymentOutcome, number>;
 }
 
 // ── Theater operations ────────────────────────────────────────────────────────────

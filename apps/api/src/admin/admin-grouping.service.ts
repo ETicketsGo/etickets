@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { marketSpellings } from '@eticketsgo/shared-types';
+import { marketSpellings, type PaymentOutcome } from '@eticketsgo/shared-types';
 import {
   COUNTRY_COLUMNS,
   countryGroupLabel,
@@ -7,6 +7,7 @@ import {
   type CountryFilterable,
 } from './country-filter';
 import { dayRangeSql } from './list-filters';
+import { paymentOutcomeSql } from '../payments/reporting/payment-outcome.query';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppException, ErrorCodes } from '../common/errors';
 
@@ -59,6 +60,8 @@ export interface GroupRow {
 /** What a caller may narrow a summary by, so it agrees with the list under it. */
 export interface GroupFilters {
   status?: string;
+  /** The payment ledger's outcome filter. Only `payments` reads it, as only its list does. */
+  outcome?: PaymentOutcome;
   q?: string;
   /** ISO alpha-2, already validated. Matched in every stored spelling, like the list. */
   country?: string;
@@ -410,6 +413,14 @@ export function filterConditions(
   } else if (filters.status) {
     params.push(filters.status);
     conditions.push(`${spec.status}::text = $${params.length}`);
+  }
+  if (filters.outcome && resource === 'payments') {
+    /*
+      The same rules the list's Prisma filter is rendered from (`payment-outcome.query.ts`). The
+      condition is built from constants only, never from what was sent: `outcome` is validated
+      against the fixed list before it gets here.
+    */
+    conditions.push(paymentOutcomeSql(filters.outcome, { payment: 'p', booking: 'b' }));
   }
   if (filters.q && spec.search.length > 0) {
     // `%`, `_` and `\` in what was typed are matched as themselves, like Prisma's `contains`:

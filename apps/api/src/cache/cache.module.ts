@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { CacheService } from './cache.service';
+import { PublicCataloguePurgeService } from './public-catalogue-purge.service';
 
 /**
  * Global cache module. Depends on the (already global) RedisModule and exposes
@@ -8,7 +9,7 @@ import { CacheService } from './cache.service';
  */
 @Global()
 @Module({
-  providers: [CacheService],
-  exports: [CacheService],
+  providers: [CacheService, PublicCataloguePurgeService],
+  exports: [CacheService, PublicCataloguePurgeService],
 })
 export class CacheModule {}

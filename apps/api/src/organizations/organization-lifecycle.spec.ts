@@ -20,6 +20,7 @@ const admin = { id: 'admin-1', email: 'admin@example.test' } as never;
 
 function makeService(over: Record<string, unknown> = {}) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const cataloguePurge = { purge: jest.fn().mockResolvedValue(undefined) };
   const prisma = {
     organization: {
       findUnique: jest.fn().mockResolvedValue({
@@ -57,9 +58,14 @@ function makeService(over: Record<string, unknown> = {}) {
     }),
   );
   return {
-    service: new OrganizationLifecycleService(prisma as never, audit as never),
+    service: new OrganizationLifecycleService(
+      prisma as never,
+      audit as never,
+      cataloguePurge as never,
+    ),
     prisma,
     audit,
+    cataloguePurge,
   };
 }
 
@@ -188,6 +194,68 @@ describe('suspending an organizer', () => {
     const { service } = makeService();
 
     await expect(service.setSuspended(admin, 'org-1', false)).rejects.toThrow(/not suspended/);
+  });
+});
+
+describe('the storefront hears about it at once', () => {
+  /*
+    The API hides a suspended organizer on read, but the storefront kept its cached pages for an
+    hour. After the change commits, the public catalogue caches are purged so the profile, event
+    pages and listings go (or come back) now.
+  */
+  it('purges the public catalogue after a suspension commits', async () => {
+    const { service, prisma, cataloguePurge } = makeService();
+
+    await service.setSuspended(admin, 'org-1', true, 'Complaint under review');
+
+    expect(cataloguePurge.purge).toHaveBeenCalledTimes(1);
+    expect(cataloguePurge.purge).toHaveBeenCalledWith('organizer-suspended', 'org-1');
+    // After the write, never before it.
+    expect(prisma.organization.update.mock.invocationCallOrder[0]).toBeLessThan(
+      cataloguePurge.purge.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('purges the public catalogue after a reinstatement commits', async () => {
+    const { service, cataloguePurge } = makeService({
+      organization: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'org-1', name: 'A', status: 'SUSPENDED' }),
+        update: jest.fn().mockResolvedValue({ id: 'org-1', status: 'APPROVED' }),
+      },
+    });
+
+    await service.setSuspended(admin, 'org-1', false);
+
+    expect(cataloguePurge.purge).toHaveBeenCalledWith('organizer-reinstated', 'org-1');
+  });
+
+  it('does not wait for the purge: a slow storefront never holds up the admin', async () => {
+    const { service, cataloguePurge } = makeService();
+    cataloguePurge.purge.mockReturnValue(new Promise(() => undefined));
+
+    await expect(
+      service.setSuspended(admin, 'org-1', true, 'Complaint under review'),
+    ).resolves.toEqual({ id: 'org-1', status: 'SUSPENDED' });
+  });
+
+  it('purges nothing when the change is refused or changes nothing', async () => {
+    const pending = makeService({
+      organization: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'org-1', name: 'A', status: 'PENDING' }),
+        update: jest.fn(),
+      },
+    });
+    await expect(pending.service.setSuspended(admin, 'org-1', true, 'x')).rejects.toThrow();
+    expect(pending.cataloguePurge.purge).not.toHaveBeenCalled();
+
+    const already = makeService({
+      organization: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'org-1', name: 'A', status: 'SUSPENDED' }),
+        update: jest.fn(),
+      },
+    });
+    await already.service.setSuspended(admin, 'org-1', true, 'again');
+    expect(already.cataloguePurge.purge).not.toHaveBeenCalled();
   });
 });
 
