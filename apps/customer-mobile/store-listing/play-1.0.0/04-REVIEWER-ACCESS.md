@@ -10,10 +10,18 @@ bypass, no hard-coded account, no test OTP and no change to production authentic
 ## What the owner must prepare on PRODUCTION (blocking for review)
 
 1. **At least one real, published, free event** on production, in India or the United
-   States, dated at least 30 days ahead. Production lists **0 public events** today (checked
-   2026-12-05 for India and the US). With an empty catalogue a reviewer cannot reach booking,
-   tickets or the QR code, and the app risks rejection for "functionality not available".
-   A free event lets a reviewer book without any payment.
+   States, dated at least 30 days ahead. On 2026-12-05 production lists **one** public
+   event: a real organizer's paid workshop in Hyderabad ("Crochet Social", 20 December, from
+   Rs 249). There is **no free event**, and nothing in the United States. A reviewer
+   therefore cannot reach tickets or the QR code without paying, and the app risks
+   rejection for "functionality not available". A free event lets a reviewer book without
+   any payment. Do not point reviewers at a real organizer's paid event.
+   - **Where the reviewer is matters.** With no city chosen, Home shows the reviewer's own
+     country. A reviewer in the United States sees an empty Home while every event is in
+     India. In build 12 that empty Home says "No events are on sale yet. Check back
+     soon." PR 719 changes it to "Nothing on sale in the US yet. Try another city from
+     the button at the top." (needs build 13). Either way, the instructions below tell the
+     reviewer to choose the city first, so put the free event in a city you name there.
 2. **A dedicated reviewer customer account** made through the normal sign-up (website or app,
    "Create an account" > Email):
    - email: a role mailbox the owner controls, for example `play-review@eticketsgo.com`;
