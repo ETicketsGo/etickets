@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import * as Crypto from 'expo-crypto';
+import { Platform } from 'react-native';
 import { apiClient } from '@/services/api-client';
 import { postParsed } from '@/services/http';
 import { bookingKeys } from '@/features/bookings/api';
@@ -20,6 +21,7 @@ import {
   type CreateBookingResponse,
   type PaymentIntent,
 } from './schema';
+import { isCancelReturn, setAwaitingCheckoutReturn } from './app-return';
 
 export interface CartItem {
   ticketTypeId: string;
@@ -130,8 +132,19 @@ export function newIdempotencyKey(): string {
  */
 export function useStartPayment() {
   return useMutation<PaymentIntent, unknown, string>({
-    mutationFn: (bookingId) => postParsed(`/bookings/${bookingId}/pay`, {}, paymentIntentSchema),
+    mutationFn: (bookingId) =>
+      postParsed(`/bookings/${bookingId}/pay`, payRequestBody(), paymentIntentSchema),
   });
+}
+
+/**
+ * The pay request. On Android it asks for the hosted checkout (Stripe) to hand the buyer back
+ * to this app instead of leaving them on the website (see ./app-return.ts). A fixed value, never
+ * a URL: where the app is lives in the server's configuration. An API that does not offer app
+ * return (or has it switched off) ignores it and pays exactly as before.
+ */
+export function payRequestBody(os: string = Platform.OS): { returnTo?: 'app' } {
+  return os === 'android' ? { returnTo: 'app' } : {};
 }
 
 /**
@@ -209,19 +222,32 @@ export async function followPaymentAction(
     return { kind: 'unsupported', reason: 'The payment link was not a secure web address.' };
   }
 
-  const result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
+  // While the browser is open, a return link for this booking is the checkout's to handle;
+  // the router leaves it alone (app-return.ts, routeForIncomingLink).
+  setAwaitingCheckoutReturn(bookingId ?? null);
+  let result: WebBrowser.WebBrowserAuthSessionResult;
+  try {
+    result = await WebBrowser.openAuthSessionAsync(url, returnUrl);
+  } finally {
+    setAwaitingCheckoutReturn(null);
+  }
   // 'success' means the browser handed control back via returnUrl. It does NOT mean the
   // payment succeeded — only the API's booking status can say that, which is why the
-  // checkout screen re-reads the booking rather than trusting this.
-  return result.type === 'success' ? { kind: 'completed' } : { kind: 'dismissed' };
+  // checkout screen re-reads the booking rather than trusting this. A return through the
+  // checkout's cancel page is a buyer who left without paying: the caller asks the server and
+  // says "not completed" unless the server says otherwise.
+  if (result.type !== 'success') return { kind: 'dismissed' };
+  return isCancelReturn(result.url) ? { kind: 'dismissed' } : { kind: 'completed' };
 }
 
 /**
- * Where a hosted payment page should send the user back to.
+ * What the checkout's browser session waits for: the website hands a hosted checkout back as
+ * `etickets://checkout/return?booking=<id>` or `.../cancel?...` (app-return.ts), and either
+ * ends the session. The booking id in it is not trusted: the checkout re-reads its own booking.
  *
- * Built with Linking.createURL rather than a hand-written "etickets://…" so it stays
- * correct in Expo Go and in dev builds, where the scheme is not the production one.
+ * Built with Linking.createURL rather than a hand-written "etickets://" so it follows the
+ * app's configured scheme.
  */
-export function paymentReturnUrl(bookingId: string): string {
-  return Linking.createURL(`/booking/${bookingId}`);
+export function paymentReturnUrl(): string {
+  return Linking.createURL('checkout/');
 }

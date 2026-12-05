@@ -20,20 +20,21 @@ image QA tested is not the image production runs.
 `ETG_PUBLIC_<KEY>` overrides it. Nothing changes for an environment that sets nothing new.
 
 **Only public values.** The served keys are an allowlist (`API_URL`, `APP_ENV`, `SITE_URL`,
-`ORGANIZER_URL`, `ADMIN_URL`, `STOREFRONT_URL`, `APP_RETURN_SCHEME`). All are already in every
+`ORGANIZER_URL`, `ADMIN_URL`, `STOREFRONT_URL`, `APP_RETURN_SCHEME`, `APP_RETURN_SCHEME_ANDROID`). All are already in every
 bundle today. URL keys must be absolute http(s) without credentials, `APP_ENV` a plain word;
 anything else is dropped and the build value used. The JSON is escaped for a script context.
 
 ## What reads the runtime value now
 
-| Value               | Where                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `API_URL`           | every request in `web-kit` (`apiUrl()`), admin fee policies, storefront sitemap and event/film metadata |
-| `ORGANIZER_URL`     | storefront links and handoff to the organizer console (`organizerUrl()`)                                |
-| `ADMIN_URL`         | storefront and organizer console links to the admin console                                             |
-| `STOREFRONT_URL`    | organizer console links to the storefront                                                               |
-| `APP_ENV`           | storefront test-environment marker and footer build id                                                  |
-| `APP_RETURN_SCHEME` | hosted-checkout return to the native app                                                                |
+| Value                       | Where                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `API_URL`                   | every request in `web-kit` (`apiUrl()`), admin fee policies, storefront sitemap and event/film metadata |
+| `ORGANIZER_URL`             | storefront links and handoff to the organizer console (`organizerUrl()`)                                |
+| `ADMIN_URL`                 | storefront and organizer console links to the admin console                                             |
+| `STOREFRONT_URL`            | organizer console links to the storefront                                                               |
+| `APP_ENV`                   | storefront test-environment marker and footer build id                                                  |
+| `APP_RETURN_SCHEME`         | hosted-checkout return to the native app                                                                |
+| `APP_RETURN_SCHEME_ANDROID` | hosted-checkout return to the Android app (used when the browser is on Android)                         |
 
 `API_URL` (the constant) is still exported with the build value for compatibility.
 

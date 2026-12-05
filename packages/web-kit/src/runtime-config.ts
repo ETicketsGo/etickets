@@ -27,6 +27,7 @@ export const RUNTIME_CONFIG_KEYS = [
   'ADMIN_URL',
   'STOREFRONT_URL',
   'APP_RETURN_SCHEME',
+  'APP_RETURN_SCHEME_ANDROID',
 ] as const;
 
 export type RuntimeConfigKey = (typeof RUNTIME_CONFIG_KEYS)[number];
@@ -59,7 +60,9 @@ export function cleanRuntimeValue(key: RuntimeConfigKey, raw: unknown): string |
     }
   }
   if (key === 'APP_ENV') return /^[A-Za-z_]{1,32}$/.test(v) ? v : undefined;
-  if (key === 'APP_RETURN_SCHEME') return /^[a-z][a-z0-9+.-]{0,40}$/.test(v) ? v : undefined;
+  if (key === 'APP_RETURN_SCHEME' || key === 'APP_RETURN_SCHEME_ANDROID') {
+    return /^[a-z][a-z0-9+.-]{0,40}$/.test(v) ? v : undefined;
+  }
   return undefined;
 }
 
