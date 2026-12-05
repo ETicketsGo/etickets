@@ -12,6 +12,7 @@ import { quietBootLogger } from './common/quiet-boot-logger';
 import { applyHttpTimeouts, resolveHttpTimeouts } from './common/http-timeouts';
 import { swaggerVisibility } from './common/swagger-visibility';
 import { environmentConsistency } from './common/environment-consistency';
+import { configureRequestLimits } from './common/request-limits';
 
 async function bootstrap(): Promise<void> {
   // Before anything connects: a process whose APP_ENV disagrees with the platform would use
@@ -32,6 +33,8 @@ async function bootstrap(): Promise<void> {
   const prefix = config.get<string>('API_GLOBAL_PREFIX', 'api');
   app.setGlobalPrefix(prefix);
   app.use(helmet());
+  // Explicit body limits + shape guard, before any route or schema (common/request-limits.ts).
+  configureRequestLimits(app);
 
   // Behind a managed load balancer / reverse proxy (Railway, ALB, nginx) the real client IP is in
   // X-Forwarded-For. Trust the first proxy hop so the rate limiter (ThrottlerGuard) and request

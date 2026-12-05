@@ -26,7 +26,14 @@ export const submitFeedbackSchema = z
     subject: z.string().trim().max(160).optional(),
     message: z.string().trim().min(1).max(4000),
     rating: z.number().int().min(1).max(5).optional(),
-    metadata: z.record(z.any()).optional(),
+    // Flat, small context only (no client sends it today): never a free-form tree.
+    metadata: z
+      .record(
+        z.string().max(100),
+        z.union([z.string().max(500), z.number(), z.boolean(), z.null()]),
+      )
+      .refine((r) => Object.keys(r).length <= 30, { message: 'At most 30 entries.' })
+      .optional(),
     /*
       The booking a complaint is about, where there is one.
 

@@ -173,7 +173,7 @@ export const generateSeatMapSchema = z.object({
           .array(
             z.object({
               rowLabel: z.string().trim().min(1).max(4),
-              seats: z.array(z.number().int().min(1)).min(1),
+              seats: z.array(z.number().int().min(1)).min(1).max(500),
               kind: z.enum(['WHEELCHAIR', 'COMPANION', 'GAP']),
             }),
           )
@@ -406,7 +406,10 @@ export const updateSeatLayoutSchema = z.object({
          * This is how a wheelchair bay or an aisle gap is expressed without inventing a
          * second, richer seat-map format that the generator cannot produce.
          */
-        seatKinds: z.record(z.enum(['SEAT', 'GAP', 'WHEELCHAIR', 'COMPANION'])).optional(),
+        seatKinds: z
+          .record(z.enum(['SEAT', 'GAP', 'WHEELCHAIR', 'COMPANION']))
+          .refine((r) => Object.keys(r).length <= 5000, { message: 'At most 5000 entries.' })
+          .optional(),
       }),
     )
     .min(1)
