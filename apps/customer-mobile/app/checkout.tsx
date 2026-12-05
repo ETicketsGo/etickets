@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@/components/screen';
@@ -9,6 +9,7 @@ import { BookingBar } from '@/components/booking-bar';
 import { palette } from '@/theme';
 import { ErrorState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
+import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
@@ -89,6 +90,25 @@ export default function CheckoutScreen() {
 
   const createBooking = useCreateBooking();
   const startPayment = useStartPayment();
+
+  /*
+    The discount code is the last field on the screen. Under Android's edge-to-edge layout
+    the window is not resized for the keyboard (see use-keyboard-height.ts), so on an
+    Android 16 emulator the field and "Apply code" sat behind the keyboard while the buyer
+    typed. While it has focus, the list gets a keyboard-high spacer and scrolls the field
+    into view.
+  */
+  const scrollRef = useRef<ScrollView>(null);
+  const couponTop = useRef(0);
+  const [couponFocused, setCouponFocused] = useState(false);
+  const keyboard = useKeyboardHeight(Platform.OS === 'android');
+  useEffect(() => {
+    if (!couponFocused || keyboard === 0) return;
+    const frame = requestAnimationFrame(() =>
+      scrollRef.current?.scrollTo({ y: Math.max(0, couponTop.current - 24), animated: true }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [couponFocused, keyboard]);
   const booking = createBooking.data;
   const quote = useQuote(params.sessionId, items, couponCode);
   const couponRejected = Boolean(couponCode) && quote.data?.coupon?.applied === false;
@@ -244,6 +264,7 @@ Your tickets are still held for a few minutes. You can try again.`
       {!online ? <OfflineBanner /> : null}
 
       <ScrollView
+        ref={scrollRef}
         contentContainerClassName="gap-7 px-4 pb-8 pt-2"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
@@ -334,7 +355,12 @@ Your tickets are still held for a few minutes. You can try again.`
           ) : null}
         </View>
 
-        <View className="gap-3">
+        <View
+          className="gap-3"
+          onLayout={(e) => {
+            couponTop.current = e.nativeEvent.layout.y;
+          }}
+        >
           <Field
             label="Discount code"
             placeholder="Optional"
@@ -342,6 +368,8 @@ Your tickets are still held for a few minutes. You can try again.`
             onChangeText={setCouponInput}
             autoCapitalize="characters"
             autoCorrect={false}
+            onFocus={() => setCouponFocused(true)}
+            onBlur={() => setCouponFocused(false)}
             // The code is fixed into the booking when seats are held.
             editable={!booking && !paying}
             error={couponRejected ? 'This code does not apply to these tickets.' : undefined}
@@ -412,6 +440,9 @@ Your tickets are still held for a few minutes. You can try again.`
             </Text>
           </View>
         )}
+
+        {/* Room to scroll the discount code above the keyboard (Android only; 0 otherwise). */}
+        {couponFocused && keyboard > 0 ? <View style={{ height: keyboard }} /> : null}
       </ScrollView>
 
       <BookingBar>
