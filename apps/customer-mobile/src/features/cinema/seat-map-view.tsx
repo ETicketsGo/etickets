@@ -10,7 +10,14 @@ import Animated, {
 import { useTheme } from '@/theme';
 import { Text, haptics } from '@/ui';
 import { seatStyle, SEAT_STATE_LABEL } from './seat-colors';
-import { isSelectable, seatName, seatVisualState, type SeatMap, type Seat } from './schema';
+import {
+  focalLabel,
+  isSelectable,
+  seatName,
+  seatVisualState,
+  type SeatMap,
+  type Seat,
+} from './schema';
 
 /**
  * The graphical seat map: pinch to zoom, drag to pan, tap to select.
@@ -150,12 +157,12 @@ export function SeatMapView({
           </Text>
         ) : null}
         <Animated.View style={mapStyle} className="items-center gap-5">
-          {/* Screen indicator — the map is meaningless without knowing which way the
-              audience faces. */}
+          {/* Screen or stage indicator — the map is meaningless without knowing which
+              way the audience faces. A play or a concert has a stage, not a screen. */}
           <View className="items-center gap-1" style={{ width: rowWidth }}>
             <View className="h-1 w-3/5 rounded-full bg-gold-on-ink" />
             <Text variant="eyebrow" tone="goldOnStage">
-              Screen
+              {focalLabel(map.focal)}
             </Text>
           </View>
 
