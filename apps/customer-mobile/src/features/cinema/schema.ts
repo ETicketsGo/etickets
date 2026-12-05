@@ -59,7 +59,24 @@ export const seatMapSchema = z.object({
   sessionId: z.string(),
   categories: z.array(seatCategorySchema),
   sections: z.array(seatSectionSchema),
+  /**
+   * What the audience faces: a cinema SCREEN, a stage (STAGE_END, STAGE_THRUST, ...), a
+   * FIELD. Optional and a plain string, so an older API or a new kind cannot fail the
+   * parse; `focalLabel` decides what to show.
+   */
+  focal: z.object({ kind: z.string() }).nullish(),
 });
+
+/**
+ * The word over the seat map, with the website's rule: a field says Field, any other
+ * known focal point that is not a cinema screen is a stage, and no focal point at all
+ * keeps the cinema default.
+ */
+export function focalLabel(focal: { kind: string } | null | undefined): string {
+  if (!focal || focal.kind === 'SCREEN') return 'Screen';
+  if (focal.kind === 'FIELD') return 'Field';
+  return 'Stage';
+}
 
 /**
  * One block on a large venue's overview. No rows — that is the point of the overview.
