@@ -62,7 +62,11 @@ const EXTERNAL_PAYOUT_BODY = z.object({
  */
 const SETTINGS_BODY = z.object({
   holdDays: z.number().int().min(0).max(30).nullable().optional(),
-  minPayoutMinor: z.record(z.number().int().min(0)).nullable().optional(),
+  minPayoutMinor: z
+    .record(z.number().int().min(0))
+    .refine((r) => Object.keys(r).length <= 50, { message: 'At most 50 entries.' })
+    .nullable()
+    .optional(),
   autoGenerate: z.boolean().nullable().optional(),
   runFrequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).nullable().optional(),
   runAnchorDay: z.number().int().min(1).max(28).nullable().optional(),
