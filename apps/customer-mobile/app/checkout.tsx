@@ -12,7 +12,7 @@ import { useOnline } from '@/hooks/use-online';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
-import { messageForError } from '@/services/errors';
+import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
 import {
   followPaymentAction,
@@ -214,7 +214,7 @@ Your tickets are still held for a few minutes. You can try again.`
           : 'Your tickets are still held for a few minutes. You can try again.',
       );
     } catch (err) {
-      Alert.alert('Something went wrong', messageForError(err));
+      Alert.alert(paymentErrorTitle(err), messageForError(err));
     } finally {
       inFlight.current = false;
       setPaying(false);

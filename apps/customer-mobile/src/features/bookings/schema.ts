@@ -75,6 +75,27 @@ export function ticketCount(booking: Pick<BookingDetail, 'items' | 'tickets'>): 
   return ordered > 0 ? ordered : booking.tickets.length;
 }
 
+/**
+ * The word in front of a booking's amount: "Paid" only when money actually moved.
+ *
+ * The screen used `pending ? 'Total' : 'Paid'`, so a hold that was released or lapsed
+ * without payment read "Paid Rs 1,440.24" (seen on QA, 2026-12-05). The payment's own
+ * status decides; without one (an older API), a confirmed or refunded booking is the
+ * only proof of a charge. A free booking has nothing paid, so it says "Total".
+ */
+export function amountLabel(
+  booking: Pick<BookingDetail, 'status' | 'payment' | 'totalMinor'>,
+): 'Paid' | 'Total' {
+  if (booking.totalMinor <= 0) return 'Total';
+  const moved = ['SUCCEEDED', 'REFUNDED', 'PARTIALLY_REFUNDED'];
+  if (booking.payment) {
+    return moved.includes(booking.payment.status.toUpperCase()) ? 'Paid' : 'Total';
+  }
+  return ['CONFIRMED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(booking.status.toUpperCase())
+    ? 'Paid'
+    : 'Total';
+}
+
 export const bookingPageSchema = z.object({
   data: z.array(bookingSchema),
   meta: paginationMetaSchema,

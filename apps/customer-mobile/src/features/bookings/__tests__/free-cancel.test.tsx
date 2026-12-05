@@ -11,6 +11,9 @@ import type { BookingDetail } from '../schema';
  * "Ask for a refund ... the money goes back the way you paid" and demanded a reason.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// The first render compiles the whole booking screen; on a shared CI runner that alone took
+// just over Jest's 5 s default (PR 716 run 47515067371). The assertions do not wait on time.
+jest.setTimeout(20_000);
 
 const mockPost = jest.fn(async (_path: string, _body: unknown) => ({}));
 jest.mock('@/services/api-client', () => ({
