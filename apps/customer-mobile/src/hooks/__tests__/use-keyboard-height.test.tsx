@@ -37,9 +37,12 @@ describe('useKeyboardHeight', () => {
   });
 
   it('listens to nothing while inactive and cleans up when it stops', async () => {
-    const { rerender, result } = await renderHook(({ on }) => useKeyboardHeight(on), {
-      initialProps: { on: false },
-    });
+    const { rerender, result } = await renderHook(
+      ({ on }: { on: boolean }) => useKeyboardHeight(on),
+      {
+        initialProps: { on: false },
+      },
+    );
     expect(listeners.size).toBe(0);
     await rerender({ on: true });
     expect(listeners.size).toBe(2);
