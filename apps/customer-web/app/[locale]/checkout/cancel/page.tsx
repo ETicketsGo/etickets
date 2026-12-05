@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { XCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { brandButtonClasses } from '@eticketsgo/web-kit';
@@ -26,11 +26,14 @@ function CheckoutCancel() {
   const params = useSearchParams();
   const bookingId = params.get('booking');
   // A checkout opened from the native app goes back to the app; this page is the fallback.
-  const appUrl = appReturnUrl(params, 'cancel');
+  // Worked out in the browser (it depends on the browser's platform).
+  const [appUrl, setAppUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (appUrl) window.location.replace(appUrl);
-  }, [appUrl]);
+    const toApp = appReturnUrl(params, 'cancel');
+    setAppUrl(toApp);
+    if (toApp) window.location.replace(toApp);
+  }, [params]);
 
   return (
     <BrandCenteredPage>
@@ -46,7 +49,14 @@ function CheckoutCancel() {
           <p className={BRAND_LEAD}>{r('cancelledBody')}</p>
         </div>
         <div className="flex flex-col gap-3">
-          {bookingId && (
+          {/* From the app: back to the app, where the held booking can be paid. The
+              website's payment page cannot open a booking that belongs to the app's session. */}
+          {appUrl && (
+            <a href={appUrl} className={`${brandButtonClasses('primary', 'lg')} w-full`}>
+              {r('openApp')}
+            </a>
+          )}
+          {bookingId && !appUrl && (
             <Link
               href={`/booking/${bookingId}/payment`}
               className={`${brandButtonClasses('primary', 'lg')} w-full`}
@@ -56,7 +66,7 @@ function CheckoutCancel() {
           )}
           <Link
             href="/events"
-            className={`${brandButtonClasses(bookingId ? 'secondary' : 'primary', 'lg')} w-full`}
+            className={`${brandButtonClasses(bookingId || appUrl ? 'secondary' : 'primary', 'lg')} w-full`}
           >
             {n('browseEvents')}
           </Link>

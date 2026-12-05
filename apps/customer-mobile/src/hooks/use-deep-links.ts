@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react';
 import * as Linking from 'expo-linking';
-import { useRouter } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import { env } from '@/services/env';
 import { resolveDeepLink, targetToHref } from '@/services/deep-links';
 import { useAuth } from '@/hooks/use-auth';
+import { isAwaitedCheckoutReturn } from '@/features/checkout/app-return';
 
 /**
  * Handles URLs that open the app.
@@ -22,6 +23,9 @@ import { useAuth } from '@/hooks/use-auth';
 export function useDeepLinks() {
   const router = useRouter();
   const { isAuthenticated, status } = useAuth();
+  /** Whether the sign-in screens are showing. A held link waits until they have closed. */
+  const inAuth = useSegments()[0] === '(auth)';
+  const wasInAuth = useRef(inAuth);
 
   /** A link that arrived while signed out and needs a session. Replayed after sign-in. */
   const pending = useRef<ReturnType<typeof targetToHref> | null>(null);
@@ -45,7 +49,10 @@ export function useDeepLinks() {
 
   useEffect(() => {
     const handle = (url: string | null) => {
-      if (!url || handled.current === url) return;
+      if (!url) return;
+      // Checkout is waiting on the browser for this booking and handles the result itself.
+      if (isAwaitedCheckoutReturn(url)) return;
+      if (handled.current === url) return;
       handled.current = url;
 
       const resolution = resolveDeepLink(url, env.webHost);
@@ -79,11 +86,25 @@ export function useDeepLinks() {
     return () => sub.remove();
   }, [router]);
 
-  // Replay a held link once a session exists.
+  /**
+   * Replay a held link once a session exists AND sign-in has closed.
+   *
+   * It used to replace the screen as soon as the session existed. The sign-in screen then
+   * closed itself with router.back(), which removed the screen just opened: a signed-out buyer
+   * coming back from Stripe signed in and landed on Home. Seen on an Android 16 emulator.
+   * Pushed, not replaced, so Back returns to where they were. Closing sign-in without signing
+   * in drops the link, so it cannot fire later out of nowhere.
+   */
   useEffect(() => {
-    if (status !== 'authenticated' || !pending.current) return;
-    const href = pending.current;
-    pending.current = null;
-    router.replace(href as never);
-  }, [status, router]);
+    const closedAuth = wasInAuth.current && !inAuth;
+    wasInAuth.current = inAuth;
+    if (!pending.current || inAuth) return;
+    if (status === 'authenticated') {
+      const href = pending.current;
+      pending.current = null;
+      router.push(href as never);
+    } else if (closedAuth) {
+      pending.current = null;
+    }
+  }, [status, inAuth, router]);
 }

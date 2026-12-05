@@ -196,3 +196,28 @@ describe('payment return', () => {
     });
   });
 });
+
+describe('hosted checkout return (Stripe on Android)', () => {
+  const id = 'cmxax6n950005f5cmxnezk32w';
+
+  it.each(['return', 'cancel'])('opens the booking for checkout/%s, behind sign-in', (kind) => {
+    expect(resolveDeepLink(`etickets://checkout/${kind}?booking=${id}`)).toEqual({
+      status: 'ok',
+      target: { kind: 'booking', bookingId: id },
+      requiresAuth: true,
+    });
+  });
+
+  it.each([
+    'etickets://checkout/return',
+    'etickets://checkout/return?booking=',
+    'etickets://checkout/return?booking=..%2Fadmin',
+    'etickets://checkout/return?booking=bk_1',
+    `etickets://checkout/return?booking=${'a'.repeat(65)}`,
+    `etickets://checkout/paid?booking=${id}`,
+    `etickets://checkout/return/extra?booking=${id}`,
+    'etickets://checkout',
+  ])('falls back to home for %s', (url) => {
+    expect(resolveDeepLink(url)).toMatchObject({ status: 'unknown', target: { kind: 'home' } });
+  });
+});

@@ -1,4 +1,5 @@
-import { followPaymentAction } from '../api';
+import { followPaymentAction, payRequestBody } from '../api';
+import { isAwaitedCheckoutReturn, RETURN_GRACE_MS } from '../app-return';
 import type { PaymentIntent } from '../schema';
 
 /**
@@ -90,6 +91,65 @@ describe('followPaymentAction', () => {
     expect(result).toEqual({ kind: 'dismissed' });
   });
 
+  it('treats a return through the checkout cancel page as not completed', async () => {
+    mockOpenAuthSession.mockResolvedValue({
+      type: 'success',
+      url: 'etickets://checkout/cancel?booking=bk_1',
+    });
+    const result = await followPaymentAction(
+      intent('https://checkout.stripe.com/c/pay/cs_test_123'),
+      'etickets://checkout/',
+      'bk_1',
+    );
+    expect(result).toEqual({ kind: 'dismissed' });
+  });
+
+  it('treats a return through the success page as finished (the server still decides)', async () => {
+    mockOpenAuthSession.mockResolvedValue({
+      type: 'success',
+      url: 'etickets://checkout/return?booking=bk_1',
+    });
+    const result = await followPaymentAction(
+      intent('https://checkout.stripe.com/c/pay/cs_test_123'),
+      'etickets://checkout/',
+      'bk_1',
+    );
+    expect(result).toEqual({ kind: 'completed' });
+  });
+
+  it('claims the return link while the browser is open, and briefly after', async () => {
+    const back = 'etickets://checkout/return?booking=bk_1';
+    let claimedWhileOpen = false;
+    mockOpenAuthSession.mockImplementation(async () => {
+      claimedWhileOpen = isAwaitedCheckoutReturn(back);
+      return { type: 'success', url: back };
+    });
+    await followPaymentAction(
+      intent('https://checkout.stripe.com/x'),
+      'etickets://checkout/',
+      'bk_1',
+    );
+    // While waiting: the checkout handles it, nothing else navigates.
+    expect(claimedWhileOpen).toBe(true);
+    // A link delivered just after the browser closed is still the checkout's.
+    expect(isAwaitedCheckoutReturn(back)).toBe(true);
+    // Opened again later: the deep-link handler takes it to the booking.
+    expect(isAwaitedCheckoutReturn(back, Date.now() + RETURN_GRACE_MS + 1)).toBe(false);
+  });
+
+  it('releases the claim when the browser fails to open', async () => {
+    mockOpenAuthSession.mockRejectedValue(new Error('no browser'));
+    await expect(
+      followPaymentAction(intent('https://checkout.stripe.com/x'), 'etickets://checkout/', 'bk_1'),
+    ).rejects.toThrow('no browser');
+    expect(
+      isAwaitedCheckoutReturn(
+        'etickets://checkout/return?booking=bk_1',
+        Date.now() + RETURN_GRACE_MS + 1,
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     ['http://insecure.example.com/pay', 'plain http'],
     ['javascript:alert(1)', 'a script URL'],
@@ -101,6 +161,11 @@ describe('followPaymentAction', () => {
     expect(result.kind).toBe('unsupported');
     expect(mockOpenAuthSession).not.toHaveBeenCalled();
     expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('asks for the return to the app on Android only, as a fixed value', () => {
+    expect(payRequestBody('android')).toEqual({ returnTo: 'app' });
+    expect(payRequestBody('ios')).toEqual({});
   });
 
   it('reports unsupported when the provider returned no action at all', async () => {

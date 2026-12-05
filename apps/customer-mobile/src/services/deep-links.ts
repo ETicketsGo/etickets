@@ -161,6 +161,22 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
       };
     }
 
+    case 'checkout': {
+      // The hosted checkout's way back (Stripe on Android): checkout/return|cancel?booking=<id>.
+      // It opens the booking, which reads the payment status from the server; the link itself
+      // proves nothing. Any other checkout link is not one we send.
+      if (rest.length !== 1 || (rest[0] !== 'return' && rest[0] !== 'cancel')) {
+        return unknown('Checkout link was not a return link');
+      }
+      const id = idSchema.safeParse(params.get('booking') ?? '');
+      if (!id.success) return unknown('Checkout return had no valid booking id');
+      return {
+        status: 'ok',
+        target: { kind: 'booking', bookingId: id.data },
+        requiresAuth: true,
+      };
+    }
+
     case 'tickets':
       return { status: 'ok', target: { kind: 'tickets' }, requiresAuth: true };
 

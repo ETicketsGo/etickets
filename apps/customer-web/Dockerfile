@@ -23,6 +23,9 @@ ARG NEXT_PUBLIC_APP_ENV=
 ARG NEXT_PUBLIC_ADMIN_URL=
 # The native app's return scheme (etgnative-qa in QA). Empty = no app return (production).
 ARG NEXT_PUBLIC_APP_RETURN_SCHEME=
+# The Android app's return scheme (etickets). Empty = no app return on Android. Read at run
+# time too (runtime-config), so a service variable is enough.
+ARG NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID=
 
 # ---------- Stage 1: deps ----------
 FROM node:24.22.2-alpine AS deps
@@ -52,6 +55,7 @@ ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_APP_ENV
 ARG NEXT_PUBLIC_ADMIN_URL
 ARG NEXT_PUBLIC_APP_RETURN_SCHEME
+ARG NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
 # Report-only Content-Security-Policy is baked into the build (next.config headers): on only where set.
 ARG CSP_REPORT_ONLY=
@@ -63,6 +67,7 @@ ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
 ENV NEXT_PUBLIC_APP_ENV=${NEXT_PUBLIC_APP_ENV}
 ENV NEXT_PUBLIC_ADMIN_URL=${NEXT_PUBLIC_ADMIN_URL}
 ENV NEXT_PUBLIC_APP_RETURN_SCHEME=${NEXT_PUBLIC_APP_RETURN_SCHEME}
+ENV NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID=${NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY . .

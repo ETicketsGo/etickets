@@ -34,6 +34,8 @@ describe('what may be served', () => {
     expect(cleanRuntimeValue('APP_ENV', 'QA</script>')).toBeUndefined();
     expect(cleanRuntimeValue('APP_RETURN_SCHEME', 'etgnative-qa')).toBe('etgnative-qa');
     expect(cleanRuntimeValue('APP_RETURN_SCHEME', 'https://x')).toBeUndefined();
+    expect(cleanRuntimeValue('APP_RETURN_SCHEME_ANDROID', 'etickets')).toBe('etickets');
+    expect(cleanRuntimeValue('APP_RETURN_SCHEME_ANDROID', 'javascript:x')).toBeUndefined();
   });
 });
 
