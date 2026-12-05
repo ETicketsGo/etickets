@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { SetupPendingNotice, isSetupUnconfirmed, useSetupPending } from './setup-pending';
 import { useParams } from 'next/navigation';
 import { useRouter } from '@/i18n/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -211,6 +212,7 @@ function AccountPayment() {
   const router = useRouter();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const setupPending = useSetupPending();
   /*
     Payments not being available yet is STATE, not an error message - the same distinction the
     cancel button below already makes.
@@ -321,6 +323,7 @@ function AccountPayment() {
   const countdown = useCountdown(booking?.holdExpiresAt);
 
   const pay = useMutation({
+    onMutate: () => setupPending.end(),
     mutationFn: async () => {
       /*
         Too little hold left to pay: the gateway is not opened. An order opened now could be
@@ -396,7 +399,14 @@ function AccountPayment() {
                 // the server for a few minutes even if the booking has ended meanwhile.
                 router.push(`/booking/${id}/confirmation?paid=1`);
               } catch {
-                setError(k('verifyFailed'));
+                /*
+                  The provider told the browser the payment went through; only our check of its
+                  signature failed to answer. Saying "could not verify" here read as a failed
+                  payment. The signed webhook is what confirms a booking, and the confirmation
+                  page keeps asking the server for it, so the buyer goes there either way.
+                */
+                qc.invalidateQueries({ queryKey: ['booking', id] });
+                router.push(`/booking/${id}/confirmation?paid=1`);
               }
             })();
           },
@@ -440,12 +450,12 @@ function AccountPayment() {
     },
     onError: (err: unknown) => {
       /*
-        The provider has not confirmed whether it opened a payment for this booking yet. Nothing
-        was charged and nothing new is opened until it is known, so Pay stays available and the
-        buyer is asked to press it again shortly - never the "payments unavailable" notice.
+        The provider has not confirmed whether it opened a payment for this booking yet: state,
+        not failure, and Pay rests for a moment (see setup-pending.tsx).
       */
-      if ((err as { code?: string } | null)?.code === 'PAYMENT_SETUP_UNCONFIRMED') {
-        setError(k('setupUnconfirmed'));
+      if (isSetupUnconfirmed(err)) {
+        setError(null);
+        setupPending.begin();
         return;
       }
       /*
@@ -753,6 +763,8 @@ function AccountPayment() {
             </p>
           )}
 
+          {setupPending.shown && <SetupPendingNotice />}
+
           {expired ? (
             <div className="mt-5 space-y-3 text-center">
               {/* Money that arrived after the hold: what became of it, before anything else. */}
@@ -773,16 +785,24 @@ function AccountPayment() {
                 size="lg"
                 className="w-full"
                 aria-busy={pay.isPending || undefined}
-                disabled={pay.isPending || paymentsActivating}
-                aria-describedby={paymentsActivating ? 'payment-blocked-notice' : undefined}
+                disabled={pay.isPending || paymentsActivating || setupPending.resting}
+                aria-describedby={
+                  paymentsActivating
+                    ? 'payment-blocked-notice'
+                    : setupPending.shown
+                      ? 'setup-pending-notice'
+                      : undefined
+                }
                 data-testid="pay-button"
                 onClick={() => pay.mutate()}
               >
                 {pay.isPending
                   ? k('processing')
-                  : k('payAmount', {
-                      amount: money(booking.totalMinor, booking.currency, undefined, digits),
-                    })}
+                  : setupPending.resting
+                    ? k('setupRetryIn', { seconds: setupPending.secondsLeft })
+                    : k('payAmount', {
+                        amount: money(booking.totalMinor, booking.currency, undefined, digits),
+                      })}
               </BrandButton>
               <p className="flex items-start gap-2 text-brand-meta text-brand-ink-3">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -888,6 +908,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
   const router = useRouter();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const setupPending = useSetupPending();
   /*
     The same declared state as the signed-in view above, because a guest reaches the same refusal.
 
@@ -926,6 +947,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
   const countdown = useCountdown(view?.holdExpiresAt ?? undefined);
 
   const pay = useMutation({
+    onMutate: () => setupPending.end(),
     mutationFn: async () => {
       if (holdSecondsLeft(view?.holdExpiresAt) < MIN_SECONDS_TO_PAY) throw holdTooShort();
       const payResult = await api.payGuestBooking(id, anonSession);
@@ -999,6 +1021,12 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
       router.push(`/booking/${id}/confirmation`);
     },
     onError: (err: unknown) => {
+      // The provider's answer is not known yet: state, not a failure. See the signed-in view.
+      if (isSetupUnconfirmed(err)) {
+        setError(null);
+        setupPending.begin();
+        return;
+      }
       // No gateway can take this currency yet: state, not a failure. See the signed-in view.
       if (block.fromError(err)) {
         setError(null);
@@ -1137,6 +1165,8 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
             </p>
           )}
 
+          {setupPending.shown && <SetupPendingNotice />}
+
           {expired ? (
             <div className="mt-5 space-y-3 text-center">
               {/* Money that arrived after the hold: what became of it, before anything else. */}
@@ -1157,14 +1187,22 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
                 size="lg"
                 className="w-full"
                 aria-busy={pay.isPending || undefined}
-                disabled={pay.isPending || paymentsActivating}
-                aria-describedby={paymentsActivating ? 'payment-blocked-notice' : undefined}
+                disabled={pay.isPending || paymentsActivating || setupPending.resting}
+                aria-describedby={
+                  paymentsActivating
+                    ? 'payment-blocked-notice'
+                    : setupPending.shown
+                      ? 'setup-pending-notice'
+                      : undefined
+                }
                 data-testid="pay-button"
                 onClick={() => pay.mutate()}
               >
                 {pay.isPending
                   ? k('processing')
-                  : k('payAmount', { amount: money(view.totals.totalMinor, view.currency) })}
+                  : setupPending.resting
+                    ? k('setupRetryIn', { seconds: setupPending.secondsLeft })
+                    : k('payAmount', { amount: money(view.totals.totalMinor, view.currency) })}
               </BrandButton>
               <p className="flex items-start gap-2 text-brand-meta text-brand-ink-3">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />

@@ -49,7 +49,7 @@ const POLL_MS = 250;
 export function setupUnconfirmed(bookingId: string): AppException {
   return new AppException(
     ErrorCodes.PAYMENT_SETUP_UNCONFIRMED,
-    'We are still confirming your payment set-up with the payment provider. You have not been charged. Please try again in a minute.',
+    'We are still confirming your payment set-up with the payment provider. No payment window was opened, so no new payment has started. Please try again in a minute.',
     HttpStatus.SERVICE_UNAVAILABLE,
     { bookingId },
   );
