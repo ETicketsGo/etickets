@@ -1,5 +1,5 @@
 import { followPaymentAction, payRequestBody } from '../api';
-import { routeForIncomingLink } from '../app-return';
+import { isAwaitedCheckoutReturn, RETURN_GRACE_MS } from '../app-return';
 import type { PaymentIntent } from '../schema';
 
 /**
@@ -117,23 +117,24 @@ describe('followPaymentAction', () => {
     expect(result).toEqual({ kind: 'completed' });
   });
 
-  it('claims the return link only while the browser is open', async () => {
-    let routedWhileOpen: string | null = 'unset';
+  it('claims the return link while the browser is open, and briefly after', async () => {
+    const back = 'etickets://checkout/return?booking=bk_1';
+    let claimedWhileOpen = false;
     mockOpenAuthSession.mockImplementation(async () => {
-      routedWhileOpen = routeForIncomingLink('etickets://checkout/return?booking=bk_1', false);
-      return { type: 'success', url: 'etickets://checkout/return?booking=bk_1' };
+      claimedWhileOpen = isAwaitedCheckoutReturn(back);
+      return { type: 'success', url: back };
     });
     await followPaymentAction(
       intent('https://checkout.stripe.com/x'),
       'etickets://checkout/',
       'bk_1',
     );
-    // While waiting: the checkout handles it, the router opens nothing.
-    expect(routedWhileOpen).toBeNull();
-    // Afterwards (the same link opened again): straight to the booking.
-    expect(routeForIncomingLink('etickets://checkout/return?booking=bk_1', false)).toBe(
-      '/booking/bk_1',
-    );
+    // While waiting: the checkout handles it, nothing else navigates.
+    expect(claimedWhileOpen).toBe(true);
+    // A link delivered just after the browser closed is still the checkout's.
+    expect(isAwaitedCheckoutReturn(back)).toBe(true);
+    // Opened again later: the deep-link handler takes it to the booking.
+    expect(isAwaitedCheckoutReturn(back, Date.now() + RETURN_GRACE_MS + 1)).toBe(false);
   });
 
   it('releases the claim when the browser fails to open', async () => {
@@ -141,9 +142,12 @@ describe('followPaymentAction', () => {
     await expect(
       followPaymentAction(intent('https://checkout.stripe.com/x'), 'etickets://checkout/', 'bk_1'),
     ).rejects.toThrow('no browser');
-    expect(routeForIncomingLink('etickets://checkout/return?booking=bk_1', false)).toBe(
-      '/booking/bk_1',
-    );
+    expect(
+      isAwaitedCheckoutReturn(
+        'etickets://checkout/return?booking=bk_1',
+        Date.now() + RETURN_GRACE_MS + 1,
+      ),
+    ).toBe(false);
   });
 
   it.each([

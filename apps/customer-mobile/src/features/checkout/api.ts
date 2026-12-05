@@ -223,7 +223,7 @@ export async function followPaymentAction(
   }
 
   // While the browser is open, a return link for this booking is the checkout's to handle;
-  // the router leaves it alone (app-return.ts, routeForIncomingLink).
+  // the deep-link handler leaves it alone (app-return.ts, isAwaitedCheckoutReturn).
   setAwaitingCheckoutReturn(bookingId ?? null);
   let result: WebBrowser.WebBrowserAuthSessionResult;
   try {

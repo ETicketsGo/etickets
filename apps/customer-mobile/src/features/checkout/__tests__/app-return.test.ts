@@ -1,6 +1,9 @@
 import {
   isCancelReturn,
   parseCheckoutReturn,
+  isAwaitedCheckoutReturn,
+  isCheckoutReturnPath,
+  RETURN_GRACE_MS,
   routeForIncomingLink,
   setAwaitingCheckoutReturn,
 } from '../app-return';
@@ -39,35 +42,66 @@ describe('parseCheckoutReturn', () => {
   });
 });
 
-describe('routeForIncomingLink', () => {
-  const back = 'etickets://checkout/return?booking=bk_1';
-
+describe('routeForIncomingLink (the router)', () => {
   it('passes every other link through untouched', () => {
-    const link = 'https://www.eticketsgo.com/events/abc';
-    expect(routeForIncomingLink(link, true)).toBe(link);
-    expect(routeForIncomingLink(link, false)).toBe(link);
+    for (const link of [
+      'https://www.eticketsgo.com/events/abc',
+      'etickets://booking/cmx9abcdef',
+      'etickets://checkout?sessionId=s1',
+      '/checkout',
+    ]) {
+      expect(routeForIncomingLink(link)).toBe(link);
+    }
   });
 
-  it('opens the booking on a cold start (Android closed the app while paying)', () => {
+  it('never opens a checkout return itself, valid or not (the deep-link handler owns it)', () => {
+    for (const link of [
+      'etickets://checkout/return?booking=bk_1',
+      'etickets://checkout/cancel?booking=bk_1',
+      '/checkout/return?booking=bk_1',
+      'etickets://checkout/return',
+      'etickets://checkout/return?booking=a%2F..%2Fb',
+      'etickets://checkout/cancel/',
+    ]) {
+      expect(routeForIncomingLink(link)).toBeNull();
+    }
+  });
+
+  it('knows a return-shaped path from the checkout screen', () => {
+    expect(isCheckoutReturnPath('etickets://checkout/returning')).toBe(false);
+    expect(isCheckoutReturnPath('/checkout')).toBe(false);
+    expect(isCheckoutReturnPath('etickets://checkout/return#x')).toBe(true);
+  });
+});
+
+describe('isAwaitedCheckoutReturn', () => {
+  const back = 'etickets://checkout/return?booking=bk_1';
+  const later = () => Date.now() + RETURN_GRACE_MS + 1;
+
+  it('is true while checkout waits on the browser for that booking', () => {
     setAwaitingCheckoutReturn('bk_1');
-    expect(routeForIncomingLink(back, true)).toBe('/booking/bk_1');
+    expect(isAwaitedCheckoutReturn(back)).toBe(true);
+    expect(isAwaitedCheckoutReturn('etickets://checkout/cancel?booking=bk_1')).toBe(true);
   });
 
-  it('leaves the link to the checkout screen that is waiting for it', () => {
-    setAwaitingCheckoutReturn('bk_1');
-    expect(routeForIncomingLink(back, false)).toBeNull();
-  });
-
-  it('opens the booking when nothing is waiting, or a different booking is', () => {
-    expect(routeForIncomingLink(back, false)).toBe('/booking/bk_1');
+  it('is false for a different booking, or with nothing waiting', () => {
     setAwaitingCheckoutReturn('bk_other');
-    expect(routeForIncomingLink(back, false)).toBe('/booking/bk_1');
+    expect(isAwaitedCheckoutReturn(back, later())).toBe(false);
+    setAwaitingCheckoutReturn(null);
+    expect(isAwaitedCheckoutReturn(back, later())).toBe(false);
   });
 
-  it('sends a cancelled checkout to the booking too, where the hold can be paid', () => {
-    expect(routeForIncomingLink('etickets://checkout/cancel?booking=bk_1', false)).toBe(
-      '/booking/bk_1',
-    );
+  it('still belongs to checkout just after the browser closed (Android foreground race)', () => {
+    const t = 1_000_000;
+    setAwaitingCheckoutReturn('bk_1', t);
+    setAwaitingCheckoutReturn(null, t);
+    expect(isAwaitedCheckoutReturn(back, t + 1_000)).toBe(true);
+    expect(isAwaitedCheckoutReturn(back, t + RETURN_GRACE_MS + 1)).toBe(false);
+  });
+
+  it('is false for links that are not checkout returns', () => {
+    setAwaitingCheckoutReturn('bk_1');
+    expect(isAwaitedCheckoutReturn('etickets://booking/bk_1')).toBe(false);
   });
 });
 

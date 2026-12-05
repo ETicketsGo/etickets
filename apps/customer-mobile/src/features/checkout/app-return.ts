@@ -13,9 +13,10 @@
  *
  * Who handles the link depends on what the app is doing:
  *  - Checkout is waiting on the browser for this booking: the checkout screen does (its browser
- *    session sees the link and re-reads the booking), so the router must not ALSO navigate.
+ *    session sees the link and re-reads the booking), so nothing else may ALSO navigate.
  *  - Anything else (cold start after Android closed the app, or the link opened again later):
- *    go straight to the booking screen, which reads the status from the server.
+ *    the deep-link handler opens the booking screen, which reads the status from the server.
+ *    Exactly one handler navigates: the router itself never opens these links.
  */
 
 const BOOKING_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -46,21 +47,49 @@ export function parseCheckoutReturn(url: string): CheckoutReturn | null {
 
 /** The booking a checkout screen is waiting for the browser to return, if any. */
 let waitingFor: string | null = null;
+/** The booking the last browser session was for, and when it ended. */
+let released: { bookingId: string; at: number } | null = null;
+
+/**
+ * How long after the browser session ends its return link still belongs to checkout. On
+ * Android the session can end because the app came back to the foreground, a moment BEFORE
+ * the link itself is delivered; checkout is already reading the booking by then.
+ */
+export const RETURN_GRACE_MS = 15_000;
 
 /** Called by checkout around the browser session. */
-export function setAwaitingCheckoutReturn(bookingId: string | null): void {
+export function setAwaitingCheckoutReturn(bookingId: string | null, now = Date.now()): void {
+  if (bookingId === null && waitingFor !== null) released = { bookingId: waitingFor, at: now };
   waitingFor = bookingId;
+}
+
+/** Whether checkout is (or was just now) waiting for this return link, so nothing else acts on it. */
+export function isAwaitedCheckoutReturn(url: string, now = Date.now()): boolean {
+  const back = parseCheckoutReturn(url);
+  if (!back) return false;
+  if (waitingFor === back.bookingId) return true;
+  return (
+    released !== null &&
+    released.bookingId === back.bookingId &&
+    now - released.at < RETURN_GRACE_MS
+  );
+}
+
+/** Any link shaped like a checkout return, valid or not. */
+export function isCheckoutReturnPath(path: string): boolean {
+  return /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?checkout\/(?:return|cancel)(?:[/?#]|$)/i.test(path.trim());
 }
 
 /**
  * The router's view of an incoming link (expo-router `+native-intent` redirectSystemPath).
- * Returns the path to open, or null to open nothing (checkout is handling it).
+ *
+ * A checkout return link is never opened by the router: `/checkout` is the checkout screen, and
+ * the router knows nothing about sign-in. The app's deep-link handler (use-deep-links.ts) takes
+ * it instead: it validates the booking id, opens the booking screen (after sign-in if needed),
+ * and leaves it alone when checkout is waiting for it. Every other link passes unchanged.
  */
-export function routeForIncomingLink(url: string, initial: boolean): string | null {
-  const back = parseCheckoutReturn(url);
-  if (!back) return url;
-  if (!initial && waitingFor === back.bookingId) return null;
-  return `/booking/${back.bookingId}`;
+export function routeForIncomingLink(path: string): string | null {
+  return isCheckoutReturnPath(path) ? null : path;
 }
 
 /**

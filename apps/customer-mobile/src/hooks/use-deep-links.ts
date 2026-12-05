@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { env } from '@/services/env';
 import { resolveDeepLink, targetToHref } from '@/services/deep-links';
 import { useAuth } from '@/hooks/use-auth';
+import { isAwaitedCheckoutReturn } from '@/features/checkout/app-return';
 
 /**
  * Handles URLs that open the app.
@@ -45,7 +46,10 @@ export function useDeepLinks() {
 
   useEffect(() => {
     const handle = (url: string | null) => {
-      if (!url || handled.current === url) return;
+      if (!url) return;
+      // Checkout is waiting on the browser for this booking and handles the result itself.
+      if (isAwaitedCheckoutReturn(url)) return;
+      if (handled.current === url) return;
       handled.current = url;
 
       const resolution = resolveDeepLink(url, env.webHost);
