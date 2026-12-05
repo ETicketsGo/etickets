@@ -153,6 +153,32 @@ describe('StripePaymentProvider', () => {
     });
   });
 
+  it('names the line item after the event and keeps the booking id for support only', async () => {
+    mockSessionsCreate.mockResolvedValue({ id: 'cs_3', url: 'https://x', payment_intent: 'pi_3' });
+    const base = {
+      bookingId: 'bk_3',
+      amountMinor: 560,
+      currency: 'usd',
+      buyerEmail: 'a@b.com',
+      idempotencyKey: 'bk_3',
+      metadata: { eventId: 'ev_1' },
+    };
+    await makeProvider().createPayment({ ...base, description: 'Kids Science Saturday' });
+    const [named] = mockSessionsCreate.mock.calls[0];
+    expect(named.line_items[0].price_data.product_data).toEqual({ name: 'Kids Science Saturday' });
+    // The amount and the reconciliation keys are untouched.
+    expect(named.line_items[0].price_data.unit_amount).toBe(560);
+    expect(named.client_reference_id).toBe('bk_3');
+    expect(named.metadata).toEqual({ bookingId: 'bk_3', eventId: 'ev_1' });
+    expect(named.payment_intent_data.metadata).toEqual({ bookingId: 'bk_3', eventId: 'ev_1' });
+
+    // No name given: a neutral label, never the internal id.
+    await makeProvider().createPayment(base);
+    const [unnamed] = mockSessionsCreate.mock.calls[1];
+    expect(unnamed.line_items[0].price_data.product_data.name).toBe('ETicketsGo tickets');
+    expect(JSON.stringify(unnamed.line_items)).not.toContain('bk_3');
+  });
+
   it('createPayment falls back to session id when payment_intent is not yet set', async () => {
     mockSessionsCreate.mockResolvedValue({ id: 'cs_2', url: 'https://x', payment_intent: null });
     const intent = await makeProvider().createPayment({

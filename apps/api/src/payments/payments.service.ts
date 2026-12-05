@@ -57,6 +57,7 @@ import { PilotGuardService } from '../pilot/pilot-guard.service';
 import { captureNotAppliedAlert, confirmationFailedAlert } from '../ops/alerts/ops-alert-messages';
 import { recordLateCapture } from './recovery/late-capture-record';
 import { isPublicOrganizer } from '../organizations/public-organizer';
+import { checkoutItemName } from './checkout-item-name';
 
 /** Payment statuses that mean a capture has been applied to its booking. */
 const APPLIED_PAYMENT_STATUSES: string[] = [
@@ -293,6 +294,8 @@ export class PaymentsService {
           select: {
             organizationId: true,
             isFree: true,
+            // The buyer-facing name on a hosted checkout page (Stripe line item).
+            title: true,
             venue: { select: { country: true } },
             // Read by the pilot guard only: whether the event is still on sale, and is a film.
             status: true,
@@ -538,6 +541,10 @@ export class PaymentsService {
           }
         : {}),
       metadata,
+      // What the buyer is paying for, on the hosted checkout page: the event, not our booking
+      // id. The id still travels as client_reference_id and metadata.bookingId (Stripe), which
+      // is what support and reconciliation look up.
+      description: checkoutItemName(booking.event?.title),
       // The shortest checkout lifetime the provider accepts that still covers the hold; the
       // hold itself is enforced by closing the checkout at expiry (checkout-expiry.ts).
       expiresAt,
