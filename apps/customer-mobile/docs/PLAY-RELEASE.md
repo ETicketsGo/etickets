@@ -12,17 +12,32 @@ Bradstreet (section 4).
 
 ## 0. Release candidate: Android 1.0.0
 
-**Current candidate (2026-11-12): versionCode 8.** Upload this one; 4-7 are superseded.
+**Play developer account (owner, 2026-12-05): DeepTrics LLC (USA), organization account.**
+This replaces the earlier plan to publish from DeepTrics Software Solutions Private Limited.
+The privacy policy, terms and contact page already say ETicketsGo is operated in India by
+DeepTrics Software Solutions Private Limited and in the United States by DeepTrics LLC, so
+they stay accurate. Where section 4.1 below names the Indian entity as the Play account,
+read DeepTrics LLC.
 
-|            |                                                                                                                                              |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source     | `main` 5c10d50918e1ed5f7f942064462b508031dfab1f (PRs 643-647)                                                                                |
-| EAS build  | `503e2658-6c55-463d-8dca-042d36690a89`                                                                                                       |
-| AAB sha256 | `a2758d98b3db418ec8a4c38e9b87e30472cd5d3b7388f5031b0d1fb9e817f3c1`                                                                           |
-| Copy       | `Documents/ETicketsGo-Releases/android-1.0.0-vc8/` (AAB, SHA256SUMS, BUILD-INFO.txt)                                                         |
-| Checked    | package `com.eticketsgo.customer`, versionName 1.0.0, targetSdk 36, upload key 86:D8:AE:...:E3:2A, production API, no test endpoints or keys |
-| Needs      | production API at 5c10d509 or later (deployed 2026-11-12) for "Online" on bookings and tickets; older APIs still work                        |
-| Rollback   | build 7 (`3005a215`, `android-1.0.0-vc7/`)                                                                                                   |
+**Current candidate (2026-12-05): versionCode 11, for Internal testing.** vc8-vc10 are
+superseded (none was uploaded). Production needs vc12 (PRs 716 and 717).
+
+|            |                                                                                                                                                                               |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source     | `main` 9315c63986dd7d9fc84619d4a9a401564dbca954 (CI run 47512325129 green)                                                                                                    |
+| EAS build  | `da8aeefb-7894-4049-b854-75418ad260fe` (artifact expires 2027-01-04)                                                                                                          |
+| AAB sha256 | `e92f09859fa3b55ac90556f44b35c0e951ded70d2a5159d47782142c6caccafb`                                                                                                            |
+| Copy       | `Documents/ETicketsGo-Releases/android-1.0.0-vc11/` (AAB, SHA256SUMS, BUILD-INFO.txt, assets, docs, ZIP)                                                                      |
+| Checked    | package, 1.0.0 (11), target/compile 36, min 24, upload key 86:D8:AE:...:E3:2A, PAGE_ALIGNMENT_16K and 16 KB-aligned .so files, production API only, no test endpoints or keys |
+| Listing    | `store-listing/README.md` and `store-listing/play-1.0.0/`                                                                                                                     |
+
+Earlier history (vc8 and before):
+
+**vc8 (2026-11-12).** `main` 5c10d509, EAS `503e2658-6c55-463d-8dca-042d36690a89`, sha256
+`a2758d98b3db418ec8a4c38e9b87e30472cd5d3b7388f5031b0d1fb9e817f3c1`.
+**vc9 (2026-11-25)** EAS `ca47ef5d` from b5e39a22 and **vc10 (2026-11-27)** EAS `db4cccf2`
+from 3a4393ee were built but not documented or uploaded. vc10 lacks PR 701 and the dependency
+patches 464/712/713.
 
 **Status 2026-11-04.** versionCode 4 below is SUPERSEDED (it lacks the repeat phone sign-up
 message). A versionCode 5 bundle was built from main 7b3da50f: EAS build
