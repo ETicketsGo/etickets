@@ -2,7 +2,7 @@
   "name": "eticketsgo",
   "version": "0.1.0",
   "private": true,
-  "description": "ETicketsGo — a global event operating system for customers, organizers, and administrators.",
+  "description": "ETicketsGo \u2014 a global event operating system for customers, organizers, and administrators.",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -51,15 +51,18 @@
   },
   "packageManager": "npm@11.11.0",
   "overrides": {
-    "follow-redirects": "^1.16.1",
+    "follow-redirects": "^1.16.3",
     "handlebars": "^4.7.10",
     "source-map-js": "^1.2.2",
-    "joi": "^18.2.9",
+    "joi": "^18.3.2",
     "minimatch@3": {
-      "brace-expansion": "^1.1.21"
+      "brace-expansion": "^1.1.22"
     },
     "minimatch@9": {
-      "brace-expansion": "^2.1.7"
+      "brace-expansion": "^2.1.8"
+    },
+    "minimatch@10": {
+      "brace-expansion": "^5.1.0"
     }
   }
 }
