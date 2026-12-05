@@ -257,7 +257,9 @@ export class StripePaymentProvider implements PaymentProvider {
           price_data: {
             currency: input.currency,
             unit_amount: input.amountMinor,
-            product_data: { name: input.description ?? `ETicketsGo booking ${input.bookingId}` },
+            // The event's name, never our internal booking id (that is client_reference_id
+            // and metadata.bookingId above, where support and reconciliation read it).
+            product_data: { name: input.description?.trim() || 'ETicketsGo tickets' },
           },
         },
       ],
