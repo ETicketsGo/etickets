@@ -58,3 +58,24 @@ export function messageForError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return 'Something went wrong. Please try again.';
 }
+
+/** The API's error code (`{ code }` in the envelope), when there is one. */
+export function errorCode(error: unknown): string | undefined {
+  if (!(error instanceof AxiosError)) return undefined;
+  const code = (error.response?.data as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+/**
+ * The title for an error raised while starting a payment.
+ *
+ * PAYMENT_SETUP_UNCONFIRMED (503, PR 711) is not a failure: the server does not yet know
+ * whether the payment provider opened a payment, so it opens nothing new and the seats stay
+ * held. Under "Something went wrong" its message read like a failed payment. The website
+ * shows it as a status since PR 715.
+ */
+export function paymentErrorTitle(error: unknown): string {
+  return errorCode(error) === 'PAYMENT_SETUP_UNCONFIRMED'
+    ? 'Still setting up your payment'
+    : 'Something went wrong';
+}

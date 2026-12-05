@@ -56,7 +56,8 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
       <Card className="gap-3 p-5">
         <Eyebrow>Not going ahead?</Eyebrow>
         <Text variant="ui" tone="secondary">
-          Release these tickets so someone else can have them. You have not been charged.
+          Release these tickets so someone else can have them. If a payment for this booking still
+          goes through, we confirm your tickets if they are still available, or refund it in full.
         </Text>
         <Button
           label="Release my tickets"

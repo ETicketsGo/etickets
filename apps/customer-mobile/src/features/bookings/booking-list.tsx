@@ -178,7 +178,14 @@ export function BookingList() {
 function BookingCard({ booking }: { booking: Booking }) {
   const router = useRouter();
   const tone = bookingTone(booking.status);
+  /*
+    Issued tickets, which an unpaid hold does not have yet: the row said "0 tickets -
+    Rs 1,440.24 - Waiting for payment" for a hold of three (QA, 2026-12-05). The list carries
+    no order lines, so with nothing issued the row leaves the count out; the booking screen
+    counts what was ordered.
+  */
   const count = booking._count.tickets;
+  const countLabel = count > 0 ? `${count} ${count === 1 ? 'ticket' : 'tickets'}` : null;
   const total = formatMoney(booking.totalMinor, booking.currency);
   const tz = booking.timeZone ?? undefined;
   const when = formatEventWhen(booking.eventSession.startsAt, tz);
@@ -191,7 +198,7 @@ function BookingCard({ booking }: { booking: Booking }) {
       accessibilityLabel={[
         booking.event.title,
         when,
-        `${count} ${count === 1 ? 'ticket' : 'tickets'}`,
+        countLabel,
         total,
         bookingStatusLabel(booking.status),
         booking.reference ? `reference ${booking.reference}` : null,
@@ -228,7 +235,8 @@ function BookingCard({ booking }: { booking: Booking }) {
         <Text variant="meta" tone="secondary" numberOfLines={1}>
           {formatShortTime(booking.eventSession.startsAt, tz)}
           {' - '}
-          {count} {count === 1 ? 'ticket' : 'tickets'} - {total}
+          {countLabel ? `${countLabel} - ` : ''}
+          {total}
         </Text>
         <View className="mt-1 flex-row items-center justify-between gap-2">
           {booking.reference ? (

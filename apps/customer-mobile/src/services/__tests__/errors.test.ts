@@ -1,5 +1,5 @@
 import { AxiosError, AxiosHeaders } from 'axios';
-import { messageForError } from '../errors';
+import { messageForError, paymentErrorTitle } from '../errors';
 import { ApiContractError } from '../http';
 
 /**
@@ -68,5 +68,21 @@ describe('messageForError', () => {
   it('falls back to something human for a non-Error throw', () => {
     expect(messageForError('kaboom')).toMatch(/something went wrong/i);
     expect(messageForError(undefined)).toMatch(/something went wrong/i);
+  });
+});
+
+describe('payment set-up not yet confirmed (PR 711 / 715)', () => {
+  it('is titled as a status, not a failure, and keeps the server wording', () => {
+    const err = httpError(503, {
+      code: 'PAYMENT_SETUP_UNCONFIRMED',
+      message: 'Still setting up your payment. No payment window was opened.',
+    });
+    expect(paymentErrorTitle(err)).toBe('Still setting up your payment');
+    expect(messageForError(err)).toMatch(/No payment window was opened/);
+  });
+
+  it('other failures keep the general title', () => {
+    expect(paymentErrorTitle(httpError(500, {}))).toBe('Something went wrong');
+    expect(paymentErrorTitle(new Error('x'))).toBe('Something went wrong');
   });
 });
