@@ -12,6 +12,9 @@ import { amountLabel, type BookingDetail } from '../schema';
  * The PAYMENT_SETUP_UNCONFIRMED title is covered in services/__tests__/errors.test.ts.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// The first render compiles the whole booking screen; on a shared CI runner that alone took
+// just over Jest's 5 s default (PR 716 run 47515067371). The assertions do not wait on time.
+jest.setTimeout(20_000);
 
 jest.mock('@/services/api-client', () => ({ apiClient: { post: jest.fn(async () => ({})) } }));
 jest.mock('@/services/http', () => ({ getParsed: async () => [] }));
