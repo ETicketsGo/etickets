@@ -10,8 +10,10 @@ import { setAwaitingCheckoutReturn } from '@/features/checkout/app-return';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+let mockSegments: string[] = ['(tabs)'];
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  useSegments: () => mockSegments,
 }));
 
 const mockGetInitialURL = jest.fn();
@@ -38,6 +40,7 @@ beforeEach(() => {
   mockReplace.mockReset();
   mockGetInitialURL.mockReset().mockResolvedValue('etickets://movie/the-long-monsoon');
   mockAuth = { isAuthenticated: true, status: 'authenticated' };
+  mockSegments = ['(tabs)'];
 });
 
 describe('useDeepLinks', () => {
@@ -74,16 +77,46 @@ describe('useDeepLinks', () => {
       expect(mockPush).toHaveBeenCalledWith(booking);
     });
 
-    it('cold start signed out: asks to sign in, then opens the booking', async () => {
+    it('cold start signed out: opens the booking only after sign-in has closed', async () => {
       mockAuth = { isAuthenticated: false, status: 'unauthenticated' };
       mockGetInitialURL.mockResolvedValue(back);
       const { rerender } = await renderHook(() => useDeepLinks());
       await flush();
       expect(mockPush).toHaveBeenCalledWith('/(auth)/login');
+      mockPush.mockClear();
+
+      // The sign-in screen is showing, and the session arrives while it is still open.
+      mockSegments = ['(auth)', 'login'];
+      await rerender({});
       mockAuth = { isAuthenticated: true, status: 'authenticated' };
       await rerender({});
       await flush();
-      expect(mockReplace).toHaveBeenCalledWith(booking);
+      expect(mockPush).not.toHaveBeenCalled();
+
+      // Sign-in closes itself (router.back()): now the booking opens, on top.
+      mockSegments = ['(tabs)'];
+      await rerender({});
+      await flush();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledWith(booking);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('signed out and sign-in closed without signing in: the link is dropped', async () => {
+      mockAuth = { isAuthenticated: false, status: 'unauthenticated' };
+      mockGetInitialURL.mockResolvedValue(back);
+      const { rerender } = await renderHook(() => useDeepLinks());
+      await flush();
+      mockPush.mockClear();
+      mockSegments = ['(auth)', 'login'];
+      await rerender({});
+      mockSegments = ['(tabs)'];
+      await rerender({});
+      // Signing in later from somewhere else does not open the old link.
+      mockAuth = { isAuthenticated: true, status: 'authenticated' };
+      await rerender({});
+      await flush();
+      expect(mockPush).not.toHaveBeenCalled();
     });
 
     it('warm, checkout waiting for it: does nothing (checkout handles it)', async () => {
