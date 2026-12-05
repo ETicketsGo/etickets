@@ -1,4 +1,4 @@
-# Release notes: ETicketsGo for Android 1.0.0 (versionCode 11)
+# Release notes: ETicketsGo for Android 1.0.0 (versionCode 12)
 
 ## For Google Play ("What's new", en-US, 177 of 500 characters)
 
@@ -10,13 +10,20 @@ Welcome to ETicketsGo for Android. Find events and films near you, choose your t
 
 ## Internal summary (not for the store)
 
-First Play release candidate after vc8, the last certified build. Changes in the app since vc8:
+Play release candidate. vc11 was the first candidate after vc8; vc12 adds PRs 716 and 717.
+Changes in the app since vc8:
 
 - Razorpay Checkout closes before the seat hold lapses, so a late payment cannot start after
   the hold has ended (PR 670).
 - Session renewal: a lost renewal reply no longer looks like token theft, and a dropped
   connection no longer signs the user out. One renewal at a time (PRs 673-675).
 - An event that has ended says so instead of "not on sale yet" (PR 701).
+- Money wording: an unpaid or released hold shows "Total", not "Paid"; a free booking no
+  longer says "Paid Rs 0"; releasing a hold no longer promises "You have not been charged";
+  the tickets list no longer shows "0 tickets" for a hold; a payment that is still being
+  set up has its own title (PR 716).
+- Checkout: on Android 15 and 16 the discount code field and "Apply code" stay above the
+  keyboard (PR 717).
 - Expo SDK 57 patch alignment (expo-doctor) and dependency security patches (PRs 464, 712,
   713).
 

@@ -2,7 +2,7 @@
 
 Copy-ready text for Play Console > Grow users > Store presence > Main store listing.
 Default language: English (United States). Everything below describes features in build
-1.0.0 (versionCode 11) as tested on 2026-12-05.
+1.0.0 (versionCode 12) as tested on 2026-12-05.
 
 ## App details
 
@@ -76,33 +76,38 @@ Welcome to ETicketsGo for Android. Find events and films near you, choose your t
 
 Screenshot order and captions (captions are optional, for your reference):
 
-1. `01-discover-events.png`: events in your city
-2. `02-explore-and-search.png`: explore and search
-3. `03-event-details.png`: event details, time zone note, price from
-4. `04-choose-tickets.png`: dates, ticket types and quantities
-5. `05-checkout-price-breakdown.png`: every fee on its own line
-6. `06-booking-confirmed.png`: confirmed booking with the entry QR code
-7. `07-my-tickets.png`: your tickets, saved on the phone
+1. `01-discover-events.png`: events in your city (Meridian, Idaho)
+2. `02-explore-and-search.png`: explore and filter by category (Hyderabad, Comedy)
+3. `03-event-details.png`: event details, age rating, time zone note, price from
+4. `04-choose-tickets.png`: ticket types, quantities and tickets left
+5. `05-checkout-price-breakdown.png`: every fee on its own line, same total on the Pay button
+6. `06-booking-confirmed.png`: a paid booking, confirmed, with the entry QR code
+7. `07-my-tickets.png`: your tickets in India and the United States, saved on the phone
 8. `08-ticket-qr-offline.png`: the ticket opening in airplane mode
 
 ### What the screenshots show (honesty notes)
 
-- Real screens of the ETicketsGo Android app (QA build from the same app source as
-  versionCode 11) on an Android 14 phone emulator, 1080 x 2400, in Android's demo mode
-  (clean status bar). Nothing was edited or composited.
-- Content is from the QA environment's demonstration catalogue. Every event carries a
-  visible **"Sample event"** label and is fictional. Production has no public events yet,
-  so production screenshots are not possible today.
-- Synthetic account "Demo Customer" (`@eticketsgo.test`, a reserved test domain), deleted
-  after capture. No real customer's name, email, phone or payment details appear.
-- The QR codes belong to QA test tickets for a fictional free event; both bookings were
-  cancelled after capture, so the codes admit no one, and QA tickets are never valid in
+- Real screens of the ETicketsGo Android app on a **physical phone** (Motorola moto g31,
+  Android 12, 1080 x 2400), captured with `adb` in Android's demo mode (clean status bar).
+  The app is the QA build of the same source as versionCode 12 (main 312c9190, EAS
+  af016dc3); only the server it talks to differs. Nothing was edited, cropped or composited.
+- Content is the QA environment's demonstration catalogue. Every event carries a visible
+  **"Sample event"** label and is fictional. Screenshot 04 also shows the demo listing's
+  own footer ("Showcase listing: fictional, for demonstration on the QA environment").
+  Production has one public event today (a real organizer's), so a production set is not
+  possible yet; retake the set on production once there are enough real events and the
+  organizers agree to appear.
+- Synthetic account "Asha Android" (`@eticketsgo.test`, a reserved test domain). No real
+  customer's name, email, phone or payment details appear.
+- Screenshots 06-08 show two QA test bookings paid in **test mode** (Razorpay test mode
+  and Stripe sandbox; no money moved). Their QR codes are QA tickets and are never valid in
   production.
-- The event photos are the QA demo catalogue's images. One home-screen card at the bottom of
-  `01` shows runners (small, cropped). Confirm the image licence allows use in store
-  marketing, or ask for that screenshot to be retaken.
-- Retake the set with real production events once they exist (recommended before or soon
-  after the production launch).
+- **Image rights.** Every photo on screen comes from the QA demo catalogue, whose source
+  and licence are recorded per image (see `09-IMAGE-LICENSING.md`). The set was chosen so
+  that no screenshot shows an identifiable person: the vc11 set's runners photo
+  (identifiable faces) and grill photo (a person's hands) are no longer used. Icon and
+  feature graphic are original artwork set in Bricolage Grotesque and Inter (SIL Open Font
+  License 1.1).
 
 ## Price and payments statement (for your reference, not a listing field)
 

@@ -1,10 +1,10 @@
-# Data safety form: ETicketsGo 1.0.0 (versionCode 11)
+# Data safety form: ETicketsGo 1.0.0 (versionCode 12)
 
 Answers for Play Console > Policy > App content > Data safety, for this exact build.
 
 ## How these answers were established (2026-12-05)
 
-- **Release manifest and bundle** (bundletool on the vc11 AAB): permissions, activities,
+- **Release manifest and bundle** (bundletool on the vc11 and vc12 AABs; identical permissions): permissions, activities,
   embedded config (`env: production`, Sentry DSN empty, push off), no AD_ID permission.
 - **What the app sends to our API** (`apps/customer-mobile/src`): sign-up and sign-in,
   bookings (buyer name and email), payment start and Razorpay verification, cancellations,

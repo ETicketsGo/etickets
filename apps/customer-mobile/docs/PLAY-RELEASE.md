@@ -19,19 +19,25 @@ DeepTrics Software Solutions Private Limited and in the United States by DeepTri
 they stay accurate. Where section 4.1 below names the Indian entity as the Play account,
 read DeepTrics LLC.
 
-**Current candidate (2026-12-05): versionCode 11, for Internal testing.** vc8-vc10 are
-superseded (none was uploaded). Production needs vc12 (PRs 716 and 717).
+**Current candidate (2026-12-05): versionCode 12, for Internal testing.** It contains PRs
+716 (payment wording) and 717 (checkout keyboard). vc8-vc11 are superseded (none was
+uploaded). Production needs vc13: PRs 719 and 720 plus the Stripe return fix (D6 in
+`store-listing/play-1.0.0/06-QA-SECURITY-CERTIFICATION.md`).
 
 |            |                                                                                                                                                                               |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source     | `main` 9315c63986dd7d9fc84619d4a9a401564dbca954 (CI run 47512325129 green)                                                                                                    |
-| EAS build  | `da8aeefb-7894-4049-b854-75418ad260fe` (artifact expires 2027-01-04)                                                                                                          |
-| AAB sha256 | `e92f09859fa3b55ac90556f44b35c0e951ded70d2a5159d47782142c6caccafb`                                                                                                            |
-| Copy       | `Documents/ETicketsGo-Releases/android-1.0.0-vc11/` (AAB, SHA256SUMS, BUILD-INFO.txt, assets, docs, ZIP)                                                                      |
-| Checked    | package, 1.0.0 (11), target/compile 36, min 24, upload key 86:D8:AE:...:E3:2A, PAGE_ALIGNMENT_16K and 16 KB-aligned .so files, production API only, no test endpoints or keys |
+| Source     | `main` 312c9190 (CI run 47551528358 and Mobile CI 47551013061 green)                                                                                                          |
+| EAS build  | `47fbe2a1-680d-4044-9bfa-b4773c2a33d5` (artifact expires 2027-01-04)                                                                                                          |
+| AAB sha256 | `568db2f241174611a92ac2b4ad4347d2f77b5c175e21a2b8454161bf86e69d6c`                                                                                                            |
+| Copy       | `Documents/ETicketsGo-Releases/android-1.0.0-vc12/` (AAB, SHA256SUMS, BUILD-INFO.txt, assets, docs, ZIP)                                                                      |
+| Checked    | package, 1.0.0 (12), target/compile 36, min 24, upload key 86:D8:AE:...:E3:2A, PAGE_ALIGNMENT_16K and 16 KB-aligned .so files, production API only, no test endpoints or keys |
 | Listing    | `store-listing/README.md` and `store-listing/play-1.0.0/`                                                                                                                     |
 
-Earlier history (vc8 and before):
+Earlier history (vc11 and before):
+
+**vc11 (2026-12-05).** `main` 9315c639, EAS `da8aeefb-7894-4049-b854-75418ad260fe`, sha256
+`e92f09859fa3b55ac90556f44b35c0e951ded70d2a5159d47782142c6caccafb`. Kept in
+`ETicketsGo-Releases/android-1.0.0-vc11/`; lacks PRs 716 and 717.
 
 **vc8 (2026-11-12).** `main` 5c10d509, EAS `503e2658-6c55-463d-8dca-042d36690a89`, sha256
 `a2758d98b3db418ec8a4c38e9b87e30472cd5d3b7388f5031b0d1fb9e817f3c1`.
