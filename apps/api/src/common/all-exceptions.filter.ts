@@ -283,6 +283,9 @@ function mapStatusToCode(status: number): string {
     // had merely been told to slow down.
     case HttpStatus.TOO_MANY_REQUESTS:
       return ErrorCodes.RATE_LIMITED;
+    // An upload over its size cap (multer) answered INTERNAL, which reads as a server fault.
+    case HttpStatus.PAYLOAD_TOO_LARGE:
+      return ErrorCodes.PAYLOAD_TOO_LARGE;
     default:
       return ErrorCodes.INTERNAL;
   }

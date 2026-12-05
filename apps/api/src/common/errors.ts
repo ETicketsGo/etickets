@@ -18,6 +18,8 @@ export class AppException extends HttpException {
 /** Central catalogue of error codes used across the API. */
 export const ErrorCodes = {
   VALIDATION_FAILED: 'VALIDATION_FAILED',
+  /** HTTP 413: the body is over the size limit, or too deep or too wide (common/request-limits.ts). */
+  PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
   UNAUTHORIZED: 'UNAUTHORIZED',
   FORBIDDEN: 'FORBIDDEN',
   /**

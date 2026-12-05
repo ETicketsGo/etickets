@@ -18,7 +18,10 @@ export const assignAttendeeSchema = z.object({
   studentId: optionalTrimmed,
   memberId: optionalTrimmed,
   // Configurable per-experience custom fields: { [label]: value }.
-  customFields: z.record(z.string().max(500)).optional(),
+  customFields: z
+    .record(z.string().max(500))
+    .refine((r) => Object.keys(r).length <= 50, { message: 'At most 50 entries.' })
+    .optional(),
 });
 export type AssignAttendeeInput = z.infer<typeof assignAttendeeSchema>;
 

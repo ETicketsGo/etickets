@@ -120,6 +120,6 @@ export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
 export const refundRequestSchema = z.object({
   bookingId: z.string().cuid(),
   reason: z.string().trim().min(3).max(500),
-  ticketIds: z.array(z.string().cuid()).optional(),
+  ticketIds: z.array(z.string().cuid()).max(200).optional(),
 });
 export type RefundRequestInput = z.infer<typeof refundRequestSchema>;
