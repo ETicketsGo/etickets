@@ -5,15 +5,7 @@ import { EmptyState, ErrorState, Skeleton } from '@/components/states';
 import { EventRow, FeaturedEventCard, MovieCard, StageHero } from './event-card';
 import { useDiscovery, type DiscoveryScope } from './api';
 import type { EventSummary } from './schema';
-
-const COUNTRY_NAME: Record<string, string> = { IN: 'India', US: 'the US', CA: 'Canada' };
-
-/** "Coming up in Bengaluru", "Coming up in India", or just "Coming up". */
-export function comingUpTitle(scope: DiscoveryScope): string {
-  if (scope.city) return `Coming up in ${scope.city}`;
-  const country = scope.country ? COUNTRY_NAME[scope.country.toUpperCase()] : undefined;
-  return country ? `Coming up in ${country}` : 'Coming up';
-}
+import { comingUpTitle, emptyHomeCopy } from './home-copy';
 
 /**
  * The storefront home's sections, in its order: a stage hero, filter chips, the coming-up
@@ -46,11 +38,7 @@ export function DiscoverySections({ scope, ready }: { scope: DiscoveryScope; rea
   if (empty) {
     return (
       <View className="px-4 py-16">
-        <EmptyState
-          icon="calendar-outline"
-          title={scope.city ? `Nothing on sale in ${scope.city} yet` : 'No events are on sale yet'}
-          message={scope.city ? 'Try another city from the button at the top.' : 'Check back soon.'}
-        />
+        <EmptyState icon="calendar-outline" {...emptyHomeCopy(scope)} />
       </View>
     );
   }
