@@ -7,7 +7,7 @@ review submission need your approval and your Play Console sign-in.
 Before starting, verify the bundle (Git Bash or any shell with sha256sum):
 
 ```
-cd "Documents/ETicketsGo-Releases/android-1.0.0-vc13"
+cd "Documents/ETicketsGo-Releases/android-1.0.0-vc14"
 sha256sum -c SHA256SUMS        # every line must say OK
 ```
 
@@ -40,9 +40,9 @@ sha256sum -c SHA256SUMS        # every line must say OK
 1. **Test and release > Testing > Internal testing > Create new release**.
 2. **App signing**: choose **"Use Google-generated key"** (Play App Signing). Our EAS key
    becomes the upload key (SHA-256 `86:D8:AE:...:E3:2A`).
-3. Upload `eticketsgo-1.0.0-vc13.aab`. Play should show version **1.0.0 (13)**, target SDK
+3. Upload `eticketsgo-1.0.0-vc14.aab`. Play should show version **1.0.0 (14)**, target SDK
    **36**, and no 16 KB page-size warning in **App bundle explorer**.
-4. Release name `1.0.0 (13)`; release notes from `docs/05-RELEASE-NOTES.md`.
+4. Release name `1.0.0 (14)`; release notes from `docs/05-RELEASE-NOTES.md`.
 5. **Testers**: create an email list (yourself and the team), save, and copy the **opt-in
    link**.
 6. Review release > **Start rollout to Internal testing**. Play may first ask for the
@@ -106,11 +106,11 @@ Do not start until every item in `08-RELEASE-CHECKLIST.md` section B is done. In
 1. Real events published on production, at least one of them free, in a city named in the
    reviewer instructions.
 2. The reviewer account exists on production and is entered under App access.
-3. The vc13 bundle (or a later one) tested in Internal testing on a physical phone, and
+3. The vc14 bundle (or a later one) tested in Internal testing on a physical phone, and
    the production settings in `12-PRODUCTION-RUNBOOK.md` applied.
 4. App Links fingerprint set (Step 4).
 
-Then **Production > Create new release** > add the tested bundle (vc13, or later) from the library > release
+Then **Production > Create new release** > add the tested bundle (vc14, or later) from the library > release
 notes > **staged rollout 10%** > Send for review. Google's review of a new app can take
 several days. If Console requires a closed test first, run it with the team and a few
 organizers for 14 days, then return here.
