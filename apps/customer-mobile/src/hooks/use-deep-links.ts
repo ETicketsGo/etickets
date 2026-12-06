@@ -1,25 +1,27 @@
 import { useEffect, useRef } from 'react';
 import * as Linking from 'expo-linking';
-import { useRouter, useSegments } from 'expo-router';
+import { usePathname, useRouter, useSegments } from 'expo-router';
 import { env } from '@/services/env';
-import { resolveDeepLink, targetToHref } from '@/services/deep-links';
+import { resolveDeepLink, targetPath, targetToHref } from '@/services/deep-links';
 import { useAuth } from '@/hooks/use-auth';
 import { isAwaitedCheckoutReturn } from '@/features/checkout/app-return';
 
 /**
  * Handles URLs that open the app.
  *
- * WHAT THIS DOES AND DOES NOT REPLACE. Expo Router has built-in linking and will match
- * an incoming path against the file routes on its own. This hook sits in front of that
- * for the decisions the router cannot make: rejecting a hostile or off-host URL before
- * the app acts on it, and continuing a link that needs a session once the user has one.
- * It is not a substitute for the router's own matching, and it is not claimed to be —
- * a path that Expo Router recognises will still be matched by Expo Router.
+ * THE ONLY THING THAT OPENS A LINK. Expo Router would match an incoming path against the
+ * file routes on its own; app/+native-intent.tsx turns that off, because both acting on one
+ * link stacked its page twice. This hook decides instead: it rejects a hostile or off-host
+ * URL before the app acts on it, validates every id and slug, and continues a link that
+ * needs a session once the user has one.
  *
  * The auth-aware part is the reason this exists at all. A ticket link tapped in an
  * email by someone who is signed out would otherwise land on a sign-in prompt and lose
  * the destination; here the target is held and replayed once the session resolves.
  */
+/** One link delivered twice arrives within this; a person tapping it again takes longer. */
+export const REPEAT_WINDOW_MS = 2_000;
+
 export function useDeepLinks() {
   const router = useRouter();
   const { isAuthenticated, status } = useAuth();
@@ -28,9 +30,22 @@ export function useDeepLinks() {
   const wasInAuth = useRef(inAuth);
 
   /** A link that arrived while signed out and needs a session. Replayed after sign-in. */
-  const pending = useRef<ReturnType<typeof targetToHref> | null>(null);
-  /** Guards against handling the same URL twice in a row. */
-  const handled = useRef<string | null>(null);
+  const pending = useRef<{ href: ReturnType<typeof targetToHref>; path: string | null } | null>(
+    null,
+  );
+  /**
+   * The last URL handled and when. Android can deliver one link twice (the launch URL and a
+   * 'url' event, or a page that fires its hand-over twice), so the same URL within
+   * REPEAT_WINDOW_MS is one link. It used to be "the same URL as last time, ever", which
+   * ignored a person tapping the same link again later, after leaving its page.
+   */
+  const handled = useRef<{ url: string; at: number } | null>(null);
+  /** The screen showing now. A link to it does nothing, instead of stacking it again. */
+  const pathname = usePathname();
+  const showing = useRef(pathname);
+  useEffect(() => {
+    showing.current = pathname;
+  }, [pathname]);
   /**
    * The launch URL is handled ONCE per app run.
    *
@@ -48,12 +63,19 @@ export function useDeepLinks() {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    const isShowing = (target: Parameters<typeof targetPath>[0]) => {
+      const path = targetPath(target);
+      return path !== null && path === showing.current;
+    };
+
     const handle = (url: string | null) => {
       if (!url) return;
       // Checkout is waiting on the browser for this booking and handles the result itself.
       if (isAwaitedCheckoutReturn(url)) return;
-      if (handled.current === url) return;
-      handled.current = url;
+      const now = Date.now();
+      const last = handled.current;
+      if (last && last.url === url && now - last.at < REPEAT_WINDOW_MS) return;
+      handled.current = { url, at: now };
 
       const resolution = resolveDeepLink(url, env.webHost);
 
@@ -67,11 +89,12 @@ export function useDeepLinks() {
       const href = targetToHref(resolution.target);
 
       if (resolution.status === 'ok' && resolution.requiresAuth && !authenticated.current) {
-        pending.current = href;
+        pending.current = { href, path: targetPath(resolution.target) };
         router.push('/(auth)/login');
         return;
       }
 
+      if (isShowing(resolution.target)) return;
       router.push(href as never);
     };
 
@@ -100,8 +123,9 @@ export function useDeepLinks() {
     wasInAuth.current = inAuth;
     if (!pending.current || inAuth) return;
     if (status === 'authenticated') {
-      const href = pending.current;
+      const { href, path } = pending.current;
       pending.current = null;
+      if (path !== null && path === showing.current) return;
       router.push(href as never);
     } else if (closedAuth) {
       pending.current = null;

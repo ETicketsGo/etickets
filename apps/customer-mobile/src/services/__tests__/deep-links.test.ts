@@ -1,4 +1,4 @@
-import { resolveDeepLink, targetToHref } from '../deep-links';
+import { resolveDeepLink, targetPath, targetToHref } from '../deep-links';
 
 /**
  * Deep links are attacker-reachable: anyone can put one in an email, a QR code, or a
@@ -219,5 +219,24 @@ describe('hosted checkout return (Stripe on Android)', () => {
     'etickets://checkout',
   ])('falls back to home for %s', (url) => {
     expect(resolveDeepLink(url)).toMatchObject({ status: 'unknown', target: { kind: 'home' } });
+  });
+});
+
+describe('targetPath (the screen a link opens, for "already showing")', () => {
+  it('matches the path the router shows', () => {
+    expect(targetPath({ kind: 'event', slug: 'jazz-night' })).toBe('/event/jazz-night');
+    expect(targetPath({ kind: 'movie', slug: 'the-long-monsoon' })).toBe('/movie/the-long-monsoon');
+    expect(targetPath({ kind: 'booking', bookingId: 'cmx9abcdef' })).toBe('/booking/cmx9abcdef');
+    expect(targetPath({ kind: 'session-seats', sessionId: 'cmx9abcdef', slug: 'x' })).toBe(
+      '/session/cmx9abcdef/seats',
+    );
+    expect(targetPath({ kind: 'tickets' })).toBe('/tickets');
+    expect(targetPath({ kind: 'home' })).toBe('/');
+  });
+
+  it('never claims a link with a query or prefill is already showing', () => {
+    expect(targetPath({ kind: 'search', query: 'jazz' })).toBeNull();
+    expect(targetPath({ kind: 'login', email: 'a@b.co' })).toBeNull();
+    expect(targetPath({ kind: 'register' })).toBeNull();
   });
 });

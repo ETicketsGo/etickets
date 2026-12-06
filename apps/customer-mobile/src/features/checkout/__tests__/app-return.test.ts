@@ -2,9 +2,7 @@ import {
   isCancelReturn,
   parseCheckoutReturn,
   isAwaitedCheckoutReturn,
-  isCheckoutReturnPath,
   RETURN_GRACE_MS,
-  routeForIncomingLink,
   setAwaitingCheckoutReturn,
 } from '../app-return';
 
@@ -39,38 +37,6 @@ describe('parseCheckoutReturn', () => {
     expect(parseCheckoutReturn('etickets://checkout/return?booking=a%2F..%2Fb')).toBeNull();
     expect(parseCheckoutReturn('etickets://checkout/return?booking=%E0%A4%A')).toBeNull();
     expect(parseCheckoutReturn(`etickets://checkout/return?booking=${'a'.repeat(65)}`)).toBeNull();
-  });
-});
-
-describe('routeForIncomingLink (the router)', () => {
-  it('passes every other link through untouched', () => {
-    for (const link of [
-      'https://www.eticketsgo.com/events/abc',
-      'etickets://booking/cmx9abcdef',
-      'etickets://checkout?sessionId=s1',
-      '/checkout',
-    ]) {
-      expect(routeForIncomingLink(link)).toBe(link);
-    }
-  });
-
-  it('never opens a checkout return itself, valid or not (the deep-link handler owns it)', () => {
-    for (const link of [
-      'etickets://checkout/return?booking=bk_1',
-      'etickets://checkout/cancel?booking=bk_1',
-      '/checkout/return?booking=bk_1',
-      'etickets://checkout/return',
-      'etickets://checkout/return?booking=a%2F..%2Fb',
-      'etickets://checkout/cancel/',
-    ]) {
-      expect(routeForIncomingLink(link)).toBeNull();
-    }
-  });
-
-  it('knows a return-shaped path from the checkout screen', () => {
-    expect(isCheckoutReturnPath('etickets://checkout/returning')).toBe(false);
-    expect(isCheckoutReturnPath('/checkout')).toBe(false);
-    expect(isCheckoutReturnPath('etickets://checkout/return#x')).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react-native';
-import { useDeepLinks } from '../use-deep-links';
+import { REPEAT_WINDOW_MS, useDeepLinks } from '../use-deep-links';
 import { setAwaitingCheckoutReturn } from '@/features/checkout/app-return';
 
 /**
@@ -11,9 +11,11 @@ import { setAwaitingCheckoutReturn } from '@/features/checkout/app-return';
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 let mockSegments: string[] = ['(tabs)'];
+let mockPathname = '/';
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useSegments: () => mockSegments,
+  usePathname: () => mockPathname,
 }));
 
 const mockGetInitialURL = jest.fn();
@@ -41,7 +43,10 @@ beforeEach(() => {
   mockGetInitialURL.mockReset().mockResolvedValue('etickets://movie/the-long-monsoon');
   mockAuth = { isAuthenticated: true, status: 'authenticated' };
   mockSegments = ['(tabs)'];
+  mockPathname = '/';
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 describe('useDeepLinks', () => {
   it('opens the launch link once', async () => {
@@ -138,6 +143,84 @@ describe('useDeepLinks', () => {
       await flush();
       expect(mockPush).toHaveBeenCalledTimes(1);
       expect(mockPush).toHaveBeenCalledWith(booking);
+    });
+  });
+
+  describe('event and film links open once (the router no longer opens them too)', () => {
+    const film = 'etickets://movie/the-long-monsoon';
+    const filmHref = { pathname: '/movie/[slug]', params: { slug: 'the-long-monsoon' } };
+    const start = async () => {
+      mockGetInitialURL.mockResolvedValue(null);
+      const view = await renderHook(() => useDeepLinks());
+      await flush();
+      return view;
+    };
+
+    it('one link delivered twice opens its page once', async () => {
+      await start();
+      mockUrlListener?.({ url: film });
+      mockUrlListener?.({ url: film });
+      await flush();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledWith(filmHref);
+    });
+
+    it('the launch URL and a url event for it open the page once', async () => {
+      mockGetInitialURL.mockResolvedValue(film);
+      await renderHook(() => useDeepLinks());
+      mockUrlListener?.({ url: film });
+      await flush();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+    });
+
+    it('a link to the page already showing does nothing', async () => {
+      const { rerender } = await start();
+      mockPathname = '/movie/the-long-monsoon';
+      await rerender({});
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + REPEAT_WINDOW_MS + 1);
+      mockUrlListener?.({ url: film });
+      await flush();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it('the same link tapped again after leaving its page opens it again', async () => {
+      const { rerender } = await start();
+      const t0 = Date.now();
+      jest.spyOn(Date, 'now').mockReturnValue(t0);
+      mockUrlListener?.({ url: film });
+      await flush();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+
+      // The film page opened, then the person went back Home.
+      mockPathname = '/movie/the-long-monsoon';
+      await rerender({});
+      mockPathname = '/';
+      await rerender({});
+
+      jest.spyOn(Date, 'now').mockReturnValue(t0 + REPEAT_WINDOW_MS + 1);
+      mockUrlListener?.({ url: film });
+      await flush();
+      expect(mockPush).toHaveBeenCalledTimes(2);
+      expect(mockPush).toHaveBeenLastCalledWith(filmHref);
+    });
+
+    it('a different page is opened even inside the repeat window', async () => {
+      await start();
+      mockUrlListener?.({ url: film });
+      mockUrlListener?.({ url: 'https://qa.eticketsgo.com/events/jazz-night' });
+      await flush();
+      expect(mockPush).toHaveBeenCalledTimes(2);
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/event/[slug]',
+        params: { slug: 'jazz-night' },
+      });
+    });
+
+    it('a link from another host opens nothing', async () => {
+      await start();
+      mockUrlListener?.({ url: 'https://evil.example/movie/the-long-monsoon' });
+      await flush();
+      expect(mockPush).not.toHaveBeenCalled();
     });
   });
 });
