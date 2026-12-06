@@ -53,6 +53,8 @@ sha256sum -c SHA256SUMS        # every line must say OK
 
 ## Step 4: App Links fingerprint (after the first upload)
 
+Full detail, including which certificate NOT to use and how to roll back: `10-ANDROID-APP-LINKS.md`.
+
 1. **Test and release > Setup > App integrity > App signing**: copy the **App signing key
    certificate SHA-256**.
 2. With your approval for a production change, set on the production `customer-web`
