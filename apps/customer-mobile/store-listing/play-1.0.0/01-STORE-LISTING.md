@@ -2,7 +2,7 @@
 
 Copy-ready text for Play Console > Grow users > Store presence > Main store listing.
 Default language: English (United States). Everything below describes features in build
-1.0.0 (versionCode 13) as tested on 2026-12-05.
+1.0.0 (versionCode 14) as tested on 2026-12-06.
 
 ## App details
 
@@ -90,7 +90,8 @@ Screenshot order and captions (captions are optional, for your reference):
 - Real screens of the ETicketsGo Android app, retaken for versionCode 13 on an Android 16
   emulator (Pixel image, 1080 x 2400), captured with `adb` in Android's demo mode (clean
   status bar), saved as 24-bit PNG. The app is the QA build of the same source as
-  versionCode 13 (main 333552cb, EAS 0c1e4deb); only the server it talks to differs. Nothing
+  versionCode 13 (main 333552cb, EAS 0c1e4deb); only the server it talks to differs. vc14 changes
+  only how links from outside the app are opened, so these screens are unchanged in it. Nothing
   was edited, cropped or composited. Same screens and same events as the vc12 set.
 - Content is the QA environment's demonstration catalogue. Every event carries a visible
   **"Sample event"** label and is fictional. Screenshot 04 also shows the demo listing's
