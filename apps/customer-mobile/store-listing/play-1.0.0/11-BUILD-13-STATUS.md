@@ -1,6 +1,7 @@
 # Build 13 (Android 1.0.0, versionCode 13): status on 2026-12-05
 
-> **Superseded on 2026-12-06 by versionCode 14** (main 4f606ad3, which adds PR 725). The QA
+> **Superseded on 2026-12-06 by versionCode 14, and later that day by versionCode 15** (main ec8afc97, PRs 729 and 730).
+> vc14: (main 4f606ad3, which adds PR 725). The QA
 > blocker in section 6 is resolved: QA was restored and certified on 2026-12-06. Current
 > results are in `06-QA-SECURITY-CERTIFICATION.md`; this page is kept as the vc13 record.
 

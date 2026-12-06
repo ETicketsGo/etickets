@@ -1,6 +1,6 @@
 # Image rights: ETicketsGo Android 1.0.0 store assets
 
-Checked 2026-12-06 for the versionCode 14 package (screenshots retaken for vc13 and unchanged in vc14; same events and photos as vc12). Every image in the store listing is
+Checked 2026-12-06 for the versionCode 15 package (screenshot 01 retaken for vc15 with the same event and photo; 02 to 08 as retaken for vc13; same events and photos as vc12). Every image in the store listing is
 either our own work or a photo whose licence allows commercial use without permission or
 payment. No image with unclear rights is used.
 
@@ -19,14 +19,14 @@ The screenshots were taken on QA, which shows demo events. Their photos come fro
 catalogue, whose credits are kept with the catalogue (`credits.json`). Only these photos
 appear, fully or partly:
 
-| Screenshot           | Event shown                                              | Photo                                                                  | Licence          |
-| -------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------- |
-| 01 Discover events   | New Year Fitness Bootcamp (hero)                         | Floodlit football stadium, Mitch Rosen, StockSnap (POIHJNTKDB)         | CC0 (StockSnap)  |
-| 01 Discover events   | Warm Coats Benefit Dinner (featured card, top edge only) | Concert crowd, Yvette de Wit, Unsplash (NYrVisodQ2M)                   | Unsplash License |
-| 02 Explore           | Open Mic Wednesdays                                      | Microphone, warm background, Freestocks.org, StockSnap (8KQC04JDT0)    | CC0 (StockSnap)  |
-| 02 Explore, 03 Event | Hasi Ka Adda: Hindi Comedy Night                         | Microphone, purple background, Suvan Chowdhury, StockSnap (Q0LOIKU7GM) | CC0 (StockSnap)  |
-| 02 Explore           | Navvula Nagaram: Telugu Stand-up Special                 | Performer and crowd in silhouette, taylor, Unsplash (kxTmX59VqEE)      | Unsplash License |
-| 02 Explore           | Fourth comedy event (top edge only)                      | Microphone by a brick wall, Simon H, Unsplash (B53qfHDHa_Y)            | Unsplash License |
+| Screenshot              | Event shown                                                                                      | Photo                                                                  | Licence          |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ---------------- |
+| 01 Discover events      | New Year Fitness Bootcamp (hero)                                                                 | Floodlit football stadium, Mitch Rosen, StockSnap (POIHJNTKDB)         | CC0 (StockSnap)  |
+| (vc14 and earlier only) | Warm Coats Benefit Dinner (featured card, top edge; no longer visible in the vc15 screenshot 01) | Concert crowd, Yvette de Wit, Unsplash (NYrVisodQ2M)                   | Unsplash License |
+| 02 Explore              | Open Mic Wednesdays                                                                              | Microphone, warm background, Freestocks.org, StockSnap (8KQC04JDT0)    | CC0 (StockSnap)  |
+| 02 Explore, 03 Event    | Hasi Ka Adda: Hindi Comedy Night                                                                 | Microphone, purple background, Suvan Chowdhury, StockSnap (Q0LOIKU7GM) | CC0 (StockSnap)  |
+| 02 Explore              | Navvula Nagaram: Telugu Stand-up Special                                                         | Performer and crowd in silhouette, taylor, Unsplash (kxTmX59VqEE)      | Unsplash License |
+| 02 Explore              | Fourth comedy event (top edge only)                                                              | Microphone by a brick wall, Simon H, Unsplash (B53qfHDHa_Y)            | Unsplash License |
 
 Screenshots 04 to 08 contain no photos.
 
