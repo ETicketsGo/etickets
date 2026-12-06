@@ -11,6 +11,9 @@ const idSuffix = APP_ENV === 'production' ? '' : APP_ENV === 'staging' ? '.previ
 const nameSuffix = APP_ENV === 'production' ? '' : APP_ENV === 'staging' ? ' (Preview)' : ' (Dev)';
 const bundleId = `com.eticketsgo.customer${idSuffix}`;
 
+/** The https paths the Android app claims on the web host (Android App Links). */
+export const APP_LINK_PATH_PREFIXES = ['/events/', '/movies/'];
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: `ETicketsGo${nameSuffix}`,
@@ -77,12 +80,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
             action: 'VIEW',
             autoVerify: true,
             /*
-              Only the pages the app can show: an event, a film, a booking. Claiming the whole
+              Only the pages the app can show: an event and a film, by slug. Claiming the whole
               host would open the app for checkout, sign-in and every other page it has no
-              screen for. The same paths as the iOS association file (PR 470). Verified
-              against /.well-known/assetlinks.json on the host.
+              screen for. Verified against /.well-known/assetlinks.json on the host.
+
+              NOT /booking. The website's booking pages are /booking/access/<token> (the link
+              in a guest's ticket email), /booking/find, and /booking/<id>/confirmation,
+              /payment and /reserved. The app has a screen for none of them: it resolved each
+              to Home, so a guest with the app installed who tapped their ticket email lost
+              their tickets. The app's own booking links use etickets://booking/<id>.
+
+              The trailing slash keeps the bare /events and /movies lists in the browser too.
             */
-            data: ['/events', '/movies', '/booking'].map((pathPrefix) => ({
+            data: APP_LINK_PATH_PREFIXES.map((pathPrefix) => ({
               scheme: 'https',
               host: process.env.EXPO_PUBLIC_WEB_HOST,
               pathPrefix,
