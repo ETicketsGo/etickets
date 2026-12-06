@@ -1,4 +1,4 @@
-# Release notes: ETicketsGo for Android 1.0.0 (versionCode 12)
+# Release notes: ETicketsGo for Android 1.0.0 (versionCode 13)
 
 ## For Google Play ("What's new", en-US, 177 of 500 characters)
 
@@ -10,8 +10,17 @@ Welcome to ETicketsGo for Android. Find events and films near you, choose your t
 
 ## Internal summary (not for the store)
 
-Play release candidate. vc11 was the first candidate after vc8; vc12 adds PRs 716 and 717.
-Changes in the app since vc8:
+Play release candidate. vc11 was the first candidate after vc8; vc12 added PRs 716 and 717;
+vc13 adds PRs 719, 720 and 723 (app part). Changes in the app since vc8:
+
+- vc13: after a Stripe payment the buyer comes back to the app and sees the booking. The
+  link only names the booking; the app reads the status from the server (PR 723). Needs the
+  production website and an API setting, see `12-PRODUCTION-RUNBOOK.md`; until then buyers
+  close the page themselves, as in vc12.
+- vc13: a link that needs an account opens its page after sign-in instead of Home (PR 723).
+- vc13: with no city chosen and nothing on sale in the visitor's country, Home names the
+  country and points to the city button (PR 719). Seat maps for stage events say "Stage",
+  not "Screen" (PR 720).
 
 - Razorpay Checkout closes before the seat hold lapses, so a late payment cannot start after
   the hold has ended (PR 670).
@@ -35,4 +44,10 @@ Server changes since vc8 that this build works with, unchanged (checked 2026-12-
 - Late-capture recovery (PR 669), abandoned-checkout reconciliation (PRs 700, 704, 706),
   suspended organizers hidden (PRs 702, 707).
 
+- vc13 server side: the Stripe page names the event instead of the booking number (PR 722,
+  API only; the booking id stays in Stripe metadata).
+
 No booking or payment status value that the app reads has changed.
+
+Known in vc13, fixed in PR 725 (not in this build): an event or film link opened from outside
+the app can stack its page twice, so Back needs two presses.

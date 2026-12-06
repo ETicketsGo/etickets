@@ -2,7 +2,7 @@
 
 Copy-ready text for Play Console > Grow users > Store presence > Main store listing.
 Default language: English (United States). Everything below describes features in build
-1.0.0 (versionCode 12) as tested on 2026-12-05.
+1.0.0 (versionCode 13) as tested on 2026-12-05.
 
 ## App details
 
@@ -87,17 +87,18 @@ Screenshot order and captions (captions are optional, for your reference):
 
 ### What the screenshots show (honesty notes)
 
-- Real screens of the ETicketsGo Android app on a **physical phone** (Motorola moto g31,
-  Android 12, 1080 x 2400), captured with `adb` in Android's demo mode (clean status bar).
-  The app is the QA build of the same source as versionCode 12 (main 312c9190, EAS
-  af016dc3); only the server it talks to differs. Nothing was edited, cropped or composited.
+- Real screens of the ETicketsGo Android app, retaken for versionCode 13 on an Android 16
+  emulator (Pixel image, 1080 x 2400), captured with `adb` in Android's demo mode (clean
+  status bar), saved as 24-bit PNG. The app is the QA build of the same source as
+  versionCode 13 (main 333552cb, EAS 0c1e4deb); only the server it talks to differs. Nothing
+  was edited, cropped or composited. Same screens and same events as the vc12 set.
 - Content is the QA environment's demonstration catalogue. Every event carries a visible
   **"Sample event"** label and is fictional. Screenshot 04 also shows the demo listing's
   own footer ("Showcase listing: fictional, for demonstration on the QA environment").
   Production has one public event today (a real organizer's), so a production set is not
   possible yet; retake the set on production once there are enough real events and the
   organizers agree to appear.
-- Synthetic account "Asha Android" (`@eticketsgo.test`, a reserved test domain). No real
+- Synthetic account "Ravi Emulator" (`@eticketsgo.test`, a reserved test domain). No real
   customer's name, email, phone or payment details appear.
 - Screenshots 06-08 show two QA test bookings paid in **test mode** (Razorpay test mode
   and Stripe sandbox; no money moved). Their QR codes are QA tickets and are never valid in

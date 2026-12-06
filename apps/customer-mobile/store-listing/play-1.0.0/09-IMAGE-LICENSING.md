@@ -1,6 +1,6 @@
 # Image rights: ETicketsGo Android 1.0.0 store assets
 
-Checked 2026-12-05 for the versionCode 12 package. Every image in the store listing is
+Checked 2026-12-05 for the versionCode 13 package (screenshots retaken; same events and photos as vc12). Every image in the store listing is
 either our own work or a photo whose licence allows commercial use without permission or
 payment. No image with unclear rights is used.
 
