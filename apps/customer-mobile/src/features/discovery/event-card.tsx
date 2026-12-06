@@ -5,6 +5,9 @@ import { useRouter } from 'expo-router';
 import { Button, StageTag, Text, haptics } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { EventPicture } from '@/features/events/event-picture';
+import { eventImageUrl } from '@/features/events/event-image';
+import { env } from '@/services/env';
+import { stageHeroLayout } from './stage-hero-layout';
 import { EventArtworkFallback } from '@/features/events/event-artwork';
 import { ContentLabelPill } from '@/features/events/content-label';
 import type { EventSummary, MovieSummary } from './schema';
@@ -276,30 +279,50 @@ export function MovieCard({
 }
 
 /**
- * The storefront's hero: one event on a stage band, its picture behind a scrim from the
- * text side, the gold "Book tickets" (the single gold moment on the page) and its price.
+ * The storefront's hero: one event on a stage band, its whole picture across the top at its
+ * own 16:9 shape, then the text on the stage, the gold "Book tickets" (the single gold moment
+ * on the page) and its price. See stage-hero-layout.ts for why it is no longer a background.
  */
 export function StageHero({ event }: { event: EventSummary }) {
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const facts = eventFacts(event);
   const place = facts.place;
   const open = useOpenEvent(event.slug);
   const eyebrow = [event.category, place.city].filter(Boolean).join(' / ');
   const date = facts.when?.split(', ');
+  const hasPicture = eventImageUrl(event, 'banner', env.apiUrl) !== null;
+  const layout = stageHeroLayout({ width, height, hasPicture });
 
   return (
-    // 470 on an ordinary phone, less on a small one, so "Book tickets" is on the first screen.
-    <View className="overflow-hidden bg-stage" style={{ minHeight: Math.min(470, height * 0.62) }}>
-      <View className="absolute inset-0">
-        <EventPicture event={event} use="banner" className="h-full w-full" fallback={null} />
-      </View>
-      {/* The scrim: text sits only over the darkened side, never over the focal point. */}
-      <LinearGradient
-        colors={['rgba(22,19,15,0.15)', 'rgba(22,19,15,0.72)', 'rgba(22,19,15,0.96)']}
-        locations={[0, 0.45, 1]}
-        style={{ position: 'absolute', inset: 0 }}
-      />
-      <View className="flex-1 justify-end gap-3 px-4 pb-7 pt-28">
+    <View
+      className="overflow-hidden bg-stage"
+      style={{ minHeight: layout.minHeight }}
+      testID="stage-hero"
+    >
+      {hasPicture ? (
+        // The banner at its own shape across the full width: all of it, enlarged by nothing.
+        <View testID="stage-hero-picture">
+          <EventPicture
+            event={event}
+            use="banner"
+            className="w-full"
+            // A picture that fails to load leaves the stage, not a pale box.
+            fallback={<View className="h-full w-full bg-stage" />}
+            letterbox
+          />
+          {/* The scrim fades only the picture's bottom edge into the stage the text sits on. */}
+          <LinearGradient
+            colors={['rgba(22,19,15,0)', 'rgba(22,19,15,0)', 'rgba(22,19,15,1)']}
+            locations={[0, ...layout.scrim]}
+            style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+            pointerEvents="none"
+          />
+        </View>
+      ) : null}
+      <View
+        className="flex-1 justify-end gap-3 px-4 pb-7"
+        style={{ marginTop: -layout.overlap, paddingTop: layout.paddingTop }}
+      >
         <View className="flex-row flex-wrap items-center gap-2">
           <Text variant="eyebrow" tone="goldOnStage">
             {eyebrow}
