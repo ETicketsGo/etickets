@@ -1,4 +1,4 @@
-# Release notes: ETicketsGo for Android 1.0.0 (versionCode 14)
+# Release notes: ETicketsGo for Android 1.0.0 (versionCode 15)
 
 ## For Google Play ("What's new", en-US, 177 of 500 characters)
 
@@ -11,8 +11,21 @@ Welcome to ETicketsGo for Android. Find events and films near you, choose your t
 ## Internal summary (not for the store)
 
 Play release candidate. vc11 was the first candidate after vc8; vc12 added PRs 716 and 717;
-vc13 added PRs 719, 720 and 723 (app part); vc14 adds PR 725. Changes in the app since vc8:
+vc13 added PRs 719, 720 and 723 (app part); vc14 added PR 725; vc15 adds PRs 729 and 730.
+The text for Play above is unchanged: vc15 is still the first public release. Changes in the
+app since vc8:
 
+- vc15: the first picture on Home shows the whole event poster. It used to be blown up about
+  1.6 times to fill a tall box, so a poster's own words were cut off (for example "CROCHET
+  WORKSHOP" showed as "CRO WORK"). The picture now keeps its shape across the full width, and
+  a poster of a different shape is shown whole on a blurred copy of itself. On a short phone
+  (under 700 points) the title still rides over the darkened bottom of the picture, so "Book
+  tickets" stays on the first screen (PR 729).
+- vc15: the app claims only website links to an event or a film (`/events/<slug>`,
+  `/movies/<slug>`). vc14 also claimed `/booking`, which the app cannot show: a guest who
+  tapped "View your tickets" in their email would have landed on Home without their tickets
+  once App Links are switched on. Booking, checkout and sign-in links now always open in the
+  browser (PR 730).
 - vc14: a link to an event or film opened from outside the app (browser, email, QR) opens
   its page once, so one Back press leaves it. A later visit to the same page still opens it
   (PR 725).
@@ -54,3 +67,7 @@ No booking or payment status value that the app reads has changed.
 
 vc13 had a known low defect (D11): an event or film link from outside the app could stack its
 page twice. Fixed in vc14 by PR 725.
+
+vc14 had two defects found on the owner's phone (Play Internal testing): D12, the Home hero
+cropped the poster (fixed in vc15, PR 729), and D13, the App Links claim included `/booking`
+(fixed in vc15, PR 730; harmless until `ANDROID_APP_LINKS` is set in production).

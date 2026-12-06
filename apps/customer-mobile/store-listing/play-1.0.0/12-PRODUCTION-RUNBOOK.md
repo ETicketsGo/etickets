@@ -13,6 +13,11 @@ Deploy main **4f606ad3** (`4f606ad32fe4d8c31b820839fe65e3bde0be8aac`), the commi
 on 2026-12-06 and the one Android vc14 is built from. It adds the following on top of 9315c639.
 Everything else on main since 9315c639 is app code (PRs 719, 720, 723, 725) or documentation.
 
+**Android vc15** is built from main ec8afc97. Between 4f606ad3 and ec8afc97 only
+`apps/customer-mobile` changed (PRs 728, 729, 730), so the server code is identical. Keep the
+pins below on 4f606ad3, the commit QA certified for the servers. Deploying ec8afc97 instead
+would ship the same server code.
+
 | PR  | Service                                        | Change                                                                                                                                      |
 | --- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | 722 | `api` (and `worker`, which runs the same code) | The Stripe page names the event, not "ETicketsGo booking <id>". The booking id stays in Stripe metadata. Prices, fees and payouts unchanged |
@@ -68,20 +73,22 @@ All commands are from `C:/etg-wt/prod-deploy-kit`, with the production project t
 `RAILWAY_TOKEN` (never printed). Each deploy is pinned to a commit. Each variable is set with
 `skipDeploys`, so nothing else ships.
 
-| Step | Action                                                                                                                                                                                                                                           | Check before going on                                                                                                                                 |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | `customer-web`: set `NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID` to `etickets` (`set-var.mjs PROD customer-web NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID --from-file <file>`, `CONFIRM_PROD_VARIABLE=customer-web:NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID`) | set-var reports that no deployment started                                                                                                            |
-| 2    | `customer-web`: `deploy-pinned.mjs PROD customer-web 4f606ad32fe4d8c31b820839fe65e3bde0be8aac` (`CONFIRM_PROD_DEPLOY=customer-web@4f606ad32fe4d8c31b820839fe65e3bde0be8aac`)                                                                     | `/en` loads; `/checkout/success?booking=x` on a desktop browser looks as before (no app button); `verify-deployed.mjs` shows customer-web on 4f606ad3 |
-| 3    | `api`: `deploy-pinned.mjs PROD api 4f606ad32fe4d8c31b820839fe65e3bde0be8aac`. The pre-deploy step reports "No pending migrations"                                                                                                                | `/api/ready` is ok; the public quote for the live India event is unchanged (section 6)                                                                |
-| 4    | `worker`: `deploy-pinned.mjs PROD worker 4f606ad32fe4d8c31b820839fe65e3bde0be8aac`                                                                                                                                                               | Worker healthy; 22 repeatable jobs still listed (`rel/redis-jobs-prod-ro.js`, read-only)                                                              |
-| 5    | **Flag:** `api`: set `APP_CHECKOUT_RETURN_ENABLED` to `true` (set-var), then `redeploy-same.mjs PROD api` (same image, new variables)                                                                                                            | Section 6, step "app return"                                                                                                                          |
-| 6    | **App Links, after the first Play upload:** `customer-web`: set `ANDROID_APP_LINKS` to `com.eticketsgo.customer:<Play APP SIGNING SHA-256>`, then `redeploy-same.mjs PROD customer-web`. Details in `10-ANDROID-APP-LINKS.md`                    | `https://www.eticketsgo.com/.well-known/assetlinks.json` returns 200 with that fingerprint                                                            |
+| Step | Action                                                                                                                                                                                                                                               | Check before going on                                                                                                                                 |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `customer-web`: set `NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID` to `etickets` (`set-var.mjs PROD customer-web NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID --from-file <file>`, `CONFIRM_PROD_VARIABLE=customer-web:NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID`)     | set-var reports that no deployment started                                                                                                            |
+| 2    | `customer-web`: `deploy-pinned.mjs PROD customer-web 4f606ad32fe4d8c31b820839fe65e3bde0be8aac` (`CONFIRM_PROD_DEPLOY=customer-web@4f606ad32fe4d8c31b820839fe65e3bde0be8aac`)                                                                         | `/en` loads; `/checkout/success?booking=x` on a desktop browser looks as before (no app button); `verify-deployed.mjs` shows customer-web on 4f606ad3 |
+| 3    | `api`: `deploy-pinned.mjs PROD api 4f606ad32fe4d8c31b820839fe65e3bde0be8aac`. The pre-deploy step reports "No pending migrations"                                                                                                                    | `/api/ready` is ok; the public quote for the live India event is unchanged (section 6)                                                                |
+| 4    | `worker`: `deploy-pinned.mjs PROD worker 4f606ad32fe4d8c31b820839fe65e3bde0be8aac`                                                                                                                                                                   | Worker healthy; 22 repeatable jobs still listed (`rel/redis-jobs-prod-ro.js`, read-only)                                                              |
+| 5    | **Flag:** `api`: set `APP_CHECKOUT_RETURN_ENABLED` to `true` (set-var), then `redeploy-same.mjs PROD api` (same image, new variables)                                                                                                                | Section 6, step "app return"                                                                                                                          |
+| 6    | **App Links, only after every tester runs vc15:** `customer-web`: set `ANDROID_APP_LINKS` to `com.eticketsgo.customer:<Play APP SIGNING SHA-256>`, then `redeploy-same.mjs PROD customer-web`. Order and value: `10-ANDROID-APP-LINKS.md`, section 4 | `https://www.eticketsgo.com/.well-known/assetlinks.json` returns 200 with that fingerprint                                                            |
 
 - Step 6 is independent of steps 1-5 and can be done on another day.
-- Use the **App signing key certificate** from Play Console (Test and release > Setup >
-  App integrity > App signing). Do **not** use the EAS upload key
-  (86:D8:AE:...:E3:2A). Nobody has the app-signing fingerprint until the first upload; do
-  not guess one.
+- Use the **App signing key certificate**: 73:9F:24:...:B3:94, read from the Play install;
+  the owner confirms it in Play Console (Test and release > Setup > App integrity > App
+  signing). Do **not** use the EAS upload key (86:D8:AE:...:E3:2A).
+- **Not while any phone runs vc14.** vc14 claims the website's `/booking` pages, so a guest's
+  ticket email link would open the app on Home. Upload vc15, have every tester update, then
+  run step 6.
 
 ## 6. Smoke tests and money checks
 
@@ -98,7 +105,7 @@ Run each after the step named. None of them makes a payment.
 3. **Stripe name (after step 3):** only when a USD event is on sale. Open its Stripe page and
    do not pay. The line item shows the event title. In the Stripe Dashboard, the Checkout
    Session metadata still holds the booking id. Without a US event, rely on the QA check.
-4. **App return (after step 5):** on an Android phone with vc14, run one real Stripe payment
+4. **App return (after step 5):** on an Android phone with vc15, run one real Stripe payment
    only with the owner's approval. Without one:
    - Open `https://www.eticketsgo.com/en/checkout/success?booking=<an id>&via=app` in Chrome
      on Android. The "Open the ETicketsGo app" button opens the app.
