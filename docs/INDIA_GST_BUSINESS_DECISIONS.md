@@ -132,9 +132,10 @@ actually list?
 
 ### Q5 — Which of our categories fall in the 40% band, and do we sell any?
 
-IPL, casinos, betting and racing moved to 40%. We ship **no** rule for them, so such an event
-would currently be taxed at the 18% catch-all — under-collecting by more than half. Confirm we
-will not list them, or give us the rates.
+IPL, casinos, betting and racing moved to 40%. We ship **no** rule for them. Since 88220eeb
+(2026-10-14) there is no 18% catch-all either: once admission rules are active, a paid ticket in
+such a category is **refused** (409), not under-taxed. Confirm we will not list them, or give us
+the rates.
 
 ### Q6 — Is SAC 9996 correct for both the admission and the booking fee?
 
