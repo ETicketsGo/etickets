@@ -608,7 +608,11 @@
     "viewConfirmationNow": "View confirmation now",
     "cancelledTitle": "Payment cancelled",
     "cancelledBody": "You haven't been charged. If your ticket hold is still active you can pick up right where you left off.",
-    "returnToPayment": "Return to payment"
+    "returnToPayment": "Return to payment",
+    "appReturnTitle": "Back to the ETicketsGo app",
+    "appReturnBody": "Your booking is in the app. If the app did not open by itself, tap the button.",
+    "openApp": "Open the ETicketsGo app",
+    "appNotOpening": "If nothing happens, open ETicketsGo on this phone and go to Tickets."
   },
   "bookingTickets": {
     "allTickets": "All tickets",

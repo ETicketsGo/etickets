@@ -196,7 +196,7 @@ export default function CheckoutScreen() {
       }
 
       const intent = await startPayment.mutateAsync(created.id);
-      const outcome = await followPaymentAction(intent, paymentReturnUrl(created.id), created.id);
+      const outcome = await followPaymentAction(intent, paymentReturnUrl(), created.id);
 
       if (outcome.kind === 'unsupported') {
         Alert.alert('Payment unavailable', outcome.reason);

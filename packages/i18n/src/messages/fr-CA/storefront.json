@@ -608,7 +608,11 @@
     "viewConfirmationNow": "Voir la confirmation maintenant",
     "cancelledTitle": "Paiement annulé",
     "cancelledBody": "Aucun montant ne vous a été facturé. Si la retenue de vos billets est toujours active, vous pouvez reprendre là où vous étiez.",
-    "returnToPayment": "Retourner au paiement"
+    "returnToPayment": "Retourner au paiement",
+    "appReturnTitle": "Retour à l'application ETicketsGo",
+    "appReturnBody": "Votre réservation est dans l'application. Si l'application ne s'est pas ouverte d'elle-même, touchez le bouton.",
+    "openApp": "Ouvrir l'application ETicketsGo",
+    "appNotOpening": "Si rien ne se passe, ouvrez ETicketsGo sur ce téléphone et allez dans Tickets."
   },
   "bookingTickets": {
     "allTickets": "Tous les billets",
