@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { EventPicture } from '../event-picture';
+import { EventPicture, needsLetterbox } from '../event-picture';
 
 jest.mock('@/services/env', () => ({ env: { apiUrl: 'https://api.example.test/api' } }));
 
@@ -73,5 +73,50 @@ describe('EventPicture', () => {
 
     expect(screen.queryByTestId('event-picture')).toBeNull();
     expect(screen.queryByTestId('event-picture-fallback')).toBeNull();
+  });
+});
+
+describe('EventPicture letterbox', () => {
+  const portraitOnly = { imagePath: '/public/events/ev_1/images/img_1', imageVariants: null };
+
+  it('shows a portrait original whole, over a blurred copy, instead of cropping it', async () => {
+    await render(<EventPicture event={portraitOnly} use="banner" fallback={null} letterbox />);
+    const image = screen.getByTestId('event-picture-image');
+    expect(image.props.contentFit).toBe('cover');
+
+    await fireEvent(image, 'load', { nativeEvent: { source: { width: 800, height: 1200 } } });
+
+    expect(screen.getByTestId('event-picture-image').props.contentFit).toBe('contain');
+    expect(screen.getByTestId('event-picture-backdrop')).toBeTruthy();
+  });
+
+  it('still crops a copy already cut to the box shape', async () => {
+    await render(<EventPicture event={withPicture} use="banner" fallback={null} letterbox />);
+    await fireEvent(screen.getByTestId('event-picture-image'), 'load', {
+      nativeEvent: { source: { width: 1365, height: 768 } },
+    });
+
+    expect(screen.getByTestId('event-picture-image').props.contentFit).toBe('cover');
+    expect(screen.queryByTestId('event-picture-backdrop')).toBeNull();
+  });
+
+  it('leaves cards cropping as before when letterbox is not asked for', async () => {
+    await render(<EventPicture event={portraitOnly} use="card" fallback={fallback} />);
+    await fireEvent(screen.getByTestId('event-picture-image'), 'load', {
+      nativeEvent: { source: { width: 800, height: 1200 } },
+    });
+    expect(screen.getByTestId('event-picture-image').props.contentFit).toBe('cover');
+  });
+});
+
+describe('needsLetterbox', () => {
+  it('tolerates near-16:9 originals and letterboxes portrait and square ones', () => {
+    expect(needsLetterbox(1376 / 768, 16 / 9)).toBe(false);
+    expect(needsLetterbox(1365 / 768, 16 / 9)).toBe(false);
+    expect(needsLetterbox(2 / 3, 16 / 9)).toBe(true);
+    expect(needsLetterbox(1, 16 / 9)).toBe(true);
+    expect(needsLetterbox(3, 16 / 9)).toBe(true);
+    expect(needsLetterbox(null, 16 / 9)).toBe(false);
+    expect(needsLetterbox(0, 16 / 9)).toBe(false);
   });
 });
