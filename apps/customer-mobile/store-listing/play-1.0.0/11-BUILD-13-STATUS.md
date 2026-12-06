@@ -1,8 +1,10 @@
 # Build 13 (Android 1.0.0, versionCode 13): status on 2026-12-05
 
-vc13 is **not built yet**. It is made only from approved, merged `main`, and the two PRs it
-needs are waiting for the owner's approval. Internal testing continues on **vc12**, which
-stays GO. Nothing here was deployed to production, and nothing was uploaded to Google Play.
+**vc13 is built and verified** from main 333552cb (EAS e73abd68), after PRs 722, 723 and 724
+were approved and merged. Results are in `06-QA-SECURITY-CERTIFICATION.md`. It is **not fully
+certified**: the QA deploy of the website and API is blocked (section 6) and vc13 has not run
+on a physical phone. Nothing was deployed to production, and nothing was uploaded to Google
+Play. vc12 stays as a fallback.
 
 ## 1. Pull requests
 
@@ -11,8 +13,11 @@ stays GO. Nothing here was deployed to production, and nothing was uploaded to G
 | 719 | Empty Home names the country                                              | Merged (main 9fa95fa1)             |
 | 720 | Stage label                                                               | Merged (main 8c46317b)             |
 | 721 | Android Play docs for vc12                                                | Merged (main 1bb7eb61, CI green)   |
-| 722 | Stripe page shows the event name, not the internal booking number         | Open, CI green. **Needs approval** |
-| 723 | Stripe checkout returns to the Android app (app, website, runtime config) | Open. **Needs approval**           |
+| 722 | Stripe page shows the event name, not the internal booking number         | Merged (main bda2673d)             |
+| 723 | Stripe checkout returns to the Android app (app, website, runtime config) | Merged (main 4262c6ca)             |
+| 724 | Play docs for vc13 prep                                                   | Merged (main 333552cb)             |
+| 725 | D11: an event or film link opened its page twice                          | Open, CI green. **Needs approval** |
+| 726 | India GST production findings (docs)                                      | Open. **Needs approval**           |
 
 ## 2. What PR 723 does
 
@@ -82,17 +87,26 @@ and lint clean; website Vitest 803/803; API payments suites green (PR 722).
 | D9  | High     | The return link opened Home: the app's link handler did not know `checkout/` and overrode the booking route | Fixed in PR 723 (a8a8f4a1) |
 | D10 | Medium   | A signed-out link that needs an account opened Home after sign-in (sign-in closed itself over the booking)  | Fixed in PR 723 (7bc0ed20) |
 
-Not fixed (older, low): the router and the link handler both act on event and film links, so a
-cold-start event link may stack the page twice (Back needs two presses). Left for a separate PR.
+D11 (older, low): the router and the link handler both acted on event and film links, so an
+event link could stack the page twice (Back needed two presses). Still in vc13. Fixed in PR 725:
+the link handler is now the only one that navigates, and it skips a page that is already
+showing, while a later visit to the same page still opens it. Checked on an emulator (6 cases).
 
 ## 6. Blockers and owner actions
 
-1. **Approve and merge PRs 722 and 723.** vc13 is then built from `main`, verified (signing,
-   SDK 36, permissions, 16 KB pages) and packaged in
-   `OneDrive/Documents/ETicketsGo-Releases/android-1.0.0-vc13/`.
-2. **QA deploy:** the stored Railway QA token is no longer valid, so the website and API parts
-   of PRs 722 and 723 could not be put on QA. Provide a fresh QA token (or deploy them), then
-   the hand-over is re-checked on QA with a real Stripe return.
-3. **Production settings** in section 3, after merge, with your approval.
-4. Play Console items: `08-RELEASE-CHECKLIST.md` section B, `10-ANDROID-APP-LINKS.md`,
+1. **QA deploy.** The Railway QA project token in `~/.railway-qa-token` was deleted on the
+   Railway side ("Project Token not found"). The GitHub `qa` environment secret
+   `RAILWAY_TOKEN_QA` has been rejected since 2026-11-05 ("Invalid RAILWAY_TOKEN"). To fix:
+   - Railway: open the ETicketsGo project, Settings > Tokens, and create a project token
+     for the `qa` environment.
+   - Save it to `~/.railway-qa-token` (one line, nothing else).
+   - Run `gh secret set RAILWAY_TOKEN_QA --env qa` and paste it.
+     Then main 333552cb is deployed to QA (api, worker, customer-web) with
+     `APP_CHECKOUT_RETURN_ENABLED=true` and `NEXT_PUBLIC_APP_RETURN_SCHEME_ANDROID=etickets`,
+     and a Stripe sandbox payment is checked returning to the app.
+2. **Physical phone:** run `06`, section 6, on the moto g31 with vc13.
+3. **PR 725** (D11) and **PR 726** (GST findings): approve to merge. PR 725 ships in the next
+   build.
+4. **Production:** `12-PRODUCTION-RUNBOOK.md`, each step with your approval.
+5. Play Console items: `08-RELEASE-CHECKLIST.md` section B, `10-ANDROID-APP-LINKS.md`,
    `04-REVIEWER-ACCESS.md`.
