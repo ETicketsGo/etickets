@@ -263,3 +263,31 @@ export function targetToHref(target: DeepLinkTarget): {
       return { pathname: '/(tabs)' };
   }
 }
+
+/**
+ * The path the router shows for a target (what expo-router's usePathname() returns there),
+ * or null when the link carries a value the path does not show (a search query, an email to
+ * prefill), so "already showing" cannot be decided from the path alone.
+ *
+ * Used to skip a link to the screen that is already open: the same callback arriving twice,
+ * or a link tapped again while its page is showing. A link to a page the user has since left
+ * opens it again, as it should.
+ */
+export function targetPath(target: DeepLinkTarget): string | null {
+  switch (target.kind) {
+    case 'event':
+      return `/event/${target.slug}`;
+    case 'movie':
+      return `/movie/${target.slug}`;
+    case 'session-seats':
+      return `/session/${target.sessionId}/seats`;
+    case 'booking':
+      return `/booking/${target.bookingId}`;
+    case 'tickets':
+      return '/tickets';
+    case 'home':
+      return '/';
+    default:
+      return null;
+  }
+}

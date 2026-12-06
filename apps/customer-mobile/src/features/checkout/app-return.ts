@@ -75,23 +75,6 @@ export function isAwaitedCheckoutReturn(url: string, now = Date.now()): boolean 
   );
 }
 
-/** Any link shaped like a checkout return, valid or not. */
-export function isCheckoutReturnPath(path: string): boolean {
-  return /^(?:[a-z][a-z0-9+.-]*:\/\/)?\/?checkout\/(?:return|cancel)(?:[/?#]|$)/i.test(path.trim());
-}
-
-/**
- * The router's view of an incoming link (expo-router `+native-intent` redirectSystemPath).
- *
- * A checkout return link is never opened by the router: `/checkout` is the checkout screen, and
- * the router knows nothing about sign-in. The app's deep-link handler (use-deep-links.ts) takes
- * it instead: it validates the booking id, opens the booking screen (after sign-in if needed),
- * and leaves it alone when checkout is waiting for it. Every other link passes unchanged.
- */
-export function routeForIncomingLink(path: string): string | null {
-  return isCheckoutReturnPath(path) ? null : path;
-}
-
 /**
  * The prefix the checkout's browser session watches for. The website sends
  * `<scheme>://checkout/return?...` or `/cancel?...`; both end the session.
