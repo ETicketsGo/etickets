@@ -7,12 +7,16 @@ import {
   DiscoveryStrategy,
 } from './discovery-strategy.interface';
 import { rankedEventCards } from './ranked-events';
+import { POPULAR_FLOOR } from './discovery-signals';
 
 const LIMIT = 8;
 /** Popular = ranked purely by confirmed-booking count (soonness ignored). */
 const POPULAR_WEIGHTS = { popularity: 1, soonness: 0 };
 
-/** Events ordered by confirmed-booking count. */
+/**
+ * Events that have sold (POPULAR_FLOOR), ordered by confirmed-booking count. Nothing has sold
+ * enough: an empty section, which is not drawn.
+ */
 @Injectable()
 export class PopularStrategy implements DiscoveryStrategy {
   readonly key = 'popular';
@@ -29,6 +33,7 @@ export class PopularStrategy implements DiscoveryStrategy {
       ctx,
       POPULAR_WEIGHTS,
       LIMIT,
+      POPULAR_FLOOR,
     );
     return { key: this.key, title: 'Most popular', kind: 'events', items };
   }

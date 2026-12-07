@@ -8,6 +8,7 @@ import {
   emptyPlaceCitiesQuery,
   emptyPlaceCountry,
   eventQuery,
+  homeEventsQuery,
   recentEventsQuery,
 } from '@/lib/storefront-queries';
 import { ExplorePage } from './explore-page';
@@ -29,28 +30,24 @@ export default async function Page() {
   const place = scopeInputFromSeed(seed);
   const state = await prefetchPublic(async (client) => {
     if (!seed.ready) return;
-    const [feed, sections, recent] = await Promise.all([
+    const [feed, sections, listed, recent] = await Promise.all([
       client.fetchQuery(discoveryQuery(place)),
       client.fetchQuery(discoverySectionsQuery(place)),
+      // What is on sale here and how much: the total picks the page's sections (`planExplore`).
+      client.fetchQuery(homeEventsQuery(place)),
       // The "Recently viewed" rail sits right under the heading: drawn now, not inserted later.
       recentIds.length > 0
         ? client.fetchQuery(recentEventsQuery(recentIds)).catch(() => null)
         : null,
     ]);
-    const extra = sections.sections.filter((s) => s.key !== 'trending' && s.key !== 'weekend');
     const slugs = [
       ...(recent?.data ?? []).map((e) => e.slug),
-      ...feed.trendingEvents.map((e) => e.slug),
-      ...feed.thisWeekend.map((e) => e.slug),
-      ...extra
+      ...listed.data.map((e) => e.slug),
+      ...sections.sections
         .filter((s) => s.kind === 'events')
         .flatMap((s) => (s.items as { slug: string }[]).map((e) => e.slug)),
     ];
-    const empty =
-      feed.nowShowing.length === 0 &&
-      feed.trendingEvents.length === 0 &&
-      feed.thisWeekend.length === 0 &&
-      extra.length === 0;
+    const empty = feed.nowShowing.length === 0 && listed.meta.total === 0;
     const key = emptyPlaceCountry(place);
     await Promise.allSettled([
       ...[...new Set(slugs)]

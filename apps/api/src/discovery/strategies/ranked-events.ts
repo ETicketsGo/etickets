@@ -3,6 +3,7 @@ import type { PrismaService } from '../../prisma/prisma.service';
 import { confirmedBookingCounts } from './booking-counts';
 import { demoFirst } from '../../common/content-label';
 import { rankBySignals, type RankWeights } from './ranking';
+import { floorSince, type EngagementFloor } from './discovery-signals';
 
 /** The public event card shape returned by PublicEventsService.list. */
 export type EventCard = Awaited<ReturnType<PublicEventsService['list']>>['data'][number];
@@ -21,6 +22,12 @@ export async function rankedEventCards(
   ctx: { city?: string; country?: string; now: Date },
   weights: RankWeights,
   limit: number,
+  /**
+   * When given, only events that meet it are returned: a section that names a signal
+   * ("Trending", "Most popular") must not fill itself with events that have none.
+   * Absent, every candidate is ranked, as the event page's suggestions want.
+   */
+  floor?: EngagementFloor,
 ): Promise<EventCard[]> {
   const { data } = await publicEvents.list({
     page: 1,
@@ -32,9 +39,11 @@ export async function rankedEventCards(
   const counts = await confirmedBookingCounts(
     prisma,
     data.map((e) => e.id),
+    floor ? floorSince(floor, ctx.now) : undefined,
   );
+  const eligible = floor ? data.filter((e) => (counts.get(e.id) ?? 0) >= floor.minBookings) : data;
   const ranked = rankBySignals(
-    data,
+    eligible,
     (e) => ({ bookings: counts.get(e.id) ?? 0, nextSessionAt: e.nextSessionAt }),
     ctx.now,
     weights,
