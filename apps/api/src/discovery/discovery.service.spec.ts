@@ -54,6 +54,8 @@ describe('DiscoveryService.get', () => {
       event: {
         findMany: jest.fn().mockResolvedValue([{ category: 'Comedy' }, { category: 'Music' }]),
       },
+      // No venue zones: the weekend is read on UTC (see weekendEventCards).
+      venue: { findMany: jest.fn().mockResolvedValue([]) },
     };
     // Identity behaviour, like the Noop binding. Typed loosely because the port
     // method is generic (`rankExperiences<T>`), which jest.Mocked cannot model.
@@ -184,7 +186,7 @@ describe('DiscoveryService.get', () => {
     const { service, publicEvents } = makeService();
     await service.get();
     const { dateFrom, dateTo } = publicEvents.list.mock.calls[1][0];
-    expect(dateTo.getDay()).toBe(0);
-    expect([6, 0]).toContain(dateFrom.getDay());
+    expect(dateTo.getUTCDay()).toBe(0);
+    expect([6, 0]).toContain(dateFrom.getUTCDay());
   });
 });
