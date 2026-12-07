@@ -167,4 +167,24 @@ describe('DiscoveryService.get', () => {
       expect(new Set(keys).size).toBe(3);
     });
   });
+
+  it('never repeats a trending event under this weekend, which the apps draw beneath it', async () => {
+    const { service, publicEvents } = makeService();
+    publicEvents.list.mockReset();
+    publicEvents.list
+      .mockResolvedValueOnce({ data: trendingCards, meta: {} })
+      .mockResolvedValueOnce({ data: [...trendingCards, ...weekendCards], meta: {} });
+
+    const result = await service.get();
+
+    expect(result.thisWeekend.map((e: { id: string }) => e.id)).toEqual(['ev2']);
+  });
+
+  it('asks for Saturday and Sunday only, not the rest of the week', async () => {
+    const { service, publicEvents } = makeService();
+    await service.get();
+    const { dateFrom, dateTo } = publicEvents.list.mock.calls[1][0];
+    expect(dateTo.getDay()).toBe(0);
+    expect([6, 0]).toContain(dateFrom.getDay());
+  });
 });
