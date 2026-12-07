@@ -142,7 +142,7 @@ export function EventChangesPanel({
   const showTime = (iso: string) => timeAtVenue(iso, venue);
 
   return (
-    <section id="changes" aria-label="Changes awaiting approval" className="lg:col-span-3">
+    <section id="changes" aria-label="Changes awaiting approval" className="min-w-0 lg:col-span-3">
       <Card title="Changes awaiting approval" className="border-action-primary/40">
         <div className="space-y-4">
           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
