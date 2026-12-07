@@ -2299,7 +2299,24 @@ export class EventsService {
     }
     if (paused) {
       // Never marked as an admin pause: an organizer may always lift a pause they imposed.
-      return this.prisma.event.update({ where: { id }, data: { status: target } });
+      const pausedEvent = await this.prisma.event.update({
+        where: { id },
+        data: { status: target },
+      });
+      /*
+        The pause itself is history. It was never written, so a timeline read "Approved",
+        then "Edited while paused", then "Resume sent for review" - an edit to a paused event
+        with no pause anywhere before it.
+      */
+      await this.audit.record({
+        actorUserId: user.id,
+        organizationId: event.organizationId,
+        action: 'EVENT_PAUSED',
+        entityType: 'Event',
+        entityId: id,
+        metadata: { from },
+      });
+      return pausedEvent;
     }
     if (event.pausedByAdminAt) {
       throw new AppException(ErrorCodes.FORBIDDEN, PAUSED_BY_ADMIN_MESSAGE, HttpStatus.FORBIDDEN);
@@ -2361,6 +2378,15 @@ export class EventsService {
       // Said outright, so the console never has to infer from the status why it is not live.
       return { ...updated, sentForReview: true };
     }
+    // Back on sale. Written before the auto-approval row so the timeline reads in that order.
+    await this.audit.record({
+      actorUserId: user.id,
+      organizationId: event.organizationId,
+      action: 'EVENT_RESUMED',
+      entityType: 'Event',
+      entityId: id,
+      metadata: { from: EventStatus.PAUSED, status: updated.status },
+    });
     if (trust) {
       // Edited content went live without a reviewer; searchable under the same term as submit.
       await this.audit.record({
@@ -2830,17 +2856,31 @@ export class EventsService {
       where: { status: { in: live } },
       select: {
         id: true,
+        status: true,
+        organizationId: true,
         sessions: { select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
       },
     });
-    const toComplete = candidates
-      .filter((e) => e.sessions[0] && e.sessions[0].endsAt < now)
-      .map((e) => e.id);
-    if (toComplete.length === 0) return 0;
+    const finished = candidates.filter((e) => e.sessions[0] && e.sessions[0].endsAt < now);
+    if (finished.length === 0) return 0;
     await this.prisma.event.updateMany({
-      where: { id: { in: toComplete } },
+      where: { id: { in: finished.map((e) => e.id) } },
       data: { status: EventStatus.COMPLETED },
     });
-    return toComplete.length;
+    /*
+      The last step of an event's life, written by the system (no actor). Without it a
+      timeline stopped at "Approved" and the event was simply COMPLETED with no say when.
+    */
+    for (const e of finished) {
+      await this.audit.record({
+        actorUserId: null,
+        organizationId: e.organizationId ?? null,
+        action: 'EVENT_COMPLETED',
+        entityType: 'Event',
+        entityId: e.id,
+        metadata: { from: e.status, reason: 'LAST_SESSION_ENDED' },
+      });
+    }
+    return finished.length;
   }
 }

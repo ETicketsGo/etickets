@@ -305,7 +305,14 @@ export class EventImageService {
     const event = await this.changeableEvent(user, eventId);
     const row = await this.prisma.eventImage.findFirst({
       where: { id: imageId, eventId },
-      select: { id: true, bytes: true, storageKey: true, contentType: true },
+      select: {
+        id: true,
+        bytes: true,
+        storageKey: true,
+        contentType: true,
+        focalX: true,
+        focalY: true,
+      },
     });
     if (!row) {
       throw new AppException(
@@ -314,6 +321,16 @@ export class EventImageService {
         HttpStatus.NOT_FOUND,
       );
     }
+    const focal = normaliseFocalPoint(point.x, point.y);
+    /*
+      Nothing to do when the point is where it already is. Both sides are normalised the same
+      way (an unset point is the middle, which is where an upload is cut), so this compares
+      what the crops would actually be. Without it a repeated save - a second click on the
+      same spot, "Reset to the middle" on an image already centred - cut every copy again
+      and wrote another "focal point set" row to the event's history for no change at all.
+    */
+    const current = normaliseFocalPoint(row.focalX, row.focalY);
+    if (current.x === focal.x && current.y === focal.y) return this.gallery(eventId);
     const original = await this.objects.read(row);
     if (!original) {
       throw new AppException(
@@ -322,7 +339,6 @@ export class EventImageService {
         HttpStatus.NOT_FOUND,
       );
     }
-    const focal = normaliseFocalPoint(point.x, point.y);
     const rendered = await this.render(original.body, focal);
     const variantRows = await this.storeVariants(eventId, rendered);
     await this.prisma.$transaction(async (tx) => {

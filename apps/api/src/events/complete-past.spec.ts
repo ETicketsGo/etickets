@@ -21,27 +21,31 @@ describe('EventsService.completePastEvents', () => {
   function makeService(events: { id: string; lastEndsAt: Date }[] = []) {
     const sessionUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
     const eventUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const record = jest.fn().mockResolvedValue(undefined);
     const prisma = {
       eventSession: { updateMany: sessionUpdateMany },
       event: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue(
-            events.map((e) => ({ id: e.id, sessions: [{ endsAt: e.lastEndsAt }] })),
-          ),
+        findMany: jest.fn().mockResolvedValue(
+          events.map((e) => ({
+            id: e.id,
+            status: 'PUBLISHED',
+            organizationId: 'org-1',
+            sessions: [{ endsAt: e.lastEndsAt }],
+          })),
+        ),
         updateMany: eventUpdateMany,
       },
     };
     const service = new EventsService(
       prisma as never,
       {} as never,
-      {} as never,
+      { record } as never,
       {} as never,
       {} as never,
       {} as never,
       {} as never,
     );
-    return { service, sessionUpdateMany, eventUpdateMany };
+    return { service, sessionUpdateMany, eventUpdateMany, record };
   }
 
   it('retires every session that has ended, whatever its event is doing', async () => {
@@ -117,5 +121,22 @@ describe('EventsService.completePastEvents', () => {
     await service.completePastEvents();
 
     expect(sessionUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes one system entry per completed event, so its history has an end', async () => {
+    const { service, record } = makeService([
+      { id: 'over', lastEndsAt: past(2) },
+      { id: 'still-on', lastEndsAt: new Date(Date.now() + HOUR) },
+    ]);
+    await service.completePastEvents();
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith({
+      actorUserId: null,
+      organizationId: 'org-1',
+      action: 'EVENT_COMPLETED',
+      entityType: 'Event',
+      entityId: 'over',
+      metadata: { from: 'PUBLISHED', reason: 'LAST_SESSION_ENDED' },
+    });
   });
 });
