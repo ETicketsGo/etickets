@@ -11,6 +11,7 @@ import {
   type FocalPoint,
   type OrgEventImage,
 } from '@eticketsgo/web-kit';
+import { focalPointChanged } from '@/lib/focal-save';
 
 /** How long after the last click or key press the point is saved. */
 const SAVE_DELAY_MS = 400;
@@ -78,6 +79,9 @@ export function EventImageFocus({
     const clean = normaliseFocalPoint(next.x, next.y);
     setPoint(clean);
     if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    // Back where it is saved (or never moved): nothing to send, and any pending save is moot.
+    if (!focalPointChanged(saved, clean)) return;
     timer.current = setTimeout(() => onSave(image.id, clean), SAVE_DELAY_MS);
   };
 

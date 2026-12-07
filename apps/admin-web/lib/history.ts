@@ -13,6 +13,8 @@ import { plainWords } from './words';
  * Display only. The words describe recorded actions; they never decide anything.
  */
 export interface HistoryEntry {
+  /** The row's id, when the API sends it. Breaks ties between entries written in the same instant. */
+  id?: string;
   action: string;
   createdAt: string;
   actor: { email: string; fullName: string } | null;
@@ -65,7 +67,74 @@ const SENTENCES: Record<string, string> = {
   CAMPAIGN_PAUSED_BY_ADMIN: 'Paused by ETicketsGo staff',
   CAMPAIGN_RELEASED_BY_ADMIN: 'Staff pause lifted',
   CAMPAIGN_PAUSED_BY_SYSTEM: 'Paused automatically',
+  /*
+    An event's life, start to end. These read as a code before ("Event edited while paused",
+    "Event resume sent for review"), and the reason under them as the code itself
+    ("Reason: EDITED_WHILE_PAUSED").
+  */
+  EVENT_CREATED: 'Event created as a draft',
+  EVENT_DUPLICATED: 'Event created as a copy of another event',
+  EVENT_SUBMITTED_FOR_REVIEW: 'Sent for review',
+  EVENT_AUTO_APPROVED: 'Published without review (the organizer is trusted to publish)',
+  EVENT_APPROVED: 'Approved by the platform team',
+  EVENT_REJECTED: 'Turned down by the platform team',
+  EVENT_PUBLISHED: 'Published',
+  EVENT_PAUSED: 'Paused by the organizer. Sales stopped',
+  EVENT_AUTO_PAUSED: 'Paused automatically. Sales stopped',
+  EVENT_EDITED_WHILE_PAUSED: 'Details a reviewer checks were changed while paused',
+  EVENT_RESUME_SENT_FOR_REVIEW:
+    'Organizer resumed it. Sent back for review before it can sell again',
+  EVENT_RESUMED: 'Resumed by the organizer. Back on sale',
+  EVENT_STATUS_CHANGED: 'Status changed by the platform team',
+  EVENT_CANCELLED: 'Event cancelled',
+  EVENT_COMPLETED: 'Event over. Its last show has ended',
+  EVENT_DELETED: 'Event deleted',
+  EVENT_IMAGE_ADDED: 'Image added',
+  EVENT_IMAGE_REMOVED: 'Image removed',
+  EVENT_IMAGES_REORDERED: 'Images put in a new order',
+  EVENT_IMAGE_FOCAL_POINT_SET: 'Image focus point moved',
 };
+
+/**
+ * Reasons an action records as a code, in words.
+ *
+ * Only codes the platform writes itself. A reason a person typed ("Venue licence query") is
+ * shown as they typed it. A code missing here is still read out in lower case, never raw.
+ */
+const REASON_WORDS: Record<string, string> = {
+  EDITED_WHILE_PAUSED: 'Details a reviewer checks were changed while the event was paused',
+  LAST_SESSION_ENDED: 'Its last show has ended',
+  RESUME_AFTER_EDIT: 'Resumed after an edit',
+};
+
+/** Event fields as an organizer knows them, for "what was changed". */
+const FIELD_WORDS: Record<string, string> = {
+  title: 'title',
+  description: 'description',
+  category: 'category',
+  venueId: 'venue',
+  feeMode: 'who pays the fees',
+  isFree: 'free or paid',
+  refundPolicy: 'refund policy',
+  refundsEnabled: 'refunds on or off',
+  refundCutoffHours: 'refund cut-off',
+  typeLabel: 'event type',
+  ageLimit: 'age limit',
+  termsAndConditions: 'terms and conditions',
+  artists: 'artists',
+  taxCategory: 'tax category',
+};
+
+/** A stored status in a sentence: "Published", "Under review". */
+function statusWords(value: string): string {
+  return value === 'UNDER_REVIEW' ? 'Under review' : plainWords(value);
+}
+
+/** A platform code becomes words; a person's own text is left as written. */
+function reasonWords(value: string): string {
+  if (REASON_WORDS[value]) return REASON_WORDS[value];
+  return /^[A-Z0-9_]+$/.test(value) ? plainWords(value) : value;
+}
 
 /** What the provider's list of the payment's refunds showed, for REFUND_PROVIDER_LOOKUP. */
 const LOOKUP_RESULT: Record<string, string> = {
@@ -117,10 +186,23 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
   // What the provider's lookup showed comes before the reason it gives.
   const lookup = entry.action === 'REFUND_PROVIDER_LOOKUP' ? text(m.result) : null;
   if (lookup && LOOKUP_RESULT[lookup]) details.push(LOOKUP_RESULT[lookup]);
+  // An event status change by the platform team says from what to what.
+  const from = text(m.from);
+  const to = text(m.status);
+  if (entry.action === 'EVENT_STATUS_CHANGED' && to)
+    details.push(from ? `${statusWords(from)} -> ${statusWords(to)}` : `Now ${statusWords(to)}`);
+  // Which reviewed details an edit while paused changed.
+  if (entry.action === 'EVENT_EDITED_WHILE_PAUSED' && Array.isArray(m.fields)) {
+    const fields = m.fields
+      .filter((f): f is string => typeof f === 'string')
+      .map((f) => FIELD_WORDS[f] ?? plainWords(f));
+    if (fields.length) details.push(`Changed: ${fields.join(', ')}`);
+  }
   const reason = text(m.reason) ?? text(m.note);
-  if (reason) details.push(`Reason: ${reason}`);
+  if (reason) details.push(`Reason: ${reasonWords(reason)}`);
   const via = text(m.via);
   if (via && VIA[via]) details.push(`Asked ${VIA[via]}`);
+  else if (via && REASON_WORDS[via]) details.push(REASON_WORDS[via]);
   const providerRef = text(m.providerRef);
   if (providerRef) details.push(`Provider reference ${providerRef}`);
   if (entry.action === 'REFUND_RETRY_STARTED' && m.confirmedNoProviderRefund === true)
@@ -148,12 +230,66 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
 */
 const NOT_HISTORY = /^PLATFORM_ORGANIZER_ACCESS_/;
 
+/**
+ * How close together repeated focus point moves on one image must be to read as one line.
+ *
+ * Moving the focus point is several clicks in a row, each saved. Each is a real change and its
+ * row is kept in the audit log, but the timeline showed four "focal point set" lines under the
+ * same minute, which read as one action recorded four times. On the timeline they are one line
+ * that says how many moves it was.
+ */
+const FOCUS_RUN_MS = 2 * 60 * 1000;
+
 /** Oldest first: a history is read in the order it happened. */
 export function historyLines(entries: HistoryEntry[]): HistoryLine[] {
-  return entries
+  const ordered = entries
     .filter((e) => !NOT_HISTORY.test(e.action))
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .map(historyLine);
+    .map((e, i) => ({ e, i }))
+    /*
+      Ties in time (two rows written in the same millisecond) keep a fixed order: by id when the
+      rows carry one, otherwise the reverse of the order the API sent (newest first).
+    */
+    .sort(
+      (a, b) =>
+        a.e.createdAt.localeCompare(b.e.createdAt) ||
+        (a.e.id && b.e.id ? a.e.id.localeCompare(b.e.id) : b.i - a.i),
+    )
+    .map(({ e }) => e);
+
+  const lines: HistoryLine[] = [];
+  let run: { entry: HistoryEntry; count: number } | null = null;
+  const flush = () => {
+    if (!run) return;
+    const line = historyLine(run.entry);
+    if (run.count > 1) {
+      line.text = `Image focus point moved ${run.count} times`;
+      line.detail = 'The last position is the one kept';
+    }
+    lines.push(line);
+    run = null;
+  };
+  for (const e of ordered) {
+    if (e.action === 'EVENT_IMAGE_FOCAL_POINT_SET') {
+      const image = text(e.metadata?.imageId);
+      const who = e.actor?.email ?? null;
+      if (
+        run &&
+        text(run.entry.metadata?.imageId) === image &&
+        (run.entry.actor?.email ?? null) === who &&
+        Date.parse(e.createdAt) - Date.parse(run.entry.createdAt) <= FOCUS_RUN_MS
+      ) {
+        run = { entry: e, count: run.count + 1 };
+        continue;
+      }
+      flush();
+      run = { entry: e, count: 1 };
+      continue;
+    }
+    flush();
+    lines.push(historyLine(e));
+  }
+  flush();
+  return lines;
 }
 
 /**

@@ -5,6 +5,11 @@ import { api, Card, Skeleton, recordedAt } from '@eticketsgo/web-kit';
 import { historyLines, type HistoryEntry } from '../lib/history';
 import { useHolds } from '../lib/capabilities';
 
+/** Rows per request: the most the audit endpoint returns at once. */
+const HISTORY_PAGE = 100;
+/** Pages read at most. A record with more history than this says so rather than hiding it. */
+const HISTORY_MAX_PAGES = 5;
+
 /** The audit entries for these records, as `Type:id` pairs. See `lib/history.ts`. */
 export function useRecordHistory(subjects: string[]) {
   const key = subjects.filter(Boolean).slice(0, 20).join(',');
@@ -13,7 +18,24 @@ export function useRecordHistory(subjects: string[]) {
   const mayRead = useHolds('AUDIT_READ');
   return useQuery({
     queryKey: ['admin', 'audit', 'subjects', key],
-    queryFn: () => api.admin.audit({ subjects: key, page: 1, pageSize: 50 }),
+    queryFn: async () => {
+      /*
+        The whole history, not its newest 50 rows. A busy event (images, focus point moves,
+        reviews) passed 50 and the page silently dropped its oldest entries - its creation
+        and first submission - while still reading "oldest first".
+      */
+      const first = await api.admin.audit({ subjects: key, page: 1, pageSize: HISTORY_PAGE });
+      const pages = Math.min(first.meta?.totalPages ?? 1, HISTORY_MAX_PAGES);
+      const rest = await Promise.all(
+        Array.from({ length: Math.max(0, pages - 1) }, (_, i) =>
+          api.admin.audit({ subjects: key, page: i + 2, pageSize: HISTORY_PAGE }),
+        ),
+      );
+      return {
+        data: [...first.data, ...rest.flatMap((p) => p.data)],
+        truncated: (first.meta?.totalPages ?? 1) > HISTORY_MAX_PAGES,
+      };
+    },
     enabled: mayRead && key.length > 0,
     retry: false,
   });
@@ -43,31 +65,39 @@ export function RecordHistory({
       ) : lines.length === 0 ? (
         <p className="text-sm text-text-muted">Nothing has been recorded about this yet.</p>
       ) : (
-        <ol className="space-y-3">
-          {lines.map((line, i) => (
-            <li key={i} className="flex gap-3 text-sm">
-              <span
-                aria-hidden
-                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                  line.problem ? 'bg-status-error' : 'bg-action-primary'
-                }`}
-              />
-              <div className="min-w-0">
-                <p className={line.problem ? 'text-status-error' : 'text-text-primary'}>
-                  {line.text}
-                </p>
-                {line.detail && (
-                  <p className="break-words text-caption text-text-secondary [overflow-wrap:anywhere]">
-                    {line.detail}
+        <>
+          {q.data?.truncated && (
+            <p className="mb-3 text-caption text-text-muted">
+              Showing the newest {HISTORY_PAGE * HISTORY_MAX_PAGES} entries. Older ones are in the
+              audit log.
+            </p>
+          )}
+          <ol className="space-y-3">
+            {lines.map((line, i) => (
+              <li key={i} className="flex gap-3 text-sm">
+                <span
+                  aria-hidden
+                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                    line.problem ? 'bg-status-error' : 'bg-action-primary'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className={line.problem ? 'text-status-error' : 'text-text-primary'}>
+                    {line.text}
                   </p>
-                )}
-                <p className="text-caption text-text-muted">
-                  {recordedAt(line.when)} - {line.who}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ol>
+                  {line.detail && (
+                    <p className="break-words text-caption text-text-secondary [overflow-wrap:anywhere]">
+                      {line.detail}
+                    </p>
+                  )}
+                  <p className="text-caption text-text-muted">
+                    {recordedAt(line.when)} - {line.who}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
       )}
     </Card>
   );
