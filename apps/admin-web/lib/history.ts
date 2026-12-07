@@ -173,6 +173,14 @@ const VIA: Record<string, string> = {
   ADMIN: 'by the platform team',
 };
 
+/** The kind of review a submission asked for (written since the change review panel). */
+const REVIEW_KIND: Record<string, string> = {
+  NEW: 'A new event',
+  CHANGES: 'Changes to an approved event',
+  RESUME: 'Paused, asking to go back on sale',
+  RESUME_WITH_CHANGES: 'Changed while paused, asking to go back on sale',
+};
+
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -191,6 +199,9 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
   const to = text(m.status);
   if (entry.action === 'EVENT_STATUS_CHANGED' && to)
     details.push(from ? `${statusWords(from)} -> ${statusWords(to)}` : `Now ${statusWords(to)}`);
+  // What a submission asked a reviewer for: a new event, changes, or going back on sale.
+  const kind = entry.action === 'EVENT_SUBMITTED_FOR_REVIEW' ? text(m.reviewKind) : null;
+  if (kind && REVIEW_KIND[kind]) details.push(REVIEW_KIND[kind]);
   // Which reviewed details an edit while paused changed.
   if (entry.action === 'EVENT_EDITED_WHILE_PAUSED' && Array.isArray(m.fields)) {
     const fields = m.fields

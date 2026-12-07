@@ -23,6 +23,8 @@ import {
 import { StatusBadge } from '@/components/status-badge';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { RecordHistory } from '@/components/record-history';
+import { EventChangesPanel } from '@/components/event-changes-panel';
+import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
 import { feeModeWords, statusWords } from '@/lib/words';
 import { taxCategoryLabel } from '@eticketsgo/shared-types';
 
@@ -71,25 +73,53 @@ export default function AdminEventDetail() {
   */
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['event', id] });
+    qc.invalidateQueries({ queryKey: ['admin', 'event-changes', id] });
     qc.invalidateQueries({ queryKey: ['admin', 'events'] });
     qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
   };
   const onErr = (e: unknown) => toast.push(errorMessage(e), 'error');
 
+  /*
+    What changed since the event was last approved, and the revision on screen. Every decision
+    names that revision, so the API refuses it if the organizer changed the event in the
+    meantime, and the reviewer is shown the latest version instead of approving one they never saw.
+  */
+  const changesQ = useQuery({
+    queryKey: ['admin', 'event-changes', id],
+    queryFn: () => api.admin.eventChanges(id),
+    retry: false,
+  });
+  const forChanges =
+    changesQ.data?.kind === 'CHANGES' || changesQ.data?.kind === 'RESUME_WITH_CHANGES';
+
   const review = useMutation({
     mutationFn: (decision: 'APPROVE' | 'REJECT') =>
-      api.admin.reviewEvent(id, decision, note || undefined),
+      api.admin.reviewEvent(id, decision, note || undefined, changesQ.data?.revision),
     onSuccess: (_r, decision) => {
       toast.push(
         decision === 'APPROVE'
-          ? 'Approved. It is on sale now, and the organizer has been told.'
-          : 'Rejected. It is back with the organizer as a draft, with your reason.',
+          ? forChanges
+            ? 'Changes approved. The event is on sale with them now, and the organizer has been told.'
+            : 'Approved. It is on sale now, and the organizer has been told.'
+          : forChanges
+            ? 'Changes rejected. The event stays off sale and is back with the organizer as a draft, with your reason.'
+            : 'Rejected. It is back with the organizer as a draft, with your reason.',
         'success',
       );
       setRejecting(false);
       invalidate();
     },
-    onError: onErr,
+    onError: (e) => {
+      if (isStaleRevision(e)) {
+        toast.push(
+          'The organizer changed this event while you were reviewing it. The latest changes are shown now. Review them before you decide.',
+          'error',
+        );
+        invalidate();
+        return;
+      }
+      onErr(e);
+    },
   });
   const setStatus = useMutation({
     mutationFn: ({ status, reason }: { status: string; reason?: string }) =>
@@ -152,6 +182,13 @@ export default function AdminEventDetail() {
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
+        {showChangesPanel(changesQ.data) && (
+          <EventChangesPanel
+            state={changesQ.data!}
+            images={(event.images ?? []).map((i) => ({ id: i.id, path: i.path }))}
+            venue={event.venue}
+          />
+        )}
         <Card title="Details" className="lg:col-span-2">
           {/*
             The images are content too, and the cover is what buyers see first — so all of them
@@ -287,7 +324,7 @@ export default function AdminEventDetail() {
                     disabled={review.isPending || note.trim().length === 0}
                     onClick={() => review.mutate('REJECT')}
                   >
-                    Reject and send reason
+                    {forChanges ? 'Reject changes and send reason' : 'Reject and send reason'}
                   </Button>
                   <Button variant="outline" onClick={() => setRejecting(false)}>
                     Back
@@ -300,18 +337,22 @@ export default function AdminEventDetail() {
                     disabled={review.isPending}
                     onClick={() => review.mutate('APPROVE')}
                   >
-                    Approve
+                    {forChanges ? 'Approve changes' : 'Approve'}
                   </Button>
                   <Button
                     variant="danger"
                     disabled={review.isPending}
                     onClick={() => setRejecting(true)}
                   >
-                    Reject
+                    {forChanges ? 'Reject changes' : 'Reject'}
                   </Button>
                 </div>
               )}
-              <p className="text-caption text-text-muted">Approving puts it on sale at once.</p>
+              <p className="text-caption text-text-muted">
+                {forChanges
+                  ? 'Approving puts the event back on sale with these changes at once. Rejecting keeps it off sale and returns it to the organizer as a draft.'
+                  : 'Approving puts it on sale at once.'}
+              </p>
             </div>
           )}
           <div className="mt-4 space-y-2">
