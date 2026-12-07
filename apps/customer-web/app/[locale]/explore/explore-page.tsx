@@ -20,7 +20,14 @@ import type {
 import type { Buyability } from '@/lib/home-feed';
 import { hasPhoto } from '@/lib/home-feed';
 import { useBuyability } from '@/lib/use-buyability';
-import { discoveryQuery, discoverySectionsQuery } from '@/lib/storefront-queries';
+import { discoveryQuery, discoverySectionsQuery, homeEventsQuery } from '@/lib/storefront-queries';
+import {
+  EXPLORE_TIERS,
+  featuredOrder,
+  planExplore,
+  soonestFirst,
+  type ExploreSlot,
+} from '@/lib/explore-plan';
 import { useCountryWords } from '@/lib/country-words';
 import { useRecentlyViewed } from '@/lib/use-live-events';
 import { EmptyPlace } from '@/components/place-sections';
@@ -52,9 +59,12 @@ import { Link } from '@/i18n/navigation';
   the home page one click away.
 
   What it is now: the same pieces as the home page. A paper header with the page's one primary
-  action, the films on a stage band as posters, the trending list as a 16:9 feature beside a
+  action, the films on a stage band as posters, the featured lead as a 16:9 feature beside a
   4:3 list, and every other list as a rail that scrolls inside itself on a phone (and becomes a
-  grid from `lg`). Same lists, same order, same data as before; only how they are drawn changed.
+  grid from `lg`).
+
+  WHICH event sections appear, and which events each holds, is `planExplore`
+  (lib/explore-plan.ts): chosen by how many events are on sale here, each event shown once.
 
   A card shows its price only once the event's own page proves a ticket is on sale (see
   `useBuyability`), exactly as on the home page: "From Rs 799" over a sold-out show was the
@@ -229,14 +239,18 @@ const SECTION_TITLES: Record<string, string> = {
 };
 
 function sectionTitle(section: DiscoverySection, t: Explore): string {
-  if (section.key === 'nearby') {
-    // "Near you in <city>": the city is the API's own, read back out of its title.
-    const city = /^Near you in (.+)$/.exec(section.title)?.[1];
-    return city ? t('sectionNearbyIn', { city }) : t('sectionNearby');
-  }
   const key = SECTION_TITLES[section.key];
   return key ? t(key) : section.title;
 }
+
+/**
+ * The API sections that are not event lists (films, organizers, venues): drawn from the full
+ * page only, and only with enough in them to be a list. Event lists from the API (trending,
+ * weekend, popular, recommended, nearby) are planned with everything else instead.
+ */
+const NON_EVENT_SECTIONS = new Set(['new-releases', 'organizer-spotlight', 'venue-spotlight']);
+const NON_EVENT_FROM_TIER = EXPLORE_TIERS.length - 1;
+const NON_EVENT_MIN_ITEMS = 3;
 
 /** One composed strategy section, drawn by kind. */
 function DynamicSection({ section, states }: { section: DiscoverySection; states: States }) {
@@ -312,25 +326,23 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
 
   // Not asked for until the place is known: see `CityPreference.ready`.
   const ready = preference.ready ?? true;
+  // Films and categories. Its event lists are not used here: "trendingEvents" is the newest
+  // listings, not what is selling, and its "this weekend" ran from today to Sunday.
   const { data, isPending, isError, refetch } = useQuery({
     ...discoveryQuery(preference),
     enabled: ready,
   });
-
-  // Composed strategy sections (organizers/venues/nearby/new-releases/...), for the same place.
-  // An empty place gets an empty feed: there is no "here is everywhere instead" any more.
+  // The ranked candidates (trending, weekend, popular, recommended) and the spotlights.
   const sectionsQuery = useQuery({ ...discoverySectionsQuery(preference), enabled: ready });
-  const feed = sectionsQuery.data;
-  const extraSections = (feed?.sections ?? []).filter(
-    (s) => s.key !== 'trending' && s.key !== 'weekend',
-  );
+  // What is on sale here, and how much of it: the total picks the page's shape.
+  const eventsQuery = useQuery({ ...homeEventsQuery(preference), enabled: ready });
 
-  /*
-    Only the selected place. The "More in <country>" and "Elsewhere: <country>" rails that used
-    to follow are gone (owner, 2026-10-19): "All cities" is the country's events in the sections
-    above, a city is that city alone, and an empty city gets `EmptyPlace` and nothing from
-    somewhere else.
-  */
+  const apiSections = sectionsQuery.data?.sections ?? [];
+  const candidate = (key: string) =>
+    apiSections.find((s) => s.key === key && s.kind === 'events')?.items as
+      PublicEventCard[] | undefined;
+  const events = eventsQuery.data?.data ?? [];
+  const total = eventsQuery.data?.meta.total ?? 0;
 
   /*
     Recently viewed: current, still on sale, and in this place.
@@ -343,27 +355,73 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
   // "Continue exploring": the categories of those same events, so it cannot disagree with them.
   const recentCategories = Array.from(new Set(recent.map((e) => e.category))).slice(0, 8);
 
+  // Every event card the page could draw, in page order, so the first ones are checked first.
+  const states = useBuyability([
+    ...recent.map((e) => e.slug),
+    ...soonestFirst(events).map((e) => e.slug),
+    ...(['trending', 'weekend', 'popular'] as const).flatMap((k) =>
+      (candidate(k) ?? []).map((e) => e.slug),
+    ),
+  ]);
+
+  const upcoming = soonestFirst(events);
+  const plan = planExplore({
+    events,
+    total,
+    recent,
+    featured: featuredOrder(upcoming, hasPhoto, (slug) => states.get(slug)),
+    upcoming,
+    candidates: {
+      trending: candidate('trending'),
+      weekend: candidate('weekend'),
+      popular: candidate('popular'),
+      recommended: candidate('recommended'),
+    },
+  });
+  const planned = (slot: ExploreSlot) => plan.sections.find((s) => s.slot === slot)?.items ?? [];
+  const recentShown = planned('recent');
+  const upcomingShown = planned('upcoming');
+  // Whether anything above the list took events from it: then it is "everything else".
+  const onlyList = plan.sections.every((s) => s.slot === 'upcoming' || s.slot === 'recent');
+
+  const films = data?.nowShowing ?? [];
+  const filmIds = new Set(films.map((m) => m.id));
+  // Films, organizers and venues: the full page only, never a film already in "Now showing".
+  const otherSections =
+    plan.tier >= NON_EVENT_FROM_TIER
+      ? apiSections
+          .filter((s) => NON_EVENT_SECTIONS.has(s.key))
+          .map((s) =>
+            s.kind === 'movies'
+              ? { ...s, items: (s.items as PublicMovieCard[]).filter((m) => !filmIds.has(m.id)) }
+              : s,
+          )
+          .filter((s) => s.items.length >= NON_EVENT_MIN_ITEMS)
+      : [];
+
+  const pending = isPending || eventsQuery.isPending || sectionsQuery.isPending;
   /*
     Nothing at all on sale here. Said once, plainly, with the one control that helps - instead
     of four separate empty sections each apologising for the same fact.
   */
-  const nothingHere =
-    Boolean(data) &&
-    Boolean(feed) &&
-    data!.nowShowing.length === 0 &&
-    data!.trendingEvents.length === 0 &&
-    data!.thisWeekend.length === 0 &&
-    extraSections.length === 0;
+  const nothingHere = !pending && films.length === 0 && total === 0 && recentShown.length === 0;
 
-  // Every event card on the page, in page order, so the first ones are checked first.
-  const states = useBuyability([
-    ...recent.map((e) => e.slug),
-    ...(data?.trendingEvents ?? []).map((e) => e.slug),
-    ...(data?.thisWeekend ?? []).map((e) => e.slug),
-    ...extraSections
-      .filter((s) => s.kind === 'events')
-      .flatMap((s) => (s.items as PublicEventCard[]).map((e) => e.slug)),
-  ]);
+  /** Browse, for this place: where "See all" goes. */
+  const browseHref = preference.city
+    ? `/events?city=${encodeURIComponent(preference.city)}`
+    : '/events';
+
+  const rail = (slot: ExploreSlot, title: string, hint: string) => {
+    const items = planned(slot);
+    if (items.length === 0) return null;
+    const id = `explore-${slot}`;
+    return (
+      <section aria-labelledby={id} className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
+        <SectionHead id={id} title={title} hint={hint} />
+        <EventRail items={items} label={title} states={states} />
+      </section>
+    );
+  };
 
   return (
     <BrandPage>
@@ -389,26 +447,32 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
         </div>
       </section>
 
-      {/* Recently viewed - client-side, hidden when empty */}
-      {recent.length > 0 && (
+      {/* Recently viewed - client-side, hidden when empty. Claims what it shows (see the plan). */}
+      {recentShown.length > 0 && (
         <section aria-labelledby="explore-recent" className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
           <SectionHead id="explore-recent" title={t('recentTitle')} hint={t('recentHint')} />
-          <EventRail items={recent} label={t('recentTitle')} states={states} />
+          <EventRail items={recentShown} label={t('recentTitle')} states={states} />
         </section>
       )}
 
-      {isError ? (
+      {isError || eventsQuery.isError ? (
         <div className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
           <BrandEmpty
             title={t('loadError')}
             action={
-              <BrandButton variant="secondary" onClick={() => void refetch()}>
+              <BrandButton
+                variant="secondary"
+                onClick={() => {
+                  void refetch();
+                  void eventsQuery.refetch();
+                }}
+              >
                 {action('retry')}
               </BrandButton>
             }
           />
         </div>
-      ) : isPending ? (
+      ) : pending ? (
         <div className={`${BRAND_WRAP} space-y-12 pt-12 lg:pt-16`} aria-busy="true">
           <span className="sr-only" role="status">
             {common('loading')}
@@ -433,8 +497,8 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
         </div>
       ) : (
         <>
-          {/* Now showing: posters on a stage band, as on the home page. */}
-          {data && data.nowShowing.length > 0 ? (
+          {/* Now showing: posters on a stage band, as on the home page. Absent with no films. */}
+          {films.length > 0 && (
             <section
               data-brand-tone="stage"
               aria-labelledby="explore-films"
@@ -452,7 +516,7 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
                   }
                 />
                 <Rail cols={5} phone="poster" label={t('nowShowing')}>
-                  {data.nowShowing.map((m) => (
+                  {films.map((m) => (
                     <RailItem key={m.id}>
                       <PosterCard movie={m} />
                     </RailItem>
@@ -460,74 +524,61 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
                 </Rail>
               </div>
             </section>
-          ) : (
-            <section aria-labelledby="explore-films" className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
-              <SectionHead id="explore-films" title={t('nowShowing')} />
-              <BrandEmpty
-                title={where ? t('noFilmsIn', { place: where }) : t('noFilms')}
-                hint={t('noFilmsHint')}
-                action={
-                  <Link href="/movies" className={brandButtonClasses('secondary', 'md')}>
-                    {t('browseMovies')}
-                  </Link>
-                }
-              />
-            </section>
           )}
 
-          {/* Trending events: the lead of the page, a feature beside a list. */}
-          <section aria-labelledby="explore-trending" className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
-            <SectionHead
-              id="explore-trending"
-              title={t('trendingTitle')}
-              hint={t('trendingHint')}
-              action={
-                data && data.trendingEvents.length > 0 ? (
-                  <Link href="/events" className={sectionLinkClasses()}>
-                    {t('seeAll')}
-                  </Link>
-                ) : undefined
-              }
-            />
-            {data && data.trendingEvents.length > 0 ? (
-              <LeadList items={data.trendingEvents} states={states} />
-            ) : (
-              <BrandEmpty
-                title={where ? t('noPopularIn', { place: where }) : t('noPopular')}
-                hint={t('noPopularHint')}
-                action={
-                  <Link href="/events" className={brandButtonClasses('secondary', 'md')}>
-                    {t('browseEvents')}
-                  </Link>
-                }
-              />
-            )}
-          </section>
-
-          {/* This weekend - hidden when empty */}
-          {data && data.thisWeekend.length > 0 && (
-            <section aria-labelledby="explore-weekend" className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
+          {/* The lead of the page, a feature beside a list - from six events on sale. */}
+          {planned('featured').length > 0 && (
+            <section aria-labelledby="explore-featured" className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
               <SectionHead
-                id="explore-weekend"
-                title={t('weekendTitle')}
-                hint={t('weekendHint')}
-                action={
-                  <Link href="/events" className={sectionLinkClasses()}>
-                    {t('seeAll')}
-                  </Link>
-                }
+                id="explore-featured"
+                title={t('featuredTitle')}
+                hint={t('featuredHint')}
               />
-              <EventRail items={data.thisWeekend} label={t('weekendTitle')} states={states} />
+              <LeadList items={planned('featured')} states={states} />
             </section>
           )}
 
-          {/* Composed strategy sections (organizer/venue spotlights, new releases, ...). */}
-          {extraSections.map((section) => (
+          {rail('trending', t('trendingTitle'), t('trendingHint'))}
+          {rail('weekend', t('weekendTitle'), t('weekendHint'))}
+          {rail('popular', t('sectionPopular'), t('popularHint'))}
+          {rail('recommended', t('sectionRecommended'), '')}
+
+          {/*
+            Everything the sections above did not show, soonest first, and the way to the rest.
+            With a handful of events this is the whole page; it is how every event on sale stays
+            on it however few sections are drawn.
+          */}
+          {upcomingShown.length > 0 && (
+            <section aria-labelledby="explore-upcoming" className={`${BRAND_WRAP} pt-12 lg:pt-16`}>
+              <SectionHead
+                id="explore-upcoming"
+                title={where ? t('upcomingTitleIn', { place: where }) : t('upcomingTitle')}
+                hint={onlyList ? t('upcomingHintAll') : t('upcomingHintRest')}
+                action={
+                  total > 0 ? (
+                    <Link href={browseHref} className={sectionLinkClasses()}>
+                      {t('seeAllEvents', { count: total })}
+                    </Link>
+                  ) : undefined
+                }
+              />
+              <ul className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+                {upcomingShown.map((e) => (
+                  <li key={e.id}>
+                    <Tile event={e} states={states} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {/* New releases, organizers and venues: on the full page only (see NON_EVENT_FROM_TIER). */}
+          {otherSections.map((section) => (
             <DynamicSection key={section.key} section={section} states={states} />
           ))}
 
-          {/* Browse by category - hidden when empty */}
-          {data && data.categories.length > 0 && (
+          {/* Browse by category - only when there is a choice to make. */}
+          {data && data.categories.length > 1 && (
             <section
               aria-labelledby="explore-categories"
               className={`${BRAND_WRAP} pt-12 lg:pt-16`}

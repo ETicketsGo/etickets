@@ -7,6 +7,7 @@ import { RECOMMENDATION_ENGINE, type RecommendationEngine } from '../ai/ai.ports
 import { CacheService } from '../cache/cache.service';
 import { demoFirst } from '../common/content-label';
 import { venueInScope } from './strategies/scope';
+import { weekendEventCards } from './strategies/weekend.strategy';
 import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 const TRENDING_PAGE_SIZE = 8;
@@ -47,17 +48,6 @@ export class DiscoveryService {
     private readonly cache: CacheService,
   ) {}
 
-  /** Start-of-today → end of the coming Sunday (server-local), for "this weekend". */
-  private weekendWindow(now: Date): { dateFrom: Date; dateTo: Date } {
-    const dateFrom = new Date(now);
-    // Days until Sunday (0 = Sunday). If today is Sunday, this weekend ends today.
-    const daysUntilSunday = (7 - now.getDay()) % 7;
-    const dateTo = new Date(now);
-    dateTo.setDate(now.getDate() + daysUntilSunday);
-    dateTo.setHours(23, 59, 59, 999);
-    return { dateFrom, dateTo };
-  }
-
   async get(place: DiscoveryPlace = {}) {
     // The place is part of the key. With one key for everybody, the first visitor's answer
     // would be served to the next one wherever they were.
@@ -73,14 +63,25 @@ export class DiscoveryService {
 
   private async compose(place: DiscoveryPlace) {
     const now = new Date();
-    const { dateFrom, dateTo } = this.weekendWindow(now);
     // `list` applies city over country itself, so both can be passed as they are.
     const where = { city: place.city, country: place.country };
 
     const [movies, trending, weekend, categoryRows] = await Promise.all([
       this.publicMovies.list(where),
       this.publicEvents.list({ page: 1, pageSize: TRENDING_PAGE_SIZE, ...where }),
-      this.publicEvents.list({ page: 1, pageSize: WEEKEND_PAGE_SIZE, dateFrom, dateTo, ...where }),
+      /*
+        Saturday and Sunday on each venue's own clock, as the section feed's "This weekend" is.
+        This ran from now to the end of Sunday on the server's UTC clock, so on a Monday "This
+        weekend" was the whole week. Read past the cut, so dropping what is already in
+        `trendingEvents` still leaves a full list.
+      */
+      weekendEventCards(
+        this.prisma,
+        this.publicEvents,
+        where,
+        now,
+        WEEKEND_PAGE_SIZE + TRENDING_PAGE_SIZE,
+      ),
       this.prisma.event.findMany({
         where: {
           status: EventStatus.PUBLISHED,
@@ -113,7 +114,14 @@ export class DiscoveryService {
     return {
       nowShowing: demoFirst(nowShowing),
       trendingEvents: demoFirst(trendingEvents),
-      thisWeekend: weekend.data,
+      /*
+        Never an event already in `trendingEvents`. The apps draw that list first (Android's hero
+        and "Coming up", iOS's shelf) and this one under it, so with three events in a city the
+        same three were drawn twice on one screen. Fixed here so no app has to be rebuilt.
+      */
+      thisWeekend: weekend
+        .filter((e) => !trending.data.some((t) => t.id === e.id))
+        .slice(0, WEEKEND_PAGE_SIZE),
       categories: categoryRows.map((r) => r.category),
     };
   }

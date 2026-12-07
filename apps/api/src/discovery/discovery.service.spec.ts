@@ -54,6 +54,8 @@ describe('DiscoveryService.get', () => {
       event: {
         findMany: jest.fn().mockResolvedValue([{ category: 'Comedy' }, { category: 'Music' }]),
       },
+      // No venue zones: the weekend is read on UTC (see weekendEventCards).
+      venue: { findMany: jest.fn().mockResolvedValue([]) },
     };
     // Identity behaviour, like the Noop binding. Typed loosely because the port
     // method is generic (`rankExperiences<T>`), which jest.Mocked cannot model.
@@ -166,5 +168,25 @@ describe('DiscoveryService.get', () => {
       const keys = cache.getOrSet.mock.calls.map((c) => c[0]);
       expect(new Set(keys).size).toBe(3);
     });
+  });
+
+  it('never repeats a trending event under this weekend, which the apps draw beneath it', async () => {
+    const { service, publicEvents } = makeService();
+    publicEvents.list.mockReset();
+    publicEvents.list
+      .mockResolvedValueOnce({ data: trendingCards, meta: {} })
+      .mockResolvedValueOnce({ data: [...trendingCards, ...weekendCards], meta: {} });
+
+    const result = await service.get();
+
+    expect(result.thisWeekend.map((e: { id: string }) => e.id)).toEqual(['ev2']);
+  });
+
+  it('asks for Saturday and Sunday only, not the rest of the week', async () => {
+    const { service, publicEvents } = makeService();
+    await service.get();
+    const { dateFrom, dateTo } = publicEvents.list.mock.calls[1][0];
+    expect(dateTo.getUTCDay()).toBe(0);
+    expect([6, 0]).toContain(dateFrom.getUTCDay());
   });
 });

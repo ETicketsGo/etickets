@@ -248,7 +248,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
     Whether the events this page promotes can be bought right now. The listing payload has no
     availability or sales window, so the few events the page features or lists first are read
     from `/public/events/:slug` (the same query, and cache, as the event page itself). Bounded:
-    6 hero candidates, 9 listed and 4 recent - at most 19 small reads, cached
+    6 hero candidates, 9 listed and 8 recent - at most 23 small reads, cached
     for a minute; nothing else on the page waits for them, and a card shows its price only once
     its own read proves something is on sale.
   */
@@ -257,8 +257,8 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
     ...new Set([
       ...homeDetailSlugs(all),
       ...(filter.kind === 'all' ? [] : filteredAll.slice(0, 9).map((e) => e.slug)),
-      // And the 4 recently viewed below.
-      ...recent.slice(0, 4).map((e) => e.slug),
+      // And the recently viewed below: up to 8, since those already shown above are skipped.
+      ...recent.slice(0, 8).map((e) => e.slug),
     ]),
   ];
   const details = useQueries({
@@ -294,6 +294,15 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
   const lead = (filter.kind === 'all' ? all.filter((e) => e.id !== hero?.id) : filteredAll).sort(
     (a, b) => unbuyable(a) - unbuyable(b),
   );
+  /*
+    Recently viewed, minus what the stage and the lead already show. With three events in a
+    city, the same three were the hero, the lead and "Recently viewed" again below them: one
+    inventory drawn three times. Each event is shown once; the shelf is hidden when everything
+    in it is already on the page.
+  */
+  const leadShown = lead.length > 0 && !hasPhoto(lead[0]) ? lead.slice(0, 8) : lead.slice(0, 5);
+  const shownAbove = new Set([...(hero ? [hero.id] : []), ...leadShown.map((e) => e.id)]);
+  const recentShown = recent.filter((e) => !shownAbove.has(e.id)).slice(0, 4);
   // `isPending`, not `isLoading`: a list waiting for the place is not fetching yet, and is not empty.
   const leadLoading = filter.kind === 'all' ? scoped.isPending : filtered.isPending;
   const leadTotal =
@@ -588,11 +597,11 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
         5. Recently viewed: current, still on sale, and scoped like everything else here (see
         `useRecentlyViewed` - it was once the one list nothing filtered or kept up to date).
       */}
-      {recent.length > 0 && (
+      {recentShown.length > 0 && (
         <section aria-labelledby="home-recent" className={`${WRAP} pt-12 lg:pt-16`}>
           <SectionHead id="home-recent" title={t('sections.recent')} />
           <Rail cols={4} label={t('sections.recent')}>
-            {recent.slice(0, 4).map((e) => (
+            {recentShown.map((e) => (
               <RailItem key={e.id}>
                 <EventTile event={e} state={states.get(e.slug)} />
               </RailItem>

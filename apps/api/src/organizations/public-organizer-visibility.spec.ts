@@ -96,7 +96,10 @@ describe('the explore page', () => {
     const eventFindMany = jest.fn().mockResolvedValue([]);
     const list = jest.fn().mockResolvedValue({ data: [], meta: {} });
     const service = new DiscoveryService(
-      { event: { findMany: eventFindMany } } as never,
+      {
+        event: { findMany: eventFindMany },
+        venue: { findMany: jest.fn().mockResolvedValue([]) },
+      } as never,
       { list: jest.fn().mockResolvedValue([]) } as never,
       { list } as never,
       { rankExperiences: jest.fn(async (_user: unknown, items: unknown[]) => items) } as never,
