@@ -5,6 +5,7 @@ import { moneyValue, whenValue } from './notification-template.service';
 import { safeHref, type EmailRow, type EmailView } from './email-html';
 import { supportMessage, supportReplyLine, supportRequestRows } from './support-request';
 import { entityForPayload, operatorLine } from '../../common/operator-line';
+import { isReviewEmail, reviewCta, reviewLead, reviewRows } from './review-email';
 
 /**
  * What each email SHOWS, as opposed to what it says.
@@ -183,9 +184,15 @@ export function buildEmailView(input: {
   */
   const linkFromBody = isSupportCopy ? '' : (input.body.match(URL_PATTERN)?.[0] ?? '');
   const href = safeHref(field(payload, 'link') || field(payload, 'url') || linkFromBody);
-  const ctaKey = CTA_KEY[input.type] ?? 'openLink';
+  const ctaKey = isReviewEmail(input.type)
+    ? reviewCta(payload)
+    : (CTA_KEY[input.type] ?? 'openLink');
   // A panel type is a lead type: the panel is what replaces the sentence.
-  const lead = ROW_FIELDS[input.type] ? t(locale, `emails.leads.${input.type}`) : null;
+  const lead = isReviewEmail(input.type)
+    ? reviewLead(locale, payload)
+    : ROW_FIELDS[input.type]
+      ? t(locale, `emails.leads.${input.type}`)
+      : null;
 
   const rowLinks = ROW_LINK_FIELDS[input.type] ?? {};
   let rows: EmailRow[] = (ROW_FIELDS[input.type] ?? [])
@@ -195,6 +202,8 @@ export function buildEmailView(input: {
       ...(rowLinks[key] ? { url: safeHref(field(payload, rowLinks[key]!)) } : {}),
     }))
     .filter((row) => row.value !== '');
+  // A reviewer's email adds what kind of review it is and what changed, after who and what.
+  if (isReviewEmail(input.type)) rows = [...rows, ...reviewRows(locale, payload)];
   let paragraphs = lead ? [lead] : text ? [text] : [];
   /*
     The inbox preview: the one line somebody reads before deciding whether to open anything.

@@ -55,6 +55,10 @@ function setup(
   });
 
   const prisma = {
+    auditLog: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     event: {
       findUnique: jest.fn().mockResolvedValue({ ...event, images: [] }),
       update: eventUpdate,
@@ -133,7 +137,8 @@ describe('editing a paused event', () => {
     const { service, eventUpdate } = setup({ status: EventStatus.DRAFT });
     await service.update(ORGANIZER, 'ev-1', { title: 'Hamlet (revised)' });
     expect(eventUpdate).toHaveBeenCalledWith({
-      where: { id: 'ev-1' },
+      // Conditional on the status checked, so an approval in between cannot be overwritten.
+      where: { id: 'ev-1', status: EventStatus.DRAFT },
       data: { title: 'Hamlet (revised)' },
     });
   });
@@ -149,6 +154,10 @@ describe('editing a paused event', () => {
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     };
     const prisma = {
+      auditLog: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       event: {
         findUnique: jest
           .fn()
@@ -203,12 +212,23 @@ describe('resuming a paused event', () => {
     // Paged the way a submission is: it cannot sell until somebody looks.
     expect(notifyAdmins).toHaveBeenCalledWith(
       NotificationType.EVENT_SUBMITTED,
-      expect.objectContaining({ eventId: 'ev-1', organizationName: 'Globe Theatre Co' }),
+      expect.objectContaining({
+        eventId: 'ev-1',
+        organizationName: 'Globe Theatre Co',
+        reviewKind: 'RESUME_WITH_CHANGES',
+        previousStatus: 'PAUSED',
+      }),
+      // One email per admin per revision, however often the same content is sent.
+      { intentKey: expect.stringMatching(/^event-review:ev-1:[0-9a-f]+$/) },
     );
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'EVENT_RESUME_SENT_FOR_REVIEW',
-        metadata: { reason: 'EDITED_WHILE_PAUSED' },
+        metadata: expect.objectContaining({
+          reason: 'EDITED_WHILE_PAUSED',
+          reviewKind: 'RESUME_WITH_CHANGES',
+          revision: expect.any(String),
+        }),
       }),
     );
   });
@@ -231,7 +251,11 @@ describe('resuming a paused event', () => {
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'EVENT_AUTO_APPROVED',
-        metadata: { via: 'RESUME_AFTER_EDIT' },
+        // And the version that went live, so the next review can say what changed since.
+        metadata: expect.objectContaining({
+          via: 'RESUME_AFTER_EDIT',
+          approvedVersion: expect.objectContaining({ revision: expect.any(String) }),
+        }),
       }),
     );
   });
@@ -415,7 +439,11 @@ describe('the timeline of a pause and a resume', () => {
       action: 'EVENT_PAUSED',
       entityType: 'Event',
       entityId: 'ev-1',
-      metadata: { from: EventStatus.PUBLISHED },
+      // And the version paused, so a resume can tell what changed while it was off sale.
+      metadata: expect.objectContaining({
+        from: EventStatus.PUBLISHED,
+        pausedVersion: expect.objectContaining({ revision: expect.any(String) }),
+      }),
     });
   });
 

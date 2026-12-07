@@ -188,6 +188,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /events/:id/pause': 'NONE',
   'POST /events/:id/cancel': 'NONE',
   'GET /events/:id/cancel-preview': 'NONE',
+  /** Review status and changes awaiting approval. Owner only (loadOwnedEvent); staff use the admin route. */
+  'GET /events/:id/review-status': 'NONE',
   'POST /events/:id/resume': 'NONE',
   'GET /organizer-calendar': 'NONE',
   'GET /organizer-calendar/sale-eligibility': 'NONE',

@@ -45,6 +45,10 @@ function setup(over: { venue?: unknown; liveBookings?: number; sessions?: unknow
     },
   };
   const prisma = {
+    auditLog: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     event: {
       findUnique: jest.fn().mockResolvedValue(EVENT),
       update: jest.fn().mockResolvedValue(EVENT),
@@ -113,7 +117,7 @@ describe('moving an event to another venue', () => {
     const { service, prisma } = setup();
     await service.update(ORGANIZER, 'ev-1', { venueId: 'ven-2' });
     expect(prisma.event.update).toHaveBeenCalledWith({
-      where: { id: 'ev-1' },
+      where: { id: 'ev-1', status: expect.any(String) },
       data: { venueId: 'ven-2' },
     });
   });

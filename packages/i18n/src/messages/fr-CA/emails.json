@@ -97,7 +97,14 @@
   },
   "EVENT_SUBMITTED": {
     "subject": "Événement en attente de révision : {event}",
-    "body": "{organization} a soumis « {event} » pour révision. L'événement ne peut pas être mis en vente tant qu'un administrateur ne l'a pas approuvé."
+    "body": "{organization} a soumis « {event} » pour révision. L'événement ne peut pas être mis en vente tant qu'un administrateur ne l'a pas approuvé.",
+    "subject_CHANGES": "Modifications en attente d'approbation : {event}",
+    "subject_RESUME": "Un événement en pause demande la remise en vente : {event}",
+    "subject_RESUME_WITH_CHANGES": "Un événement modifié demande la remise en vente : {event}",
+    "body_CHANGES": "{organization} a modifié « {event} » et l'a renvoyé pour révision.{changes} Il reste hors vente tant qu'un administrateur n'a pas approuvé les modifications.",
+    "body_RESUME": "{organization} veut remettre « {event} » en vente. Il reste en pause tant qu'un administrateur ne l'a pas approuvé.",
+    "body_RESUME_WITH_CHANGES": "{organization} a modifié « {event} » pendant la pause et veut le remettre en vente.{changes} Il reste en pause tant qu'un administrateur n'a pas approuvé les modifications.",
+    "changeCount": " {count, plural, one {# modification} other {# modifications}}."
   },
   "EVENT_APPROVED": {
     "subject": "« {event} » est approuvé",
@@ -339,7 +346,8 @@
     "reviewEvent": "Examiner l'événement",
     "openInvitation": "Ouvrir l'invitation",
     "openLink": "Ouvrir ETicketsGo",
-    "openSupportItem": "Ouvrir dans la console d'administration"
+    "openSupportItem": "Ouvrir dans la console d'administration",
+    "reviewChanges": "Examiner les modifications"
   },
   "layout": {
     "whyTransactional": "Vous recevez ce courriel en raison d'une réservation ou d'une action sur votre compte ETicketsGo.",
@@ -353,7 +361,10 @@
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
     "EVENT_REMINDER": "Votre représentation approche.",
-    "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve."
+    "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve.",
+    "EVENT_SUBMITTED_CHANGES": "Un événement approuvé a été modifié et renvoyé pour révision. Il reste hors vente tant que vous n'avez pas approuvé les modifications.",
+    "EVENT_SUBMITTED_RESUME": "Un événement en pause demande à être remis en vente. Rien de ce qu'un réviseur vérifie n'a changé depuis l'approbation.",
+    "EVENT_SUBMITTED_RESUME_WITH_CHANGES": "Un événement en pause a été modifié et demande à être remis en vente. Il reste en pause tant que vous n'avez pas approuvé les modifications."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -391,6 +402,97 @@
       "IMPS": "IMPS",
       "RTGS": "RTGS",
       "BANK_TRANSFER": "virement bancaire"
+    }
+  },
+  "changes": {
+    "none": "Aucun",
+    "longText": "{count} caractères : « {excerpt} »",
+    "hoursBefore": "{count, plural, one {# heure} other {# heures}} avant la représentation",
+    "yes": "Oui",
+    "no": "Non",
+    "image": "Une image",
+    "seatMap": "Un plan de salle",
+    "quantity": "{count, plural, one {# billet} other {# billets}}",
+    "notThere": "Absent",
+    "removedValue": "Retiré",
+    "addedValue": "Ajouté : {after}",
+    "removedRow": "Retiré (était {before})",
+    "wasNow": "Avant : {before}. Maintenant : {after}.",
+    "statusMove": "{from}, maintenant {to}",
+    "status": {
+      "draft": "Brouillon",
+      "paused": "En pause",
+      "published": "En vente",
+      "underReview": "en attente de révision"
+    },
+    "labels": {
+      "status": "Statut",
+      "submittedAt": "Envoyé",
+      "changeCount": "Modifications",
+      "more": "Autres",
+      "changedFields": "Modifié"
+    },
+    "noChanges": "Aucune depuis la dernière approbation",
+    "moreChanges": "{count, plural, one {# autre modification} other {# autres modifications}} dans la console d'administration",
+    "notKept": "{fields}. Les valeurs approuvées n'ont pas été conservées pour cet événement : on sait ce qui a changé, mais pas ce que c'était.",
+    "fields": {
+      "title": "Titre",
+      "category": "Catégorie",
+      "typeLabel": "Type d'événement",
+      "description": "Description",
+      "attendanceMode": "Mode de participation",
+      "artists": "Artistes",
+      "ageLimit": "Âge minimum",
+      "refundsEnabled": "Remboursements offerts",
+      "refundCutoffHours": "Remboursements permis jusqu'à",
+      "refundPolicy": "Politique de remboursement",
+      "termsAndConditions": "Conditions générales",
+      "isFree": "Événement gratuit",
+      "feeMode": "Qui paie les frais",
+      "taxCategory": "Classification fiscale",
+      "venue": "Lieu",
+      "venueId": "Lieu",
+      "venue_name": "Nom du lieu",
+      "venue_address": "Adresse du lieu",
+      "venue_city": "Ville",
+      "venue_region": "Province ou région",
+      "venue_country": "Pays",
+      "venue_timezone": "Fuseau horaire",
+      "session": "Représentation",
+      "session_startsAt": "Heure de début",
+      "session_endsAt": "Heure de fin",
+      "session_status": "Statut de la représentation",
+      "session_room": "Salle ou zone",
+      "session_seatMap": "Plan de salle",
+      "ticket": "Billet",
+      "ticket_name": "Nom du billet",
+      "ticket_priceMinor": "Prix du billet",
+      "ticket_quantityTotal": "Billets disponibles",
+      "ticket_maxPerOrder": "Maximum par commande",
+      "ticket_status": "Statut du billet",
+      "ticket_salesStartAt": "Début des ventes",
+      "ticket_salesEndAt": "Fin des ventes",
+      "ticket_taxCategory": "Classification fiscale du billet",
+      "ticket_currency": "Devise du billet",
+      "addOn": "Option",
+      "addOn_name": "Nom de l'option",
+      "addOn_description": "Description de l'option",
+      "addOn_priceMinor": "Prix de l'option",
+      "addOn_maxPerOrder": "Maximum par commande (option)",
+      "addOn_enabled": "Option en vente",
+      "addOn_salesStartAt": "Début des ventes (option)",
+      "addOn_salesEndAt": "Fin des ventes (option)",
+      "bundle": "Offre",
+      "bundle_name": "Nom de l'offre",
+      "bundle_description": "Description de l'offre",
+      "bundle_pricingKind": "Tarification de l'offre",
+      "bundle_priceMinor": "Prix de l'offre",
+      "bundle_discountPercent": "Rabais de l'offre (%)",
+      "bundle_maxPerOrder": "Maximum par commande (offre)",
+      "bundle_enabled": "Offre en vente",
+      "bundle_items": "Contenu de l'offre",
+      "image": "Image",
+      "image_order": "Ordre des images"
     }
   }
 }

@@ -377,6 +377,21 @@ export class EventsController {
     return this.events.sellability(user, id);
   }
 
+  /**
+   * Where the event stands with review: what kind of review it is in, what changed since it was
+   * last approved, what would need review if resumed now, and the last decision with the
+   * reviewer's note. Labels and values come formatted in `locale` (en or fr-CA).
+   */
+  @Get(':id/review-status')
+  @ApiOperation({ summary: 'Review status and changes awaiting approval (organizer).' })
+  reviewStatus(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Query('locale') locale?: string,
+  ) {
+    return this.events.organizerReviewStatus(user, id, locale);
+  }
+
   @Post(':id/submit')
   @ApiOperation({ summary: 'Submit an event for admin review.' })
   submit(@CurrentUser() user: RequestUser, @Param('id') id: string) {
@@ -661,6 +676,16 @@ export class AdminEventsController {
   @ApiOperation({ summary: 'Ticket stock and sellability for one event (admin).' })
   overview(@Param('id') id: string) {
     return this.events.adminOverview(id);
+  }
+
+  /**
+   * The "Changes awaiting approval" panel: the version last approved, the one proposed, and
+   * every change between them, with the revision the decision must name.
+   */
+  @Get(':id/changes')
+  @ApiOperation({ summary: 'Changes since the last approval, for review (admin).' })
+  changes(@Param('id') id: string) {
+    return this.events.adminReviewState(id);
   }
 
   @Post(':id/review')

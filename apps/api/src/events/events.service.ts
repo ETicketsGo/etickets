@@ -35,6 +35,7 @@ import { CancellationRefundsService } from '../refunds/cancellation-refunds.serv
 import { cancelImpact, totalsByCurrency } from './event-cancel-impact';
 import type { RequestUser } from '../common/decorators';
 import { isUniqueViolation } from './request-key';
+import { EventModerationService, type ReviewKind } from './moderation/event-moderation.service';
 import {
   EVENT_IMAGE_URL_SELECT,
   coverImagePath,
@@ -243,7 +244,49 @@ export class EventsService {
       refunds to the ShowCancelled handler and the worker's sweep, as a date cancel does.
     */
     @Optional() private readonly cancellationRefunds?: CancellationRefundsService,
-  ) {}
+    /*
+      What was approved and what changed since (see moderation/). Optional for the same reason as
+      the one above; a harness that leaves it out gets one built on its own Prisma fake.
+    */
+    @Optional() moderation?: EventModerationService,
+  ) {
+    this.moderation = moderation ?? new EventModerationService(prisma);
+  }
+
+  private readonly moderation: EventModerationService;
+
+  /**
+   * What the reviewers are told about a submission: the event, the organizer, the kind of
+   * review, and what changed. One revision is announced once per admin (`intentKey`), so a
+   * repeated submit or resume of the same content never sends a second email.
+   */
+  private async notifyReviewers(input: {
+    eventId: string;
+    eventTitle: string;
+    organizationId: string;
+    organizationName: string;
+    submittedByUserId: string;
+    kind: ReviewKind;
+    previousStatus: string;
+    revision: string;
+  }) {
+    const details = await this.moderation
+      .notificationDetails(input.eventId, input.kind, input.previousStatus, input.revision)
+      .catch(() => null);
+    await this.audience.notifyAdmins(
+      NotificationType.EVENT_SUBMITTED,
+      {
+        eventId: input.eventId,
+        eventTitle: input.eventTitle,
+        organizationId: input.organizationId,
+        organizationName: input.organizationName,
+        submittedByUserId: input.submittedByUserId,
+        ...(details ?? { reviewKind: input.kind, previousStatus: input.previousStatus }),
+        ...this.reviewLinks(input.eventId, input.organizationId),
+      },
+      { intentKey: `event-review:${input.eventId}:${input.revision}` },
+    );
+  }
 
   /**
    * An event's public page, on the customer site as configured.
@@ -784,13 +827,32 @@ export class EventsService {
     void _terms;
     void _artists;
     const data = { ...plain, ...eventDetailsData(patch) };
+    /*
+      Conditional on the status that was checked above. An approval landing between that check
+      and this write would otherwise have this edit change an event that is now on sale, after
+      the reviewer approved the version without it.
+    */
+    const write = async (payload: typeof data & { needsReviewOnResume?: boolean }) => {
+      try {
+        return await this.prisma.event.update({
+          where: { id, status: event.status },
+          data: payload,
+        });
+      } catch (err) {
+        if ((err as { code?: string }).code === 'P2025') {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed status while you were editing it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        throw err;
+      }
+    };
     if (reviewedChanges.length === 0) {
-      return this.prisma.event.update({ where: { id }, data });
+      return write(data);
     }
-    const updated = await this.prisma.event.update({
-      where: { id },
-      data: { ...data, needsReviewOnResume: true },
-    });
+    const updated = await write({ ...data, needsReviewOnResume: true });
     await this.audit.record({
       actorUserId: user.id,
       organizationId: event.organizationId,
@@ -1950,6 +2012,10 @@ export class EventsService {
       );
     }
     const { org, autoApprove } = await this.organizationTrust(event.organizationId);
+    const from = event.status === EventStatus.PAUSED ? 'PAUSED' : 'DRAFT';
+    // Worked out before the status moves, while "paused" and "draft" still mean what they say.
+    const kind = autoApprove ? null : await this.moderation.kindFor(id, from);
+    const current = await this.moderation.current(id);
 
     // Either outcome settles any edits made while paused: a reviewer will see them, or the
     // organizer is trusted to publish them.
@@ -1972,6 +2038,21 @@ export class EventsService {
       action: autoApprove ? 'EVENT_AUTO_APPROVED' : 'EVENT_SUBMITTED_FOR_REVIEW',
       entityType: 'Event',
       entityId: id,
+      /*
+        An approval keeps the version it approved, so the next review can say what changed. A
+        submission says what kind of review it asks for and which version was sent.
+      */
+      ...(autoApprove
+        ? current
+          ? { metadata: this.moderation.approvalMetadata(current.version) }
+          : {}
+        : {
+            metadata: {
+              reviewKind: kind,
+              previousStatus: from,
+              ...(current ? { revision: current.revision } : {}),
+            },
+          }),
     });
 
     if (autoApprove) {
@@ -1991,13 +2072,15 @@ export class EventsService {
       now nothing told an admin it was there — the organizer's launch date depended on
       somebody happening to open the admin queue.
     */
-    await this.audience.notifyAdmins(NotificationType.EVENT_SUBMITTED, {
+    await this.notifyReviewers({
       eventId: id,
       eventTitle: updated.title,
       organizationId: event.organizationId,
       organizationName: org?.name ?? 'An organizer',
       submittedByUserId: user.id,
-      ...this.reviewLinks(id, event.organizationId),
+      kind: kind ?? 'NEW',
+      previousStatus: from,
+      revision: current?.revision ?? id,
     });
 
     return updated;
@@ -2308,13 +2391,18 @@ export class EventsService {
         then "Edited while paused", then "Resume sent for review" - an edit to a paused event
         with no pause anywhere before it.
       */
+      /*
+        And what it was when paused: resuming compares the event with this, so a change to a
+        ticket price or a show date while paused is reviewed like a change to the title.
+      */
+      const atPause = await this.moderation.current(id);
       await this.audit.record({
         actorUserId: user.id,
         organizationId: event.organizationId,
         action: 'EVENT_PAUSED',
         entityType: 'Event',
         entityId: id,
-        metadata: { from },
+        metadata: { from, ...(atPause ? this.moderation.pauseMetadata(atPause.version) : {}) },
       });
       return pausedEvent;
     }
@@ -2322,9 +2410,14 @@ export class EventsService {
       throw new AppException(ErrorCodes.FORBIDDEN, PAUSED_BY_ADMIN_MESSAGE, HttpStatus.FORBIDDEN);
     }
 
-    const trust = event.needsReviewOnResume
-      ? await this.organizationTrust(event.organizationId)
-      : null;
+    /*
+      Review if anything reviewable changed since the pause: the event's details (the flag the
+      edit path sets) and, where the pause recorded a version, its shows, tickets, add-ons and
+      bundles too. A change undone before resuming is no change. See
+      EventModerationService.resumeNeedsReview.
+    */
+    const check = await this.moderation.resumeNeedsReview(id, event.needsReviewOnResume);
+    const trust = check.needsReview ? await this.organizationTrust(event.organizationId) : null;
     const sendToReview = trust !== null && !trust.autoApprove;
 
     let updated;
@@ -2357,6 +2450,7 @@ export class EventsService {
       throw err;
     }
 
+    const resumed = await this.moderation.current(id);
     if (sendToReview) {
       await this.audit.record({
         actorUserId: user.id,
@@ -2364,16 +2458,23 @@ export class EventsService {
         action: 'EVENT_RESUME_SENT_FOR_REVIEW',
         entityType: 'Event',
         entityId: id,
-        metadata: { reason: 'EDITED_WHILE_PAUSED' },
+        metadata: {
+          reason: 'EDITED_WHILE_PAUSED',
+          reviewKind: 'RESUME_WITH_CHANGES',
+          previousStatus: 'PAUSED',
+          ...(resumed ? { revision: resumed.revision } : {}),
+        },
       });
       // Paged exactly as a submission is: to a reviewer it is one, and it cannot sell until seen.
-      await this.audience.notifyAdmins(NotificationType.EVENT_SUBMITTED, {
+      await this.notifyReviewers({
         eventId: id,
         eventTitle: updated.title,
         organizationId: event.organizationId,
         organizationName: trust?.org?.name ?? 'An organizer',
         submittedByUserId: user.id,
-        ...this.reviewLinks(id, event.organizationId),
+        kind: 'RESUME_WITH_CHANGES',
+        previousStatus: 'PAUSED',
+        revision: resumed?.revision ?? id,
       });
       // Said outright, so the console never has to infer from the status why it is not live.
       return { ...updated, sentForReview: true };
@@ -2395,7 +2496,10 @@ export class EventsService {
         action: 'EVENT_AUTO_APPROVED',
         entityType: 'Event',
         entityId: id,
-        metadata: { via: 'RESUME_AFTER_EDIT' },
+        metadata: {
+          via: 'RESUME_AFTER_EDIT',
+          ...(resumed ? this.moderation.approvalMetadata(resumed.version) : {}),
+        },
       });
     }
     return { ...updated, sentForReview: false };
@@ -2708,34 +2812,86 @@ export class EventsService {
     };
   }
 
-  async review(admin: RequestUser, id: string, input: ReviewDecisionInput) {
-    const event = await this.prisma.event.findUnique({ where: { id } });
-    if (!event)
+  /** The organizer's view of where their event stands with review. */
+  async organizerReviewStatus(user: RequestUser, id: string, locale?: string) {
+    await this.loadOwnedEvent(user, id);
+    const state = await this.moderation.reviewState(id, locale);
+    if (!state)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
-    if (event.status !== EventStatus.UNDER_REVIEW) {
-      throw new AppException(
-        ErrorCodes.CONFLICT,
-        `Only events under review can be decided (current: ${event.status}).`,
-        HttpStatus.CONFLICT,
-      );
-    }
+    // Who on the platform team decided is not the organizer's business; what they said is.
+    return {
+      ...state,
+      lastDecision: state.lastDecision ? { ...state.lastDecision, by: null } : null,
+    };
+  }
+
+  /** The reviewer's view: see EventModerationService.reviewState. */
+  async adminReviewState(id: string) {
+    const state = await this.moderation.reviewState(id, 'en');
+    if (!state)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    return state;
+  }
+
+  async review(admin: RequestUser, id: string, input: ReviewDecisionInput) {
     const approve = input.decision === 'APPROVE';
-    const updated = await this.prisma.event.update({
-      where: { id },
-      data: {
-        status: approve ? EventStatus.PUBLISHED : EventStatus.DRAFT,
-        publishedAt: approve ? new Date() : null,
-        reviewedByUserId: admin.id,
-        reviewNote: input.note,
-      },
-    });
-    await this.audit.record({
-      actorUserId: admin.id,
-      organizationId: event.organizationId,
-      action: approve ? 'EVENT_APPROVED' : 'EVENT_REJECTED',
-      entityType: 'Event',
-      entityId: id,
-      metadata: { note: input.note },
+    /*
+      One transaction, holding the event row, so the decision is about exactly the version the
+      reviewer saw:
+        - two decisions cannot both pass the "under review" check (a double click approves once
+          and notifies once);
+        - the version is read, compared with the revision the console showed, and recorded in
+          the approval row, with no edit able to land in between and go on sale unreviewed
+          (`update` is conditional on the status it saw, so an edit waiting on this lock is
+          refused once the event is published).
+    */
+    const { event, updated } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${id} FOR UPDATE`;
+      const event = await tx.event.findUnique({ where: { id } });
+      if (!event)
+        throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+      if (event.status !== EventStatus.UNDER_REVIEW) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          `Only events under review can be decided (current: ${event.status}).`,
+          HttpStatus.CONFLICT,
+        );
+      }
+      const current = await this.moderation.current(id, tx);
+      if (input.revision && current && input.revision !== current.revision) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'The organizer changed this event while you were reviewing it. Reload the page to see the latest changes before you decide.',
+          HttpStatus.CONFLICT,
+          { reason: 'STALE_REVISION', revision: current.revision },
+        );
+      }
+      const updated = await tx.event.update({
+        where: { id },
+        data: {
+          status: approve ? EventStatus.PUBLISHED : EventStatus.DRAFT,
+          publishedAt: approve ? new Date() : null,
+          reviewedByUserId: admin.id,
+          reviewNote: input.note,
+        },
+      });
+      await this.audit.recordInTransaction(tx, {
+        actorUserId: admin.id,
+        organizationId: event.organizationId,
+        action: approve ? 'EVENT_APPROVED' : 'EVENT_REJECTED',
+        entityType: 'Event',
+        entityId: id,
+        metadata: {
+          note: input.note,
+          // What was approved, in full; what was turned down, by revision.
+          ...(current
+            ? approve
+              ? this.moderation.approvalMetadata(current.version)
+              : { revision: current.revision }
+            : {}),
+        },
+      });
+      return { event, updated };
     });
 
     /*
@@ -2777,6 +2933,8 @@ export class EventsService {
               needsReviewOnResume: false,
             },
     });
+    // An admin putting an event on sale has looked at it: that is an approval of this version.
+    const published = status === EventStatus.PUBLISHED ? await this.moderation.current(id) : null;
     await this.audit.record({
       actorUserId: admin.id,
       organizationId: event.organizationId,
@@ -2785,7 +2943,12 @@ export class EventsService {
       entityId: id,
       // The status it left as well as the one it took, and the admin's reason when given: an
       // entry that says only "PAUSED" cannot answer "why did my event stop selling".
-      metadata: { status, from: event.status, ...(note ? { reason: note } : {}) },
+      metadata: {
+        status,
+        from: event.status,
+        ...(note ? { reason: note } : {}),
+        ...(published ? this.moderation.approvalMetadata(published.version) : {}),
+      },
     });
 
     /*

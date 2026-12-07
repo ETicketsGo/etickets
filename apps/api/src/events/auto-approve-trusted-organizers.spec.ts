@@ -36,6 +36,10 @@ function submitSetup(over: { autoApproveEvents?: boolean; orgStatus?: string } =
   const record = jest.fn().mockResolvedValue(undefined);
 
   const prisma = {
+    auditLog: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     event: { findUnique: jest.fn().mockResolvedValue(event), update: eventUpdate },
     eventSession: { count: jest.fn().mockResolvedValue(1) },
     ticketType: { count: jest.fn().mockResolvedValue(1) },
@@ -142,6 +146,10 @@ function trustSetup(over: { status?: string; approvedEvents?: number } = {}) {
     .mockImplementation(async ({ data }) => ({ ...org, ...data, id: 'org-1' }));
   const record = jest.fn().mockResolvedValue(undefined);
   const prisma = {
+    auditLog: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     organization: { findUnique: jest.fn().mockResolvedValue(org), update },
     event: { count: jest.fn().mockResolvedValue(over.approvedEvents ?? 5) },
   };

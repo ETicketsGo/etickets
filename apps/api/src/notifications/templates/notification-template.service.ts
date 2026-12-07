@@ -53,6 +53,12 @@ const FORMAT_LOCALE: Record<Locale, string> = {
 };
 
 /** Reads a payload field as a printable string, with a fallback. */
+/** The kind of review an EVENT_SUBMITTED payload asks for; NEW when it does not say. */
+export function reviewKindOf(p: Payload): 'NEW' | 'CHANGES' | 'RESUME' | 'RESUME_WITH_CHANGES' {
+  const k = p.reviewKind;
+  return k === 'CHANGES' || k === 'RESUME' || k === 'RESUME_WITH_CHANGES' ? k : 'NEW';
+}
+
 function str(p: Payload, key: string, fallback = ''): string {
   const v = p[key];
   return v === undefined || v === null ? fallback : String(v);
@@ -582,15 +588,27 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
-  [NotificationType.EVENT_SUBMITTED]: (l, p) => ({
-    subject: t(l, 'emails.EVENT_SUBMITTED.subject', {
-      event: str(p, 'eventTitle', t(l, 'emails.fragments.anEvent')),
-    }),
-    body: t(l, 'emails.EVENT_SUBMITTED.body', {
-      organization: str(p, 'organizationName', t(l, 'emails.fragments.anOrganizer')),
-      event: str(p, 'eventTitle', t(l, 'emails.fragments.anEvent')),
-    }),
-  }),
+  /*
+    Four kinds of review, each named in the subject, because a reviewer triages from the inbox:
+    a new event, changes to an approved one, a paused event asking to go back on sale, and one
+    changed while paused. A payload from before `reviewKind` existed reads as a new event, which
+    is what every submission used to say.
+  */
+  [NotificationType.EVENT_SUBMITTED]: (l, p) => {
+    const kind = reviewKindOf(p);
+    const suffix = kind === 'NEW' ? '' : `_${kind}`;
+    const count = Number(str(p, 'changeCount', '')) || 0;
+    return {
+      subject: t(l, `emails.EVENT_SUBMITTED.subject${suffix}`, {
+        event: str(p, 'eventTitle', t(l, 'emails.fragments.anEvent')),
+      }),
+      body: t(l, `emails.EVENT_SUBMITTED.body${suffix}`, {
+        organization: str(p, 'organizationName', t(l, 'emails.fragments.anOrganizer')),
+        event: str(p, 'eventTitle', t(l, 'emails.fragments.anEvent')),
+        changes: count > 0 ? t(l, 'emails.EVENT_SUBMITTED.changeCount', { count }) : '',
+      }),
+    };
+  },
 
   /*
     The reason is carried rather than summarised here: the sellability check already produced

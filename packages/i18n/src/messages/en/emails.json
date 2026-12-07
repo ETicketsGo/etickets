@@ -97,7 +97,14 @@
   },
   "EVENT_SUBMITTED": {
     "subject": "Event awaiting review: {event}",
-    "body": "{organization} submitted '{event}' for review. It cannot go on sale until an admin approves it."
+    "body": "{organization} submitted '{event}' for review. It cannot go on sale until an admin approves it.",
+    "subject_CHANGES": "Changes awaiting reapproval: {event}",
+    "subject_RESUME": "Paused event asks to go back on sale: {event}",
+    "subject_RESUME_WITH_CHANGES": "Changed event asks to go back on sale: {event}",
+    "body_CHANGES": "{organization} changed '{event}' and sent it back for review.{changes} It stays off sale until an admin approves the changes.",
+    "body_RESUME": "{organization} wants to put '{event}' back on sale. It stays paused until an admin approves it.",
+    "body_RESUME_WITH_CHANGES": "{organization} changed '{event}' while it was paused and wants to put it back on sale.{changes} It stays paused until an admin approves the changes.",
+    "changeCount": " {count, plural, one {# change} other {# changes}}."
   },
   "EVENT_APPROVED": {
     "subject": "'{event}' is approved",
@@ -339,7 +346,8 @@
     "reviewEvent": "Review the event",
     "openInvitation": "Open the invitation",
     "openLink": "Open ETicketsGo",
-    "openSupportItem": "Open in the admin console"
+    "openSupportItem": "Open in the admin console",
+    "reviewChanges": "Review the changes"
   },
   "layout": {
     "whyTransactional": "You are getting this email because of a booking or an account action on ETicketsGo.",
@@ -353,7 +361,10 @@
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
     "EVENT_REMINDER": "Your show is coming up.",
-    "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it."
+    "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it.",
+    "EVENT_SUBMITTED_CHANGES": "An approved event was changed and sent back for review. It stays off sale until you approve the changes.",
+    "EVENT_SUBMITTED_RESUME": "A paused event is asking to go back on sale. Nothing a reviewer checks has changed since it was approved.",
+    "EVENT_SUBMITTED_RESUME_WITH_CHANGES": "A paused event was changed and is asking to go back on sale. It stays paused until you approve the changes."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -391,6 +402,97 @@
       "IMPS": "IMPS",
       "RTGS": "RTGS",
       "BANK_TRANSFER": "bank transfer"
+    }
+  },
+  "changes": {
+    "none": "None",
+    "longText": "{count} characters: \"{excerpt}\"",
+    "hoursBefore": "{count, plural, one {# hour} other {# hours}} before the show",
+    "yes": "Yes",
+    "no": "No",
+    "image": "An image",
+    "seatMap": "A seat map",
+    "quantity": "{count, plural, one {# ticket} other {# tickets}}",
+    "notThere": "Not there",
+    "removedValue": "Removed",
+    "addedValue": "Added: {after}",
+    "removedRow": "Removed (was {before})",
+    "wasNow": "Was {before}. Now {after}.",
+    "statusMove": "{from}, now {to}",
+    "status": {
+      "draft": "Draft",
+      "paused": "Paused",
+      "published": "On sale",
+      "underReview": "awaiting review"
+    },
+    "labels": {
+      "status": "Status",
+      "submittedAt": "Sent",
+      "changeCount": "Changes",
+      "more": "More",
+      "changedFields": "Changed"
+    },
+    "noChanges": "None since the last approval",
+    "moreChanges": "{count, plural, one {# more change} other {# more changes}} in the admin console",
+    "notKept": "{fields}. The approved values were not kept for this event, so only what changed is known, not what it was.",
+    "fields": {
+      "title": "Title",
+      "category": "Category",
+      "typeLabel": "Event type",
+      "description": "Description",
+      "attendanceMode": "How people attend",
+      "artists": "Artists",
+      "ageLimit": "Age limit",
+      "refundsEnabled": "Refunds offered",
+      "refundCutoffHours": "Refunds allowed until",
+      "refundPolicy": "Refund policy",
+      "termsAndConditions": "Terms and conditions",
+      "isFree": "Free event",
+      "feeMode": "Who pays the fees",
+      "taxCategory": "Tax classification",
+      "venue": "Venue",
+      "venueId": "Venue",
+      "venue_name": "Venue name",
+      "venue_address": "Venue address",
+      "venue_city": "City",
+      "venue_region": "State or region",
+      "venue_country": "Country",
+      "venue_timezone": "Time zone",
+      "session": "Show",
+      "session_startsAt": "Start time",
+      "session_endsAt": "End time",
+      "session_status": "Show status",
+      "session_room": "Room or area",
+      "session_seatMap": "Seat map",
+      "ticket": "Ticket",
+      "ticket_name": "Ticket name",
+      "ticket_priceMinor": "Ticket price",
+      "ticket_quantityTotal": "Tickets available",
+      "ticket_maxPerOrder": "Most per order",
+      "ticket_status": "Ticket status",
+      "ticket_salesStartAt": "Sales open",
+      "ticket_salesEndAt": "Sales close",
+      "ticket_taxCategory": "Ticket tax classification",
+      "ticket_currency": "Ticket currency",
+      "addOn": "Add-on",
+      "addOn_name": "Add-on name",
+      "addOn_description": "Add-on description",
+      "addOn_priceMinor": "Add-on price",
+      "addOn_maxPerOrder": "Add-on most per order",
+      "addOn_enabled": "Add-on on sale",
+      "addOn_salesStartAt": "Add-on sales open",
+      "addOn_salesEndAt": "Add-on sales close",
+      "bundle": "Offer",
+      "bundle_name": "Offer name",
+      "bundle_description": "Offer description",
+      "bundle_pricingKind": "Offer pricing",
+      "bundle_priceMinor": "Offer price",
+      "bundle_discountPercent": "Offer discount (%)",
+      "bundle_maxPerOrder": "Offer most per order",
+      "bundle_enabled": "Offer on sale",
+      "bundle_items": "Offer contents",
+      "image": "Image",
+      "image_order": "Image order"
     }
   }
 }
