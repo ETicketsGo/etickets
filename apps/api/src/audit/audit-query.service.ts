@@ -208,7 +208,8 @@ export class AuditQueryService {
         where,
         skip: (page - 1) * pageSize,
         take: pageSize,
-        orderBy: { createdAt: 'desc' },
+        // id breaks ties between rows written in the same instant, so pages never overlap or skip.
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         include: { actor: { select: { email: true, fullName: true } } },
       }),
     ]);

@@ -397,3 +397,62 @@ describe('telling the organizer about a pause by the platform team', () => {
     });
   });
 });
+
+/*
+  The pause and the resume are history too.
+
+  Neither was ever written, so the PROD timeline of a real event read "Approved", then
+  "Edited while paused", then "Resume sent for review" - an edit to a paused event with no
+  pause anywhere before it, and no way to tell when it stopped selling.
+*/
+describe('the timeline of a pause and a resume', () => {
+  it('records the organizer pausing the event, with the status it left', async () => {
+    const { service, record } = setup({ status: EventStatus.PUBLISHED });
+    await service.setPaused(ORGANIZER, 'ev-1', true);
+    expect(record).toHaveBeenCalledWith({
+      actorUserId: 'u-org',
+      organizationId: 'org-1',
+      action: 'EVENT_PAUSED',
+      entityType: 'Event',
+      entityId: 'ev-1',
+      metadata: { from: EventStatus.PUBLISHED },
+    });
+  });
+
+  it('records a plain resume back on sale', async () => {
+    const { service, record } = setup({ status: EventStatus.PAUSED });
+    await service.setPaused(ORGANIZER, 'ev-1', false);
+    expect(record.mock.calls.map(([e]) => e.action)).toEqual(['EVENT_RESUMED']);
+    expect(record.mock.calls[0][0].metadata).toEqual({
+      from: EventStatus.PAUSED,
+      status: EventStatus.PUBLISHED,
+    });
+  });
+
+  it('records the resume before the auto-approval it caused', async () => {
+    const { service, record } = setup({
+      status: EventStatus.PAUSED,
+      needsReviewOnResume: true,
+      autoApproveEvents: true,
+    });
+    await service.setPaused(ORGANIZER, 'ev-1', false);
+    expect(record.mock.calls.map(([e]) => e.action)).toEqual([
+      'EVENT_RESUMED',
+      'EVENT_AUTO_APPROVED',
+    ]);
+  });
+
+  it('writes one entry, not two, when the resume goes to review', async () => {
+    const { service, record } = setup({ status: EventStatus.PAUSED, needsReviewOnResume: true });
+    await service.setPaused(ORGANIZER, 'ev-1', false);
+    expect(record.mock.calls.map(([e]) => e.action)).toEqual(['EVENT_RESUME_SENT_FOR_REVIEW']);
+  });
+
+  it('writes nothing when the pause is refused', async () => {
+    const { service, record } = setup({ status: EventStatus.DRAFT });
+    await expect(service.setPaused(ORGANIZER, 'ev-1', true)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(record).not.toHaveBeenCalled();
+  });
+});

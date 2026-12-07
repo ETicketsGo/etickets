@@ -34,7 +34,7 @@ describe('a record history', () => {
       actor: null,
       metadata: { reason: 'Venue licence query' },
     });
-    expect(line.text).toBe('Event status changed');
+    expect(line.text).toBe('Status changed by the platform team');
     expect(line.detail).toBe('Reason: Venue licence query');
     expect(line.who).toBe('System');
   });
@@ -171,5 +171,102 @@ describe('a failed refund on an order nobody paid', () => {
     expect(failedRefundAdvice([], null, 'UNAVAILABLE').steps.join(' ')).toMatch(
       /Try the refund again/,
     );
+  });
+});
+
+/*
+  An event's timeline, as the PROD event "Open Mic - An Evening of Chaos & Conversations"
+  recorded it (2026-12): four focus point moves 5-9 seconds apart, then an edit while paused,
+  then a resume sent for review whose reason was printed as the code EDITED_WHILE_PAUSED.
+*/
+describe("an event's timeline", () => {
+  const at = (t: string) => `2026-12-06T${t}Z`;
+
+  it('says every lifecycle step in words, never as a code', () => {
+    const lines = historyLines([
+      entry('EVENT_CREATED', at('05:10:45.000')),
+      entry('EVENT_SUBMITTED_FOR_REVIEW', at('05:23:58.000')),
+      entry('EVENT_APPROVED', at('08:09:13.000')),
+      entry('EVENT_PAUSED', at('10:30:00.000'), { from: 'PUBLISHED' }),
+      entry('EVENT_EDITED_WHILE_PAUSED', at('10:48:59.000'), { fields: ['description'] }),
+      entry('EVENT_RESUME_SENT_FOR_REVIEW', at('11:00:10.000'), { reason: 'EDITED_WHILE_PAUSED' }),
+      entry('EVENT_RESUMED', at('16:10:00.000'), { from: 'PAUSED', status: 'PUBLISHED' }),
+      entry('EVENT_COMPLETED', at('23:00:00.000'), { reason: 'LAST_SESSION_ENDED' }),
+    ]);
+    expect(lines.map((l) => l.text)).toEqual([
+      'Event created as a draft',
+      'Sent for review',
+      'Approved by the platform team',
+      'Paused by the organizer. Sales stopped',
+      'Details a reviewer checks were changed while paused',
+      'Organizer resumed it. Sent back for review before it can sell again',
+      'Resumed by the organizer. Back on sale',
+      'Event over. Its last show has ended',
+    ]);
+    expect(lines[4].detail).toBe('Changed: description');
+    expect(lines[5].detail).toBe(
+      'Reason: Details a reviewer checks were changed while the event was paused',
+    );
+    for (const l of lines) expect(`${l.text} ${l.detail ?? ''}`).not.toMatch(/[A-Z]+_[A-Z]+/);
+  });
+
+  it('reads an unknown platform code as words and a typed reason as typed', () => {
+    expect(
+      historyLine(entry('EVENT_REJECTED', at('09:00:00'), { reason: 'NO_VENUE_PROOF' })).detail,
+    ).toBe('Reason: No venue proof');
+    expect(
+      historyLine(entry('EVENT_REJECTED', at('09:00:00'), { note: 'Poster is blurry' })).detail,
+    ).toBe('Reason: Poster is blurry');
+  });
+
+  it('says what a platform status change went from and to', () => {
+    const line = historyLine(
+      entry('EVENT_STATUS_CHANGED', at('09:00:00'), {
+        from: 'UNDER_REVIEW',
+        status: 'PAUSED',
+        reason: 'Venue licence query',
+      }),
+    );
+    expect(line.detail).toBe('Under review -> Paused. Reason: Venue licence query');
+  });
+
+  it('reads a run of focus point moves on one image as one line, and keeps separate runs apart', () => {
+    const focal = (t: string, imageId: string, x: number) =>
+      entry('EVENT_IMAGE_FOCAL_POINT_SET', at(t), { imageId, focalX: x, focalY: 0.25 });
+    const lines = historyLines([
+      focal('05:10:53.000', 'img-1', 0.5),
+      entry('EVENT_IMAGE_ADDED', at('05:28:17.000'), { imageId: 'img-2' }),
+      focal('05:28:24.770', 'img-2', 0.5),
+      focal('05:28:33.183', 'img-2', 0.487),
+      focal('05:28:41.996', 'img-2', 0.5),
+      focal('05:28:46.938', 'img-2', 0.482),
+      focal('07:00:00.000', 'img-2', 0.3),
+    ]);
+    expect(lines.map((l) => l.text)).toEqual([
+      'Image focus point moved',
+      'Image added',
+      'Image focus point moved 4 times',
+      'Image focus point moved',
+    ]);
+    // The grouped line is dated at the last move, the one that is kept.
+    expect(lines[2].when).toBe(at('05:28:46.938'));
+  });
+
+  it('keeps entries written in the same instant in a fixed order', () => {
+    const same = at('11:00:10.000');
+    const a = { ...entry('EVENT_RESUMED', same), id: 'b' };
+    const b = { ...entry('EVENT_AUTO_APPROVED', same), id: 'a' };
+    expect(historyLines([a, b]).map((l) => l.text)).toEqual(
+      historyLines([b, a]).map((l) => l.text),
+    );
+    // Without ids, the API's newest-first order is reversed.
+    expect(
+      historyLines([entry('EVENT_AUTO_APPROVED', same), entry('EVENT_RESUMED', same)]).map(
+        (l) => l.text,
+      ),
+    ).toEqual([
+      'Resumed by the organizer. Back on sale',
+      'Published without review (the organizer is trusted to publish)',
+    ]);
   });
 });
