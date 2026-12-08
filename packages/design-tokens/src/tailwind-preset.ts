@@ -69,6 +69,15 @@ export const displayFit = plugin(({ addUtilities }) => {
   addUtilities({ '@supports (font-size: 1cqi)': fit });
 });
 
+/** The money and count sizes use tabular figures, so amounts line up in a column without each
+    screen remembering `tabular-nums` (a font size cannot carry font-variant-numeric). */
+export const tabularFigures = plugin(({ addUtilities }) => {
+  const rules: Record<string, Record<string, string>> = {};
+  for (const name of ['brand-price', 'brand-figure', 'brand-figure-sm'])
+    rules[`.text-${name}`] = { fontVariantNumeric: 'tabular-nums' };
+  addUtilities(rules);
+});
+
 const preset: Partial<Config> = {
   darkMode: 'class',
   theme: {
@@ -326,7 +335,7 @@ const preset: Partial<Config> = {
       },
     },
   },
-  plugins: [containerQueries, displayFit],
+  plugins: [containerQueries, displayFit, tabularFigures],
 };
 
 export default preset;

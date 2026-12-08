@@ -162,6 +162,17 @@ describe('the preset', () => {
     for (const name of Object.keys(displayFit)) expect(brandTypeScale[name]).toBeDefined();
   });
 
+  it('sets money and counts in tabular figures, so a column of amounts lines up', async () => {
+    const css = await build(
+      '<p class="text-brand-price text-brand-figure-sm text-brand-body"></p>',
+    );
+    for (const name of ['brand-price', 'brand-figure-sm'])
+      expect(css).toMatch(
+        new RegExp(`\\.text-${name}\\s*\\{[^}]*font-variant-numeric: tabular-nums`),
+      );
+    expect(css).not.toMatch(/\.text-brand-body\s*\{[^}]*font-variant-numeric/);
+  });
+
   it('keeps print in points, separate from the screen scale', async () => {
     for (const [, [size]] of Object.entries(printTypeScale)) expect(size).toMatch(/^[\d.]+pt$/);
     const css = await build('<p class="print:text-print-label text-brand-meta"></p>');
