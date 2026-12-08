@@ -42,7 +42,12 @@ const colours = new Set();
   colours.add(prefix.replace(/-DEFAULT$/, ''));
 })(extend.colors ?? {}, '');
 
-const fontSizes = new Set(Object.keys(extend.fontSize ?? {}));
+// The brand scale is the whole `theme.fontSize` (not an extension) since 2026-12-08, so
+// Tailwind's default sizes no longer exist; read both places so either layout resolves.
+const fontSizes = new Set([
+  ...Object.keys(preset.theme?.fontSize ?? {}),
+  ...Object.keys(extend.fontSize ?? {}),
+]);
 
 /** Tailwind's own palette, always available. */
 const BUILTIN =
