@@ -372,6 +372,14 @@ describe('approving the version that was reviewed', () => {
       reviewKind: 'CHANGES',
       changeCount: 1,
     });
+    /*
+      The same version sent back after a rejection is a new round: the reviewers are paged
+      again. Keyed on the revision alone it matched the first notice and was dropped.
+    */
+    const keys = w.notifyAdmins.mock.calls.map((c) => (c[2] as { intentKey: string }).intentKey);
+    const [first, again] = keys.slice(-2);
+    expect(again).not.toBe(first);
+    expect(again.split(':').slice(0, 3)).toEqual(first.split(':').slice(0, 3));
   });
 });
 
