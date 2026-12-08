@@ -19,14 +19,8 @@ body {
   /* The owner's ivory (brand.css), so no edge of a page - overscroll included - shows the old grey. */
   background-color: var(--etg-bg);
   color: hsl(var(--text-primary));
-  font-family:
-    var(--font-inter),
-    Inter,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  /* The one text stack (tokens.ts `fontStackText`, tokens.css `--font-stack-text`). */
+  font-family: var(--font-stack-text);
   font-size: 1rem;
   line-height: 1.6;
 }

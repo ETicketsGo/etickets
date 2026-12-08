@@ -8,10 +8,14 @@ import {
   WebProviders,
   workspaceThemeScript,
 } from '@eticketsgo/web-kit';
-// Self-hosted, so `next build` never downloads fonts; the display face is for titles only.
+// Self-hosted, so `next build` never downloads fonts.
 import { inter } from '@eticketsgo/web-kit/fonts/inter';
-import { display } from '@eticketsgo/web-kit/fonts/display';
-// The brand layer's display face (DESIGN-SYSTEM.md); unused until a page sets `data-brand`.
+/*
+  The display face: Bricolage Grotesque, for titles only. `<body data-brand="console">` below makes
+  every organizer surface read `--font-display` as this face (console-bridge.css), so the console's
+  old display face, Plus Jakarta Sans, is not loaded here: it was preloaded on every page and
+  rendered on none. Admin still loads it until phase 1 (docs/design/RESPONSIVE-FOUNDATION.md).
+*/
 import { brandDisplay } from '@eticketsgo/web-kit/fonts/brand-display';
 
 export const metadata: Metadata = {
@@ -56,7 +60,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // storefront never sets it, which is what keeps its blue unchanged.
     <html
       lang="en"
-      className={`${inter.variable} ${display.variable} ${brandDisplay.variable}`}
+      className={`${inter.variable} ${brandDisplay.variable}`}
       data-console=""
       suppressHydrationWarning
     >

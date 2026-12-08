@@ -1,0 +1,283 @@
+# ETicketsGo responsive design foundation
+
+The rules, tokens and checks that keep every ETicketsGo screen consistent at any width, density,
+orientation, zoom level and text size. It extends [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md); it does
+not replace it, and it does not change the brand.
+
+- **Status:** phase 0 implemented (foundation, no visible change). Phases 1-6 need the owner's
+  approval one at a time.
+- **Owner decisions (2026-12-07):** keep Bricolage Grotesque for headings and Inter for body
+  text, interface text and every financial figure. Do not introduce Outfit, Manrope or DM Sans.
+  Keep the ivory background, gold accents, palette, wordmark, imagery, layouts and spacing.
+
+## 1. Principles
+
+1. **One source of truth.** `packages/design-tokens/src/tokens.ts` defines every typography,
+   spacing, width and container value. `tokens.css` carries the CSS copies (CSS cannot import
+   TypeScript) and a test fails if a copy drifts. The Tailwind preset exposes them as classes.
+   There is no second system.
+2. **Fluid where it helps, fixed where it is read.** Headings, display figures, gutters and
+   section spacing scale with the viewport between 390px and 1280px and stop there. Reading text
+   and controls stay fixed in rem, so they follow the reader's own font-size setting and browser
+   zoom, and a 4K monitor does not get 24px body text.
+3. **Components answer to the space they are given.** A card in a sidebar, a dashboard panel or
+   a dialog uses container queries (`@container`, `@md:`), not the window's width.
+4. **No device logic.** No code branches on a device model or a screen resolution, and nothing
+   scales the page from JavaScript. CSS viewport width, container width and the reader's
+   settings decide everything.
+5. **Nothing new off the scale.** A size written by hand, text under 12px or a use of the
+   deprecated scale fails CI (section 5). Existing debt is recorded and can only shrink.
+6. **Money is tabular.** Every price, total and count uses Inter with `tabular-nums`, so digits
+   line up in columns and do not shift as values change.
+
+## 2. Architecture today (audit of 2026-12-07)
+
+Measured, not estimated: the code was scanned, and 23 representative routes of the three web
+apps were loaded 598 times on main (09ae646b) against a seeded local stack, at 15 widths from
+320px to 3840px, in Chromium, Firefox and WebKit, at DPR 1-3, in portrait and landscape, and in
+Firefox with a 200% default text size.
+
+**What is already sound**
+
+- One token package (`@eticketsgo/design-tokens`) feeds all three apps through one Tailwind
+  preset; colours, radii and contrast are already single-sourced and tested.
+- Fonts are self-hosted with metric-matched fallbacks, one preloaded latin file per family.
+- At normal text size, only 1 of 552 page loads scrolled sideways (admin events at 320px, by
+  9px: the filter form's `min-w-[18rem]`). Nothing overflowed at any width from 360px to 3840px,
+  at DPR 2 or 3, or in landscape. Firefox and WebKit matched Chromium.
+- No text was clipped without an ellipsis.
+- Headings stop growing at 1280px as designed: an event title is 32px at 320-390px and 80px from
+  1280px to 3840px.
+
+**What is not**
+
+1. **Two type scales.** The brand scale (`text-brand-*`, fluid 390-1280px) on the storefront and
+   the deprecated console scale (`text-display`, `text-h2` ..., fluid 360-640px) in the consoles:
+   1,411 uses of the deprecated scale across 258 files.
+2. **Three page-title treatments in two consoles.** Organizer dashboard 28px Bricolage 650,
+   other organizer pages 30px Bricolage 700, admin 30px Plus Jakarta Sans 700.
+3. **278 hand-written sizes**: organizer 152, admin 41, customer 18, and 67 in the shared web-kit
+   components that the first audit did not count. Plus 39 hand-written line heights, letter
+   spacings or weights.
+4. **33 sizes under 12px in code**, visible on screen as 11px content-rating badges ("UA",
+   "Test event") on home, events, event and film pages; 11px date lines on tickets; 11px status
+   pills, the "Ctrl K" hint and the workspace-type label in both consoles; and seat-map labels
+   on the seat page (80 labels under 12px at 390px).
+5. **Text resize fails in the headers.** With a 200% default text size, 33 of 46 page loads
+   scrolled sideways. The headers of all three apps keep their desktop arrangement at a fixed
+   height while their text doubles, so navigation overlaps and actions are pushed off-screen
+   (storefront +135px, console top bar up to +743px at 1280px). This is WCAG 1.4.4, and the
+   first fix in phase 1.
+6. **The body font stack was written four times** (three `globals.css` files and the root 404)
+   and differed from the Tailwind `font-sans` stack.
+7. **The organizer console preloaded Plus Jakarta Sans on every page and rendered it on none**
+   (`console-bridge.css` maps its display face to Bricolage).
+8. **No container queries.** Panels and cards respond only to the window's width.
+9. **iOS uses the system font**; Android already bundles Bricolage and Inter, one file per
+   weight, mapped correctly.
+
+## 3. Token architecture
+
+Three layers, each generated from the one before it:
+
+| Layer                 | File                                            | What it holds                                             |
+| --------------------- | ----------------------------------------------- | --------------------------------------------------------- |
+| Source                | `packages/design-tokens/src/tokens.ts`          | every value, with the reason for it                       |
+| CSS custom properties | `tokens.css`, `brand.css`, `console-bridge.css` | values that change by context (storefront, console, dark) |
+| Classes               | `tailwind-preset.ts`                            | `text-brand-*`, `px-gutter`, `@md:` and the rest          |
+
+### Font families
+
+| Token                         | Value                                                                                                             | Use                           |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `font-brand-display`          | Bricolage Grotesque, metric-matched fallback, system sans                                                         | headings and titles only      |
+| `font-brand-text`, body       | `--font-stack-text`: Inter, then system-ui, Segoe UI, Roboto, Helvetica Neue, Arial                               | everything read, every number |
+| `indicFontFallback` (defined) | Noto Sans Devanagari / Telugu / Tamil / Kannada / Malayalam / Bengali / Gujarati, Nirmala UI, Kohinoor, Sangam MN | applied in phase 3            |
+| `font-display` (deprecated)   | Bricolage in the organizer console, Plus Jakarta Sans in admin                                                    | retired in phase 4            |
+
+`--font-stack-text` is `var(--font-inter, Inter), ...`: the fallback inside the variable keeps a
+page that renders outside its layout (the root 404) in Inter rather than in the browser's serif.
+
+### Type scale
+
+The brand scale is the only scale for new work. Weight, line height and letter spacing are part
+of each size, so a heading cannot drift into the wrong weight.
+
+| Class                  | Size       | Weight / tracking | Use                                      |
+| ---------------------- | ---------- | ----------------- | ---------------------------------------- |
+| `text-brand-hero`      | 40 -> 80px | 800, -0.03em      | one hero line per page                   |
+| `text-brand-d1`        | 32 -> 56px | 700, -0.025em     | event or film title on its own page      |
+| `text-brand-d2`        | 24 -> 36px | 700, -0.02em      | section heading                          |
+| `text-brand-d3`        | 20 -> 24px | 700, -0.01em      | featured card or dialog title            |
+| `text-brand-page`      | 24 -> 28px | 650, -0.015em     | console page title                       |
+| `text-brand-card`      | 17px       | 650               | card title                               |
+| `text-brand-lead`      | 18px       | 400               | intro paragraph                          |
+| `text-brand-body`      | 16px       | 400               | reading text                             |
+| `text-brand-control`   | 15px       | 400-600           | page description, field text (new)       |
+| `text-brand-price`     | 15px       | 600, tabular      | price on a card or ticket row (new)      |
+| `text-brand-ui`        | 14px       | 400-600           | buttons, navigation, table cells         |
+| `text-brand-meta`      | 13px       | 400               | dates, venues, captions                  |
+| `text-brand-badge`     | 12px       | 600, +0.02em      | a badge word or a count; the floor (new) |
+| `text-brand-eyebrow`   | 12px caps  | 600, +0.08em      | section labels, table headers            |
+| `text-brand-figure`    | 28 -> 36px | 600, tabular      | the number that is the content           |
+| `text-brand-figure-sm` | 20px       | 600, tabular      | totals, summaries                        |
+
+12px is the lower bound for a secondary label of a word or two. It is never the size of a
+sentence, and never the default for reading text.
+
+### The fluid range: 390px to 1280px, kept
+
+Reviewed for this foundation and kept, for these reasons:
+
+- **Below 390px** (320-389px phones, and any window zoomed to that width) the sizes stay at their
+  minimum. Shrinking a heading further would make it smaller than body text's visual weight; the
+  fix for a narrow screen is wrapping and clamping, which phase 1 checks at 320px.
+- **Above 1280px** the sizes stay at their maximum. Larger windows get more margin, not larger
+  type: the content shell stops at 1440px (`max-w-shell`), prose at 42rem and forms at 45rem.
+  An 80px hero on a 3840px display is the same 80px it is on a laptop, which is what a reader at
+  normal viewing distance needs.
+- **High-density screens** need nothing from the tokens: CSS pixels are already resolution
+  independent, and a 4K panel at 200% scaling is a 1920px viewport.
+- The deprecated console scale is fluid over 360-640px instead; it is retired, not adjusted.
+
+New fluid values are written with `fluidSize(minPx, maxPx)` so they share the range.
+`token-foundation.test.ts` checks every fluid brand size reaches its bounds at 390px and 1280px.
+
+### Spacing, gutters and widths
+
+| Token                            | Value                                     | Notes                                                      |
+| -------------------------------- | ----------------------------------------- | ---------------------------------------------------------- |
+| 4px scale (`p-2`, `gap-6`)       | 4, 8, 12, 16, 24, 32, 48, 64              | spacing inside components, unchanged                       |
+| `px-gutter` (`--space-gutter`)   | storefront 16 -> 40px, console 16 -> 32px | the page's side padding, fluid; `data-console` switches it |
+| `py-section` (`--space-section`) | 32 -> 64px                                | between storefront sections                                |
+| `max-w-shell`                    | 1440px                                    | header, content and footer edge                            |
+| `max-w-brand-console`            | 1280px                                    | console content beside the sidebar                         |
+| `max-w-prose`                    | 42rem                                     | reading measure                                            |
+| `max-w-form`                     | 45rem                                     | a console form's column                                    |
+
+### Container queries
+
+The preset adds container queries with the class names Tailwind 4 builds in, so nothing is
+renamed later: `@container` on a parent (`@container/name` to name it), then `@xs:` to `@7xl:`
+(20rem to 80rem) on its children. Use them for anything that can be placed in more than one
+width of column: stat cards, event cards, filters, tables in a panel, dialogs. Keep viewport
+breakpoints (`sm:` to `2xl:`) for the page frame itself: the header, the sidebar, the shell.
+
+## 4. Mobile applications
+
+The apps follow the same scale in native units. No mobile code changes and no builds in this
+phase; Android build 15 stays as released.
+
+- **Units.** Android dp/sp, iOS points: both are already density-independent, so a value is
+  written once, never per resolution or per device.
+- **Text scales with the system setting.** Android text uses sp and caps growth per text style
+  (`maxFontSizeMultiplier`, already in `src/ui/text.tsx`) so a 200% system font enlarges reading
+  text fully and display text less. iOS uses Dynamic Type text styles (`ETGFont`, already built
+  on them); layouts must survive the accessibility sizes, not just Large.
+- **Same scale, same names.** Android `tailwind.config.js` mirrors the brand scale at its phone
+  end (`hero`, `d1` ... `figure`); phase 6 adds `control`, `price` and `badge`. iOS gains
+  Bricolage for display sizes only in phase 6; text stays San Francisco, which has tabular
+  figures and Dynamic Type built in.
+- **Space, not screens.** Layouts respond to the width they are given (size classes on iOS,
+  window size classes on Android), support landscape and split-screen, and keep 44pt / 48dp
+  touch targets. Nothing reads the device model.
+- **Weights on Android** come from one font file per weight (Android does not synthesise bold
+  for a custom font); the Text component already maps `font-semibold` to the right file.
+
+## 5. Guardrails
+
+| Check                       | Where                                        | What fails it                                                                                                                                                                                 |
+| --------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typography ratchet          | `design-tokens/src/typography-guard.test.ts` | a new hand-written size, line height, tracking or weight; new text under 12px; a new use of the deprecated scale; an inline font style; or a file that improved without lowering its baseline |
+| Token foundation            | `design-tokens/src/token-foundation.test.ts` | a CSS copy that differs from tokens.ts; a fluid size outside 390-1280px; a size under 12px; container queries that do not compile                                                             |
+| Colour contrast             | `design-tokens/src/token-contrast.test.ts`   | any declared text or control pair under WCAG AA                                                                                                                                               |
+| Accessibility sweep         | `apps/e2e/tests/accessibility-sweep.spec.ts` | an axe WCAG 2.1 AA violation on any of 72 routes                                                                                                                                              |
+| Responsive matrix (phase 1) | to be added to e2e                           | horizontal overflow at 320-3840px on the key routes                                                                                                                                           |
+
+**Updating the baseline.** When a change removes debt, run
+`UPDATE_TYPOGRAPHY_BASELINE=1 npm test -w @eticketsgo/design-tokens` and commit the smaller
+`typography-baseline.json`. Never raise a number by hand.
+
+**Exceptions.** A value outside the scale that is genuinely required is listed in `EXCEPTIONS`
+in `typography-guard.test.ts` with its reason. Today there are three: the wordmark (its face and
+letter spacing are part of the mark), the root 404 (it renders outside the stylesheet and names
+the shared stack inline) and the social share image (next/og accepts inline styles only). Seat
+maps and printable tickets are not exceptions; they are debt with a plan (phase 5).
+
+## 6. Validation matrix
+
+Every phase is validated on the same matrix before it is proposed for QA.
+
+| Dimension          | Values                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| CSS viewport width | 320, 360, 390, 414, 600, 768, 820, 1024, 1280, 1366, 1440, 1680, 1920, 2560, 3840                                   |
+| Engines            | Chromium (all widths), Firefox and WebKit (390 and 1280)                                                            |
+| Device pixel ratio | 1, 2 and 3                                                                                                          |
+| Orientation        | phone 390x844 and 844x390; tablet 768x1024 and 1024x768                                                             |
+| Browser zoom       | 200% and 400% of a 1280px window are 640px and 320px of CSS width (WCAG 1.4.10 reflow), covered by the widths above |
+| Text size          | Firefox with a 32px default font (200%, WCAG 1.4.4)                                                                 |
+| Accessibility      | the 72-route axe sweep                                                                                              |
+| Measured per page  | sideways overflow, visible text under 12px, text clipped without an ellipsis, the h1 size and face                  |
+
+**CSS width is not screen resolution.** A 3840x2160 monitor at 150% scaling is a 2560px CSS
+viewport; a phone with a 1170px-wide panel at DPR 3 is a 390px viewport. The matrix is in CSS
+pixels; DPR is tested separately and changes sharpness, never layout.
+
+**Automated engines are not real devices.** Playwright's Chromium, Firefox and WebKit builds
+emulate the viewport, DPR and settings. They do not reproduce a real phone's browser chrome,
+on-screen keyboard, OS text-size setting or touch behaviour, or Safari on iOS exactly. Each
+visible phase is also checked on at least one real Android phone and one real iPhone or iPad
+before release, and that check is recorded separately from the automated run.
+
+## 7. Phases
+
+Each phase is one reviewed PR, validated on the matrix, certified on QA and released only with
+the owner's approval. No migrations, API, payment or business-logic changes in any of them.
+
+| Phase | Scope                                                                                                                                                                                                                                                                                                   | Visible change                        |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 0     | Tokens (font stack, three sizes, fluid gutter and section spacing, container queries), the typography ratchet, the foundation test, organizer stops loading the unused Plus Jakarta Sans, these docs                                                                                                    | none (pixel-compared)                 |
+| 1     | Reflow and consistency: the three headers adapt to a 200% text size (WCAG 1.4.4; finding 5) and the admin events filter fits 320px; admin page titles move to Bricolage and Plus Jakarta Sans is removed from the repo after a final reference check; the responsive matrix joins CI for the key routes | admin titles; any overflow fixed      |
+| 2     | Shared components onto the brand scale: web-kit page header, stat cards and dashboard figures (Inter, tabular), tables, forms, dialogs, navigation, calendar; their hand-written sizes and sub-12px labels                                                                                              | consoles: figures, titles 2px smaller |
+| 3     | Storefront: badges, wallet card and header count to the 12px floor; ticket prices to `text-brand-price`; the Indian-script fallback applied; long titles, venue names and French checked at every width                                                                                                 | small, storefront                     |
+| 4     | Console pages move off the deprecated scale area by area; container queries for dashboard panels and side rails; the deprecated scale and `font-display` deleted when nothing uses them                                                                                                                 | consoles, gradual                     |
+| 5     | Seat maps and printable tickets: labels sized from the seat geometry with an accessible zoom, the seat list as an equal alternative, print sizes in points                                                                                                                                              | seat maps, print                      |
+| 6     | Mobile apps (needs approval for builds): Android tokens mirrored; iOS Bricolage for display sizes; Dynamic Type and large-text audit                                                                                                                                                                    | apps                                  |
+
+## 8. Phase 0 record
+
+Approved by the owner 2026-12-07 as "foundation only, no unintended visible change".
+
+**Changed**
+
+- `tokens.ts`: `fontStackText`, `indicFontFallback` (defined, not applied), `fluidSize()` and
+  the 390/1280 range constants, `layoutSpace` (gutter, console gutter, section),
+  `containerSizes`, and three sizes: `brand-control`, `brand-price`, `brand-badge`. The legacy
+  `typeScale` is marked deprecated; nothing is removed.
+- `tokens.css`: `--font-stack-text`, `--space-gutter` (and its console value), `--space-section`.
+- `tailwind-preset.ts`: `px-gutter` / `py-section` spacing and container queries
+  (`@container`, `@xs:` ... `@7xl:`), written as a small plugin with no new dependency.
+- The three `globals.css` and the root 404 read the one font stack.
+- organizer-web no longer loads Plus Jakarta Sans.
+- New tests: `typography-guard.test.ts` with `typography-baseline.json`, and
+  `token-foundation.test.ts`.
+- Docs: this file, DESIGN-SYSTEM.md sections 2, 3 and 7, the fonts README, and the organizer
+  design-system page's note about its display face.
+
+**Shown to change nothing visible**
+
+- Compiled CSS of all three apps compared rule by rule with main: the only differences are the
+  new custom properties, the body rule reading `var(--font-stack-text)`, and, in organizer only,
+  the removed Plus Jakarta Sans faces. No utility class changed; the container-query plugin
+  emits nothing until a page uses it.
+- 230 screenshot pairs (23 routes; Chromium at 320, 390, 768, 1280, 1920 and 3840px; Firefox
+  and WebKit at 390 and 1280px) compared pixel by pixel with main: 202 identical; 3 organizer
+  shots differ below the anti-aliasing threshold; 25 differ only where the test data changed
+  between the runs (booking lists and the admin dashboard gained the screenshot run's own
+  checkout hold). The checkout route in that run was a 404 page on both sides, so it proved
+  nothing about checkout.
+- Checkout payment (`/booking/<id>/payment`) and digital tickets re-shot separately, 20 pairs
+  (Chromium at all six widths, Firefox and WebKit at 390 and 1280px): 6 identical; 14 differ
+  only in the hold countdown (one second apart) and the ticket QR code, which is generated
+  fresh on every load. Text, layout and fonts are unchanged.
+- The organizer login page no longer references a Plus Jakarta Sans file.

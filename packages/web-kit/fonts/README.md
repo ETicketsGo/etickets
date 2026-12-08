@@ -1,7 +1,9 @@
 # Self-hosted fonts
 
-The three web apps load Inter and Plus Jakarta Sans from this folder, so `next build` never
-downloads anything from Google Fonts. With `next/font/google`, a failed download at build time
+The three web apps load Inter and Bricolage Grotesque from this folder, and admin also loads
+Plus Jakarta Sans for its page titles until phase 1 of `docs/design/RESPONSIVE-FOUNDATION.md`
+moves them to Bricolage (organizer stopped loading it on 2026-12-07: it was preloaded on every
+organizer page and rendered on none). `next build` never downloads anything from Google Fonts. With `next/font/google`, a failed download at build time
 failed the whole build ("An error occurred in `next/font`").
 
 How it fits together:
