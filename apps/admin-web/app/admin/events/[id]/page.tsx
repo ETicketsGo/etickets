@@ -19,12 +19,15 @@ import {
   timeAtVenue,
   money,
   termsList,
+  SetupPill,
+  StatusPill,
 } from '@eticketsgo/web-kit';
 import { StatusBadge } from '@/components/status-badge';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { RecordHistory } from '@/components/record-history';
 import { EventChangesPanel } from '@/components/event-changes-panel';
 import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
+import { bookingAvailability } from '@/lib/booking-availability';
 import { feeModeWords, statusWords } from '@/lib/words';
 import { taxCategoryLabel } from '@eticketsgo/shared-types';
 
@@ -181,7 +184,12 @@ export default function AdminEventDetail() {
         breadcrumbs={[{ label: 'Events', href: '/admin/events' }, { label: event.title }]}
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      {/*
+        One column on a phone, pinned to minmax(0, 1fr). A grid with no columns given makes one
+        "auto" column as wide as its widest card's content, and the ticket table (420 px, in its
+        own scroller) made every card on the page 496 px wide on a 390 px phone.
+      */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         {showChangesPanel(changesQ.data) && (
           <EventChangesPanel
             state={changesQ.data!}
@@ -213,7 +221,7 @@ export default function AdminEventDetail() {
               ))}
             </ul>
           )}
-          <dl className="grid grid-cols-2 gap-y-3 text-sm">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-3 break-words text-sm">
             <dt className="text-text-muted">Status</dt>
             <dd>
               <StatusBadge status={event.status} />
@@ -266,7 +274,7 @@ export default function AdminEventDetail() {
             </dd>
           </dl>
           {event.description && (
-            <p className="mt-4 text-sm text-text-secondary">{event.description}</p>
+            <p className="mt-4 break-words text-sm text-text-secondary">{event.description}</p>
           )}
           {/*
             What a buyer will be told before paying, shown to the reviewer who approves it. The
@@ -495,44 +503,75 @@ export default function AdminEventDetail() {
           )}
         </Card>
 
-        <Card title="Ready to sell">
+        {/*
+          Two questions, answered apart. "Can buyers book?" follows the event's status and shows;
+          the setup check is the organizer's configuration check and never looks at status. The
+          old "Ready to sell" card printed the setup answer alone, so a cancelled, paused, ended,
+          rejected or under-review event read "A buyer can complete a purchase."
+        */}
+        <Card title="Can buyers book?">
           {overview.data ? (
-            <div className="space-y-3 text-sm">
-              <p
-                className={
-                  overview.data.sellability.sellable
-                    ? 'font-medium text-status-success'
-                    : 'font-medium text-status-error'
-                }
-              >
-                {overview.data.sellability.sellable
-                  ? 'A buyer can complete a purchase.'
-                  : 'A buyer would be refused at checkout.'}
-              </p>
-              {[...overview.data.sellability.blockers, ...overview.data.sellability.warnings].map(
-                (b, i) => (
-                  <div key={i} className="rounded-md border border-border p-2">
-                    <p className="text-text-primary">
-                      {b.code === 'PAYMENTS_NOT_READY' ? 'Payments: ' : ''}
-                      {b.message}
-                    </p>
-                    <p className="text-caption text-text-muted">
-                      {b.owner === 'PLATFORM' ? 'Ours to fix: ' : 'The organizer fixes it: '}
-                      {b.fix}
-                      {b.affectedSessions > 1 ? ` (${b.affectedSessions} shows)` : ''}
-                    </p>
+            <div className="space-y-4 text-sm">
+              {(() => {
+                const a = bookingAvailability({
+                  status: event.status,
+                  lastDecision: changesQ.data?.lastDecision?.decision ?? null,
+                  reviewKind: changesQ.data?.kind ?? null,
+                  pausedByAdmin: event.pausedByAdmin,
+                  sessions: overview.data.sessions,
+                  setupComplete: overview.data.sellability.sellable,
+                });
+                return (
+                  <div>
+                    <StatusPill tone={a.tone}>
+                      {a.open ? 'Bookable now' : 'Not bookable'}
+                    </StatusPill>
+                    <p className="mt-2 font-medium text-text-primary">{a.headline}</p>
+                    {a.detail && <p className="mt-1 text-text-secondary">{a.detail}</p>}
                   </div>
-                ),
-              )}
-              <p className="text-caption text-text-muted">
-                The same check the organizer sees. Checked{' '}
-                {new Date(overview.data.sellability.checkedAt).toLocaleTimeString('en-GB', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-                .
-              </p>
+                );
+              })()}
+              <div className="border-t border-border pt-3">
+                <p className="font-semibold text-text-primary">Setup check</p>
+                <p className="mt-1 text-caption text-text-muted">
+                  Whether shows, tickets, payments and tax are in place. It does not say whether the
+                  event is on sale.
+                </p>
+                <div className="mt-2">
+                  <SetupPill missing={overview.data.sellability.blockers.length} />
+                </div>
+                <div className="mt-2 space-y-2">
+                  {[
+                    ...overview.data.sellability.blockers,
+                    ...overview.data.sellability.warnings,
+                  ].map((b, i) => (
+                    <div key={i} className="break-words rounded-md border border-border p-2">
+                      <p className="text-text-primary">
+                        {b.code === 'PAYMENTS_NOT_READY' ? 'Payments: ' : ''}
+                        {b.message}
+                      </p>
+                      <p className="text-caption text-text-muted">
+                        {b.owner === 'PLATFORM' ? 'Ours to fix: ' : 'The organizer fixes it: '}
+                        {b.fix}
+                        {b.affectedSessions > 1 ? ` (${b.affectedSessions} shows)` : ''}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-2 text-caption text-text-muted">
+                  The same check the organizer sees. Checked{' '}
+                  {new Date(overview.data.sellability.checkedAt).toLocaleTimeString('en-GB', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                  .
+                </p>
+              </div>
             </div>
+          ) : overview.isError ? (
+            <p className="text-sm text-status-error">
+              We could not load this. {errorMessage(overview.error)}
+            </p>
           ) : (
             <Skeleton className="h-20 w-full" />
           )}
