@@ -204,6 +204,8 @@ describe("an event's timeline", () => {
       'Event over. Its last show has ended',
     ]);
     expect(lines[4].detail).toBe('Changed: description');
+    // The sentence already says why the event is over; the reason is not repeated under it.
+    expect(lines[7].detail).toBeNull();
     expect(lines[5].detail).toBe(
       'Reason: Details a reviewer checks were changed while the event was paused',
     );

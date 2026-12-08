@@ -209,8 +209,14 @@ export function historyLine(entry: HistoryEntry): HistoryLine {
       .map((f) => FIELD_WORDS[f] ?? plainWords(f));
     if (fields.length) details.push(`Changed: ${fields.join(', ')}`);
   }
+  /*
+    A reason the sentence already says is not said twice. "Event over. Its last show has ended"
+    was followed by "Reason: Its last show has ended" on every completed event.
+  */
   const reason = text(m.reason) ?? text(m.note);
-  if (reason) details.push(`Reason: ${reasonWords(reason)}`);
+  const sentence = SENTENCES[entry.action] ?? '';
+  if (reason && !sentence.toLowerCase().includes(reasonWords(reason).toLowerCase()))
+    details.push(`Reason: ${reasonWords(reason)}`);
   const via = text(m.via);
   if (via && VIA[via]) details.push(`Asked ${VIA[via]}`);
   else if (via && REASON_WORDS[via]) details.push(REASON_WORDS[via]);
