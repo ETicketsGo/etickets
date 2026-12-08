@@ -17,6 +17,7 @@ import {
   indicFontFallback,
   layoutSpace,
   displayFit,
+  displayFitFloor,
   printTypeScale,
 } from './tokens';
 
@@ -155,7 +156,7 @@ describe('the preset', () => {
     // The cap comes after the plain size, so it wins where it applies and nowhere else.
     expect(supports).toBeGreaterThan(plain);
     expect(css.slice(supports)).toMatch(
-      /\.text-brand-d1\s*\{\s*font-size: min\(clamp\([^;]+\), 11cqi\)/,
+      /\.text-brand-d1\s*\{\s*font-size: min\(clamp\([^;]+\), max\(11cqi, 1\.125rem\)\)/,
     );
     // A reading-size title is not capped.
     expect(css.slice(supports)).not.toContain('.text-brand-d3');
@@ -171,6 +172,19 @@ describe('the preset', () => {
         new RegExp(`\\.text-${name}\\s*\\{[^}]*font-variant-numeric: tabular-nums`),
       );
     expect(css).not.toMatch(/\.text-brand-body\s*\{[^}]*font-variant-numeric/);
+  });
+
+  it('never lets the fit shrink a title below the reader text size', () => {
+    // The floor is in rem, so it follows the reader's setting, and it is the lead size: a capped
+    // title is never smaller than the largest reading text around it.
+    expect(displayFitFloor).toMatch(/^[\d.]+rem$/);
+    expect(displayFitFloor).toBe(brandTypeScale['brand-lead'][0]);
+    // At 100% and 200% text on a 390px phone (358px column) the cap stays above the floor, so
+    // the validated layout is unchanged; from 250% the floor, and so the reader, wins.
+    const capPx = 0.11 * 358;
+    const floorPx = (pct: number) => parseFloat(displayFitFloor) * 16 * (pct / 100);
+    expect(floorPx(200)).toBeLessThan(capPx);
+    expect(floorPx(250)).toBeGreaterThan(capPx);
   });
 
   it('keeps print in points, separate from the screen scale', async () => {

@@ -9,7 +9,10 @@ test.skip(!QA_VALIDATE, QA_SKIP_REASON);
  *
  * The cities are chosen from QA's catalogue as it stands (2026-10-14): Hyderabad has events
  * but no film that can be booked (its cinemas are closed by the Telangana pricing rule), and
- * Pune has nothing on sale at all - the picker's search still finds it. Before this fix the
+ * Montreal has nothing on sale at all - the picker's search still finds it. (Pune was the
+ * empty city until 2026-12: an online event is listed in every city of its own country, so
+ * one Indian online event filled every Indian city. Montreal's country, Canada, has no
+ * online event on QA.) Before this fix the
  * page said "no movies match your search" and left the customer to work out that a filter
  * they set a fortnight ago in the header was the reason. If QA's catalogue changes, re-pick
  * the cities from /public/location/cities and /public/movies?city=.
@@ -53,15 +56,16 @@ test.describe('QA: a city that empties a page says so', () => {
 
   test('Browse names the city and offers the way out', async ({ page }) => {
     await open(page, `${CUSTOMER}/events`);
-    // Pune has nothing on sale; the picker still finds it, and choosing it must be honest.
-    await chooseCity(page, /^Pune/, 'pune');
+    // Montreal has nothing on sale; the picker still finds it, and choosing it must be honest.
+    // Not Montreal-Nord, which the search also finds.
+    await chooseCity(page, /^Montr[eé]al(?!-)/, 'montreal');
 
-    await expect(page.getByText(/No events available in Pune yet/)).toBeVisible({
+    await expect(page.getByText(/No events available in Montr[eé]al yet/)).toBeVisible({
       timeout: 30_000,
     });
     // The selected city stays, and nothing from the rest of the country or the world follows
     // (the "More in" and "Elsewhere" groups were removed by the owner on 2026-10-19).
-    await expect(page.getByRole('button', { name: /^Location: Pune/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Location: Montr[eé]al/ })).toBeVisible();
     await expect(page.getByText(/More in |Elsewhere: /)).toHaveCount(0);
   });
 

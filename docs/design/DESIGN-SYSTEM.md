@@ -215,7 +215,8 @@ size) and the mobile principles. In short:
 - Prices and dates never truncate; titles clamp.
 - A responsive grid starts from one column (`grid grid-cols-1 sm:grid-cols-2`); a row of text
   and actions wraps (`flex-wrap`); a fixed width gives way on a phone (`min-w-[min(12rem,100%)]`).
-- Display titles fit their container (capped at `11cqi`), so a long French or Telugu word stays
+- Display titles fit their container (capped at `11cqi`, never below the lead size `1.125rem`, so
+  a reader's larger text always wins), so a long French or Telugu word stays
   whole at 200% text; long emails and URLs wrap instead of widening the page.
 - Printed tickets use the print scale (`print:text-print-*`, in points), never the screen scale.
 - The engineering standards and the CI checks that enforce them are in

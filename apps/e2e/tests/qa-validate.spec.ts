@@ -6,6 +6,7 @@ import {
   type APIRequestContext,
 } from '@playwright/test';
 import { QA_VALIDATE, QA_SKIP_REASON } from './qa-target';
+import { qaSignIn } from './qa-auth';
 
 // Deployment-facing: skipped unless asked for. See qa-target.ts for why.
 test.skip(!QA_VALIDATE, QA_SKIP_REASON);
@@ -36,13 +37,12 @@ test.skip(!PW, 'set QA_SEED_PASSWORD to run against deployed QA');
  * failures that had nothing to do with the thing each was checking.
  */
 async function auth(context: BrowserContext, request: APIRequestContext, email: string) {
-  const res = await request.post(`${API}/auth/login`, { data: { email, password: PW } });
-  expect(res.ok(), `login failed for ${email}`).toBe(true);
-  const body = await res.json();
+  // The admin has MFA on QA; qaSignIn answers the challenge (qa-auth.ts).
+  const tokens = await qaSignIn(request, email);
   await context.addInitScript((t) => {
     localStorage.setItem('etg_access', t.accessToken);
     localStorage.setItem('etg_refresh', t.refreshToken);
-  }, body);
+  }, tokens);
 }
 
 /**
@@ -67,12 +67,18 @@ test.describe('QA: shopping by city', () => {
     await expect(cityChip(page)).toBeVisible();
     await cityChip(page).click();
 
-    const dialog = page.getByRole('dialog', { name: 'Choose your city' });
+    // The picker became a search in 2026-11 ("Choose your location"): it opens on a shortlist
+    // of cities near the visitor, grouped by country, each with how many events it has.
+    const dialog = page.getByRole('dialog', { name: 'Choose your location' });
     await expect(dialog).toBeVisible();
-    // Derived from what is actually on sale, never a hardcoded launch list.
-    await expect(dialog.getByRole('button', { name: /^Bengaluru/ })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'All cities' })).toBeVisible();
-    await expect(dialog.getByRole('button', { name: /Use my location/ })).toBeVisible();
+    // Derived from what is actually on sale, never a hardcoded launch list: every city on the
+    // shortlist carries a live event count.
+    const options = dialog.getByRole('option');
+    await expect(options.first()).toBeVisible();
+    for (const name of await options.allInnerTexts())
+      expect(name, `shortlisted city without a count: ${name}`).toMatch(/\d+\s*$/);
+    await expect(dialog.getByRole('button', { name: /^All cities in / })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Use my current location/ })).toBeVisible();
   });
 
   test('choosing a city sticks across a reload', async ({ page }) => {
@@ -92,13 +98,19 @@ test.describe('QA: shopping by city', () => {
   test('only cities with something on sale are offered', async ({ page }) => {
     await open(page, `${CUSTOMER}/explore`);
     await cityChip(page).click();
-    // Pune has no inventory, so it is not in the picker at all — the first half of the
-    // promise that a chosen city can never empty the page.
-    await expect(page.getByRole('dialog').getByRole('button', { name: /^Pune/ })).toHaveCount(0);
+    // Pune has no in-person inventory, so it is not on the opening shortlist - the first half
+    // of the promise that a chosen city never empties the page. Searching still finds it, and
+    // it says so before it is chosen (the discovery suite covers choosing it).
+    const dialog = page.getByRole('dialog', { name: 'Choose your location' });
+    await expect(dialog.getByRole('option', { name: /^Pune/ })).toHaveCount(0);
+    await dialog.getByLabel('Search for a city').fill('pune');
+    await expect(dialog.getByRole('option', { name: /^Pune.*No events yet/ })).toBeVisible();
   });
 });
 
 test.describe('QA: back-office duties', () => {
+  // A sign-in can wait up to 30 seconds for a fresh MFA code (qa-auth.ts).
+  test.describe.configure({ timeout: 120_000 });
   test('the staff screen says why a super admin is not editable', async ({
     page,
     context,
@@ -112,7 +124,8 @@ test.describe('QA: back-office duties', () => {
     // account menu, so a page-wide query matches twice.
     const row = page.getByRole('main').getByText('admin@eticketsgo.test');
     await expect(row).toBeVisible();
-    await expect(page.getByText('Super admin')).toBeVisible();
+    // In the page body: the header's account menu now names the role too.
+    await expect(page.getByRole('main').getByText('Super admin').first()).toBeVisible();
     // An empty permission list would read as "can do nothing"; the screen says the opposite.
     await expect(page.getByText(/Holds every permission/)).toBeVisible();
   });
@@ -129,7 +142,9 @@ test.describe('QA: back-office duties', () => {
     // Said out loud, because "add staff" usually means "create an account" and here it does not.
     await expect(page.getByText(/They need an ETicketsGo account already/)).toBeVisible();
     // The two warnings that stop somebody clicking straight through into granting everything.
-    await expect(page.getByText(/Grants everything in practice/)).toBeVisible();
+    // Manage staff: reworded on 2026-10-21 when self-granting was blocked (de0e037f); it is
+    // still the duty that can hand out every other one, and the screen still says so.
+    await expect(page.getByText(/so it is the most powerful one/)).toBeVisible();
     await expect(page.getByText(/Moves money, and it does not come back/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refund desk' })).toBeVisible();
   });

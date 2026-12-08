@@ -6,6 +6,7 @@ import {
   type APIRequestContext,
 } from '@playwright/test';
 import { QA_VALIDATE, QA_SKIP_REASON } from './qa-target';
+import { qaSignIn } from './qa-auth';
 
 // Deployment-facing: skipped unless asked for. See qa-target.ts for why.
 test.skip(!QA_VALIDATE, QA_SKIP_REASON);
@@ -31,21 +32,20 @@ test.skip(!PW, 'set QA_SEED_PASSWORD to run against deployed QA');
 const CANDIDATE = 'customer1@eticketsgo.test';
 
 async function auth(context: BrowserContext, request: APIRequestContext) {
-  const res = await request.post(`${API}/auth/login`, {
-    data: { email: 'admin@eticketsgo.test', password: PW },
-  });
-  expect(res.ok()).toBe(true);
-  const body = await res.json();
+  // The admin has MFA on QA; qaSignIn answers the challenge (qa-auth.ts).
+  const tokens = await qaSignIn(request, 'admin@eticketsgo.test');
   await context.addInitScript((t) => {
     localStorage.setItem('etg_access', t.accessToken);
     localStorage.setItem('etg_refresh', t.refreshToken);
-  }, body);
-  return body.accessToken as string;
+  }, tokens);
+  return tokens.accessToken;
 }
 
 const open = (page: Page, url: string) => page.goto(url, { waitUntil: 'networkidle' });
 
 test.describe('QA: assigning a duty by clicking', () => {
+  // A sign-in can wait up to 30 seconds for a fresh MFA code (qa-auth.ts).
+  test.describe.configure({ timeout: 120_000 });
   let token = '';
 
   test.afterAll(async ({ request }) => {
@@ -124,11 +124,20 @@ test.describe('QA: assigning a duty by clicking', () => {
     ]);
 
     // ── Revoke, through the same screen ──
-    // Only one non-super account is on the list, so its Remove button is unambiguous —
-    // asserted rather than assumed, because clicking the wrong one removes real access.
-    const remove = page.getByRole('button', { name: /Remove access/ });
+    // QA now has other staff on the list, so the Remove button is the one inside the
+    // candidate's own card - found from the email, never by position, because clicking the
+    // wrong one removes real access. Removal asks for confirmation (2026-11), which names the
+    // person.
+    const card = page
+      .getByRole('main')
+      .getByText(CANDIDATE)
+      .locator('xpath=ancestor::*[.//button[contains(normalize-space(.), "Remove access")]][1]');
+    const remove = card.getByRole('button', { name: /Remove access/ });
     await expect(remove).toHaveCount(1);
     await remove.click();
+    const confirm = page.getByRole('dialog', { name: /^Remove access for / });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole('button', { name: /^Remove access$/ }).click();
     await expect(page.getByRole('main').getByText(CANDIDATE)).toHaveCount(0, { timeout: 20_000 });
   });
 });
