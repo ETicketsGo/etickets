@@ -429,7 +429,8 @@
     },
     "REFUND_COMPLETED": {
       "completed": "Your refund has been completed. It usually reaches your account within a few working days.",
-      "processing": "We have sent your refund to your bank. Your bank is now processing it. It usually reaches your account within 5 to 7 working days."
+      "processing": "We have sent your refund to your bank. Your bank is now processing it. It usually reaches your account within 5 to 7 working days.",
+      "bookingEnded": "Your booking is now cancelled, and its tickets can no longer be used."
     },
     "LATE_PAYMENT_UPDATE": {
       "RECEIVED": "Your payment reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you as soon as the refund is on its way. You do not need to do anything.",

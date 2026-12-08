@@ -395,6 +395,7 @@ export const STAGE_VARIANTS: [NotificationType, string, Payload][] = [
   [NotificationType.BOOKING_CANCELLED, 'free', { refundStatus: 'NOTHING_TO_REFUND' }],
   [NotificationType.REFUND_REQUESTED, 'show-cancelled', { showCancelled: true }],
   [NotificationType.REFUND_COMPLETED, 'completed', { stage: 'completed' }],
+  [NotificationType.REFUND_COMPLETED, 'booking-ended', { stage: 'completed', bookingEnded: true }],
   [NotificationType.LATE_PAYMENT_UPDATE, 'received', { stage: 'RECEIVED', refundId: '' }],
   [NotificationType.LATE_PAYMENT_UPDATE, 'refund-completed', { stage: 'REFUND_COMPLETED' }],
   [NotificationType.LATE_PAYMENT_UPDATE, 'refund-delayed', { stage: 'REFUND_DELAYED' }],

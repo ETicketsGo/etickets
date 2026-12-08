@@ -5,6 +5,37 @@ import { NotificationService } from './notification.service';
 import type { NotificationType } from '@eticketsgo/shared-types';
 
 /**
+ * Every active admin who holds ALL of `required`, as the permission guard computes it (a super
+ * admin holds everything). For a queue only some staff can work: paging somebody about work
+ * their account would be refused for teaches them to ignore the channel.
+ *
+ * A plain function as well as a method, so a service that cannot take AdminAudienceService in
+ * its constructor (settlement, disputes) routes to exactly the same people.
+ */
+export async function staffHolding(
+  prisma: Pick<PrismaService, 'user'>,
+  required: readonly AdminPermission[],
+): Promise<{ id: string; email: string }[]> {
+  const staff = await prisma.user.findMany({
+    where: {
+      // A suspended or deleted admin must not be paged.
+      status: 'ACTIVE',
+      OR: [{ roles: { has: Role.ADMIN } }, { roles: { has: Role.SUPER_ADMIN } }],
+    },
+    select: { id: true, email: true, roles: true, adminGrants: { select: { permission: true } } },
+  });
+  return staff
+    .filter((u) => {
+      const held = permissionsFor(
+        u.roles,
+        u.adminGrants.map((g) => g.permission as AdminPermission),
+      );
+      return required.every((p) => held.has(p));
+    })
+    .map((u) => ({ id: u.id, email: u.email }));
+}
+
+/**
  * Notifying the people who approve things.
  *
  * ── WHY THIS EXISTS ───────────────────────────────────────────────────────────────
@@ -97,22 +128,7 @@ export class AdminAudienceService {
   async adminsHolding(
     required: readonly AdminPermission[],
   ): Promise<{ id: string; email: string }[]> {
-    const staff = await this.prisma.user.findMany({
-      where: {
-        status: 'ACTIVE',
-        OR: [{ roles: { has: Role.ADMIN } }, { roles: { has: Role.SUPER_ADMIN } }],
-      },
-      select: { id: true, email: true, roles: true, adminGrants: { select: { permission: true } } },
-    });
-    return staff
-      .filter((u) => {
-        const held = permissionsFor(
-          u.roles,
-          u.adminGrants.map((g) => g.permission as AdminPermission),
-        );
-        return required.every((p) => held.has(p));
-      })
-      .map((u) => ({ id: u.id, email: u.email }));
+    return staffHolding(this.prisma, required);
   }
 
   /**

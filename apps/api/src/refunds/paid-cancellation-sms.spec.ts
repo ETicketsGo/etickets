@@ -163,6 +163,35 @@ describe('a paid booking whose refund is approved and ends it', () => {
     expect(cancelled()).toHaveLength(0);
   });
 
+  const refundEmail = (calls: unknown[][]) =>
+    calls
+      .map((c) => c[1] as { type: string; payload: Record<string, unknown> })
+      .find((n) => n.type === NotificationType.REFUND_COMPLETED)!;
+
+  it('the refund email says the booking ended: it is the one email about it (EMAIL-3)', async () => {
+    const { service, notifications } = setup();
+    await service.process(ADMIN, 'rf-1', 'APPROVE');
+    expect(refundEmail(notifications.sendCritical.mock.calls).payload.bookingEnded).toBe(true);
+    // Still exactly one refund notice: no second email was added.
+    expect(
+      notifications.sendCritical.mock.calls.filter(
+        (c) => c[1].type === NotificationType.REFUND_COMPLETED,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('a partial refund email does not say the booking ended', async () => {
+    const { service, notifications } = setup({
+      tickets: [
+        { id: 'tk1', status: TicketStatus.ACTIVE },
+        { id: 'tk2', status: TicketStatus.ACTIVE },
+      ],
+      refundTicketIds: ['tk1'],
+    });
+    await service.process(ADMIN, 'rf-1', 'APPROVE');
+    expect(refundEmail(notifications.sendCritical.mock.calls).payload.bookingEnded).toBe(false);
+  });
+
   it('is not written for a partial refund: the booking lives on', async () => {
     const { service, cancelled } = setup({
       tickets: [

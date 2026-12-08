@@ -221,6 +221,7 @@ export class SharingService {
     });
     // Notify the owner on the first open only (avoid notification spam).
     if (firstOpen && invite.createdByUserId) {
+      // No email by policy (EVENT_POLICY.SHARE_VIEWED): inbox and push only.
       await this.notifications.send({
         type: NotificationType.SHARE_VIEWED,
         userId: invite.createdByUserId,
