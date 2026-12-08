@@ -381,6 +381,7 @@ const HELD_COLUMNS: Column<HeldRow>[] = [
   },
   {
     key: 'gross',
+    numeric: true,
     header: 'Ticket sales',
     className: 'whitespace-nowrap tabular-nums',
     render: (h) => money(h.grossMinor, h.currency),

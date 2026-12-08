@@ -73,6 +73,7 @@ export default function ReceiptsPage() {
     },
     {
       key: 'tax',
+      numeric: true,
       header: 'Tax',
       render: (r) => (
         <span className="tabular-nums">
@@ -82,6 +83,7 @@ export default function ReceiptsPage() {
     },
     {
       key: 'total',
+      numeric: true,
       header: 'Total',
       render: (r) => (
         <span className="tabular-nums font-medium">{money(r.totalMinor, r.currency)}</span>

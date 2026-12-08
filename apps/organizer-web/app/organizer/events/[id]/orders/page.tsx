@@ -132,6 +132,7 @@ export default function OrdersTab() {
     { key: 'tickets', header: 'Tickets', render: (o) => o.ticketCount },
     {
       key: 'total',
+      numeric: true,
       header: 'Total',
       sortable: true,
       sortValue: (o) => o.totalMinor,

@@ -172,6 +172,7 @@ export default function FinanceReconciliationPage() {
     },
     {
       key: 'amount',
+      numeric: true,
       header: 'Amount',
       className: 'whitespace-nowrap tabular-nums',
       render: (r) => (r.amountMinor != null ? money(r.amountMinor, r.currency ?? undefined) : '—'),

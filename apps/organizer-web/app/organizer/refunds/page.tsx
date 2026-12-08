@@ -113,6 +113,7 @@ function Refunds() {
     },
     {
       key: 'amount',
+      numeric: true,
       header: 'Amount',
       render: (r) => (
         <div className="tabular-nums">

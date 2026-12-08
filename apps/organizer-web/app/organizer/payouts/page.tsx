@@ -132,7 +132,12 @@ function PayoutsInner() {
   const columns: Column<Payout>[] = [
     { key: 'created', header: 'Created', render: (p) => dateOnly(p.createdAt) },
     { key: 'currency', header: 'Currency', render: (p) => p.currency },
-    { key: 'gross', header: 'Gross', render: (p) => money(p.grossMinor, p.currency) },
+    {
+      numeric: true,
+      key: 'gross',
+      header: 'Gross',
+      render: (p) => money(p.grossMinor, p.currency),
+    },
     /*
       Booking and payment fees are paid by the BUYER on top of the ticket and are reported, not
       deducted (currency-settlement.calculator: net = gross - discount - organizer fee - refund).
@@ -142,12 +147,14 @@ function PayoutsInner() {
     */
     {
       key: 'fees',
+      numeric: true,
       header: 'Buyer fees',
       render: (p) => money(p.bookingFeeMinor + p.paymentFeeMinor, p.currency),
     },
     { key: 'refunds', header: 'Refunds', render: (p) => money(p.refundMinor, p.currency) },
     {
       key: 'net',
+      numeric: true,
       header: 'Net',
       render: (p) => <span className="font-semibold">{money(p.netMinor, p.currency)}</span>,
     },
@@ -168,7 +175,12 @@ function PayoutsInner() {
         );
       },
     },
-    { key: 'paid', header: 'Paid', render: (p) => (p.paidAt ? dateOnly(p.paidAt) : '—') },
+    {
+      numeric: true,
+      key: 'paid',
+      header: 'Paid',
+      render: (p) => (p.paidAt ? dateOnly(p.paidAt) : '—'),
+    },
     {
       key: 'statement',
       header: 'Statement',

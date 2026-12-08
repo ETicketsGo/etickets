@@ -79,6 +79,7 @@ export default function AdminPayouts() {
     */
     {
       key: 'net',
+      numeric: true,
       header: 'Net payout',
       className: 'whitespace-nowrap tabular-nums',
       render: (p) => (

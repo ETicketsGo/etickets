@@ -134,6 +134,7 @@ export default function AdminPayments() {
     },
     {
       key: 'amount',
+      numeric: true,
       header: 'Amount',
       className: 'whitespace-nowrap tabular-nums',
       render: (p) => <span className="font-semibold">{money(p.amountMinor, p.currency)}</span>,

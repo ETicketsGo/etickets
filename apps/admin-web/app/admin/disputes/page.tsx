@@ -86,6 +86,7 @@ export default function DisputesPage() {
     },
     {
       key: 'amountMinor',
+      numeric: true,
       header: 'Amount',
       render: (d) => <span className="tabular-nums">{money(d.amountMinor, d.currency)}</span>,
     },

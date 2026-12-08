@@ -521,6 +521,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
     },
     {
       key: 'net',
+      numeric: true,
       // Before refunds: refunds come off the event's earnings above, at the organizer's share.
       header: 'Organizer share',
       className: 'whitespace-nowrap tabular-nums font-semibold',

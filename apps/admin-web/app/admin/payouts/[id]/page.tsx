@@ -506,6 +506,7 @@ function AllocationsTable({ payout }: { payout: PayoutDetail }) {
     },
     {
       key: 'net',
+      numeric: true,
       header: 'Paid to organizer',
       className: 'whitespace-nowrap tabular-nums font-semibold',
       render: (a) => money(a.allocatedNetMinor, cur),

@@ -631,7 +631,15 @@ export interface Column<T> {
   sortValue?: (row: T) => string | number;
   /** The label in the phone card layout (`mobile="cards"`), when `header` is not words. */
   mobileLabel?: ReactNode;
+  /**
+   * An amount or a count. The header and the cells right-align and the digits are tabular, so a
+   * column of money lines up by its decimal point. Every money column sets this.
+   */
+  numeric?: boolean;
 }
+
+/** Header / cell classes for a numeric column (see `Column.numeric`). */
+const numericCell = (c: { numeric?: boolean }) => (c.numeric ? 'text-right tabular-nums' : '');
 
 export function DataTable<T>({
   columns,
@@ -795,7 +803,7 @@ export function DataTable<T>({
                   aria-sort={
                     active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined
                   }
-                  className={`h-11 whitespace-nowrap px-5 text-brand-eyebrow uppercase text-text-muted ${c.className ?? ''}`}
+                  className={`h-11 whitespace-nowrap px-5 text-brand-eyebrow uppercase text-text-muted ${numericCell(c)} ${c.className ?? ''}`}
                 >
                   {c.sortable ? (
                     <button
@@ -836,7 +844,10 @@ export function DataTable<T>({
               }`}
             >
               {columns.map((c, i) => (
-                <td key={c.key} className={`px-5 ${cellY} text-text-primary ${c.className ?? ''}`}>
+                <td
+                  key={c.key}
+                  className={`px-5 ${cellY} text-text-primary ${numericCell(c)} ${c.className ?? ''}`}
+                >
                   {i === 0 ? firstCell(row, c) : c.render(row)}
                 </td>
               ))}
@@ -877,7 +888,9 @@ export function DataTable<T>({
                 {rest.map((c) => (
                   <div key={c.key} className="contents">
                     <dt className="text-text-muted">{c.mobileLabel ?? c.header}</dt>
-                    <dd className="mb-2 min-w-0 text-text-primary @[15rem]:mb-0 @[15rem]:text-right">
+                    <dd
+                      className={`mb-2 min-w-0 text-text-primary @[15rem]:mb-0 @[15rem]:text-right ${c.numeric ? 'tabular-nums' : ''}`}
+                    >
                       {c.render(row)}
                     </dd>
                   </div>

@@ -155,6 +155,7 @@ export default function CounterBookingsPage() {
     },
     {
       key: 'total',
+      numeric: true,
       header: 'Total',
       className: 'whitespace-nowrap tabular-nums',
       render: (b) => (

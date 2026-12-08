@@ -230,7 +230,9 @@ These hold for every screen in the three web apps and in `web-kit`. CI fails the
 7. **Prices, dates and counts never truncate.** Titles may clamp (`line-clamp-2`); numbers use
    the tabular sizes (`brand-price`, `brand-figure`). A price never splits (`whitespace-nowrap` on the
    amount) but is allowed to move to its own line: its row is `flex-wrap` and the name beside
-   it has a basis (`flex-[1_1_min(10rem,100%)]`), so nothing changes until the room runs out.
+   it has a basis (`flex-[1_1_min(10rem,100%)]`), so nothing changes until the room runs out. A money or count
+   column in a `DataTable` sets `numeric: true`: right-aligned, tabular, lined up by the decimal
+   point. The money sizes (`brand-figure`, `brand-figure-sm`, `brand-price`) are tabular already.
 8. **Check it the way a reader sees it.** 320, 390, 768, 1280 and 1920px, and 390 and 1280px
    with the browser text at 200%, before asking for review. `responsive-reflow.spec.ts` covers
    the key routes in CI; a new route with a new layout is added to it.
