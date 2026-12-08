@@ -134,7 +134,11 @@ phone, and `overflow-wrap` then splits it mid-word. So the display sizes (`hero`
 `@supports (font-size: 1cqi)` (`displayFit` in tokens.ts, the `displayFit` plugin in the
 preset). 11% fits a 15-letter word at 200% text; at the usual text size it only touches the hero
 below a 364px window (40px becomes 35px at 320px). Without a sized container `cqi` falls back to
-the small viewport, so the cap is never larger than the page. Reading sizes (`d3` and below) are
+the small viewport, so the cap is never larger than the page. The cap never wins over the
+reader: it is floored at the lead size, `min(size, max(11cqi, 1.125rem))` (`displayFitFloor`).
+Up to 200% text on a 390px phone the floor sits below the cap and changes nothing; from about
+250% the reader's setting takes over, so a title is never smaller than the text around it
+(WCAG 1.4.4). Reading sizes (`d3` and below) are
 never capped: they follow the reader's text size exactly. The body sets
 `overflow-wrap: break-word` in all three apps, so an email address or a URL wraps instead of
 pushing the page sideways; it only breaks a word that cannot fit on a line of its own.
@@ -246,7 +250,7 @@ These hold for every screen in the three web apps and in `web-kit`. CI fails the
 | Responsive matrix   | `apps/e2e/tests/responsive-reflow.spec.ts`   | the page scrolling sideways at 320, 768 or 1280px, or at 390, 768 or 1280px with 200% text; visible text under 12px; text squeezed to a letter or two per line (the install banner is offered on the storefront) |
 | Responsive rules    | `scripts/check-responsive.mjs` (CI)          | a responsive grid with no base column; a bare `1fr` track in a hand-written template; an arbitrary font size outside the SVG drawings and the wordmark; a px breakpoint                                          |
 | Token names         | `scripts/check-design-tokens.mjs` (CI)       | a colour or type class that resolves to nothing, including Tailwind's retired `text-sm`, `text-lg` ...                                                                                                           |
-| Display fit + print | `design-tokens/src/token-foundation.test.ts` | a display size without its container cap; a print size not in points or emitted outside `@media print`                                                                                                           |
+| Display fit + print | `design-tokens/src/token-foundation.test.ts` | a display size without its container cap or its rem floor; a print size not in points or emitted outside `@media print`                                                                                          |
 
 **Updating the baseline.** When a change removes debt, run
 `UPDATE_TYPOGRAPHY_BASELINE=1 npm test -w @eticketsgo/design-tokens` and commit the smaller
@@ -461,11 +465,50 @@ that names the mobile app's city dialog, admin specs that cannot pass QA's admin
 responses (the api was not redeployed and has no change). They are recorded for the QA spec
 owner; none touches layout.
 
+**Release readiness (2026-12-08, #745).** New evidence only; the audits above were not
+repeated.
+
+- _Journey specs._ The 11 failures were all test-side. Three were the "API failures": the specs
+  signed in with the local seed password, QA's was rotated, so the booking request had no
+  session (no currency, `Unauthorized`). Four could not pass the admin's MFA; a helper now
+  answers it with a TOTP code from `QA_ADMIN_TOTP_SECRET` (`qa-auth.ts`), nothing bypassed.
+  Three followed QA data that moved (an Indian online event now lists in every Indian city,
+  by design since 2026-11-05; a ticket capped at 2 per order; the advertised offer gone; the
+  spec now publishes and retires its own). The rest named UI that changed on purpose (the city
+  picker became a search; staff removal confirms; the Manage staff warning reworded with the
+  self-grant block). Unpaid bookings left by earlier runs had also filled the customer's
+  allowance of 3, so the specs now cancel what they open. Result: 27 passed, 0 failed, 5
+  skipped (venue-map specs: QA's arena show no longer exists, tracker QA-DATA-1). The API was
+  not changed.
+- _Layout, on QA with #745 deployed_ (27 routes incl. the seat page, signed in):
+
+  | Run                                     | Sideways scroll | Text < 12px | Squeezed text |
+  | --------------------------------------- | --------------- | ----------- | ------------- |
+  | Chromium 320px (= 1280px at 400% zoom)  | 0 of 27         | 0           | 0             |
+  | WebKit iPad portrait 768px, Pro 1024px  | 0 of 54         | 0           | 0             |
+  | WebKit iPad landscape 1180px            | 0 of 27         | 0           | 0             |
+  | Chromium tablet 820px                   | 0 of 27         | 0           | 0             |
+  | Firefox tablet 768px at 200% text       | 0 of 27         | 0           | 0             |
+  | Firefox phone 390px at 300% / 400% text | 25 / 26 of 27   | 0           | 234 / 552     |
+
+  At 300% and 400% text every display title measured stayed at or above 1.125 x the reader's
+  text (the floor works). The phone overflow there is the page header, whose logo and
+  controls cannot fit 8em of width; it is beyond WCAG AA and not a regression (tracker
+  UI-RESP-2).
+
+- _Guardrails._ A planted file with a gridless base, `text-sm`, `text-[13px]`, `min-[700px]:`
+  and `grid-cols-[1fr_auto]` failed both `check-responsive.mjs` (4 rules) and
+  `check-design-tokens.mjs`; no CSS file sets a px font size or a px media query. Both run in
+  CI on every PR, but GitHub does not enforce required checks on this private repo's plan
+  (tracker GOV-1).
+
 **Not done, and known limits.**
 
-- iPhone / iOS Safari and a tablet have not been used on real hardware (WebKit emulation
+- iPhone / iOS Safari and an iPad have not been used on real hardware (WebKit emulation
   only), and Chrome's own Text scaling slider on Android has not been tried by hand; launch
   tracker item UI-RESP-1 holds the checklist.
 - A display word wider than its column at 200% text is first shrunk to the column (`11cqi`);
-  only a word longer than about 15 letters would still break inside itself.
+  only a word longer than about 15 letters would still break inside itself. Above about 250%
+  text the reader's size wins over the fit, and a long word wraps.
+- On a phone at 300% text and above the header does not fit (UI-RESP-2).
 - Phase 6 (Android and iOS apps) is not started; no mobile code or build changed.
