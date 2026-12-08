@@ -274,5 +274,10 @@ Approved by the owner 2026-12-07 as "foundation only, no unintended visible chan
   and WebKit at 390 and 1280px) compared pixel by pixel with main: 202 identical; 3 organizer
   shots differ below the anti-aliasing threshold; 25 differ only where the test data changed
   between the runs (booking lists and the admin dashboard gained the screenshot run's own
-  checkout hold).
+  checkout hold). The checkout route in that run was a 404 page on both sides, so it proved
+  nothing about checkout.
+- Checkout payment (`/booking/<id>/payment`) and digital tickets re-shot separately, 20 pairs
+  (Chromium at all six widths, Firefox and WebKit at 390 and 1280px): 6 identical; 14 differ
+  only in the hold countdown (one second apart) and the ticket QR code, which is generated
+  fresh on every load. Text, layout and fonts are unchanged.
 - The organizer login page no longer references a Plus Jakarta Sans file.
