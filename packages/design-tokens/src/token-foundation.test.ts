@@ -16,6 +16,8 @@ import {
   fontStackText,
   indicFontFallback,
   layoutSpace,
+  displayFitSizes,
+  printTypeScale,
 } from './tokens';
 
 /**
@@ -138,11 +140,32 @@ describe('the preset', () => {
 
   it('is the one type scale: no console scale, no Tailwind sizes', async () => {
     expect(Object.keys(preset.theme?.fontSize ?? {}).sort()).toEqual(
-      Object.keys(brandTypeScale).sort(),
+      [...Object.keys(brandTypeScale), ...Object.keys(printTypeScale)].sort(),
     );
     const css = await build('<p class="text-sm text-xs text-caption text-h2 text-brand-ui"></p>');
     expect(css).toContain('.text-brand-ui');
     expect(css).not.toMatch(/\.text-(sm|xs|caption|h2)/);
+  });
+
+  it('caps the display sizes to their container, only where cqi is supported', async () => {
+    const css = await build('<h1 class="text-brand-d1 text-brand-d3"></h1>');
+    const plain = css.indexOf('.text-brand-d1 {');
+    const supports = css.indexOf('@supports (font-size: 1cqi)');
+    expect(plain).toBeGreaterThan(-1);
+    // The cap comes after the plain size, so it wins where it applies and nowhere else.
+    expect(supports).toBeGreaterThan(plain);
+    expect(css.slice(supports)).toMatch(
+      /\.text-brand-d1\s*\{\s*font-size: min\(clamp\([^;]+\), 12\.5cqi\)/,
+    );
+    // A reading-size title is not capped.
+    expect(css.slice(supports)).not.toContain('.text-brand-d3');
+    for (const name of displayFitSizes) expect(brandTypeScale[name]).toBeDefined();
+  });
+
+  it('keeps print in points, separate from the screen scale', async () => {
+    for (const [, [size]] of Object.entries(printTypeScale)) expect(size).toMatch(/^[\d.]+pt$/);
+    const css = await build('<p class="print:text-print-label text-brand-meta"></p>');
+    expect(css).toMatch(/@media print\s*\{\s*\.print\\:text-print-label\s*\{\s*font-size: 8pt/);
   });
 
   it('puts the page-frame breakpoints in em, so 200% text moves the layout', async () => {

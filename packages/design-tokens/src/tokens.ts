@@ -312,6 +312,38 @@ export const brandTypeScale: Record<string, FontSizeValue> = {
   ],
 };
 
+/**
+ * ── DISPLAY FIT ──────────────────────────────────────────────────────────────────────
+ * The large display sizes are capped at a share of their container's width (`cqi`; the
+ * viewport when no ancestor is a container). At a normal text size the cap is never reached
+ * (12.5% of a 320px phone is 40px, the hero's minimum). With a reader's 200% text on a phone
+ * it is: a 64px title becomes about 49px, so one long word ("improvisation", a film name)
+ * still fits its line instead of breaking inside the word. Emitted inside
+ * `@supports (font-size: 1cqi)` by the preset, so an older browser keeps the plain size.
+ */
+export const DISPLAY_FIT_CAP = '12.5cqi';
+export const displayFitSizes = [
+  'brand-hero',
+  'brand-d1',
+  'brand-d2',
+  'brand-page',
+  'brand-figure',
+] as const;
+
+/**
+ * ── PRINT SCALE ──────────────────────────────────────────────────────────────────────
+ * Paper is not a screen: a printed ticket is sized in points, never fluid, and is not bound by
+ * the screen's 12px floor (8pt is a normal caption on paper). Used only behind `print:`
+ * (`print:text-print-title`), so the on-screen preview of the same component stays on the
+ * brand scale. The values keep what the printed ticket has always used.
+ */
+export const printTypeScale: Record<string, FontSizeValue> = {
+  'print-title': ['15pt', { lineHeight: '1.2', letterSpacing: '-0.01em', fontWeight: '700' }],
+  'print-value': ['13.5pt', { lineHeight: '1.2', fontWeight: '700' }],
+  'print-body': ['10.5pt', { lineHeight: '1.35' }],
+  'print-label': ['8pt', { lineHeight: '1.3', letterSpacing: '0.08em', fontWeight: '600' }],
+};
+
 /** The display face's stack: the self-hosted family, its metric-matched fallback, then system. */
 export const brandFontFamily = {
   display: ['var(--font-brand-display)', 'Bricolage Grotesque Fallback', ...fontFamily.sans],

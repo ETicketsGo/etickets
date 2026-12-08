@@ -4,9 +4,12 @@ import {
   brandFontFamily,
   brandTypeScale,
   breakpoints,
+  DISPLAY_FIT_CAP,
+  displayFitSizes,
   containerSizes,
   etgPalette,
   fontFamily,
+  printTypeScale,
   radius,
 } from './tokens';
 
@@ -58,6 +61,15 @@ export const containerQueries = plugin(
  * and type scale all map to the semantic tokens in tokens.css so the three apps
  * render as one premium product.
  */
+/** The display sizes, capped to their container (tokens.ts, `displayFitSizes`). */
+export const displayFit = plugin(({ addUtilities }) => {
+  const fit: Record<string, Record<string, string>> = {};
+  for (const name of displayFitSizes) {
+    fit[`.text-${name}`] = { fontSize: `min(${brandTypeScale[name][0]}, ${DISPLAY_FIT_CAP})` };
+  }
+  addUtilities({ '@supports (font-size: 1cqi)': fit });
+});
+
 const preset: Partial<Config> = {
   darkMode: 'class',
   theme: {
@@ -69,7 +81,7 @@ const preset: Partial<Config> = {
       exist. The console scale (`text-caption`, `text-h2` ...) and Tailwind's were both retired
       on 2026-12-08; typography-guard.test.ts keeps them at zero.
     */
-    fontSize: { ...brandTypeScale },
+    fontSize: { ...brandTypeScale, ...printTypeScale },
     extend: {
       fontFamily: {
         sans: ['var(--font-inter)', ...fontFamily.sans],
@@ -315,7 +327,7 @@ const preset: Partial<Config> = {
       },
     },
   },
-  plugins: [containerQueries],
+  plugins: [containerQueries, displayFit],
 };
 
 export default preset;
