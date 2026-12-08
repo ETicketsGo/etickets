@@ -23,6 +23,14 @@ Use the **event wizard** (`/organizer/events/new`), a 6-step flow:
 
 Edit an event from its page (status-gated — pause a live event before editing sensitive fields).
 
+**Changes made while paused need reapproval (since 2026-12-08).** If you change ticket prices,
+stock, ticket types, shows (added, moved or cancelled) or reviewed event details while an event
+is paused, resuming sends it to the platform team. It stays off sale until the changes are
+approved. Image changes, and changes you put back to the approved value, do not need review.
+The review card on the event page lists what will need review before you resume. See
+[pilot/ORGANIZER-GUIDE.md](../pilot/ORGANIZER-GUIDE.md#changes-made-while-an-event-is-paused-need-reapproval-since-2026-12-08)
+for the full list.
+
 ## Pricing, inventory & promotions
 
 - **Pricing:** set per-ticket-type prices and the event fee mode.
