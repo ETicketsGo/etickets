@@ -62,18 +62,24 @@ export function InstallPrompt() {
       role="dialog"
       aria-label="Install ETicketsGo"
       data-brand="customer"
-      className="fixed inset-x-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center gap-3 rounded-brand-card border border-brand-line bg-brand-surface p-3 font-brand-text text-brand-ink shadow-brand-overlay lg:bottom-4 print:hidden"
+      className="fixed inset-x-3 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-brand-card border border-brand-line bg-brand-surface p-3 font-brand-text text-brand-ink shadow-brand-overlay lg:bottom-4 print:hidden"
     >
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-brand-control bg-brand-sunken text-brand-ink">
         <Download className="h-5 w-5" aria-hidden />
       </span>
-      <div className="min-w-0 flex-1">
+      {/* A basis, not just flex-1: at 200% text the actions wrap below instead of squeezing the
+          words into a one-letter column. */}
+      <div className="min-w-0 flex-[1_1_9rem]">
         <p className="text-brand-ui font-semibold text-brand-ink">Install ETicketsGo</p>
         <p className="text-brand-meta text-brand-ink-2">
           Add to your home screen for offline tickets.
         </p>
       </div>
-      <button type="button" onClick={install} className={brandButtonClasses('primary', 'sm')}>
+      <button
+        type="button"
+        onClick={install}
+        className={`ml-auto ${brandButtonClasses('primary', 'sm')}`}
+      >
         Install
       </button>
       <button
