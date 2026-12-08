@@ -398,11 +398,74 @@ two reasons. The consoles change visibly (5-15%): that is the type-scale migrati
 `responsive-reflow.spec.ts`, `shell-header-overlap.spec.ts` and the 72-route accessibility
 sweep pass against this build; unit tests pass in all five packages.
 
+**Merged and on QA.** #741 merged as 927e9826 on 2026-12-08 after green CI; the follow-ups
+#742 (7913c945) and #743 came out of the QA checks below. Only customer-web, organizer-web and
+admin-web were deployed, to QA only; the api and worker had no change. Not on production.
+
+## 10. QA validation record (2026-12-08)
+
+Measured on the deployed QA build (customer-web-qa, organizer-web-qa, admin-web-qa), signed in
+as the QA customer, organizer owner and admin (with MFA), with QA's real data: multi-session
+events, French and Indian content, live payouts and 1,200 bookings.
+
+**Viewport sweep.** 26 routes across the three apps; Chromium at 360, 390, 768, 1024, 1280,
+1440, 1920, 2560 and 3840px; Firefox and WebKit at 390 and 1280px; Firefox at 390 and 1280px
+with text at 200% (390 page loads per run).
+
+| Measure                             | QA before #741 | #741 (927e9826) | #742 (7913c945) |
+| ----------------------------------- | -------------- | --------------- | --------------- |
+| Page loads that scroll sideways     | 42 of 390      | 6 of 390        | 0 of 390        |
+| Visible text under 12px (instances) | 3,482          | 0               | 0               |
+| Text clipped without an ellipsis    | 0              | 0               | 0               |
+| Page loads that failed or bounced   | 0              | 0               | 0               |
+
+The 6 left after #741 were all at 390px with 200% text, on content the local data did not have:
+a `<fieldset>` keeping its min-content width, prices held beside long names, an admin action
+row and the shared pagination, and bare `1fr` tracks. #742 fixed them at the root and added the
+`1fr` rule to `check-responsive.mjs`.
+
+**Real phone.** A moto g31 (Android, Chrome 158, 411px wide), driven over USB with Chrome's
+remote debugging, 17 screens across the three apps:
+
+| Measure                                   | before #741 | after #742 |
+| ----------------------------------------- | ----------- | ---------- |
+| Screens that scroll sideways, normal text | 0 of 17     | 0 of 17    |
+| Screens that scroll sideways, 200% text   | 11 of 17    | 0 of 17    |
+| Visible text under 12px                   | 234         | 0          |
+
+Android's system font size does not change page text in Chrome (Chrome has its own Text scaling
+setting), so 200% was set through Chrome's default font size, the same setting desktop
+browsers use. The phone's screenshots showed one defect the measurements could not: the
+install banner set its words one letter per line at 200% text (nothing overflowed). #743 fixes
+it and adds a squeezed-text check and 390px at 200% to `responsive-reflow.spec.ts`; a detector
+run over 23 routes found no other case.
+
+**Print.** The printed ticket (`PrintableTickets`, shared by the customer and organizer print
+pages) was rendered from the customer print page to A4 PDF for a seated and a general-admission booking, before and after: the
+same two pages, the same layout and QR codes, and the same sizes (title 20px, values 18 / 14px,
+labels 10.7px, now set in points). The one deliberate change is the title in Bricolage.
+
+**Fonts, scripts and money.** Inter and Bricolage load as web fonts in all three apps. Hindi,
+Telugu and Tamil fall back to Noto Sans Devanagari / Telugu / Tamil on Android and Nirmala UI
+on Windows (checked through Chrome's platform-font report). The rupee sign renders in Inter.
+Money sizes are tabular by construction (`brand-figure`, `brand-figure-sm`, `brand-price`),
+and money columns in tables right-align (`Column.numeric`, 41 columns), so amounts line up.
+
+**Accessibility.** axe (WCAG 2.1 A and AA) on 17 QA screens at 390 and 1280px: 0 violations.
+
+**Regression.** The QA smoke test passes (14 passed, 0 failed, 4 skipped that need tokens it
+does not hold). The QA journey specs (`QA_VALIDATE=1`, 32 tests) gave 16 passed, 11 failed and
+5 skipped; every failure is outside this work: QA data that moved (a city that now has an
+event, a ticket capped at 2 per order, no paid session with an advertised offer), a selector
+that names the mobile app's city dialog, admin specs that cannot pass QA's admin MFA, and API
+responses (the api was not redeployed and has no change). They are recorded for the QA spec
+owner; none touches layout.
+
 **Not done, and known limits.**
 
-- Only browser engines in emulation were used. No real phone, tablet, iOS Safari or Android
-  Chrome, and no OS-level text-size setting; launch tracker item UI-RESP-1.
-- At 390px with 200% text, a single display word wider than the column (for example a film
-  title in the hero) breaks inside the word rather than scrolling the page.
-- Print sizes for tickets are unchanged (still CSS px); a points-based print scale is open.
-- Phase 6 (Android and iOS) is not started.
+- iPhone / iOS Safari and a tablet have not been used on real hardware (WebKit emulation
+  only), and Chrome's own Text scaling slider on Android has not been tried by hand; launch
+  tracker item UI-RESP-1 holds the checklist.
+- A display word wider than its column at 200% text is first shrunk to the column (`11cqi`);
+  only a word longer than about 15 letters would still break inside itself.
+- Phase 6 (Android and iOS apps) is not started; no mobile code or build changed.
