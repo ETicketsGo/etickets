@@ -352,7 +352,7 @@ function SetupStep({
             <legend className="text-brand-ui font-medium text-text-primary">
               Start from a template
             </legend>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-2 grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
               {status.templates.map((t) => (
                 <label
                   key={t.key}
@@ -530,7 +530,7 @@ function AudienceStep({
         {draft.audience.sources.includes('EVENT_BUYERS') && (
           <fieldset>
             <legend className="text-brand-ui font-medium text-text-primary">Events</legend>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div className="mt-2 grid gap-2 grid-cols-1 sm:grid-cols-2">
               {events.map((e) => {
                 const on = draft.audience.eventIds?.includes(e.id) ?? false;
                 return (

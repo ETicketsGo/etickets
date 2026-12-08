@@ -86,7 +86,7 @@ export function PricingCompliancePanel({
         )}
       </p>
 
-      <dl className="mt-4 grid gap-x-6 gap-y-3 text-brand-control sm:grid-cols-2">
+      <dl className="mt-4 grid gap-x-6 gap-y-3 text-brand-control grid-cols-1 sm:grid-cols-2">
         <Row
           label="Jurisdiction"
           value={[c.jurisdiction.city, c.jurisdiction.region, c.jurisdiction.country]

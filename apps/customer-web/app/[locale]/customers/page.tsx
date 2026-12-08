@@ -93,7 +93,7 @@ export default function CustomersPage() {
       <Section>
         <Container>
           <SectionHeading eyebrow="What you get" title="Ten things you can do" />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             {ITEMS.map((i) => (
               <FeatureCard key={i.title} icon={i.icon} title={i.title}>
                 {i.body}

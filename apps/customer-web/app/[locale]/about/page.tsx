@@ -76,7 +76,7 @@ export default function AboutPage() {
             title="How we build"
             lead="Four rules we keep to."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard icon={Cpu} title="Technology">
               One codebase, split into modules. The rules about money and tickets are plain
               functions with tests.

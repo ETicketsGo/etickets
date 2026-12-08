@@ -229,7 +229,7 @@ export default function AdminPayouts() {
         title="Payouts"
         action={<Badge tone="neutral">{filtered.length.toLocaleString()} matching</Badge>}
       >
-        <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_220px]">
+        <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-[1fr_220px]">
           <SearchInput
             value={q}
             onChange={(v) => {

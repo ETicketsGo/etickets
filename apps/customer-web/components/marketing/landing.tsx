@@ -118,7 +118,7 @@ export function MarketingLanding() {
             title="Ticketing, seating, payments, check-in"
             lead="You set all of it up in one place, and the parts read the same data."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             <FeatureCard icon={Ticket} title="Events and tickets">
               Publish an event with its sessions and ticket types. Change the inventory later, and
               watch sales as they come in.
@@ -241,7 +241,7 @@ export function MarketingLanding() {
             title="How we protect tickets and money"
             lead="We store amounts as whole units, and every ticket code works once."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard icon={ShieldCheck} title="Secure by default">
               We do not store card numbers. The app refuses to start when a production setting is
               unsafe.
@@ -269,7 +269,7 @@ export function MarketingLanding() {
             title="Three plans"
             lead="Start on the free plan. The prices below are placeholders while we set the real ones."
           />
-          <div className="mx-auto mt-12 grid max-w-5xl gap-6 lg:grid-cols-3">
+          <div className="mx-auto mt-12 grid max-w-5xl gap-6 grid-cols-1 lg:grid-cols-3">
             <PlanCard
               name="Starter"
               price="Free"

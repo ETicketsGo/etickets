@@ -490,7 +490,7 @@ export function DesignSystemGallery() {
             href="/organizer/design-system#ds-cards"
           />
         </div>
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid gap-4 grid-cols-1 lg:grid-cols-2">
           <SectionCard
             title="Section card"
             description="A titled region with one way onward."
@@ -538,7 +538,7 @@ export function DesignSystemGallery() {
             <ImageFrame alt="" ratio="1:1" category="comedy" />
           </div>
         </div>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-6 grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {SAMPLE_ROWS.map((r, i) => (
             <article
               key={r.id}
@@ -587,7 +587,7 @@ export function DesignSystemGallery() {
             </article>
           ))}
         </div>
-        <Card padding="md" className="mt-4 grid gap-5 sm:grid-cols-2">
+        <Card padding="md" className="mt-4 grid gap-5 grid-cols-1 sm:grid-cols-2">
           <ProgressMeter value={45} max={100} />
           <ProgressMeter value={1} max={51001} tone="success" />
           <ProgressMeter value={37} max={0} unit="sold, no capacity set" />
@@ -729,7 +729,7 @@ export function DesignSystemGallery() {
             <SkeletonText lines={4} />
           </Card>
         </div>
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid gap-4 grid-cols-1 lg:grid-cols-2">
           <EmptyState
             icon={Building2}
             tone="teal"

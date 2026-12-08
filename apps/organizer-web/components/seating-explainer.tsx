@@ -46,7 +46,7 @@ export function SeatingExplainer({ current }: { current?: SeatingStep }) {
       <h2 id="how-seating-works" className="text-brand-ui font-semibold text-text-primary">
         How seating works
       </h2>
-      <ol className="mt-3 grid gap-2 sm:grid-cols-5 sm:gap-1">
+      <ol className="mt-3 grid gap-2 grid-cols-1 sm:grid-cols-5 sm:gap-1">
         {STEPS.map((step, i) => {
           const here = step.key === current;
           return (

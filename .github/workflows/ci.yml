@@ -148,6 +148,11 @@ jobs:
       - name: Design tokens resolve
         run: node scripts/check-design-tokens.mjs
 
+      # Responsive grids start from one column, font sizes come from the type scale and
+      # breakpoints are em - the rules a phone at 200% text depends on (RESPONSIVE-FOUNDATION.md).
+      - name: Responsive rules
+        run: node scripts/check-responsive.mjs
+
       - name: Circular dependency check
         run: npm run deps:check
 

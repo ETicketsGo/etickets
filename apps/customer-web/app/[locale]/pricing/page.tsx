@@ -139,7 +139,7 @@ export default async function PricingPage({
       <Section className="border-t border-brand-line bg-brand-sunken">
         <Container className="max-w-5xl">
           <SectionHeading eyebrow="On your receipt" title="What each charge is" />
-          <div className="mt-10 grid gap-5 sm:grid-cols-2">
+          <div className="mt-10 grid gap-5 grid-cols-1 sm:grid-cols-2">
             {CHARGES.map((c) => (
               <div key={c.title} className={`${MK_PANEL} p-6`}>
                 <h3 className="font-brand-display text-brand-d3 text-brand-ink">{c.title}</h3>
@@ -157,7 +157,7 @@ export default async function PricingPage({
             title="Who pays the fees"
             lead="The organizer decides for each event."
           />
-          <div className="mt-10 grid gap-5 sm:grid-cols-2">
+          <div className="mt-10 grid gap-5 grid-cols-1 sm:grid-cols-2">
             {WHO_PAYS.map((c) => (
               <div key={c.title} className={`${MK_PANEL} p-6`}>
                 <h3 className="font-brand-display text-brand-d3 text-brand-ink">{c.title}</h3>

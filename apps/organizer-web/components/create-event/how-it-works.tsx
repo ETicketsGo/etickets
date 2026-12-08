@@ -33,7 +33,7 @@ export function HowItWorks({ publishes }: { publishes: boolean }) {
       <h2 id="how-it-works" className="text-brand-ui font-semibold text-text-primary">
         How it works
       </h2>
-      <ol className="mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-1">
+      <ol className="mt-3 grid gap-3 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-1">
         {STEPS.map(([icon, tone, title, line], i) => (
           <li key={title} className="flex items-center gap-3">
             <IconTile icon={icon} tone={tone} size="sm" />

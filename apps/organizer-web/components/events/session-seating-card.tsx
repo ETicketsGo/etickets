@@ -120,7 +120,7 @@ export function SessionSeatingCard({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid gap-4 grid-cols-1 md:grid-cols-2">
         <dl className="min-w-0 space-y-2 text-brand-ui">
           {reserved ? (
             <>

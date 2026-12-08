@@ -619,7 +619,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
         <h2 id="home-trust" className="text-brand-eyebrow uppercase text-brand-ink-3">
           {t('trust.title')}
         </h2>
-        <div className="mt-6 grid gap-8 border-t border-brand-line pt-8 sm:grid-cols-3">
+        <div className="mt-6 grid gap-8 border-t border-brand-line pt-8 grid-cols-1 sm:grid-cols-3">
           {(['fees', 'offline', 'refund'] as const).map((k) => (
             <div key={k}>
               <h3 className="font-brand-display text-brand-card text-brand-ink">

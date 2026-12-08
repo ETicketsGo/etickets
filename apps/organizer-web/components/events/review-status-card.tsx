@@ -63,7 +63,7 @@ export function ReviewStatusCard({
                         <span className="text-brand-meta text-text-muted">(no review needed)</span>
                       )}
                     </div>
-                    <dl className="mt-1.5 grid gap-1 text-brand-ui sm:grid-cols-2">
+                    <dl className="mt-1.5 grid gap-1 text-brand-ui grid-cols-1 sm:grid-cols-2">
                       <div className="min-w-0">
                         <dt className="text-brand-meta text-text-muted">Approved</dt>
                         <dd className="line-clamp-4 break-words [overflow-wrap:anywhere]">

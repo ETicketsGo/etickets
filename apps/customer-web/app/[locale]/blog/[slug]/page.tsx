@@ -119,7 +119,7 @@ export default async function BlogPostPage({ params }: { params: Promise<{ slug:
           {related.length > 0 && (
             <div className="mt-12">
               <h2 className="text-brand-eyebrow uppercase text-brand-ink-3">Related posts</h2>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="mt-4 grid gap-4 grid-cols-1 sm:grid-cols-2">
                 {related.map((p) => (
                   <Link
                     key={p.slug}

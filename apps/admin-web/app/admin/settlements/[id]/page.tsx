@@ -556,7 +556,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
         Buyer-paid fees are shown for reference and are not deducted. Refunds come off the earnings
         above at the organizer&rsquo;s share.
       </p>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_15rem_13rem]">
+      <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_15rem_13rem]">
         <SearchInput
           value={search}
           onChange={(v) => {

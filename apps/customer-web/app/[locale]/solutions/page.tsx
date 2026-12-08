@@ -83,7 +83,7 @@ export default function SolutionsPage() {
       <Section>
         <Container>
           <SectionHeading eyebrow="Industries" title="Ten kinds of event" />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             {INDUSTRIES.map((i) => (
               <div
                 key={i.title}

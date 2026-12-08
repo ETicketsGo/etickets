@@ -617,7 +617,7 @@ function HealthBody({ h }: { h: CampaignSendingHealth }) {
         <p className="text-brand-meta text-text-muted">
           Emails to real mailboxes. These are the rates SES judges the account by.
         </p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="mt-2 grid gap-3 grid-cols-1 sm:grid-cols-2">
           {[7, 30].map((days) => (
             <WindowBox key={days} w={windowOf(h.real, days)} days={days} h={h} warn />
           ))}
@@ -632,7 +632,7 @@ function HealthBody({ h }: { h: CampaignSendingHealth }) {
           complain on purpose. SES does not count them toward the account, so they never warn here.
         </p>
         {simAny ? (
-          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <div className="mt-2 grid gap-3 grid-cols-1 sm:grid-cols-2">
             {[7, 30].map((days) => (
               <WindowBox
                 key={days}

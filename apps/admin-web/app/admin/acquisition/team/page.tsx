@@ -208,7 +208,7 @@ function TeamMembers({
           </li>
         ))}
       </ul>
-      <div className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_160px_auto] sm:items-end">
+      <div className="mt-4 grid gap-3 border-t border-border pt-4 grid-cols-1 sm:grid-cols-[1fr_160px_auto] sm:items-end">
         <Select label="Add somebody" value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">
             {candidates.data?.length

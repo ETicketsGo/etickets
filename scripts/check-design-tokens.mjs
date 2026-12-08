@@ -55,7 +55,9 @@ const BUILTIN =
 
 /** Utilities that share a prefix with a colour but are not one. */
 const NOT_A_COLOUR = {
-  text: /^(xs|sm|base|lg|xl|[2-9]xl|left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip|opacity|anchor)$/,
+  // Not xs/sm/base/lg/xl: since 2026-12-08 the brand scale is the whole theme.fontSize, so
+  // Tailwind's default sizes generate nothing and must be reported like any unknown token.
+  text: /^(left|right|center|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip|opacity|anchor)$/,
   border:
     /^(solid|dashed|dotted|double|none|hidden|collapse|separate|spacing|[trblxy]|[trblxy]-.*|[0-9]+)$/,
   divide: /^([trblxy]|[trblxy]-.*|[0-9]+|solid|dashed|dotted|double|none)$/,
