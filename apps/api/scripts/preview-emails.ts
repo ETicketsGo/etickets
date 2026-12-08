@@ -234,6 +234,7 @@ for (const locale of ['en', 'fr-CA'] as const) {
       },
       link: (target) => target,
       unsubscribeUrl: 'https://qa.eticketsgo.com/unsubscribe/sample',
+      unsubscribeAllUrl: 'https://qa.eticketsgo.com/unsubscribe/sample?scope=all',
       platform: {
         legalName: LEGAL_ENTITIES.IN.legalName,
         country: LEGAL_ENTITIES.IN.country,

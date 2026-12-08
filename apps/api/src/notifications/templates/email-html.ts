@@ -23,14 +23,38 @@
  * has already run by this point; this is the second lock on the same door.
  */
 
-/** Brand colour, from the design tokens the web apps use (--action-primary). */
-const BRAND = '#1A5CEA';
-const INK = '#111827';
-const BODY_TEXT = '#374151';
-const MUTED = '#6B7280';
-const BORDER = '#E5E7EB';
-const PAGE_BG = '#F4F5F7';
+/*
+  The palette, from the brand tokens the web apps use (packages/design-tokens/src/brand.css): an
+  ivory page, a white card, ink type and gold only as an accent. The primary button is ink, as
+  it is on the site. Every pair used for text clears WCAG AA (4.5:1) on the surface it sits on:
+  ink 18:1, body 11:1, muted 5.9:1 on white and 5.3:1 on the ivory, link gold 5.6:1.
+*/
+const BRAND = '#16130F'; // the primary action is ink (--brand-action)
+const INK = '#16130F';
+const BODY_TEXT = '#3D3830';
+const MUTED = '#6A6359';
+const BORDER = '#DDD5C7';
+const PAGE_BG = '#F6F2EA';
 const CARD_BG = '#FFFFFF';
+const PANEL_BG = '#FAF7F1';
+const GOLD = '#B8955A';
+const LINK = '#84652F';
+const ON_ACTION = '#F6F2EA';
+/** Monospace for references a person may copy into a search box. */
+const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace";
+
+/**
+ * The tones a notice can take. Colour is never the only signal: each notice also has a title
+ * in words ("Action required", "For your information").
+ */
+export type EmailTone = 'info' | 'success' | 'caution' | 'critical';
+const TONES: Record<EmailTone, { fg: string; bg: string; rule: string }> = {
+  info: { fg: '#2A4F9D', bg: '#EEF2FA', rule: '#2A4F9D' },
+  success: { fg: '#2F5E45', bg: '#ECF4EF', rule: '#2F5E45' },
+  caution: { fg: '#6E5326', bg: '#F8F1E4', rule: GOLD },
+  critical: { fg: '#B51D29', bg: '#FBEAEB', rule: '#B51D29' },
+};
+
 /**
  * The font, stated on every text element.
  *
@@ -102,6 +126,22 @@ export interface EmailView {
    * India by ...". Optional so a view built without it renders exactly as before.
    */
   operator?: string;
+  /** A short line above the heading: "Security alert - Production". */
+  eyebrow?: string;
+  /**
+   * A coloured notice under the heading, for what the reader must know first: whether action
+   * is needed, how serious it is. Its title is words, never colour alone.
+   */
+  notice?: { tone: EmailTone; title: string; text?: string } | null;
+  /** Further titled groups after the main facts: "What to do", "Booking". */
+  sections?: { title: string; rows?: EmailRow[]; paragraphs?: string[] }[];
+  /**
+   * References for whoever investigates (ids, codes), set apart in small type at the end so
+   * they never crowd what the reader needs. Only what the recipient is allowed to see.
+   */
+  technical?: { title: string; rows: EmailRow[] } | null;
+  /** Legal and policy links in the footer (Terms, Privacy), already through `safeHref`. */
+  links?: { label: string; url: string }[];
 }
 
 /** HTML-escapes a value. Ampersand first, or the other escapes are escaped again. */
@@ -155,30 +195,87 @@ function paragraph(text: string): string {
 function rowValueHtml(row: EmailRow): string {
   const href = safeHref(row.url);
   if (!href) return escapeHtml(row.value);
-  return `<a href="${escapeHtml(href)}" style="color:${BRAND};text-decoration:underline;">${escapeHtml(row.value)}</a>`;
+  return `<a href="${escapeHtml(href)}" style="color:${LINK};text-decoration:underline;">${escapeHtml(row.value)}</a>`;
 }
 
-function rowsTable(rows: EmailRow[]): string {
+function rowsTable(rows: EmailRow[], mono = false): string {
   if (!rows.length) return '';
+  const valueFont = mono ? MONO : FONT;
   const cells = rows
     .map(
       (row) => `<tr>
-              <td style="font-family:${FONT};padding:8px 12px 8px 0;color:${MUTED};font-size:14px;line-height:1.5;vertical-align:top;white-space:nowrap;">${escapeHtml(
+              <td class="etg-l" width="38%" style="font-family:${FONT};padding:9px 12px 9px 0;color:${MUTED};font-size:14px;line-height:1.5;vertical-align:top;">${escapeHtml(
                 row.label,
               )}</td>
-              <td style="font-family:${FONT};padding:8px 0;color:${INK};font-size:14px;line-height:1.5;font-weight:600;vertical-align:top;">${rowValueHtml(
+              <td class="etg-v" style="font-family:${valueFont};padding:9px 0;color:${INK};font-size:14px;line-height:1.5;font-weight:600;vertical-align:top;word-break:break-word;">${rowValueHtml(
                 row,
               )}</td>
             </tr>`,
     )
     .join('\n');
-  return `<table role="presentation" class="etg-rows" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border-collapse:collapse;background:#F9FAFB;border:1px solid ${BORDER};border-radius:10px;">
-            <tr><td style="padding:6px 16px;">
+  return `<table role="presentation" class="etg-rows" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:4px 0 18px;border-collapse:separate;background:${PANEL_BG};border:1px solid ${BORDER};border-radius:12px;">
+            <tr><td style="padding:6px 18px;">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;">
 ${cells}
               </table>
             </td></tr>
           </table>`;
+}
+
+/** A small title over a group of facts. */
+function sectionTitle(text: string): string {
+  return `<h2 style="font-family:${FONT};margin:8px 0 8px;color:${INK};font-size:13px;line-height:1.4;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;">${escapeHtml(
+    text,
+  )}</h2>`;
+}
+
+/** The notice under the heading. A left rule plus a tinted panel; Outlook keeps both. */
+function noticeBlock(notice: NonNullable<EmailView['notice']>): string {
+  const tone = TONES[notice.tone] ?? TONES.info;
+  return `<table role="presentation" class="etg-notice" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 18px;border-collapse:collapse;">
+            <tr><td style="padding:12px 16px;background:${tone.bg};border-left:4px solid ${tone.rule};border-radius:4px;">
+              <p style="font-family:${FONT};margin:0;color:${tone.fg};font-size:15px;line-height:1.45;font-weight:700;">${escapeHtml(
+                notice.title,
+              )}</p>${
+                notice.text
+                  ? `<p style="font-family:${FONT};margin:4px 0 0;color:${BODY_TEXT};font-size:14px;line-height:1.55;">${escapeHtml(
+                      notice.text,
+                    )}</p>`
+                  : ''
+              }
+            </td></tr>
+          </table>`;
+}
+
+function sectionsHtml(sections: EmailView['sections']): string {
+  return (sections ?? [])
+    .filter((x) => (x.rows?.length ?? 0) + (x.paragraphs?.length ?? 0) > 0)
+    .map(
+      (x) =>
+        `${sectionTitle(x.title)}
+          ${(x.paragraphs ?? []).map(paragraph).join('\n          ')}
+          ${rowsTable(x.rows ?? [])}`,
+    )
+    .join('\n');
+}
+
+/** References for whoever investigates: small, muted, monospace values, at the end. */
+function technicalBlock(technical: EmailView['technical']): string {
+  if (!technical?.rows.length) return '';
+  const cells = technical.rows
+    .map(
+      (row) =>
+        `<tr><td class="etg-l" width="38%" style="font-family:${FONT};padding:3px 12px 3px 0;color:${MUTED};font-size:12px;line-height:1.5;vertical-align:top;">${escapeHtml(
+          row.label,
+        )}</td><td class="etg-v" style="font-family:${MONO};padding:3px 0;color:${BODY_TEXT};font-size:12px;line-height:1.5;vertical-align:top;word-break:break-all;">${escapeHtml(
+          row.value,
+        )}</td></tr>`,
+    )
+    .join('');
+  return `<p style="font-family:${FONT};margin:14px 0 4px;color:${MUTED};font-size:12px;line-height:1.5;font-weight:700;">${escapeHtml(
+    technical.title,
+  )}</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 14px;border-collapse:collapse;">${cells}</table>`;
 }
 
 /**
@@ -199,7 +296,7 @@ function quotedBlock(blocks: string[] | undefined): string {
         ).replace(/\r?\n/g, '<br />')}</p>`,
     )
     .join('\n');
-  return `<div style="margin:4px 0 18px;padding:4px 0 4px 16px;border-left:3px solid ${BORDER};">
+  return `<div style="margin:4px 0 18px;padding:4px 0 4px 16px;border-left:3px solid ${GOLD};">
 ${inner}
           </div>`;
 }
@@ -215,9 +312,9 @@ ${inner}
  */
 function ctaBlock(cta: { label: string; url: string }): string {
   const href = escapeHtml(cta.url);
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;">
-            <tr><td align="center" bgcolor="${BRAND}" style="border-radius:8px;">
-              <a href="${href}" style="font-family:${FONT};display:inline-block;padding:13px 26px;font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;">${escapeHtml(
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 10px;">
+            <tr><td class="etg-btn" align="center" bgcolor="${BRAND}" style="border-radius:10px;background:${BRAND};">
+              <a class="etg-btn-a" href="${href}" style="font-family:${FONT};display:inline-block;padding:13px 26px;font-size:15px;font-weight:600;color:${ON_ACTION};text-decoration:none;border-radius:10px;">${escapeHtml(
                 cta.label,
               )}</a>
             </td></tr>
@@ -239,38 +336,61 @@ function ctaBlock(cta: { label: string; url: string }): string {
 export function renderEmailHtml(view: EmailView): string {
   const help = view.help && safeHref(view.help.url) ? view.help : null;
   const cta = view.cta && safeHref(view.cta.url) ? view.cta : null;
+  const links = (view.links ?? []).filter((l) => safeHref(l.url));
+  const small = (html: string, margin = '0 0 6px') =>
+    `<p style="font-family:${FONT};margin:${margin};color:${MUTED};font-size:12px;line-height:1.6;">${html}</p>`;
+  const footerLinks = [
+    ...(help
+      ? [
+          `${escapeHtml(help.prompt)} <a href="${escapeHtml(help.url)}" style="color:${LINK};text-decoration:underline;">${escapeHtml(help.label)}</a>`,
+        ]
+      : []),
+    ...links.map(
+      (l) =>
+        `<a href="${escapeHtml(l.url)}" style="color:${LINK};text-decoration:underline;">${escapeHtml(l.label)}</a>`,
+    ),
+  ].join(' &middot; ');
 
   return `<!doctype html>
 <html lang="${escapeHtml(view.locale)}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="x-apple-disable-message-reformatting" />
     <meta name="color-scheme" content="light dark" />
     <meta name="supported-color-schemes" content="light dark" />
     <title>${escapeHtml(view.subject)}</title>
     <style>
       @media (prefers-color-scheme: dark) {
-        .etg-page { background: #0B0F19 !important; }
-        .etg-card { background: #151A24 !important; border-color: #2A313D !important; }
-        .etg-ink, .etg-ink * { color: #F3F4F6 !important; }
+        .etg-page { background: #16130F !important; }
+        .etg-card { background: #211D18 !important; border-color: #3D3830 !important; }
+        .etg-ink, .etg-ink * { color: #EFE9DE !important; }
         .etg-mark .etg-wordmark { color: ${WORDMARK_ON_INK} !important; }
         .etg-mark .etg-dot { background: ${WORDMARK_GOLD_ON_INK} !important; }
-        .etg-rows { background: #1B212C !important; border-color: #2A313D !important; }
+        .etg-rows { background: #2A251F !important; border-color: #3D3830 !important; }
+        .etg-notice td { background: #2A251F !important; }
+        .etg-btn { background: ${WORDMARK_GOLD_ON_INK} !important; }
+        .etg-btn-a { color: #16130F !important; }
+        .etg-foot, .etg-foot * { color: #B3AA9C !important; }
       }
       @media (max-width: 620px) {
         .etg-card { border-radius: 0 !important; }
-        .etg-pad { padding: 24px 20px !important; }
+        .etg-pad { padding-left: 20px !important; padding-right: 20px !important; }
+        .etg-l, .etg-v { display: block !important; width: 100% !important; }
+        .etg-l { padding-bottom: 0 !important; }
+        .etg-v { padding-top: 2px !important; }
       }
     </style>
   </head>
-  <body style="margin:0;padding:0;background:${PAGE_BG};font-family:${FONT};">
+  <body style="margin:0;padding:0;background:${PAGE_BG};font-family:${FONT};-webkit-text-size-adjust:100%;">
     <div style="font-family:${FONT};display:none;font-size:1px;color:${PAGE_BG};line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">${escapeHtml(
       view.preheader,
     )}${'&#847;&zwnj;&nbsp;'.repeat(30)}</div>
     <table role="presentation" class="etg-page" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${PAGE_BG};border-collapse:collapse;">
       <tr>
-        <td align="center" style="padding:28px 12px;">
-          <table role="presentation" class="etg-card" cellpadding="0" cellspacing="0" border="0" width="600" style="width:600px;max-width:100%;background:${CARD_BG};border:1px solid ${BORDER};border-radius:14px;border-collapse:separate;">
+        <td align="center" style="padding:28px 10px;">
+          <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+          <table role="presentation" class="etg-card" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;max-width:600px;background:${CARD_BG};border:1px solid ${BORDER};border-top:3px solid ${GOLD};border-radius:16px;border-collapse:separate;">
             <tr>
               <td class="etg-pad etg-mark" style="padding:22px 32px;border-bottom:1px solid ${BORDER};">
                 ${emailWordmark()}
@@ -278,44 +398,33 @@ export function renderEmailHtml(view: EmailView): string {
             </tr>
             <tr>
               <td class="etg-pad etg-ink" style="padding:28px 32px 8px;">
-                <h1 style="font-family:${FONT};margin:0 0 14px;color:${INK};font-size:21px;line-height:1.35;font-weight:700;">${escapeHtml(
+                ${
+                  view.eyebrow
+                    ? `<p style="font-family:${FONT};margin:0 0 8px;color:${LINK};font-size:12px;line-height:1.4;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;">${escapeHtml(view.eyebrow)}</p>`
+                    : ''
+                }
+                <h1 style="font-family:${WORDMARK_FONT};margin:0 0 14px;color:${INK};font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-0.3px;">${escapeHtml(
                   view.heading,
                 )}</h1>
+                ${view.notice ? noticeBlock(view.notice) : ''}
                 ${view.paragraphs.map(paragraph).join('\n                ')}
                 ${rowsTable(view.rows)}
                 ${quotedBlock(view.quoted)}
                 ${cta ? ctaBlock(cta) : ''}
+                ${sectionsHtml(view.sections)}
+                ${technicalBlock(view.technical)}
               </td>
             </tr>
             <tr>
-              <td class="etg-pad" style="padding:6px 32px 26px;border-top:1px solid ${BORDER};">
-                <p style="font-family:${FONT};margin:16px 0 6px;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
-                  view.footerNote,
-                )}</p>
-                ${
-                  help
-                    ? `<p style="font-family:${FONT};margin:0 0 6px;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
-                        help.prompt,
-                      )} <a href="${escapeHtml(
-                        help.url,
-                      )}" style="color:${BRAND};text-decoration:underline;">${escapeHtml(
-                        help.label,
-                      )}</a></p>`
-                    : ''
-                }
-                ${
-                  view.operator
-                    ? `<p style="font-family:${FONT};margin:0 0 6px;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
-                        view.operator,
-                      )}</p>`
-                    : ''
-                }
-                <p style="font-family:${FONT};margin:0;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
-                  view.legal,
-                )}${help ? ` &middot; ${escapeHtml(hostOf(help.url))}` : ''}</p>
+              <td class="etg-pad etg-foot" style="padding:6px 32px 26px;border-top:1px solid ${BORDER};">
+                ${small(escapeHtml(view.footerNote), '16px 0 6px')}
+                ${footerLinks ? small(footerLinks) : ''}
+                ${view.operator ? small(escapeHtml(view.operator)) : ''}
+                ${small(`${escapeHtml(view.legal)}${help ? ` &middot; ${escapeHtml(hostOf(help.url))}` : ''}`, '0')}
               </td>
             </tr>
           </table>
+          <!--[if mso]></td></tr></table><![endif]-->
         </td>
       </tr>
     </table>
@@ -329,6 +438,10 @@ export function renderEmailHtml(view: EmailView): string {
  */
 export const EMAIL_PALETTE = {
   BRAND,
+  ON_ACTION,
+  LINK,
+  GOLD,
+  PANEL_BG,
   INK,
   BODY_TEXT,
   MUTED,

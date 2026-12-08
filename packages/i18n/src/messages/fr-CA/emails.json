@@ -356,7 +356,9 @@
     "whySupportInbox": "Ceci est une copie d'un message envoyé au soutien ETicketsGo par un formulaire.",
     "helpPrompt": "Besoin d'aide ?",
     "helpLabel": "Consulter le centre d'aide",
-    "legal": "ETicketsGo {year}"
+    "legal": "ETicketsGo {year}",
+    "termsLabel": "Conditions",
+    "privacyLabel": "Confidentialité"
   },
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
