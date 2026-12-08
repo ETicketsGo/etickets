@@ -52,7 +52,7 @@ export function SeatCountSummary({
         </strong>{' '}
         seat{counts.bookable === 1 ? '' : 's'}.
       </p>
-      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-brand-meta sm:grid-cols-4">
+      <dl className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] gap-x-4 gap-y-1 text-brand-meta sm:grid-cols-4">
         {items.map((item) => (
           <div key={item.testid}>
             <dt className="text-text-muted">{item.label}</dt>
