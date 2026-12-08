@@ -1,9 +1,10 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
-import { QA_VALIDATE, QA_SKIP_REASON } from './qa-target';
+import { QA_PASSWORD, QA_PASSWORD_SKIP_REASON, QA_SKIP_REASON, QA_VALIDATE } from './qa-target';
 import { apiLogin, seedBrowserAuth, type AuthTokens } from './helpers';
 
 // Deployment-facing: skipped unless asked for. See qa-target.ts for why.
 test.skip(!QA_VALIDATE, QA_SKIP_REASON);
+test.skip(QA_VALIDATE && !QA_PASSWORD, QA_PASSWORD_SKIP_REASON);
 
 /**
  * Finding something near you, on QA.
@@ -40,7 +41,7 @@ let tokens: AuthTokens;
 
 test.beforeAll(async ({ request }) => {
   test.skip(!QA_VALIDATE, QA_SKIP_REASON);
-  tokens = await apiLogin(request, 'customer1@eticketsgo.test');
+  tokens = await apiLogin(request, 'customer1@eticketsgo.test', QA_PASSWORD);
 });
 
 async function openApp(page: Page, context: BrowserContext, path: string) {

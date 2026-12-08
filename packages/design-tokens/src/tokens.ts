@@ -332,6 +332,16 @@ export const displayFit = {
 } as const;
 
 /**
+ * The fit never wins over the reader. A capped title is held at no less than the lead size
+ * (1.125rem), which is in rem and so follows the reader's text setting. Up to 200% text on a
+ * 390px phone the floor sits below the cap and changes nothing; from about 250% it takes over,
+ * so a title keeps growing with the reader's setting and is never smaller than the text around
+ * it (WCAG 1.4.4). A long word then wraps (body has overflow-wrap: break-word) rather than
+ * shrinking the title below what the reader asked for.
+ */
+export const displayFitFloor = '1.125rem';
+
+/**
  * ── PRINT SCALE ──────────────────────────────────────────────────────────────────────
  * Paper is not a screen: a printed ticket is sized in points, never fluid, and is not bound by
  * the screen's 12px floor (8pt is a normal caption on paper). Used only behind `print:`

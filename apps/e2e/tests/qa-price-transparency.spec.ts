@@ -115,7 +115,9 @@ test.describe('QA: the event page shows the full price, not the subtotal', () =>
     const one = minorFrom(await page.getByTestId('price-total').innerText());
     expect(Number.isNaN(one), 'the total did not parse as an amount').toBe(false);
 
-    await chooseQuantity(quantity, 3);
+    // Two, not three: the first paid event on QA caps a Drop-in ticket at 2 per order
+    // (2026-12), and one more ticket is all the relation needs.
+    await chooseQuantity(quantity, 2);
     await expect
       .poll(async () => minorFrom(await page.getByTestId('price-total').innerText()), {
         timeout: 30_000,

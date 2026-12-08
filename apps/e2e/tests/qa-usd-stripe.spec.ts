@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { QA_VALIDATE, QA_SKIP_REASON } from './qa-target';
+import { QA_PASSWORD, QA_PASSWORD_SKIP_REASON, QA_SKIP_REASON, QA_VALIDATE } from './qa-target';
 import { apiLogin, type AuthTokens } from './helpers';
 
 // Deployment-facing: skipped unless asked for. See qa-target.ts for why.
 test.skip(!QA_VALIDATE, QA_SKIP_REASON);
+test.skip(QA_VALIDATE && !QA_PASSWORD, QA_PASSWORD_SKIP_REASON);
 
 /**
  * The US path: a dollar-priced event routes to Stripe, and refuses to charge until the
@@ -31,7 +32,7 @@ const API = 'https://api-qa-f580.up.railway.app/api';
 let customer: AuthTokens;
 test.beforeAll(async ({ request }) => {
   test.skip(!QA_VALIDATE, QA_SKIP_REASON);
-  customer = await apiLogin(request, 'customer1@eticketsgo.test');
+  customer = await apiLogin(request, 'customer1@eticketsgo.test', QA_PASSWORD);
 });
 
 /** The published USD event QA keeps for this purpose. */

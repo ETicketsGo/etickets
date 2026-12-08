@@ -5,6 +5,7 @@ import {
   brandTypeScale,
   breakpoints,
   displayFit as displayFitCaps,
+  displayFitFloor,
   containerSizes,
   etgPalette,
   fontFamily,
@@ -64,7 +65,9 @@ export const containerQueries = plugin(
 export const displayFit = plugin(({ addUtilities }) => {
   const fit: Record<string, Record<string, string>> = {};
   for (const [name, cap] of Object.entries(displayFitCaps)) {
-    fit[`.text-${name}`] = { fontSize: `min(${brandTypeScale[name][0]}, ${cap})` };
+    fit[`.text-${name}`] = {
+      fontSize: `min(${brandTypeScale[name][0]}, max(${cap}, ${displayFitFloor}))`,
+    };
   }
   addUtilities({ '@supports (font-size: 1cqi)': fit });
 });
