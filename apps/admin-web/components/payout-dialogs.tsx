@@ -131,7 +131,7 @@ export function MarkPaidDialog({
             <strong>This does not send money.</strong> Send the bank transfer from the platform
             account first, then record it here with the bank&rsquo;s reference.
           </p>
-          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2 text-brand-ui sm:grid-cols-[auto_1fr]">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2 text-brand-ui sm:grid-cols-[auto_minmax(0,1fr)]">
             <dt className="text-text-muted">Organizer</dt>
             <dd className="text-text-primary">
               {payout.organization?.name ?? payout.organizationId}

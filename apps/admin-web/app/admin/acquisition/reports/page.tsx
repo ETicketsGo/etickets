@@ -276,7 +276,7 @@ function Reports() {
                     return (
                       <li
                         key={s.stage}
-                        className="grid grid-cols-[160px_1fr] items-center gap-3 text-brand-ui sm:grid-cols-[200px_1fr_220px]"
+                        className="grid grid-cols-[160px_minmax(0,1fr)] items-center gap-3 text-brand-ui sm:grid-cols-[200px_minmax(0,1fr)_220px]"
                       >
                         <span className="text-text-primary">{stageLabel(s.stage)}</span>
                         <span className="h-3 rounded-full bg-background-subtle" aria-hidden>

@@ -284,7 +284,7 @@ export default function AdminFeePolicies() {
         </ul>
       </Card>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_180px_200px]">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_180px_200px]">
         <SearchInput
           value={search}
           onChange={setSearch}
@@ -1075,7 +1075,7 @@ function HistoryDrawer({ id, onClose }: { id: string | null; onClose: () => void
             </p>
           </div>
           <DecisionPanel policy={p} mayEdit={mayEdit} mayApprove={mayApprove} />
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-brand-ui">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-brand-ui">
             <dt className="text-text-muted">Terms</dt>
             <dd className="tabular-nums">{termsLabel(p)}</dd>
             <dt className="text-text-muted">Currency</dt>

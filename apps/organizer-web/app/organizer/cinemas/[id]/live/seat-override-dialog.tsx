@@ -120,7 +120,7 @@ export function SeatOverrideDialog({
   return (
     <Dialog open onClose={onClose} title={`Seat ${seat.label}`}>
       <div className="space-y-4">
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-brand-ui">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-brand-ui">
           <dt className="text-text-muted">Status</dt>
           <dd>
             <Badge tone={seat.overrideKind ? OVERRIDE_TONE[seat.overrideKind] : 'neutral'}>

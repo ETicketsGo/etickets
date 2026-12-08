@@ -101,15 +101,15 @@ export function TicketTypeChooser({
                     className="mt-1 h-4 w-4 shrink-0 rounded-full border border-brand-ink bg-brand-surface transition-[border-width] duration-150 peer-checked:border-[5px] peer-disabled:border-brand-line-strong peer-focus-visible:ring-2 peer-focus-visible:ring-brand-focus peer-focus-visible:ring-offset-2"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-3">
+                    <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                       <span
-                        className={`font-brand-display text-brand-card ${
+                        className={`min-w-0 flex-[1_1_min(10rem,100%)] font-brand-display text-brand-card ${
                           ticket.unavailable ? 'text-brand-ink-2' : 'text-brand-ink'
                         }`}
                       >
                         {ticket.name}
                       </span>
-                      <span className="shrink-0 font-brand-display text-brand-card tabular-nums text-brand-ink">
+                      <span className="shrink-0 whitespace-nowrap font-brand-display text-brand-card tabular-nums text-brand-ink">
                         {ticket.price}
                       </span>
                     </span>
@@ -159,9 +159,11 @@ export function SeatPriceList({
     <ul className="divide-y divide-brand-line border-b border-brand-line">
       {tickets.map((ticket) => (
         <li key={ticket.id} className="py-4">
-          <p className="flex items-baseline justify-between gap-3">
-            <span className="font-brand-display text-brand-card text-brand-ink">{ticket.name}</span>
-            <span className="shrink-0 font-brand-display text-brand-card tabular-nums text-brand-ink">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span className="min-w-0 flex-[1_1_min(10rem,100%)] font-brand-display text-brand-card text-brand-ink">
+              {ticket.name}
+            </span>
+            <span className="shrink-0 whitespace-nowrap font-brand-display text-brand-card tabular-nums text-brand-ink">
               {ticket.price}
             </span>
           </p>

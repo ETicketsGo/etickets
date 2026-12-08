@@ -109,7 +109,7 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
           <p className="text-brand-meta text-text-muted">{why.message}</p>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
         <Badge tone={next.tone}>{next.label}</Badge>
         <ButtonLink
           href={`/admin/payouts/organizations/${r.organizationId}`}

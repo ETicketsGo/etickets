@@ -34,6 +34,15 @@ body {
   overflow-wrap: break-word;
 }
 
+/*
+  A fieldset is as wide as its widest line by default (min-inline-size: min-content), so a list
+  of choices inside one refuses to narrow and pushes the page sideways at 200% text. It sizes
+  like any other block here.
+*/
+fieldset {
+  min-inline-size: 0;
+}
+
 ::selection {
   background: hsl(var(--action-primary) / 0.16);
 }

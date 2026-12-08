@@ -123,7 +123,9 @@ export default async function ContactPage({ searchParams }: Pick<ContactProps, '
           </div>
           <div
             className={`mx-auto mt-10 grid max-w-5xl gap-8 ${
-              CHANNELS.length > 0 || FACTS.length > 0 ? 'lg:grid-cols-[1fr_1.2fr]' : 'max-w-2xl'
+              CHANNELS.length > 0 || FACTS.length > 0
+                ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]'
+                : 'max-w-2xl'
             }`}
           >
             {(CHANNELS.length > 0 || FACTS.length > 0) && (

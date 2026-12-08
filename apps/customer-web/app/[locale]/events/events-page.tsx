@@ -402,7 +402,7 @@ export function EventsPage() {
         </div>
 
         <form
-          className={`${BRAND_PANEL} grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:p-5`}
+          className={`${BRAND_PANEL} grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:p-5`}
           onSubmit={(e) => {
             e.preventDefault();
             setFiltersOpen(false);

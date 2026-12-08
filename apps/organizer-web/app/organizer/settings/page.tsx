@@ -1147,7 +1147,7 @@ export default function SettingsPage() {
                         return (
                           <div
                             key={i}
-                            className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                            className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
                           >
                             <Select
                               id={`legal-extra-kind-${i}`}

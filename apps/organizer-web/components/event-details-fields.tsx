@@ -129,7 +129,7 @@ export function EventDetailsFields({
         ) : null}
         {value.artists.map((artist, index) => (
           <div key={index} className="space-y-2 rounded-md border border-border p-3">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
               <Input
                 label={`Artist ${index + 1} name`}
                 value={artist.name}

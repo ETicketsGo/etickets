@@ -143,7 +143,7 @@ function LeadList({ items, states }: { items: PublicEventCard[]; states: States 
     );
   }
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr] lg:gap-10">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-10">
       <div className="relative">
         <FeatureCard event={items[0]} state={states.get(items[0].slug)} />
         <SaveEventButton event={items[0]} />
@@ -482,7 +482,7 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
               <Placeholder key={i} className="aspect-[2/3] w-full" />
             ))}
           </div>
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr]">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
             <Placeholder className="aspect-video w-full" />
             <div className="space-y-4">
               <Placeholder className="h-20 w-full" />

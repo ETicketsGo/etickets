@@ -570,7 +570,7 @@ function DeliverySummary({
             ))}
           </div>
         )}
-        <dl className="grid grid-cols-1 gap-2 text-brand-ui sm:grid-cols-[12rem_1fr]">
+        <dl className="grid grid-cols-1 gap-2 text-brand-ui sm:grid-cols-[12rem_minmax(0,1fr)]">
           <dt className="font-medium text-text-primary">Real mail (Amazon SES)</dt>
           <dd className="tabular-nums text-text-secondary">{line(overview.emails.SES)}</dd>
           <dt className="font-medium text-text-primary">Test mail (SES simulator)</dt>

@@ -95,7 +95,7 @@ export function MoviesPage() {
         <form
           role="search"
           aria-label={t('searchForm')}
-          className="grid grid-cols-1 gap-3 rounded-brand-card bg-brand-sunken p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          className="grid grid-cols-1 gap-3 rounded-brand-card bg-brand-sunken p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
           onSubmit={(e) => {
             e.preventDefault();
             setApplied({ q: q || undefined, genre: genre || undefined });

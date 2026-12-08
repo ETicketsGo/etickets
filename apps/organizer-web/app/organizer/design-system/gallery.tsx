@@ -689,7 +689,7 @@ export function DesignSystemGallery() {
             </>
           }
         >
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-brand-ui">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-3 text-brand-ui">
             <dt className="text-text-muted">Reference</dt>
             <dd className="font-mono">ETG-SAMPLE-0001</dd>
             <dt className="text-text-muted">Status</dt>

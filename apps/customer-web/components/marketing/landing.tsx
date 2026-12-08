@@ -51,7 +51,7 @@ export function MarketingLanding() {
       <div className="relative overflow-hidden border-b border-brand-line">
         {/* Tighter above and below the fold on a phone; unchanged from `sm` up. */}
         <Container className="pb-10 pt-10 sm:pb-24 sm:pt-24">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
             <div>
               <Eyebrow>Ticketing platform</Eyebrow>
               <h1 className="mt-3 text-balance font-brand-display text-brand-hero text-brand-ink">
