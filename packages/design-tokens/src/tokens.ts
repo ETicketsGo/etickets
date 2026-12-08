@@ -316,19 +316,20 @@ export const brandTypeScale: Record<string, FontSizeValue> = {
  * ── DISPLAY FIT ──────────────────────────────────────────────────────────────────────
  * The large display sizes are capped at a share of their container's width (`cqi`; the
  * viewport when no ancestor is a container). At a normal text size the cap is never reached
- * (12.5% of a 320px phone is 40px, the hero's minimum). With a reader's 200% text on a phone
- * it is: a 64px title becomes about 49px, so one long word ("improvisation", a film name)
+ * (11% of a 320px phone is 35px, above every capped minimum except the hero's 40px, which
+ * gives way by up to 5px below a 364px window). With a reader's 200% text on a phone it is: a 64px title becomes about 43px, so one long word ("improvisation", a film name)
  * still fits its line instead of breaking inside the word. Emitted inside
  * `@supports (font-size: 1cqi)` by the preset, so an older browser keeps the plain size.
  */
-export const DISPLAY_FIT_CAP = '12.5cqi';
-export const displayFitSizes = [
-  'brand-hero',
-  'brand-d1',
-  'brand-d2',
-  'brand-page',
-  'brand-figure',
-] as const;
+export const displayFit = {
+  // 11% fits a 15-letter word ("d'improvisation") on a 390px phone at 200% text. At 100% it
+  // only touches the hero below a 364px window (40px becomes 35px at 320px).
+  'brand-hero': '11cqi',
+  'brand-d1': '11cqi',
+  'brand-d2': '11cqi',
+  'brand-page': '11cqi',
+  'brand-figure': '11cqi',
+} as const;
 
 /**
  * ── PRINT SCALE ──────────────────────────────────────────────────────────────────────

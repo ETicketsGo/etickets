@@ -4,8 +4,7 @@ import {
   brandFontFamily,
   brandTypeScale,
   breakpoints,
-  DISPLAY_FIT_CAP,
-  displayFitSizes,
+  displayFit as displayFitCaps,
   containerSizes,
   etgPalette,
   fontFamily,
@@ -61,11 +60,11 @@ export const containerQueries = plugin(
  * and type scale all map to the semantic tokens in tokens.css so the three apps
  * render as one premium product.
  */
-/** The display sizes, capped to their container (tokens.ts, `displayFitSizes`). */
+/** The display sizes, capped to their container (tokens.ts, `displayFit`). */
 export const displayFit = plugin(({ addUtilities }) => {
   const fit: Record<string, Record<string, string>> = {};
-  for (const name of displayFitSizes) {
-    fit[`.text-${name}`] = { fontSize: `min(${brandTypeScale[name][0]}, ${DISPLAY_FIT_CAP})` };
+  for (const [name, cap] of Object.entries(displayFitCaps)) {
+    fit[`.text-${name}`] = { fontSize: `min(${brandTypeScale[name][0]}, ${cap})` };
   }
   addUtilities({ '@supports (font-size: 1cqi)': fit });
 });

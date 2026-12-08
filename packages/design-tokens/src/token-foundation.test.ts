@@ -16,7 +16,7 @@ import {
   fontStackText,
   indicFontFallback,
   layoutSpace,
-  displayFitSizes,
+  displayFit,
   printTypeScale,
 } from './tokens';
 
@@ -155,11 +155,11 @@ describe('the preset', () => {
     // The cap comes after the plain size, so it wins where it applies and nowhere else.
     expect(supports).toBeGreaterThan(plain);
     expect(css.slice(supports)).toMatch(
-      /\.text-brand-d1\s*\{\s*font-size: min\(clamp\([^;]+\), 12\.5cqi\)/,
+      /\.text-brand-d1\s*\{\s*font-size: min\(clamp\([^;]+\), 11cqi\)/,
     );
     // A reading-size title is not capped.
     expect(css.slice(supports)).not.toContain('.text-brand-d3');
-    for (const name of displayFitSizes) expect(brandTypeScale[name]).toBeDefined();
+    for (const name of Object.keys(displayFit)) expect(brandTypeScale[name]).toBeDefined();
   });
 
   it('keeps print in points, separate from the screen scale', async () => {
