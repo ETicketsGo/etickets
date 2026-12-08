@@ -186,7 +186,7 @@ export default function OrganizerMovies() {
       */}
       {moviesQ.isLoading || showsLoading ? (
         <div
-          className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 xl:grid-cols-4"
+          className="grid grid-cols-1 gap-4 min-[26.25em]:grid-cols-2 xl:grid-cols-4"
           aria-hidden="true"
         >
           {[0, 1, 2, 3].map((i) => (
@@ -194,7 +194,7 @@ export default function OrganizerMovies() {
           ))}
         </div>
       ) : movies && movies.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 min-[26.25em]:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="Films"
             value={stats.films}
@@ -235,7 +235,7 @@ export default function OrganizerMovies() {
       ) : null}
 
       {showsLoading && glances.length === 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-48 w-full rounded-lg" />
           ))}
@@ -249,14 +249,11 @@ export default function OrganizerMovies() {
 
       <section aria-labelledby="library-heading" className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2
-            id="library-heading"
-            className="font-display text-[1.0625rem] font-bold text-text-primary"
-          >
+          <h2 id="library-heading" className="font-brand-display text-brand-card text-text-primary">
             Film library
           </h2>
           {movies ? (
-            <p className="text-caption tabular-nums text-text-muted" aria-live="polite">
+            <p className="text-brand-meta tabular-nums text-text-muted" aria-live="polite">
               {filtering
                 ? `${visible.length} of ${movies.length} films`
                 : `${movies.length} ${movies.length === 1 ? 'film' : 'films'}`}
@@ -279,7 +276,7 @@ export default function OrganizerMovies() {
               placeholder="Search by title, cast or director"
             />
           </div>
-          <div className="w-full min-[420px]:w-auto min-[420px]:flex-1 sm:w-40 sm:flex-none">
+          <div className="w-full min-[26.25em]:w-auto min-[26.25em]:flex-1 sm:w-40 sm:flex-none">
             <Select
               aria-label="Filter by status"
               value={status}
@@ -297,7 +294,7 @@ export default function OrganizerMovies() {
             </Select>
           </div>
           {languages.length > 1 ? (
-            <div className="w-full min-[420px]:w-auto min-[420px]:flex-1 sm:w-40 sm:flex-none">
+            <div className="w-full min-[26.25em]:w-auto min-[26.25em]:flex-1 sm:w-40 sm:flex-none">
               <Select
                 aria-label="Filter by language"
                 value={language}
@@ -332,7 +329,7 @@ export default function OrganizerMovies() {
             onRetry={() => moviesQ.refetch()}
           />
         ) : moviesQ.isLoading ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <div
                 key={i}
@@ -366,7 +363,7 @@ export default function OrganizerMovies() {
             }
           />
         ) : view === 'grid' ? (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {paged.map((f, i) => (
               <FilmCard key={f.movie.id} f={f} onStatus={onStatus} priority={i < 3} />
             ))}
@@ -380,7 +377,7 @@ export default function OrganizerMovies() {
         )}
         {visible.length > paged.length ? (
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <p className="text-caption tabular-nums text-text-muted">
+            <p className="text-brand-meta tabular-nums text-text-muted">
               Showing {paged.length} of {visible.length}
             </p>
             <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>

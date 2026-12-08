@@ -89,7 +89,7 @@ export default function BillingSubscriptionsPage() {
       render: (r) => (
         <span className="inline-flex flex-wrap items-center gap-1">
           <SubscriptionStatusBadge status={r.status} />
-          {!r.current && <span className="text-caption text-text-muted">Past</span>}
+          {!r.current && <span className="text-brand-meta text-text-muted">Past</span>}
         </span>
       ),
     },
@@ -124,7 +124,7 @@ export default function BillingSubscriptionsPage() {
         description="Which plan each organization is on. Open one to give a trial, credits or a feature."
       />
       <Card padding="md">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Input
             label="Search"
             placeholder="Organization name or id"
@@ -171,7 +171,7 @@ export default function BillingSubscriptionsPage() {
               setPage(1);
             }}
           />
-          <label className="flex items-center gap-2 self-end pb-2 text-sm text-text-secondary">
+          <label className="flex items-center gap-2 self-end pb-2 text-brand-ui text-text-secondary">
             <input
               type="checkbox"
               checked={currentOnly}
@@ -207,7 +207,7 @@ export default function BillingSubscriptionsPage() {
         />
         {data && (
           <div className="mt-4 space-y-3">
-            <p className="text-caption text-text-muted">{data.total} in all.</p>
+            <p className="text-brand-meta text-text-muted">{data.total} in all.</p>
             <Pagination page={data.page} totalPages={totalPages} onChange={setPage} />
           </div>
         )}

@@ -57,7 +57,7 @@ export function PosterPicker({
 
   return (
     <div className="space-y-2">
-      <p className="text-[0.8125rem] font-medium text-text-secondary">Poster</p>
+      <p className="text-brand-meta font-medium text-text-secondary">Poster</p>
       <div className="flex items-start gap-4">
         <div className="relative w-24 shrink-0">
           <ImageFrame
@@ -92,11 +92,11 @@ export function PosterPicker({
           >
             {src ? 'Change poster' : 'Add poster'}
           </Button>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             JPG, PNG or WebP from your computer. A tall picture (2 by 3) fits best.
           </p>
           {shown ? (
-            <p role="alert" className="text-caption text-status-error">
+            <p role="alert" className="text-brand-meta text-status-error">
               {shown}
             </p>
           ) : null}
@@ -104,7 +104,7 @@ export function PosterPicker({
       </div>
       {linkField ? (
         <details className="group">
-          <summary className="cursor-pointer text-caption font-medium text-text-secondary hover:text-text-primary">
+          <summary className="cursor-pointer text-brand-meta font-medium text-text-secondary hover:text-text-primary">
             Use a link to an image instead
           </summary>
           <div className="mt-2">{linkField}</div>

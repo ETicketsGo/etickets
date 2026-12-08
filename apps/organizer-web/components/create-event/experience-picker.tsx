@@ -33,10 +33,10 @@ export function ExperiencePicker({
 }) {
   return (
     <fieldset>
-      <legend className="mb-3 text-ui font-semibold text-text-primary">
+      <legend className="mb-3 text-brand-ui font-semibold text-text-primary">
         Choose an experience to get started
       </legend>
-      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4">
         {EXPERIENCES.map((e, i) => {
           const checked = value === e.id;
           return (
@@ -84,13 +84,13 @@ export function ExperiencePicker({
                 </span>
                 <span
                   id={`exp-${e.id}-desc`}
-                  className="mt-0.5 block text-caption text-text-secondary"
+                  className="mt-0.5 block text-brand-meta text-text-secondary"
                 >
                   {e.description}
                 </span>
                 <span
                   id={`exp-${e.id}-sets`}
-                  className="mt-2 flex items-start gap-1.5 text-caption font-medium text-text-primary sm:mt-auto sm:pt-3"
+                  className="mt-2 flex items-start gap-1.5 text-brand-meta font-medium text-text-primary sm:mt-auto sm:pt-3"
                 >
                   <CircleCheck
                     aria-hidden="true"

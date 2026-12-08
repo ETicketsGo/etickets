@@ -103,7 +103,7 @@ export default function HelpCenterPage() {
           </div>
 
           {/* Quick actions */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Link
               href="/help/contact"
               className="flex flex-col rounded-brand-card border border-brand-line bg-brand-surface p-5 transition-colors hover:border-brand-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-focus focus-visible:ring-offset-2 focus-visible:ring-offset-brand-canvas"

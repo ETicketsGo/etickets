@@ -112,7 +112,7 @@ export function ImageLightbox({
       className="fixed inset-0 z-[80] flex flex-col bg-black/95 text-white"
     >
       <div className="flex items-center justify-between gap-3 px-4 py-3" onClick={stop}>
-        <p className="min-w-0 truncate text-sm">
+        <p className="min-w-0 truncate text-brand-ui">
           <span className="font-medium">{title}</span>
           {count > 1 && (
             <span className="ml-2 tabular-nums text-white/70" aria-live="polite">

@@ -120,7 +120,7 @@ export default function PaymentConfigPage() {
           <Card
             title="Providers"
             action={
-              <span className="text-xs text-text-muted">
+              <span className="text-brand-label text-text-muted">
                 Enable a real provider only with valid credentials — production fails closed.
               </span>
             }
@@ -184,18 +184,18 @@ function ValidationBanner({ data }: { data: PaymentConfigOverview }) {
   const { validation } = data;
   if (validation.ok && validation.issues.length === 0) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-status-success/30 bg-status-success/8 px-4 py-3 text-sm text-status-success">
+      <div className="flex items-center gap-2 rounded-lg border border-status-success/30 bg-status-success/8 px-4 py-3 text-brand-ui text-status-success">
         <CheckCircle2 className="h-4 w-4" /> Configuration is valid for {data.env}.
       </div>
     );
   }
   return (
     <div className="space-y-2 rounded-lg border border-status-warning/30 bg-status-warning/8 px-4 py-3">
-      <div className="flex items-center gap-2 text-sm font-medium text-status-warning">
+      <div className="flex items-center gap-2 text-brand-ui font-medium text-status-warning">
         <AlertTriangle className="h-4 w-4" />
         {validation.ok ? 'Warnings' : 'Configuration is invalid'} for {data.env}
       </div>
-      <ul className="space-y-1 text-xs text-text-secondary">
+      <ul className="space-y-1 text-brand-label text-text-secondary">
         {validation.issues.map((issue, i) => (
           <li key={i}>
             <Badge tone={issue.severity === 'ERROR' ? 'error' : 'warning'}>{issue.severity}</Badge>{' '}
@@ -238,10 +238,10 @@ function ProvidersTable({
             <strong className="text-text-primary">{r.provider}</strong>
             <Badge tone={modeTone(r.mode)}>{r.mode}</Badge>
           </div>
-          <p className="break-all text-caption text-text-muted">
+          <p className="break-all text-brand-meta text-text-muted">
             Public key: {r.publicKey ?? 'not set'}
           </p>
-          <p className="break-all text-caption text-text-muted">
+          <p className="break-all text-brand-meta text-text-muted">
             Secret: {r.secretKeyRef ?? 'not set'}
           </p>
         </div>
@@ -295,7 +295,7 @@ function ProvidersTable({
  */
 function PriorityNote({ priority }: { priority: number }) {
   return (
-    <p className="text-caption text-text-muted" title="The lowest number is tried first.">
+    <p className="text-brand-meta text-text-muted" title="The lowest number is tried first.">
       Priority {priority} · lowest first
     </p>
   );
@@ -320,7 +320,7 @@ function RoutesTable({
           <p className="text-text-primary">
             {r.country} · {r.currency} · {r.method}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Goes to <strong className="font-medium text-text-secondary">{r.provider}</strong>
             {r.failoverProvider ? `, or ${r.failoverProvider} if that fails` : ', with no failover'}
           </p>
@@ -430,7 +430,7 @@ function ProviderDialog({
       }
     >
       <div className="space-y-3">
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 text-brand-ui">
           <input
             type="checkbox"
             checked={form.enabled}
@@ -490,7 +490,7 @@ function ProviderDialog({
             onChange={(e) => setForm({ ...form, maxRetries: Number(e.target.value) })}
           />
         </div>
-        <p className="text-xs text-text-muted">
+        <p className="text-brand-label text-text-muted">
           Store secret <em>references</em> (a path in the secret manager), never raw secret values.
         </p>
       </div>
@@ -593,7 +593,7 @@ function RouteDialog({
             value={form.priority}
             onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}
           />
-          <label className="mt-6 flex items-center gap-2 text-sm">
+          <label className="mt-6 flex items-center gap-2 text-brand-ui">
             <input
               type="checkbox"
               checked={form.active}
@@ -602,7 +602,7 @@ function RouteDialog({
             Active
           </label>
         </div>
-        <p className="text-xs text-text-muted">
+        <p className="text-brand-label text-text-muted">
           Use <code>*</code> as a wildcard. The most specific active route wins.
         </p>
       </div>
@@ -698,7 +698,7 @@ function LiveReadinessCard() {
   });
   const r = readiness.data;
   const Row = ({ passed, label, detail }: { passed: boolean; label: string; detail?: string }) => (
-    <li className="flex items-start gap-2 text-sm">
+    <li className="flex items-start gap-2 text-brand-ui">
       {passed ? (
         <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" />
       ) : (
@@ -707,7 +707,7 @@ function LiveReadinessCard() {
       {/* A detail can be one long secret path; it wraps instead of widening the page. */}
       <span className="min-w-0 break-words">
         <span className={passed ? '' : 'text-status-error'}>{label}</span>
-        {detail && <span className="text-xs text-text-muted"> - {detail}</span>}
+        {detail && <span className="text-brand-label text-text-muted"> - {detail}</span>}
       </span>
     </li>
   );
@@ -729,7 +729,7 @@ function LiveReadinessCard() {
           </ul>
           {r.providers.map((p) => (
             <div key={p.provider}>
-              <p className="mb-1 text-xs font-medium text-text-muted">
+              <p className="mb-1 text-brand-label font-medium text-text-muted">
                 {p.provider} {p.ok ? '✓' : '✗'}
               </p>
               <ul className="space-y-1 pl-2">
@@ -739,7 +739,7 @@ function LiveReadinessCard() {
               </ul>
             </div>
           ))}
-          <p className="text-xs text-text-muted">
+          <p className="text-brand-label text-text-muted">
             Never exposes secrets — booleans only. Production only becomes live when every check is
             green.
           </p>
@@ -767,21 +767,21 @@ function LegalEntitiesCard() {
           <p className="text-text-primary">
             {r.legalName} <span className="text-text-muted">({r.country})</span>
           </p>
-          <p className="text-caption text-text-muted">Short form: {r.shortName}</p>
-          <p className="text-caption text-text-muted">{r.publicLine}</p>
+          <p className="text-brand-meta text-text-muted">Short form: {r.shortName}</p>
+          <p className="text-brand-meta text-text-muted">{r.publicLine}</p>
         </div>
       ),
     },
     {
       key: 'usedFor',
       header: 'Named on',
-      render: (r) => <p className="text-caption text-text-secondary">{r.usedFor}</p>,
+      render: (r) => <p className="text-brand-meta text-text-secondary">{r.usedFor}</p>,
     },
     {
       key: 'record',
       header: 'Company record',
       render: (r) => (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Registered office: {r.registeredOffice}. Company ID: {r.companyId}. Tax ID: {r.taxId}.
         </p>
       ),
@@ -790,7 +790,7 @@ function LegalEntitiesCard() {
   return (
     <Card
       title="Operating entities"
-      action={<span className="text-xs text-text-muted">Read-only. Set in code.</span>}
+      action={<span className="text-brand-label text-text-muted">Read-only. Set in code.</span>}
     >
       <div data-testid="legal-entities">
         <DataTable
@@ -799,7 +799,7 @@ function LegalEntitiesCard() {
           rowKey={(r) => r.legalName}
           mobile="cards"
         />
-        <p className="mt-3 text-caption text-text-muted">
+        <p className="mt-3 text-brand-meta text-text-muted">
           A public page with no market selected says: {NEUTRAL_LINE}
         </p>
       </div>

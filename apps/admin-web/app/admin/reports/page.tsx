@@ -137,7 +137,7 @@ function Section<T>({
   if (query.isLoading) {
     return (
       <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading report">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-24 w-full" />
           ))}
@@ -162,7 +162,7 @@ function Section<T>({
 /** Four figures in a row: two across on a tablet, one on a phone. */
 function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2 | 3 | 4 }) {
   const lg = cols === 4 ? 'xl:grid-cols-4' : cols === 3 ? 'lg:grid-cols-3' : '';
-  return <div className={`grid gap-4 sm:grid-cols-2 ${lg}`}>{children}</div>;
+  return <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${lg}`}>{children}</div>;
 }
 
 /**
@@ -246,7 +246,7 @@ function currencyLabel(currency: string): string {
 */
 function CurrencyHeading({ currency }: { currency: string }) {
   return (
-    <h3 className="flex items-center gap-2 text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
+    <h3 className="flex items-center gap-2 text-brand-eyebrow uppercase text-text-muted">
       <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-action-primary" />
       {currencyLabel(currency)}
     </h3>
@@ -283,13 +283,13 @@ function MarketCard({ row }: { row: MarketRevenueRow }) {
         refundsMinor={row.refundsMinor}
         netMinor={row.netMinor}
       />
-      <p className="mt-4 text-caption tabular-nums text-text-muted">
+      <p className="mt-4 text-brand-meta tabular-nums text-text-muted">
         {row.bookings.toLocaleString()} booking{row.bookings === 1 ? '' : 's'} -{' '}
         {row.organizers.toLocaleString()} organizer{row.organizers === 1 ? '' : 's'} -{' '}
         {row.events.toLocaleString()} event{row.events === 1 ? '' : 's'}
       </p>
       {!row.configured && (
-        <p className="mt-2 text-caption text-status-warning">
+        <p className="mt-2 text-brand-meta text-status-warning">
           A venue here holds a country the platform has no currency, payment routing or fee
           configuration for. Check the venue address.
         </p>
@@ -311,7 +311,7 @@ function ByMarketSection({ range }: { range: ReportRange }) {
         return (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-ui text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 {trading.length === 0
                   ? 'No market sold a ticket in this range.'
                   : `Selling in ${trading.length} of ${MARKETS.length} configured market${
@@ -336,7 +336,7 @@ function ByMarketSection({ range }: { range: ReportRange }) {
                   {idle.map((m) => (
                     <li
                       key={`${m.country}:${m.currency}`}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-ui"
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-brand-ui"
                     >
                       <span className="font-medium text-text-primary">{m.country}</span>
                       <StatusPill tone="neutral" size="sm">
@@ -416,7 +416,7 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
       render: (o) => (
         <div className="min-w-0 space-y-0.5">
           <p className="font-medium text-text-primary">{o.organizationName}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {o.currency} - {o.bookings.toLocaleString()} booking{o.bookings === 1 ? '' : 's'}
           </p>
         </div>
@@ -493,7 +493,7 @@ function SettlementSection() {
       render: (o) => (
         <div className="space-y-0.5">
           <p className="font-semibold text-text-primary">{money(o.outstandingMinor, o.currency)}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {o.outstandingCount} open payout{o.outstandingCount === 1 ? '' : 's'}
           </p>
         </div>
@@ -508,7 +508,7 @@ function SettlementSection() {
       render: (o) => (
         <div className="space-y-0.5">
           <p>{money(o.paidMinor, o.currency)}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {o.paidCount} settled payout{o.paidCount === 1 ? '' : 's'}
           </p>
         </div>
@@ -599,12 +599,12 @@ function RefundsSection({ range }: { range: ReportRange }) {
                     tile="rose"
                   />
                 </StatGrid>
-                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                   <Card title={`By status - ${c.currency}`}>
                     {c.byStatus.length === 0 ? (
                       <EmptyState title="No refunds in this range" compact />
                     ) : (
-                      <ul className="divide-y divide-border text-ui">
+                      <ul className="divide-y divide-border text-brand-ui">
                         {c.byStatus.map((s) => (
                           <li
                             key={s.status}
@@ -739,7 +739,7 @@ function TaxTables({ c }: { c: TaxBlock }) {
       render: (p) => (
         <div className="min-w-0 space-y-0.5">
           <p className="font-medium text-text-primary">{p.region ?? 'State not set'}</p>
-          <p className="text-caption text-text-muted">{p.country ?? 'Country not set'}</p>
+          <p className="text-brand-meta text-text-muted">{p.country ?? 'Country not set'}</p>
         </div>
       ),
     },
@@ -818,7 +818,7 @@ function TaxSection({ range }: { range: ReportRange }) {
         <div className="space-y-6">
           <div
             role="note"
-            className="flex items-start gap-3 rounded-lg border border-border bg-tint-warning p-4 text-ui"
+            className="flex items-start gap-3 rounded-lg border border-border bg-tint-warning p-4 text-brand-ui"
           >
             <Landmark className="mt-0.5 h-5 w-5 shrink-0 text-status-warning" aria-hidden />
             <div>
@@ -875,7 +875,7 @@ function TaxSection({ range }: { range: ReportRange }) {
                 </StatGrid>
                 <TaxTables c={c} />
                 <Card title={`Sales in this range - ${c.currency}`}>
-                  <p className="mb-4 text-ui text-text-secondary">
+                  <p className="mb-4 text-brand-ui text-text-secondary">
                     Bookings confirmed in this range, before refunds. For context only: the tax
                     above is read from the documents, not from these figures.
                   </p>
@@ -920,7 +920,7 @@ function TopExperiencesSection({ range }: { range: ReportRange }) {
       render: (e) => (
         <div className="min-w-0 space-y-0.5">
           <p className="font-medium text-text-primary">{e.movieTitle ?? e.title}</p>
-          <p className="text-caption text-text-muted">{titleCase(e.experienceType)}</p>
+          <p className="text-brand-meta text-text-muted">{titleCase(e.experienceType)}</p>
         </div>
       ),
     },
@@ -986,7 +986,7 @@ function GrowthSection({ range }: { range: ReportRange }) {
                 tile="teal"
               />
             </StatGrid>
-            <div className="grid gap-5 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <Card title="New bookings by day">
                 <DayColumns
                   label="New bookings by day"
@@ -1063,7 +1063,7 @@ function PaymentHealthSection({ range }: { range: ReportRange }) {
             )}
           </StatGrid>
           <Card title="By provider">
-            <ul className="divide-y divide-border text-ui">
+            <ul className="divide-y divide-border text-brand-ui">
               {d.providers.map((p) => (
                 <li
                   key={p.provider}
@@ -1154,12 +1154,8 @@ export default function AdminReports() {
       <TabPanel tabsId={TABS_ID} value={tab} selected={tab} className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
-              {current.group}
-            </p>
-            <h2 className="font-display text-headline font-bold text-text-primary">
-              {current.label}
-            </h2>
+            <p className="text-brand-eyebrow uppercase text-text-muted">{current.group}</p>
+            <h2 className="font-brand-display text-brand-d3 text-text-primary">{current.label}</h2>
           </div>
           {rangeApplies ? (
             <SegmentedControl
@@ -1169,7 +1165,7 @@ export default function AdminReports() {
               onChange={choosePreset}
             />
           ) : (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Settlement is a position today, so it has no date range.
             </p>
           )}

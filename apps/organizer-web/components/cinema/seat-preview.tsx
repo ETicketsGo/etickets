@@ -43,7 +43,7 @@ export function SeatPreview({ map }: { map: LiveSeatMap }) {
               {si > 0 ? <div className="h-1.5" /> : null}
               {section.rows.map((row) => (
                 <div key={row.label} className="flex items-center gap-[3px]">
-                  <span className="w-4 shrink-0 text-right text-[0.5625rem] font-medium tabular-nums text-text-muted">
+                  <span className="w-4 shrink-0 text-right text-brand-label font-medium tabular-nums text-text-muted">
                     {row.label}
                   </span>
                   {row.seats.map((seat) => {
@@ -76,7 +76,7 @@ export function SeatPreview({ map }: { map: LiveSeatMap }) {
           ))}
         </div>
       </div>
-      <figcaption className="flex flex-wrap gap-x-3 gap-y-1 text-micro text-text-secondary">
+      <figcaption className="flex flex-wrap gap-x-3 gap-y-1 text-brand-label text-text-secondary">
         {map.categories.map((c) => (
           <span key={c.id} className="inline-flex items-center gap-1.5">
             <span

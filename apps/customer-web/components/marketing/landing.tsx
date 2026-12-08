@@ -51,7 +51,7 @@ export function MarketingLanding() {
       <div className="relative overflow-hidden border-b border-brand-line">
         {/* Tighter above and below the fold on a phone; unchanged from `sm` up. */}
         <Container className="pb-10 pt-10 sm:pb-24 sm:pt-24">
-          <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
             <div>
               <Eyebrow>Ticketing platform</Eyebrow>
               <h1 className="mt-3 text-balance font-brand-display text-brand-hero text-brand-ink">
@@ -150,7 +150,7 @@ export function MarketingLanding() {
       {/* ── Organizer + Customer benefits ── */}
       <Section className="border-b border-brand-line">
         <Container>
-          <div className="grid gap-12 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-2">
             <div className="rounded-brand-card border border-brand-line bg-brand-surface p-8">
               <Eyebrow>For organizers</Eyebrow>
               <h3 className="mt-4 font-brand-display text-brand-d3 text-brand-ink">
@@ -190,7 +190,7 @@ export function MarketingLanding() {
       {/* ── Offline highlight ── */}
       <Section className="border-b border-brand-line bg-brand-sunken">
         <Container>
-          <div className="grid items-center gap-12 lg:grid-cols-2">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-2">
             <div>
               <Eyebrow>Never miss a scan</Eyebrow>
               <h2 className="mt-3 font-brand-display text-brand-d2 text-brand-ink">

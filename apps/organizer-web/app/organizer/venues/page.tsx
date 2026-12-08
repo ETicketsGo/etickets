@@ -85,7 +85,7 @@ function SpaceRow({ space }: { space: VenueSpace }) {
           >
             {space.name}
           </Link>
-          <p className="break-words text-caption text-text-muted [overflow-wrap:anywhere]">
+          <p className="break-words text-brand-meta text-text-muted [overflow-wrap:anywhere]">
             {spaceKindLabel(space)}
             {space.status === 'INACTIVE' ? ' · Out of use' : ''}
           </p>
@@ -95,7 +95,7 @@ function SpaceRow({ space }: { space: VenueSpace }) {
         What it can SELL, not what it is. "No seating plan yet" tells an organizer why their
         space cannot offer a numbered seat, which a status badge never did.
       */}
-      <span className="text-caption font-medium text-text-secondary">
+      <span className="text-brand-meta font-medium text-text-secondary">
         {spaceCapabilityLabel(space)}
       </span>
       {/*
@@ -111,7 +111,7 @@ function SpaceRow({ space }: { space: VenueSpace }) {
             <li
               key={l.id}
               data-testid="space-layout"
-              className="flex items-center gap-2 text-caption text-text-secondary"
+              className="flex items-center gap-2 text-brand-meta text-text-secondary"
             >
               <span aria-hidden className="h-1 w-1 shrink-0 rounded-full bg-text-muted" />
               <span className="font-medium text-text-primary">{l.name}</span>
@@ -302,7 +302,7 @@ export default function VenuesPage() {
       */}
       {!doesFilmBusiness && (
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             <span className="font-medium text-text-primary">Showing films?</span> Add a movie and
             your screens become showtimes, with seat maps and film listings.{' '}
             <Link
@@ -319,7 +319,9 @@ export default function VenuesPage() {
 
       {failed && !loading && (
         <Card>
-          <p className="text-sm text-text-secondary">We couldn’t load this. Please try again.</p>
+          <p className="text-brand-ui text-text-secondary">
+            We couldn’t load this. Please try again.
+          </p>
           <Button
             variant="outline"
             className="mt-3"
@@ -335,7 +337,7 @@ export default function VenuesPage() {
 
       {!loading && !failed && grouped.venues.length === 0 && grouped.orphans.length === 0 && (
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             No venues yet. Add the hall, theatre or ground where your events take place — you pick
             one for every event you create. If you sell numbered seats, add a space inside it and
             draw the seating plan there.
@@ -349,7 +351,7 @@ export default function VenuesPage() {
         of every card empty; the cards are independent, so nothing is lost by reading them
         across as well as down. Narrower than that, it stays one column.
       */}
-      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[1360px]:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 min-[85em]:grid-cols-2">
         {!loading &&
           !failed &&
           grouped.venues.map(({ venue, spaces: inside, seatedCount }) => {
@@ -379,20 +381,20 @@ export default function VenuesPage() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                      <h3 className="min-w-0 break-words font-display text-title font-semibold text-text-primary [overflow-wrap:anywhere]">
+                      <h3 className="min-w-0 break-words font-brand-display text-brand-title font-semibold text-text-primary [overflow-wrap:anywhere]">
                         {venue.name}
                       </h3>
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="!h-8 shrink-0 !px-2.5 !text-caption"
+                        className="!h-8 shrink-0 !px-2.5 !text-brand-meta"
                         onClick={() => openEdit(venue)}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden />
                         Edit venue
                       </Button>
                     </div>
-                    <p className="mt-0.5 flex min-w-0 items-start gap-1.5 text-caption text-text-secondary">
+                    <p className="mt-0.5 flex min-w-0 items-start gap-1.5 text-brand-meta text-text-secondary">
                       <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
                       <span className="min-w-0 break-words">{venueAddressLine(venue)}</span>
                     </p>
@@ -433,7 +435,7 @@ export default function VenuesPage() {
                       stadium terrace sells fine without one - so this states the consequence
                       and lets the organizer decide, instead of reading as something undone.
                     */
-                    <p className="text-caption text-text-secondary">
+                    <p className="text-brand-meta text-text-secondary">
                       No spaces here yet. Add a cinema screen, a hall, an arena or a standing floor.
                     </p>
                   )}
@@ -458,7 +460,7 @@ export default function VenuesPage() {
 
       {!loading && !failed && grouped.orphans.length > 0 && (
         <Card title="Spaces not linked to a venue">
-          <p className="mb-3 text-caption text-text-secondary">
+          <p className="mb-3 text-brand-meta text-text-secondary">
             These work, and their events still sell. Linking them to a venue keeps the public
             listing’s address and city right.
           </p>
@@ -507,7 +509,7 @@ export default function VenuesPage() {
           {clockChanging && editing ? (
             <p
               data-testid="venue-clock-change"
-              className="rounded-md border border-border bg-background-subtle p-3 text-caption text-text-secondary"
+              className="rounded-md border border-border bg-background-subtle p-3 text-brand-meta text-text-secondary"
             >
               You are moving this venue from {zoneInWords(editing.timezone)} to{' '}
               {zoneInWords(where.timezone)}. Sessions here that have not sold keep their local start
@@ -543,7 +545,7 @@ export default function VenuesPage() {
               ref={(el) => el?.scrollIntoView({ block: 'nearest' })}
               role="alert"
               data-testid="venue-save-error"
-              className="rounded-md border border-status-error/40 bg-status-error/10 p-3 text-sm text-text-primary"
+              className="rounded-md border border-status-error/40 bg-status-error/10 p-3 text-brand-ui text-text-primary"
             >
               {saveError}
             </p>

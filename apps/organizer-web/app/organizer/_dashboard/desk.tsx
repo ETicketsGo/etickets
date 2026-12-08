@@ -913,7 +913,7 @@ export function DeskOverviewSkeleton() {
         <div className="h-8 w-48 rounded-brand-control bg-brand-sunken" />
       </div>
       <div className={`h-[13.5rem] md:h-[8.5rem] ${block}`} />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className={`h-80 ${block}`} />
         <div className={`h-64 ${block}`} />
       </div>

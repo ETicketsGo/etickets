@@ -92,7 +92,7 @@ function Facts({ session: s }: { session: CalendarSession }) {
     <>
       <CalendarFact icon={CalendarClock} label="When (venue time)">
         <p className="font-medium text-text-primary">{when}</p>
-        <p className="mt-0.5 text-caption text-text-muted">
+        <p className="mt-0.5 text-brand-meta text-text-muted">
           {s.zoneKnown
             ? zoneLabel(s.zone, new Date(s.startsAt))
             : `This venue has no time zone set, so this is your browser's zone: ${zoneLabel(

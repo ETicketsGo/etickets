@@ -146,7 +146,7 @@ export default function LiveOperationsPage() {
       <Card>
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label htmlFor="ops-date" className="mb-1 block text-sm font-medium">
+            <label htmlFor="ops-date" className="mb-1 block text-brand-ui font-medium">
               Date
             </label>
             <Input
@@ -159,7 +159,7 @@ export default function LiveOperationsPage() {
               }}
             />
           </div>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Local times at the cinema ({timezone}). Updates every {POLL_MS / 1000}s
             {boardQ.data ? ` · last read ${freshness(new Date().toISOString(), now)}` : ''}.
           </p>
@@ -183,18 +183,18 @@ export default function LiveOperationsPage() {
               return (
                 <Card key={s.sessionId}>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <span className="w-16 font-mono text-sm tabular-nums">
+                    <span className="w-16 font-mono text-brand-ui tabular-nums">
                       {formatLocalTime(s.startsAt, timezone)}
                     </span>
                     <span className="min-w-[10rem] flex-1 font-medium">
                       {s.movieTitle ?? 'Untitled'}
                     </span>
-                    <span className="text-sm text-text-muted">{s.screenName ?? '—'}</span>
+                    <span className="text-brand-ui text-text-muted">{s.screenName ?? '—'}</span>
                     {live ? <Badge tone="success">On now</Badge> : null}
                     <Badge tone={occupancyTone(s.occupancyPercent)}>
                       {occupancyLabel(s.occupancyPercent)} full
                     </Badge>
-                    <span className="text-sm text-text-muted">
+                    <span className="text-brand-ui text-text-muted">
                       {s.sold} sold · {s.held} held · {s.blocked} withheld
                     </span>
                     <Button
@@ -257,7 +257,10 @@ export default function LiveOperationsPage() {
 /** The counts a duty manager reads at a glance. Every one of them server-computed. */
 function ShowMetrics({ snapshot: s }: { snapshot: OccupancySnapshot }) {
   return (
-    <section aria-label="Show metrics" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <section
+      aria-label="Show metrics"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+    >
       <MetricCard label="Sold" value={String(s.sold)} />
       <MetricCard label="Held" value={String(s.held)} />
       <MetricCard label="Available" value={String(s.available)} />

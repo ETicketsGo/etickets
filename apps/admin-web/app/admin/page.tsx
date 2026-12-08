@@ -278,7 +278,7 @@ export default function AdminDashboard() {
       {!ready && <OverviewSkeleton />}
 
       <div hidden={!ready} className="space-y-6">
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0 space-y-6">
             {/*
             The work first, the measurements after. Everything below this answers "how is the
@@ -291,7 +291,7 @@ export default function AdminDashboard() {
 
             {!mayReadFigures && (
               <SectionCard title="Platform figures">
-                <p className="text-sm text-text-secondary">
+                <p className="text-brand-ui text-text-secondary">
                   Your duties do not include reading platform figures, so the money and booking
                   numbers are not shown. Your queues are above.
                 </p>
@@ -330,10 +330,10 @@ export default function AdminDashboard() {
             className="flex min-h-[3.25rem] w-full items-center gap-3 rounded-lg border border-border bg-background-surface px-4 py-2.5 text-left shadow-xs transition-colors duration-150 hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background-canvas motion-reduce:transition-none xl:hidden"
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-ui font-semibold text-text-primary">
+              <span className="block text-brand-ui font-semibold text-text-primary">
                 {figuresOpen ? 'Hide platform figures' : 'Show platform figures'}
               </span>
-              <span className="block text-caption text-text-muted">
+              <span className="block text-brand-meta text-text-muted">
                 How the platform is doing, and figures by market
               </span>
             </span>
@@ -370,14 +370,14 @@ export default function AdminDashboard() {
                       role="group"
                       aria-label="Market"
                     >
-                      <span className="text-caption text-text-muted">Showing figures for</span>
+                      <span className="text-brand-meta text-text-muted">Showing figures for</span>
                       {markets.map((m) => (
                         <button
                           key={m.currency}
                           type="button"
                           onClick={() => setCurrency(m.currency)}
                           aria-pressed={m.currency === market?.currency}
-                          className={`rounded-full border px-3 py-1 text-caption font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`rounded-full border px-3 py-1 text-brand-meta font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             m.currency === market?.currency
                               ? 'border-action-primary bg-tint-primary text-action-primary'
                               : 'border-border text-text-secondary hover:bg-background-subtle hover:text-text-primary'
@@ -441,12 +441,12 @@ export default function AdminDashboard() {
                 role="region"
                 aria-label="Figures by market"
               >
-                <table className="w-full text-left text-ui">
+                <table className="w-full text-left text-brand-ui">
                   <caption className="sr-only">
                     Money, bookings and payment failures for each market
                   </caption>
                   <thead>
-                    <tr className="border-b border-border text-micro uppercase tracking-wide text-text-muted">
+                    <tr className="border-b border-border text-brand-eyebrow uppercase text-text-muted">
                       <th scope="col" className="whitespace-nowrap py-2.5 pr-4 font-semibold">
                         Market
                       </th>
@@ -545,7 +545,7 @@ export default function AdminDashboard() {
 function OverviewSkeleton() {
   return (
     <div
-      className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]"
+      className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]"
       role="status"
       aria-busy="true"
       aria-label="Loading the overview"

@@ -88,7 +88,7 @@ export function CashReturnsList({
       render: (r) => (
         <div>
           <p className="font-medium text-text-primary">{r.buyerName}</p>
-          <p className="font-mono text-caption text-text-muted">{r.reference ?? r.bookingId}</p>
+          <p className="font-mono text-brand-meta text-text-muted">{r.reference ?? r.bookingId}</p>
         </div>
       ),
     },
@@ -100,7 +100,7 @@ export function CashReturnsList({
             render: (r: CashReturnRow) => (
               <div>
                 <p className="text-text-primary">{r.eventTitle}</p>
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   {timeAtVenue(r.startsAt, { timezone: r.timezone ?? null })}
                 </p>
               </div>
@@ -118,7 +118,7 @@ export function CashReturnsList({
             {money(r.amountMinor, r.currency)}
           </span>
           {r.creditNote ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Receipt reversed by credit note{' '}
               {can.financials ? (
                 <button
@@ -146,7 +146,7 @@ export function CashReturnsList({
       mobileLabel: 'Given back',
       render: (r) =>
         r.returnedAt ? (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Given back {timeAtVenue(r.returnedAt, { timezone: r.timezone ?? null })}
             {r.returnedBy ? ` by ${r.returnedBy}` : ''}
           </p>
@@ -165,7 +165,7 @@ export function CashReturnsList({
 
   return (
     <div className="space-y-2">
-      <p className="text-[0.9375rem] text-text-secondary" role="status">
+      <p className="text-brand-control text-text-secondary" role="status">
         {owed.length === 0
           ? rows.length === 0
             ? 'No cash to give back.'

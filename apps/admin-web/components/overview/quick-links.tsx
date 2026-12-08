@@ -84,12 +84,12 @@ export function QuickLinks({ capabilities }: { capabilities: ReadonlySet<string>
   return (
     <SectionCard title="Go to">
       {/* Two across a phone held sideways; one in the tablet's half column and the side column. */}
-      <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-1">
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-1">
         {links.map((l) => (
           <li key={l.href}>
             <Link
               href={l.href}
-              className={`group flex items-center gap-3 rounded-md border border-transparent px-3 py-2.5 text-ui font-semibold transition-[filter,box-shadow] duration-150 hover:shadow-xs hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tileClasses(l.tone)}`}
+              className={`group flex items-center gap-3 rounded-md border border-transparent px-3 py-2.5 text-brand-ui font-semibold transition-[filter,box-shadow] duration-150 hover:shadow-xs hover:brightness-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tileClasses(l.tone)}`}
             >
               <l.icon className="h-4 w-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1 truncate">{l.label}</span>

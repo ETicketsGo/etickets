@@ -118,27 +118,27 @@ export function LayoutTemplateGallery({
           />
         )}
         <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <span className="text-sm font-semibold text-text-primary">{option.label}</span>
+          <span className="text-brand-ui font-semibold text-text-primary">{option.label}</span>
           {capacity ? (
             <span
-              className={`text-caption tabular-nums ${on ? 'text-text-primary' : 'text-text-secondary'}`}
+              className={`text-brand-meta tabular-nums ${on ? 'text-text-primary' : 'text-text-secondary'}`}
             >
               {capacity}
             </span>
           ) : null}
         </span>
         <span
-          className={`text-caption leading-snug ${on ? 'text-text-primary' : 'text-text-muted'}`}
+          className={`text-brand-meta leading-snug ${on ? 'text-text-primary' : 'text-text-muted'}`}
         >
           {option.sentence}
         </span>
         {size?.warning ? (
-          <span className="text-caption font-medium leading-snug text-text-primary">
+          <span className="text-brand-meta font-medium leading-snug text-text-primary">
             {size.warning}
           </span>
         ) : null}
         <span
-          className={`mt-auto text-caption font-medium ${on ? 'text-text-primary' : 'text-text-secondary'}`}
+          className={`mt-auto text-brand-meta font-medium ${on ? 'text-text-primary' : 'text-text-secondary'}`}
         >
           {STYLE_TAG[option.style]}
         </span>
@@ -149,7 +149,7 @@ export function LayoutTemplateGallery({
   return (
     <div className="space-y-3">
       {outlinesQ.isError ? (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           We could not load the template pictures. You can still choose one.
         </p>
       ) : null}
@@ -163,7 +163,7 @@ export function LayoutTemplateGallery({
       </div>
       {more.length > 0 ? (
         <details className="rounded-lg border border-border">
-          <summary className="cursor-pointer select-none px-3 py-2 text-caption font-medium text-text-secondary">
+          <summary className="cursor-pointer select-none px-3 py-2 text-brand-meta font-medium text-text-secondary">
             More venue shapes ({more.length})
           </summary>
           <div className="grid grid-cols-1 gap-3 border-t border-border p-3 sm:grid-cols-2">

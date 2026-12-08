@@ -106,7 +106,7 @@ export function AccountMenu({ onSignOut }: { onSignOut: () => void }) {
       >
         <span
           aria-hidden
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-action text-[0.75rem] font-semibold text-brand-on-action"
+          className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-action text-brand-label font-semibold text-brand-on-action"
         >
           {initials ?? <User className="h-4 w-4" />}
         </span>

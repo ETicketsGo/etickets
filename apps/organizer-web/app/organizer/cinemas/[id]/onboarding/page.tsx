@@ -85,7 +85,7 @@ export default function CinemaOnboardingPage() {
       ) : (
         <>
           <Card>
-            <p className="text-sm" role="status" aria-live="polite">
+            <p className="text-brand-ui" role="status" aria-live="polite">
               <span className="font-medium">
                 {done} of {steps.length} steps complete.
               </span>{' '}
@@ -109,7 +109,7 @@ export default function CinemaOnboardingPage() {
                       data-level={level}
                     >
                       <span
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-background-subtle text-caption font-semibold tabular-nums"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-background-subtle text-brand-meta font-semibold tabular-nums"
                         aria-hidden
                       >
                         {index + 1}
@@ -147,7 +147,7 @@ export default function CinemaOnboardingPage() {
                     </div>
 
                     {step.gap ? (
-                      <p className="mt-2 text-caption text-text-muted">{step.gap}</p>
+                      <p className="mt-2 text-brand-meta text-text-muted">{step.gap}</p>
                     ) : null}
 
                     {/* The server's own words about what is wrong with this step. */}
@@ -156,7 +156,7 @@ export default function CinemaOnboardingPage() {
                           .find((s) => s.section === step.section)
                           ?.checks.filter((c) => c.level !== 'READY')
                           .map((c) => (
-                            <p key={c.code} className="mt-2 text-caption text-text-secondary">
+                            <p key={c.code} className="mt-2 text-brand-meta text-text-secondary">
                               {sectionLabel(step.section as string)}: {c.message}
                             </p>
                           ))

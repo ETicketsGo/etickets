@@ -146,7 +146,7 @@ export default function SessionsTab() {
             <>
               <span className="text-text-primary">Reserved seating</span>
               {s.screen ? (
-                <span className="block text-caption text-text-muted">
+                <span className="block text-brand-meta text-text-muted">
                   {s.screen.venue?.name ?? s.screen.cinema?.name} - {s.screen.name}
                 </span>
               ) : null}
@@ -162,7 +162,7 @@ export default function SessionsTab() {
           {lockReason(s) ? (
             <Link
               href={`/organizer/events/${id}/seating`}
-              className="block rounded text-caption text-text-muted underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="block rounded text-brand-meta text-text-muted underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Locked: {lockReason(s)}
             </Link>
@@ -173,7 +173,7 @@ export default function SessionsTab() {
                 e.stopPropagation();
                 setEditing(s);
               }}
-              className="block rounded text-caption text-action-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="block rounded text-brand-meta text-action-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Change
             </button>
@@ -220,12 +220,12 @@ export default function SessionsTab() {
                   e.stopPropagation();
                   setRetiming(s);
                 }}
-                className="whitespace-nowrap rounded text-caption text-action-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="whitespace-nowrap rounded text-brand-meta text-action-primary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 Change time
               </button>
             ) : (
-              <p className="text-caption text-text-muted" data-testid="session-time-lock">
+              <p className="text-brand-meta text-text-muted" data-testid="session-time-lock">
                 {time.kind === 'locked' ? time.note : 'This time cannot change right now.'}
               </p>
             )}
@@ -236,7 +236,7 @@ export default function SessionsTab() {
                   e.stopPropagation();
                   setCancelling(s);
                 }}
-                className="whitespace-nowrap rounded text-caption text-status-error underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="whitespace-nowrap rounded text-brand-meta text-status-error underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 {/*
                   Refund wording only where money was taken. A free event's session is cancelled
@@ -262,14 +262,14 @@ export default function SessionsTab() {
   return (
     // `min-w-0` on the grid and its items: without it a grid item is as wide as its widest
     // content, and the table pushed the whole page sideways on a phone.
-    <div className="grid min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
+    <div className="grid grid-cols-1 min-w-0 gap-6 lg:grid-cols-3 [&>*]:min-w-0">
       <div className="min-w-0 space-y-3 lg:col-span-2">
         {/*
           The rule for the whole page, said once, so a row without "Change time" reads as that
           rule applied rather than a missing button. Dates are not tied to the event's status:
           the server lets them change while it is on sale.
         */}
-        <p className="text-caption text-text-secondary">
+        <p className="text-brand-meta text-text-secondary">
           You can add a date at any time, even while the event is on sale. A date&apos;s time can
           change only until someone books it. After that, cancel the date and add a new one, so
           buyers are told.

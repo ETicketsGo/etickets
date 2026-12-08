@@ -24,13 +24,13 @@ export function LayoutSizeChoice({
   const chosen = value && choices.some((c) => c.mode === value) ? value : choices[0].mode;
   return (
     <fieldset className="space-y-2 rounded-lg border border-border p-3" data-testid="size-choice">
-      <legend className="px-1 text-sm font-semibold text-text-primary">
+      <legend className="px-1 text-brand-ui font-semibold text-text-primary">
         How many seats? You planned {planned.toLocaleString()}.
       </legend>
       {choices.map((c) => (
         <label
           key={c.mode}
-          className={`flex cursor-pointer items-start gap-2.5 rounded-md p-2 text-sm ${
+          className={`flex cursor-pointer items-start gap-2.5 rounded-md p-2 text-brand-ui ${
             chosen === c.mode ? 'bg-tint-primary' : 'hover:bg-background-subtle'
           }`}
         >
@@ -44,7 +44,7 @@ export function LayoutSizeChoice({
           />
           <span>
             <span className="block font-medium text-text-primary">{c.label}</span>
-            <span className="block text-caption text-text-secondary">{c.detail}</span>
+            <span className="block text-brand-meta text-text-secondary">{c.detail}</span>
           </span>
         </label>
       ))}

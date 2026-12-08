@@ -48,7 +48,7 @@ export function MovieRatings({ slug }: { slug: string }) {
         {t('heading')}
       </h2>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-8">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-8">
         <div className="min-w-0 space-y-4">
           {reviews.isLoading ? (
             <div className="space-y-3" aria-busy="true">

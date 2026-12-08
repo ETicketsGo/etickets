@@ -61,7 +61,7 @@ function BookingStatus({ status }: { status: string }) {
 */
 function PrintLink({ booking, label }: { booking: CounterBookingRow; label: string }) {
   if (booking.ticketCount === 0) {
-    return <span className="text-caption text-text-muted">Nothing to print</span>;
+    return <span className="text-brand-meta text-text-muted">Nothing to print</span>;
   }
   return (
     <a
@@ -69,7 +69,7 @@ function PrintLink({ booking, label }: { booking: CounterBookingRow; label: stri
       target="_blank"
       rel="noreferrer"
       aria-label={label}
-      className="inline-flex items-center gap-1.5 rounded-md border border-border-input bg-background-surface px-3 py-1.5 text-ui font-medium text-text-primary transition-colors hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="inline-flex items-center gap-1.5 rounded-md border border-border-input bg-background-surface px-3 py-1.5 text-brand-ui font-medium text-text-primary transition-colors hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <Printer className="h-4 w-4" aria-hidden /> Print
     </a>
@@ -132,7 +132,7 @@ export default function CounterBookingsPage() {
       render: (b) => (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-text-primary">{b.buyerName ?? 'No name given'}</p>
-          <p className="whitespace-nowrap font-mono text-caption text-text-muted">
+          <p className="whitespace-nowrap font-mono text-brand-meta text-text-muted">
             {b.reference ?? 'No reference'}
           </p>
         </div>
@@ -144,7 +144,7 @@ export default function CounterBookingsPage() {
       render: (b) => (
         <div className="min-w-0 space-y-1">
           <p className="text-text-primary">{b.eventTitle}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {b.screenName ? `${b.screenName} - ` : ''}
             {when(b)}
           </p>
@@ -162,7 +162,7 @@ export default function CounterBookingsPage() {
           <p className="font-semibold">
             {b.totalMinor === 0 ? 'Free' : money(b.totalMinor, b.currency)}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {b.ticketCount} ticket{b.ticketCount === 1 ? '' : 's'}
             {b.checkedInCount !== undefined ? `, ${b.checkedInCount} checked in` : ''}
           </p>
@@ -222,14 +222,14 @@ export default function CounterBookingsPage() {
             Search
           </Button>
         </form>
-        <p className="mt-2 text-caption text-text-muted">
+        <p className="mt-2 text-brand-meta text-text-muted">
           At least three characters. Bookings from every show in this organization.
         </p>
       </Card>
 
       {results.isError && (
         <Card>
-          <p role="alert" className="text-ui text-status-error">
+          <p role="alert" className="text-brand-ui text-status-error">
             {errorMessage(results.error)}
           </p>
         </Card>
@@ -255,11 +255,11 @@ export default function CounterBookingsPage() {
               </Select>
             </div>
             {recent.isError ? (
-              <p role="alert" className="text-ui text-status-error">
+              <p role="alert" className="text-brand-ui text-status-error">
                 {errorMessage(recent.error)}
               </p>
             ) : recent.isLoading ? (
-              <p className="text-caption text-text-muted">Loading bookings...</p>
+              <p className="text-brand-meta text-text-muted">Loading bookings...</p>
             ) : recentRows.length === 0 ? (
               <EmptyState
                 icon={Search}
@@ -387,10 +387,10 @@ export default function CounterBookingsPage() {
         {open && (
           <div className="space-y-5">
             <BookingStatus status={open.status} />
-            <p className="font-display text-headline font-bold tabular-nums text-text-primary">
+            <p className="font-brand-text text-brand-figure tabular-nums text-text-primary">
               {money(open.totalMinor, open.currency)}
             </p>
-            <dl className="divide-y divide-border rounded-lg border border-border text-ui">
+            <dl className="divide-y divide-border rounded-lg border border-border text-brand-ui">
               <Fact label="Show">{open.eventTitle}</Fact>
               {open.cinemaName && <Fact label="Venue">{open.cinemaName}</Fact>}
               {open.screenName && <Fact label="Screen">{open.screenName}</Fact>}

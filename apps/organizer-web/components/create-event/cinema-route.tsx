@@ -71,18 +71,18 @@ export function CinemaRoute({ organizationId }: { organizationId: string }) {
         <div>
           <h2
             id="cinema-route-title"
-            className="flex items-center gap-2 font-display text-title font-bold text-text-primary"
+            className="flex items-center gap-2 font-brand-display text-brand-title text-text-primary"
           >
             <Clapperboard aria-hidden="true" className="h-5 w-5 text-text-muted sm:hidden" />
             Films are scheduled in Movies
           </h2>
-          <p className="mt-1 text-caption text-text-secondary">
+          <p className="mt-1 text-brand-meta text-text-secondary">
             Movie screenings use the cinema workflow, so showtimes, screens and seat layouts stay in
             one place. It takes four steps:
           </p>
         </div>
       </div>
-      <ol className="grid gap-2 sm:grid-cols-2">
+      <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {[
           ['Add the film', 'Title, poster, language and certificate.'],
           ['Pick a cinema and screen', 'Your cinema and the screen it plays on.'],
@@ -92,28 +92,30 @@ export function CinemaRoute({ organizationId }: { organizationId: string }) {
           <li key={title} className="flex gap-3 rounded-lg border border-border p-3">
             <span
               aria-hidden="true"
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-caption font-bold tabular-nums ${tileClasses('blue')}`}
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-brand-meta font-bold tabular-nums ${tileClasses('blue')}`}
             >
               {i + 1}
             </span>
-            <span className="text-sm">
+            <span className="text-brand-ui">
               <span className="block font-medium text-text-primary">{title}</span>
-              <span className="block text-caption text-text-muted">{line}</span>
+              <span className="block text-brand-meta text-text-muted">{line}</span>
             </span>
           </li>
         ))}
       </ol>
 
       <div aria-live="polite">
-        <h3 className="text-sm font-semibold text-text-primary">Online sales at your cinemas</h3>
+        <h3 className="text-brand-ui font-semibold text-text-primary">
+          Online sales at your cinemas
+        </h3>
         {cinemasQ.isLoading ? (
           <Skeleton className="mt-2 h-10 w-full" />
         ) : cinemasQ.isError ? (
-          <p className="mt-1 text-caption text-text-muted">
+          <p className="mt-1 text-brand-meta text-text-muted">
             We could not check your cinemas just now. Movies shows it for each cinema.
           </p>
         ) : cinemas.length === 0 ? (
-          <p className="mt-1 text-caption text-text-muted">
+          <p className="mt-1 text-brand-meta text-text-muted">
             You have no cinema yet. Add one in Movies; we then check whether online cinema sales are
             allowed where it is, before you schedule anything.
           </p>
@@ -131,7 +133,7 @@ export function CinemaRoute({ organizationId }: { organizationId: string }) {
               return (
                 <li
                   key={cinema.id}
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-brand-ui"
                 >
                   <span className="min-w-0 break-words font-medium text-text-primary">
                     {cinema.name}
@@ -141,7 +143,7 @@ export function CinemaRoute({ organizationId }: { organizationId: string }) {
                       Checking...
                     </StatusPill>
                   ) : q?.isError ? (
-                    <span className="text-caption text-text-muted">
+                    <span className="text-brand-meta text-text-muted">
                       Could not check. Open the cinema in Movies to see it.
                     </span>
                   ) : blocked.length > 0 ? (

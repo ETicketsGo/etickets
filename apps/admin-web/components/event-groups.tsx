@@ -90,7 +90,7 @@ export function EventGroups({
 
   return (
     <div className="space-y-3">
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         {total.toLocaleString('en-IN')} {groupNoun(groupBy, total)}, largest first. Open one to see
         its events.
       </p>
@@ -115,7 +115,7 @@ export function EventGroups({
                   <span className="min-w-0 font-medium text-text-primary [overflow-wrap:anywhere]">
                     {groupLabel(groupBy, g)}
                   </span>
-                  <span className="ml-auto shrink-0 rounded-full bg-background-subtle px-2 text-xs tabular-nums text-text-secondary">
+                  <span className="ml-auto shrink-0 rounded-full bg-background-subtle px-2 text-brand-label tabular-nums text-text-secondary">
                     {g.count.toLocaleString('en-IN')} {g.count === 1 ? 'event' : 'events'}
                   </span>
                 </button>
@@ -123,7 +123,7 @@ export function EventGroups({
                 {groupBy === 'organizer' && g.key && (
                   <Link
                     href={`/admin/organizers/${g.key}`}
-                    className="shrink-0 text-caption text-action-primary underline-offset-4 hover:underline"
+                    className="shrink-0 text-brand-meta text-action-primary underline-offset-4 hover:underline"
                   >
                     Organizer page
                   </Link>

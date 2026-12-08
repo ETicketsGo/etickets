@@ -57,13 +57,13 @@ export function ExplanationPanel({
       <div className="flex items-start gap-3">
         <Icon aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 ${ICON_TONE[explanation.tone]}`} />
         <div className="min-w-0 flex-1 space-y-2">
-          <h2 className="text-ui font-semibold text-text-primary">{explanation.title}</h2>
-          <p className="text-sm text-text-primary">{explanation.why}</p>
+          <h2 className="text-brand-ui font-semibold text-text-primary">{explanation.title}</h2>
+          <p className="text-brand-ui text-text-primary">{explanation.why}</p>
           {facts.length > 0 && (
-            <dl className="grid gap-x-6 gap-y-2 pt-1 text-sm sm:grid-cols-3">
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 pt-1 text-brand-ui sm:grid-cols-3">
               {facts.map(([term, text]) => (
                 <div key={term} className="min-w-0">
-                  <dt className="text-caption font-semibold text-text-primary">{term}</dt>
+                  <dt className="text-brand-meta font-semibold text-text-primary">{term}</dt>
                   <dd className="text-text-primary">{text}</dd>
                 </div>
               ))}
@@ -82,7 +82,7 @@ export function FinanceTimeline({ steps, label }: { steps: TimelineStep[]; label
     <ol
       aria-label={label}
       data-testid="finance-timeline"
-      className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
     >
       {steps.map((step) => {
         const Icon =
@@ -118,8 +118,8 @@ export function FinanceTimeline({ steps, label }: { steps: TimelineStep[]; label
           >
             <Icon aria-hidden className={`mt-0.5 h-4 w-4 shrink-0 ${colour}`} />
             <div className="min-w-0">
-              <p className="text-sm font-medium text-text-primary">{step.label}</p>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-ui font-medium text-text-primary">{step.label}</p>
+              <p className="text-brand-meta text-text-muted">
                 <span className="sr-only">{stateWord}. </span>
                 {step.detail ?? (step.state === 'upcoming' ? 'Not yet' : stateWord)}
               </p>
@@ -159,15 +159,15 @@ export function MoneySection({
       className="rounded-lg border border-border bg-background-elevated"
     >
       <header className="border-b border-border px-5 py-3">
-        <h3 className="text-ui font-semibold text-text-primary">{title}</h3>
-        {description && <p className="mt-0.5 text-caption text-text-muted">{description}</p>}
+        <h3 className="text-brand-ui font-semibold text-text-primary">{title}</h3>
+        {description && <p className="mt-0.5 text-brand-meta text-text-muted">{description}</p>}
       </header>
       <dl className="divide-y divide-border px-5">
         {lines.map((line) => (
           <div key={line.label} className="flex items-start justify-between gap-4 py-2.5">
             <dt className="min-w-0">
               <span
-                className={`text-sm ${
+                className={`text-brand-ui ${
                   line.strong
                     ? 'font-semibold text-text-primary'
                     : line.muted
@@ -177,15 +177,17 @@ export function MoneySection({
               >
                 {line.label}
               </span>
-              {line.note && <span className="block text-caption text-text-muted">{line.note}</span>}
+              {line.note && (
+                <span className="block text-brand-meta text-text-muted">{line.note}</span>
+              )}
             </dt>
             <dd
               className={`shrink-0 text-right tabular-nums ${
                 line.strong
-                  ? 'text-ui font-semibold text-text-primary'
+                  ? 'text-brand-ui font-semibold text-text-primary'
                   : line.muted
-                    ? 'text-sm text-text-muted'
-                    : 'text-sm text-text-primary'
+                    ? 'text-brand-ui text-text-muted'
+                    : 'text-brand-ui text-text-primary'
               }`}
             >
               {line.value}

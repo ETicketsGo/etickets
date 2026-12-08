@@ -116,7 +116,7 @@ export default function AdminUsers() {
                 <AccountContact
                   email={u.email}
                   phone={u.phone}
-                  className="text-caption text-text-muted"
+                  className="text-brand-meta text-text-muted"
                 />
               </>
             ) : (
@@ -156,7 +156,7 @@ export default function AdminUsers() {
       render: (u) => (
         <div className="space-y-1">
           <StatusBadge status={u.status} />
-          <p className="text-caption text-text-muted">Joined {dateOnly(u.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">Joined {dateOnly(u.createdAt)}</p>
         </div>
       ),
     },
@@ -189,7 +189,7 @@ export default function AdminUsers() {
       ) : (
         summary.data && (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <MetricCard label="Accounts" value={String(summary.data.total)} />
               <MetricCard
                 label="Countries active in"
@@ -216,7 +216,7 @@ export default function AdminUsers() {
               summary.data.byResidence ||
               summary.data.byDetected) && (
               <Card title="Other country evidence">
-                <dl className="grid gap-4 sm:grid-cols-3">
+                <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <EvidenceCounts
                     term="Verified phone, by calling code"
                     note="A fact about the number. +1 is the US and Canada."
@@ -251,7 +251,7 @@ export default function AdminUsers() {
                 list below, and pressing it again clears it.
               */}
               {summary.data.byCountry.length === 0 ? (
-                <p className="text-sm text-text-secondary">
+                <p className="text-brand-ui text-text-secondary">
                   No account has bought a ticket or joined an organizer yet, so no activity country
                   can be derived for anybody.
                 </p>
@@ -269,7 +269,7 @@ export default function AdminUsers() {
                       return (
                         <span
                           key={c.country}
-                          className="rounded-full border border-border px-3 py-1.5 text-sm text-text-secondary"
+                          className="rounded-full border border-border px-3 py-1.5 text-brand-ui text-text-secondary"
                         >
                           {c.country}{' '}
                           <span className="tabular-nums text-text-muted">{c.count}</span>
@@ -282,7 +282,7 @@ export default function AdminUsers() {
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setCountry(selected ? undefined : code)}
-                        className={`rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                        className={`rounded-full border px-3 py-1.5 text-brand-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                           selected
                             ? 'border-action-primary bg-tint-primary font-medium text-action-primary'
                             : 'border-border text-text-secondary hover:bg-background-subtle hover:text-text-primary'
@@ -294,7 +294,7 @@ export default function AdminUsers() {
                   })}
                 </div>
               )}
-              <p className="mt-3 text-caption text-text-muted">
+              <p className="mt-3 text-brand-meta text-text-muted">
                 An account active in two countries is counted in both, so these can add up to more
                 than the number of accounts.
               </p>
@@ -304,7 +304,7 @@ export default function AdminUsers() {
       )}
 
       <Card>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_180px_180px_auto]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_180px_180px_auto]">
           <SearchInput
             value={q}
             onChange={setQ}
@@ -392,7 +392,7 @@ function CountryEvidence({ account: u }: { account: AdminUser }) {
   const lines: ReactNode[] = [];
   if (u.countryOfResidence) {
     lines.push(
-      <p key="res" className="flex flex-wrap items-center gap-1 text-caption">
+      <p key="res" className="flex flex-wrap items-center gap-1 text-brand-meta">
         <span className="text-text-muted">Lives in:</span>
         <CountryLabel stored={u.countryOfResidence} />
       </p>,
@@ -400,7 +400,7 @@ function CountryEvidence({ account: u }: { account: AdminUser }) {
   }
   if (u.phoneCallingCodeLabel) {
     lines.push(
-      <p key="phone" className="text-caption text-text-secondary">
+      <p key="phone" className="text-brand-meta text-text-secondary">
         <span className="text-text-muted">Phone:</span>{' '}
         <span className="tabular-nums">{u.phoneCallingCodeLabel}</span>
       </p>,
@@ -408,7 +408,7 @@ function CountryEvidence({ account: u }: { account: AdminUser }) {
   }
   if (u.detectedCountry) {
     lines.push(
-      <p key="det" className="text-caption text-text-secondary">
+      <p key="det" className="text-brand-meta text-text-secondary">
         <span className="text-text-muted">Detected:</span>{' '}
         {`${u.detectedCountry} (${u.detectedCountrySource ?? 'network'})`}
       </p>,
@@ -416,7 +416,7 @@ function CountryEvidence({ account: u }: { account: AdminUser }) {
   }
   if (activity.length > 0) {
     lines.push(
-      <div key="act" className="flex flex-wrap items-center gap-1 text-caption">
+      <div key="act" className="flex flex-wrap items-center gap-1 text-brand-meta">
         <span className="text-text-muted">Active in:</span>
         {activity.map((c) => (
           <CountryLabel key={c} stored={c} />
@@ -425,7 +425,7 @@ function CountryEvidence({ account: u }: { account: AdminUser }) {
     );
   }
   if (lines.length === 0) {
-    return <span className="text-caption text-text-muted">No country evidence</span>;
+    return <span className="text-brand-meta text-text-muted">No country evidence</span>;
   }
   return <div className="space-y-0.5">{lines}</div>;
 }
@@ -441,8 +441,8 @@ function EvidenceCounts({
 }) {
   return (
     <div className="space-y-1">
-      <dt className="text-sm font-medium text-text-primary">{term}</dt>
-      <dd className="text-sm text-text-secondary">
+      <dt className="text-brand-ui font-medium text-text-primary">{term}</dt>
+      <dd className="text-brand-ui text-text-secondary">
         {rows.length === 0 ? (
           <span className="text-text-muted">None yet</span>
         ) : (
@@ -458,7 +458,7 @@ function EvidenceCounts({
           </span>
         )}
       </dd>
-      <dd className="text-caption text-text-muted">{note}</dd>
+      <dd className="text-brand-meta text-text-muted">{note}</dd>
     </div>
   );
 }

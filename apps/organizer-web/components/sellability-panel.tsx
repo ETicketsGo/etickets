@@ -42,7 +42,7 @@ function Issue({ issue, tone }: { issue: SellabilityIssue; tone: 'blocker' | 'wa
           card as a task.
         */}
         <span
-          className={`rounded-full px-2 py-0.5 text-caption font-medium ${
+          className={`rounded-full px-2 py-0.5 text-brand-meta font-medium ${
             platform
               ? 'bg-background-subtle text-text-secondary'
               : 'bg-tint-error text-status-error'
@@ -56,14 +56,14 @@ function Issue({ issue, tone }: { issue: SellabilityIssue; tone: 'blocker' | 'wa
           different date, with no way to see they were one problem.
         */}
         {issue.affectedSessions > 1 && (
-          <span className="text-caption text-text-secondary">
+          <span className="text-brand-meta text-text-secondary">
             {issue.affectedSessions} shows affected
           </span>
         )}
       </div>
-      <p className="mt-2 text-sm font-medium text-text-primary">{issue.message}</p>
+      <p className="mt-2 text-brand-ui font-medium text-text-primary">{issue.message}</p>
       {/* The fix, always. A problem statement with no next action is a complaint. */}
-      <p className="mt-1 text-caption text-text-secondary">{issue.fix}</p>
+      <p className="mt-1 text-brand-meta text-text-secondary">{issue.fix}</p>
       {/*
         A link only where one leads somewhere. `fixPath` is null for everything the organizer
         cannot reach, and offering "Go and fix this" for those was the original defect: it
@@ -72,7 +72,7 @@ function Issue({ issue, tone }: { issue: SellabilityIssue; tone: 'blocker' | 'wa
       {issue.fixPath && (
         <Link
           href={issue.fixPath}
-          className="mt-2 inline-block rounded text-caption text-action-primary underline underline-offset-2 hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="mt-2 inline-block rounded text-brand-meta text-action-primary underline underline-offset-2 hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           Go and fix this
         </Link>
@@ -112,7 +112,7 @@ export function SellabilityPanel({ eventId }: { eventId: string }) {
   if (sellable && warnings.length === 0) {
     return (
       <Card title="Setup complete">
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Nothing in this event&rsquo;s setup would stop a purchase.
         </p>
       </Card>
@@ -129,7 +129,7 @@ export function SellabilityPanel({ eventId }: { eventId: string }) {
     >
       {blockers.length > 0 && (
         <>
-          <p className="mb-3 text-sm text-text-secondary">
+          <p className="mb-3 text-brand-ui text-text-secondary">
             {/*
               What actually happens, not "there are validation errors". The listing going live
               while the checkout refuses is the specific outcome being prevented, and an
@@ -159,7 +159,9 @@ export function SellabilityPanel({ eventId }: { eventId: string }) {
       )}
       {warnings.length > 0 && (
         <>
-          <p className={`mb-3 text-sm text-text-secondary ${blockers.length > 0 ? 'mt-5' : ''}`}>
+          <p
+            className={`mb-3 text-brand-ui text-text-secondary ${blockers.length > 0 ? 'mt-5' : ''}`}
+          >
             These will sell. They may not be what you meant.
           </p>
           <ul className="space-y-2">

@@ -63,7 +63,7 @@ export function EventCardCompact({
         <div className="min-w-0 flex-1">
           <h2
             id={titleId}
-            className="line-clamp-2 break-words font-display text-ui font-semibold leading-snug text-text-primary [overflow-wrap:anywhere]"
+            className="line-clamp-2 break-words font-brand-display text-brand-ui font-semibold leading-snug text-text-primary [overflow-wrap:anywhere]"
             title={event.title}
           >
             <Link
@@ -73,7 +73,7 @@ export function EventCardCompact({
               {event.title}
             </Link>
           </h2>
-          <dl className="mt-0.5 min-w-0 text-caption leading-snug text-text-secondary">
+          <dl className="mt-0.5 min-w-0 text-brand-meta leading-snug text-text-secondary">
             <div className="flex min-w-0 items-center gap-1.5">
               <dt className="shrink-0">
                 <CalendarDays className="h-3.5 w-3.5 text-text-muted" aria-hidden />

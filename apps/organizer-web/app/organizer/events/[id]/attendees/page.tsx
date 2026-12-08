@@ -60,7 +60,7 @@ function PaymentBadge({ code }: { code: string }) {
 
 function CheckInCell({ row }: { row: AttendeeRow }) {
   if (!row.ticketId)
-    return <span className="whitespace-nowrap text-caption text-text-muted">No ticket yet</span>;
+    return <span className="whitespace-nowrap text-brand-meta text-text-muted">No ticket yet</span>;
   if (row.checkedIn) {
     return (
       <Badge tone="info">
@@ -68,7 +68,7 @@ function CheckInCell({ row }: { row: AttendeeRow }) {
       </Badge>
     );
   }
-  return <span className="whitespace-nowrap text-caption text-text-muted">Not checked in</span>;
+  return <span className="whitespace-nowrap text-brand-meta text-text-muted">Not checked in</span>;
 }
 
 /** Whether the ticket names somebody other than the buyer, which is worth a second line. */
@@ -150,9 +150,11 @@ export default function AttendeesTab() {
       render: (r) => (
         <div>
           <p className="font-medium text-text-primary">{r.buyerName}</p>
-          {r.buyerEmail && <p className="break-all text-xs text-text-muted">{r.buyerEmail}</p>}
+          {r.buyerEmail && (
+            <p className="break-all text-brand-label text-text-muted">{r.buyerEmail}</p>
+          )}
           {attendeeIsSomeoneElse(r) && (
-            <p className="mt-1 text-xs text-text-secondary">
+            <p className="mt-1 text-brand-label text-text-secondary">
               For: {r.attendeeName}
               {r.attendeeEmail && r.attendeeEmail !== r.buyerEmail ? ` (${r.attendeeEmail})` : ''}
               {r.attendeePhone ? `, ${r.attendeePhone}` : ''}
@@ -166,11 +168,11 @@ export default function AttendeesTab() {
       header: 'Booking',
       render: (r) => (
         <div>
-          <p className="whitespace-nowrap font-mono text-xs text-text-primary">
+          <p className="whitespace-nowrap font-mono text-brand-label text-text-primary">
             {r.reference ?? 'No reference yet'}
           </p>
           {/* At the venue, as the session beside it and the CSV say it - not the browser's zone. */}
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Booked {dateTime(r.bookedAt, undefined, r.timeZone)}
           </p>
         </div>
@@ -185,9 +187,11 @@ export default function AttendeesTab() {
             {r.ticketType}
             {r.quantity > 1 ? ` x ${r.quantity}` : ''}
           </p>
-          {r.seatLabel && <p className="text-caption text-text-muted">Seat {r.seatLabel}</p>}
+          {r.seatLabel && <p className="text-brand-meta text-text-muted">Seat {r.seatLabel}</p>}
           {r.serial && (
-            <p className="whitespace-nowrap font-mono text-caption text-text-muted">{r.serial}</p>
+            <p className="whitespace-nowrap font-mono text-brand-meta text-text-muted">
+              {r.serial}
+            </p>
           )}
         </div>
       ),
@@ -199,7 +203,7 @@ export default function AttendeesTab() {
         <div>
           <p className="whitespace-nowrap text-text-primary">{r.sessionLabel}</p>
           {/* Said out loud, so a venue with no zone set reads as UTC rather than as local. */}
-          <p className="text-caption text-text-muted">{r.timeZone} time</p>
+          <p className="text-brand-meta text-text-muted">{r.timeZone} time</p>
         </div>
       ),
     },
@@ -238,7 +242,7 @@ export default function AttendeesTab() {
               type="button"
               aria-pressed={active}
               onClick={() => refilter(() => setStatus(chip.key))}
-              className={`inline-flex min-h-[2.5rem] items-center gap-2 rounded-full border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              className={`inline-flex min-h-[2.5rem] items-center gap-2 rounded-full border px-3 text-brand-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                 active
                   ? 'border-action-primary bg-tint-primary text-text-primary'
                   : 'border-border bg-background-surface text-text-secondary hover:bg-background-subtle'
@@ -255,7 +259,7 @@ export default function AttendeesTab() {
         })}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,2.5fr)_repeat(3,minmax(0,1fr))]">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2.5fr)_repeat(3,minmax(0,1fr))]">
         <SearchInput
           value={q}
           onChange={setQ}
@@ -309,7 +313,7 @@ export default function AttendeesTab() {
       </div>
 
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-background-subtle p-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-text-secondary" aria-live="polite">
+        <p className="text-brand-ui text-text-secondary" aria-live="polite">
           {data ? (
             <>
               <span className="font-semibold text-text-primary">{total}</span>{' '}
@@ -352,7 +356,7 @@ export default function AttendeesTab() {
             </Button>
           ) : (
             data && (
-              <span className="text-caption text-text-muted">
+              <span className="text-brand-meta text-text-muted">
                 Only owners and managers can export.
               </span>
             )
@@ -361,7 +365,7 @@ export default function AttendeesTab() {
       </div>
 
       {isFree && canSeeContact && (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           This is a free event, so there is no payment to show.
         </p>
       )}
@@ -403,20 +407,20 @@ export default function AttendeesTab() {
                   <div className="min-w-0">
                     <p className="font-medium text-text-primary">{r.buyerName}</p>
                     {r.buyerEmail && (
-                      <p className="break-all text-xs text-text-muted">{r.buyerEmail}</p>
+                      <p className="break-all text-brand-label text-text-muted">{r.buyerEmail}</p>
                     )}
                   </div>
                   <StatusBadge status={r.status} label={STATE_LABELS[r.status]} />
                 </div>
                 {attendeeIsSomeoneElse(r) && (
-                  <p className="mt-1 text-xs text-text-secondary">
+                  <p className="mt-1 text-brand-label text-text-secondary">
                     For: {r.attendeeName}
                     {r.attendeePhone ? `, ${r.attendeePhone}` : ''}
                   </p>
                 )}
-                <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-brand-ui">
                   <dt className="text-text-muted">Booking</dt>
-                  <dd className="break-all font-mono text-xs leading-5 text-text-primary">
+                  <dd className="break-all font-mono text-brand-label leading-5 text-text-primary">
                     {r.reference ?? 'No reference yet'}
                   </dd>
                   <dt className="text-text-muted">Ticket</dt>
@@ -428,7 +432,7 @@ export default function AttendeesTab() {
                   <dt className="text-text-muted">Session</dt>
                   <dd className="text-text-primary">
                     {r.sessionLabel}{' '}
-                    <span className="text-caption text-text-muted">({r.timeZone})</span>
+                    <span className="text-brand-meta text-text-muted">({r.timeZone})</span>
                   </dd>
                   <dt className="text-text-muted">Check-in</dt>
                   <dd>
@@ -462,7 +466,7 @@ function EmptyAttendees({ filtered }: { filtered: boolean }) {
       <p className="font-medium text-text-primary">
         {filtered ? 'Nobody matches these filters.' : 'Nobody has booked yet.'}
       </p>
-      <p className="mt-1 text-sm text-text-muted">
+      <p className="mt-1 text-brand-ui text-text-muted">
         {filtered
           ? 'Try a different session, status or search.'
           : 'Bookings appear here as soon as they are made.'}

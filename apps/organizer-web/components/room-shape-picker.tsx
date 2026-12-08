@@ -66,7 +66,7 @@ export function RoomShapePicker({
   return (
     <div className="space-y-4">
       <div>
-        <p id={headingId} className="mb-2 text-sm font-medium">
+        <p id={headingId} className="mb-2 text-brand-ui font-medium">
           Which is closest to the room?
         </p>
         {/*
@@ -76,7 +76,7 @@ export function RoomShapePicker({
         <div
           role="group"
           aria-labelledby={headingId}
-          className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
         >
           {shapes.map((s) => {
             const on = s.key === shape.key;
@@ -92,11 +92,11 @@ export function RoomShapePicker({
                     : 'border-border hover:bg-background-subtle'
                 }`}
               >
-                <span className="block text-sm font-medium text-text-primary">{s.label}</span>
-                <span className="mt-0.5 block text-caption leading-snug text-text-muted">
+                <span className="block text-brand-ui font-medium text-text-primary">{s.label}</span>
+                <span className="mt-0.5 block text-brand-meta leading-snug text-text-muted">
                   {s.description}
                 </span>
-                <span className="mt-1 block text-caption tabular-nums text-text-muted">
+                <span className="mt-1 block text-brand-meta tabular-nums text-text-muted">
                   usually about {s.typicalSeats} seats
                 </span>
               </button>
@@ -105,7 +105,7 @@ export function RoomShapePicker({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Input
           id="room-capacity"
           label="About how many seats?"
@@ -134,11 +134,11 @@ export function RoomShapePicker({
                 Quoting the grid instead meant "100 seats" headlined 100 while the preview
                 below counted 90 — the aisle column being sold as part of the house.
               */}
-              <p className="text-sm font-medium text-text-primary">
+              <p className="text-brand-ui font-medium text-text-primary">
                 {plan.rows} row{plan.rows === 1 ? '' : 's'} of {plan.seatsPerRow} —{' '}
                 <span className="tabular-nums">{plan.sellable}</span> seats to sell
               </p>
-              <p className="mt-0.5 text-caption text-text-muted">
+              <p className="mt-0.5 text-brand-meta text-text-muted">
                 Rows {plan.rowLabels[0]}–{plan.rowLabels[plan.rowLabels.length - 1]}
                 {plan.sellable > wanted
                   ? ` · ${plan.sellable - wanted} more than you asked for`
@@ -147,7 +147,7 @@ export function RoomShapePicker({
               </p>
             </div>
           ) : (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Enter a number and the rows will be worked out for you.
             </p>
           )}
@@ -162,7 +162,7 @@ export function RoomShapePicker({
           somebody who asked for five thousand would seat half their audience and look like
           it had worked.
         */
-        <p className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/5 p-3 text-caption">
+        <p className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/5 p-3 text-brand-meta">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
           <span>
             One section holds up to {MAX_SECTION_SEATS.toLocaleString()} seats. This is the largest

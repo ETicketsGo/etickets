@@ -44,7 +44,7 @@ export default function AboutPage() {
 
       <Section>
         <Container>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-brand-card border border-brand-line bg-brand-surface p-8">
               <span className="flex h-11 w-11 items-center justify-center rounded-brand-control bg-brand-sunken text-brand-ink">
                 <Target className="h-5 w-5" />

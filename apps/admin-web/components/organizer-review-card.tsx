@@ -77,7 +77,7 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
   if (!pending) {
     return (
       <Card title="Review">
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           {org.status === 'APPROVED'
             ? 'Approved. They can sell once each event is approved.'
             : org.status === 'SUSPENDED'
@@ -86,7 +86,7 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
                 ? 'Rejected. They cannot sell.'
                 : `${statusWords(org.status)}.`}
         </p>
-        <p className="mt-2 text-caption text-text-muted">
+        <p className="mt-2 text-brand-meta text-text-muted">
           Who decided, and why, is in the audit log for this organizer.
         </p>
       </Card>
@@ -101,7 +101,7 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
   return (
     <Card title="Review">
       <div className="space-y-4">
-        <div className="space-y-2 text-sm">
+        <div className="space-y-2 text-brand-ui">
           <p className="font-medium text-text-primary">Who they say they are</p>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <dt className="text-text-muted">Legal name</dt>
@@ -118,19 +118,19 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
             </dd>
           </dl>
           {missing.length > 0 ? (
-            <p className="text-caption text-status-warning">
+            <p className="text-brand-meta text-status-warning">
               Missing: {missing.join(', ')}. Approval needs these. Ask them to add them under
               Settings, or approve below with a written reason.
             </p>
           ) : signals.data ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Approval needs these three, and they are all given. A tax number is not needed.
             </p>
           ) : null}
         </div>
 
         {signals.data && (
-          <ul className="space-y-1 text-caption text-text-secondary">
+          <ul className="space-y-1 text-brand-meta text-text-secondary">
             {ageDays !== undefined && (
               <li>
                 Owner account made{' '}
@@ -214,7 +214,7 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
             </Button>
           </div>
         )}
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Registered {dateOnly(org.createdAt)}. Approving lets them submit events; each event is
           still reviewed before it sells, unless you turn that off below.
         </p>

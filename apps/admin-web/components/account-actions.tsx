@@ -123,7 +123,7 @@ export function AccountActions({ account }: { account: AdminUser }) {
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">{copy?.body}</p>
+          <p className="text-brand-ui text-text-secondary">{copy?.body}</p>
           <Textarea
             label={copy?.label}
             rows={3}

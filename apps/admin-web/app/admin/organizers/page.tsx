@@ -110,9 +110,9 @@ export default function OrganizersPage() {
             The slug, because the name is not unique and the list had nothing else to go on.
             It is also what appears in their public URL, so it is the thing somebody can check.
           */}
-          <p className="font-mono text-caption text-text-muted">{o.slug}</p>
+          <p className="font-mono text-brand-meta text-text-muted">{o.slug}</p>
           {(o.openComplaints ?? 0) > 0 && (
-            <p className="text-caption text-status-error">
+            <p className="text-brand-meta text-status-error">
               {o.openComplaints} open complaint{o.openComplaints === 1 ? '' : 's'}
             </p>
           )}
@@ -132,7 +132,7 @@ export default function OrganizersPage() {
       render: (o) => (
         <div className="space-y-1">
           <StatusBadge status={o.status} />
-          <p className="text-caption text-text-muted">Joined {dateOnly(o.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">Joined {dateOnly(o.createdAt)}</p>
         </div>
       ),
     },
@@ -159,7 +159,7 @@ export default function OrganizersPage() {
       header: 'Size',
       className: 'whitespace-nowrap',
       render: (o) => (
-        <div className="space-y-1 text-caption text-text-secondary">
+        <div className="space-y-1 text-brand-meta text-text-secondary">
           <p>
             {o._count?.events ?? 0} event{(o._count?.events ?? 0) === 1 ? '' : 's'}
           </p>
@@ -179,7 +179,7 @@ export default function OrganizersPage() {
       />
 
       <Card>
-        <div className="grid gap-3 sm:grid-cols-[1fr_200px_200px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px_200px]">
           <SearchInput
             value={q}
             onChange={setQ}

@@ -301,16 +301,16 @@ export default function SpacePage() {
       <Card padding="sm">
         {/* Stacked on a phone, so the facts get the full width instead of a third of it. */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <dl className="grid min-w-0 flex-1 gap-x-6 gap-y-2 text-[0.9375rem] sm:grid-cols-2">
+          <dl className="grid grid-cols-1 min-w-0 flex-1 gap-x-6 gap-y-2 text-brand-control sm:grid-cols-2">
             <div>
-              <dt className="text-caption text-text-muted">Kind of space</dt>
+              <dt className="text-brand-meta text-text-muted">Kind of space</dt>
               <dd className="font-medium text-text-primary" data-testid="space-kind">
                 {kindOption?.label ?? 'Not said yet'}
                 {space.kind === 'CINEMA_SCREEN' && space.screenType ? ` · ${space.screenType}` : ''}
               </dd>
             </div>
             <div>
-              <dt className="text-caption text-text-muted">
+              <dt className="text-brand-meta text-text-muted">
                 {standing ? 'Holds' : 'Seats (planned)'}
               </dt>
               <dd className="font-medium tabular-nums text-text-primary">
@@ -319,7 +319,7 @@ export default function SpacePage() {
             </div>
             {space.venue ? (
               <div className="sm:col-span-2">
-                <dt className="text-caption text-text-muted">Where (from the venue)</dt>
+                <dt className="text-brand-meta text-text-muted">Where (from the venue)</dt>
                 <dd className="flex items-start gap-1.5 text-text-primary">
                   <MapPin className="mt-1 h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
                   <span className="min-w-0 break-words">
@@ -334,7 +334,7 @@ export default function SpacePage() {
             ) : null}
             {space.cinemaId ? (
               <div className="sm:col-span-2">
-                <dt className="text-caption text-text-muted">Shows films for</dt>
+                <dt className="text-brand-meta text-text-muted">Shows films for</dt>
                 <dd className="text-text-primary">
                   <Link
                     href={`/organizer/cinemas/${space.cinemaId}`}
@@ -353,7 +353,7 @@ export default function SpacePage() {
               </div>
             ) : null}
             <div className="sm:col-span-2">
-              <dt className="text-caption text-text-muted">Sessions</dt>
+              <dt className="text-brand-meta text-text-muted">Sessions</dt>
               <dd className="text-text-primary">
                 {space.sessions === 0
                   ? 'Not used by any session yet.'
@@ -384,7 +384,7 @@ export default function SpacePage() {
         <Card>
           <div className="flex items-start gap-3">
             <Footprints className="mt-0.5 h-5 w-5 shrink-0 text-action-primary" aria-hidden />
-            <div className="space-y-2 text-[0.9375rem]">
+            <div className="space-y-2 text-brand-control">
               <p className="font-semibold text-text-primary">General admission. No seat map.</p>
               <p className="text-text-secondary">
                 Buyers do not choose a seat. When you create an event at{' '}
@@ -406,7 +406,7 @@ export default function SpacePage() {
                     <li
                       key={s.sessionId}
                       data-testid="standing-session"
-                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-border bg-background-canvas px-3 py-2 text-sm"
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border border-border bg-background-canvas px-3 py-2 text-brand-ui"
                     >
                       <Link
                         href={`/organizer/events/${s.eventId}/tickets`}
@@ -424,7 +424,7 @@ export default function SpacePage() {
                           more than it holds
                         </StatusPill>
                       ) : (
-                        <span className="text-caption tabular-nums text-text-secondary">
+                        <span className="text-brand-meta tabular-nums text-text-secondary">
                           {s.onSale.toLocaleString()} of {space.capacity.toLocaleString()} on sale
                         </span>
                       )}
@@ -440,10 +440,10 @@ export default function SpacePage() {
       {!standing || layouts.length > 0 ? (
         <section className="space-y-3" aria-labelledby="layouts-heading">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="layouts-heading" className="text-title font-semibold text-text-primary">
+            <h2 id="layouts-heading" className="text-brand-title font-semibold text-text-primary">
               Seat layouts
             </h2>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               A published layout is frozen, because sold seats point at it. To change it, clone it,
               edit the new draft, then publish.
             </p>
@@ -477,12 +477,12 @@ export default function SpacePage() {
                 <li key={l.id} data-testid={`layout-${l.version}`}>
                   <Card padding="sm">
                     <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                      <span className="font-mono text-sm font-semibold tabular-nums">
+                      <span className="font-mono text-brand-ui font-semibold tabular-nums">
                         v{l.version}
                       </span>
                       <span className="min-w-[8rem] flex-1">
                         <span className="font-medium">{l.name ?? 'Layout'}</span>
-                        <span className="block text-caption text-text-muted">
+                        <span className="block text-brand-meta text-text-muted">
                           {STATUS_HINT[l.status]}
                         </span>
                       </span>
@@ -495,7 +495,7 @@ export default function SpacePage() {
                         </Badge>
                       ) : null}
 
-                      <span className="text-sm text-text-muted">
+                      <span className="text-brand-ui text-text-muted">
                         {/* The shared rule: house seats drawn in the layout are not bookable. */}
                         {(l.kindCounts
                           ? reconcileSeats(l.kindCounts).bookable
@@ -611,7 +611,7 @@ export default function SpacePage() {
       ) : null}
 
       {error && !publishing && !archiving && !creating && !templating && !deleting ? (
-        <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+        <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
           {error}
         </p>
       ) : null}
@@ -650,7 +650,7 @@ export default function SpacePage() {
             </>
           }
         >
-          <div className="space-y-3 text-sm">
+          <div className="space-y-3 text-brand-ui">
             <p>
               This removes {space.name} and its seat layouts. No session uses it, so nothing that
               was sold is affected. This cannot be undone.
@@ -695,11 +695,14 @@ export default function SpacePage() {
           }
         >
           <div className="space-y-4">
-            <p className="text-sm">
+            <p className="text-brand-ui">
               Publishing freezes this version. To change it afterwards, clone it.
             </p>
             {publishing.suggestedPrices && publishing.suggestedPrices.length > 0 ? (
-              <div role="note" className="space-y-2 rounded-md bg-status-warning/10 p-3 text-sm">
+              <div
+                role="note"
+                className="space-y-2 rounded-md bg-status-warning/10 p-3 text-brand-ui"
+              >
                 <p>
                   These prices were worked out by the template, not typed by you. Publishing
                   confirms them:
@@ -731,7 +734,7 @@ export default function SpacePage() {
               hint="Leave blank to use it now. A future date applies only to sessions that start on or after it. Sessions already scheduled keep the layout they were built with."
             />
             {error ? (
-              <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+              <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
                 {error}
               </p>
             ) : null}
@@ -756,7 +759,7 @@ export default function SpacePage() {
           }
         >
           <div className="space-y-4">
-            <p className="text-sm">
+            <p className="text-brand-ui">
               This replaces everything in the draft. Pick the layout closest to your space and
               adjust it afterwards.
             </p>
@@ -788,7 +791,7 @@ export default function SpacePage() {
               planned={space.capacity}
             />
             {error ? (
-              <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+              <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
                 {error}
               </p>
             ) : null}
@@ -817,14 +820,14 @@ export default function SpacePage() {
               Name and price FIRST, then the pictures. The price box used to sit below six large
               cards, and the button stayed disabled until it was found and filled.
             */}
-            <p className="text-sm">
+            <p className="text-brand-ui">
               This builds a draft you can then change seat by seat. Nothing changes for buyers until
               you publish it.
               {kindOption
                 ? ` Showing the layouts that fit ${withArticle(kindOption.label.toLowerCase())}.`
                 : ''}
             </p>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <PriceField
                 label={priceLabel}
                 hint={priceHint}
@@ -868,7 +871,7 @@ export default function SpacePage() {
               planned={space.capacity}
             />
             {canDraw ? (
-              <p className="text-caption text-text-secondary">
+              <p className="text-brand-meta text-text-secondary">
                 None of these fits?{' '}
                 <Link
                   href={`${base}/seatmap`}
@@ -880,7 +883,7 @@ export default function SpacePage() {
               </p>
             ) : null}
             {error ? (
-              <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+              <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
                 {error}
               </p>
             ) : null}
@@ -907,7 +910,7 @@ export default function SpacePage() {
             </>
           }
         >
-          <div className="space-y-3 text-sm">
+          <div className="space-y-3 text-brand-ui">
             <p>
               Archiving retires this version from new sessions. It is never deleted, and sessions
               already using it keep working: they hold their own seats.
@@ -1064,12 +1067,12 @@ function EditSpaceDialog({
           onChange={(e) => setCapacity(e.target.value)}
         />
         {problem ? (
-          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
             {problem}
           </p>
         ) : null}
 
-        <div className="space-y-2 border-t border-border pt-4 text-sm">
+        <div className="space-y-2 border-t border-border pt-4 text-brand-ui">
           <p className="font-medium text-text-primary">
             {outOfUse ? 'Out of use' : 'Stop using it'}
           </p>
@@ -1093,7 +1096,7 @@ function EditSpaceDialog({
               </Button>
             </div>
           ) : (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               It cannot be deleted: {space.sessions} session{space.sessions === 1 ? '' : 's'} used
               it, and their tickets point at its seats.
             </p>
@@ -1140,7 +1143,7 @@ function Comparison({ data }: { data: import('@eticketsgo/web-kit').LayoutCompar
     data.changedSeats.length === 0;
 
   return (
-    <div className="space-y-2 text-sm">
+    <div className="space-y-2 text-brand-ui">
       <p className="font-medium">
         v{data.from.version} to v{data.to.version}
       </p>
@@ -1161,7 +1164,7 @@ function Comparison({ data }: { data: import('@eticketsgo/web-kit').LayoutCompar
           ))}
         </ul>
       )}
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         Capacity change: {data.capacityDelta > 0 ? '+' : ''}
         {data.capacityDelta} · {data.unchangedCount} seats unchanged
       </p>

@@ -87,10 +87,10 @@ function SectionNav({
           onKeyDown={(e) => {
             if (e.key === 'Escape') setOpen(false);
           }}
-          className={`flex min-h-[2.75rem] w-full items-center justify-between gap-3 rounded-md border border-border bg-background-surface px-3 py-2 text-left text-sm ${focusRing}`}
+          className={`flex min-h-[2.75rem] w-full items-center justify-between gap-3 rounded-md border border-border bg-background-surface px-3 py-2 text-left text-brand-ui ${focusRing}`}
         >
           <span className="min-w-0">
-            <span className="block text-caption text-text-muted">Section</span>
+            <span className="block text-brand-meta text-text-muted">Section</span>
             <span className="block truncate font-medium text-text-primary">
               {active?.label ?? 'Choose a section'}
             </span>
@@ -119,7 +119,7 @@ function SectionNav({
                     href={sectionHref(base, section)}
                     aria-current={current}
                     onClick={() => setOpen(false)}
-                    className={`flex min-h-[2.75rem] items-center px-3 py-2 text-sm ${focusRing} ${
+                    className={`flex min-h-[2.75rem] items-center px-3 py-2 text-brand-ui ${focusRing} ${
                       current
                         ? 'bg-tint-primary font-semibold text-action-primary'
                         : 'text-text-secondary hover:bg-background-subtle hover:text-text-primary'
@@ -142,7 +142,7 @@ function SectionNav({
               <Link
                 href={sectionHref(base, section)}
                 aria-current={current}
-                className={`-mb-px block whitespace-nowrap rounded-t-md border-b-2 px-2.5 py-2 text-[0.8125rem] xl:px-3 xl:text-sm ${focusRing} ${
+                className={`-mb-px block whitespace-nowrap rounded-t-md border-b-2 px-2.5 py-2 text-brand-meta xl:px-3 xl:text-brand-ui ${focusRing} ${
                   current
                     ? 'border-action-primary font-semibold text-action-primary'
                     : 'border-transparent text-text-secondary hover:border-border hover:text-text-primary'
@@ -183,7 +183,7 @@ function PageNav({
               <Link
                 href={href}
                 aria-current={current ? 'page' : undefined}
-                className={`inline-flex min-h-[2.25rem] items-center rounded-full border px-3 py-1 text-sm ${focusRing} ${
+                className={`inline-flex min-h-[2.25rem] items-center rounded-full border px-3 py-1 text-brand-ui ${focusRing} ${
                   current
                     ? 'border-action-primary bg-tint-primary font-semibold text-action-primary'
                     : 'border-border text-text-secondary hover:bg-background-subtle hover:text-text-primary'
@@ -245,7 +245,7 @@ export default function EventLayout({ children }: { children: React.ReactNode })
         event in full, and a long title printed twice in a row pushed the page's first useful
         line off a phone's screen.
       */}
-      <nav aria-label="Breadcrumb" className="text-sm text-text-muted">
+      <nav aria-label="Breadcrumb" className="text-brand-ui text-text-muted">
         <Link
           href="/organizer/events"
           className="inline-flex min-h-6 items-center rounded hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"

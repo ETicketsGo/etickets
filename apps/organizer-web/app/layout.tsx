@@ -11,10 +11,9 @@ import {
 // Self-hosted, so `next build` never downloads fonts.
 import { inter } from '@eticketsgo/web-kit/fonts/inter';
 /*
-  The display face: Bricolage Grotesque, for titles only. `<body data-brand="console">` below makes
-  every organizer surface read `--font-display` as this face (console-bridge.css), so the console's
-  old display face, Plus Jakarta Sans, is not loaded here: it was preloaded on every page and
-  rendered on none. Admin still loads it until phase 1 (docs/design/RESPONSIVE-FOUNDATION.md).
+  The display face: Bricolage Grotesque, for titles only (`font-brand-display`). Inter is
+  everything else. The console's old display face, Plus Jakarta Sans, was retired on 2026-12-08
+  (docs/design/RESPONSIVE-FOUNDATION.md).
 */
 import { brandDisplay } from '@eticketsgo/web-kit/fonts/brand-display';
 

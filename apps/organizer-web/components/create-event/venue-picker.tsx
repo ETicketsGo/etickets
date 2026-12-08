@@ -57,7 +57,7 @@ export function VenuePicker({
 
   return (
     <fieldset aria-describedby={error ? 'venue-error' : 'venue-hint'}>
-      <legend className="mb-1.5 text-[0.8125rem] font-medium text-text-secondary">Venue</legend>
+      <legend className="mb-1.5 text-brand-meta font-medium text-text-secondary">Venue</legend>
       {searchable ? (
         <div className="relative mb-2">
           <Search
@@ -70,18 +70,18 @@ export function VenuePicker({
             placeholder="Search by name or city"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded-md border border-border-input bg-background-surface py-2 pl-9 pr-3 text-[0.9375rem] text-text-primary placeholder:text-text-muted focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
+            className="w-full rounded-md border border-border-input bg-background-surface py-2 pl-9 pr-3 text-brand-control text-text-primary placeholder:text-text-muted focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
           />
         </div>
       ) : null}
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {matches.shown.map((v, i) => {
           const checked = v.id === value;
           const seats = seatMapVenueIds.has(v.id);
           return (
             <label
               key={v.id}
-              className={`relative flex cursor-pointer flex-col rounded-md border px-3 py-2.5 text-sm transition-colors focus-within:ring-2 focus-within:ring-action-primary focus-within:ring-offset-1 focus-within:ring-offset-background-canvas ${
+              className={`relative flex cursor-pointer flex-col rounded-md border px-3 py-2.5 text-brand-ui transition-colors focus-within:ring-2 focus-within:ring-action-primary focus-within:ring-offset-1 focus-within:ring-offset-background-canvas ${
                 checked
                   ? 'border-action-primary bg-tint-primary'
                   : error
@@ -107,7 +107,7 @@ export function VenuePicker({
               </span>
               <span
                 id={`venue-${v.id}-facts`}
-                className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption ${checked ? 'text-text-secondary' : 'text-text-muted'}`}
+                className={`mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-brand-meta ${checked ? 'text-text-secondary' : 'text-text-muted'}`}
               >
                 <span className="inline-flex items-center gap-1">
                   <MapPin aria-hidden="true" className="h-3 w-3" />
@@ -126,20 +126,20 @@ export function VenuePicker({
         })}
       </div>
       {matches.total === 0 ? (
-        <p className="mt-2 text-caption text-text-muted">
+        <p className="mt-2 text-brand-meta text-text-muted">
           No venue matches &quot;{query}&quot;. Check the spelling, or add it as a new venue.
         </p>
       ) : matches.total > SHOWN ? (
-        <p className="mt-2 text-caption text-text-muted">
+        <p className="mt-2 text-brand-meta text-text-muted">
           Showing {SHOWN} of {matches.total}. Search to find the others.
         </p>
       ) : null}
       {error ? (
-        <p id="venue-error" role="alert" className="mt-1.5 text-caption text-status-error">
+        <p id="venue-error" role="alert" className="mt-1.5 text-brand-meta text-status-error">
           {error}
         </p>
       ) : (
-        <p id="venue-hint" className="mt-1.5 text-caption text-text-muted">
+        <p id="venue-hint" className="mt-1.5 text-brand-meta text-text-muted">
           The venue&apos;s country sets the currency you sell in.
         </p>
       )}

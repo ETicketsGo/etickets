@@ -87,23 +87,23 @@ export default function HelpPage() {
       <Card
         title="Getting started"
         action={
-          <span className="flex items-center gap-1.5 text-caption text-text-muted">
+          <span className="flex items-center gap-1.5 text-brand-meta text-text-muted">
             <Rocket className="h-4 w-4" />
             New here?
           </span>
         }
       >
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {GETTING_STARTED.map((g, i) => (
             <div
               key={g.title}
               className="flex flex-col rounded-lg border border-border bg-background-surface p-4"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-tint-primary text-caption font-semibold text-action-primary">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-tint-primary text-brand-meta font-semibold text-action-primary">
                 {i + 1}
               </span>
               <p className="mt-3 font-semibold text-text-primary">{g.title}</p>
-              <p className="mt-1 flex-1 text-caption text-text-muted">{g.body}</p>
+              <p className="mt-1 flex-1 text-brand-meta text-text-muted">{g.body}</p>
               <ButtonLink href={g.href} variant="outline" size="sm" className="mt-3">
                 {g.cta}
               </ButtonLink>
@@ -119,7 +119,7 @@ export default function HelpPage() {
       */}
       <OrganizerSupportForm />
       {SUPPORT_EMAIL && (
-        <p className="flex flex-wrap items-center gap-2 text-caption text-text-muted">
+        <p className="flex flex-wrap items-center gap-2 text-brand-meta text-text-muted">
           Prefer email?
           <ButtonLink href={`mailto:${SUPPORT_EMAIL}`} variant="outline" size="sm">
             <Mail className="h-4 w-4" />
@@ -137,7 +137,7 @@ export default function HelpPage() {
                 {f.q}
                 <ChevronRight className="h-4 w-4 shrink-0 text-text-muted transition-transform group-open:rotate-90" />
               </summary>
-              <p className="mt-2 text-[0.9375rem] text-text-secondary">{f.a}</p>
+              <p className="mt-2 text-brand-control text-text-secondary">{f.a}</p>
             </details>
           ))}
         </div>

@@ -147,10 +147,10 @@ export function EventGalleryEditor({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <label htmlFor={inputId} className="block text-sm font-medium text-text-primary">
+        <label htmlFor={inputId} className="block text-brand-ui font-medium text-text-primary">
           Event images <span className="font-normal text-text-muted">(optional)</span>
         </label>
-        <span className="text-caption tabular-nums text-text-muted" aria-live="polite">
+        <span className="text-brand-meta tabular-nums text-text-muted" aria-live="polite">
           {ready.length} of {max}
           {uploading > 0 ? ` · uploading ${uploading}` : ''}
         </span>
@@ -213,7 +213,7 @@ export function EventGalleryEditor({
                     {saved ? (
                       <span
                         aria-hidden="true"
-                        className={`absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-semibold shadow-xs ${
+                        className={`absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-brand-label font-semibold shadow-xs ${
                           index === 0
                             ? 'bg-action-primary text-action-primary-foreground'
                             : 'bg-background-surface/90 text-text-primary'
@@ -230,13 +230,13 @@ export function EventGalleryEditor({
                       </span>
                     ) : null}
                     {tile.status === 'uploading' && (
-                      <span className="absolute inset-0 flex items-center justify-center gap-2 text-caption font-medium text-text-primary">
+                      <span className="absolute inset-0 flex items-center justify-center gap-2 text-brand-meta font-medium text-text-primary">
                         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                         Uploading...
                       </span>
                     )}
                     {tile.status === 'failed' && (
-                      <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-tint-error/90 p-2 text-center text-caption font-medium text-status-error">
+                      <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-tint-error/90 p-2 text-center text-brand-meta font-medium text-status-error">
                         <AlertTriangle className="h-4 w-4" aria-hidden />
                         {tile.error ?? 'Not uploaded'}
                       </span>
@@ -294,7 +294,7 @@ export function EventGalleryEditor({
                 <button
                   type="button"
                   onClick={() => input.current?.click()}
-                  className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border-strong bg-background-subtle text-caption font-medium text-text-secondary transition-colors hover:border-action-primary hover:text-text-primary ${FOCUS_RING}`}
+                  className={`flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border-strong bg-background-subtle text-brand-meta font-medium text-text-secondary transition-colors hover:border-action-primary hover:text-text-primary ${FOCUS_RING}`}
                 >
                   <ImagePlus className="h-5 w-5" aria-hidden />
                   Add more images
@@ -305,7 +305,7 @@ export function EventGalleryEditor({
         ) : (
           <div className="flex items-center gap-3 rounded-lg border border-dashed border-border-strong bg-background-subtle px-3 py-3">
             <IconTile icon={ImagePlus} tone="blue" size="sm" />
-            <p className="min-w-0 flex-1 text-caption text-text-secondary">
+            <p className="min-w-0 flex-1 text-brand-meta text-text-secondary">
               <span className="block font-medium text-text-primary">Add a cover image</span>
               <span className="hidden sm:inline">Drag pictures here. </span>A wide one works best.
             </p>
@@ -339,19 +339,19 @@ export function EventGalleryEditor({
           accept(files);
         }}
       />
-      <p id={hintId} className="text-caption text-text-muted">
+      <p id={hintId} className="text-brand-meta text-text-muted">
         {full
           ? `${max} images added, the most an event can have.`
           : `The first image is the cover on cards and the event page. JPG, PNG or WebP, up to ${max}.`}
       </p>
-      {note && <p className="text-caption text-text-secondary">{note}</p>}
+      {note && <p className="text-brand-meta text-text-secondary">{note}</p>}
       {error && (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           {error}
         </p>
       )}
       {skipped && (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           {skipped}
         </p>
       )}

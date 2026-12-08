@@ -108,7 +108,7 @@ export default function ReportsTab() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-title font-semibold text-text-primary">Report</h2>
+        <h2 className="text-brand-title font-semibold text-text-primary">Report</h2>
         <Button variant="outline" size="sm" loading={exporting} onClick={exportCsv}>
           Export CSV
         </Button>
@@ -126,8 +126,10 @@ export default function ReportsTab() {
                 >
                   <Icon className="mt-0.5 h-4 w-4 shrink-0" />
                   <div>
-                    <p className="text-[0.9375rem] font-semibold text-text-primary">{ins.title}</p>
-                    <p className="mt-0.5 text-caption text-text-secondary">{ins.detail}</p>
+                    <p className="text-brand-control font-semibold text-text-primary">
+                      {ins.title}
+                    </p>
+                    <p className="mt-0.5 text-brand-meta text-text-secondary">{ins.detail}</p>
                   </div>
                 </li>
               );
@@ -165,7 +167,7 @@ export default function ReportsTab() {
             columns={byType}
             rows={r.salesByTicketType}
             rowKey={(x) => x.ticketType}
-            empty={<p className="p-4 text-sm text-text-muted">No sales yet.</p>}
+            empty={<p className="p-4 text-brand-ui text-text-muted">No sales yet.</p>}
           />
         </Card>
         <Card
@@ -179,7 +181,7 @@ export default function ReportsTab() {
             columns={byDay}
             rows={r.salesByDay}
             rowKey={(x) => String(x.day)}
-            empty={<p className="p-4 text-sm text-text-muted">No sales yet.</p>}
+            empty={<p className="p-4 text-brand-ui text-text-muted">No sales yet.</p>}
           />
         </Card>
       </div>
@@ -231,7 +233,7 @@ export default function ReportsTab() {
           </div>
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div>
-              <p className="mb-2 text-caption font-semibold text-text-secondary">Top add-ons</p>
+              <p className="mb-2 text-brand-meta font-semibold text-text-secondary">Top add-ons</p>
               <DataTable
                 columns={[
                   { key: 'n', header: 'Add-on', render: (x: { name: string }) => x.name },
@@ -244,11 +246,11 @@ export default function ReportsTab() {
                 ]}
                 rows={commerceQ.data.topAddOns}
                 rowKey={(x) => x.name}
-                empty={<p className="p-4 text-sm text-text-muted">No add-on sales yet.</p>}
+                empty={<p className="p-4 text-brand-ui text-text-muted">No add-on sales yet.</p>}
               />
             </div>
             <div>
-              <p className="mb-2 text-caption font-semibold text-text-secondary">
+              <p className="mb-2 text-brand-meta font-semibold text-text-secondary">
                 Bundle performance
               </p>
               <DataTable
@@ -263,7 +265,7 @@ export default function ReportsTab() {
                 ]}
                 rows={commerceQ.data.bundles}
                 rowKey={(x) => x.name}
-                empty={<p className="p-4 text-sm text-text-muted">No bundle sales yet.</p>}
+                empty={<p className="p-4 text-brand-ui text-text-muted">No bundle sales yet.</p>}
               />
             </div>
           </div>

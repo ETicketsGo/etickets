@@ -152,7 +152,7 @@ export default function AdminCampaignsPage() {
     {
       key: 'campaign',
       header: 'Campaign',
-      className: 'min-w-[13rem]',
+      className: 'min-w-[min(13rem,100%)]',
       render: (c) => (
         <div className="min-w-0 space-y-0.5">
           <Link
@@ -165,7 +165,7 @@ export default function AdminCampaignsPage() {
             The organizer under the name, a link of its own beside the campaign's: the row has no
             click handler, so the two are siblings, never one control inside another.
           */}
-          <p className="text-caption text-text-secondary">
+          <p className="text-brand-meta text-text-secondary">
             <Link
               href={`/admin/organizers/${encodeURIComponent(c.organizationId)}`}
               className="underline underline-offset-2 hover:text-action-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -177,7 +177,7 @@ export default function AdminCampaignsPage() {
               ? countryLabelOf(c.organizationCountry) || c.organizationCountry
               : 'Country not set'}
           </p>
-          <p className="text-caption text-text-muted">{typeLabel(c.templateKey)}</p>
+          <p className="text-brand-meta text-text-muted">{typeLabel(c.templateKey)}</p>
           <TestMailNote stats={c.stats} />
         </div>
       ),
@@ -189,7 +189,7 @@ export default function AdminCampaignsPage() {
         <div className="space-y-1">
           <CampaignStatusPill status={c.status} />
           {c.pausedReason && (
-            <p className="max-w-[14rem] text-caption text-text-secondary">
+            <p className="max-w-[14rem] text-brand-meta text-text-secondary">
               {pausedReasonText(c.pausedReason)}
             </p>
           )}
@@ -203,7 +203,7 @@ export default function AdminCampaignsPage() {
         const w = whenOf(c);
         return (
           <div>
-            <p className="text-caption text-text-muted">{w.label}</p>
+            <p className="text-brand-meta text-text-muted">{w.label}</p>
             {/* Date, then time: each kept whole, so a narrow column never splits "27 Oct 2026". */}
             {recordedAt(w.at)
               .split(/,\s(?=\d{1,2}:)/)
@@ -230,8 +230,8 @@ export default function AdminCampaignsPage() {
           <p className="text-text-primary">
             {n(c.stats.delivered)} of {n(c.stats.sent)} delivered
           </p>
-          <p className="text-caption text-text-secondary">{n(c.stats.recipients)} recipients</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-secondary">{n(c.stats.recipients)} recipients</p>
+          <p className="text-brand-meta text-text-muted">
             {[
               `${n(c.stats.bounced)} bounced`,
               `${n(c.stats.complained)} complaints`,
@@ -325,7 +325,7 @@ export default function AdminCampaignsPage() {
           {moreOpen && (
             <div
               id="campaign-more-filters"
-              className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4"
+              className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4"
             >
               <CountryFilter
                 label="Organizer country"
@@ -389,7 +389,7 @@ export default function AdminCampaignsPage() {
                   </option>
                 ))}
               </Select>
-              <p className="self-end text-caption text-text-muted">
+              <p className="self-end text-brand-meta text-text-muted">
                 Dates are whole UTC days, both included: when a campaign started, else when it is
                 scheduled for, else when it was created.
               </p>
@@ -439,14 +439,14 @@ export default function AdminCampaignsPage() {
               totalPages={list.data.totalPages}
               onChange={setPage}
             />
-            <p className="text-center text-caption text-text-muted">
+            <p className="text-center text-brand-meta text-text-muted">
               Showing {n(Math.min((list.data.page - 1) * list.data.pageSize + 1, list.data.total))}{' '}
               to {n(Math.min(list.data.page * list.data.pageSize, list.data.total))} of{' '}
               {n(list.data.total)}
             </p>
           </div>
         )}
-        <p className="mt-4 text-caption text-text-muted">
+        <p className="mt-4 text-brand-meta text-text-muted">
           Clicked counts people who opened a link at least once.
         </p>
       </Card>
@@ -463,7 +463,7 @@ function TestMailNote({ stats }: { stats: AdminCampaignRow['stats'] }) {
     stats.logSent ? `${n(stats.logSent)} to the test log` : null,
   ].filter(Boolean);
   return (
-    <p className="flex flex-wrap items-center gap-1.5 text-caption text-text-secondary">
+    <p className="flex flex-wrap items-center gap-1.5 text-brand-meta text-text-secondary">
       <Badge tone="info">{test === stats.sent ? 'Test mail only' : 'Some test mail'}</Badge>
       <span>{parts.join(', ')}</span>
     </p>
@@ -509,14 +509,14 @@ function StatusPills({
           role="radio"
           aria-checked={value === p.value}
           onClick={() => onChange(p.value)}
-          className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+          className={`rounded-full border px-3 py-1 text-brand-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
             value === p.value
               ? 'border-action-primary bg-tint-primary text-action-primary'
               : 'border-border text-text-secondary hover:bg-background-subtle'
           }`}
         >
           {p.label}
-          <span className="ml-1.5 text-xs tabular-nums text-text-muted">{n(p.count)}</span>
+          <span className="ml-1.5 text-brand-label tabular-nums text-text-muted">{n(p.count)}</span>
         </button>
       ))}
     </div>
@@ -563,27 +563,27 @@ function DeliverySummary({
             className="space-y-1 rounded-lg border border-status-error/40 bg-tint-error p-3"
           >
             {warnings.map((w) => (
-              <p key={w} className="flex gap-2 text-ui text-status-error">
+              <p key={w} className="flex gap-2 text-brand-ui text-status-error">
                 <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 <span>{w}</span>
               </p>
             ))}
           </div>
         )}
-        <dl className="grid gap-2 text-sm sm:grid-cols-[12rem_1fr]">
+        <dl className="grid grid-cols-1 gap-2 text-brand-ui sm:grid-cols-[12rem_1fr]">
           <dt className="font-medium text-text-primary">Real mail (Amazon SES)</dt>
           <dd className="tabular-nums text-text-secondary">{line(overview.emails.SES)}</dd>
           <dt className="font-medium text-text-primary">Test mail (SES simulator)</dt>
           <dd className="tabular-nums text-text-secondary">
             {line(overview.emails.SIMULATOR)}
-            <span className="block text-caption text-text-muted">
+            <span className="block text-brand-meta text-text-muted">
               Simulator addresses bounce and complain on purpose. SES does not count them, so they
               never raise a warning here.
             </span>
           </dd>
         </dl>
         <details className="group rounded-md border border-border px-3 py-2">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-text-primary">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-brand-ui font-medium text-text-primary">
             <ChevronDown
               className="h-4 w-4 text-text-muted transition-transform group-open:rotate-180"
               aria-hidden
@@ -594,7 +594,7 @@ function DeliverySummary({
             <HealthBody h={health} />
           </div>
         </details>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           All organizers, all time. Sent means the email provider accepted the message. Opens are
           not tracked.
           {overview.emails.LOG.sent > 0
@@ -611,8 +611,10 @@ function HealthBody({ h }: { h: CampaignSendingHealth }) {
   return (
     <div className="space-y-5">
       <div>
-        <h3 className="text-ui font-semibold text-text-primary">Real mail through Amazon SES</h3>
-        <p className="text-caption text-text-muted">
+        <h3 className="text-brand-ui font-semibold text-text-primary">
+          Real mail through Amazon SES
+        </h3>
+        <p className="text-brand-meta text-text-muted">
           Emails to real mailboxes. These are the rates SES judges the account by.
         </p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -622,10 +624,10 @@ function HealthBody({ h }: { h: CampaignSendingHealth }) {
         </div>
       </div>
       <div>
-        <h3 className="text-ui font-semibold text-text-primary">
+        <h3 className="text-brand-ui font-semibold text-text-primary">
           SES mailbox simulator (test mail)
         </h3>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Test sends to simulator addresses such as bounce@ and complaint@, which bounce and
           complain on purpose. SES does not count them toward the account, so they never warn here.
         </p>
@@ -642,10 +644,12 @@ function HealthBody({ h }: { h: CampaignSendingHealth }) {
             ))}
           </div>
         ) : (
-          <p className="mt-2 text-ui text-text-secondary">No simulator mail in the last 30 days.</p>
+          <p className="mt-2 text-brand-ui text-text-secondary">
+            No simulator mail in the last 30 days.
+          </p>
         )}
       </div>
-      <div className="space-y-1 text-caption text-text-muted">
+      <div className="space-y-1 text-brand-meta text-text-muted">
         <p>
           Each rate is out of the emails SES accepted in that window. Hard bounces are permanent
           ones, which is what SES counts; temporary bounces are shown beside them.
@@ -688,12 +692,14 @@ function WindowBox({
   const high = (l: string) => warn && (l === 'review' || l === 'pause');
   return (
     <div className="rounded-lg border border-border p-4">
-      <p className="text-caption text-text-secondary">Last {days} days</p>
-      <p className="mt-1 text-ui font-medium text-text-primary">{n(accepted)} emails accepted</p>
+      <p className="text-brand-meta text-text-secondary">Last {days} days</p>
+      <p className="mt-1 text-brand-ui font-medium text-text-primary">
+        {n(accepted)} emails accepted
+      </p>
       {!w || accepted === 0 ? (
-        <p className="text-ui text-text-secondary">Nothing sent, so no rate.</p>
+        <p className="text-brand-ui text-text-secondary">Nothing sent, so no rate.</p>
       ) : (
-        <dl className="mt-1 space-y-0.5 text-ui">
+        <dl className="mt-1 space-y-0.5 text-brand-ui">
           <div className="flex flex-wrap justify-between gap-x-3">
             <dt className="text-text-secondary">Hard bounces</dt>
             <dd className={high(bounce) ? 'font-semibold text-status-error' : 'text-text-primary'}>
@@ -717,7 +723,7 @@ function WindowBox({
         </dl>
       )}
       {warn && accepted > 0 && accepted < h.smallSample && (
-        <p className="mt-1 text-caption text-text-muted">
+        <p className="mt-1 text-brand-meta text-text-muted">
           Small sample: one email moves these rates a lot.
         </p>
       )}

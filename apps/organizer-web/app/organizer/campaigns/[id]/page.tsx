@@ -118,14 +118,14 @@ export default function CampaignDetailPage() {
         meta={<CampaignStatusChip status={c.status} />}
       />
       {reason && (
-        <p className="rounded-md bg-tint-warning p-3 text-ui text-status-warning">{reason}</p>
+        <p className="rounded-md bg-tint-warning p-3 text-brand-ui text-status-warning">{reason}</p>
       )}
 
       <div className="flex flex-wrap gap-2">
         {c.status === 'DRAFT' && (
           <Link
             href={`/organizer/campaigns/${c.id}/edit`}
-            className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
+            className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
           >
             Continue editing
           </Link>
@@ -193,7 +193,7 @@ export default function CampaignDetailPage() {
       </div>
 
       <Card title="Details">
-        <dl className="grid gap-3 text-ui sm:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-3 text-brand-ui sm:grid-cols-3">
           <div>
             <dt className="text-text-secondary">Kind of email</dt>
             <dd className="text-text-primary">{PURPOSE_WORDS[c.purpose]?.label ?? c.purpose}</dd>
@@ -219,7 +219,7 @@ export default function CampaignDetailPage() {
 
       {!status.data?.entitlements.analyticsBasic ? (
         <Card title="Results">
-          <p className="text-ui text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Campaign results are part of the Pro and Premium plans.
           </p>
         </Card>
@@ -231,7 +231,7 @@ export default function CampaignDetailPage() {
         <Card title="Delivery">
           {s.targeted > 0 && (
             <div className="mb-4">
-              <div className="flex justify-between text-caption text-text-secondary">
+              <div className="flex justify-between text-brand-meta text-text-secondary">
                 <span>{live ? 'Sending' : 'Progress'}</span>
                 <span>{progress}%</span>
               </div>
@@ -250,7 +250,7 @@ export default function CampaignDetailPage() {
               </div>
             </div>
           )}
-          <dl className="grid gap-3 sm:grid-cols-4" data-testid="campaign-stats">
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-4" data-testid="campaign-stats">
             {[
               ['Matched', s.targeted],
               ['Skipped: not agreed', s.skippedConsent],
@@ -266,18 +266,18 @@ export default function CampaignDetailPage() {
               ['People who clicked', s.uniqueClicks],
             ].map(([label, value]) => (
               <div key={label as string} className="rounded-lg border border-border p-3">
-                <dt className="text-caption text-text-secondary">{label}</dt>
-                <dd className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
+                <dt className="text-brand-meta text-text-secondary">{label}</dt>
+                <dd className="mt-1 font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
                   {(value as number).toLocaleString()}
                 </dd>
               </div>
             ))}
           </dl>
-          <p className="mt-3 text-ui text-text-secondary">
+          <p className="mt-3 text-brand-ui text-text-secondary">
             Click rate: {percent(s.clickRate)} of delivered emails. We do not track opens.
           </p>
           {s.failed > 0 && (
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="mt-2 text-brand-meta text-text-muted">
               Failed emails were tried up to 4 times. Emails the service refused were not retried.
               Failed emails use none of your plan.
             </p>
@@ -285,15 +285,15 @@ export default function CampaignDetailPage() {
           <div className="mt-4">
             <h3 className="font-semibold text-text-primary">Attributed bookings</h3>
             {s.attributionLocked ? (
-              <p className="mt-1 text-ui text-text-secondary">
+              <p className="mt-1 text-brand-ui text-text-secondary">
                 Sales results are part of the Premium plan.
               </p>
             ) : !s.attribution?.byCurrency.length ? (
-              <p className="mt-1 text-ui text-text-secondary">
+              <p className="mt-1 text-brand-ui text-text-secondary">
                 No bookings attributed to this campaign yet.
               </p>
             ) : (
-              <ul className="mt-2 space-y-1 text-ui">
+              <ul className="mt-2 space-y-1 text-brand-ui">
                 {s.attribution.byCurrency.map((a) => (
                   <li key={a.currency}>
                     {a.orders} {a.orders === 1 ? 'booking' : 'bookings'},{' '}
@@ -306,7 +306,7 @@ export default function CampaignDetailPage() {
               </ul>
             )}
             {s.attribution && (
-              <p className="mt-1 text-caption text-text-muted">
+              <p className="mt-1 text-brand-meta text-text-muted">
                 Attributed means the person clicked this email and booked with you within{' '}
                 {s.attribution.windowDays} days. It does not mean the email caused the booking. Each
                 booking counts for the last campaign clicked.
@@ -320,9 +320,9 @@ export default function CampaignDetailPage() {
         {history.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : !history.data?.items.length ? (
-          <p className="text-ui text-text-secondary">Nothing yet.</p>
+          <p className="text-brand-ui text-text-secondary">Nothing yet.</p>
         ) : (
-          <ul className="divide-y divide-border text-ui">
+          <ul className="divide-y divide-border text-brand-ui">
             {history.data.items.map((h) => {
               const action = (h.detail?.action as string | undefined) ?? h.type;
               const words =

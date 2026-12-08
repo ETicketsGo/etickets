@@ -567,7 +567,7 @@ export default function LayoutEditorPage() {
       {!editable ? (
         <p
           role="note"
-          className="rounded-md border border-border bg-background-subtle px-3 py-2.5 text-sm text-text-primary"
+          className="rounded-md border border-border bg-background-subtle px-3 py-2.5 text-brand-ui text-text-primary"
         >
           This layout is published, so it is frozen: sold seats point at it. Clone it to get a draft
           with everything kept, change the draft, then publish it.
@@ -576,7 +576,7 @@ export default function LayoutEditorPage() {
 
       {/* The live totals: what the room sells, as it is being shaped. */}
       <div
-        className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-md border border-border bg-background-surface px-3 py-2 text-sm"
+        className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-md border border-border bg-background-surface px-3 py-2 text-brand-ui"
         data-testid="editor-totals"
         aria-live="polite"
       >
@@ -590,7 +590,7 @@ export default function LayoutEditorPage() {
         ))}
         {editable ? (
           <span
-            className={`ml-auto text-caption font-medium ${dirty ? 'text-status-warning' : 'text-text-muted'}`}
+            className={`ml-auto text-brand-meta font-medium ${dirty ? 'text-status-warning' : 'text-text-muted'}`}
             data-testid="save-state"
           >
             {dirty ? 'Unsaved changes' : 'All changes saved'}
@@ -599,7 +599,7 @@ export default function LayoutEditorPage() {
       </div>
 
       {problems.length > 0 ? (
-        <div role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+        <div role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
           <ul className="list-disc space-y-0.5 pl-5">
             {problems.map((p) => (
               <li key={p}>{p}</li>
@@ -656,7 +656,7 @@ export default function LayoutEditorPage() {
               </div>
               {drawing ? (
                 <div
-                  className="mb-3 space-y-2 rounded-md border border-action-primary bg-background-subtle p-3 text-sm"
+                  className="mb-3 space-y-2 rounded-md border border-action-primary bg-background-subtle p-3 text-brand-ui"
                   data-testid="draw-tools"
                 >
                   <p className="font-medium text-text-primary">Draw the new block on the map</p>
@@ -664,7 +664,7 @@ export default function LayoutEditorPage() {
                     Drag on the map to draw a rectangle. Or tap each corner of the shape, one after
                     the other, then tap the first corner again or choose Finish shape.
                   </p>
-                  <p className="text-caption text-text-muted" aria-live="polite">
+                  <p className="text-brand-meta text-text-muted" aria-live="polite">
                     <span data-testid="draw-corners">{drawing.length}</span>{' '}
                     {drawing.length === 1 ? 'corner' : 'corners'} placed.
                   </p>
@@ -747,7 +747,7 @@ export default function LayoutEditorPage() {
             }
             padding="sm"
           >
-            <p className="mb-3 text-caption text-text-secondary">
+            <p className="mb-3 text-brand-meta text-text-secondary">
               {editable
                 ? 'Click a seat to select it. Shift-click selects a range, dragging selects an area, a row letter selects the row. Arrow keys move; Shift and an arrow adds the next seat.'
                 : 'A published layout cannot be changed here.'}
@@ -797,7 +797,7 @@ export default function LayoutEditorPage() {
 
             <TabPanel tabsId="editor-panel" value="selection" selected={tab} className="space-y-4">
               {refs.length === 0 ? (
-                <p className="text-sm text-text-secondary">
+                <p className="text-brand-ui text-text-secondary">
                   Nothing selected. Select seats on the map to remove them, put them back, or mark
                   them as wheelchair spaces, companion seats, restricted view or house seats.
                 </p>
@@ -805,12 +805,12 @@ export default function LayoutEditorPage() {
                 <>
                   <div>
                     <p
-                      className="text-sm font-medium text-text-primary"
+                      className="text-brand-ui font-medium text-text-primary"
                       data-testid="selection-summary"
                     >
                       {refs.length} selected
                     </p>
-                    <p className="break-words text-caption text-text-secondary">
+                    <p className="break-words text-brand-meta text-text-secondary">
                       {refs
                         .slice(0, 12)
                         .map((r) => seatName(doc, r))
@@ -847,13 +847,13 @@ export default function LayoutEditorPage() {
                           </Button>
                         ))}
                       </div>
-                      <p className="text-caption text-text-muted">
+                      <p className="text-brand-meta text-text-muted">
                         Remove leaves a gap that keeps the seat numbers beside it; Ordinary seat
                         puts a removed seat back. A house seat is held back at every session;
                         release it for one session from that session&apos;s seat map.
                       </p>
                       <div className="space-y-2 border-t border-border pt-3">
-                        <p className="text-sm font-medium text-text-primary">
+                        <p className="text-brand-ui font-medium text-text-primary">
                           Add seats to the end of{' '}
                           {rowsSelected.length === 1
                             ? `row ${doc.sections[rowsSelected[0].s].rows[rowsSelected[0].r].label}`
@@ -981,7 +981,9 @@ export default function LayoutEditorPage() {
                       className="space-y-2 border-t border-border pt-3"
                       data-testid="block-place"
                     >
-                      <p className="text-sm font-medium text-text-primary">Place on the map</p>
+                      <p className="text-brand-ui font-medium text-text-primary">
+                        Place on the map
+                      </p>
                       {section.shape && section.shape.length >= 3 ? (
                         <>
                           <div className="flex flex-wrap items-center gap-3">
@@ -1034,7 +1036,7 @@ export default function LayoutEditorPage() {
                               </Button>
                             </div>
                           </div>
-                          <p className="text-caption text-text-muted">
+                          <p className="text-brand-meta text-text-muted">
                             Each arrow moves the block a little; each turn is {TURN_DEG} degrees.
                             You can also drag the block on the map. Angle now:{' '}
                             <span className="tabular-nums" data-testid="block-rotation">
@@ -1045,7 +1047,7 @@ export default function LayoutEditorPage() {
                           {overlapping.length > 0 ? (
                             <p
                               role="note"
-                              className="rounded-md bg-status-warning/10 p-2.5 text-caption text-text-primary"
+                              className="rounded-md bg-status-warning/10 p-2.5 text-brand-meta text-text-primary"
                               data-testid="block-overlap"
                             >
                               This block covers {overlapping.join(', ')}. Buyers could not tap what
@@ -1055,7 +1057,7 @@ export default function LayoutEditorPage() {
                         </>
                       ) : (
                         <>
-                          <p className="text-caption text-text-secondary">
+                          <p className="text-brand-meta text-text-secondary">
                             This block is not on the map yet. Buyers can still choose it from the
                             list under the map.
                           </p>
@@ -1074,7 +1076,7 @@ export default function LayoutEditorPage() {
 
                   {editable ? (
                     <div className="space-y-2 border-t border-border pt-3">
-                      <p className="text-sm font-medium text-text-primary">Size</p>
+                      <p className="text-brand-ui font-medium text-text-primary">Size</p>
                       <div className="grid grid-cols-2 gap-2">
                         <Input
                           id="block-rows"
@@ -1111,7 +1113,7 @@ export default function LayoutEditorPage() {
                       >
                         Apply size
                       </Button>
-                      <p className="text-caption text-text-muted">
+                      <p className="text-brand-meta text-text-muted">
                         Rows are added or removed at the back. A change to the front row changes
                         every row by the same number of seats.
                       </p>
@@ -1120,7 +1122,7 @@ export default function LayoutEditorPage() {
 
                   {editable && !sectioned ? (
                     <div className="space-y-2 border-t border-border pt-3">
-                      <p className="text-sm font-medium text-text-primary">Divide or join</p>
+                      <p className="text-brand-ui font-medium text-text-primary">Divide or join</p>
                       <div className="flex items-end gap-2">
                         <Select
                           id="split-at"
@@ -1161,7 +1163,7 @@ export default function LayoutEditorPage() {
                             Join with {doc.sections[current + 1].name}
                           </Button>
                           {mergeProblem(doc, current, sectioned) ? (
-                            <p className="mt-1 text-caption text-text-muted">
+                            <p className="mt-1 text-brand-meta text-text-muted">
                               {mergeProblem(doc, current, sectioned)}
                             </p>
                           ) : null}
@@ -1194,7 +1196,7 @@ export default function LayoutEditorPage() {
             </TabPanel>
 
             <TabPanel tabsId="editor-panel" value="categories" selected={tab} className="space-y-3">
-              <p className="text-caption text-text-secondary">
+              <p className="text-brand-meta text-text-secondary">
                 A ticket category is a price. Prices are in {currencyCode}, the currency of the
                 venue&apos;s country.
               </p>
@@ -1209,7 +1211,7 @@ export default function LayoutEditorPage() {
                       data-testid={`category-${c.name}`}
                     >
                       <div className="flex items-end gap-2">
-                        <label className="flex shrink-0 flex-col gap-1 text-caption text-text-secondary">
+                        <label className="flex shrink-0 flex-col gap-1 text-brand-meta text-text-secondary">
                           Colour
                           <input
                             type="color"
@@ -1250,7 +1252,7 @@ export default function LayoutEditorPage() {
                         }
                       />
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-caption text-text-muted">
+                        <span className="text-brand-meta text-text-muted">
                           {seats > 0
                             ? `In use: ${seats.toLocaleString()} seats in ${blocksUsing(c.key)} ${
                                 sectioned ? 'block' : 'section'
@@ -1298,7 +1300,9 @@ export default function LayoutEditorPage() {
       */}
       {editable && selected.size > 0 ? (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-border bg-background-surface px-4 py-3 shadow-lg lg:hidden">
-          <span className="text-sm font-medium text-text-primary">{selected.size} selected</span>
+          <span className="text-brand-ui font-medium text-text-primary">
+            {selected.size} selected
+          </span>
           <span className="flex gap-2">
             <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
               Clear
@@ -1335,7 +1339,7 @@ export default function LayoutEditorPage() {
             </>
           }
         >
-          <div className="space-y-3 text-sm">
+          <div className="space-y-3 text-brand-ui">
             <Input
               id="new-block-name"
               label="Block name"
@@ -1453,7 +1457,7 @@ export default function LayoutEditorPage() {
             </>
           }
         >
-          <div className="space-y-3 text-sm">
+          <div className="space-y-3 text-brand-ui">
             <p>
               Publishing freezes this layout: sessions can then use it, and to change it you clone
               it. {dirty ? 'Your unsaved changes are saved first.' : ''}
@@ -1537,7 +1541,7 @@ function PriceInput({
       />
       {suggested ? (
         <div
-          className="flex flex-wrap items-center gap-2 text-caption"
+          className="flex flex-wrap items-center gap-2 text-brand-meta"
           data-testid={`${id}-suggested`}
         >
           <Badge tone="warning">Suggested</Badge>
@@ -1556,7 +1560,7 @@ function PriceInput({
 /** What the colours and icons on the seats mean. */
 function Legend({ doc, fmt }: { doc: LayoutDocument; fmt: (minor: number) => string }) {
   return (
-    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-3 text-caption text-text-secondary">
+    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-3 text-brand-meta text-text-secondary">
       {doc.categories.map((c) => (
         <span key={c.key} className="flex items-center gap-1.5">
           <span

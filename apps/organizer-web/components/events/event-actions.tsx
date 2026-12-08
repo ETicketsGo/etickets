@@ -88,7 +88,7 @@ export function EventActions({
         <Link
           href={`/organizer/events/${event.id}`}
           aria-label={`Manage ${event.title}`}
-          className={`inline-flex ${size === 'sm' ? 'h-8 px-3' : 'h-9 px-3.5'} items-center justify-center rounded-md bg-tint-primary text-button font-semibold text-action-primary transition-[filter] duration-150 hover:brightness-95 active:translate-y-px motion-reduce:transition-none dark:hover:brightness-125 ${FOCUS_RING} ${
+          className={`inline-flex ${size === 'sm' ? 'h-8 px-3' : 'h-9 px-3.5'} items-center justify-center rounded-md bg-tint-primary text-brand-control leading-none font-semibold text-action-primary transition-[filter] duration-150 hover:brightness-95 active:translate-y-px motion-reduce:transition-none dark:hover:brightness-125 ${FOCUS_RING} ${
             fill ? 'min-w-0 flex-1' : ''
           }`}
         >

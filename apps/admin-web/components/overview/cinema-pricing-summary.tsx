@@ -55,13 +55,15 @@ export function CinemaPricingSummary() {
           onRetry={() => policies.refetch()}
         />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-text-secondary">No cinema pricing policy is recorded yet.</p>
+        <p className="text-brand-ui text-text-secondary">
+          No cinema pricing policy is recorded yet.
+        </p>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-3">
             <IconTile icon={Clapperboard} tone="purple" size="md" />
-            <p className="min-w-0 text-ui text-text-secondary">
-              <span className="font-display text-[1.375rem] font-bold tabular-nums text-text-primary">
+            <p className="min-w-0 text-brand-ui text-text-secondary">
+              <span className="font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
                 {count('ACTIVE')}
               </span>{' '}
               {count('ACTIVE') === 1 ? 'policy' : 'policies'} in force

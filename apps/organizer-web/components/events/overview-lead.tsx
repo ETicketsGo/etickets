@@ -93,7 +93,7 @@ export function OverviewLead({
       next.href.startsWith('#') ? (
         <a
           href={next.href}
-          className="inline-flex h-10 items-center justify-center rounded-md bg-action-primary px-4 text-sm font-semibold text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2"
+          className="inline-flex h-10 items-center justify-center rounded-md bg-action-primary px-4 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2"
         >
           {next.label}
         </a>
@@ -118,14 +118,14 @@ export function OverviewLead({
           className="mb-4 rounded-md border border-status-error/40 bg-status-error/5 p-3"
         >
           <p className="break-words font-semibold text-text-primary">{pause.headline}</p>
-          <p className="mt-1 text-sm text-text-secondary">{pause.detail}</p>
+          <p className="mt-1 text-brand-ui text-text-secondary">{pause.detail}</p>
         </div>
       ) : null}
       {/*
         Stage and sales are in the event's header, on every page of it. What is left here is
         the third answer - what is still the organizer's to set up - beside the one next step.
       */}
-      <dl className="flex flex-wrap items-center gap-2 text-ui">
+      <dl className="flex flex-wrap items-center gap-2 text-brand-ui">
         <dt className="text-text-muted">Setup</dt>
         <dd>
           {setup.complete ? (
@@ -140,7 +140,7 @@ export function OverviewLead({
                   aria-expanded={setupOpen}
                   aria-controls="setup-items"
                   onClick={() => setSetupOpen((o) => !o)}
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-brand-label font-medium text-text-secondary underline underline-offset-2 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   {setup.suggestions.length === 1
                     ? '1 suggestion'
@@ -158,7 +158,7 @@ export function OverviewLead({
               aria-expanded={setupOpen}
               aria-controls="setup-items"
               onClick={() => setSetupOpen((o) => !o)}
-              className="inline-flex items-center gap-1 rounded-full bg-tint-warning px-2.5 py-0.5 text-micro font-semibold text-status-warning hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="inline-flex items-center gap-1 rounded-full bg-tint-warning px-2.5 py-0.5 text-brand-label font-semibold text-status-warning hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {setup.label}
               <ChevronDown
@@ -171,14 +171,14 @@ export function OverviewLead({
       </dl>
       {/* The server's own sentence for why it is not (fully) selling, beside its few words. */}
       {sale.detail && sale.state !== 'SELLING' ? (
-        <p className="mt-2 max-w-prose break-words text-caption text-text-secondary">
+        <p className="mt-2 max-w-prose break-words text-brand-meta text-text-secondary">
           {sale.detail}
         </p>
       ) : null}
       {setupOpen && (setup.items.length > 0 || setup.suggestions.length > 0) ? (
         <ul
           id="setup-items"
-          className="mt-3 space-y-1.5 rounded-md bg-background-canvas p-3 text-sm"
+          className="mt-3 space-y-1.5 rounded-md bg-background-canvas p-3 text-brand-ui"
         >
           {setup.items.map((item) => (
             <li key={item.label} className="flex flex-wrap items-baseline justify-between gap-2">
@@ -186,7 +186,7 @@ export function OverviewLead({
               {item.href ? (
                 <Link
                   href={item.href}
-                  className="text-caption font-medium text-action-primary underline underline-offset-2"
+                  className="text-brand-meta font-medium text-action-primary underline underline-offset-2"
                 >
                   Fix this
                 </Link>
@@ -196,12 +196,12 @@ export function OverviewLead({
           {setup.suggestions.map((item) => (
             <li key={item.label} className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="min-w-0 break-words text-text-secondary">
-                {item.label} <span className="text-caption text-text-muted">(optional)</span>
+                {item.label} <span className="text-brand-meta text-text-muted">(optional)</span>
               </span>
               {item.href ? (
                 <Link
                   href={item.href}
-                  className="text-caption font-medium text-action-primary underline underline-offset-2"
+                  className="text-brand-meta font-medium text-action-primary underline underline-offset-2"
                 >
                   Add it
                 </Link>
@@ -213,11 +213,11 @@ export function OverviewLead({
 
       <div className="mt-4 flex flex-wrap items-end justify-between gap-4 border-t border-border pt-4">
         <div className="min-w-0 max-w-prose">
-          <p className="text-caption font-medium uppercase tracking-wide text-text-muted">Next</p>
-          <h2 id="next-step-title" className="text-title font-semibold text-text-primary">
+          <p className="text-brand-eyebrow uppercase text-text-muted">Next</p>
+          <h2 id="next-step-title" className="text-brand-title font-semibold text-text-primary">
             {next.title}
           </h2>
-          <p className="mt-0.5 text-sm text-text-secondary">{next.body}</p>
+          <p className="mt-0.5 text-brand-ui text-text-secondary">{next.body}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {primary}
@@ -271,7 +271,7 @@ export function ManageTiles({ event }: { event: OrgEventDetail }) {
   ];
   return (
     <nav aria-label="Manage this event">
-      <ul className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 min-[30em]:grid-cols-2 xl:grid-cols-4">
         {tiles.map(({ href, label, fact, icon, tone }) => (
           <li key={label} className="min-w-0">
             <Link
@@ -280,8 +280,8 @@ export function ManageTiles({ event }: { event: OrgEventDetail }) {
             >
               <IconTile icon={icon} tone={tone} />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-text-primary">{label}</span>
-                <span className="block break-words text-caption tabular-nums text-text-muted">
+                <span className="block text-brand-ui font-semibold text-text-primary">{label}</span>
+                <span className="block break-words text-brand-meta tabular-nums text-text-muted">
                   {fact}
                 </span>
               </span>

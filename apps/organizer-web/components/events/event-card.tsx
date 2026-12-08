@@ -129,13 +129,13 @@ export function EventCard({
         category={imageCategoryOf(event.category)}
         priority={priority}
         rounded="none"
-        className="rounded-t-lg border-b border-border max-[479px]:aspect-[21/9]"
+        className="rounded-t-lg border-b border-border max-[29.9375em]:aspect-[21/9]"
         overlay={<EventStatePill event={event} />}
       />
       <div className="flex min-w-0 flex-1 flex-col p-3.5">
         <h2
           id={titleId}
-          className="line-clamp-2 break-words font-display text-[0.9375rem] font-semibold leading-snug text-text-primary [overflow-wrap:anywhere]"
+          className="line-clamp-2 break-words font-brand-display text-brand-control font-semibold leading-snug text-text-primary [overflow-wrap:anywhere]"
           title={event.title}
         >
           <Link
@@ -146,7 +146,7 @@ export function EventCard({
           </Link>
         </h2>
 
-        <dl className="mt-2 min-w-0 space-y-1 text-caption text-text-secondary">
+        <dl className="mt-2 min-w-0 space-y-1 text-brand-meta text-text-secondary">
           <div className="flex min-w-0 items-start gap-1.5">
             <dt className="mt-[3px] shrink-0">
               <CalendarDays className="h-3.5 w-3.5 text-text-muted" aria-hidden />
@@ -179,7 +179,7 @@ export function EventCard({
         <div className="mt-auto space-y-2.5 pt-3">
           <SoldMeter event={event} />
           {event.sales ? (
-            <div className="flex min-w-0 items-baseline justify-between gap-2 border-t border-border pt-2 text-caption">
+            <div className="flex min-w-0 items-baseline justify-between gap-2 border-t border-border pt-2 text-brand-meta">
               <span className="text-text-muted">Gross sales</span>
               <span className="min-w-0 text-right">
                 <SalesLines event={event} />

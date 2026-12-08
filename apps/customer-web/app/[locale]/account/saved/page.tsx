@@ -44,7 +44,7 @@ export default function SavedPage() {
 
       {!ready ? (
         <div
-          className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           aria-busy="true"
         >
           {Array.from({ length: 3 }).map((_, i) => (
@@ -52,7 +52,7 @@ export default function SavedPage() {
           ))}
         </div>
       ) : events.length > 0 ? (
-        <ul className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {events.map((e) => (
             <li key={e.id} className="relative">
               <EventTile event={e} state={states.get(e.slug)} showCity />

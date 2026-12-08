@@ -96,7 +96,7 @@ export function AdmitByEye({
   if (!sessionId) {
     return (
       <Card title="Admit by eye">
-        <p className="text-sm text-text-muted">
+        <p className="text-brand-ui text-text-muted">
           Choose a session above to look up tickets without scanning.
         </p>
       </Card>
@@ -107,7 +107,7 @@ export function AdmitByEye({
 
   return (
     <Card title="Admit by eye">
-      <p className="mb-3 text-sm text-text-muted">
+      <p className="mb-3 text-brand-ui text-text-muted">
         For when you are reading the ticket rather than scanning it. Search by seat, name, ticket
         serial or booking reference. Every admission is recorded as a visual check.
       </p>
@@ -131,7 +131,7 @@ export function AdmitByEye({
         </Button>
       </form>
 
-      <ul className="mt-3 divide-y divide-border text-sm">
+      <ul className="mt-3 divide-y divide-border text-brand-ui">
         {rows.length === 0 && !roster.isFetching && (
           <li className="py-3 text-text-muted">
             {applied ? `Nothing matches “${applied}”.` : 'No tickets for this session yet.'}
@@ -151,7 +151,7 @@ export function AdmitByEye({
                   ) : null}
                   <span className="truncate">{r.name ?? '—'}</span>
                 </p>
-                <p className="truncate text-xs text-text-muted">
+                <p className="truncate text-brand-label text-text-muted">
                   {r.ticketType}
                   {r.reference && <span className="ml-1.5 font-mono">{r.reference}</span>}
                   {/* Tickets of one booking share a name and a reference; the serial tells them apart. */}
@@ -173,7 +173,7 @@ export function AdmitByEye({
                 </p>
                 {/* Said out loud, so the door is not left wondering why Admit refuses. */}
                 {r.admittedElsewhereBy && (
-                  <p className="text-xs text-status-warning">
+                  <p className="text-brand-label text-status-warning">
                     Admitted by {r.admittedElsewhereBy}, not here.
                   </p>
                 )}

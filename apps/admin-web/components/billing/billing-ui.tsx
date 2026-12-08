@@ -13,9 +13,11 @@ export function SubscriptionStatusBadge({ status }: { status: string | null | un
 export function Figure({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
     <div className="rounded-lg border border-border bg-background-surface p-4 shadow-sm">
-      <p className="text-caption font-medium text-text-secondary">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-text-primary">{value}</p>
-      {hint && <p className="mt-1 text-caption text-text-muted">{hint}</p>}
+      <p className="text-brand-meta font-medium text-text-secondary">{label}</p>
+      <p className="mt-1 font-brand-text text-brand-figure tabular-nums text-text-primary">
+        {value}
+      </p>
+      {hint && <p className="mt-1 text-brand-meta text-text-muted">{hint}</p>}
     </div>
   );
 }
@@ -55,5 +57,5 @@ export function ReasonField({
 
 /** A small titled list inside a card, with its own empty line. */
 export function SectionNote({ children }: { children: ReactNode }) {
-  return <p className="text-sm text-text-secondary">{children}</p>;
+  return <p className="text-brand-ui text-text-secondary">{children}</p>;
 }

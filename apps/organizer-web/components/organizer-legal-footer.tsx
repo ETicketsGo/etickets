@@ -14,7 +14,7 @@ export function OrganizerLegalFooter({ country }: { country?: string | null }) {
   return (
     <footer
       data-testid="organizer-legal-footer"
-      className="mt-12 border-t border-border pt-4 text-xs text-text-muted"
+      className="mt-12 border-t border-border pt-4 text-brand-label text-text-muted"
     >
       <p>{footerLine(country, new Date().getFullYear())}</p>
     </footer>

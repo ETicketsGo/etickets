@@ -187,14 +187,14 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
     return (
       <Card title="Sold">
         <div className="space-y-3" role="status">
-          <p className="text-[0.9375rem] text-text-primary">
+          <p className="text-brand-control text-text-primary">
             <strong>
               {sold.ticketCount} {sold.ticketCount === 1 ? 'ticket' : 'tickets'}
             </strong>{' '}
             issued to {buyerName.trim()}. Booking{' '}
             <span className="font-mono font-semibold">{sold.reference ?? sold.bookingId}</span>.
           </p>
-          <p className="text-[0.9375rem] text-text-primary">
+          <p className="text-brand-control text-text-primary">
             {sold.totalMinor > 0
               ? `Cash taken: ${money(sold.totalMinor, sold.currency)}. It is recorded against you.`
               : 'Free tickets. Nothing to take.'}{' '}
@@ -203,7 +203,7 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
           <div className="flex flex-wrap gap-2">
             <Link
               href={`/organizer/bookings/${sold.bookingId}/print`}
-              className="inline-flex h-10 items-center rounded-md bg-action-primary px-4 text-ui font-semibold text-action-primary-foreground"
+              className="inline-flex h-10 items-center rounded-md bg-action-primary px-4 text-brand-ui font-semibold text-action-primary-foreground"
             >
               Print tickets
             </Link>
@@ -219,20 +219,20 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
   return (
     <Card title="Sell tickets">
       <div className="space-y-4">
-        <p className="text-caption text-text-secondary">
+        <p className="text-brand-meta text-text-secondary">
           For somebody at the counter now. You take the cash, the tickets are issued at once, and
           you can print them.
         </p>
 
         {showsQ.isError ? (
-          <p className="text-caption text-status-error">
+          <p className="text-brand-meta text-status-error">
             We could not load your shows.{' '}
             <button type="button" className="underline" onClick={() => showsQ.refetch()}>
               Try again
             </button>
           </p>
         ) : !showsQ.isLoading && shows.length === 0 ? (
-          <p className="text-[0.9375rem] text-text-secondary">
+          <p className="text-brand-control text-text-secondary">
             Nothing is on sale right now. Only published events with a date still to come can be
             sold here.
           </p>
@@ -255,9 +255,9 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
 
         {show ? (
           <fieldset className="space-y-2">
-            <legend className="text-ui font-semibold text-text-primary">Tickets</legend>
+            <legend className="text-brand-ui font-semibold text-text-primary">Tickets</legend>
             {show.ticketTypes.length === 0 ? (
-              <p className="text-caption text-text-muted">This show has no tickets on sale.</p>
+              <p className="text-brand-meta text-text-muted">This show has no tickets on sale.</p>
             ) : (
               <ul className="divide-y divide-border rounded-md border border-border">
                 {show.ticketTypes.map((t) => {
@@ -267,7 +267,7 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
                     <li key={t.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
                       <span className="min-w-0 flex-1">
                         <span className="block font-medium text-text-primary">{t.name}</span>
-                        <span className="block text-caption text-text-muted">
+                        <span className="block text-brand-meta text-text-muted">
                           {t.priceMinor === 0 ? 'Free' : money(t.priceMinor, t.currency)}
                           {t.left !== null ? ` - ${t.left} left` : ''}
                         </span>
@@ -304,7 +304,7 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
         ) : null}
 
         {show?.seated && count > 0 ? (
-          <div className="rounded-md border border-border bg-background-subtle p-3 text-caption">
+          <div className="rounded-md border border-border bg-background-subtle p-3 text-brand-meta">
             {seatsQ.isLoading ? (
               'Finding seats together...'
             ) : seatPlan.missing.length > 0 ? (
@@ -322,7 +322,7 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
         ) : null}
 
         {show && count > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               id="counter-buyer-name"
               label="Buyer's name"
@@ -350,16 +350,16 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
             <div aria-live="polite">
               {quoteQ.isError ? (
-                <p className="text-caption text-status-error">{errorMessage(quoteQ.error)}</p>
+                <p className="text-brand-meta text-status-error">{errorMessage(quoteQ.error)}</p>
               ) : total === undefined ? (
-                <p className="text-caption text-text-muted">Working out the price...</p>
+                <p className="text-brand-meta text-text-muted">Working out the price...</p>
               ) : (
                 <>
-                  <p className="text-title font-semibold tabular-nums text-text-primary">
+                  <p className="text-brand-title font-semibold tabular-nums text-text-primary">
                     {total === 0 ? 'Free' : `Take ${money(total, currency)}`}
                   </p>
                   {fees > 0 ? (
-                    <p className="text-caption text-text-muted">
+                    <p className="text-brand-meta text-text-muted">
                       Tickets {money(quoteQ.data!.fees.subtotalMinor, currency)} + fees{' '}
                       {money(fees, currency)}, the same as online.
                     </p>
@@ -384,7 +384,7 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
         ) : null}
 
         {sell.isError ? (
-          <p role="alert" className="text-caption text-status-error">
+          <p role="alert" className="text-brand-meta text-status-error">
             {errorMessage(sell.error)}
           </p>
         ) : null}

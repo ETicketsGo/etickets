@@ -108,10 +108,10 @@ export function ContactPhoneField({
         One label over both halves, and the two top-aligned: with the label on the dropdown alone
         and the row bottom-aligned, an error under the number pushed the dropdown out of line.
       */}
-      <label htmlFor={id} className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary">
+      <label htmlFor={id} className="mb-1.5 block text-brand-meta font-medium text-text-secondary">
         {label}
       </label>
-      <div className="grid grid-cols-[minmax(7.5rem,40%)_1fr] items-start gap-2">
+      <div className="grid grid-cols-[minmax(min(7.5rem,50%),40%)_minmax(0,1fr)] items-start gap-2">
         <Select
           id={`${id}-country`}
           aria-label={`${label}: country code`}
@@ -141,7 +141,7 @@ export function ContactPhoneField({
         />
       </div>
       {legacy && !shown ? (
-        <p id={hintId} className="mt-1.5 text-caption text-text-muted">
+        <p id={hintId} className="mt-1.5 text-brand-meta text-text-muted">
           Saved as &quot;{legacy}&quot;. It stays exactly as it is until you type a new number.
         </p>
       ) : null}

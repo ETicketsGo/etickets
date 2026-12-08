@@ -98,7 +98,9 @@ export default function AdminBookings() {
       render: (b) => (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-text-primary">{b.event.title}</p>
-          <p className="font-mono text-caption text-text-muted">{b.reference ?? 'No reference'}</p>
+          <p className="font-mono text-brand-meta text-text-muted">
+            {b.reference ?? 'No reference'}
+          </p>
         </div>
       ),
     },
@@ -129,7 +131,7 @@ export default function AdminBookings() {
         <div className="space-y-1">
           <MoneyStatusPill entity="booking" status={b.status} />
           {/* The payment is the booking's other half, and it can disagree with it. */}
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {b.paymentStatus ? `Payment: ${paymentWords(b)}` : 'No payment'}
           </p>
         </div>
@@ -140,7 +142,7 @@ export default function AdminBookings() {
       header: 'Made',
       className: 'whitespace-nowrap tabular-nums',
       render: (b) => (
-        <span className="text-caption text-text-secondary">{recordedAt(b.createdAt)}</span>
+        <span className="text-brand-meta text-text-secondary">{recordedAt(b.createdAt)}</span>
       ),
       sortable: true,
       sortValue: (b) => b.createdAt,
@@ -277,16 +279,19 @@ function BookingQuickLook({
           {booking.paymentStatus && (
             <PaymentOutcomeNote status={booking.paymentStatus} outcome={booking.paymentOutcome} />
           )}
-          <p className="font-display text-headline font-bold tabular-nums text-text-primary">
+          <p className="font-brand-text text-brand-figure tabular-nums text-text-primary">
             {money(booking.totalMinor, booking.currency)}
           </p>
-          <dl className="divide-y divide-border rounded-lg border border-border text-ui">
+          <dl className="divide-y divide-border rounded-lg border border-border text-brand-ui">
             <QuickFact label="Event">{booking.event.title}</QuickFact>
             <QuickFact label="Reference">
               <span className="font-mono">{booking.reference ?? 'No reference'}</span>
             </QuickFact>
             <QuickFact label="Buyer">
-              <AccountContact email={booking.buyerEmail} className="text-ui text-text-primary" />
+              <AccountContact
+                email={booking.buyerEmail}
+                className="text-brand-ui text-text-primary"
+              />
             </QuickFact>
             <QuickFact label="Country">
               <CountryLabel stored={booking.country} />

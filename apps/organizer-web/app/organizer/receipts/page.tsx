@@ -67,7 +67,7 @@ export default function ReceiptsPage() {
       render: (r) => (
         <div>
           <div>{r.booking.buyerName}</div>
-          <div className="text-caption text-text-muted">{r.booking.reference ?? '—'}</div>
+          <div className="text-brand-meta text-text-muted">{r.booking.reference ?? '—'}</div>
         </div>
       ),
     },
@@ -98,7 +98,7 @@ export default function ReceiptsPage() {
           onClick={() =>
             api.receipts.openHtml(r.id).catch((e) => toast.push(errorMessage(e), 'error'))
           }
-          className="inline-flex items-center gap-1 text-caption text-action-primary hover:underline"
+          className="inline-flex items-center gap-1 text-brand-meta text-action-primary hover:underline"
         >
           Open <ExternalLink className="h-3.5 w-3.5" />
         </button>
@@ -152,7 +152,7 @@ export default function ReceiptsPage() {
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <ReceiptText className="h-8 w-8 text-text-muted" />
             <p className="text-text-primary">No documents yet.</p>
-            <p className="max-w-md text-caption text-text-secondary">
+            <p className="max-w-md text-brand-meta text-text-secondary">
               A receipt is issued automatically the moment a booking is paid for. Once you add your
               tax registration in Settings, new sales are documented as tax invoices instead.
             </p>
@@ -162,7 +162,7 @@ export default function ReceiptsPage() {
         <>
           <DataTable columns={columns} rows={data.items} rowKey={(r) => r.id} />
           {totalPages > 1 ? (
-            <div className="flex items-center justify-between text-caption text-text-secondary">
+            <div className="flex items-center justify-between text-brand-meta text-text-secondary">
               <span>
                 Page {data.page} of {totalPages} · {data.total} documents
               </span>

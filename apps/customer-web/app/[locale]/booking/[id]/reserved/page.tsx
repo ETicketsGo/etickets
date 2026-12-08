@@ -107,7 +107,7 @@ function AccountReserved() {
         </div>
 
         <dl className="space-y-1 text-brand-ui">
-          <div className="flex justify-between">
+          <div className="flex flex-wrap justify-between gap-x-4">
             <dt className="text-brand-ink-2">{data.event.title}</dt>
             {/* The venue's clock, named — the time the counter will be open, not the phone's. */}
             <dd className="text-right font-semibold text-brand-ink">
@@ -176,7 +176,7 @@ function GuestReserved({ id, anonSession }: { id: string; anonSession: string })
         </div>
 
         <dl className="space-y-1 text-brand-ui">
-          <div className="flex justify-between">
+          <div className="flex flex-wrap justify-between gap-x-4">
             <dt className="text-brand-ink-2">{data.event.title}</dt>
             {/* The venue's clock, named: the time the counter will be open, not the phone's. */}
             <dd className="text-right font-semibold text-brand-ink">

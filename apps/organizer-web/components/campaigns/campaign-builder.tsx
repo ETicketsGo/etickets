@@ -89,7 +89,7 @@ function Problems({ items }: { items: string[] }) {
   if (!items.length) return null;
   return (
     <ul
-      className="space-y-1 rounded-md bg-tint-warning p-3 text-ui text-status-warning"
+      className="space-y-1 rounded-md bg-tint-warning p-3 text-brand-ui text-status-warning"
       role="alert"
     >
       {items.map((p) => (
@@ -349,7 +349,9 @@ function SetupStep({
       <div className="space-y-5">
         {isNew && (
           <fieldset>
-            <legend className="text-ui font-medium text-text-primary">Start from a template</legend>
+            <legend className="text-brand-ui font-medium text-text-primary">
+              Start from a template
+            </legend>
             <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {status.templates.map((t) => (
                 <label
@@ -368,7 +370,7 @@ function SetupStep({
                     onChange={() => set({ templateKey: t.key, purpose: t.purpose })}
                   />
                   <span className="block font-semibold text-text-primary">{t.label}</span>
-                  <span className="mt-1 block text-caption text-text-secondary">
+                  <span className="mt-1 block text-brand-meta text-text-secondary">
                     {t.description}
                   </span>
                 </label>
@@ -414,7 +416,7 @@ function SetupStep({
           maxLength={200}
           onChange={(e) => set({ previewText: e.target.value })}
         />
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label="Sender name"
             hint='People see "<name> via ETicketsGo".'
@@ -429,7 +431,7 @@ function SetupStep({
             onChange={(e) => set({ replyTo: e.target.value })}
           />
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Select
             label="Kind of email"
             hint={PURPOSE_WORDS[draft.purpose].hint}
@@ -501,12 +503,12 @@ function AudienceStep({
   return (
     <Card title="Audience">
       <div className="space-y-5">
-        <p className="text-ui text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Choose who might get this email. Only people who agreed to{' '}
           <strong>{PURPOSE_WORDS[draft.purpose].label.toLowerCase()}</strong> from you will get it.
           Buying a ticket is not the same as agreeing.
         </p>
-        <fieldset className="grid gap-3 sm:grid-cols-2">
+        <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <legend className="sr-only">Groups of people</legend>
           {(Object.keys(SOURCE_WORDS) as (keyof typeof SOURCE_WORDS)[]).map((s) => (
             <label key={s} className="flex items-start gap-3 rounded-lg border border-border p-3">
@@ -518,7 +520,7 @@ function AudienceStep({
               />
               <span>
                 <span className="block font-medium text-text-primary">{SOURCE_WORDS[s].label}</span>
-                <span className="block text-caption text-text-secondary">
+                <span className="block text-brand-meta text-text-secondary">
                   {SOURCE_WORDS[s].hint}
                 </span>
               </span>
@@ -527,12 +529,12 @@ function AudienceStep({
         </fieldset>
         {draft.audience.sources.includes('EVENT_BUYERS') && (
           <fieldset>
-            <legend className="text-ui font-medium text-text-primary">Events</legend>
+            <legend className="text-brand-ui font-medium text-text-primary">Events</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {events.map((e) => {
                 const on = draft.audience.eventIds?.includes(e.id) ?? false;
                 return (
-                  <label key={e.id} className="flex items-center gap-2 text-ui">
+                  <label key={e.id} className="flex items-center gap-2 text-brand-ui">
                     <input
                       type="checkbox"
                       checked={on}
@@ -555,7 +557,7 @@ function AudienceStep({
           </fieldset>
         )}
         {status.entitlements.audienceAdvanced ? (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Cities (optional)"
               hint="Only people who booked with you in these cities. Separate with commas."
@@ -589,7 +591,7 @@ function AudienceStep({
             </Select>
           </div>
         ) : (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             City filters and saved audiences are part of the Premium plan.
           </p>
         )}
@@ -638,7 +640,7 @@ function BlockEditor({
       );
     case 'button':
       return (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             label="Button words"
             value={block.label}
@@ -655,7 +657,7 @@ function BlockEditor({
       );
     case 'offer':
       return (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             label="Offer text"
             value={block.text}
@@ -672,7 +674,7 @@ function BlockEditor({
       );
     case 'image':
       return (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
             label="Picture"
             value={block.source}
@@ -706,7 +708,7 @@ function BlockEditor({
         </Select>
       );
     case 'divider':
-      return <p className="text-caption text-text-muted">A line between parts of the email.</p>;
+      return <p className="text-brand-meta text-text-muted">A line between parts of the email.</p>;
     default:
       return null;
   }
@@ -755,13 +757,13 @@ function DesignStep({
     set({ blocks: next });
   };
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
       <Card title="Design">
         <div className="space-y-4">
           {draft.blocks.map((b, i) => (
             <div key={i} className="rounded-lg border border-border p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-caption font-medium text-text-secondary">
+                <span className="text-brand-meta font-medium text-text-secondary">
                   {BLOCK_LABELS[b.type]}
                 </span>
                 <span className="flex gap-1">
@@ -915,7 +917,7 @@ function ScheduleStep({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) =
             </option>
           ))}
         </Select>
-        <label className="flex items-center gap-2 text-ui">
+        <label className="flex items-center gap-2 text-brand-ui">
           <input
             type="checkbox"
             checked={draft.quietOn}
@@ -924,7 +926,7 @@ function ScheduleStep({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) =
           Do not send during quiet hours
         </label>
         {draft.quietOn && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input
               label="Quiet from"
               type="time"
@@ -939,7 +941,7 @@ function ScheduleStep({ draft, set }: { draft: Draft; set: (p: Partial<Draft>) =
             />
           </div>
         )}
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           You choose to send now or at a set time on the next step, after the final checks.
         </p>
       </div>
@@ -980,7 +982,7 @@ function ReviewStep({
   return (
     <Card title="Review">
       <div className="space-y-5">
-        <dl className="grid gap-3 text-ui sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-3 text-brand-ui sm:grid-cols-2">
           <div>
             <dt className="text-text-secondary">Subject</dt>
             <dd className="font-medium text-text-primary">{r.campaign.subject}</dd>
@@ -1012,8 +1014,8 @@ function ReviewStep({
         {!blocked && (
           <>
             <fieldset className="space-y-2">
-              <legend className="text-ui font-medium text-text-primary">When</legend>
-              <label className="flex items-center gap-2 text-ui">
+              <legend className="text-brand-ui font-medium text-text-primary">When</legend>
+              <label className="flex items-center gap-2 text-brand-ui">
                 <input
                   type="radio"
                   name="when"
@@ -1028,7 +1030,7 @@ function ReviewStep({
                   </span>
                 )}
               </label>
-              <label className="flex items-center gap-2 text-ui">
+              <label className="flex items-center gap-2 text-brand-ui">
                 <input
                   type="radio"
                   name="when"
@@ -1050,7 +1052,7 @@ function ReviewStep({
                 />
               )}
             </fieldset>
-            <label className="flex items-start gap-2 text-ui">
+            <label className="flex items-start gap-2 text-brand-ui">
               <input
                 type="checkbox"
                 className="mt-1"

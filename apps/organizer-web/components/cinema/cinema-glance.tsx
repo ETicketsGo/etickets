@@ -33,22 +33,19 @@ export function CinemaGlanceStrip({
   return (
     <section aria-labelledby="glance-heading" className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2
-          id="glance-heading"
-          className="font-display text-[1.0625rem] font-bold text-text-primary"
-        >
+        <h2 id="glance-heading" className="font-brand-display text-brand-card text-text-primary">
           This week at your cinemas
         </h2>
         {glances.length > limit ? (
           <Link
             href="/organizer/venues"
-            className="inline-flex items-center gap-1 rounded-sm text-ui font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex items-center gap-1 rounded-sm text-brand-ui font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             All {glances.length} cinemas <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         ) : null}
       </div>
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((g) => (
           <li
             key={g.cinemaId}
@@ -57,7 +54,7 @@ export function CinemaGlanceStrip({
             <div className="flex min-w-0 items-start gap-3">
               <IconTile icon={Building2} tone="blue" />
               <div className="min-w-0 flex-1">
-                <h3 className="line-clamp-2 break-words text-[0.9375rem] font-semibold leading-snug text-text-primary">
+                <h3 className="line-clamp-2 break-words text-brand-control font-semibold leading-snug text-text-primary">
                   {g.cinemaName}
                 </h3>
                 <div className="mt-1.5">
@@ -67,19 +64,19 @@ export function CinemaGlanceStrip({
             </div>
             <dl className="grid grid-cols-2 gap-4">
               <div className="min-w-0">
-                <dt className="text-caption text-text-muted">Today</dt>
-                <dd className="font-display text-[1.375rem] font-bold leading-tight tabular-nums text-text-primary">
+                <dt className="text-brand-meta text-text-muted">Today</dt>
+                <dd className="font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
                   {g.today.shows}
-                  <span className="ml-1 font-sans text-caption font-normal text-text-muted">
+                  <span className="ml-1 font-sans text-brand-meta font-normal text-text-muted">
                     {g.today.shows === 1 ? 'show' : 'shows'}
                   </span>
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-caption text-text-muted">Next 7 days</dt>
-                <dd className="font-display text-[1.375rem] font-bold leading-tight tabular-nums text-text-primary">
+                <dt className="text-brand-meta text-text-muted">Next 7 days</dt>
+                <dd className="font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
                   {g.week.shows}
-                  <span className="ml-1 font-sans text-caption font-normal text-text-muted">
+                  <span className="ml-1 font-sans text-brand-meta font-normal text-text-muted">
                     {g.week.shows === 1 ? 'show' : 'shows'}
                   </span>
                 </dd>
@@ -94,7 +91,7 @@ export function CinemaGlanceStrip({
                 label={`Seats sold in the next 7 days at ${g.cinemaName}`}
               />
             ) : null}
-            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-caption">
+            <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-brand-meta">
               <span className="flex min-w-0 items-center gap-1.5 text-text-secondary">
                 <Clock className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
                 {g.nextToday ? (

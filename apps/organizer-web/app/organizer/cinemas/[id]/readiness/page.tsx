@@ -106,16 +106,16 @@ export default function LaunchReadinessPage() {
                   <span aria-hidden>{LEVEL_GLYPH[summary.overall]} </span>
                   {LEVEL_LABEL[summary.overall]}
                 </Badge>
-                <p className="text-sm font-medium">{headline(summary)}</p>
+                <p className="text-brand-ui font-medium">{headline(summary)}</p>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <MetricCard label="Ready" value={String(summary.ready)} />
                 <MetricCard label="Needs review" value={String(summary.warnings)} />
                 <MetricCard label="Blocking" value={String(summary.blockers)} />
               </div>
 
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Local times are reckoned in {report.timezone}. Checked{' '}
                 {checkedAgo(report.evaluatedAt, now)}.
               </p>
@@ -129,7 +129,7 @@ export default function LaunchReadinessPage() {
           {sortSectionsByUrgency(report.sections).map((section) => (
             <Card key={section.section}>
               <div className="mb-3 flex flex-wrap items-center gap-3">
-                <h2 className="text-title font-semibold">{sectionLabel(section.section)}</h2>
+                <h2 className="text-brand-title font-semibold">{sectionLabel(section.section)}</h2>
                 <Badge tone={LEVEL_TONE[section.level]}>
                   <span aria-hidden>{LEVEL_GLYPH[section.level]} </span>
                   {LEVEL_LABEL[section.level]}
@@ -186,7 +186,7 @@ function CheckRow({ check }: { check: PilotReadinessCheck }) {
         {LEVEL_LABEL[check.level]}
       </Badge>
 
-      <p className="min-w-[14rem] flex-1 text-sm">{check.message}</p>
+      <p className="min-w-[14rem] flex-1 text-brand-ui">{check.message}</p>
 
       {check.fixPath ? (
         <ButtonLink href={check.fixPath} variant="outline" size="sm">

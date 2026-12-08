@@ -71,7 +71,10 @@ export default function AccountIndexPage() {
         pending, and stay when the answer is zero: "0 upcoming" is an answer too.
       */}
       {(analyticsQ.isPending || bookings) && (
-        <div className="grid gap-4 sm:grid-cols-2" aria-busy={analyticsQ.isPending || undefined}>
+        <div
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+          aria-busy={analyticsQ.isPending || undefined}
+        >
           <div className={`${ACCOUNT_PANEL} p-5`}>
             <p className="text-brand-eyebrow uppercase text-brand-ink-3">{t('upcomingBookings')}</p>
             <p className="mt-2 text-brand-figure tabular-nums text-brand-ink">
@@ -86,7 +89,7 @@ export default function AccountIndexPage() {
           </div>
         </div>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {LINKS.map((l) => {
           const Icon = l.icon;
           return (

@@ -66,7 +66,7 @@ function CheckoutSuccess() {
           <a href={appUrl} className={`${brandButtonClasses('primary', 'lg')} w-full`}>
             {r('openApp')}
           </a>
-          <p className="text-sm text-brand-ink-3">{r('appNotOpening')}</p>
+          <p className="text-brand-ui text-brand-ink-3">{r('appNotOpening')}</p>
         </BrandFormPanel>
       </BrandCenteredPage>
     );

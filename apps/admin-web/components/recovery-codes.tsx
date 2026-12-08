@@ -35,13 +35,13 @@ export function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone?: () 
 
   return (
     <div className="space-y-4">
-      <p className="text-[0.9375rem] text-text-primary">
+      <p className="text-brand-control text-text-primary">
         Save these recovery codes now. Each one works once, if you lose your phone. We cannot show
         them again.
       </p>
       <ul
         aria-label="Recovery codes"
-        className="grid grid-cols-2 gap-2 rounded-md border border-border bg-background-canvas p-3 font-mono text-[0.9375rem] text-text-primary"
+        className="grid grid-cols-2 gap-2 rounded-md border border-border bg-background-canvas p-3 font-mono text-brand-control text-text-primary"
       >
         {codes.map((c) => (
           <li key={c}>{c}</li>

@@ -21,7 +21,7 @@ const LONG_SYNOPSIS = 240;
 
 /* A fact about the film, as a quiet outlined tag. Never a coloured badge: no category colours. */
 const tag =
-  'inline-flex h-7 items-center gap-1 rounded-full border border-brand-line-strong px-3 text-brand-meta font-medium text-brand-ink-2';
+  'inline-flex min-h-7 max-w-full items-center gap-1 rounded-full border border-brand-line-strong px-3 py-0.5 text-brand-meta font-medium text-brand-ink-2';
 
 /**
  * The film: poster, title, the facts people decide on, and the synopsis.
@@ -68,7 +68,7 @@ export function MovieHero({ movie }: { movie: PublicMovieShows['movie'] }) {
     <div data-brand="customer" className="font-brand-text">
       <div
         data-brand-tone="stage"
-        className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-4 gap-y-5 bg-brand-canvas px-4 pb-8 pt-6 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-x-8 sm:px-6 sm:pb-10 sm:pt-10 lg:grid-cols-[14rem_minmax(0,1fr)] lg:px-10"
+        className="grid grid-cols-[min(6.5rem,28%)_minmax(0,1fr)] gap-x-4 gap-y-5 bg-brand-canvas px-4 pb-8 pt-6 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-x-8 sm:px-6 sm:pb-10 sm:pt-10 lg:grid-cols-[14rem_minmax(0,1fr)] lg:px-10"
       >
         <div className="self-start overflow-hidden rounded-brand-card bg-brand-image-fallback sm:row-span-2">
           <div className="aspect-[2/3] w-full">
@@ -118,7 +118,7 @@ export function MovieHero({ movie }: { movie: PublicMovieShows['movie'] }) {
             */
               <a
                 href="#ratings"
-                className={`inline-flex h-7 items-center gap-1.5 rounded-full border border-brand-line-strong px-3 text-brand-meta font-medium text-brand-ink hover:underline ${focusRing}`}
+                className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border border-brand-line-strong px-3 py-0.5 text-brand-meta font-medium text-brand-ink hover:underline ${focusRing}`}
               >
                 <Star className="h-3.5 w-3.5 fill-brand-marigold text-brand-marigold" aria-hidden />
                 <span aria-hidden className="tabular-nums">
@@ -156,7 +156,7 @@ export function MovieHero({ movie }: { movie: PublicMovieShows['movie'] }) {
               href={trailer}
               target="_blank"
               rel="noopener noreferrer"
-              className={`mt-5 inline-flex h-11 items-center gap-2 rounded-brand-control border border-brand-line-strong px-4 text-brand-ui font-semibold text-brand-ink hover:border-brand-ink-3 motion-safe:transition-colors ${focusRing}`}
+              className={`mt-5 inline-flex min-h-11 max-w-full items-center gap-2 py-2 rounded-brand-control border border-brand-line-strong px-4 text-brand-ui font-semibold text-brand-ink hover:border-brand-ink-3 motion-safe:transition-colors ${focusRing}`}
             >
               <Play className="h-4 w-4" aria-hidden />
               {t('trailer')}

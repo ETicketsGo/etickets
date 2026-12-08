@@ -160,7 +160,7 @@ function PayoutsInner() {
           <div className="space-y-1">
             <StatusBadge status={p.status} label={settlementStatusLabel(p)} />
             {note ? (
-              <p className="max-w-[16rem] text-caption text-text-muted" data-testid="funds-note">
+              <p className="max-w-[16rem] text-brand-meta text-text-muted" data-testid="funds-note">
                 {note}
               </p>
             ) : null}
@@ -211,7 +211,7 @@ function PayoutsInner() {
       {showRazorpay ? <RazorpayPayoutSetup orgId={activeOrg.id} scope={scope} /> : null}
       {stateQ.data && !showStripe && !showRazorpay ? (
         <Card title="Payout provider">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Tell us where your business is registered in{' '}
             <strong>Settings &rarr; Legal and tax details</strong> and the right payout setup
             appears here. Until then your settlements are paid by bank transfer to the account
@@ -221,8 +221,8 @@ function PayoutsInner() {
       ) : null}
 
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-title font-semibold text-text-primary">Settlements</h2>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <h2 className="text-brand-title font-semibold text-text-primary">Settlements</h2>
           <Button
             loading={generate.isPending}
             disabled={!readiness.canGenerate}
@@ -235,7 +235,7 @@ function PayoutsInner() {
         {readiness.reason ? (
           <p
             id="generate-reason"
-            className="text-sm text-text-secondary"
+            className="text-brand-ui text-text-secondary"
             data-testid="generate-reason"
           >
             {readiness.reason}
@@ -246,7 +246,7 @@ function PayoutsInner() {
           their dashboard and cannot settle them reads that as a fault; the holding period is
           a rule, and a rule people know about is not a surprise.
         */}
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           An event&rsquo;s revenue can be settled once the event has finished and its holding period
           {summaryQ.data
             ? ` (${summaryQ.data.holdDays} day${summaryQ.data.holdDays === 1 ? '' : 's'})`
@@ -256,7 +256,7 @@ function PayoutsInner() {
           covers it.
         </p>
         {(summaryQ.data?.currencies ?? []).length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2" data-testid="settlement-position">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="settlement-position">
             {summaryQ.data!.currencies.map((c) => {
               // One decimal shape per card: "₹600" above "₹18,274.18" read as different numbers.
               const digits = moneyFractionDigits(
@@ -267,11 +267,11 @@ function PayoutsInner() {
               const fig = summaryFigures(c);
               return (
                 <Card key={c.currency} title={`Settlement position (${c.currency})`} padding="md">
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-brand-ui">
                     <dt className="text-text-muted">
                       Held
                       {readiness.earliestByCurrency[c.currency] && c.held > 0 ? (
-                        <span className="block text-caption">
+                        <span className="block text-brand-meta">
                           first from {dateOnly(readiness.earliestByCurrency[c.currency])}
                         </span>
                       ) : null}
@@ -283,7 +283,7 @@ function PayoutsInner() {
                       <>
                         <dt className="text-text-muted">
                           Waiting for the payment provider
-                          <span className="block text-caption">
+                          <span className="block text-brand-meta">
                             {fig.settledCount} of {fig.paymentCount} payments received
                             {fig.expectedBy ? `, rest by about ${dateOnly(fig.expectedBy)}` : ''}
                           </span>
@@ -303,7 +303,7 @@ function PayoutsInner() {
                     <dt className="text-text-muted">
                       Paid
                       {fig.paidExternally ? (
-                        <span className="block text-caption">
+                        <span className="block text-brand-meta">
                           {cm(fig.paidExternally)} paid to you directly
                         </span>
                       ) : null}
@@ -326,7 +326,7 @@ function PayoutsInner() {
               {readiness.upcoming.map((u) => (
                 <li
                   key={`${u.eventId}-${u.currency}`}
-                  className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
+                  className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-brand-ui"
                 >
                   <span className="min-w-0 font-medium text-text-primary">{u.eventTitle}</span>
                   <span className="text-text-secondary">
@@ -335,20 +335,20 @@ function PayoutsInner() {
                     </span>{' '}
                     can be settled from {dateOnly(u.payableFrom)}
                     {u.holdNote ? (
-                      <span className="block text-caption text-text-muted">{u.holdNote}</span>
+                      <span className="block text-brand-meta text-text-muted">{u.holdNote}</span>
                     ) : null}
                   </span>
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="mt-2 text-brand-meta text-text-muted">
               From the day the event ends plus the holding period, if it ends as scheduled. Refunds
               before then reduce the amount. Being paid is a separate step after you generate the
               settlement.
             </p>
           </Card>
         ) : null}
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Net is what you are paid: gross ticket sales less discounts, your platform fee and
           refunds. Buyer fees are the booking and payment fees your buyers paid on top of the ticket
           price; they are shown for reference and are not taken from you.
@@ -424,7 +424,7 @@ function PanelNotice({ message }: { message: PanelMessage | null }) {
         ? 'border-status-success/30 bg-status-success/8 text-status-success'
         : 'border-status-info/30 bg-tint-info text-text-secondary';
   return (
-    <div className={`flex items-start gap-2 rounded-md border px-4 py-3 text-sm ${colour}`}>
+    <div className={`flex items-start gap-2 rounded-md border px-4 py-3 text-brand-ui ${colour}`}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
       <span>{message.text}</span>
     </div>
@@ -523,26 +523,26 @@ function StripePayoutSetup({ orgId, scope }: { orgId: string; scope: MarketScope
 
         <SetupFailure error={startOnboarding.error ?? openDashboard.error} />
         {needsSetup && !can.ownerActions && (
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Only the owner of this organization can set up payouts. Ask your owner to do this step.
           </p>
         )}
 
-        <dl className="grid gap-4 sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <dt className="text-caption text-text-muted">Payout account</dt>
+            <dt className="text-brand-meta text-text-muted">Payout account</dt>
             {/* Words, not the enum - the same change as the India card below. */}
-            <dd className="mt-1 text-[0.9375rem] text-text-primary">
+            <dd className="mt-1 text-brand-control text-text-primary">
               {connectWords(status.onboardingStatus).label}
             </dd>
             {connectWords(status.onboardingStatus).note && (
-              <dd className="mt-0.5 text-caption text-text-muted">
+              <dd className="mt-0.5 text-brand-meta text-text-muted">
                 {connectWords(status.onboardingStatus).note}
               </dd>
             )}
           </div>
           <div>
-            <dt className="text-caption text-text-muted">Account</dt>
+            <dt className="text-brand-meta text-text-muted">Account</dt>
             <dd className="mt-1 flex flex-wrap gap-2">
               <EnabledBadge label="Charges" on={status.chargesEnabled} />
               <EnabledBadge label="Payouts" on={status.payoutsEnabled} />
@@ -552,7 +552,7 @@ function StripePayoutSetup({ orgId, scope }: { orgId: string; scope: MarketScope
         </dl>
 
         {status.disabledReason && (
-          <p className="text-sm text-status-error">
+          <p className="text-brand-ui text-status-error">
             <span className="font-medium">Account restricted:</span>{' '}
             {titleCase(status.disabledReason.replaceAll('.', ' '))}
           </p>
@@ -560,10 +560,10 @@ function StripePayoutSetup({ orgId, scope }: { orgId: string; scope: MarketScope
 
         {status.requirementsDue.length > 0 && (
           <div>
-            <p className="mb-1.5 text-caption font-medium text-text-muted">
+            <p className="mb-1.5 text-brand-meta font-medium text-text-muted">
               Information still required
             </p>
-            <ul className="list-disc space-y-0.5 pl-5 text-sm text-text-secondary">
+            <ul className="list-disc space-y-0.5 pl-5 text-brand-ui text-text-secondary">
               {status.requirementsDue.map((req) => (
                 <li key={req}>{titleCase(req.replaceAll('.', ' ').replaceAll('_', ' '))}</li>
               ))}
@@ -571,7 +571,7 @@ function StripePayoutSetup({ orgId, scope }: { orgId: string; scope: MarketScope
           </div>
         )}
 
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Payouts are handled by Stripe ({status.country?.toUpperCase()} ·{' '}
           {status.currency?.toUpperCase()}). Stripe holds the bank details you give them and we
           never see them.
@@ -645,19 +645,19 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
       >
         <div className="space-y-3" data-testid="razorpay-manual">
           <PanelNotice message={razorpayPanelMessage(status, scope)} />
-          <dl className="grid gap-4 sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <dt className="text-caption text-text-muted">How you are paid</dt>
-              <dd className="mt-1 text-[0.9375rem] text-text-primary">
+              <dt className="text-brand-meta text-text-muted">How you are paid</dt>
+              <dd className="mt-1 text-brand-control text-text-primary">
                 Bank transfer from ETicketsGo, for each settlement you generate below
               </dd>
             </div>
             <div>
-              <dt className="text-caption text-text-muted">Automatic payouts</dt>
-              <dd className="mt-1 text-[0.9375rem] text-text-primary">Not enabled</dd>
+              <dt className="text-brand-meta text-text-muted">Automatic payouts</dt>
+              <dd className="mt-1 text-brand-control text-text-primary">Not enabled</dd>
             </div>
           </dl>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             A settlement can be generated once an event has finished and its holding period has
             passed. We then pay it by bank transfer to your verified account and record the
             bank&rsquo;s reference, and it shows here as Paid.
@@ -692,24 +692,24 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
         */}
         <PanelNotice message={razorpayPanelMessage(status, scope)} />
 
-        <dl className="grid gap-4 sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <dt className="text-caption text-text-muted">Payout account</dt>
+            <dt className="text-brand-meta text-text-muted">Payout account</dt>
             {/*
               Words, not the enum. This printed PENDING_VERIFICATION and RESTRICTED and REJECTED
               as they are spelled in our database.
             */}
-            <dd className="mt-1 text-[0.9375rem] text-text-primary">
+            <dd className="mt-1 text-brand-control text-text-primary">
               {connectWords(status.onboardingStatus).label}
             </dd>
             {connectWords(status.onboardingStatus).note && (
-              <dd className="mt-0.5 text-caption text-text-muted">
+              <dd className="mt-0.5 text-brand-meta text-text-muted">
                 {connectWords(status.onboardingStatus).note}
               </dd>
             )}
           </div>
           <div>
-            <dt className="text-caption text-text-muted">Account</dt>
+            <dt className="text-brand-meta text-text-muted">Account</dt>
             {/*
               No "Route" badge. Route is a capability of OUR platform account, not of theirs, so
               showing it here invited an organizer to read our configuration as their own fault.
@@ -722,7 +722,7 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
         </dl>
 
         {status.linkedAccountId && (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Linked account:{' '}
             <span className="font-mono text-text-secondary">{status.linkedAccountId}</span>
           </p>
@@ -730,10 +730,10 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
 
         {status.requirementsDue.length > 0 && (
           <div>
-            <p className="mb-1.5 text-caption font-medium text-text-muted">
+            <p className="mb-1.5 text-brand-meta font-medium text-text-muted">
               Information still required
             </p>
-            <ul className="list-disc space-y-0.5 pl-5 text-sm text-text-secondary">
+            <ul className="list-disc space-y-0.5 pl-5 text-brand-ui text-text-secondary">
               {status.requirementsDue.map((req) => (
                 <li key={req}>{titleCase(req.replaceAll('.', ' ').replaceAll('_', ' '))}</li>
               ))}
@@ -764,7 +764,7 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
           </form>
         )}
 
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Payouts are settled via Razorpay Route ({status.country?.toUpperCase()} ·{' '}
           {status.currency?.toUpperCase()}). Razorpay holds the bank details you give them, and we
           never hold API secrets for your account.

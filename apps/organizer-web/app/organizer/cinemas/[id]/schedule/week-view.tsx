@@ -62,7 +62,7 @@ export function WeekView({
   if (weekQ.isPending) {
     return (
       <div
-        className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"
+        className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4"
         aria-busy="true"
         aria-label="Loading week"
       >
@@ -87,7 +87,7 @@ export function WeekView({
 
   return (
     <div className="space-y-3">
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         Local dates and times at the cinema ({timezone}).
       </p>
 
@@ -98,7 +98,7 @@ export function WeekView({
         />
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {days.map((day) => {
           const shows = byDay.get(day) ?? [];
           const isToday = day === today;
@@ -120,17 +120,17 @@ export function WeekView({
                 }`}
               >
                 <div className="mb-2.5 flex items-baseline justify-between gap-2">
-                  <h3 className="font-display text-[0.9375rem] font-bold text-text-primary">
+                  <h3 className="font-brand-display text-brand-control font-bold text-text-primary">
                     {formatDayHeading(day)}
                     {isToday ? (
-                      <span className="ml-1.5 text-micro font-semibold text-action-primary">
+                      <span className="ml-1.5 text-brand-label font-semibold text-action-primary">
                         Today
                       </span>
                     ) : null}
                   </h3>
                   <button
                     type="button"
-                    className="rounded-sm text-caption font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="rounded-sm text-brand-meta font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => onSelectDay(day)}
                     aria-label={`Open ${formatDayHeading(day)} in the day view`}
                   >
@@ -139,7 +139,7 @@ export function WeekView({
                 </div>
 
                 {shows.length === 0 ? (
-                  <p className="text-caption text-text-muted">No shows.</p>
+                  <p className="text-brand-meta text-text-muted">No shows.</p>
                 ) : (
                   <ul className="space-y-2">
                     {shows.map((show) => {
@@ -162,20 +162,20 @@ export function WeekView({
                             }`}
                           >
                             <span className="flex items-baseline justify-between gap-2">
-                              <span className="font-display text-[0.9375rem] font-bold tabular-nums text-text-primary">
+                              <span className="font-brand-text text-brand-control font-semibold tabular-nums text-text-primary">
                                 {formatLocalTime(show.startsAt, timezone)}
                               </span>
-                              <span className="truncate text-micro text-text-muted">
+                              <span className="truncate text-brand-label text-text-muted">
                                 {show.screenName ?? 'No screen'}
                               </span>
                             </span>
-                            <span className="mt-0.5 block truncate text-ui font-medium text-text-primary">
+                            <span className="mt-0.5 block truncate text-brand-ui font-medium text-text-primary">
                               {show.movieTitle ?? 'Untitled'}
                             </span>
                             <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                               <SalePill verdict={verdict} size="sm" layout="stacked" />
                               {show.seatsTotal > 0 ? (
-                                <span className="text-micro tabular-nums text-text-muted">
+                                <span className="text-brand-label tabular-nums text-text-muted">
                                   {show.seatsSold}/{show.seatsTotal} sold
                                 </span>
                               ) : null}

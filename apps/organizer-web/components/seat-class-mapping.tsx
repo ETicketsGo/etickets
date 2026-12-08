@@ -91,7 +91,7 @@ export function SeatClassMapping({ cinemaId }: { cinemaId: string }) {
     // `id` so a readiness blocker can link straight here ("Set it under Seat classes").
     <div id="seat-classes" className="scroll-mt-24">
       <Card title="Seat classes">
-        <p className="mb-4 text-[0.9375rem] text-text-secondary">
+        <p className="mb-4 text-brand-control text-text-secondary">
           {regulated
             ? 'The state sets the most a ticket may cost for each class of seat. Choose the class each of your seat categories is sold as. We do not guess it from the name: a "Lounger" and a "Recliner" are the same seat to the state. Each choice shows its limit here.'
             : 'Rate orders set a maximum price per class of seat. Choose the class each of your seat categories belongs to. We do not guess it from the name.'}
@@ -100,7 +100,7 @@ export function SeatClassMapping({ cinemaId }: { cinemaId: string }) {
         {noRules ? (
           <p
             role="status"
-            className="mb-4 rounded-md bg-tint-warning px-3 py-2 text-[0.9375rem] text-status-warning"
+            className="mb-4 rounded-md bg-tint-warning px-3 py-2 text-brand-control text-status-warning"
           >
             This state has no cinema pricing rules on record yet, so no seat here can be sold online
             until ETicketsGo adds them. Map your seat categories now and they will be ready.
@@ -110,7 +110,7 @@ export function SeatClassMapping({ cinemaId }: { cinemaId: string }) {
         {unmapped > 0 && (
           <p
             role="status"
-            className="mb-4 rounded-md bg-status-warning/10 px-3 py-2 text-[0.9375rem] text-status-warning"
+            className="mb-4 rounded-md bg-status-warning/10 px-3 py-2 text-brand-control text-status-warning"
           >
             {unmapped === 1
               ? '1 seat category is not mapped yet. It cannot be sold in a regulated area until it is.'
@@ -129,7 +129,7 @@ export function SeatClassMapping({ cinemaId }: { cinemaId: string }) {
                 sell in, and no price is better than a price in the wrong money.
               */}
                 {c.currency ? (
-                  <div className="text-caption text-text-muted">
+                  <div className="text-brand-meta text-text-muted">
                     from {money(c.basePriceMinor, c.currency)}
                   </div>
                 ) : null}
@@ -160,7 +160,7 @@ export function SeatClassMapping({ cinemaId }: { cinemaId: string }) {
               {aboveClassLimit(c, (m) => money(m, c.currency ?? 'INR')) && (
                 <p
                   role="status"
-                  className="w-full rounded-md bg-tint-warning px-3 py-2 text-caption text-status-warning"
+                  className="w-full rounded-md bg-tint-warning px-3 py-2 text-brand-meta text-status-warning"
                 >
                   {aboveClassLimit(c, (m) => money(m, c.currency ?? 'INR'))}
                 </p>
@@ -168,7 +168,7 @@ export function SeatClassMapping({ cinemaId }: { cinemaId: string }) {
               {!noRules && missingRateWarning(c) && (
                 <p
                   role="status"
-                  className="w-full rounded-md bg-tint-warning px-3 py-2 text-caption text-status-warning"
+                  className="w-full rounded-md bg-tint-warning px-3 py-2 text-brand-meta text-status-warning"
                 >
                   {missingRateWarning(c)}
                 </p>

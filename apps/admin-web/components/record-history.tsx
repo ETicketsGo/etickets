@@ -63,18 +63,18 @@ export function RecordHistory({
       {q.isLoading ? (
         <Skeleton className="h-20 w-full" />
       ) : lines.length === 0 ? (
-        <p className="text-sm text-text-muted">Nothing has been recorded about this yet.</p>
+        <p className="text-brand-ui text-text-muted">Nothing has been recorded about this yet.</p>
       ) : (
         <>
           {q.data?.truncated && (
-            <p className="mb-3 text-caption text-text-muted">
+            <p className="mb-3 text-brand-meta text-text-muted">
               Showing the newest {HISTORY_PAGE * HISTORY_MAX_PAGES} entries. Older ones are in the
               audit log.
             </p>
           )}
           <ol className="space-y-3">
             {lines.map((line, i) => (
-              <li key={i} className="flex gap-3 text-sm">
+              <li key={i} className="flex gap-3 text-brand-ui">
                 <span
                   aria-hidden
                   className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
@@ -86,11 +86,11 @@ export function RecordHistory({
                     {line.text}
                   </p>
                   {line.detail && (
-                    <p className="break-words text-caption text-text-secondary [overflow-wrap:anywhere]">
+                    <p className="break-words text-brand-meta text-text-secondary [overflow-wrap:anywhere]">
                       {line.detail}
                     </p>
                   )}
-                  <p className="text-caption text-text-muted">
+                  <p className="text-brand-meta text-text-muted">
                     {recordedAt(line.when)} - {line.who}
                   </p>
                 </div>

@@ -81,31 +81,31 @@ function History({ orgId }: { orgId: string }) {
   if (isLoading || !data || data.length === 0) return null;
   return (
     <details className="mb-4 rounded-md border border-border px-3 py-2">
-      <summary className="cursor-pointer text-sm font-medium text-text-primary">
+      <summary className="cursor-pointer text-brand-ui font-medium text-text-primary">
         Change history ({data.length})
       </summary>
       <ul className="mt-2 space-y-2">
         {data.map((v) => {
           const badge = VERSION_BADGE[v.status];
           return (
-            <li key={`${v.currency}-${v.version}`} className="text-sm">
+            <li key={`${v.currency}-${v.version}`} className="text-brand-ui">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-text-primary">
                   {v.currency} version {v.version}
                 </span>
                 <StatusBadge status={badge.status} label={badge.label} />
               </div>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 {v.holderName} &middot; {v.bankName} &middot; {v.bankCode} &middot; ending{' '}
                 {v.accountLast4}
               </p>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Saved {dateOnly(v.savedAt)}
                 {v.savedBy ? ` by ${v.savedBy}` : ''}. Changed:{' '}
                 {v.changedFields.map((f) => FIELD_LABELS[f] ?? f).join(', ') || 'nothing'}.
               </p>
               {v.decisionNote ? (
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   Note from ETicketsGo: {v.decisionNote}
                 </p>
               ) : null}
@@ -164,7 +164,7 @@ function ConfirmOrDispute({ orgId, account }: { orgId: string; account: PayoutAc
 
   if (account.disputedAt) {
     return (
-      <p className="mt-1 text-caption text-status-error" data-testid="bank-account-disputed">
+      <p className="mt-1 text-brand-meta text-status-error" data-testid="bank-account-disputed">
         You reported a problem on {dateOnly(account.disputedAt)}
         {account.disputeReason ? `: ${account.disputeReason}` : ''}. Payouts to this account are on
         hold. Save the correct details to start a new check.
@@ -175,11 +175,11 @@ function ConfirmOrDispute({ orgId, account }: { orgId: string; account: PayoutAc
   return (
     <div className="mt-2 space-y-2">
       {account.ownerConfirmedAt ? (
-        <p className="text-caption text-status-success" data-testid="bank-account-confirmed">
+        <p className="text-brand-meta text-status-success" data-testid="bank-account-confirmed">
           You confirmed this is your account on {dateOnly(account.ownerConfirmedAt)}.
         </p>
       ) : (
-        <p className="text-caption text-text-secondary">
+        <p className="text-brand-meta text-text-secondary">
           Please confirm this is your account. Settlements may wait for your confirmation.
         </p>
       )}
@@ -299,7 +299,7 @@ export function BankAccount({ orgId }: { orgId: string }) {
 
   return (
     <Card title="Bank account">
-      <p className="mb-3 text-sm text-text-secondary">
+      <p className="mb-3 text-brand-ui text-text-secondary">
         Where we send your settlements. We show only the last four digits afterwards, and every time
         somebody here reads the full number it is recorded.
       </p>
@@ -315,11 +315,11 @@ export function BankAccount({ orgId }: { orgId: string }) {
                 <p className="font-medium text-text-primary">
                   {account.holderName} &middot; {account.bankName}
                 </p>
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   {account.currency} &middot; {account.bankCode} &middot; ending{' '}
                   {account.accountLast4} &middot; version {account.version}
                 </p>
-                <p className="mt-1 text-caption text-text-secondary">{reviewLine(account)}</p>
+                <p className="mt-1 text-brand-meta text-text-secondary">{reviewLine(account)}</p>
                 <ConfirmOrDispute orgId={orgId} account={account} />
               </div>
               {/*
@@ -333,7 +333,7 @@ export function BankAccount({ orgId }: { orgId: string }) {
           ))}
         </ul>
       ) : (
-        <p className="mb-4 text-caption text-text-muted">
+        <p className="mb-4 text-brand-meta text-text-muted">
           No account on file. Your settlements cannot be paid until you add one.
         </p>
       )}
@@ -342,7 +342,7 @@ export function BankAccount({ orgId }: { orgId: string }) {
 
       {editing ? (
         <div className="space-y-3">
-          <p className="rounded-md border border-border bg-background-subtle px-3 py-2 text-caption text-text-secondary">
+          <p className="rounded-md border border-border bg-background-subtle px-3 py-2 text-brand-meta text-text-secondary">
             Every change is saved as a new version and emailed to all owners of this organization.
             ETicketsGo staff check the new details before they count as verified. If you did not
             expect a change, contact support.

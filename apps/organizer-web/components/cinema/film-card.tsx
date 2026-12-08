@@ -90,17 +90,17 @@ export function FilmLifecycle({ status, size }: { status: string; size?: 'sm' | 
 
 function Facts({ f }: { f: FilmSummary }) {
   const p = f.programme;
-  if (!p) return <p className="text-caption text-text-muted">Loading showtimes</p>;
+  if (!p) return <p className="text-brand-meta text-text-muted">Loading showtimes</p>;
   if (p.upcoming === 0)
     return (
-      <p className="flex items-center gap-1.5 text-caption text-text-muted">
+      <p className="flex items-center gap-1.5 text-brand-meta text-text-muted">
         <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden />
         No upcoming shows
       </p>
     );
   const zone = p.next ? f.zoneOf(p.next.cinemaId) : undefined;
   return (
-    <dl className="min-w-0 space-y-1 text-caption text-text-secondary">
+    <dl className="min-w-0 space-y-1 text-brand-meta text-text-secondary">
       {p.next ? (
         <div className="flex min-w-0 items-start gap-1.5">
           <dt className="mt-px shrink-0">
@@ -134,7 +134,7 @@ function Facts({ f }: { f: FilmSummary }) {
 function Exceptions({ f }: { f: FilmSummary }) {
   if (!f.sale || f.sale.exceptions.length === 0 || !f.sale.partial) return null;
   return (
-    <ul className="space-y-0.5 text-caption text-status-warning">
+    <ul className="space-y-0.5 text-brand-meta text-status-warning">
       {f.sale.exceptions.map((e) => (
         <li key={e.cinema} className="break-words">
           Not selling at {e.cinema}: {e.reason}
@@ -176,7 +176,7 @@ export function FilmCard({
           href={href}
           tabIndex={-1}
           aria-hidden="true"
-          className="w-[4.5rem] shrink-0 self-start min-[400px]:w-[5.5rem] sm:w-24"
+          className="w-[4.5rem] shrink-0 self-start min-[25em]:w-[5.5rem] sm:w-24"
         >
           <ImageFrame
             src={portableImageUrl(m.posterUrl)}
@@ -191,7 +191,7 @@ export function FilmCard({
           <div className="min-w-0">
             <h2
               id={`film-${m.id}`}
-              className="line-clamp-2 break-words font-display text-[1rem] font-bold leading-snug tracking-tight text-text-primary"
+              className="line-clamp-2 break-words font-brand-display text-brand-card leading-snug text-text-primary"
             >
               <Link
                 href={href}
@@ -200,9 +200,9 @@ export function FilmCard({
                 {m.title}
               </Link>
             </h2>
-            <p className="mt-0.5 truncate text-caption text-text-muted">{filmFacts(m)}</p>
+            <p className="mt-0.5 truncate text-brand-meta text-text-muted">{filmFacts(m)}</p>
             {filmRating(m) ? (
-              <p className="mt-0.5 text-caption text-text-secondary">
+              <p className="mt-0.5 text-brand-meta text-text-secondary">
                 <span aria-hidden>&#9733; </span>
                 {filmRating(m)}
               </p>
@@ -272,7 +272,7 @@ export function FilmRow({
             {m.title}
           </Link>
         </p>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           {[filmFacts(m), filmRating(m)].filter(Boolean).join(' · ')}
         </p>
       </div>
@@ -282,9 +282,9 @@ export function FilmRow({
       </div>
       <div className="min-w-0 basis-full lg:w-40 lg:basis-auto">
         {!p ? (
-          <p className="text-caption text-text-muted">Loading</p>
+          <p className="text-brand-meta text-text-muted">Loading</p>
         ) : p.upcoming === 0 ? (
-          <p className="text-caption text-text-muted">No upcoming shows</p>
+          <p className="text-brand-meta text-text-muted">No upcoming shows</p>
         ) : p.total > 0 ? (
           <ProgressMeter
             value={p.sold}
@@ -293,7 +293,7 @@ export function FilmRow({
             label={`Seats sold for ${m.title}`}
           />
         ) : (
-          <p className="text-caption tabular-nums text-text-secondary">
+          <p className="text-brand-meta tabular-nums text-text-secondary">
             {p.upcoming} upcoming {p.upcoming === 1 ? 'show' : 'shows'}
           </p>
         )}

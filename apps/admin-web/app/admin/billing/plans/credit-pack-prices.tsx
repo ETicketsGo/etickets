@@ -83,14 +83,14 @@ export function CreditPackPrices({ mayManage }: { mayManage: boolean }) {
 
   return (
     <Card title={CREDIT_PACK_COPY.title}>
-      <p className="mb-4 text-sm text-text-secondary">{CREDIT_PACK_COPY.explains}</p>
+      <p className="mb-4 text-brand-ui text-text-secondary">{CREDIT_PACK_COPY.explains}</p>
       {packs.isError ? (
         <ErrorState message="We could not load the credit packs." onRetry={() => packs.refetch()} />
       ) : packs.isLoading ? (
         <Skeleton className="h-32" />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-brand-ui">
             <thead>
               <tr className="text-left text-text-secondary">
                 <th className="py-1 pr-2 font-medium">Pack</th>
@@ -185,7 +185,7 @@ export function CreditPackPrices({ mayManage }: { mayManage: boolean }) {
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               Saving a price does not put the pack on sale. Publish it when you are ready.
             </p>
           </div>

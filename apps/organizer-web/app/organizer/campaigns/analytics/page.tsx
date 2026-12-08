@@ -148,7 +148,7 @@ export default function CampaignAnalyticsPage() {
   return (
     <div className="space-y-6">
       {header}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           label="Followers"
           value={o.followers.total.toLocaleString()}
@@ -172,12 +172,12 @@ export default function CampaignAnalyticsPage() {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="New followers">
           <SeriesBars points={o.followers.series} label="New followers by period" />
         </Card>
         <Card title="Unsubscribes">
-          <p className="mb-2 text-ui text-text-secondary">
+          <p className="mb-2 text-brand-ui text-text-secondary">
             {o.unsubscribes.total.toLocaleString()} in this range.
           </p>
           <SeriesBars points={o.unsubscribes.series} label="Unsubscribes by period" />
@@ -213,7 +213,7 @@ export default function CampaignAnalyticsPage() {
             emptyText={`No city has ${o.cities.threshold} or more buyers in this range.`}
           />
           {o.cities.hiddenBuckets > 0 && (
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="mt-2 text-brand-meta text-text-muted">
               {o.cities.hiddenBuckets} smaller{' '}
               {o.cities.hiddenBuckets === 1 ? 'city is' : 'cities are'} hidden to protect privacy.
             </p>
@@ -234,7 +234,7 @@ export default function CampaignAnalyticsPage() {
 
       <Card title="Campaigns in this range" padding="none">
         {o.campaigns.items.length === 0 ? (
-          <p className="p-6 text-ui text-text-secondary">
+          <p className="p-6 text-brand-ui text-text-secondary">
             No campaigns in this range.{' '}
             <Link href="/organizer/campaigns/new" className="text-action-primary underline">
               Start one
@@ -243,8 +243,8 @@ export default function CampaignAnalyticsPage() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-ui">
-              <thead className="text-caption text-text-secondary">
+            <table className="w-full text-left text-brand-ui">
+              <thead className="text-brand-meta text-text-secondary">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-medium">
                     Campaign
@@ -310,7 +310,7 @@ export default function CampaignAnalyticsPage() {
             </table>
           </div>
         )}
-        <p className="px-4 pb-4 text-caption text-text-muted">
+        <p className="px-4 pb-4 text-brand-meta text-text-muted">
           Attributed means the person clicked the email and booked with you within{' '}
           {o.campaigns.windowDays} days. It does not mean the email caused the booking. Money is
           shown per currency and never added across currencies. We do not track opens.

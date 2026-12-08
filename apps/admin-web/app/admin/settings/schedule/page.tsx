@@ -274,7 +274,7 @@ export default function FeeScheduleDraftPage() {
       <div className="space-y-6">
         <PageHeader title="Change a fee schedule" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {access.known ? NO_READ_ACCESS : 'Loading...'}
           </p>
         </Card>
@@ -311,7 +311,7 @@ export default function FeeScheduleDraftPage() {
             ))}
           </Select>
           {live && (
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               Live schedule: version {live.liveVersion === 0 ? 'before drafts' : live.liveVersion},{' '}
               {live.live.filter((b) => b.active).length} active bands.
             </p>
@@ -335,14 +335,16 @@ export default function FeeScheduleDraftPage() {
             </Button>
           )}
         </div>
-        {!access.mayEdit && <p className="mt-3 text-sm text-text-secondary">{READ_ONLY_NOTE}</p>}
+        {!access.mayEdit && (
+          <p className="mt-3 text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>
+        )}
       </Card>
 
       {draft && (
         <>
           {draft.stale && (
             <Card>
-              <p className="text-sm text-status-error" role="alert">
+              <p className="text-brand-ui text-status-error" role="alert">
                 The live {draft.currency} schedule was changed after this draft was started. This
                 draft cannot be approved.{' '}
                 {pending
@@ -354,7 +356,7 @@ export default function FeeScheduleDraftPage() {
 
           {draft.status === 'OPEN' && draft.lastRejectionNote && (
             <Card>
-              <p className="text-sm text-text-primary" role="status">
+              <p className="text-brand-ui text-text-primary" role="status">
                 This draft was not approved. Reason: {draft.lastRejectionNote}
               </p>
             </Card>
@@ -362,7 +364,7 @@ export default function FeeScheduleDraftPage() {
 
           {pending && (
             <Card title="Waiting for approval">
-              <div className="space-y-2 text-sm" data-testid="fee-schedule-approval">
+              <div className="space-y-2 text-brand-ui" data-testid="fee-schedule-approval">
                 <p>
                   Submitted by {draft.submittedBy?.email ?? 'an administrator'}
                   {draft.submittedAt ? ` on ${new Date(draft.submittedAt).toLocaleString()}` : ''}.
@@ -436,7 +438,7 @@ export default function FeeScheduleDraftPage() {
           )}
 
           <Card title={`Draft bands - ${currencyName(draft.currency)}`}>
-            <p className="mb-3 text-sm text-text-secondary">
+            <p className="mb-3 text-brand-ui text-text-secondary">
               Amounts are in {draft.currency}, for example 100.00. A band covers orders from its
               starting amount up to and including its end amount. Leave the end empty for &quot;and
               above&quot;. Gaps and overlaps are allowed while you edit; the check below lists them.
@@ -452,7 +454,7 @@ export default function FeeScheduleDraftPage() {
                     disabled={!editable}
                     className={`rounded-md border p-3 ${flagged.has(row.key) || problems.length ? 'border-status-error' : 'border-border'}`}
                   >
-                    <legend className="px-1 text-sm font-medium">
+                    <legend className="px-1 text-brand-ui font-medium">
                       Band {i + 1}
                       {parsed ? `: ${feeBandLabel(parsed, draft.currency)}` : ''}
                       {!row.active ? ' (switched off)' : ''}
@@ -544,14 +546,14 @@ export default function FeeScheduleDraftPage() {
                       </Select>
                     </div>
                     {problems.length > 0 && (
-                      <ul className="mt-2 list-disc pl-5 text-sm text-status-error">
+                      <ul className="mt-2 list-disc pl-5 text-brand-ui text-status-error">
                         {problems.map((p) => (
                           <li key={p}>{p}</li>
                         ))}
                       </ul>
                     )}
                     {parsed && (
-                      <p className="mt-2 text-xs text-text-muted">
+                      <p className="mt-2 text-brand-label text-text-muted">
                         Charges {describeCharge(parsed, draft.currency)}.
                       </p>
                     )}
@@ -580,7 +582,7 @@ export default function FeeScheduleDraftPage() {
                 );
               })}
               {rows.length === 0 && (
-                <p className="text-sm text-text-secondary">
+                <p className="text-brand-ui text-text-secondary">
                   This draft has no bands. Add one that starts at {money(0, draft.currency)}.
                 </p>
               )}
@@ -627,21 +629,21 @@ export default function FeeScheduleDraftPage() {
           <Card title="Check">
             <div aria-live="polite" aria-atomic="true" data-testid="fee-schedule-check">
               {dirty ? (
-                <p className="text-sm text-text-secondary">
+                <p className="text-brand-ui text-text-secondary">
                   You have changes that are not saved. Save the draft to check it again.
                 </p>
               ) : errors.length === 0 ? (
-                <p className="text-sm text-status-success">
+                <p className="text-brand-ui text-status-success">
                   No problems. Every order amount has exactly one band.
                 </p>
               ) : (
-                <p className="text-sm text-status-error">
+                <p className="text-brand-ui text-status-error">
                   {errors.length === 1 ? '1 problem' : `${errors.length} problems`} to fix before
                   you can submit it:
                 </p>
               )}
               {!dirty && issues.length > 0 && (
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-brand-ui">
                   {issues.map((issue, i) => (
                     <li
                       key={`${issue.code}-${i}`}
@@ -660,14 +662,14 @@ export default function FeeScheduleDraftPage() {
 
           {!dirty && draft.preview.rows.length > 0 && (
             <Card title={`Fee preview - ${draft.preview.place}`}>
-              <p className="mb-2 text-sm text-text-secondary">
+              <p className="mb-2 text-brand-ui text-text-secondary">
                 The booking fee for sample orders, worked out by the same calculation checkout uses.
                 Each paid ticket is banded by its own price; a sample order is read as tickets of
                 equal price. Payment processing and tax are not included. A fee policy for one event
                 or organizer still replaces these where it applies.
               </p>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-brand-ui">
                   <caption className="sr-only">Booking fee now and after approval</caption>
                   <thead>
                     <tr className="text-left text-text-secondary">
@@ -707,7 +709,7 @@ export default function FeeScheduleDraftPage() {
 
           {!dirty && impact.data && (
             <Card title={`Financial impact - last ${impact.data.windowDays} days`}>
-              <div className="space-y-1 text-sm" data-testid="fee-schedule-impact">
+              <div className="space-y-1 text-brand-ui" data-testid="fee-schedule-impact">
                 {impact.data.orders === 0 ? (
                   <p className="text-text-secondary">
                     No confirmed {draft.currency} orders in this time, so there is nothing to
@@ -730,7 +732,7 @@ export default function FeeScheduleDraftPage() {
                     </p>
                   </>
                 )}
-                <p className="text-xs text-text-muted">
+                <p className="text-brand-label text-text-muted">
                   An estimate. Every order is priced as if it were in {impact.data.place}, so a band
                   for one state or region is not shown here, and a fee policy for one event or
                   organizer is left out. Orders already made keep the fee they were charged.
@@ -751,7 +753,7 @@ export default function FeeScheduleDraftPage() {
 
       {live && live.history.length > 0 && (
         <Card title={`Published versions - ${currencyName(currency)}`}>
-          <ul className="space-y-2 text-sm" data-testid="fee-schedule-history">
+          <ul className="space-y-2 text-brand-ui" data-testid="fee-schedule-history">
             {live.history.map((h) => (
               <li key={h.id} className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">Version {h.version}</span>
@@ -797,7 +799,7 @@ export default function FeeScheduleDraftPage() {
       >
         <div className="space-y-3">
           {confirming === 'approve' && (
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               All bands are changed together in one step. If someone changed the live schedule after
               this draft was started, nothing is published.
             </p>
@@ -811,7 +813,7 @@ export default function FeeScheduleDraftPage() {
                 onChange={(e) => setSelfReason(e.target.value)}
                 hint="Kept with the decision and in the audit log under your name."
               />
-              <label className="flex items-start gap-2 text-sm text-text-primary">
+              <label className="flex items-start gap-2 text-brand-ui text-text-primary">
                 <input
                   type="checkbox"
                   className="mt-1"
@@ -878,7 +880,7 @@ export default function FeeScheduleDraftPage() {
         description="Use this only when the live fees are wrong and cannot wait for a normal approval. The live schedule goes back to what this earlier version charged, at once, without a second approval."
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             This makes a new version. It is recorded with your name and reason, and every other
             approver is told to review it. Any draft that is open or waiting can no longer be
             approved.

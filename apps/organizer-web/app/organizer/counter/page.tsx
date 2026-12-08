@@ -77,7 +77,7 @@ export default function CounterPage() {
       render: (b) => (
         <div>
           <p className="font-medium text-text-primary">{b.buyerName}</p>
-          <p className="text-caption text-text-muted">{b.reference ?? b.buyerEmail}</p>
+          <p className="text-brand-meta text-text-muted">{b.reference ?? b.buyerEmail}</p>
         </div>
       ),
     },
@@ -88,7 +88,7 @@ export default function CounterPage() {
         <div>
           <p className="text-text-primary">{b.eventTitle}</p>
           {/* On the venue's clock, with its zone: the reader may be anywhere. */}
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {timeAtVenue(b.startsAt, { timezone: b.timezone ?? null })}
           </p>
         </div>
@@ -111,7 +111,7 @@ export default function CounterPage() {
         b.collectedAt ? (
           <div className="space-y-0.5">
             <StatusBadge status="CONFIRMED" />
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               {b.collectedBy ? `Taken by ${b.collectedBy}` : 'Collected'}
             </p>
           </div>
@@ -150,7 +150,7 @@ export default function CounterPage() {
         would be a much worse way to learn it.
       */}
       <Card>
-        <p className="text-[0.9375rem] text-text-secondary">
+        <p className="text-brand-control text-text-secondary">
           Money taken here stays with you. It never passes through ETicketsGo, so it is not part of
           a payout. Every sale and every collection records who took the money.
         </p>
@@ -164,10 +164,10 @@ export default function CounterPage() {
 
       <div className="flex flex-wrap items-end justify-between gap-3 pt-2">
         <div>
-          <h2 className="text-title font-semibold text-text-primary">
+          <h2 className="text-brand-title font-semibold text-text-primary">
             Reserved online, paying here
           </h2>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Press <strong>Collect</strong> when the money is in your hand: the ticket is issued.
           </p>
         </div>
@@ -221,10 +221,10 @@ function CashReturnsSection({ organizationId }: { organizationId: string }) {
   return (
     <section className="space-y-2 pt-2" aria-labelledby="cash-returns-heading">
       <div>
-        <h2 id="cash-returns-heading" className="text-title font-semibold text-text-primary">
+        <h2 id="cash-returns-heading" className="text-brand-title font-semibold text-text-primary">
           Cash to give back
         </h2>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           These shows were cancelled, so their tickets no longer work. Give the cash back, then
           press <strong>Mark as given back</strong>. No money moves online.
         </p>

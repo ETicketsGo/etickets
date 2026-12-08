@@ -172,13 +172,13 @@ export function SettlementTerms({
 
   return (
     <Card title="Settlement terms">
-      <p className="mb-3 text-sm text-text-secondary">
+      <p className="mb-3 text-brand-ui text-text-secondary">
         An event&rsquo;s revenue can be settled once the event has finished and its holding period
         has passed. Refunds from that event come off the settlement that covers it.
       </p>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <span className="text-sm text-text-secondary">
+        <span className="text-brand-ui text-text-secondary">
           Platform default:{' '}
           <strong>
             {isLoading ? '…' : `${platformHold} ${platformHold === 1 ? 'day' : 'days'}`}
@@ -199,7 +199,7 @@ export function SettlementTerms({
       {data && data.organizations.length > 0 ? (
         <DataTable columns={columns} rows={data.organizations} rowKey={(row) => row.id} />
       ) : (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           No organizer is on different terms. Use &quot;Settlement terms&quot; on a payout above to
           give one their own.
         </p>
@@ -285,7 +285,7 @@ export function SettlementTerms({
               />
             </div>
           ) : null}
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Every change is recorded in the audit log with the values before and after.
           </p>
         </div>

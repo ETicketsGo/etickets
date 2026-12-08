@@ -191,7 +191,7 @@ export function EditShowDialog({
       {show ? (
         <div className="space-y-6">
           {show.seatsSold > 0 && (
-            <p className="rounded-md border border-status-warning/30 bg-status-warning/5 p-3 text-caption">
+            <p className="rounded-md border border-status-warning/30 bg-status-warning/5 p-3 text-brand-meta">
               <strong>{show.seatsSold}</strong> {show.seatsSold === 1 ? 'seat is' : 'seats are'}{' '}
               already sold. Everyone who booked keeps their seat — whatever you change here, tell
               them.
@@ -199,7 +199,7 @@ export function EditShowDialog({
           )}
 
           <section className="space-y-3">
-            <h3 className="text-[0.9375rem] font-semibold text-text-primary">When it plays</h3>
+            <h3 className="text-brand-control font-semibold text-text-primary">When it plays</h3>
             <DateTimeField
               id="edit-show-start"
               label="Start time"
@@ -207,7 +207,7 @@ export function EditShowDialog({
               min={instantToWallClock(new Date(), zone)}
               onChange={setStartsAt}
             />
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               The end time moves with it, from the film&rsquo;s runtime. The screen must be free,
               with the usual turnaround either side.
             </p>
@@ -222,18 +222,21 @@ export function EditShowDialog({
           </section>
 
           <section className="space-y-3 border-t border-border pt-5">
-            <h3 className="text-[0.9375rem] font-semibold text-text-primary">What it charges</h3>
+            <h3 className="text-brand-control font-semibold text-text-primary">What it charges</h3>
             {pricingQ.isLoading ? (
               <Skeleton className="h-24 w-full" />
             ) : (pricingQ.data?.categories.length ?? 0) === 0 ? (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 This show has no seat categories to price.
               </p>
             ) : (
               <>
                 <div className="space-y-3">
                   {pricingQ.data!.categories.map((c) => (
-                    <div key={c.ticketTypeId} className="grid gap-2 sm:grid-cols-2 sm:items-end">
+                    <div
+                      key={c.ticketTypeId}
+                      className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-end"
+                    >
                       <Input
                         id={`price-${c.ticketTypeId}`}
                         label={`${c.name} (₹)`}
@@ -271,7 +274,7 @@ export function EditShowDialog({
           </section>
 
           <section className="space-y-3 border-t border-border pt-5">
-            <h3 className="text-[0.9375rem] font-semibold text-text-primary">
+            <h3 className="text-brand-control font-semibold text-text-primary">
               {/*
                 Not "On sale": a scheduled show can still be refused at checkout (a state with
                 no price rules, for one), and this heading would have said otherwise. It names
@@ -279,7 +282,7 @@ export function EditShowDialog({
               */}
               {paused ? 'Currently off sale' : 'Pause sales'}
             </h3>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               {paused
                 ? 'Nobody can book this show. It has not been cancelled and everyone who already booked still has their seat.'
                 : 'Pausing stops new bookings without cancelling anything — useful while you sort out a projector or a price.'}
@@ -315,8 +318,8 @@ export function EditShowDialog({
           </section>
 
           <section className="space-y-3 border-t border-border pt-5">
-            <h3 className="text-[0.9375rem] font-semibold text-status-error">Cancel this show</h3>
-            <p className="text-caption text-text-muted">
+            <h3 className="text-brand-control font-semibold text-status-error">Cancel this show</h3>
+            <p className="text-brand-meta text-text-muted">
               {/*
                 Said plainly because the API does not refund, and an operator who assumes it
                 does will not run the refunds — which is money owed to real people.
@@ -326,7 +329,7 @@ export function EditShowDialog({
             </p>
             {confirmCancel ? (
               <div className="space-y-3 rounded-md border border-status-error/30 bg-status-error/5 p-3">
-                <p className="text-caption">
+                <p className="text-brand-meta">
                   A reason is required — it goes in the audit log and into what the customer is
                   told.
                 </p>

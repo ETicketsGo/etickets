@@ -138,13 +138,21 @@ const LEGACY = [
 ];
 
 function brandNames(): { colours: Set<string>; sizes: Set<string> } {
-  const theme = (preset as { theme?: { extend?: Record<string, Record<string, unknown>> } }).theme
-    ?.extend;
+  const root = (
+    preset as {
+      theme?: {
+        fontSize?: Record<string, unknown>;
+        extend?: Record<string, Record<string, unknown>>;
+      };
+    }
+  ).theme;
+  const theme = root?.extend;
   const brand = (theme?.colors?.brand ?? {}) as Record<string, unknown>;
   return {
     colours: new Set(Object.keys(brand).map((k) => (k === 'DEFAULT' ? '' : k))),
+    // The type scale is the preset's whole `fontSize` since 2026-12-08, not an extension.
     sizes: new Set(
-      Object.keys(theme?.fontSize ?? {})
+      Object.keys(root?.fontSize ?? theme?.fontSize ?? {})
         .filter((k) => k.startsWith('brand-'))
         .map((k) => k.slice('brand-'.length)),
     ),

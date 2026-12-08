@@ -29,7 +29,7 @@ export function ShowtimesSkeleton({ hero = true }: { hero?: boolean } = {}) {
           </div>
         </div>
       ) : null}
-      <div aria-hidden className="mx-auto max-w-shell space-y-4 px-4 sm:px-6 lg:px-10">
+      <div aria-hidden className="mx-auto max-w-shell space-y-4 px-gutter">
         <div className={`h-6 w-32 ${block}`} />
         <div className="flex gap-2 overflow-hidden p-1.5">
           {Array.from({ length: 7 }).map((_, i) => (

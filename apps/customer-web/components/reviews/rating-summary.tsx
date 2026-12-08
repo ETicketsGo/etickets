@@ -26,7 +26,7 @@ export function RatingSummary({ summary }: { summary: ReviewSummary }) {
           <span className="sr-only">{words.summary(summary)}</span>
           <span
             aria-hidden
-            className="font-brand-display text-[3rem] font-bold tabular-nums tracking-tight text-brand-ink"
+            className="font-brand-display text-brand-d1 tabular-nums text-brand-ink"
           >
             {words.average(summary.average)}
           </span>

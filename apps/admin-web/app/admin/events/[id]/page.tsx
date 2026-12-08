@@ -213,7 +213,7 @@ export default function AdminEventDetail() {
                     className="aspect-video w-full rounded-md border border-border object-cover"
                   />
                   {index === 0 && (
-                    <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-xs font-medium text-white">
+                    <span className="absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-brand-label font-medium text-white">
                       Cover
                     </span>
                   )}
@@ -221,7 +221,7 @@ export default function AdminEventDetail() {
               ))}
             </ul>
           )}
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-3 break-words text-sm">
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-3 break-words text-brand-ui">
             <dt className="text-text-muted">Status</dt>
             <dd>
               <StatusBadge status={event.status} />
@@ -241,7 +241,7 @@ export default function AdminEventDetail() {
                 '...'
               )}
               {orgQ.data && orgQ.data.status !== 'APPROVED' && (
-                <span className="ml-2 text-caption text-status-warning">
+                <span className="ml-2 text-brand-meta text-status-warning">
                   {statusWords(orgQ.data.status)}
                 </span>
               )}
@@ -274,7 +274,9 @@ export default function AdminEventDetail() {
             </dd>
           </dl>
           {event.description && (
-            <p className="mt-4 break-words text-sm text-text-secondary">{event.description}</p>
+            <p className="mt-4 break-words text-brand-ui text-text-secondary">
+              {event.description}
+            </p>
           )}
           {/*
             What a buyer will be told before paying, shown to the reviewer who approves it. The
@@ -282,7 +284,7 @@ export default function AdminEventDetail() {
             one on a live event sends it back here.
           */}
           {event.artists?.length ? (
-            <div className="mt-4 text-sm">
+            <div className="mt-4 text-brand-ui">
               <p className="font-semibold text-text-primary">Artists</p>
               <ul className="mt-1 space-y-1 text-text-secondary">
                 {event.artists.map((a, i) => (
@@ -290,7 +292,7 @@ export default function AdminEventDetail() {
                     <span className="text-text-primary">{a.name}</span>
                     {a.role ? ` - ${a.role}` : ''}
                     {a.bio ? (
-                      <span className="block text-caption text-text-muted">{a.bio}</span>
+                      <span className="block text-brand-meta text-text-muted">{a.bio}</span>
                     ) : null}
                   </li>
                 ))}
@@ -298,7 +300,7 @@ export default function AdminEventDetail() {
             </div>
           ) : null}
           {termsList(event.termsAndConditions).length ? (
-            <div className="mt-4 text-sm">
+            <div className="mt-4 text-brand-ui">
               <p className="font-semibold text-text-primary">Terms and conditions</p>
               <ol className="mt-1 list-decimal space-y-1 pl-5 text-text-secondary">
                 {termsList(event.termsAndConditions).map((line, i) => (
@@ -356,7 +358,7 @@ export default function AdminEventDetail() {
                   </Button>
                 </div>
               )}
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 {forChanges
                   ? 'Approving puts the event back on sale with these changes at once. Rejecting keeps it off sale and returns it to the organizer as a draft.'
                   : 'Approving puts it on sale at once.'}
@@ -366,7 +368,7 @@ export default function AdminEventDetail() {
           <div className="mt-4 space-y-2">
             {event.status === 'PUBLISHED' && (
               <>
-                <p className="text-sm text-text-secondary">On sale.</p>
+                <p className="text-brand-ui text-text-secondary">On sale.</p>
                 <Button
                   variant="outline"
                   className="w-full"
@@ -379,19 +381,19 @@ export default function AdminEventDetail() {
             )}
             {event.status === 'PAUSED' && (
               <>
-                <p className="text-sm text-text-secondary">
+                <p className="text-brand-ui text-text-secondary">
                   {event.pausedByAdmin
                     ? 'Paused by the platform team. The organizer cannot resume it.'
                     : 'Paused by the organizer.'}
                 </p>
                 {/* What the organizer was told, so whoever answers their reply sees the same words. */}
                 {event.pausedByAdmin && event.pausedByAdminReason ? (
-                  <p className="break-words text-sm text-text-primary">
+                  <p className="break-words text-brand-ui text-text-primary">
                     Reason sent to the organizer: {event.pausedByAdminReason}
                   </p>
                 ) : null}
                 {event.pausedByAdmin ? (
-                  <p className="text-caption text-text-muted">
+                  <p className="text-brand-meta text-text-muted">
                     Putting it back on sale tells the organizer by email and in their console.
                   </p>
                 ) : null}
@@ -413,11 +415,11 @@ export default function AdminEventDetail() {
           {overview.isLoading ? (
             <Skeleton className="h-32 w-full" />
           ) : overview.isError || !overview.data ? (
-            <p className="text-sm text-status-error">
+            <p className="text-brand-ui text-status-error">
               We could not load the ticket stock. {errorMessage(overview.error)}
             </p>
           ) : (
-            <div className="space-y-4 text-sm">
+            <div className="space-y-4 text-brand-ui">
               <p className="text-text-secondary">
                 <strong className="tabular-nums text-text-primary">
                   {overview.data.totals.sold.toLocaleString('en-IN')}
@@ -439,7 +441,7 @@ export default function AdminEventDetail() {
                     <p className="font-medium text-text-primary">{showTime(s.startsAt)}</p>
                     <div className="flex items-center gap-2">
                       {s.status !== 'SCHEDULED' && <StatusBadge status={s.status} />}
-                      <span className="text-caption text-text-muted">
+                      <span className="text-brand-meta text-text-muted">
                         {s.totals.sold} of {s.totals.total} sold
                       </span>
                     </div>
@@ -449,7 +451,7 @@ export default function AdminEventDetail() {
                   ) : (
                     <div className="mt-2 overflow-x-auto">
                       <table className="w-full min-w-[420px] text-left">
-                        <thead className="text-caption text-text-muted">
+                        <thead className="text-brand-meta text-text-muted">
                           <tr>
                             <th className="py-1 pr-3 font-medium">Tier</th>
                             <th className="py-1 pr-3 font-medium">Price</th>
@@ -464,12 +466,12 @@ export default function AdminEventDetail() {
                               <td className="py-1 pr-3 text-text-primary">
                                 {t.name}
                                 {t.status !== 'ACTIVE' && (
-                                  <span className="ml-1 text-caption text-text-muted">
+                                  <span className="ml-1 text-brand-meta text-text-muted">
                                     ({statusWords(t.status).toLowerCase()})
                                   </span>
                                 )}
                                 {t.salesEndAt && (
-                                  <span className="block text-caption text-text-muted">
+                                  <span className="block text-brand-meta text-text-muted">
                                     Sales end {showTime(t.salesEndAt)}
                                   </span>
                                 )}
@@ -481,7 +483,7 @@ export default function AdminEventDetail() {
                               <td className="py-1 pr-3 text-right">
                                 {t.available}
                                 {t.held > 0 && (
-                                  <span className="block text-caption text-text-muted">
+                                  <span className="block text-brand-meta text-text-muted">
                                     {t.held} held
                                   </span>
                                 )}
@@ -495,7 +497,7 @@ export default function AdminEventDetail() {
                   )}
                 </div>
               ))}
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Prices are the organizer&apos;s list prices, before the platform fee, payment
                 processing and tax.
               </p>
@@ -511,7 +513,7 @@ export default function AdminEventDetail() {
         */}
         <Card title="Can buyers book?">
           {overview.data ? (
-            <div className="space-y-4 text-sm">
+            <div className="space-y-4 text-brand-ui">
               {(() => {
                 const a = bookingAvailability({
                   status: event.status,
@@ -533,7 +535,7 @@ export default function AdminEventDetail() {
               })()}
               <div className="border-t border-border pt-3">
                 <p className="font-semibold text-text-primary">Setup check</p>
-                <p className="mt-1 text-caption text-text-muted">
+                <p className="mt-1 text-brand-meta text-text-muted">
                   Whether shows, tickets, payments and tax are in place. It does not say whether the
                   event is on sale.
                 </p>
@@ -550,7 +552,7 @@ export default function AdminEventDetail() {
                         {b.code === 'PAYMENTS_NOT_READY' ? 'Payments: ' : ''}
                         {b.message}
                       </p>
-                      <p className="text-caption text-text-muted">
+                      <p className="text-brand-meta text-text-muted">
                         {b.owner === 'PLATFORM' ? 'Ours to fix: ' : 'The organizer fixes it: '}
                         {b.fix}
                         {b.affectedSessions > 1 ? ` (${b.affectedSessions} shows)` : ''}
@@ -558,7 +560,7 @@ export default function AdminEventDetail() {
                     </div>
                   ))}
                 </div>
-                <p className="mt-2 text-caption text-text-muted">
+                <p className="mt-2 text-brand-meta text-text-muted">
                   The same check the organizer sees. Checked{' '}
                   {new Date(overview.data.sellability.checkedAt).toLocaleTimeString('en-GB', {
                     hour: '2-digit',
@@ -569,7 +571,7 @@ export default function AdminEventDetail() {
               </div>
             </div>
           ) : overview.isError ? (
-            <p className="text-sm text-status-error">
+            <p className="text-brand-ui text-status-error">
               We could not load this. {errorMessage(overview.error)}
             </p>
           ) : (
@@ -585,7 +587,7 @@ export default function AdminEventDetail() {
           asks again before it acts.
         */}
         <Card title="Danger zone" className="border-status-error/40 lg:col-span-3">
-          <p className="mb-3 text-sm text-text-secondary">
+          <p className="mb-3 text-brand-ui text-text-secondary">
             These actions change what buyers can do and cannot be undone from here. Each one asks
             you to confirm.
           </p>
@@ -630,7 +632,7 @@ export default function AdminEventDetail() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Nothing more can be sold and the event cannot be put back on sale. Bookings already made
           are not refunded by this: refund them from Refunds, or ask the organizer to.
         </p>
@@ -656,7 +658,7 @@ export default function AdminEventDetail() {
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Tickets stop selling the moment you confirm. Tickets already sold stay valid. The
             organizer is told by email and in their console, with your reason, and cannot resume it
             themselves.
@@ -687,7 +689,7 @@ export default function AdminEventDetail() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           This removes the event, its sessions and its ticket types. It is refused if anybody has
           ever booked against it - even a cancelled booking or an expired hold - because those
           records outlive the event. Cancel it instead in that case, which keeps the record and

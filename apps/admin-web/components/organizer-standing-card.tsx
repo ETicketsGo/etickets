@@ -136,13 +136,13 @@ export function OrganizerStandingCard({
           <Badge tone={openComplaints > 0 ? 'error' : 'neutral'}>
             {openComplaints} open complaint{openComplaints === 1 ? '' : 's'}
           </Badge>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {complaints.data.total} in total from customers who bought from them.
           </p>
           {complaints.data.total > 0 && (
             <Link
               href={`/admin/support?organizationId=${organizationId}&kind=COMPLAINT`}
-              className="text-caption text-action-primary underline-offset-4 hover:underline"
+              className="text-brand-meta text-action-primary underline-offset-4 hover:underline"
             >
               Read them
             </Link>
@@ -152,12 +152,12 @@ export function OrganizerStandingCard({
       {readiness.isLoading ? (
         <Skeleton className="h-24 w-full" />
       ) : items.length === 0 ? (
-        <p className="mb-4 text-sm text-text-secondary">
+        <p className="mb-4 text-brand-ui text-text-secondary">
           Nothing outstanding. This organizer has given us everything we ask for.
         </p>
       ) : (
         <>
-          <p className="mb-2 text-caption text-text-muted">
+          <p className="mb-2 text-brand-meta text-text-muted">
             What they still have to add, as their own checklist says it to them:
           </p>
           <ul className="mb-4 space-y-2">
@@ -165,8 +165,8 @@ export function OrganizerStandingCard({
               <li key={item.key} className="flex flex-wrap items-start gap-2">
                 <Badge tone={SEVERITY_TONE[item.severity]}>{SEVERITY_WORDS[item.severity]}</Badge>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-text-primary">{item.title}</p>
-                  <p className="text-caption text-text-muted">{item.consequence}</p>
+                  <p className="text-brand-ui font-medium text-text-primary">{item.title}</p>
+                  <p className="text-brand-meta text-text-muted">{item.consequence}</p>
                 </div>
               </li>
             ))}
@@ -187,7 +187,7 @@ export function OrganizerStandingCard({
         <Button variant="ghost" onClick={() => setDeleting(true)}>
           Delete
         </Button>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           {suspended
             ? 'Suspended: their checkout is refused. Reinstating takes effect immediately.'
             : status === 'APPROVED'
@@ -217,7 +217,7 @@ export function OrganizerStandingCard({
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Their checkout is refused from the moment you confirm. Tickets already sold stay valid,
             and nothing they have set up is lost.
           </p>
@@ -248,7 +248,7 @@ export function OrganizerStandingCard({
           </>
         }
       >
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Their checkout works again from the moment you confirm. Events that were on sale go back
           on sale; nothing else about them changes.
         </p>
@@ -274,12 +274,12 @@ export function OrganizerStandingCard({
         }
       >
         {blockers.data?.deletable ? (
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             This organizer has never traded, so nothing is lost but their own setup: events, venues
             and team. This cannot be undone.
           </p>
         ) : (
-          <div className="space-y-2 text-sm text-text-secondary">
+          <div className="space-y-2 text-brand-ui text-text-secondary">
             <p>
               This organizer has <strong>{blockers.data?.blockers.join(', ')}</strong>. Those
               records answer a refund, a chargeback or a tax question long after somebody stops

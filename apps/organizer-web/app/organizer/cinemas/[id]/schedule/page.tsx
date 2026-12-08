@@ -193,10 +193,10 @@ export default function CinemaSchedulePage() {
 
       <Card padding="md">
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-          <div className="w-full min-[420px]:w-auto">
+          <div className="w-full min-[26.25em]:w-auto">
             <label
               htmlFor="schedule-date"
-              className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary"
+              className="mb-1.5 block text-brand-meta font-medium text-text-secondary"
             >
               Date
             </label>
@@ -241,7 +241,7 @@ export default function CinemaSchedulePage() {
                 type="button"
                 aria-pressed={mode === m}
                 onClick={() => setMode(m)}
-                className={`h-10 rounded-[calc(var(--radius-md)-2px)] px-4 text-ui font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`h-10 rounded-[calc(var(--radius-md)-2px)] px-4 text-brand-ui font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   mode === m
                     ? 'bg-background-surface text-text-primary shadow-xs'
                     : 'text-text-secondary hover:text-text-primary'
@@ -251,10 +251,10 @@ export default function CinemaSchedulePage() {
               </button>
             ))}
           </div>
-          <div className="w-full min-[420px]:w-auto">
+          <div className="w-full min-[26.25em]:w-auto">
             <label
               htmlFor="screen-filter"
-              className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary"
+              className="mb-1.5 block text-brand-meta font-medium text-text-secondary"
             >
               Screen
             </label>
@@ -271,10 +271,10 @@ export default function CinemaSchedulePage() {
               ))}
             </Select>
           </div>
-          <div className="w-full min-[420px]:w-auto">
+          <div className="w-full min-[26.25em]:w-auto">
             <label
               htmlFor="status-filter"
-              className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary"
+              className="mb-1.5 block text-brand-meta font-medium text-text-secondary"
             >
               Status
             </label>
@@ -302,7 +302,7 @@ export default function CinemaSchedulePage() {
           reading - the difference between a Hyderabad and a Sydney day is not visible from
           the numbers alone.
         */}
-        <p className="mt-3 flex items-center gap-1.5 text-caption text-text-muted">
+        <p className="mt-3 flex items-center gap-1.5 text-brand-meta text-text-muted">
           <Clock className="h-3.5 w-3.5" aria-hidden />
           Times are local to the cinema ({timezone}).
         </p>
@@ -341,7 +341,7 @@ export default function CinemaSchedulePage() {
         />
       ) : (
         <div className="space-y-4">
-          <p className="text-ui text-text-secondary" aria-live="polite">
+          <p className="text-brand-ui text-text-secondary" aria-live="polite">
             <span className="font-semibold text-text-primary">{formatDayHeading(date)}</span>
             {' - '}
             {dayShows} {dayShows === 1 ? 'show' : 'shows'}
@@ -368,11 +368,11 @@ export default function CinemaSchedulePage() {
               <div className="min-w-0">
                 <h3
                   id={`screen-${s.id}`}
-                  className="font-display text-[0.9375rem] font-bold text-text-primary"
+                  className="font-brand-display text-brand-control font-bold text-text-primary"
                 >
                   {s.name}
                 </h3>
-                <p className="mt-0.5 text-caption text-text-muted">
+                <p className="mt-0.5 text-brand-meta text-text-muted">
                   Nothing scheduled on this date.
                   {s.status && s.status !== 'ACTIVE'
                     ? ` This screen is ${s.status.toLowerCase()} and cannot take new shows.`
@@ -445,11 +445,11 @@ function ScreenTimeline({
       <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <IconTile icon={MonitorPlay} tone="teal" size="sm" />
-          <h3 className="truncate font-display text-[0.9375rem] font-bold text-text-primary">
+          <h3 className="truncate font-brand-display text-brand-control font-bold text-text-primary">
             {screenName}
           </h3>
         </div>
-        <span className="shrink-0 text-caption text-text-muted" data-testid="screen-show-count">
+        <span className="shrink-0 text-brand-meta text-text-muted" data-testid="screen-show-count">
           {shows.length} {shows.length === 1 ? 'show' : 'shows'}
         </span>
       </div>
@@ -509,15 +509,15 @@ function ShowRowItem({
   return (
     <li className="grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 px-4 py-3.5 transition-colors duration-150 hover:bg-background-subtle/60 sm:px-5 xl:grid-cols-[5.5rem_minmax(0,1fr)_auto] xl:items-center xl:gap-x-4">
       <p className="leading-tight">
-        <span className="block font-display text-[1.0625rem] font-bold tabular-nums text-text-primary">
+        <span className="block font-brand-text text-brand-title tabular-nums text-text-primary">
           {at}
         </span>
-        <span className="text-micro tabular-nums text-text-muted">
+        <span className="text-brand-label tabular-nums text-text-muted">
           to {formatLocalTime(show.endsAt, timezone)}
         </span>
       </p>
       <div className="min-w-0 space-y-2">
-        <p className="break-words text-ui font-semibold text-text-primary">
+        <p className="break-words text-brand-ui font-semibold text-text-primary">
           {show.movieTitle ?? 'Untitled'}
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -683,10 +683,10 @@ function PauseDialog({
   const [reason, setReason] = useState('');
   return (
     <Dialog open onClose={onClose} title="Pause new ticket sales for this show?">
-      <p className="text-sm">
+      <p className="text-brand-ui">
         {show.movieTitle} at {formatLocalTime(show.startsAt, timezone)}.
       </p>
-      <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-text-secondary">
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-brand-ui text-text-secondary">
         <li>Tickets already sold stay valid. Nobody loses a seat.</li>
         <li>
           Anyone currently in checkout keeps their hold until it expires, so they can finish paying.
@@ -694,7 +694,7 @@ function PauseDialog({
         <li>The show stays visible to customers, marked as not on sale.</li>
       </ul>
       <div className="mt-4">
-        <label htmlFor="pause-reason" className="mb-1 block text-sm font-medium">
+        <label htmlFor="pause-reason" className="mb-1 block text-brand-ui font-medium">
           Reason (optional)
         </label>
         <Input
@@ -740,23 +740,23 @@ function CancelDialog({
   const tooShort = reason.trim().length < 3;
   return (
     <Dialog open onClose={onClose} title="Cancel this show?">
-      <p className="text-sm">
+      <p className="text-brand-ui">
         {show.movieTitle} at {formatLocalTime(show.startsAt, timezone)}, {show.screenName}.
       </p>
       {show.seatsSold > 0 ? (
-        <p className="mt-3 rounded-md border border-status-warning/30 bg-tint-warning p-3 text-sm text-text-primary">
+        <p className="mt-3 rounded-md border border-status-warning/30 bg-tint-warning p-3 text-brand-ui text-text-primary">
           <strong>{show.seatsSold} seat(s) are already sold.</strong> Cancelling does not refund
           anyone by itself. The affected bookings are handed to the refund process, which runs
           separately. Do not tell customers they have been refunded yet.
         </p>
       ) : null}
-      <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-text-secondary">
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-brand-ui text-text-secondary">
         <li>Sales stop immediately and unsold seats are released.</li>
         <li>The show and its booking history are kept, not deleted.</li>
         <li>This cannot be undone. Schedule a new show instead.</li>
       </ul>
       <div className="mt-4">
-        <label htmlFor="cancel-reason" className="mb-1 block text-sm font-medium">
+        <label htmlFor="cancel-reason" className="mb-1 block text-brand-ui font-medium">
           Reason (required)
         </label>
         <Textarea
@@ -766,7 +766,7 @@ function CancelDialog({
           placeholder="e.g. projector failure, print not delivered"
           aria-describedby="cancel-reason-help"
         />
-        <p id="cancel-reason-help" className="mt-1 text-xs text-text-muted">
+        <p id="cancel-reason-help" className="mt-1 text-brand-label text-text-muted">
           Recorded in the audit trail and used when explaining the cancellation.
         </p>
       </div>

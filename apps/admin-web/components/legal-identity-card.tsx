@@ -160,7 +160,7 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
   return (
     <Card title="Seller identity & tax registration">
       <p
-        className={`mb-4 rounded-md px-3 py-2 text-caption ${
+        className={`mb-4 rounded-md px-3 py-2 text-brand-meta ${
           status.canIssueTaxInvoice || (receiptsOnly && status.missing.length === 0)
             ? 'bg-tint-success text-status-success'
             : 'bg-tint-warning text-status-warning'
@@ -191,13 +191,13 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
         That is legitimate — support does it while somebody is on the phone — and it is
         audited, so saying whose data it is matters more than hiding the fact.
       */}
-      <p className="mb-4 text-caption text-text-muted">
+      <p className="mb-4 text-brand-meta text-text-muted">
         The organizer maintains these themselves under{' '}
         <strong>Settings → Legal and tax details</strong>. Editing here saves to the same record on
         their behalf, and is recorded in the audit log.
       </p>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {FIELDS.map((f) => {
           /*
             Country and state decide which tax rules apply and what a regional rule matches
@@ -228,7 +228,7 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
                     </option>
                   ))}
                 </Select>
-                {f.hint && <p className="mt-1 text-caption text-text-muted">{f.hint}</p>}
+                {f.hint && <p className="mt-1 text-brand-meta text-text-muted">{f.hint}</p>}
               </div>
             );
           }
@@ -257,7 +257,7 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
                     </option>
                   ))}
                 </Select>
-                {f.hint && <p className="mt-1 text-caption text-text-muted">{f.hint}</p>}
+                {f.hint && <p className="mt-1 text-brand-meta text-text-muted">{f.hint}</p>}
               </div>
             );
           }
@@ -278,7 +278,7 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
                     </option>
                   ))}
                 </Select>
-                {f.hint && <p className="mt-1 text-caption text-text-muted">{f.hint}</p>}
+                {f.hint && <p className="mt-1 text-brand-meta text-text-muted">{f.hint}</p>}
               </div>
             );
           }
@@ -293,7 +293,7 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
                   setDraft({ ...draft, [f.key]: e.target.value });
                 }}
               />
-              {f.hint && <p className="mt-1 text-caption text-text-muted">{f.hint}</p>}
+              {f.hint && <p className="mt-1 text-brand-meta text-text-muted">{f.hint}</p>}
             </div>
           );
         })}
@@ -306,7 +306,7 @@ export function LegalIdentityCard({ organizationId }: { organizationId: string }
         {/* Said out loud because it is the surprising part: correcting a number does not
             correct the documents already sent. They are snapshots, and re-issuing one would
             change what a customer was told after the fact. */}
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Invoices already issued keep the values they were issued with.
         </p>
       </div>

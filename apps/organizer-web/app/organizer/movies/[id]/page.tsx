@@ -396,7 +396,7 @@ export default function EditMoviePage() {
           ))}
         </div>
         <Skeleton className="h-10 w-72 max-w-full" />
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-2">
             {[0, 1, 2].map((i) => (
               <Skeleton key={i} className="h-24 w-full rounded-lg" />
@@ -424,7 +424,7 @@ export default function EditMoviePage() {
 
   return (
     <div className="space-y-6 pb-24 sm:pb-0">
-      <nav aria-label="Breadcrumb" className="text-caption text-text-muted">
+      <nav aria-label="Breadcrumb" className="text-brand-meta text-text-muted">
         <Link
           href="/organizer/movies"
           className="rounded-sm hover:text-text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -457,7 +457,7 @@ export default function EditMoviePage() {
             <button
               type="button"
               onClick={() => setTab('details')}
-              className="mt-2 w-full rounded-sm text-center text-caption font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="mt-2 w-full rounded-sm text-center text-brand-meta font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Add poster
             </button>
@@ -466,13 +466,11 @@ export default function EditMoviePage() {
         <div className="min-w-0 space-y-3">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0 space-y-1.5">
-              <p className="text-micro font-semibold uppercase tracking-[0.08em] text-action-primary">
-                Film
-              </p>
-              <h1 className="text-balance break-words font-display text-headline font-bold tracking-tight text-text-primary sm:text-display">
+              <p className="text-brand-eyebrow uppercase text-action-primary">Film</p>
+              <h1 className="text-balance break-words font-brand-display text-brand-d3 text-text-primary sm:text-brand-page">
                 {movie.title}
               </h1>
-              <p className="text-ui text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 {[filmFacts(movie), movie.genres.join(', ')].filter(Boolean).join(' · ')}
               </p>
             </div>
@@ -512,7 +510,7 @@ export default function EditMoviePage() {
               one vote per viewer). Viewers can rate only after their show has started, so a new
               film says that rather than showing an empty score.
             */}
-            <span className="inline-flex items-center gap-1 pl-1 text-caption text-text-secondary">
+            <span className="inline-flex items-center gap-1 pl-1 text-brand-meta text-text-secondary">
               <Star
                 className={`h-3.5 w-3.5 ${hasRating(movie.rating) ? 'fill-current text-status-warning' : 'text-text-muted'}`}
                 aria-hidden
@@ -533,7 +531,7 @@ export default function EditMoviePage() {
             </span>
           </div>
           {sale.partial && sale.exceptions.length > 0 ? (
-            <ul className="space-y-0.5 text-caption text-status-warning">
+            <ul className="space-y-0.5 text-brand-meta text-status-warning">
               {sale.exceptions.map((e) => (
                 <li key={e.cinema}>
                   Not selling at {e.cinema}: {e.reason}
@@ -559,7 +557,7 @@ export default function EditMoviePage() {
             ) : (
               <>
                 {programme.sold}
-                <span className="ml-1 font-sans text-caption font-normal text-text-muted">
+                <span className="ml-1 font-sans text-brand-meta font-normal text-text-muted">
                   of {programme.total}
                   {programme.total > 0 ? ` (${meterPercent(programme.sold, programme.total)})` : ''}
                 </span>
@@ -570,16 +568,18 @@ export default function EditMoviePage() {
             {showsQ.isLoading ? (
               '-'
             ) : programme.next ? (
-              <span className="text-[1rem]">
+              <span className="text-brand-body">
                 {formatShowTime(programme.next.startsAt, nextZone)}
                 {nextZone ? (
-                  <span className="ml-1 font-sans text-caption font-normal text-text-muted">
+                  <span className="ml-1 font-sans text-brand-meta font-normal text-text-muted">
                     {zoneShort(programme.next.startsAt, nextZone)}
                   </span>
                 ) : null}
               </span>
             ) : (
-              <span className="font-sans text-ui font-normal text-text-muted">None scheduled</span>
+              <span className="font-sans text-brand-ui font-normal text-text-muted">
+                None scheduled
+              </span>
             )}
           </Figure>
         </dl>
@@ -597,7 +597,7 @@ export default function EditMoviePage() {
       />
 
       <TabPanel tabsId="film" value="showtimes" selected={tab} className="!pt-0">
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
           {/*
             The context column: the month at a glance and where the film plays. Beside the list
             on a wide screen; under it on anything narrower, where the list, already grouped
@@ -637,14 +637,14 @@ export default function EditMoviePage() {
         </div>
       </TabPanel>
       <TabPanel tabsId="film" value="details" selected={tab} className="!pt-0">
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,720px)_minmax(0,1fr)]">
           <section
             aria-labelledby="film-details-heading"
             className="rounded-lg border border-border bg-background-surface p-5 shadow-xs sm:p-6"
           >
             <h2
               id="film-details-heading"
-              className="mb-4 font-display text-[1.0625rem] font-bold text-text-primary"
+              className="mb-4 font-brand-display text-brand-card text-text-primary"
             >
               Film details
             </h2>
@@ -663,7 +663,7 @@ export default function EditMoviePage() {
                 value={form.synopsis}
                 onChange={(e) => set('synopsis', e.target.value)}
               />
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   id="runtime"
                   label="Runtime (minutes)"
@@ -764,9 +764,7 @@ export default function EditMoviePage() {
           */}
           <aside className="hidden xl:block" aria-label="Preview">
             <div className="sticky top-20 space-y-3 rounded-lg border border-border bg-background-surface p-5 shadow-xs">
-              <p className="text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
-                How buyers see it
-              </p>
+              <p className="text-brand-eyebrow uppercase text-text-muted">How buyers see it</p>
               <div className="flex gap-4">
                 <div className="w-28 shrink-0">
                   <ImageFrame
@@ -781,7 +779,7 @@ export default function EditMoviePage() {
                   <p className="break-words font-semibold text-text-primary">
                     {form.title || 'Untitled film'}
                   </p>
-                  <p className="text-caption text-text-muted">
+                  <p className="text-brand-meta text-text-muted">
                     {[
                       form.language,
                       form.certificate,
@@ -790,13 +788,13 @@ export default function EditMoviePage() {
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
-                  <p className="text-caption text-text-secondary">{form.genres}</p>
+                  <p className="text-brand-meta text-text-secondary">{form.genres}</p>
                 </div>
               </div>
               {form.synopsis ? (
-                <p className="line-clamp-4 text-caption text-text-secondary">{form.synopsis}</p>
+                <p className="line-clamp-4 text-brand-meta text-text-secondary">{form.synopsis}</p>
               ) : (
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   No synopsis yet. Two or three sentences help buyers choose.
                 </p>
               )}
@@ -864,17 +862,17 @@ export default function EditMoviePage() {
                 exactly that. The movie is already saved; it is the SHOWTIME that needs
                 somewhere to play.
               */}
-              <p className="text-caption font-medium text-text-primary">
+              <p className="text-brand-meta font-medium text-text-primary">
                 Your movie is saved. To put it on sale it needs a cinema.
               </p>
-              <p className="mt-1 text-caption text-text-muted">
+              <p className="mt-1 text-brand-meta text-text-muted">
                 A show plays on a screen inside a cinema, so that comes first. It takes a minute,
                 and you only do it once — after that this movie and every other one can be scheduled
                 on it.
               </p>
               <Link
                 href="/organizer/cinemas/new"
-                className="mt-2 inline-block text-caption font-medium text-action-primary"
+                className="mt-2 inline-block text-brand-meta font-medium text-action-primary"
               >
                 Create a cinema →
               </Link>
@@ -883,15 +881,15 @@ export default function EditMoviePage() {
 
           {noScreens ? (
             <div className="rounded-md border border-status-warning/30 bg-status-warning/5 p-3">
-              <p className="text-caption font-medium text-text-primary">
+              <p className="text-brand-meta font-medium text-text-primary">
                 This cinema has no screens yet.
               </p>
-              <p className="mt-1 text-caption text-text-muted">
+              <p className="mt-1 text-brand-meta text-text-muted">
                 Add a screen and publish its seat layout, then this show can be scheduled on it.
               </p>
               <Link
                 href={`/organizer/cinemas/${sched.cinemaId}`}
-                className="mt-2 inline-block text-caption font-medium text-action-primary"
+                className="mt-2 inline-block text-brand-meta font-medium text-action-primary"
               >
                 Add a screen →
               </Link>
@@ -948,7 +946,7 @@ export default function EditMoviePage() {
             ))}
           </Select>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DateTimeField
               id="schedStart"
               label="Starts at"
@@ -975,7 +973,7 @@ export default function EditMoviePage() {
               <Skeleton className="h-16 w-full" />
             ) : schedMapQ.data && schedMapQ.data.categories.length > 0 ? (
               <div className="space-y-3 rounded-lg border border-border p-4">
-                <p className="text-caption font-medium text-text-secondary">
+                <p className="text-brand-meta font-medium text-text-secondary">
                   Pricing (optional — leave blank to use seat-map base price)
                 </p>
                 {schedMapQ.data.categories.map((c) => (
@@ -993,16 +991,16 @@ export default function EditMoviePage() {
               </div>
             ) : (
               <div className="rounded-md border border-status-warning/30 bg-status-warning/5 p-3">
-                <p className="text-caption font-medium text-text-primary">
+                <p className="text-brand-meta font-medium text-text-primary">
                   This screen has no seat map yet.
                 </p>
-                <p className="mt-1 text-caption text-text-muted">
+                <p className="mt-1 text-brand-meta text-text-muted">
                   A movie show sells reserved seats, so the screen needs a seat layout before it can
                   host one. Generating it takes a minute and you only do it once per screen.
                 </p>
                 <Link
                   href={`/organizer/cinemas/${sched.cinemaId}/screens/${sched.screenId}/seatmap`}
-                  className="mt-2 inline-block text-caption font-medium text-action-primary"
+                  className="mt-2 inline-block text-brand-meta font-medium text-action-primary"
                 >
                   Generate the seat map →
                 </Link>
@@ -1010,7 +1008,7 @@ export default function EditMoviePage() {
             ))}
 
           {schedError && (
-            <p role="alert" className="text-caption text-status-error">
+            <p role="alert" className="text-brand-meta text-status-error">
               {schedError}
             </p>
           )}
@@ -1039,11 +1037,11 @@ function Figure({
   */
   return (
     <div className="relative flex min-h-10 min-w-0 flex-col justify-center pl-[3.25rem]">
-      <dt className="text-caption text-text-secondary">
+      <dt className="text-brand-meta text-text-secondary">
         <IconTile icon={icon} tone={tone} className="absolute left-0 top-1/2 -translate-y-1/2" />
         {label}
       </dt>
-      <dd className="break-words font-display text-[1.25rem] font-bold leading-tight tabular-nums text-text-primary">
+      <dd className="break-words font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
         {children}
       </dd>
     </div>

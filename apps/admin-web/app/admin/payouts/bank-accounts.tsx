@@ -60,21 +60,21 @@ function HistoryList({ accountId }: { accountId: string }) {
   return (
     <ul className="space-y-3">
       {(data ?? []).map((v) => (
-        <li key={v.version} className="text-sm">
+        <li key={v.version} className="text-brand-ui">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-text-primary">Version {v.version}</span>
             <StatusBadge {...VERSION_BADGE[v.status]} />
           </div>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {v.holderName} &middot; {v.bankName} &middot; {v.bankCode} &middot; ending{' '}
             {v.accountLast4}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Saved {dateOnly(v.savedAt)} by {v.savedBy ?? 'unknown'}. Changed:{' '}
             {v.changedFields.map((f) => FIELD_LABELS[f] ?? f).join(', ') || 'nothing'}.
           </p>
           {v.decidedAt ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Decided {dateOnly(v.decidedAt)} by {v.decidedBy ?? 'unknown'}
               {v.decisionNote ? `: ${v.decisionNote}` : ''}.
             </p>
@@ -180,11 +180,11 @@ export function BankAccounts() {
       render: (row) => (
         <div>
           <p>{row.holderName}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {row.bankName} &middot; {row.bankCode} &middot; ending {row.accountLast4} &middot;
             version {row.version}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Entered by {row.savedBy?.email || 'unknown'}
           </p>
         </div>
@@ -197,11 +197,11 @@ export function BankAccounts() {
         <div>
           <StatusBadge {...REVIEW_BADGE[row.status]} />
           {row.verifiedAt ? (
-            <p className="mt-1 text-caption text-text-muted">{dateOnly(row.verifiedAt)}</p>
+            <p className="mt-1 text-brand-meta text-text-muted">{dateOnly(row.verifiedAt)}</p>
           ) : null}
           {/* The rule the server enforces, shown where the person will look for it. */}
           {row.verifiedAt && row.verifiedBy ? (
-            <p className="mt-1 text-caption text-text-muted">
+            <p className="mt-1 text-brand-meta text-text-muted">
               Verified by {row.verifiedBy.email || 'unknown'}
               {row.verifiedBy.id === user?.id
                 ? '. You verified this account: someone else must mark payouts to it as paid, unless sole-operator controls apply (owner confirmation, 48 hours, evidence).'
@@ -209,26 +209,28 @@ export function BankAccounts() {
             </p>
           ) : null}
           {row.verificationMethod ? (
-            <p className="mt-1 text-caption text-text-muted">
+            <p className="mt-1 text-brand-meta text-text-muted">
               Evidence: {METHOD_LABELS[row.verificationMethod]}
               {row.verificationEvidence ? ` (${row.verificationEvidence})` : ''}
             </p>
           ) : null}
           {row.disputedAt ? (
-            <p className="mt-1 text-caption text-status-error" data-testid="account-disputed">
+            <p className="mt-1 text-brand-meta text-status-error" data-testid="account-disputed">
               Disputed by the organizer on {dateOnly(row.disputedAt)}
               {row.disputeReason ? `: ${row.disputeReason}` : ''}. Every payout to it is on hold
               until an owner saves the details again.
             </p>
           ) : row.ownerConfirmedAt ? (
-            <p className="mt-1 text-caption text-status-success" data-testid="account-confirmed">
+            <p className="mt-1 text-brand-meta text-status-success" data-testid="account-confirmed">
               Confirmed by the organizer on {dateOnly(row.ownerConfirmedAt)}
             </p>
           ) : row.status !== 'REJECTED' ? (
-            <p className="mt-1 text-caption text-text-muted">Not yet confirmed by the organizer</p>
+            <p className="mt-1 text-brand-meta text-text-muted">
+              Not yet confirmed by the organizer
+            </p>
           ) : null}
           {row.status === 'REJECTED' && row.rejectionReason ? (
-            <p className="mt-1 text-caption text-text-muted">{row.rejectionReason}</p>
+            <p className="mt-1 text-brand-meta text-text-muted">{row.rejectionReason}</p>
           ) : null}
         </div>
       ),
@@ -245,14 +247,14 @@ export function BankAccounts() {
             History
           </Button>
           {row.status === 'PENDING_VERIFICATION' && !mayVerify ? (
-            <p className="max-w-xs text-right text-caption text-text-muted">
+            <p className="max-w-xs text-right text-brand-meta text-text-muted">
               {missingDutyNote('verify this account', 'BANK_VERIFY')}
             </p>
           ) : null}
           {row.status === 'PENDING_VERIFICATION' &&
           mayVerify &&
           independenceNote(row.independenceBlock) ? (
-            <p className="max-w-xs text-right text-caption text-text-secondary">
+            <p className="max-w-xs text-right text-brand-meta text-text-secondary">
               {independenceNote(row.independenceBlock)}
             </p>
           ) : null}
@@ -275,7 +277,7 @@ export function BankAccounts() {
     // The dashboard's "bank accounts waiting" queue links here by this id.
     <section id="bank-accounts" className="scroll-mt-24">
       <Card title="Bank accounts">
-        <p className="mb-3 text-sm text-text-secondary">
+        <p className="mb-3 text-brand-ui text-text-secondary">
           Where each organizer is paid. Reading a full account number is recorded in the audit log
           with your name and your reason. Details are checked by someone other than the person who
           entered them: you cannot check an account you entered or one in your own organization.
@@ -284,7 +286,7 @@ export function BankAccounts() {
         {isLoading ? null : data && data.length > 0 ? (
           <DataTable columns={columns} rows={queueOrder(data)} rowKey={(row) => row.id} />
         ) : (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             No organizer has added an account yet. They add it in their own console, under Payouts.
           </p>
         )}
@@ -338,7 +340,7 @@ export function BankAccounts() {
         >
           {historyOf && (
             <div className="space-y-3">
-              <p className="text-sm text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 {historyOf.organization?.name} &middot; {historyOf.currency}
               </p>
               <HistoryList accountId={historyOf.id} />
@@ -452,14 +454,14 @@ export function BankAccounts() {
         >
           {revealed && (
             <div className="space-y-2">
-              <p className="text-sm text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 {revealed.account.holderName} &middot; {revealed.account.bankName} &middot;{' '}
                 {revealed.account.bankCode}
               </p>
-              <p className="select-all rounded-md border border-border bg-background-subtle px-3 py-2 font-mono text-lg">
+              <p className="select-all rounded-md border border-border bg-background-subtle px-3 py-2 font-mono text-brand-lead">
                 {revealed.number}
               </p>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 This reveal is in the audit log. Close this when you have made the transfer.
               </p>
             </div>

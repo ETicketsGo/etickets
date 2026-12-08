@@ -178,7 +178,7 @@ function OrgImage({
   ) : kind === 'logo' ? (
     <span
       aria-hidden
-      className="flex h-20 w-20 items-center justify-center rounded-full bg-tint-primary text-h2 font-semibold text-action-primary"
+      className="flex h-20 w-20 items-center justify-center rounded-full bg-tint-primary text-brand-d2 font-semibold text-action-primary"
     >
       {name.trim().charAt(0).toUpperCase()}
     </span>
@@ -241,9 +241,9 @@ function OrgImage({
             </>
           ) : null}
         </div>
-        <p className="text-caption text-text-muted">{copy.limits}</p>
+        <p className="text-brand-meta text-text-muted">{copy.limits}</p>
         {problem ? (
-          <p role="alert" className="text-caption text-status-error">
+          <p role="alert" className="text-brand-meta text-status-error">
             {problem}
           </p>
         ) : null}
@@ -398,7 +398,9 @@ function CropDialog({
           </Button>
         </div>
         <div>
-          <p className="mb-2 text-caption font-medium text-text-secondary">This is what is saved</p>
+          <p className="mb-2 text-brand-meta font-medium text-text-secondary">
+            This is what is saved
+          </p>
           <div
             data-testid="crop-preview"
             className={
@@ -423,7 +425,7 @@ function CropDialog({
           </div>
         </div>
         {problem ? (
-          <p role="alert" className="text-caption text-status-error">
+          <p role="alert" className="text-brand-meta text-status-error">
             {problem}
           </p>
         ) : null}

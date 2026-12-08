@@ -45,14 +45,14 @@ export function SeatingHelp({
 }) {
   if (failed) {
     return (
-      <p className="mt-1.5 text-caption text-text-muted">
+      <p className="mt-1.5 text-brand-meta text-text-muted">
         We couldn&rsquo;t load your spaces, so only general admission is available here.
       </p>
     );
   }
   if (chosen) {
     return (
-      <p className="mt-1.5 text-caption text-text-muted">
+      <p className="mt-1.5 text-brand-meta text-text-muted">
         Buyers pick a named seat from {chosen.layoutName ?? 'this space’s'} layout. A ticket type is
         created for each seat category and priced from it.
       </p>
@@ -60,7 +60,7 @@ export function SeatingHelp({
   }
   if (rooms && rooms.length === 0) {
     return (
-      <p className="mt-1.5 text-caption text-text-muted">
+      <p className="mt-1.5 text-brand-meta text-text-muted">
         Buyers choose how many tickets they want. To sell numbered seats you need a space with a
         published seat map -{' '}
         <Link href={ROOMS_HREF} className="underline hover:text-text-primary">
@@ -71,7 +71,7 @@ export function SeatingHelp({
     );
   }
   return (
-    <p className="mt-1.5 text-caption text-text-muted">
+    <p className="mt-1.5 text-brand-meta text-text-muted">
       Buyers choose how many tickets they want. Pick a space to sell numbered seats instead.
     </p>
   );
@@ -149,7 +149,7 @@ export function ChangeSeatingDialog({
       }
     >
       <div className="space-y-3">
-        <p className="text-[0.9375rem] text-text-secondary">{whenLabel}</p>
+        <p className="text-brand-control text-text-secondary">{whenLabel}</p>
 
         <Select
           id="next-room"
@@ -173,7 +173,7 @@ export function ChangeSeatingDialog({
           the loss of what they typed rather than discovering it.
         */}
         {!unchanged && ticketTypes > 0 && (
-          <p className="rounded-md border border-status-warning/40 bg-tint-warning p-3 text-caption text-text-primary">
+          <p className="rounded-md border border-status-warning/40 bg-tint-warning p-3 text-brand-meta text-text-primary">
             This session&rsquo;s {ticketTypes} ticket type
             {ticketTypes === 1 ? '' : 's'} will be replaced
             {next
@@ -182,7 +182,7 @@ export function ChangeSeatingDialog({
           </p>
         )}
 
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Seating can only be changed while nothing is sold or held. After the first sale the layout
           is fixed, because changing it would move seats people have already paid for.
         </p>

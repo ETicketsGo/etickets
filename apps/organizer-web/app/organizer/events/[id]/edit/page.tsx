@@ -536,7 +536,7 @@ export default function EditEvent() {
           </EditStateNote>
 
           <nav aria-label="Sections of this page">
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-brand-meta">
               {sections.map(([anchor, label]) => (
                 <li key={anchor}>
                   <a
@@ -643,7 +643,7 @@ export default function EditEvent() {
               live and skip review, because a picture is not part of what a buyer agreed to.
             */}
             <div className="space-y-3 border-t border-border pt-4">
-              <h3 className="flex items-center gap-2 text-ui font-semibold text-text-primary">
+              <h3 className="flex items-center gap-2 text-brand-ui font-semibold text-text-primary">
                 <ImagePlus aria-hidden="true" className="h-4 w-4 text-text-muted" />
                 Images
               </h3>
@@ -725,9 +725,9 @@ export default function EditEvent() {
                   }
                   onChange={(e) => setForm({ ...form, isFree: e.target.checked })}
                 />
-                <span className="text-sm">
+                <span className="text-brand-ui">
                   <span className="font-medium">Free event</span>
-                  <span className="mt-1 block text-caption text-text-muted">
+                  <span className="mt-1 block text-brand-meta text-text-muted">
                     Nobody is charged, so there is no checkout, no booking fee and no platform
                     share. Attendees still book, get tickets and QR codes, and can cancel.
                   </span>
@@ -772,7 +772,7 @@ export default function EditEvent() {
             kind={venueState.kind}
           >
             {event.venue ? (
-              <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
+              <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-brand-ui sm:grid-cols-[8rem_minmax(0,1fr)]">
                 <dt className="text-text-muted">Name</dt>
                 <dd className="break-words text-text-primary">{event.venue.name}</dd>
                 <dt className="text-text-muted">Address</dt>
@@ -785,10 +785,10 @@ export default function EditEvent() {
                 <dd className="break-words text-text-primary">{event.venue.timezone}</dd>
               </dl>
             ) : (
-              <p className="text-sm text-text-muted">No venue yet.</p>
+              <p className="text-brand-ui text-text-muted">No venue yet.</p>
             )}
             <EditStateNote state={venueState} />
-            <p className="text-caption text-text-secondary">
+            <p className="text-brand-meta text-text-secondary">
               To correct the venue&apos;s own address or time zone, go to{' '}
               <Link
                 href="/organizer/venues"
@@ -814,7 +814,7 @@ export default function EditEvent() {
               the words, so a rule chosen while creating could never be changed afterwards.
             */}
             <fieldset className="space-y-3 rounded-lg border border-border p-4 sm:p-5">
-              <legend className="flex items-center gap-2 px-1 text-ui font-semibold text-text-primary">
+              <legend className="flex items-center gap-2 px-1 text-brand-ui font-semibold text-text-primary">
                 <Undo2 aria-hidden="true" className="h-4 w-4 text-text-muted" />
                 Refunds
               </legend>
@@ -827,9 +827,9 @@ export default function EditEvent() {
                   disabled={!editable}
                   onChange={(e) => setForm({ ...form, refundsEnabled: e.target.checked })}
                 />
-                <span className="text-sm">
+                <span className="text-brand-ui">
                   <span className="font-medium">Attendees can request a refund</span>
-                  <span className="mt-1 block text-caption text-text-muted">
+                  <span className="mt-1 block text-brand-meta text-text-muted">
                     Turn this off and the refund button never appears. Your team can still refund
                     someone by hand.
                   </span>
@@ -874,12 +874,12 @@ export default function EditEvent() {
           <div className="sticky bottom-0 z-20 -mx-4 border-t border-border bg-background-surface/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background-surface/85 sm:mx-0 sm:rounded-lg sm:border sm:shadow-md">
             {save.isError ? (
               // The server's refusal, word for word, until the next save or cancel.
-              <p role="alert" className="mb-2 text-caption text-status-error">
+              <p role="alert" className="mb-2 text-brand-meta text-status-error">
                 Not saved: {errorMessage(save.error)}
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <p role="status" className="min-w-0 flex-1 text-caption text-text-secondary">
+              <p role="status" className="min-w-0 flex-1 text-brand-meta text-text-secondary">
                 {!editable ? (
                   'Details are locked. See the note at the top of this page.'
                 ) : dirty ? (
@@ -914,7 +914,9 @@ export default function EditEvent() {
           className="hidden xl:sticky xl:top-20 xl:block xl:space-y-4"
         >
           <div className="rounded-lg border border-border bg-background-surface p-4 shadow-xs">
-            <h2 className="mb-1 text-ui font-semibold text-text-primary">What buyers will see</h2>
+            <h2 className="mb-1 text-brand-ui font-semibold text-text-primary">
+              What buyers will see
+            </h2>
             <BuyerPreview
               id="edit-preview"
               title={form.title || 'Your event title'}
@@ -987,18 +989,18 @@ function Section({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h2
               id={`${id}-title`}
-              className="font-display text-title font-bold tracking-tight text-text-primary"
+              className="font-brand-display text-brand-title text-text-primary"
             >
               {title}
             </h2>
             <span
-              className={`rounded-full border px-2 py-0.5 text-micro font-semibold ${badge}`}
+              className={`rounded-full border px-2 py-0.5 text-brand-label font-semibold ${badge}`}
               data-testid={`${id}-state`}
             >
               {editLabel(kind)}
             </span>
           </div>
-          {intro ? <p className="mt-0.5 text-caption text-text-secondary">{intro}</p> : null}
+          {intro ? <p className="mt-0.5 text-brand-meta text-text-secondary">{intro}</p> : null}
         </div>
       </div>
       <div className="space-y-4">{children}</div>
@@ -1023,11 +1025,13 @@ function PageLinks({
           <li key={seg}>
             <Link
               href={`${base}/${seg}`}
-              className={`flex min-h-12 items-center gap-3 px-3 py-2.5 text-sm transition-colors hover:bg-background-subtle ${FOCUS_RING}`}
+              className={`flex min-h-12 items-center gap-3 px-3 py-2.5 text-brand-ui transition-colors hover:bg-background-subtle ${FOCUS_RING}`}
             >
               <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-text-muted" />
               <span className="min-w-0 flex-1 font-medium text-text-primary">{text}</span>
-              <span className="text-right text-caption tabular-nums text-text-muted">{fact}</span>
+              <span className="text-right text-brand-meta tabular-nums text-text-muted">
+                {fact}
+              </span>
               <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-text-muted" />
             </Link>
           </li>

@@ -77,17 +77,17 @@ export default function EnrollMfaPage() {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-action-primary text-action-primary-foreground shadow-md">
             <ShieldCheck className="h-6 w-6" />
           </div>
-          <h1 className="text-h3 font-bold tracking-tight text-text-primary">
+          <h1 className="font-brand-display text-brand-d3 text-text-primary">
             Set up your authenticator
           </h1>
-          <p className="mt-1.5 text-[0.9375rem] text-text-muted">
+          <p className="mt-1.5 text-brand-control text-text-muted">
             Back-office accounts need a second step when they sign in.
           </p>
         </div>
         <Card className="space-y-4">
           {step === 'password' && (
             <form className="space-y-4" onSubmit={start}>
-              <p className="text-[0.9375rem] text-text-primary">
+              <p className="text-brand-control text-text-primary">
                 First, enter your password again to show it is you.
               </p>
               <Input
@@ -102,7 +102,7 @@ export default function EnrollMfaPage() {
                 required
               />
               {error && (
-                <p role="alert" className="text-caption text-status-error">
+                <p role="alert" className="text-brand-meta text-status-error">
                   {error}
                 </p>
               )}
@@ -114,7 +114,7 @@ export default function EnrollMfaPage() {
 
           {step === 'scan' && enrollment && (
             <form className="space-y-4" onSubmit={confirm}>
-              <p className="text-[0.9375rem] text-text-primary">
+              <p className="text-brand-control text-text-primary">
                 Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password,
                 Authy) and scan this code.
               </p>
@@ -126,13 +126,15 @@ export default function EnrollMfaPage() {
                 src={`data:image/svg+xml;utf8,${encodeURIComponent(enrollment.qrSvg)}`}
               />
               <div>
-                <p className="text-caption text-text-muted">Cannot scan? Type this key instead.</p>
+                <p className="text-brand-meta text-text-muted">
+                  Cannot scan? Type this key instead.
+                </p>
                 <input
                   readOnly
                   aria-label="Setup key"
                   value={enrollment.secret.replace(/(.{4})/g, '$1 ').trim()}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="mt-1 w-full rounded-md border border-border bg-background-surface px-3 py-2 font-mono text-caption text-text-primary"
+                  className="mt-1 w-full rounded-md border border-border bg-background-surface px-3 py-2 font-mono text-brand-meta text-text-primary"
                 />
               </div>
               <Input
@@ -145,7 +147,7 @@ export default function EnrollMfaPage() {
                 required
               />
               {error && (
-                <p role="alert" className="text-caption text-status-error">
+                <p role="alert" className="text-brand-meta text-status-error">
                   {error}
                 </p>
               )}

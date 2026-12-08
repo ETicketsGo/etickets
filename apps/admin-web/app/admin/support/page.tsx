@@ -154,7 +154,7 @@ export default function AdminSupport() {
         <div className="min-w-0 space-y-1">
           {r.subject && <p className="font-medium text-text-primary">{r.subject}</p>}
           <p className="line-clamp-2 text-text-secondary">{r.message}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {r.reference ? <span className="font-mono">{r.reference} · </span> : null}
             {accountContactText(r.user?.email ?? r.email) ?? 'Anonymous'}
             {r.organizationName ? ` · about ${r.organizationName}` : ''}
@@ -171,7 +171,7 @@ export default function AdminSupport() {
       render: (r) => (
         <div className="space-y-1">
           <StatusBadge status={r.status} />
-          <p className="text-caption text-text-muted">{recordedAt(r.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">{recordedAt(r.createdAt)}</p>
         </div>
       ),
       sortable: true,
@@ -240,7 +240,7 @@ export default function AdminSupport() {
         footer={
           selected &&
           (!mayManage ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               {missingDutyNote('change its status', 'SUPPORT_MANAGE')}
             </p>
           ) : (
@@ -268,7 +268,7 @@ export default function AdminSupport() {
               <StatusBadge status={selected.status} />
               {selected.rating && <RatingStars value={selected.rating} size="sm" />}
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[0.9375rem]">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-brand-control">
               {/* The reference the sender was given, and the one in both support mails. */}
               <dt className="text-text-muted">Reference</dt>
               <dd className="font-mono text-text-primary">{selected.reference ?? selected.id}</dd>
@@ -306,24 +306,18 @@ export default function AdminSupport() {
             </dl>
             {selected.subject && (
               <div>
-                <p className="text-caption font-semibold uppercase tracking-wide text-text-muted">
-                  Subject
-                </p>
+                <p className="text-brand-eyebrow uppercase text-text-muted">Subject</p>
                 <p className="mt-1 font-medium text-text-primary">{selected.subject}</p>
               </div>
             )}
             <div>
-              <p className="text-caption font-semibold uppercase tracking-wide text-text-muted">
-                Message
-              </p>
+              <p className="text-brand-eyebrow uppercase text-text-muted">Message</p>
               <p className="mt-1 whitespace-pre-wrap text-text-primary">{selected.message}</p>
             </div>
             {selected.metadata && Object.keys(selected.metadata).length > 0 && (
               <div>
-                <p className="text-caption font-semibold uppercase tracking-wide text-text-muted">
-                  Metadata
-                </p>
-                <pre className="mt-1 overflow-x-auto rounded-md bg-background-subtle p-3 text-caption text-text-secondary">
+                <p className="text-brand-eyebrow uppercase text-text-muted">Metadata</p>
+                <pre className="mt-1 overflow-x-auto rounded-md bg-background-subtle p-3 text-brand-meta text-text-secondary">
                   {JSON.stringify(selected.metadata, null, 2)}
                 </pre>
               </div>

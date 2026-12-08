@@ -78,7 +78,7 @@ export default function LegalCenterPage() {
         lead="Everything that governs your use of ETicketsGo, in one place."
       />
       <section className="pb-4 pt-8 sm:pt-10">
-        <div className="mx-auto w-full max-w-shell px-4 sm:px-6 lg:px-10">
+        <div className="mx-auto w-full max-w-shell px-gutter">
           <div className="mx-auto max-w-[46rem] space-y-8">
             <ul className="divide-y divide-brand-line border-y border-brand-line">
               {DOCUMENTS.map((doc) => (

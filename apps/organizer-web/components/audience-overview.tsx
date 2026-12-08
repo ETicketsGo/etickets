@@ -29,7 +29,7 @@ export function AudienceBody({
   if (state === 'loading') {
     return (
       <div className="space-y-4" aria-busy="true" data-testid="audience-loading">
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
@@ -64,7 +64,7 @@ export function AudienceBody({
   const weeks = data.growth.weekly;
   return (
     <div className="space-y-6" data-testid="audience-ready">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           label="Followers"
           value={data.followers.total.toLocaleString()}
@@ -87,20 +87,20 @@ export function AudienceBody({
           tile="amber"
         />
       </div>
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         Following is not permission to email. Only email subscribers can get email from you.
       </p>
 
       <Card>
         <div>
           <h2 className="font-semibold text-text-primary">Follower growth by week</h2>
-          <p className="mt-1 text-caption text-text-muted">
+          <p className="mt-1 text-brand-meta text-text-muted">
             The last 12 weeks. Weeks start on Monday (UTC). People who stopped following are not
             counted.
           </p>
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-ui">
-              <thead className="text-caption text-text-secondary">
+            <table className="w-full text-left text-brand-ui">
+              <thead className="text-brand-meta text-text-secondary">
                 <tr>
                   <th scope="col" className="py-2 pr-4 font-medium">
                     Week of
@@ -132,12 +132,12 @@ export function AudienceBody({
       <Card>
         <div>
           <h2 className="font-semibold text-text-primary">Followers by city</h2>
-          <p className="mt-1 text-caption text-text-muted">
+          <p className="mt-1 text-brand-meta text-text-muted">
             From the venues followers booked with you. To protect privacy, a city with fewer than{' '}
             {data.cities.threshold} followers is not shown.
           </p>
           {data.cities.buckets.length === 0 ? (
-            <p className="mt-4 text-ui text-text-secondary" data-testid="audience-no-cities">
+            <p className="mt-4 text-brand-ui text-text-secondary" data-testid="audience-no-cities">
               No city has {data.cities.threshold} or more followers yet.
             </p>
           ) : (
@@ -145,7 +145,7 @@ export function AudienceBody({
               {data.cities.buckets.map((b) => (
                 <li
                   key={`${b.city}-${b.country ?? ''}`}
-                  className="flex items-center justify-between py-2 text-ui"
+                  className="flex items-center justify-between py-2 text-brand-ui"
                 >
                   <span className="text-text-primary">
                     {b.city}
@@ -157,7 +157,7 @@ export function AudienceBody({
             </ul>
           )}
           {data.cities.hiddenBuckets > 0 && (
-            <p className="mt-3 text-caption text-text-muted">
+            <p className="mt-3 text-brand-meta text-text-muted">
               {data.cities.hiddenBuckets} smaller{' '}
               {data.cities.hiddenBuckets === 1 ? 'city is' : 'cities are'} hidden.
             </p>

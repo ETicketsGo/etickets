@@ -23,11 +23,11 @@ export function SeatClassNoticeCard({
     <div
       id={id}
       role="note"
-      className="rounded-md border border-status-warning/40 bg-tint-warning p-3 text-sm"
+      className="rounded-md border border-status-warning/40 bg-tint-warning p-3 text-brand-ui"
     >
       {/* Ink, not the secondary grey: grey on the warning tint fails AA in dark mode. */}
       <p className="font-semibold text-text-primary">{notice.title}</p>
-      <p className="mt-1 text-caption text-text-primary">{notice.body}</p>
+      <p className="mt-1 text-brand-meta text-text-primary">{notice.body}</p>
       {notice.href && notice.linkLabel ? (
         <a
           href={notice.href}

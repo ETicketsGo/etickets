@@ -334,7 +334,7 @@ export function ScheduleRunDialog({
         */}
         {preview && !previewIsStale ? (
           <div className="space-y-2">
-            <p className="text-sm font-medium">
+            <p className="text-brand-ui font-medium">
               {/*
                 Both numbers, always. A preview that only reports successes lets an
                 operator hit Create believing the batch is whole.
@@ -349,7 +349,7 @@ export function ScheduleRunDialog({
             {preview.rejected.length > 0 ? (
               <ul className="max-h-48 space-y-1 overflow-auto rounded-md border border-border p-2">
                 {preview.rejected.map((r, i) => (
-                  <li key={i} className="flex items-start gap-2 text-caption">
+                  <li key={i} className="flex items-start gap-2 text-brand-meta">
                     <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-error" />
                     <span>
                       {/*
@@ -378,7 +378,7 @@ export function ScheduleRunDialog({
                 ))}
               </ul>
             ) : (
-              <p className="flex items-center gap-2 text-caption text-status-success">
+              <p className="flex items-center gap-2 text-brand-meta text-status-success">
                 <Check className="h-3.5 w-3.5" />
                 Every showtime fits on this screen.
               </p>
@@ -388,7 +388,7 @@ export function ScheduleRunDialog({
 
         {movieId === null ? (
           <div>
-            <label htmlFor="run-film" className="mb-1 block text-sm font-medium">
+            <label htmlFor="run-film" className="mb-1 block text-brand-ui font-medium">
               Film
             </label>
             <Select
@@ -410,10 +410,10 @@ export function ScheduleRunDialog({
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {lockedCinemaId ? null : (
             <div>
-              <label htmlFor="run-cinema" className="mb-1 block text-sm font-medium">
+              <label htmlFor="run-cinema" className="mb-1 block text-brand-ui font-medium">
                 Cinema
               </label>
               <Select
@@ -435,7 +435,7 @@ export function ScheduleRunDialog({
             </div>
           )}
           <div>
-            <label htmlFor="run-screen" className="mb-1 block text-sm font-medium">
+            <label htmlFor="run-screen" className="mb-1 block text-brand-ui font-medium">
               Screen
             </label>
             <Select
@@ -477,9 +477,9 @@ export function ScheduleRunDialog({
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="run-pad" className="mb-1 block text-sm font-medium">
+            <label htmlFor="run-pad" className="mb-1 block text-brand-ui font-medium">
               Trailers &amp; turnaround (min)
             </label>
             <Input
@@ -496,9 +496,9 @@ export function ScheduleRunDialog({
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="run-from" className="mb-1 block text-sm font-medium">
+            <label htmlFor="run-from" className="mb-1 block text-brand-ui font-medium">
               First day
             </label>
             <Input
@@ -512,7 +512,7 @@ export function ScheduleRunDialog({
             />
           </div>
           <div>
-            <label htmlFor="run-to" className="mb-1 block text-sm font-medium">
+            <label htmlFor="run-to" className="mb-1 block text-brand-ui font-medium">
               Last day
             </label>
             <Input
@@ -529,7 +529,7 @@ export function ScheduleRunDialog({
         </div>
 
         <div>
-          <p className="mb-1.5 text-sm font-medium">Days</p>
+          <p className="mb-1.5 text-brand-ui font-medium">Days</p>
           <div className="flex flex-wrap gap-1.5">
             {DAYS.map((d) => {
               const on = weekdays.has(d.key);
@@ -547,7 +547,7 @@ export function ScheduleRunDialog({
                     });
                     reset();
                   }}
-                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                  className={`rounded-md border px-2.5 py-1 text-brand-meta transition-colors ${
                     on
                       ? 'border-action-primary bg-action-primary text-action-primary-foreground'
                       : 'border-border text-text-secondary hover:bg-background-subtle'
@@ -564,13 +564,13 @@ export function ScheduleRunDialog({
             minus Monday" is what an operator means; making them list twenty-four dates is
             not.
           */}
-          <p className="mt-1 text-caption text-text-muted">
+          <p className="mt-1 text-brand-meta text-text-muted">
             {dates.length} day{dates.length === 1 ? '' : 's'} in this range
           </p>
         </div>
 
         <div>
-          <p className="mb-1.5 text-sm font-medium">Times, every day</p>
+          <p className="mb-1.5 text-brand-ui font-medium">Times, every day</p>
           <div className="flex flex-wrap gap-1.5">
             {[...new Set([...COMMON_TIMES, ...times])].sort().map((t) => {
               const on = times.includes(t);
@@ -583,7 +583,7 @@ export function ScheduleRunDialog({
                     toggleTime(t);
                     reset();
                   }}
-                  className={`rounded-md border px-2.5 py-1 text-caption tabular-nums transition-colors ${
+                  className={`rounded-md border px-2.5 py-1 text-brand-meta tabular-nums transition-colors ${
                     on
                       ? 'border-action-primary bg-action-primary text-action-primary-foreground'
                       : 'border-border text-text-secondary hover:bg-background-subtle'
@@ -623,14 +623,14 @@ export function ScheduleRunDialog({
           </div>
         </div>
 
-        <div className="rounded-md border border-border bg-background-subtle p-3 text-sm">
+        <div className="rounded-md border border-border bg-background-subtle p-3 text-brand-ui">
           <p className="flex items-center gap-2 font-medium text-text-primary">
             <CalendarRange className="h-4 w-4 text-text-muted" />
             {dates.length} day{dates.length === 1 ? '' : 's'} × {times.length} time
             {times.length === 1 ? '' : 's'} = {planned} show{planned === 1 ? '' : 's'}
           </p>
           {planned > 62 * 24 ? (
-            <p className="mt-1 text-caption text-status-error">
+            <p className="mt-1 text-brand-meta text-status-error">
               That is more than one batch can create. Narrow the range.
             </p>
           ) : null}
@@ -638,7 +638,9 @@ export function ScheduleRunDialog({
 
         {screenId && priceRows.length > 0 ? (
           <fieldset className="space-y-3 rounded-md border border-border p-3">
-            <legend className="px-1 text-sm font-medium">Prices for every show in this run</legend>
+            <legend className="px-1 text-brand-ui font-medium">
+              Prices for every show in this run
+            </legend>
             {priceRows.map((row) => {
               const fieldId = `run-price-${row.seatCategoryId}`;
               const problem = priceProblem(row.seatCategoryId);
@@ -660,14 +662,14 @@ export function ScheduleRunDialog({
                 </div>
               );
             })}
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Starts at the layout&apos;s house prices. Change any of them for this run only.
             </p>
           </fieldset>
         ) : null}
 
         {error ? (
-          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
             {error}
           </p>
         ) : null}

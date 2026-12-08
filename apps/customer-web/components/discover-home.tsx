@@ -119,7 +119,7 @@ function weekendRange(): { dateFrom: string; dateTo: string } {
 }
 
 /** The page's side gutters, matching the header's (DESIGN-SYSTEM.md section 3). */
-const WRAP = 'mx-auto max-w-shell px-4 sm:px-6 lg:px-10';
+const WRAP = 'mx-auto max-w-shell px-gutter';
 
 export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
   const t = useTranslations('home');
@@ -435,7 +435,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
           <div
             role="group"
             aria-label={t('chips.label')}
-            className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
+            className="-mx-gutter flex gap-2 overflow-x-auto px-gutter pb-2 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
           >
             <button
               type="button"
@@ -507,7 +507,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
                 }
               />
               {leadLoading ? (
-                <div className="grid gap-8 lg:grid-cols-[7fr_5fr]">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr]">
                   <Placeholder className="aspect-video w-full" />
                   <div className="space-y-4">
                     <Placeholder className="h-20 w-full" />
@@ -537,7 +537,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
                   No photo to lead with: a 16:9 block of title-on-black above the same title
                   read as a broken picture. Rows, two columns from lg, say the same with less.
                 */
-                <ul className="grid gap-x-10 divide-y divide-brand-line lg:grid-cols-2 lg:divide-y-0">
+                <ul className="grid grid-cols-1 gap-x-10 divide-y divide-brand-line lg:grid-cols-2 lg:divide-y-0">
                   {lead.slice(0, 8).map((e) => (
                     <li key={e.id} className="lg:border-b lg:border-brand-line">
                       <EventRow event={e} state={states.get(e.slug)} />
@@ -545,7 +545,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
                   ))}
                 </ul>
               ) : (
-                <div className="grid gap-8 lg:grid-cols-[7fr_5fr] lg:gap-10">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr] lg:gap-10">
                   <FeatureCard event={lead[0]} state={states.get(lead[0].slug)} />
                   {lead.length > 1 && (
                     <ul className="divide-y divide-brand-line lg:-mt-4">

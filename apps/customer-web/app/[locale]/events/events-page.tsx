@@ -402,7 +402,7 @@ export function EventsPage() {
         </div>
 
         <form
-          className={`${BRAND_PANEL} grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:p-5`}
+          className={`${BRAND_PANEL} grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_auto] lg:p-5`}
           onSubmit={(e) => {
             e.preventDefault();
             setFiltersOpen(false);
@@ -419,7 +419,7 @@ export function EventsPage() {
           />
 
           {/* The way into the other three on a phone. It is a row, not a screenful. */}
-          <div className="flex items-center gap-2 sm:hidden">
+          <div className="flex flex-wrap items-center gap-2 sm:hidden">
             <BrandActionButton
               variant="secondary"
               className="flex-1"
@@ -434,7 +434,7 @@ export function EventsPage() {
             </BrandActionButton>
           </div>
 
-          <div className={`${filtersOpen ? 'grid' : 'hidden'} gap-3 sm:contents`}>
+          <div className={`${filtersOpen ? 'grid grid-cols-1' : 'hidden'} gap-3 sm:contents`}>
             <CityField value={city} onChange={setCity} search={preference.searchCities} />
             {/*
           A list, not a text box.
@@ -588,7 +588,7 @@ export function EventsPage() {
             onRetry={() => refetch()}
           />
         ) : loading ? (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 6 }).map((_, i) => (
               <BrandSkeleton key={i} className="h-72 w-full" />
             ))}
@@ -601,7 +601,7 @@ export function EventsPage() {
                 ? `${shown.length} ${shown.length === 1 ? 'event' : 'events'}`
                 : `Showing ${shown.length} of ${data?.meta.total ?? shown.length} events`}
             </p>
-            <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {shown.map((e, index) => (
                 <BrandEventCard key={e.id} event={e} priority={index < 2} />
               ))}

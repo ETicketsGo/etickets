@@ -27,7 +27,9 @@ export function BookingMessages({ bookingId }: { bookingId: string }) {
       {q.isLoading ? (
         <Skeleton className="h-20 w-full" />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-text-muted">No messages have been sent about this booking.</p>
+        <p className="text-brand-ui text-text-muted">
+          No messages have been sent about this booking.
+        </p>
       ) : (
         <ul className="divide-y divide-border">
           {rows.map((m) => {
@@ -38,13 +40,15 @@ export function BookingMessages({ bookingId }: { bookingId: string }) {
             return (
               <li key={m.id} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-text-primary">
+                  <p className="text-brand-ui font-medium text-text-primary">
                     {messageName(m.type)} - {channelName(m.channel)}
                   </p>
                   <Badge tone={pill.tone}>{pill.word}</Badge>
                 </div>
-                {m.delivery && <p className="text-sm text-text-secondary">{m.delivery.label}</p>}
-                <p className="text-caption text-text-muted">
+                {m.delivery && (
+                  <p className="text-brand-ui text-text-secondary">{m.delivery.label}</p>
+                )}
+                <p className="text-brand-meta text-text-muted">
                   {[m.recipient, recordedAt(m.createdAt)].filter(Boolean).join(' - ')}
                 </p>
               </li>

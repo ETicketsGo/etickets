@@ -65,7 +65,7 @@ export function CancelEventDialog({
       }
     >
       <div className="space-y-4">
-        <ul className="list-disc space-y-1 pl-5 text-[0.9375rem] text-text-secondary">
+        <ul className="list-disc space-y-1 pl-5 text-brand-control text-text-secondary">
           <li>
             Sales of <span className="font-medium text-text-primary">{title}</span> stop now.
           </li>
@@ -96,7 +96,7 @@ export function CancelEventDialog({
             setError(undefined);
           }}
         />
-        <label className="flex items-start gap-2.5 text-[0.9375rem] text-text-primary">
+        <label className="flex items-start gap-2.5 text-brand-control text-text-primary">
           <input
             type="checkbox"
             className="mt-1 h-4 w-4 rounded border-border"

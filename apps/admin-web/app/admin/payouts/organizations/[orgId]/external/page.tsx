@@ -156,7 +156,7 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
       />
 
       <Card>
-        <div className="space-y-2 text-sm text-text-secondary" data-testid="external-notice">
+        <div className="space-y-2 text-brand-ui text-text-secondary" data-testid="external-notice">
           <p className="font-medium text-text-primary">
             This records a payment you have already made outside ETicketsGo. It does not send any
             money.
@@ -177,13 +177,13 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
 
       <Card title="What it was for">
         {data.lines.length === 0 ? (
-          <p className="text-sm text-text-muted">
+          <p className="text-brand-ui text-text-muted">
             Nothing is owed to this organizer in {cur} for finished events, so there is no payment
             to record against.
           </p>
         ) : (
           <div className="space-y-3">
-            <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-brand-ui sm:grid-cols-4">
               {(
                 [
                   ['Owed for finished events', data.outstandingMinor],
@@ -193,12 +193,12 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
-                  <dt className="text-caption text-text-muted">{k}</dt>
+                  <dt className="text-brand-meta text-text-muted">{k}</dt>
                   <dd className="font-semibold tabular-nums text-text-primary">{m(v)}</dd>
                 </div>
               ))}
             </dl>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 text-brand-ui">
               <Button
                 size="sm"
                 variant="outline"
@@ -216,7 +216,7 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
             </div>
             <ul className="max-h-96 divide-y divide-border overflow-y-auto rounded-md border border-border">
               {data.lines.map((l) => (
-                <li key={l.bookingId} className="flex items-start gap-3 px-3 py-2 text-sm">
+                <li key={l.bookingId} className="flex items-start gap-3 px-3 py-2 text-brand-ui">
                   <input
                     type="checkbox"
                     className="mt-1 h-4 w-4"
@@ -229,7 +229,7 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
                       {l.reference ?? l.bookingId}{' '}
                       <span className="text-text-muted">· {l.eventTitle ?? 'Event'}</span>
                     </p>
-                    <p className="flex flex-wrap gap-2 text-caption text-text-muted">
+                    <p className="flex flex-wrap gap-2 text-brand-meta text-text-muted">
                       {l.kind === 'DEDUCTION' ? (
                         <Badge tone="warning">Deduction (refund)</Badge>
                       ) : null}
@@ -256,7 +256,7 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
       </Card>
 
       <Card title="The payment">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
             label={`Amount paid (${cur})`}
             inputMode="decimal"
@@ -326,18 +326,18 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
             onChange={(e) => setReason(e.target.value)}
           />
           <div>
-            <label className="text-sm font-medium text-text-primary" htmlFor="receipt">
+            <label className="text-brand-ui font-medium text-text-primary" htmlFor="receipt">
               Payment receipt (PDF, PNG, JPEG or WebP, up to 5 MB)
             </label>
             <input
               id="receipt"
               type="file"
               accept="application/pdf,image/png,image/jpeg,image/webp"
-              className="mt-1 block text-sm"
+              className="mt-1 block text-brand-ui"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
           </div>
-          <label className="flex items-start gap-2 text-sm text-text-primary">
+          <label className="flex items-start gap-2 text-brand-ui text-text-primary">
             <input
               type="checkbox"
               className="mt-1 h-4 w-4"
@@ -353,7 +353,7 @@ function RecordForm({ data }: { data: ExternalPayoutCandidates }) {
             <Button disabled={!ready} loading={record.isPending} onClick={() => record.mutate()}>
               Record payment of {typed !== null ? m(typed) : m(selectedMinor)}
             </Button>
-            <span className="text-caption text-text-muted">
+            <span className="text-brand-meta text-text-muted">
               Your authenticator code may be asked for. As of {recordedAt(data.asOf)}.
             </span>
           </div>

@@ -51,7 +51,7 @@ export function EventPreviewCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <span className="select-none text-5xl font-bold text-text-primary/25">
+          <span className="select-none font-brand-display text-brand-d1 text-text-primary/25">
             {title.charAt(0)}
           </span>
         )}
@@ -68,8 +68,8 @@ export function EventPreviewCard({
         </span>
       </div>
       <div className="space-y-2.5 p-5">
-        <h3 className="line-clamp-1 text-title font-semibold text-text-primary">{title}</h3>
-        <div className="space-y-1 text-[0.9375rem] text-text-muted">
+        <h3 className="line-clamp-1 text-brand-title font-semibold text-text-primary">{title}</h3>
+        <div className="space-y-1 text-brand-control text-text-muted">
           <p className="flex items-center gap-1.5">
             <CalendarDays className="h-4 w-4 shrink-0" />
             {when}
@@ -80,8 +80,8 @@ export function EventPreviewCard({
           </p>
         </div>
         <div className="flex items-center justify-between border-t border-border pt-3">
-          <span className="text-caption text-text-muted">{showFrom ? 'From' : ''}</span>
-          <span className="text-[1.05rem] font-semibold text-text-primary">{price}</span>
+          <span className="text-brand-meta text-text-muted">{showFrom ? 'From' : ''}</span>
+          <span className="text-brand-card font-semibold text-text-primary">{price}</span>
         </div>
       </div>
     </div>

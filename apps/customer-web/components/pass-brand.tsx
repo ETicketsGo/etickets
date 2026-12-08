@@ -25,13 +25,13 @@ import { loadWallet } from '@/lib/offline/wallet-store';
 */
 
 /** The small gold caps over a title or a fact: "ADMIT ONE - COMMUNITY", "DATE". */
-export const PASS_CAPS = 'text-brand-eyebrow uppercase tracking-[0.16em] text-brand-gold-text';
+export const PASS_CAPS = 'text-brand-eyebrow uppercase tracking-caps-wide text-brand-gold-text';
 
 /**
  * An outlined action on the dark page: "ADD TO WALLET", "TRANSFER". 48px tall, letter-spaced
  * caps, a hairline that clears 3:1 on ink (WCAG 1.4.11).
  */
-export const PASS_OUTLINE = `inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-brand-control border border-brand-ink-3 px-4 text-brand-meta font-semibold uppercase tracking-[0.16em] text-brand-ink transition-colors duration-150 hover:bg-brand-surface disabled:pointer-events-none disabled:opacity-50 ${BRAND_FOCUS}`;
+export const PASS_OUTLINE = `inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-brand-control border border-brand-ink-3 px-4 text-brand-eyebrow uppercase text-brand-ink transition-colors duration-150 hover:bg-brand-surface disabled:pointer-events-none disabled:opacity-50 ${BRAND_FOCUS}`;
 
 /**
  * The dark page under the site header. Rendered INSIDE BrandPage, which pads its bottom on
@@ -62,18 +62,18 @@ export function PassTopBar({ storedOffline }: { storedOffline: boolean }) {
   const b = useTranslations('storefront.bookingTickets');
   const router = useRouter();
   return (
-    <div className="mx-auto grid max-w-md grid-cols-[1fr_auto] items-center gap-2 px-4 pt-3 sm:max-w-lg sm:pt-6">
+    <div className="mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 px-4 pt-3 sm:max-w-lg sm:pt-6">
       <button
         type="button"
         onClick={() => router.push('/account/tickets')}
-        className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 justify-self-start whitespace-nowrap rounded-brand-control px-2 text-brand-eyebrow uppercase tracking-[0.16em] text-brand-ink-2 hover:text-brand-gold-text ${BRAND_FOCUS}`}
+        className={`-ml-2 inline-flex min-h-11 items-center gap-1.5 justify-self-start whitespace-nowrap rounded-brand-control px-2 text-brand-eyebrow uppercase tracking-caps-wide text-brand-ink-2 hover:text-brand-gold-text ${BRAND_FOCUS}`}
       >
         <ArrowLeft className="h-4 w-4" aria-hidden /> {b('passBack')}
       </button>
       <span className="justify-self-end">
         {storedOffline && (
           <span
-            className="inline-flex items-center gap-1 text-brand-eyebrow uppercase tracking-[0.16em] text-brand-gold-text"
+            className="inline-flex items-center gap-1 text-brand-eyebrow uppercase tracking-caps-wide text-brand-gold-text"
             title={b('offlineReadyLabel')}
           >
             {/* With two things in the bar the word fits down to 320px; it was dropped below 360 when the wordmark sat between them. */}
@@ -126,9 +126,7 @@ export function PassPerforation() {
 export function PassFact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0 px-2 py-3 text-center">
-      <dt className="text-[0.6875rem] font-semibold uppercase tracking-[0.16em] text-brand-ink-3">
-        {label}
-      </dt>
+      <dt className="text-brand-eyebrow uppercase tracking-caps-wide text-brand-ink-3">{label}</dt>
       <dd className="mt-1 break-words font-brand-display text-brand-card font-bold leading-tight text-brand-ink">
         {children}
       </dd>

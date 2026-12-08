@@ -165,7 +165,7 @@ export function Header({
         and at 320px (WCAG 1.4.10) nothing is cut, because the only flexible thing in the first
         row is the city label, which truncates inside its own pill.
       */}
-      <div className="mx-auto flex max-w-shell flex-wrap items-center gap-x-2 gap-y-2 px-4 py-2 sm:gap-x-3 sm:px-6 lg:h-[68px] lg:flex-nowrap lg:gap-x-6 lg:px-10 lg:py-0">
+      <div className="mx-auto flex max-w-shell flex-wrap items-center gap-x-2 gap-y-2 px-gutter py-2 sm:gap-x-3 lg:h-[68px] lg:flex-nowrap lg:gap-x-6 lg:py-0">
         <Link
           href="/"
           aria-label={h('homeLabel')}
@@ -251,7 +251,7 @@ export function Header({
               >
                 <Bell className="h-5 w-5" aria-hidden />
                 {unreadCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-marigold px-1 text-[0.625rem] font-semibold tabular-nums text-brand-on-marigold">
+                  <span className="absolute right-1 top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-marigold px-1 text-brand-badge tabular-nums text-brand-on-marigold">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -276,7 +276,7 @@ export function Header({
               {!visitor && (
                 <Link
                   href={signInHref}
-                  className={`${brandButtonClasses('secondary', 'md')} max-[359px]:hidden`}
+                  className={`${brandButtonClasses('secondary', 'md')} max-[22.4375em]:hidden`}
                 >
                   {a('signIn')}
                 </Link>
@@ -295,7 +295,7 @@ export function Header({
 
       {visitor && (
         <div data-nav-row="platform" className="hidden border-t border-brand-line lg:block">
-          <div className="mx-auto flex h-[52px] max-w-shell items-center gap-x-6 px-10">
+          <div className="mx-auto flex h-[52px] max-w-shell items-center gap-x-6 px-gutter">
             <nav aria-label={m('navLabel')} className="-ml-3 flex items-center gap-1">
               <PlatformLinks pathname={pathname} />
             </nav>

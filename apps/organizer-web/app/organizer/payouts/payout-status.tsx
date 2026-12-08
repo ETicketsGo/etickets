@@ -58,7 +58,7 @@ function Lines({ view }: { view: ProviderSummaryView }) {
           className="rounded-md border border-border px-3 py-2"
         >
           <p className="font-medium text-text-primary">{l.title}</p>
-          <dl className="mt-1 space-y-0.5 text-sm">
+          <dl className="mt-1 space-y-0.5 text-brand-ui">
             <div className="flex flex-wrap gap-x-2">
               <dt className="text-text-muted">Paid ticket sales:</dt>
               <dd className={l.paymentsBlocked ? 'text-status-error' : 'text-text-secondary'}>
@@ -153,14 +153,14 @@ export function PayoutStatus({ orgId }: { orgId: string }) {
             </span>
             <div>
               <p className="font-semibold text-text-primary">We cannot check your payout status</p>
-              <p className="mt-1 text-sm text-text-secondary">
+              <p className="mt-1 text-brand-ui text-text-secondary">
                 This is a problem reading the status, not a change to your account. Nothing about
                 your payouts has changed.
               </p>
               <button
                 type="button"
                 onClick={() => void refetch()}
-                className="mt-3 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text-primary hover:bg-background-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action-primary"
+                className="mt-3 rounded-md border border-border px-3 py-1.5 text-brand-ui font-medium text-text-primary hover:bg-background-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action-primary"
               >
                 Try again
               </button>
@@ -186,8 +186,8 @@ export function PayoutStatus({ orgId }: { orgId: string }) {
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-text-primary">{view.heading}</p>
             {/* Which organization this money belongs to: two can share a display name. */}
-            <p className="mt-0.5 text-caption text-text-muted">For {activeOrgSentenceName}</p>
-            <p className="mt-2 text-sm text-text-secondary">{view.detail}</p>
+            <p className="mt-0.5 text-brand-meta text-text-muted">For {activeOrgSentenceName}</p>
+            <p className="mt-2 text-brand-ui text-text-secondary">{view.detail}</p>
             <Lines view={view} />
           </div>
         </div>

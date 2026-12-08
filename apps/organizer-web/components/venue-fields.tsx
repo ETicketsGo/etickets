@@ -96,12 +96,10 @@ export function InheritedVenueLocation({ venue }: { venue: Venue }) {
   const line = venueAddressLine(venue);
   return (
     <div className="rounded-lg border border-border bg-background-subtle/50 p-4">
-      <p className="text-caption font-semibold uppercase tracking-wide text-text-secondary">
-        Location
-      </p>
+      <p className="text-brand-eyebrow uppercase text-text-secondary">Location</p>
       <p className="mt-1 font-medium text-text-primary">{venue.name}</p>
-      <p className="text-[0.9375rem] text-text-secondary">{line}</p>
-      <p className="mt-1 text-caption text-text-muted">
+      <p className="text-brand-control text-text-secondary">{line}</p>
+      <p className="mt-1 text-brand-meta text-text-muted">
         {venue.timezone ? <>{zoneInWords(venue.timezone)} &middot; </> : null}Inherited from the
         venue. Not asked again.
       </p>

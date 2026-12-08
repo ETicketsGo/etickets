@@ -88,14 +88,14 @@ export function RecentActivity() {
                     className="ring-4 ring-background-surface"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-ui font-semibold text-text-primary">
+                    <p className="text-brand-ui font-semibold text-text-primary">
                       {actionText(a.action)}
                     </p>
-                    <p className="break-words text-caption text-text-secondary">
+                    <p className="break-words text-brand-meta text-text-secondary">
                       {who}
                       {a.organizationName ? ` - ${a.organizationName}` : ''}
                     </p>
-                    <p className="text-caption tabular-nums text-text-muted">
+                    <p className="text-brand-meta tabular-nums text-text-muted">
                       {recordedAt(a.createdAt)}
                     </p>
                   </div>

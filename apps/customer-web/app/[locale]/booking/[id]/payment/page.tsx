@@ -855,7 +855,7 @@ function AccountPayment() {
       {!expired && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
           {/* What happens after paying, said plainly: words, not three icon tiles. */}
-          <ul className="grid gap-3 sm:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
               { icon: QrCode, label: k('instantQr') },
               {

@@ -56,22 +56,22 @@ export function CoverFocus({
   return (
     <div className="space-y-2 rounded-md border border-border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm font-medium text-text-primary">Focus point</p>
+        <p className="text-brand-ui font-medium text-text-primary">Focus point</p>
         {!centred ? (
           <button
             type="button"
             onClick={() => onChange(CENTRE_FOCAL_POINT)}
-            className="rounded px-1 text-caption font-medium text-action-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary"
+            className="rounded px-1 text-brand-meta font-medium text-action-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary"
           >
             Reset to centre
           </button>
         ) : null}
       </div>
-      <p id="cover-focus-hint" className="text-caption text-text-muted">
+      <p id="cover-focus-hint" className="text-brand-meta text-text-muted">
         Click the part of the cover that must always show, such as a face or the name. Cards and the
         event page banner are cut around it. Arrow keys move it too.
       </p>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <div
           role="slider"
           tabIndex={0}
@@ -112,7 +112,7 @@ export function CoverFocus({
                   style={{ objectPosition: focalObjectPosition(width, height, aspect, value) }}
                 />
               </div>
-              <figcaption className="mt-1 text-caption text-text-muted">{name}</figcaption>
+              <figcaption className="mt-1 text-brand-meta text-text-muted">{name}</figcaption>
             </figure>
           ))}
         </div>

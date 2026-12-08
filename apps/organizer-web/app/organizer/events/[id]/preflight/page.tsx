@@ -114,8 +114,8 @@ export default function PreflightPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
         <div>
-          <h2 className="text-lg font-semibold text-text-primary">Offline preflight</h2>
-          <p className="text-caption text-text-muted">
+          <h2 className="text-brand-lead font-semibold text-text-primary">Offline preflight</h2>
+          <p className="text-brand-meta text-text-muted">
             An advisory check that a device is safe to enter offline mode. It never overrides the
             activation or readiness rules: the server has the final say.
           </p>
@@ -178,7 +178,7 @@ export default function PreflightPage() {
         </div>
       ) : !report ? (
         <Card>
-          <p className="text-sm text-text-muted">
+          <p className="text-brand-ui text-text-muted">
             Select a device and run the checks to see its offline readiness.
           </p>
         </Card>
@@ -193,10 +193,10 @@ export default function PreflightPage() {
                   return <V.Icon className="h-8 w-8" aria-hidden />;
                 })()}
                 <div>
-                  <p className="text-caption uppercase tracking-wide text-text-muted">
+                  <p className="text-brand-eyebrow uppercase text-text-muted">
                     {report.deviceName}
                   </p>
-                  <p className="text-h3 font-bold text-text-primary">
+                  <p className="text-brand-d3 text-text-primary">
                     <Badge tone={VERDICT[report.verdict].tone}>
                       {VERDICT[report.verdict].label}
                     </Badge>
@@ -204,7 +204,7 @@ export default function PreflightPage() {
                 </div>
               </div>
               <div className="flex items-center gap-2 print:hidden">
-                <span className="text-caption text-text-muted">
+                <span className="text-brand-meta text-text-muted">
                   Generated {recordedAt(report.generatedAt)}
                 </span>
                 <Button variant="outline" size="sm" onClick={() => window.print()}>
@@ -240,19 +240,19 @@ function ChecklistCard({
   rows: PreflightCheckRow[];
 }) {
   return (
-    <Card title={title} action={<span className="text-caption text-text-muted">{hint}</span>}>
+    <Card title={title} action={<span className="text-brand-meta text-text-muted">{hint}</span>}>
       <ul className="divide-y divide-border">
         {rows.map((c) => (
           <li key={c.key} className="flex items-start gap-3 py-3">
             <StatusIcon status={c.status} />
             <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-2 text-sm font-medium text-text-primary">
+              <p className="flex items-center gap-2 text-brand-ui font-medium text-text-primary">
                 {c.label}
                 <Badge tone={STATUS_TONE[c.status]}>{STATUS_TEXT[c.status]}</Badge>
-                {c.blocking && <span className="text-caption text-text-muted">blocking</span>}
+                {c.blocking && <span className="text-brand-meta text-text-muted">blocking</span>}
               </p>
-              <p className="text-caption text-text-secondary">{c.explanation}</p>
-              {c.guidance && <p className="text-caption text-action-primary">→ {c.guidance}</p>}
+              <p className="text-brand-meta text-text-secondary">{c.explanation}</p>
+              {c.guidance && <p className="text-brand-meta text-action-primary">→ {c.guidance}</p>}
             </div>
           </li>
         ))}

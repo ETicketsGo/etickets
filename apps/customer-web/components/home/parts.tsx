@@ -208,7 +208,7 @@ function SmallArtwork({ title }: { title: string }) {
       aria-label={title}
       className="absolute inset-0 flex flex-col justify-end gap-1.5 bg-brand-canvas p-2.5"
     >
-      <span className="line-clamp-3 font-brand-display text-[0.8125rem] font-bold leading-[1.1] text-brand-ink">
+      <span className="line-clamp-3 font-brand-display text-brand-meta font-bold leading-tight text-brand-ink">
         {title}
       </span>
       <span aria-hidden className="h-[3px] w-6 rounded-full bg-brand-marigold" />
@@ -417,7 +417,7 @@ export function PosterCard({ movie }: { movie: PublicMovieCard }) {
       <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-brand-meta text-brand-ink-2">
         <ContentLabelBadge label={movie.contentLabel} />
         {movie.certificate && (
-          <span className="inline-flex h-5 items-center rounded border border-brand-line-strong px-1.5 text-[0.6875rem] font-semibold text-brand-ink-2">
+          <span className="inline-flex h-5 items-center rounded border border-brand-line-strong px-1.5 text-brand-badge font-semibold text-brand-ink-2">
             {movie.certificate}
           </span>
         )}
@@ -455,7 +455,7 @@ export function Rail({
   return (
     <ul
       aria-label={label}
-      className={`-mx-4 grid scroll-px-4 snap-x snap-mandatory sm:scroll-px-6 grid-flow-col gap-4 overflow-x-auto px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:grid-flow-row lg:gap-6 lg:overflow-visible lg:px-0 lg:pb-0 ${width} ${grid} lg:auto-cols-auto`}
+      className={`-mx-gutter grid scroll-px-gutter snap-x snap-mandatory grid-flow-col gap-4 overflow-x-auto px-gutter pb-2 lg:mx-0 lg:grid-flow-row lg:gap-6 lg:overflow-visible lg:px-0 lg:pb-0 ${width} ${grid} lg:auto-cols-auto`}
     >
       {children}
     </ul>

@@ -79,7 +79,9 @@ function BackOfficeInner() {
     // Without the list there is no organization to offer; the admin console is still right.
     return (
       <Card className="mx-auto max-w-sm space-y-4 text-center">
-        <h1 className="text-h3 font-bold text-text-primary">You signed in with an admin account</h1>
+        <h1 className="font-brand-display text-brand-d3 text-text-primary">
+          You signed in with an admin account
+        </h1>
         <Button className="w-full" onClick={() => void openAdmin()} disabled={!admin}>
           Open the admin console
         </Button>
@@ -105,10 +107,10 @@ function BackOfficeInner() {
     <div className="mx-auto w-full max-w-sm" data-testid="back-office-choice">
       <Card className="space-y-4">
         <div>
-          <h1 className="text-h3 font-bold text-text-primary">
+          <h1 className="font-brand-display text-brand-d3 text-text-primary">
             You signed in with an admin account
           </h1>
-          <p className="mt-1.5 text-[0.9375rem] text-text-muted">
+          <p className="mt-1.5 text-brand-control text-text-muted">
             The admin console is where you run the platform. It asks you to sign in again, with your
             authenticator code.
           </p>
@@ -119,7 +121,7 @@ function BackOfficeInner() {
         <Button variant="outline" className="w-full" onClick={() => router.replace(next)}>
           {orgName ? `Continue to ${orgName} workspace` : 'Continue to the organizer workspace'}
         </Button>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           {orgName
             ? `Your account is also a member of ${orgName}. Choose its workspace to manage its events.`
             : 'Your account is also a member of organizations here. Choose the workspace to manage their events.'}

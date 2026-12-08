@@ -203,7 +203,7 @@ export function OrgSwitcher() {
   const labelOf = (id: string) => identities.find((i) => i.id === id)?.label ?? '';
 
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex items-center gap-2 text-brand-ui">
       <span className="text-text-muted">Organization</span>
       <Select
         aria-label="Organization"

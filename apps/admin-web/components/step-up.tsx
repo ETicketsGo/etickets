@@ -113,14 +113,14 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
             required
           />
           {error && (
-            <p role="alert" className="text-caption text-status-error">
+            <p role="alert" className="text-brand-meta text-status-error">
               {error}
             </p>
           )}
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              className="text-caption text-text-muted underline"
+              className="text-brand-meta text-text-muted underline"
               onClick={() => {
                 setRecovery(!recovery);
                 setCode('');
@@ -151,7 +151,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
         description="This action needs a code from an authenticator app."
       >
         <div className="space-y-4">
-          <p className="text-[0.9375rem] text-text-primary">{setup?.message}</p>
+          <p className="text-brand-control text-text-primary">{setup?.message}</p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setSetup(null)}>
               {setup?.code === 'MFA_SETUP_REQUIRED' ? 'Not now' : 'Close'}

@@ -185,7 +185,7 @@ export default function NewSpacePage() {
                 <InheritedVenueLocation venue={selectedVenue} />
               ) : (
                 <div className="space-y-3">
-                  <p className="text-[0.9375rem] text-text-secondary">
+                  <p className="text-brand-control text-text-secondary">
                     {list.length > 0
                       ? 'A new venue is created for this space. Tell us where it is, once.'
                       : 'You have no venues yet. Tell us where this one is, once.'}
@@ -196,13 +196,13 @@ export default function NewSpacePage() {
             </section>
 
             <fieldset className="space-y-2">
-              <legend className="mb-2 text-sm font-medium text-text-primary">
+              <legend className="mb-2 text-brand-ui font-medium text-text-primary">
                 What kind of space is it?
               </legend>
-              <p className="-mt-1 mb-2 text-caption text-text-muted">
+              <p className="-mt-1 mb-2 text-brand-meta text-text-muted">
                 Asked once. It decides which seat layouts we offer for it.
               </p>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {SPACE_KINDS.map((k) => {
                   const Icon = KIND_ICON[k.kind];
                   const on = kind === k.kind;
@@ -229,11 +229,11 @@ export default function NewSpacePage() {
                       />
                       <Icon className="mt-0.5 h-5 w-5 shrink-0 text-action-primary" aria-hidden />
                       <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-text-primary">
+                        <span className="block text-brand-ui font-semibold text-text-primary">
                           {k.label}
                         </span>
                         <span
-                          className={`block text-caption leading-snug ${on ? 'text-text-primary' : 'text-text-secondary'}`}
+                          className={`block text-brand-meta leading-snug ${on ? 'text-text-primary' : 'text-text-secondary'}`}
                         >
                           {k.sentence}
                         </span>
@@ -243,13 +243,13 @@ export default function NewSpacePage() {
                 })}
               </div>
               {errors.kind ? (
-                <p role="alert" className="text-caption text-status-error">
+                <p role="alert" className="text-brand-meta text-status-error">
                   {errors.kind}
                 </p>
               ) : null}
             </fieldset>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 id="space-name"
                 label="Space name"

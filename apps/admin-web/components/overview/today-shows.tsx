@@ -74,7 +74,9 @@ export function TodayShows() {
           <ErrorState message="We could not load today's shows." onRetry={() => shows.refetch()} />
         </div>
       ) : list.length === 0 ? (
-        <p className="px-5 pb-4 text-sm text-text-secondary">No shows on the platform today.</p>
+        <p className="px-5 pb-4 text-brand-ui text-text-secondary">
+          No shows on the platform today.
+        </p>
       ) : (
         <>
           {/*
@@ -88,7 +90,7 @@ export function TodayShows() {
               </li>
             ))}
           </ul>
-          <p className="border-t border-border px-5 pt-3 text-caption text-text-muted">
+          <p className="border-t border-border px-5 pt-3 text-brand-meta text-text-muted">
             {list.length} {list.length === 1 ? 'show' : 'shows'} today
             {shows.data?.meta.truncated ? ' (more than the calendar lists at once)' : ''}.{' '}
             {list.length > LIMIT && (

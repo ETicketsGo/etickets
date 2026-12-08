@@ -30,14 +30,14 @@ export function HowItWorks({ publishes }: { publishes: boolean }) {
       aria-labelledby="how-it-works"
       className="h-full rounded-lg border border-border bg-background-surface p-4 sm:p-5"
     >
-      <h2 id="how-it-works" className="text-ui font-semibold text-text-primary">
+      <h2 id="how-it-works" className="text-brand-ui font-semibold text-text-primary">
         How it works
       </h2>
       <ol className="mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-1">
         {STEPS.map(([icon, tone, title, line], i) => (
           <li key={title} className="flex items-center gap-3">
             <IconTile icon={icon} tone={tone} size="sm" />
-            <span className="min-w-0 text-caption">
+            <span className="min-w-0 text-brand-meta">
               <span className="block font-semibold text-text-primary">
                 {i + 1}. {title}
               </span>
@@ -46,7 +46,7 @@ export function HowItWorks({ publishes }: { publishes: boolean }) {
           </li>
         ))}
       </ol>
-      <p className="mt-4 flex items-start gap-2 rounded-md bg-background-subtle px-3 py-2 text-caption text-text-secondary">
+      <p className="mt-4 flex items-start gap-2 rounded-md bg-background-subtle px-3 py-2 text-brand-meta text-text-secondary">
         <CalendarClock aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
         {publishes
           ? 'Your organization publishes without a review, so tickets go on sale when you submit.'

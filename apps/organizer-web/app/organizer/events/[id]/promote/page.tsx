@@ -180,15 +180,15 @@ Hope to see you there!`;
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-title font-semibold text-text-primary">Promote this event</h2>
-          <p className="mt-1 text-caption text-text-secondary">
+          <h2 className="text-brand-title font-semibold text-text-primary">Promote this event</h2>
+          <p className="mt-1 text-brand-meta text-text-secondary">
             Share your event page, download assets, and invite your audience.
           </p>
         </div>
       </div>
 
       {!published && (
-        <div className="rounded-xl border border-status-warning/30 bg-status-warning/5 px-4 py-3 text-caption text-status-warning">
+        <div className="rounded-xl border border-status-warning/30 bg-status-warning/5 px-4 py-3 text-brand-meta text-status-warning">
           This event isn&rsquo;t published yet. These links will only work for visitors once
           it&rsquo;s live.
         </div>
@@ -201,7 +201,7 @@ Hope to see you there!`;
               readOnly
               aria-label="Public event link"
               value={publicUrl}
-              className="flex-1 rounded-lg border border-border-strong bg-background-subtle px-3 py-2 text-sm text-text-primary"
+              className="flex-1 rounded-lg border border-border-strong bg-background-subtle px-3 py-2 text-brand-ui text-text-primary"
               onFocus={(e) => e.currentTarget.select()}
             />
             <div className="flex gap-2">
@@ -224,7 +224,7 @@ Hope to see you there!`;
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <span className="inline-flex items-center gap-1.5 text-caption text-text-muted">
+            <span className="inline-flex items-center gap-1.5 text-brand-meta text-text-muted">
               <Share2 className="h-4 w-4" /> Share on
             </span>
             {socials.map((s) => (
@@ -273,7 +273,7 @@ Hope to see you there!`;
             <pre
               tabIndex={0}
               aria-label="Email template"
-              className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-border bg-background-subtle p-3 text-caption text-text-secondary"
+              className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-border bg-background-subtle p-3 text-brand-meta text-text-secondary"
             >
               {emailTemplate}
             </pre>

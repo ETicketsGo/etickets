@@ -69,10 +69,10 @@ export function SuspendedOrganizationScreen({
       data-testid="organization-suspended"
     >
       <Card className="w-full max-w-lg">
-        <h1 className="text-title font-semibold text-text-primary">
+        <h1 className="text-brand-title font-semibold text-text-primary">
           This organization is suspended
         </h1>
-        <p className="mt-2 text-[0.9375rem] text-text-secondary">
+        <p className="mt-2 text-brand-control text-text-secondary">
           {names.length === 1 ? (
             <>
               ETicketsGo has suspended <strong>{names[0]}</strong>.
@@ -83,7 +83,7 @@ export function SuspendedOrganizationScreen({
           While it is suspended, its organizer console is closed and its events are not on sale.
           Your account still works for buying tickets.
         </p>
-        <p className="mt-2 text-[0.9375rem] text-text-secondary">
+        <p className="mt-2 text-brand-control text-text-secondary">
           To find out why, or to ask us to look again, send a message to ETicketsGo support. We
           reply to the email address on your account.
         </p>
@@ -91,7 +91,7 @@ export function SuspendedOrganizationScreen({
         {sent ? (
           <p
             role="status"
-            className="mt-4 rounded-md border border-status-success/30 bg-status-success/10 px-3 py-2 text-[0.9375rem] text-text-primary"
+            className="mt-4 rounded-md border border-status-success/30 bg-status-success/10 px-3 py-2 text-brand-control text-text-primary"
           >
             We have your message. Our support team will reply by email.
           </p>
@@ -123,7 +123,7 @@ export function SuspendedOrganizationScreen({
             <a
               href={contact}
               data-testid="suspension-contact"
-              className="text-[0.9375rem] font-semibold text-text-primary underline underline-offset-4"
+              className="text-brand-control font-semibold text-text-primary underline underline-offset-4"
             >
               Contact ETicketsGo support
             </a>

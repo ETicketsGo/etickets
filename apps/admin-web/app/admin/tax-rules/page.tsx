@@ -232,7 +232,7 @@ export default function AdminTaxRules() {
       key: 'scope',
       header: 'Scope',
       render: (r) => (
-        <span className="text-xs text-text-secondary">
+        <span className="text-brand-label text-text-secondary">
           {r.country === '*' ? 'Any country' : r.country}
           {r.category !== '*' && ` · ${r.category}`}
           {(r.minUnitMinor !== null || r.maxUnitMinor !== null) && (
@@ -255,7 +255,7 @@ export default function AdminTaxRules() {
       key: 'shape',
       header: 'How',
       render: (r) => (
-        <span className="text-xs text-text-secondary">
+        <span className="text-brand-label text-text-secondary">
           {r.inclusive ? 'In the price' : 'Added on top'}
           {r.split === 'CGST_SGST' && ' · CGST/SGST'}
         </span>
@@ -265,7 +265,7 @@ export default function AdminTaxRules() {
       key: 'dates',
       header: 'In force',
       render: (r) => (
-        <span className="text-xs text-text-muted">
+        <span className="text-brand-label text-text-muted">
           {r.effectiveFrom ? r.effectiveFrom.slice(0, 10) : 'always'}
           {r.effectiveTo ? ` → ${r.effectiveTo.slice(0, 10)}` : ''}
         </span>
@@ -322,7 +322,7 @@ export default function AdminTaxRules() {
       <div className="space-y-6">
         <PageHeader title="Tax rules" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {access.known ? NO_READ_ACCESS : 'Loading...'}
           </p>
         </Card>
@@ -349,14 +349,14 @@ export default function AdminTaxRules() {
         }
       />
 
-      {!mayEdit && <p className="text-sm text-text-secondary">{READ_ONLY_NOTE}</p>}
+      {!mayEdit && <p className="text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>}
 
       {/*
         The headline answer first. "How many rules exist" is not the question anybody opens
         this page with; "are we charging tax right now" is.
       */}
       <Card>
-        <p className="text-sm">
+        <p className="text-brand-ui">
           {charging === 0 ? (
             <>
               <strong>No tax is being charged.</strong> Rules can exist and sit switched off —
@@ -383,7 +383,7 @@ export default function AdminTaxRules() {
       */}
       {charging > 0 && (readiness.data?.unregisteredSellers ?? 0) > 0 && (
         <Card>
-          <p className="text-sm">
+          <p className="text-brand-ui">
             <strong className="text-status-warning">
               {readiness.data!.unregisteredSellers} organizer
               {readiness.data!.unregisteredSellers === 1 ? '' : 's'} have no tax registration
@@ -398,9 +398,9 @@ export default function AdminTaxRules() {
 
       <Card title="Rules">
         {isLoading ? (
-          <p className="text-sm text-text-muted">Loading…</p>
+          <p className="text-brand-ui text-text-muted">Loading…</p>
         ) : (data ?? []).length === 0 ? (
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             No tax rules configured, so no tax is computed or collected.
           </p>
         ) : (
@@ -409,7 +409,7 @@ export default function AdminTaxRules() {
       </Card>
 
       <Card title="How these resolve">
-        <ul className="list-disc space-y-1 pl-5 text-xs text-text-muted">
+        <ul className="list-disc space-y-1 pl-5 text-brand-label text-text-muted">
           <li>
             Rates are entered as a <strong>percentage</strong> and stored as basis points, so 18
             means 18%.
@@ -447,7 +447,7 @@ export default function AdminTaxRules() {
         {draft && (
           <div className="space-y-3">
             {editing?.active && (
-              <p className="rounded-md bg-background-subtle p-2 text-xs text-text-secondary">
+              <p className="rounded-md bg-background-subtle p-2 text-brand-label text-text-secondary">
                 This rule is charging customers. Its rate, basis and band are shown but cannot be
                 changed here — that would erase what was being charged before. Use{' '}
                 <strong>Change rate</strong> instead.
@@ -560,7 +560,7 @@ export default function AdminTaxRules() {
                 onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })}
               />
             </div>
-            <p className="text-xs text-text-muted">
+            <p className="text-brand-label text-text-muted">
               A new rule is created <strong>switched off</strong>. Switch it on from the list when
               you mean to start charging.
             </p>
@@ -578,7 +578,7 @@ export default function AdminTaxRules() {
       >
         {superseding && (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               The current rule stops at this date and a new one takes over at the new rate. Both
               stay on file, so bookings taxed under the old rate remain explainable.
             </p>
@@ -594,7 +594,7 @@ export default function AdminTaxRules() {
               value={changeFrom}
               onChange={(e) => setChangeFrom(e.target.value)}
             />
-            <p className="text-xs text-text-muted">
+            <p className="text-brand-label text-text-muted">
               Currently {asPercent(superseding.rateBasisPoints)}%. The changeover is exact — at that
               instant one rule applies, never both and never neither.
             </p>
@@ -627,7 +627,7 @@ export default function AdminTaxRules() {
       >
         {deleting && (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               Delete the {asPercent(deleting.rateBasisPoints)}% rule for{' '}
               {deleting.country === '*' ? 'any country' : deleting.country}? This cannot be undone.
               It is already switched off, so keeping it costs nothing.

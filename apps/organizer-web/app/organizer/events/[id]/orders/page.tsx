@@ -42,7 +42,8 @@ const STATUSES: { value: string; label: string }[] = [
 */
 function PaymentCell({ order }: { order: OrderRow }) {
   const cash = cashPaymentLabel(order);
-  if (cash) return <span className="whitespace-nowrap text-sm text-text-primary">{cash}</span>;
+  if (cash)
+    return <span className="whitespace-nowrap text-brand-ui text-text-primary">{cash}</span>;
   if (!order.paymentStatus) return <span>-</span>;
   /*
     FAILED also means "nobody paid" (the hold ran out, or the buyer cancelled) and "paid late,
@@ -51,7 +52,7 @@ function PaymentCell({ order }: { order: OrderRow }) {
   const outcome = order.paymentOutcome;
   if (outcome && outcomeNeedsExplaining(order.paymentStatus, outcome)) {
     return (
-      <span className="whitespace-nowrap text-sm text-text-primary">
+      <span className="whitespace-nowrap text-brand-ui text-text-primary">
         {PAYMENT_OUTCOME_LABELS[outcome]}
       </span>
     );
@@ -115,7 +116,7 @@ export default function OrdersTab() {
       key: 'reference',
       header: 'Reference',
       render: (o) => (
-        <span className="font-mono text-xs text-text-muted">{o.reference ?? '—'}</span>
+        <span className="font-mono text-brand-label text-text-muted">{o.reference ?? '—'}</span>
       ),
     },
     {
@@ -124,7 +125,7 @@ export default function OrdersTab() {
       render: (o) => (
         <div>
           <p className="font-medium text-text-primary">{o.buyerName}</p>
-          <p className="text-xs text-text-muted">{o.buyerEmail}</p>
+          <p className="text-brand-label text-text-muted">{o.buyerEmail}</p>
         </div>
       ),
     },
@@ -164,7 +165,7 @@ export default function OrdersTab() {
           role="status"
           className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-status-warning/30 bg-tint-warning px-4 py-3"
         >
-          <p className="flex items-center gap-2 text-sm text-text-primary">
+          <p className="flex items-center gap-2 text-brand-ui text-text-primary">
             <Undo2 className="h-4 w-4 shrink-0 text-status-warning" aria-hidden />
             {refundsWaiting === 1
               ? '1 refund request is waiting for your decision.'
@@ -172,13 +173,13 @@ export default function OrdersTab() {
           </p>
           <Link
             href={`/organizer/refunds?event=${id}`}
-            className="text-sm font-medium text-action-primary underline underline-offset-2"
+            className="text-brand-ui font-medium text-action-primary underline underline-offset-2"
           >
             Review {refundsWaiting === 1 ? 'it' : 'them'}
           </Link>
         </div>
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px]">
         <SearchInput
           value={q}
           onChange={setQ}
@@ -229,19 +230,19 @@ export default function OrdersTab() {
               The booking reference leads, because it is what the buyer quotes and what is
               printed on the ticket. The database id that stood here meant nothing to anyone.
             */}
-            <dl className="space-y-2 text-sm">
+            <dl className="space-y-2 text-brand-ui">
               <Field label="Reference" value={selected.reference ?? '-'} mono />
               <Field label="Buyer" value={selected.buyerName} />
               <Field label="Email" value={selected.buyerEmail} />
               <Field label="Tickets" value={String(selected.ticketCount)} />
               <Field label="Total" value={money(selected.totalMinor, currencyOf(selected))} />
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-x-4">
                 <dt className="text-text-muted">Status</dt>
                 <dd>
                   <StatusBadge status={selected.status} />
                 </dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-x-4">
                 <dt className="text-text-muted">Payment</dt>
                 <dd>
                   <PaymentCell order={selected} />
@@ -251,7 +252,7 @@ export default function OrdersTab() {
             </dl>
             {can.financials ? <BookingDocuments bookingId={selected.id} /> : null}
             {/* Where to act on it: who holds which ticket, a reprint, and a waiting refund. */}
-            <div className="flex flex-col gap-2 border-t border-border pt-4 text-sm">
+            <div className="flex flex-col gap-2 border-t border-border pt-4 text-brand-ui">
               {selected.reference ? (
                 <Link
                   href={`/organizer/events/${id}/attendees?q=${encodeURIComponent(selected.reference)}`}
@@ -308,7 +309,7 @@ function BookingDocuments({ bookingId }: { bookingId: string }) {
   });
   if (docs.isLoading || docs.isError || !docs.data || docs.data.length === 0) return null;
   return (
-    <div className="space-y-2 border-t border-border pt-4 text-sm">
+    <div className="space-y-2 border-t border-border pt-4 text-brand-ui">
       <p className="font-medium text-text-primary">Receipts and credit notes</p>
       <ul className="space-y-2">
         {docs.data.map((d) => (
@@ -316,9 +317,9 @@ function BookingDocuments({ bookingId }: { bookingId: string }) {
             <div>
               <p className="text-text-primary">
                 {DOCUMENT_KIND[d.kind] ?? d.kind}{' '}
-                <span className="font-mono text-xs text-text-muted">{d.number}</span>
+                <span className="font-mono text-brand-label text-text-muted">{d.number}</span>
               </p>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 {dateOnly(d.issuedAt)}, {money(d.totalMinor, d.currency)}
               </p>
             </div>
@@ -327,7 +328,7 @@ function BookingDocuments({ bookingId }: { bookingId: string }) {
               onClick={() =>
                 api.receipts.openHtml(d.id).catch((e) => toast.push(errorMessage(e), 'error'))
               }
-              className="inline-flex items-center gap-1 text-caption text-action-primary hover:underline"
+              className="inline-flex items-center gap-1 text-brand-meta text-action-primary hover:underline"
             >
               Open <ExternalLink className="h-3.5 w-3.5" aria-hidden />
             </button>
@@ -342,7 +343,9 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-text-muted">{label}</dt>
-      <dd className={`text-right text-text-primary ${mono ? 'font-mono text-xs' : ''}`}>{value}</dd>
+      <dd className={`text-right text-text-primary ${mono ? 'font-mono text-brand-label' : ''}`}>
+        {value}
+      </dd>
     </div>
   );
 }

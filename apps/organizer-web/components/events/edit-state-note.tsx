@@ -39,7 +39,7 @@ export function EditStateNote({
       id={id}
       role="note"
       data-edit-state={state.kind}
-      className={`rounded-md border px-3 py-2 text-caption text-text-primary ${look.box}`}
+      className={`rounded-md border px-3 py-2 text-brand-meta text-text-primary ${look.box}`}
     >
       <p className="flex items-start gap-2">
         <Icon aria-hidden="true" className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${look.mark}`} />

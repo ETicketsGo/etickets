@@ -126,7 +126,7 @@ function PhasePill({
         : 'border-action-primary/40 bg-tint-primary text-action-primary';
   return (
     <span
-      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-caption font-semibold ${tone}`}
+      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-brand-meta font-semibold ${tone}`}
     >
       {words}
     </span>
@@ -250,7 +250,7 @@ export default function GatePage() {
           <Card className="p-8 text-center">
             <ScanLine className="mx-auto h-8 w-8 text-text-muted" aria-hidden />
             <p className="mt-3 font-semibold text-text-primary">No shows in the next 24 hours</p>
-            <p className="mt-1 text-caption text-text-secondary">
+            <p className="mt-1 text-brand-meta text-text-secondary">
               A show appears here 24 hours before it starts and stays until a few hours after it
               ends. Ask your supervisor if you expected one.
             </p>
@@ -264,18 +264,18 @@ export default function GatePage() {
               className="block w-full rounded-lg border border-border bg-background-surface p-5 text-left shadow-sm transition-colors hover:border-action-primary"
             >
               <span className="flex flex-wrap items-start justify-between gap-2">
-                <span className="block min-w-0 text-lg font-semibold text-text-primary [overflow-wrap:anywhere]">
+                <span className="block min-w-0 text-brand-lead font-semibold text-text-primary [overflow-wrap:anywhere]">
                   {s.eventTitle}
                 </span>
                 <PhasePill phase={s.phase} startsAt={s.startsAt} />
               </span>
-              <span className="mt-1 block text-[0.9375rem] text-text-secondary">
+              <span className="mt-1 block text-brand-control text-text-secondary">
                 {s.startsAtLabel}
                 {s.endsAtLabel ? ` to ${s.endsAtLabel}` : ''}
                 {s.timeZone ? ' (venue time)' : ''}
               </span>
               {s.venueName && (
-                <span className="mt-0.5 block text-caption text-text-muted">{s.venueName}</span>
+                <span className="mt-0.5 block text-brand-meta text-text-muted">{s.venueName}</span>
               )}
             </button>
           ))}
@@ -291,8 +291,10 @@ export default function GatePage() {
     <div className="max-w-3xl">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-lg font-semibold text-text-primary">{chosen?.eventTitle}</p>
-          <p className="truncate text-caption text-text-secondary">{chosen?.startsAtLabel}</p>
+          <p className="truncate text-brand-lead font-semibold text-text-primary">
+            {chosen?.eventTitle}
+          </p>
+          <p className="truncate text-brand-meta text-text-secondary">{chosen?.startsAtLabel}</p>
         </div>
         <Button
           variant="secondary"
@@ -309,7 +311,7 @@ export default function GatePage() {
       </div>
 
       {!online && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-status-warning/40 bg-tint-warning px-4 py-3 text-[0.9375rem] text-text-primary">
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-status-warning/40 bg-tint-warning px-4 py-3 text-brand-control text-text-primary">
           <WifiOff className="h-5 w-5 shrink-0 text-status-warning" aria-hidden />
           {/*
             The truth, not a promise. This screen checks every ticket with the server and keeps
@@ -340,15 +342,17 @@ export default function GatePage() {
         {shown ? (
           <>
             <shown.icon className="mx-auto h-12 w-12" aria-hidden />
-            <p className="mt-3 text-2xl font-bold">{shown.title}</p>
-            {outcome?.seat && <p className="mt-1 text-lg font-semibold">Seat {outcome.seat}</p>}
-            <p className="mt-2 text-[0.9375rem]">{shown.hint}</p>
-            {outcome?.detail && <p className="mt-1 text-caption">{outcome.detail}</p>}
+            <p className="mt-3 font-brand-display text-brand-d2">{shown.title}</p>
+            {outcome?.seat && (
+              <p className="mt-1 text-brand-lead font-semibold">Seat {outcome.seat}</p>
+            )}
+            <p className="mt-2 text-brand-control">{shown.hint}</p>
+            {outcome?.detail && <p className="mt-1 text-brand-meta">{outcome.detail}</p>}
           </>
         ) : (
           <>
             <ScanLine className="mx-auto h-12 w-12" aria-hidden />
-            <p className="mt-3 text-lg font-semibold">Ready to scan</p>
+            <p className="mt-3 text-brand-lead font-semibold">Ready to scan</p>
           </>
         )}
       </div>
@@ -380,7 +384,7 @@ export default function GatePage() {
           <p
             role="alert"
             data-testid="camera-error"
-            className="mb-3 text-caption text-status-error"
+            className="mb-3 text-brand-meta text-status-error"
           >
             {camera.error}
           </p>
@@ -413,10 +417,10 @@ export default function GatePage() {
             }}
             autoComplete="off"
             inputMode="text"
-            className="w-full rounded-lg border border-border bg-background-surface px-4 py-4 text-lg text-text-primary focus:border-action-primary focus:outline-none focus:ring-2 focus:ring-ring/40"
+            className="w-full rounded-lg border border-border bg-background-surface px-4 py-4 text-brand-lead text-text-primary focus:border-action-primary focus:outline-none focus:ring-2 focus:ring-ring/40"
             placeholder="QR code, or a number such as TKT-1A2B3C"
           />
-          <Button type="submit" className="mt-3 w-full py-4 text-lg">
+          <Button type="submit" className="mt-3 w-full py-4 text-brand-lead">
             {scan.isPending ? 'Checking...' : 'Check ticket'}
           </Button>
         </form>
@@ -440,7 +444,7 @@ export default function GatePage() {
 
       {recent.length > 0 && (
         <Card title="Recent scans">
-          <ul className="divide-y divide-border text-sm">
+          <ul className="divide-y divide-border text-brand-ui">
             {recent.map((r, i) => (
               <li key={i} className="flex items-center justify-between py-2">
                 <span className="font-mono text-text-secondary">{r.label}</span>

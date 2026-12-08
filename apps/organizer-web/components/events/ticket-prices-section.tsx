@@ -9,7 +9,7 @@ import { timeAtVenue } from './event-list-model';
 function PriceRows({ rows }: { rows: PriceRow[] }) {
   if (rows.length === 0) {
     return (
-      <p className="text-[0.9375rem] text-text-muted">No ticket types for this session yet.</p>
+      <p className="text-brand-control text-text-muted">No ticket types for this session yet.</p>
     );
   }
   return (
@@ -20,14 +20,14 @@ function PriceRows({ rows }: { rows: PriceRow[] }) {
             <span className="min-w-0 break-words font-medium text-text-primary [overflow-wrap:anywhere]">
               {r.name}
               {r.active ? null : (
-                <span className="ml-2 rounded-full bg-background-subtle px-2 py-0.5 text-micro font-semibold text-text-muted">
+                <span className="ml-2 rounded-full bg-background-subtle px-2 py-0.5 text-brand-label font-semibold text-text-muted">
                   Not on sale
                 </span>
               )}
             </span>
             <span className="shrink-0 font-semibold tabular-nums text-text-primary">{r.price}</span>
           </div>
-          <p className="mt-0.5 text-caption tabular-nums text-text-muted">{stockLine(r)}</p>
+          <p className="mt-0.5 text-brand-meta tabular-nums text-text-muted">{stockLine(r)}</p>
         </li>
       ))}
     </ul>
@@ -55,14 +55,14 @@ export function TicketPricesSection({ event }: { event: OrgEventDetail }) {
     >
       <div data-testid="ticket-prices">
         {list.groups.length === 0 ? (
-          <p className="text-[0.9375rem] text-text-muted">
+          <p className="text-brand-control text-text-muted">
             No sessions yet. Add a session, then the tickets people can buy for it.
           </p>
         ) : grouped ? (
           <div className="space-y-4">
             {list.groups.map((g) => (
               <div key={g.sessionId} className="min-w-0">
-                <h3 className="mb-1.5 break-words text-sm font-semibold text-text-primary">
+                <h3 className="mb-1.5 break-words text-brand-ui font-semibold text-text-primary">
                   {timeAtVenue(g.startsAt, event.venue)}
                   {g.ended ? <span className="font-normal text-text-muted"> (ended)</span> : null}
                 </h3>
@@ -77,7 +77,7 @@ export function TicketPricesSection({ event }: { event: OrgEventDetail }) {
         {list.hiddenSessions > 0 ? (
           <Link
             href={`${base}/tickets`}
-            className="mt-3 inline-flex items-center gap-1 rounded text-[0.875rem] font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="mt-3 inline-flex items-center gap-1 rounded text-brand-ui font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             +{list.hiddenSessions} more session{list.hiddenSessions === 1 ? '' : 's'} on the Tickets
             page
@@ -85,7 +85,7 @@ export function TicketPricesSection({ event }: { event: OrgEventDetail }) {
           </Link>
         ) : null}
         {list.cancelledSessions > 0 ? (
-          <p className="mt-2 text-caption text-text-muted">
+          <p className="mt-2 text-brand-meta text-text-muted">
             {list.cancelledSessions} cancelled session{list.cancelledSessions === 1 ? '' : 's'} not
             shown.
           </p>

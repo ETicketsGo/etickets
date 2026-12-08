@@ -305,7 +305,7 @@ export default function TicketsTab() {
     );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
         {/*
           The rule for every row, said once. Ticket types are not tied to the event's status:
@@ -313,7 +313,7 @@ export default function TicketsTab() {
           by the first sale (price) and by what is sold or held (quantity, delete), and a booking
           keeps the unit price it was quoted, so a later price change never reaches it.
         */}
-        <p className="text-caption text-text-secondary" data-testid="tt-rules">
+        <p className="text-brand-meta text-text-secondary" data-testid="tt-rules">
           {isFree
             ? `You can add and change ${pluralOf(ticketLower)} at any time, even while the event is on sale. Quantity cannot go below what is already booked.`
             : `You can add and change ${pluralOf(ticketLower)} at any time, even while the event is on sale. A price can change only until the first ticket of that type sells. Buyers who already paid or are checking out keep the price they were shown. Quantity cannot go below what is already sold or held.`}
@@ -333,8 +333,8 @@ export default function TicketsTab() {
                   date when they do not fit side by side.
                 */}
                 <div className="mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                  <h2 className="flex min-w-0 flex-col gap-0.5 text-title font-semibold text-text-primary">
-                    <span className="text-micro font-semibold uppercase tracking-wide text-text-muted">
+                  <h2 className="flex min-w-0 flex-col gap-0.5 text-brand-title font-semibold text-text-primary">
+                    <span className="text-brand-eyebrow uppercase text-text-muted">
                       {label}
                       {s.status === 'CANCELLED' ? ' - cancelled' : ''}
                       {isChosen ? ' - adding here' : ''}
@@ -359,7 +359,7 @@ export default function TicketsTab() {
                     {s.ticketTypes.map((t) => (
                       <li
                         key={t.id}
-                        className="grid gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] sm:items-center"
+                        className="grid grid-cols-1 gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,11rem)_auto] sm:items-center"
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
@@ -368,7 +368,7 @@ export default function TicketsTab() {
                             </span>
                             {t.status !== 'ACTIVE' && <StatusBadge status={t.status} />}
                           </div>
-                          <p className="mt-0.5 text-caption tabular-nums text-text-secondary">
+                          <p className="mt-0.5 text-brand-meta tabular-nums text-text-secondary">
                             {/* The ticket's OWN currency, not the event's: an older ticket
                                 type may predate a venue change and is still priced in what it
                                 was sold in. */}
@@ -400,7 +400,7 @@ export default function TicketsTab() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-sm text-text-muted">No {pluralOf(words.ticket)} yet.</p>
+                  <p className="text-brand-ui text-text-muted">No {pluralOf(words.ticket)} yet.</p>
                 )}
               </Card>
             </div>
@@ -425,7 +425,7 @@ export default function TicketsTab() {
                 can see which date this ticket type is for.
               */
               <p
-                className="flex items-start gap-2 rounded-md bg-background-subtle px-3 py-2 text-caption text-text-secondary"
+                className="flex items-start gap-2 rounded-md bg-background-subtle px-3 py-2 text-brand-meta text-text-secondary"
                 data-testid="tt-only-session"
               >
                 <Ticket className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden />
@@ -463,7 +463,7 @@ export default function TicketsTab() {
             />
             {/* No price on a free event: a question that does not apply. */}
             {isFree ? (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 This is a free event, so there is no price to set.
               </p>
             ) : (
@@ -509,7 +509,7 @@ export default function TicketsTab() {
                 onChange={(e) => setForm({ ...form, maxPerOrder: e.target.value })}
               />
             </div>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Quantity is how many you sell, not the venue&apos;s capacity. Max per order is the
               most one buyer can take at once.
             </p>
@@ -521,7 +521,7 @@ export default function TicketsTab() {
               */
               <div
                 id={CHOOSE_NOTE_ID}
-                className="rounded-md border border-status-info/30 bg-tint-info px-3 py-2 text-caption text-text-primary"
+                className="rounded-md border border-status-info/30 bg-tint-info px-3 py-2 text-brand-meta text-text-primary"
               >
                 <p>{state.message}</p>
                 <Button
@@ -570,7 +570,7 @@ export default function TicketsTab() {
             onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
           />
           {isFree ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               This is a free event, so there is no price to set.
             </p>
           ) : (
@@ -636,7 +636,7 @@ export default function TicketsTab() {
         title={`Delete ${ticketLower}?`}
       >
         <div className="space-y-4">
-          <p className="text-[0.9375rem] text-text-secondary">
+          <p className="text-brand-control text-text-secondary">
             Delete <span className="font-medium">{deleting?.name}</span>? This cannot be undone.
           </p>
           <div className="flex justify-end gap-2">

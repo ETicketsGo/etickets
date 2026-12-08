@@ -68,13 +68,15 @@ function DependencyTile({
   return (
     <div className="rounded-lg border border-border bg-background-surface p-4">
       <div className="flex items-center justify-between">
-        <p className="text-[0.9375rem] text-text-muted">{label}</p>
+        <p className="text-brand-control text-text-muted">{label}</p>
         <Badge tone={statusTone(check.status)}>{titleCase(check.status)}</Badge>
       </div>
-      <p className="mt-2 text-sm text-text-secondary">{latency != null ? `${latency} ms` : '—'}</p>
-      {error && <p className="mt-1 line-clamp-2 text-caption text-status-error">{error}</p>}
+      <p className="mt-2 text-brand-ui text-text-secondary">
+        {latency != null ? `${latency} ms` : '—'}
+      </p>
+      {error && <p className="mt-1 line-clamp-2 text-brand-meta text-status-error">{error}</p>}
       {'failed' in check && (check.failed ?? 0) > 0 ? (
-        <p className="mt-1 text-caption text-text-secondary">
+        <p className="mt-1 text-brand-meta text-text-secondary">
           {check.failed} failed
           {check.recentFailed === 0
             ? ` - none in the last 24 hours${check.lastFailedAt ? `, last on ${new Date(check.lastFailedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}`
@@ -95,11 +97,11 @@ function BackupTile({ backup }: { backup: Parameters<typeof backupHealthView>[0]
   return (
     <div className="rounded-lg border border-border bg-background-surface p-4">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[0.9375rem] text-text-muted">Database backup</p>
+        <p className="text-brand-control text-text-muted">Database backup</p>
         <Badge tone={v.tone}>{v.label}</Badge>
       </div>
-      <p className="mt-2 break-words text-sm text-text-secondary">{v.detail}</p>
-      {v.note && <p className="mt-1 text-caption text-text-secondary">{v.note}</p>}
+      <p className="mt-2 break-words text-brand-ui text-text-secondary">{v.detail}</p>
+      {v.note && <p className="mt-1 text-brand-meta text-text-secondary">{v.note}</p>}
     </div>
   );
 }
@@ -113,11 +115,11 @@ function OpsAlertsLine({ alerts }: { alerts?: OpsAlertsStatus }) {
   if (!alerts) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-background-surface p-4">
-      <p className="text-[0.9375rem] text-text-muted">Ops alerts</p>
+      <p className="text-brand-control text-text-muted">Ops alerts</p>
       <Badge tone={alerts.configured ? 'success' : 'warning'}>
         {alerts.configured ? 'Configured' : 'Not configured'}
       </Badge>
-      <p className="min-w-0 flex-1 text-sm text-text-secondary [overflow-wrap:anywhere]">
+      <p className="min-w-0 flex-1 text-brand-ui text-text-secondary [overflow-wrap:anywhere]">
         {alerts.configured
           ? `Emailed to ${alerts.recipients} ${alerts.recipients === 1 ? 'address' : 'addresses'} (${alerts.emailProvider}).`
           : (alerts.reason ?? 'Alerts are written to the log only.')}{' '}
@@ -156,9 +158,9 @@ function PilotCard({ pilot }: { pilot?: OpsPilotStatus | null }) {
     <Card title="Controlled pilot">
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="text-sm text-text-muted">Pilot mode</span>
+          <span className="text-brand-ui text-text-muted">Pilot mode</span>
           <Badge tone={tone}>{label}</Badge>
-          <span className="min-w-0 flex-1 text-sm text-text-secondary [overflow-wrap:anywhere]">
+          <span className="min-w-0 flex-1 text-brand-ui text-text-secondary [overflow-wrap:anywhere]">
             {!pilot
               ? 'The pilot status could not be read.'
               : pilot.mode === 'off'
@@ -169,7 +171,7 @@ function PilotCard({ pilot }: { pilot?: OpsPilotStatus | null }) {
           </span>
         </div>
         {pilot && pilot.problems.length > 0 && (
-          <ul className="list-disc space-y-1 pl-5 text-sm text-status-error">
+          <ul className="list-disc space-y-1 pl-5 text-brand-ui text-status-error">
             {pilot.problems.map((p) => (
               <li key={p} className="[overflow-wrap:anywhere]">
                 {p}
@@ -178,10 +180,10 @@ function PilotCard({ pilot }: { pilot?: OpsPilotStatus | null }) {
           </ul>
         )}
         {l && (
-          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 text-brand-ui sm:grid-cols-2 lg:grid-cols-3">
             <div className="min-w-0">
               <dt className="text-text-muted">Organizers allowed</dt>
-              <dd className="font-mono text-caption text-text-primary [overflow-wrap:anywhere]">
+              <dd className="font-mono text-brand-meta text-text-primary [overflow-wrap:anywhere]">
                 {l.organizationIds.join(', ')}
               </dd>
             </div>
@@ -223,14 +225,14 @@ function PilotCard({ pilot }: { pilot?: OpsPilotStatus | null }) {
         )}
         {l && pilot && (
           <div className="space-y-2">
-            <p className="text-sm text-text-muted">
+            <p className="text-brand-ui text-text-muted">
               Sales counted today ({pilot.today.day}, India time)
             </p>
             {pilot.today.sales.map((s) => {
               const pct = s.capMinor > 0 ? Math.min(100, (s.countedMinor / s.capMinor) * 100) : 0;
               return (
                 <div key={s.currency} className="space-y-1">
-                  <p className="text-sm tabular-nums text-text-primary">
+                  <p className="text-brand-ui tabular-nums text-text-primary">
                     {money(s.countedMinor, s.currency)} of {money(s.capMinor, s.currency)}
                   </p>
                   <div
@@ -246,12 +248,12 @@ function PilotCard({ pilot }: { pilot?: OpsPilotStatus | null }) {
                 </div>
               );
             })}
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Paid bookings plus unpaid ones still holding tickets.
             </p>
           </div>
         )}
-        <p className="text-sm text-text-secondary [overflow-wrap:anywhere]">
+        <p className="text-brand-ui text-text-secondary [overflow-wrap:anywhere]">
           {last
             ? `Last automatic pause: ${recordedAt(last.at)}${last.trigger ? ` (${last.trigger})` : ''}, event ${last.eventId ?? 'unknown'}.`
             : 'No event has been paused automatically.'}
@@ -377,10 +379,10 @@ export default function AdminOps() {
       render: (r) => (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-text-primary">{r.name}</p>
-          <p className="line-clamp-2 text-caption text-status-error">
+          <p className="line-clamp-2 text-brand-meta text-status-error">
             {r.failedReason ?? 'No reason recorded'}
           </p>
-          <p className="font-mono text-caption text-text-muted">{r.id ?? 'no id'}</p>
+          <p className="font-mono text-brand-meta text-text-muted">{r.id ?? 'no id'}</p>
         </div>
       ),
     },
@@ -391,7 +393,7 @@ export default function AdminOps() {
       render: (r) => (
         <div className="space-y-1">
           <p className="tabular-nums text-text-primary">{r.attemptsMade}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {r.timestamp ? recordedAt(r.timestamp) : 'no timestamp'}
           </p>
         </div>
@@ -445,7 +447,7 @@ export default function AdminOps() {
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-status-warning" />
           <div>
             <p className="font-semibold text-text-primary">Maintenance mode is ON</p>
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               Non-admin traffic is being served a 503. Health, auth and admin routes remain
               available. {m.message ? `Message: “${m.message}”` : ''}
             </p>
@@ -456,7 +458,7 @@ export default function AdminOps() {
       {/* System health */}
       <Card title="System health">
         {health.isLoading ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-24 w-full" />
             ))}
@@ -466,13 +468,13 @@ export default function AdminOps() {
         ) : (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
-              <span className="text-sm text-text-muted">Overall</span>
+              <span className="text-brand-ui text-text-muted">Overall</span>
               <Badge tone={statusTone(h.status)}>{titleCase(h.status)}</Badge>
-              <span className="text-sm text-text-muted">
+              <span className="text-brand-ui text-text-muted">
                 · {h.appEnv ?? h.nodeEnv} · uptime {formatUptime(h.uptime)}
               </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <DependencyTile label="Database" check={h.database} />
               <DependencyTile label="Redis / cache" check={h.redis} />
               <DependencyTile label="Queue (holds)" check={h.queue} />
@@ -500,7 +502,7 @@ export default function AdminOps() {
               Retry all failed
             </Button>
           ) : (
-            <p className="max-w-xs text-caption text-text-muted">
+            <p className="max-w-xs text-brand-meta text-text-muted">
               {missingDutyNote('retry failed jobs', 'OPS_EXECUTE')}
             </p>
           )
@@ -512,7 +514,7 @@ export default function AdminOps() {
           <ErrorState message="Couldn't load queue health." onRetry={() => queues.refetch()} />
         ) : (
           <div className="space-y-5">
-            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               <MetricCard label="Waiting" value={q.counts.waiting} />
               <MetricCard label="Active" value={q.counts.active} tone="info" />
               <MetricCard label="Completed" value={q.counts.completed} tone="success" />
@@ -525,7 +527,7 @@ export default function AdminOps() {
               <MetricCard label="Paused" value={q.counts.paused} />
             </div>
             {q.repeatable.length > 0 && (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Schedules:{' '}
                 {q.repeatable
                   .map(
@@ -536,7 +538,7 @@ export default function AdminOps() {
               </p>
             )}
             <div>
-              <p className="mb-2 text-[0.9375rem] font-medium text-text-secondary">Failed jobs</p>
+              <p className="mb-2 text-brand-control font-medium text-text-secondary">Failed jobs</p>
               <DataTable
                 columns={failedColumns}
                 rows={failed.data?.jobs}
@@ -559,18 +561,18 @@ export default function AdminOps() {
           <ErrorState message="Couldn't load feature flags." onRetry={() => flags.refetch()} />
         ) : (
           <div className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {flags.data.flags.map((f) => (
                 <div
                   key={f.key}
                   className="flex items-center justify-between rounded-md border border-border bg-background-surface px-3 py-2"
                 >
-                  <span className="text-sm text-text-primary">{f.key}</span>
+                  <span className="text-brand-ui text-text-primary">{f.key}</span>
                   <Badge tone={f.enabled ? 'success' : 'neutral'}>{f.enabled ? 'On' : 'Off'}</Badge>
                 </div>
               ))}
             </div>
-            <p className="text-caption text-text-muted">{flags.data.note}</p>
+            <p className="text-brand-meta text-text-muted">{flags.data.note}</p>
           </div>
         )}
       </Card>
@@ -588,12 +590,12 @@ export default function AdminOps() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm text-text-secondary">Current state:</span>
+                <span className="text-brand-ui text-text-secondary">Current state:</span>
                 <Badge tone={m?.enabled ? 'warning' : 'success'}>
                   {m?.enabled ? 'Enabled' : 'Disabled'}
                 </Badge>
               </div>
-              <p className="mt-1 max-w-xl text-caption text-text-muted">
+              <p className="mt-1 max-w-xl text-brand-meta text-text-muted">
                 When enabled, all non-admin traffic receives a 503. Health checks, authentication,
                 and every admin route stay available so you can always turn it back off. Off by
                 default; if Redis is unreachable the guard fails open (never blocks).
@@ -604,7 +606,7 @@ export default function AdminOps() {
                 {m?.enabled ? 'Disable maintenance' : 'Enable maintenance'}
               </Button>
             ) : (
-              <p className="max-w-xs text-caption text-text-muted">
+              <p className="max-w-xs text-brand-meta text-text-muted">
                 Switching maintenance mode needs the Platform configuration duty.
               </p>
             )}
@@ -628,7 +630,7 @@ export default function AdminOps() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           This re-queues every failed job on the holds queue (bounded to 100). Jobs already retried
           elsewhere are skipped.
         </p>
@@ -656,7 +658,7 @@ export default function AdminOps() {
       >
         <div className="space-y-3">
           {!m?.enabled && (
-            <p className="text-sm text-status-warning">
+            <p className="text-brand-ui text-status-warning">
               Enabling maintenance mode will serve a 503 to all customer and organizer traffic.
               Admin, auth, and health routes remain available.
             </p>

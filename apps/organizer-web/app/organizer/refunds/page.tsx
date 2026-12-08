@@ -100,7 +100,9 @@ function Refunds() {
       render: (r) => (
         <div>
           <div>{r.booking?.buyerName ?? r.booking?.buyerEmail ?? '—'}</div>
-          <div className="text-caption text-text-muted">{r.booking?.reference ?? r.bookingId}</div>
+          <div className="text-brand-meta text-text-muted">
+            {r.booking?.reference ?? r.bookingId}
+          </div>
         </div>
       ),
     },
@@ -116,7 +118,7 @@ function Refunds() {
         <div className="tabular-nums">
           <div className="font-medium">{money(r.amountMinor, r.booking?.currency ?? 'INR')}</div>
           {r.booking && r.amountMinor < r.booking.totalMinor ? (
-            <div className="text-caption text-text-muted">
+            <div className="text-brand-meta text-text-muted">
               of {money(r.booking.totalMinor, r.booking.currency)}
             </div>
           ) : null}
@@ -126,7 +128,7 @@ function Refunds() {
     {
       key: 'reason',
       header: 'Reason',
-      render: (r) => <span className="text-caption">{r.reason}</span>,
+      render: (r) => <span className="text-brand-meta">{r.reason}</span>,
     },
     { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
     {
@@ -141,12 +143,12 @@ function Refunds() {
                 .openHtml(r.creditNote!.id)
                 .catch((e) => toast.push(errorMessage(e), 'error'))
             }
-            className="inline-flex items-center gap-1 text-caption text-action-primary hover:underline"
+            className="inline-flex items-center gap-1 text-brand-meta text-action-primary hover:underline"
           >
             {r.creditNote.number} <ExternalLink className="h-3.5 w-3.5" />
           </button>
         ) : (
-          <span className="text-caption text-text-muted">—</span>
+          <span className="text-brand-meta text-text-muted">—</span>
         ),
     },
     {
@@ -158,7 +160,9 @@ function Refunds() {
             Said rather than left blank. The API lets only the owner send money back or close a
             request, and a manager looking at a waiting one should know who can act on it.
           */
-          <span className="text-caption text-text-muted">Only the owner can refund or decline</span>
+          <span className="text-brand-meta text-text-muted">
+            Only the owner can refund or decline
+          </span>
         ) : (
           <div className="flex gap-2">
             <Button size="sm" onClick={() => setPending({ row: r, decision: 'APPROVE' })}>
@@ -188,7 +192,7 @@ function Refunds() {
       />
 
       {eventId ? (
-        <p className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
+        <p className="flex flex-wrap items-center gap-2 text-brand-ui text-text-secondary">
           Showing one event&apos;s refunds
           {data?.data[0]?.booking?.event?.title ? `: ${data.data[0].booking.event.title}` : ''}.
           <Link
@@ -213,7 +217,7 @@ function Refunds() {
               setPage(1);
               setStatus(f);
             }}
-            className={`rounded-full border px-3 py-1 text-caption transition ${
+            className={`rounded-full border px-3 py-1 text-brand-meta transition ${
               status === f
                 ? 'border-action-primary bg-action-primary/10 text-text-primary'
                 : 'border-border text-text-secondary hover:border-action-primary/40'
@@ -226,7 +230,7 @@ function Refunds() {
 
       {refusedForRole ? (
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Refunds show buyers’ details and amounts, so only owners and managers can see them.
           </p>
         </Card>
@@ -242,7 +246,7 @@ function Refunds() {
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <Undo2 className="h-8 w-8 text-text-muted" />
             <p className="text-text-primary">No {status.toLowerCase()} refunds.</p>
-            <p className="max-w-md text-caption text-text-secondary">
+            <p className="max-w-md text-brand-meta text-text-secondary">
               When a customer asks for their money back, the request appears here for you to approve
               or decline.
             </p>
@@ -252,7 +256,7 @@ function Refunds() {
         <>
           <DataTable columns={columns} rows={data.data} rowKey={(r) => r.id} />
           {totalPages > 1 ? (
-            <div className="flex items-center justify-between text-caption text-text-secondary">
+            <div className="flex items-center justify-between text-brand-meta text-text-secondary">
               <span>
                 Page {data.meta.page} of {totalPages} · {data.meta.total} requests
               </span>
@@ -289,7 +293,7 @@ function Refunds() {
         {pending ? (
           <div className="space-y-4">
             {pending.decision === 'APPROVE' ? (
-              <p className="text-body text-text-secondary">
+              <p className="text-brand-body text-text-secondary">
                 {money(pending.row.amountMinor, pending.row.booking?.currency ?? 'INR')} will be
                 returned to{' '}
                 <strong className="text-text-primary">
@@ -301,11 +305,11 @@ function Refunds() {
                 issued. This cannot be undone.
               </p>
             ) : (
-              <p className="text-body text-text-secondary">
+              <p className="text-brand-body text-text-secondary">
                 The request is closed and no money moves. Your customer keeps their tickets.
               </p>
             )}
-            <div className="rounded-md border border-border bg-background-subtle px-3 py-2 text-caption">
+            <div className="rounded-md border border-border bg-background-subtle px-3 py-2 text-brand-meta">
               <div className="text-text-muted">Their reason</div>
               <div className="text-text-primary">{pending.row.reason}</div>
             </div>

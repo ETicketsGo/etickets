@@ -40,7 +40,7 @@ export function ReviewStatusCard({
   return (
     <section aria-label="Review" id="review">
       <Card title={view.heading} className={`border ${TONE[view.tone]}`}>
-        <div className="space-y-3 text-[0.9375rem] text-text-primary">
+        <div className="space-y-3 text-brand-control text-text-primary">
           {view.lines.map((l) => (
             <p key={l}>{l}</p>
           ))}
@@ -55,23 +55,23 @@ export function ReviewStatusCard({
                     className="rounded-md border border-border bg-background-surface p-2.5"
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-border px-1.5 py-0.5 text-xs font-semibold">
+                      <span className="rounded border border-border px-1.5 py-0.5 text-brand-label font-semibold">
                         {KIND_WORDS[c.kind]}
                       </span>
                       <span className="font-medium">{c.label}</span>
                       {!c.reviewed && (
-                        <span className="text-caption text-text-muted">(no review needed)</span>
+                        <span className="text-brand-meta text-text-muted">(no review needed)</span>
                       )}
                     </div>
-                    <dl className="mt-1.5 grid gap-1 text-sm sm:grid-cols-2">
+                    <dl className="mt-1.5 grid gap-1 text-brand-ui sm:grid-cols-2">
                       <div className="min-w-0">
-                        <dt className="text-caption text-text-muted">Approved</dt>
+                        <dt className="text-brand-meta text-text-muted">Approved</dt>
                         <dd className="line-clamp-4 break-words [overflow-wrap:anywhere]">
                           {c.before}
                         </dd>
                       </div>
                       <div className="min-w-0">
-                        <dt className="text-caption text-text-muted">Now</dt>
+                        <dt className="text-brand-meta text-text-muted">Now</dt>
                         <dd className="line-clamp-4 break-words [overflow-wrap:anywhere]">
                           {c.after}
                         </dd>
@@ -84,14 +84,14 @@ export function ReviewStatusCard({
           )}
 
           {view.namedOnly.length > 0 && (
-            <p className="text-sm">
+            <p className="text-brand-ui">
               Changed: {view.namedOnly.join(', ')}. The earlier approved version of this event was
               not kept, so only what changed is shown.
             </p>
           )}
 
           {view.decision && (
-            <div className="border-t border-border pt-3 text-sm">
+            <div className="border-t border-border pt-3 text-brand-ui">
               <p>
                 <span className="font-semibold">{view.decision.outcome}</span> on{' '}
                 {when(view.decision.at)}.

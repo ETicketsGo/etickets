@@ -99,7 +99,7 @@ export function RefundAllForEvent({
     <>
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[0.9375rem] text-text-primary">
+          <p className="text-brand-control text-text-primary">
             <strong>{rows.length} refund requests</strong> are waiting on this event
             {sameCurrency ? `, ${money(total, currency)} in all` : ''}.
           </p>
@@ -116,7 +116,7 @@ export function RefundAllForEvent({
         title={`Refund all ${rows.length} bookings?`}
       >
         <div className="space-y-4">
-          <p className="text-body text-text-secondary">
+          <p className="text-brand-body text-text-secondary">
             {sameCurrency ? (
               <strong className="text-text-primary">{money(total, currency)}</strong>
             ) : (
@@ -126,7 +126,7 @@ export function RefundAllForEvent({
             tickets are voided and a credit note is issued for each. This cannot be undone.
           </p>
           {progress ? (
-            <div role="status" className="space-y-1 text-caption">
+            <div role="status" className="space-y-1 text-brand-meta">
               <p className="text-text-primary">
                 {progress.done < rows.length
                   ? `Refunding ${progress.done + 1} of ${rows.length}...`

@@ -94,9 +94,9 @@ export function ImageUploadList({ queue }: { queue: UploadQueue }) {
               <span className="h-10 w-16 shrink-0 rounded bg-background-subtle" aria-hidden />
             )}
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-text-primary">{name}</p>
+              <p className="text-brand-ui font-medium text-text-primary">{name}</p>
               <p
-                className={`flex items-center gap-1.5 text-caption ${
+                className={`flex items-center gap-1.5 text-brand-meta ${
                   item.status === 'failed' || item.status === 'interrupted'
                     ? 'text-status-error'
                     : 'text-text-secondary'
@@ -158,12 +158,15 @@ export function PendingImageUploads({
         stuck ? 'border-status-error/30 bg-tint-error' : 'border-border bg-background-surface'
       }`}
     >
-      <h2 id={`pending-images-${eventId}`} className="text-sm font-semibold text-text-primary">
+      <h2
+        id={`pending-images-${eventId}`}
+        className="text-brand-ui font-semibold text-text-primary"
+      >
         {stuck
           ? `${missing} image${missing === 1 ? ' is' : 's are'} not on this event yet`
           : 'Adding images to this event'}
       </h2>
-      <p className="mt-1 text-caption text-text-secondary" aria-live="polite">
+      <p className="mt-1 text-brand-meta text-text-secondary" aria-live="polite">
         {stuck
           ? 'The upload did not finish. The pictures are kept on this device only, so retry from here.'
           : `${uploadProgressWords(queue)}. Keep this tab open until it finishes.`}

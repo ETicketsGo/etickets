@@ -200,10 +200,10 @@ export default function SeatingPage() {
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 max-w-prose">
-            <h2 id="seating-title" className="text-title font-semibold text-text-primary">
+            <h2 id="seating-title" className="text-brand-title font-semibold text-text-primary">
               Seating
             </h2>
-            <p className="mt-1 text-sm text-text-secondary">
+            <p className="mt-1 text-brand-ui text-text-secondary">
               <span className="font-medium text-text-primary">{seatingMix(sessions)}.</span> Each
               reserved-seating show uses one version of a space&rsquo;s layout. You can move a show
               to another space or layout until its first seat is sold or held; after that its layout
@@ -212,12 +212,12 @@ export default function SeatingPage() {
           </div>
           <Link
             href={`/organizer/events/${id}/sessions`}
-            className="inline-flex h-9 items-center rounded-md border border-border-input px-3 text-sm font-medium text-text-primary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex h-9 items-center rounded-md border border-border-input px-3 text-brand-ui font-medium text-text-primary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             Add a session
           </Link>
         </div>
-        <p className="mt-3 text-caption text-text-muted">
+        <p className="mt-3 text-brand-meta text-text-muted">
           Spaces and their layouts are built under{' '}
           <Link href="/organizer/venues" className="underline hover:text-text-primary">
             Venues &amp; seating
@@ -263,14 +263,14 @@ export default function SeatingPage() {
               ]}
             />
             {spaces.isError ? (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 We could not load your spaces, so cinema ownership may be missing below.
               </p>
             ) : null}
           </div>
 
           {list.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-text-muted">
+            <p className="rounded-lg border border-dashed border-border p-6 text-center text-brand-ui text-text-muted">
               {filter === 'upcoming' ? 'Nothing still to come.' : 'No past sessions.'}
             </p>
           ) : (

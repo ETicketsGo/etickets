@@ -117,7 +117,7 @@ export function BottomNav() {
           const active = item.match(pathname);
           const Icon = item.icon;
           return (
-            <li key={item.href} className="flex-1">
+            <li key={item.href} className="min-w-0 flex-1 @container">
               <Link
                 /*
                   Signed out, the account tabs go to sign-in and come BACK here. Sending
@@ -134,14 +134,20 @@ export function BottomNav() {
                   The current tab is told by weight and a marigold dot, never by colour alone:
                   ink stays ink, so it reads in greyscale and in bright sun.
                 */
-                className={`relative flex h-14 flex-col items-center justify-center gap-0.5 px-1 text-[0.75rem] leading-none transition-colors ${BRAND_FOCUS} ${
+                className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1 text-center text-brand-label leading-tight transition-colors ${BRAND_FOCUS} ${
                   active
                     ? 'font-semibold text-brand-ink'
                     : 'font-medium text-brand-ink-3 hover:text-brand-gold-text'
                 }`}
               >
                 <Icon className="h-5 w-5" strokeWidth={active ? 2.4 : 1.8} aria-hidden />
-                {t(item.label)}
+                {/*
+                  The word shows when its tab has room for it. With a large text setting on a
+                  phone a quarter of the screen is narrower than "Account" at that size, so the
+                  tab keeps its icon and the word moves to the accessible name only, rather than
+                  breaking mid-word or pushing the page sideways.
+                */}
+                <span className="sr-only @[4.25rem]:not-sr-only">{t(item.label)}</span>
                 {active && (
                   <span
                     aria-hidden

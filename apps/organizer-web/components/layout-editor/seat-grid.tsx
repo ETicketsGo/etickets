@@ -155,7 +155,7 @@ export function SeatGrid({
       {focalLabel ? (
         <div
           aria-hidden
-          className="mx-auto w-2/3 rounded-md border border-border bg-background-subtle py-1 text-center text-caption font-semibold tracking-wide text-text-secondary"
+          className="mx-auto w-2/3 rounded-md border border-border bg-background-subtle py-1 text-center text-brand-meta font-semibold tracking-wide text-text-secondary"
         >
           {focalLabel}
         </div>
@@ -166,7 +166,7 @@ export function SeatGrid({
         return (
           <div key={s} className="space-y-1.5" role="group" aria-label={`Section ${section.name}`}>
             {sections.length > 1 ? (
-              <p className="text-caption font-semibold text-text-secondary">{section.name}</p>
+              <p className="text-brand-meta font-semibold text-text-secondary">{section.name}</p>
             ) : null}
             {section.rows.map((row, r) => (
               <div key={`${s}-${r}`} className="flex items-center gap-1.5">
@@ -175,7 +175,7 @@ export function SeatGrid({
                   disabled={readOnly}
                   onClick={() => toggleRow(s, r)}
                   aria-label={`Select row ${row.label} of ${section.name}`}
-                  className="h-7 w-8 shrink-0 rounded text-caption font-semibold text-text-secondary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:hover:bg-transparent"
+                  className="h-7 w-8 shrink-0 rounded text-brand-meta font-semibold text-text-secondary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:hover:bg-transparent"
                 >
                   {row.label}
                 </button>
@@ -242,7 +242,7 @@ export function SeatGrid({
                                 boxShadow: on ? undefined : `inset 0 -3px 0 ${category.colorHex}`,
                               }
                         }
-                        className={`relative flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-md border-2 text-[0.6875rem] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+                        className={`relative flex h-7 w-7 shrink-0 select-none items-center justify-center rounded-md border-2 text-brand-badge font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
                           gap ? 'border-dashed border-border text-text-muted' : 'text-text-primary'
                         } ${
                           on
