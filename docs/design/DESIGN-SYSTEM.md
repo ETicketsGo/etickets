@@ -224,8 +224,10 @@ size) and the mobile principles. In short:
 - Money in a table column sets `numeric: true` on the `DataTable` column (right-aligned,
   tabular); a long word in a narrow column must not end up one letter per line (the reflow
   spec fails it).
-- Status: on QA since 2026-12-08, not yet on production. The QA and real-phone validation is
-  [RESPONSIVE-FOUNDATION.md, section 10](RESPONSIVE-FOUNDATION.md#10-qa-validation-record-2026-12-08).
+- Status: live in production since 2026-12-08 (release commit 0dc5946c, #740-#745). The QA and
+  real-phone validation is
+  [RESPONSIVE-FOUNDATION.md, section 10](RESPONSIVE-FOUNDATION.md#10-qa-validation-record-2026-12-08),
+  the production release section 11.
 
 ## 8. Motion
 

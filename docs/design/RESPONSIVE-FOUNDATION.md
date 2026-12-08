@@ -404,7 +404,8 @@ sweep pass against this build; unit tests pass in all five packages.
 
 **Merged and on QA.** #741 merged as 927e9826 on 2026-12-08 after green CI; the follow-ups
 #742 (7913c945) and #743 came out of the QA checks below. Only customer-web, organizer-web and
-admin-web were deployed, to QA only; the api and worker had no change. Not on production.
+admin-web were deployed, to QA only; the api and worker had no change. (Released to production
+later the same day with #744-#745: section 11.)
 
 ## 10. QA validation record (2026-12-08)
 
@@ -512,3 +513,25 @@ repeated.
   text the reader's size wins over the fit, and a long word wraps.
 - On a phone at 300% text and above the header does not fit (UI-RESP-2).
 - Phase 6 (Android and iOS apps) is not started; no mobile code or build changed.
+
+## 11. Production release (2026-12-08)
+
+Owner approved after the real-device check (UI-RESP-1) passed. Release commit `0dc5946c` (#740
+to #745), identical to the PR head CI verified. Only the three web apps were deployed; the api
+and worker stay on `53af86a6` (no change since), and no database, variable or mobile change.
+
+| Service       | PROD deployment | Commit   | Rollback target (deployment, commit) |
+| ------------- | --------------- | -------- | ------------------------------------ |
+| organizer-web | 033bfd40        | 0dc5946c | 628862d8, 53af86a6                   |
+| admin-web     | 207e241d        | 0dc5946c | 26f650a2, 53af86a6                   |
+| customer-web  | 0b38bb67        | 0dc5946c | de85d7ee, 632a9c4c                   |
+
+Verified on production, read-only and signed out: `verify-deployed.mjs` behaviour probes pass;
+the new CSS (`max(11cqi,1.125rem)`) is served by all three; 108 page loads over 12 public pages
+(storefront, French, event pages, pricing, sign-in pages of all three apps) at Chromium 320,
+390, 768, 1280 and 1920px, WebKit 390 and 1024px, and Firefox at 200% text: 0 sideways scroll,
+0 text under 12px, 0 squeezed text, 0 script errors, 0 failed responses; Inter and Bricolage
+Grotesque load on every page; choosing a ticket on a paid event shows the full price breakdown
+(no booking created). Deployment logs show no new errors (OPS-3 lines predate this release).
+
+The initiative is closed. Open follow-ups: UI-RESP-2, DISC-1, QA-DATA-1, GOV-1 (launch tracker).
