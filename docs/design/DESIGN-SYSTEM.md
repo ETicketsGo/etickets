@@ -88,12 +88,14 @@ sizes fixed, weight included in each size):
 | `text-brand-d3`        | 20 -> 24px  | display 700       | featured card title, dialog title                                            |
 | `text-brand-card`      | 17px        | display 650       | ordinary card title                                                          |
 | `text-brand-page`      | 24 -> 28px  | display 650       | console page title (the only display text in a console besides empty states) |
+| `text-brand-title`     | 17 -> 20px  | text 600          | a console panel or section title                                             |
 | `text-brand-lead`      | 18px / 1.55 | text 400          | intro paragraph                                                              |
 | `text-brand-body`      | 16px / 1.6  | text 400          | reading text (never smaller on a phone)                                      |
 | `text-brand-control`   | 15px / 1.4  | text 400-600      | a page's one-line description, form field text, a button label (new)         |
 | `text-brand-price`     | 15px / 1.3  | text 600, tabular | a price on a card or a ticket row (new); always with `tabular-nums`          |
 | `text-brand-ui`        | 14px / 1.45 | text 400-600      | buttons, nav, table cells, field text                                        |
 | `text-brand-meta`      | 13px / 1.4  | text 400          | dates, venues, captions                                                      |
+| `text-brand-label`     | 12px / 1.35 | text, any weight  | a field's label, a pill's word, a dense table's header                       |
 | `text-brand-badge`     | 12px / 1    | text 600, +0.02em | a badge's word or a count; the floor for any text (new)                      |
 | `text-brand-eyebrow`   | 12px caps   | text 600, +0.08em | section labels, table headers, categories                                    |
 | `text-brand-figure`    | 28 -> 36px  | text 600, tabular | the number that IS the content                                               |
@@ -103,13 +105,17 @@ Line length 45-70 characters (`max-w-prose`). Titles wrap balanced (`text-balanc
 two lines on cards (three for featured). Never set running text in the display face, never set a
 headline in Inter bold "because it fits".
 
-**One scale, and nothing written by hand.** This is the only type scale for new work. The older
-console scale (`text-display`, `text-h2`, `text-title`, `font-display` and the rest in
-`tokens.ts typeScale`) is deprecated and is being moved across screen by screen. A size written
-by hand (`text-[0.9375rem]`), any text under 12px and any new use of the old scale fail
-`typography-guard.test.ts`. Use 12px only for a secondary label of a word or two, never for
-reading text. The body stack is written once (`--font-stack-text`). Fluid sizes, gutters,
-container queries and how this is validated are in
+**One scale, and nothing written by hand.** This is the only type scale, on the storefront and
+in both consoles: since 2026-12-08 the preset defines nothing else. The console scale
+(`text-caption`, `text-h2`, `font-display` ...), Tailwind's own sizes (`text-sm`, `text-xs` ...)
+and Plus Jakarta Sans are gone, and `typography-guard.test.ts` holds every one of them, any size
+written by hand (`text-[0.9375rem]`) and any text under 12px at zero, outside a short list of
+reviewed exceptions (the wordmark, SVG drawings, two sizes computed from their box). Letter
+spacing and line height have names too (`tracking-caps`, `tracking-caps-wide`,
+`leading-display`). Use 12px only for a secondary label of a word or two, never for reading
+text. The body stack is written once (`--font-stack-text`) and ends in Indian-script faces, so a
+Hindi or Telugu title renders in Noto, Nirmala UI or Kohinoor rather than whatever the browser
+picks. Fluid sizes, gutters, container queries and how this is validated are in
 [RESPONSIVE-FOUNDATION.md](RESPONSIVE-FOUNDATION.md).
 
 ## 3. Space, grid, shape, elevation
@@ -120,8 +126,8 @@ container queries and how this is validated are in
   (desktop), column gap 24-32. The fluid form of that gutter is `px-gutter` (16 -> 40px, no
   jumps; 16 -> 32px inside a console); see RESPONSIVE-FOUNDATION.md. Sections alternate rhythm (feature + list, rail, poster row); a
   page never shows more than one uniform card grid in a row.
-- **Console grid:** 232px sidebar + content up to `max-w-brand-console` (1280px), page gutter 32
-  (desktop) / 16 (phone). Forms keep `max-w-form`.
+- **Console grid:** 232px sidebar + content up to `max-w-brand-console` (1280px), page gutter
+  `px-gutter` (16 -> 32px). Forms keep `max-w-form`.
 - **Shape:** controls `rounded-brand-control` (10px storefront, 8px console); cards and images
   `rounded-brand-card` (16 / 12); chips and pills `rounded-full`. Nothing else.
 - **Elevation: two levels.** Flat (surface + hairline) for everything on the page; one
@@ -191,6 +197,13 @@ container queries, the validation matrix (320px to 3840px, three browser engines
 size) and the mobile principles. In short:
 
 - Design at 390 first, then 768, 1024, 1440. Check 320 for overflow.
+- Breakpoints (`sm:` ... `2xl:`) are in `em`: 640 / 768 / 1024 / 1280 / 1536px at the usual 16px
+  text size, and twice that for a reader who doubles it, so the page takes its phone or tablet
+  arrangement when their text needs the room. Script that checks a width uses `layoutWidth()`
+  (web-kit) so it agrees with the stylesheet. Arbitrary breakpoints are written in em too
+  (`min-[26.25em]:`).
+- Every screen must work with the browser's text size at 200% without sideways scrolling or
+  lost content (WCAG 1.4.4); `responsive-reflow.spec.ts` checks the key routes in CI.
 - Size against the space a component is given (`@container`, `@md:`), not the window, when it
   can sit in a sidebar, a panel or a dialog. Never branch on a device or a screen resolution, and
   never scale the page from JavaScript.

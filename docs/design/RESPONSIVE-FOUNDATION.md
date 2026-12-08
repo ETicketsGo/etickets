@@ -88,19 +88,19 @@ Three layers, each generated from the one before it:
 
 ### Font families
 
-| Token                         | Value                                                                                                             | Use                           |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `font-brand-display`          | Bricolage Grotesque, metric-matched fallback, system sans                                                         | headings and titles only      |
-| `font-brand-text`, body       | `--font-stack-text`: Inter, then system-ui, Segoe UI, Roboto, Helvetica Neue, Arial                               | everything read, every number |
-| `indicFontFallback` (defined) | Noto Sans Devanagari / Telugu / Tamil / Kannada / Malayalam / Bengali / Gujarati, Nirmala UI, Kohinoor, Sangam MN | applied in phase 3            |
-| `font-display` (deprecated)   | Bricolage in the organizer console, Plus Jakarta Sans in admin                                                    | retired in phase 4            |
+| Token                   | Value                                                                                                             | Use                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `font-brand-display`    | Bricolage Grotesque, metric-matched fallback, system sans                                                         | headings and titles only                             |
+| `font-brand-text`, body | `--font-stack-text`: Inter, then system-ui, Segoe UI, Roboto, Helvetica Neue, Arial                               | everything read, every number                        |
+| `indicFontFallback`     | Noto Sans Devanagari / Telugu / Tamil / Kannada / Malayalam / Bengali / Gujarati, Nirmala UI, Kohinoor, Sangam MN | in every text stack, before the generic `sans-serif` |
+| `font-display`          | removed 2026-12-08 with Plus Jakarta Sans                                                                         | use `font-brand-display`                             |
 
 `--font-stack-text` is `var(--font-inter, Inter), ...`: the fallback inside the variable keeps a
 page that renders outside its layout (the root 404) in Inter rather than in the browser's serif.
 
 ### Type scale
 
-The brand scale is the only scale for new work. Weight, line height and letter spacing are part
+The brand scale is the only scale. Since 2026-12-08 it is `theme.fontSize` itself, so Tailwind's own sizes (`text-sm`, `text-lg` ...) and the old console scale are not generated at all: a class outside this table produces no CSS and the ratchet fails it. Weight, line height and letter spacing are part
 of each size, so a heading cannot drift into the wrong weight.
 
 | Class                  | Size       | Weight / tracking | Use                                      |
@@ -111,6 +111,7 @@ of each size, so a heading cannot drift into the wrong weight.
 | `text-brand-d3`        | 20 -> 24px | 700, -0.01em      | featured card or dialog title            |
 | `text-brand-page`      | 24 -> 28px | 650, -0.015em     | console page title                       |
 | `text-brand-card`      | 17px       | 650               | card title                               |
+| `text-brand-title`     | 17 -> 20px | 600, -0.005em     | panel and dialog title                   |
 | `text-brand-lead`      | 18px       | 400               | intro paragraph                          |
 | `text-brand-body`      | 16px       | 400               | reading text                             |
 | `text-brand-control`   | 15px       | 400-600           | page description, field text (new)       |
@@ -118,6 +119,7 @@ of each size, so a heading cannot drift into the wrong weight.
 | `text-brand-ui`        | 14px       | 400-600           | buttons, navigation, table cells         |
 | `text-brand-meta`      | 13px       | 400               | dates, venues, captions                  |
 | `text-brand-badge`     | 12px       | 600, +0.02em      | a badge word or a count; the floor (new) |
+| `text-brand-label`     | 12px       | 400, 1.35         | a field hint or a short secondary label  |
 | `text-brand-eyebrow`   | 12px caps  | 600, +0.08em      | section labels, table headers            |
 | `text-brand-figure`    | 28 -> 36px | 600, tabular      | the number that is the content           |
 | `text-brand-figure-sm` | 20px       | 600, tabular      | totals, summaries                        |
@@ -138,7 +140,6 @@ Reviewed for this foundation and kept, for these reasons:
   normal viewing distance needs.
 - **High-density screens** need nothing from the tokens: CSS pixels are already resolution
   independent, and a 4K panel at 200% scaling is a 1920px viewport.
-- The deprecated console scale is fluid over 360-640px instead; it is retired, not adjusted.
 
 New fluid values are written with `fluidSize(minPx, maxPx)` so they share the range.
 `token-foundation.test.ts` checks every fluid brand size reaches its bounds at 390px and 1280px.
@@ -186,13 +187,13 @@ phase; Android build 15 stays as released.
 
 ## 5. Guardrails
 
-| Check                       | Where                                        | What fails it                                                                                                                                                                                 |
-| --------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Typography ratchet          | `design-tokens/src/typography-guard.test.ts` | a new hand-written size, line height, tracking or weight; new text under 12px; a new use of the deprecated scale; an inline font style; or a file that improved without lowering its baseline |
-| Token foundation            | `design-tokens/src/token-foundation.test.ts` | a CSS copy that differs from tokens.ts; a fluid size outside 390-1280px; a size under 12px; container queries that do not compile                                                             |
-| Colour contrast             | `design-tokens/src/token-contrast.test.ts`   | any declared text or control pair under WCAG AA                                                                                                                                               |
-| Accessibility sweep         | `apps/e2e/tests/accessibility-sweep.spec.ts` | an axe WCAG 2.1 AA violation on any of 72 routes                                                                                                                                              |
-| Responsive matrix (phase 1) | to be added to e2e                           | horizontal overflow at 320-3840px on the key routes                                                                                                                                           |
+| Check               | Where                                        | What fails it                                                                                                                                                                                 |
+| ------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typography ratchet  | `design-tokens/src/typography-guard.test.ts` | a new hand-written size, line height, tracking or weight; new text under 12px; a new use of the deprecated scale; an inline font style; or a file that improved without lowering its baseline |
+| Token foundation    | `design-tokens/src/token-foundation.test.ts` | a CSS copy that differs from tokens.ts; a fluid size outside 390-1280px; a size under 12px; container queries that do not compile                                                             |
+| Colour contrast     | `design-tokens/src/token-contrast.test.ts`   | any declared text or control pair under WCAG AA                                                                                                                                               |
+| Accessibility sweep | `apps/e2e/tests/accessibility-sweep.spec.ts` | an axe WCAG 2.1 AA violation on any of 72 routes                                                                                                                                              |
+| Responsive matrix   | `apps/e2e/tests/responsive-reflow.spec.ts`   | the page scrolling sideways at 320, 768 or 1280px, or at 768 or 1280px with 200% text; visible text under 12px                                                                                |
 
 **Updating the baseline.** When a change removes debt, run
 `UPDATE_TYPOGRAPHY_BASELINE=1 npm test -w @eticketsgo/design-tokens` and commit the smaller
@@ -201,12 +202,19 @@ phase; Android build 15 stays as released.
 **Exceptions.** A value outside the scale that is genuinely required is listed in `EXCEPTIONS`
 in `typography-guard.test.ts` with its reason. Today there are three: the wordmark (its face and
 letter spacing are part of the mark), the root 404 (it renders outside the stylesheet and names
-the shared stack inline) and the social share image (next/og accepts inline styles only). Seat
-maps and printable tickets are not exceptions; they are debt with a plan (phase 5).
+the shared stack inline) and the social share image (next/og accepts inline styles only). Since
+phase 5 the list also names the two seat maps and the layout thumbnail, which draw in SVG
+units or size seat numbers from the seat (the numbers hide below 12px; the accessible name and
+the seat list carry them), and the organizer desk's one container-relative figure.
 
 ## 6. Validation matrix
 
 Every phase is validated on the same matrix before it is proposed for QA.
+
+**Breakpoints are in `em`.** `sm` 40em, `md` 48em, `lg` 64em, `xl` 80em, `2xl` 96em. A media
+query's em is the reader's default text size, so with a 32px default the phone layout holds up
+to a 1280px window: that is what makes 200% text reflow instead of overflowing. Widths read in
+script go through `layoutWidth()` from web-kit for the same reason.
 
 | Dimension          | Values                                                                                                              |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
@@ -281,3 +289,67 @@ Approved by the owner 2026-12-07 as "foundation only, no unintended visible chan
   only in the hold countdown (one second apart) and the ticket QR code, which is generated
   fresh on every load. Text, layout and fonts are unchanged.
 - The organizer login page no longer references a Plus Jakarta Sans file.
+
+## 9. Phases 1-5 record
+
+Approved by the owner 2026-12-08 to run phases 1-5 without a stop between phases, as one PR
+kept open for a consolidated review before merge or deploy. Phase 6 (the mobile apps) is not
+started: no Android or iOS code or build changed.
+
+**Phase 1: reflow.** Breakpoints moved from px to em (the values in section 6), so a reader's
+200% text gets the layout meant for a window half as wide instead of an overflowing desktop
+one. Script that reads the window width does the same through `layoutWidth()`. Admin page
+titles moved to Bricolage, and Plus Jakarta Sans and `font-display` were deleted. The
+wordmark is sized in px (a logotype is not body text); its product label still scales.
+`responsive-reflow.spec.ts` joined e2e.
+
+**Phase 2: shared components.** Buttons take a minimum height and wrap instead of a fixed
+height that clipped a long or enlarged label. Card and page headers wrap their actions under
+the title. Stat figures are Inter with tabular numbers (`text-brand-figure`). The phone layout
+of every web-kit table (one card per row) is container-aware: label beside value when the
+card has room, label above value when it does not. Count badges are 12px on a 20px disc.
+
+**Phase 3: storefront.** The Indian-script fallback is in every text stack. Badges, the
+header count and the wallet card reach the 12px floor. The bottom navigation is
+container-aware: a tab shows its word when it has room and keeps the word as its accessible
+name when it does not. Page rails and the header use the fluid gutter. The movie poster column
+is capped at a share of the width, since a picture should not grow with the text size.
+
+**Phase 4: consoles, and the old scales retired.** Every hand-written size in the three apps
+and web-kit moved to the brand scale (278 sites, 33 of them under 12px), then the scale became
+Tailwind's whole `fontSize`, so `text-sm`, `text-lg` and the old console names generate
+nothing. Uppercase labels are `text-brand-eyebrow`; tracking is `tracking-caps` /
+`tracking-caps-wide`. The ratchet baseline is now empty, and a new `defaultScale` metric keeps
+Tailwind's default names out. Single-column grids that change column count at a breakpoint
+start from `grid-cols-1` (a shrinkable column) so one long word cannot widen the page, and the
+body breaks a word only when it cannot fit any line (`overflow-wrap: break-word`).
+
+**Phase 5: seat maps.** Stage seats are at least 28px. A seat number shows only when it would
+render at 12px or more; otherwise the seat's accessible name and the seat list carry it.
+Organizer seat-map labels use `text-brand-label`, and the legend glyph is 24px.
+
+**Validation (local, 2026-12-08).** Both sides were shot from the same restored database
+(long, Hindi, Telugu and French titles; real posters): main and this branch, 31 screens across
+the three apps, Chromium at 320, 390, 768, 1280, 1920 and 3840px, Firefox and WebKit at 390 and
+1280px, and Firefox at 390 and 1280px with a 32px default font (496 loads each).
+
+| Measure                                      | main      | this branch |
+| -------------------------------------------- | --------- | ----------- |
+| Screen views where the page scrolls sideways | 51 of 372 | 0           |
+| Visible text under 12px (instances)          | 2,222     | 0           |
+| Text clipped without an ellipsis             | 0         | 0           |
+
+Normal-size screenshots of the storefront differ from main by under 0.5% of pixels at 320, 390,
+1280 and 3840px (the 12px badge floor and the fluid gutter); 768px differs by 3-5% for the same
+two reasons. The consoles change visibly (5-15%): that is the type-scale migration.
+`responsive-reflow.spec.ts`, `shell-header-overlap.spec.ts` and the 72-route accessibility
+sweep pass against this build; unit tests pass in all five packages.
+
+**Not done, and known limits.**
+
+- Only browser engines in emulation were used. No real phone, tablet, iOS Safari or Android
+  Chrome, and no OS-level text-size setting; launch tracker item UI-RESP-1.
+- At 390px with 200% text, a single display word wider than the column (for example a film
+  title in the hero) breaks inside the word rather than scrolling the page.
+- Print sizes for tickets are unchanged (still CSS px); a points-based print scale is open.
+- Phase 6 (Android and iOS) is not started.
