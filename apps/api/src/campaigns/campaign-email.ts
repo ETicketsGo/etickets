@@ -251,7 +251,8 @@ export function renderCampaignEmail(input: CampaignRenderInput): RenderedCampaig
     <table role="presentation" class="etg-page" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:${PAGE_BG};border-collapse:collapse;">
       <tr>
         <td align="center" style="padding:28px 12px;">
-          <table role="presentation" class="etg-card" cellpadding="0" cellspacing="0" border="0" width="600" style="width:600px;max-width:100%;background:${CARD_BG};border:1px solid ${BORDER};border-radius:14px;border-collapse:separate;">
+          <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+          <table role="presentation" class="etg-card" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;max-width:600px;background:${CARD_BG};border:1px solid ${BORDER};border-radius:16px;border-collapse:separate;">
             ${banner}
             <tr>
               <td class="etg-pad etg-ink" style="padding:22px 32px;border-bottom:1px solid ${BORDER};">
@@ -290,6 +291,7 @@ export function renderCampaignEmail(input: CampaignRenderInput): RenderedCampaig
               </td>
             </tr>
           </table>
+          <!--[if mso]></td></tr></table><![endif]-->
         </td>
       </tr>
     </table>

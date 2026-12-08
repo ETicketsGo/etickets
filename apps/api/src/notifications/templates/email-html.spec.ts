@@ -220,3 +220,71 @@ describe('the email header', () => {
     expect(out).toContain('.etg-mark .etg-wordmark { color: #F6F2EA !important; }');
   });
 });
+
+describe('the shared layout (email design system)', () => {
+  const base = buildEmailView({ locale: 'en', ...BOOKING });
+
+  it('is the brand: ivory page, ink button with ivory text, a gold rule on the card', () => {
+    const out = renderEmailHtml(base);
+    expect(out).toContain('background:#F6F2EA');
+    expect(out).toContain('bgcolor="#16130F"');
+    expect(out).toContain('border-top:3px solid #B8955A');
+    expect(out).not.toContain('#1A5CEA');
+  });
+
+  it('is fluid: capped at 600px, never wider than a phone, fixed only for Outlook', () => {
+    const out = renderEmailHtml(base);
+    expect(out).toContain('width:100%;max-width:600px');
+    expect(out).toContain('<!--[if mso]><table role="presentation" width="600"');
+    expect(out).not.toContain('style="width:600px');
+    // Labels sit above their values on a phone.
+    expect(out).toMatch(/\.etg-l, \.etg-v \{ display: block !important/);
+  });
+
+  it('escapes a notice, a section and the technical references like everything else', () => {
+    const out = renderEmailHtml({
+      ...base,
+      eyebrow: '<b>x</b>',
+      notice: { tone: 'critical', title: 'Action <required>', text: '"quoted" & more' },
+      sections: [{ title: 'What to do', paragraphs: ['<script>alert(1)</script>'], rows: [] }],
+      technical: { title: 'Reference', rows: [{ label: 'Audit id', value: '<img src=x>' }] },
+    });
+    expect(out).toContain('Action &lt;required&gt;');
+    expect(out).toContain('&quot;quoted&quot; &amp; more');
+    expect(out).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(out).toContain('&lt;img src=x&gt;');
+    expect(out).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(out).not.toMatch(/<script|<img src=x|<b>x/);
+  });
+
+  it('says severity in words, not only in colour', () => {
+    const out = renderEmailHtml({
+      ...base,
+      notice: { tone: 'critical', title: 'Action required' },
+    });
+    expect(out).toContain('>Action required</p>');
+  });
+
+  it('drops an empty section and the technical block when it has no rows', () => {
+    const out = renderEmailHtml({
+      ...base,
+      sections: [{ title: 'Nothing here', rows: [], paragraphs: [] }],
+      technical: { title: 'Reference', rows: [] },
+    });
+    expect(out).not.toContain('Nothing here');
+    expect(out).not.toContain('>Reference</p>');
+  });
+
+  it('links Terms and Privacy on the storefront origin, in the reader language', () => {
+    expect(renderEmailHtml(base)).toContain('href="https://qa.eticketsgo.com/terms"');
+    expect(renderEmailHtml(base)).toContain('href="https://qa.eticketsgo.com/privacy"');
+    const fr = renderEmailHtml(buildEmailView({ locale: 'fr-CA', ...BOOKING }));
+    expect(fr).toContain('href="https://qa.eticketsgo.com/fr-CA/terms"');
+  });
+
+  it('never renders a footer link that is not http(s)', () => {
+    const out = renderEmailHtml({ ...base, links: [{ label: 'Bad', url: 'javascript:alert(1)' }] });
+    expect(out).not.toContain('javascript:');
+    expect(out).not.toContain('>Bad<');
+  });
+});

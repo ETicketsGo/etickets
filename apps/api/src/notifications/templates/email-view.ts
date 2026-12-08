@@ -117,6 +117,29 @@ const WHY_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'whySupport',
 };
 
+/**
+ * Terms and Privacy, on the same storefront origin as the help link (which `redirectUrl` has
+ * already checked against this deployment's own hosts), in the reader's language.
+ */
+function legalLinks(
+  locale: Locale,
+  helpUrl: string | null | undefined,
+): { label: string; url: string }[] {
+  const base = safeHref(helpUrl);
+  if (!base) return [];
+  const prefix = locale === DEFAULT_LOCALE ? '' : `/${locale}`;
+  return [
+    {
+      label: t(locale, 'emails.layout.termsLabel'),
+      url: new URL(`${prefix}/terms`, base).toString(),
+    },
+    {
+      label: t(locale, 'emails.layout.privacyLabel'),
+      url: new URL(`${prefix}/privacy`, base).toString(),
+    },
+  ];
+}
+
 /** Any http(s) URL in the sentence. The first is the one the message is about. */
 const URL_PATTERN = /https?:\/\/[^\s<>"')]+/g;
 
@@ -261,6 +284,7 @@ export function buildEmailView(input: {
           url: input.helpUrl,
         }
       : null,
+    links: legalLinks(locale, input.helpUrl),
     legal: t(locale, 'emails.layout.legal', { year: new Date().getFullYear() }),
     /*
       The company, from what the message is about: its currency, else a country a producer
