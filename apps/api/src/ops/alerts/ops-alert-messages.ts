@@ -1,5 +1,6 @@
 import { AppException } from '../../common/errors';
-import type { OpsAlert } from './ops-alert.service';
+import { ACCESS_TITLES } from './ops-alert-render';
+import type { OpsAlert } from './ops-alert-types';
 
 /*
   One builder per alert, so the wording and - more importantly - the list of facts each one is
@@ -7,6 +8,11 @@ import type { OpsAlert } from './ops-alert.service';
   a code. Nothing here is handed a payload, a signature, an address or a phone number, so none
   of them can be put in an email by mistake.
 */
+
+/** "razorpay" -> "Razorpay", for a subject line. */
+function providerName(provider: string): string {
+  return provider.charAt(0).toUpperCase() + provider.slice(1);
+}
 
 /** A delivery refused because its signature did not verify. Never the signature or the body. */
 export function webhookSignatureAlert(
@@ -17,6 +23,8 @@ export function webhookSignatureAlert(
   return {
     kind: 'WEBHOOK_SIGNATURE_REJECTED',
     key: provider,
+    // The provider is in the subject: a Stripe alert must not read as a repeat of a Razorpay one.
+    title: `Payment Webhook Rejected (${providerName(provider)})`,
     summary: `${provider} webhook rejected: signature did not verify`,
     facts: { provider, providerEventId: eventId ?? 'none', bodyBytes: bytes },
     where:
@@ -206,6 +214,7 @@ export function webhookDeadLetteredAlert(input: {
   return {
     kind: 'WEBHOOK_DEAD_LETTERED',
     key: input.provider,
+    title: `Payment Webhook Dead-Lettered (${providerName(input.provider)})`,
     summary: `${input.provider} webhook dead-lettered: ${input.eventType}`,
     facts: {
       provider: input.provider,
@@ -350,11 +359,14 @@ export function adminMfaLockoutAlert(input: { userId: string | null; minutes: un
   return {
     kind: 'ADMIN_MFA_LOCKOUT',
     key: input.userId ?? 'unknown',
-    summary: 'A back-office account was locked: too many wrong second-factor codes',
+    summary:
+      'A staff account was locked after too many wrong authenticator codes. Somebody had its ' +
+      'password.',
     facts: {
       userId: input.userId,
       lockedMinutes: typeof input.minutes === 'number' ? input.minutes : null,
     },
+    staffUserId: input.userId,
     where:
       'Somebody had this account password and kept guessing the authenticator code. Audit log ' +
       'actions MFA_VERIFY_FAILED and MFA_LOCKED_OUT for this user (they hold the client ' +
@@ -363,6 +375,15 @@ export function adminMfaLockoutAlert(input: { userId: string | null; minutes: un
   };
 }
 
+/** What a staff-access change did, as the first line of the email. */
+const ACCESS_SUMMARY: Record<string, string> = {
+  ADMIN_PERMISSIONS_CHANGED: "A staff member's back-office duties were changed.",
+  ADMIN_ROLE_GRANTED: 'An account was given back-office (staff) access.',
+  ADMIN_ROLE_REVOKED: "A staff member's back-office access was removed.",
+  USER_SUSPENDED: 'A staff account was suspended and signed out everywhere.',
+  USER_REINSTATED: 'A suspended staff account was reinstated.',
+};
+
 /** What changed about one back-office account's power. */
 export function adminAccessChangedAlert(input: {
   action: string;
@@ -370,29 +391,35 @@ export function adminAccessChangedAlert(input: {
   targetUserId: string | null;
   added?: string[];
   removed?: string[];
+  /** The note typed by the staff member who made the change, when there was one. */
+  reason?: string | null;
+  /** Made by the platform (first-administrator bootstrap), not by a person. */
+  system?: boolean;
 }): OpsAlert {
-  const what: Record<string, string> = {
-    ADMIN_PERMISSIONS_CHANGED: 'Back-office duties changed',
-    ADMIN_ROLE_GRANTED: 'Back-office access granted',
-    ADMIN_ROLE_REVOKED: 'Back-office access removed',
-    USER_SUSPENDED: 'Back-office account suspended',
-    USER_REINSTATED: 'Back-office account reinstated',
-  };
   return {
     kind: 'ADMIN_ACCESS_CHANGED',
     key: input.targetUserId ?? 'unknown',
-    summary: `${what[input.action] ?? input.action} (account ${input.targetUserId ?? 'unknown'})`,
+    title: ACCESS_TITLES[input.action] ?? 'Staff Access Changed',
+    summary: ACCESS_SUMMARY[input.action] ?? `A staff account changed (${input.action}).`,
     facts: {
-      action: input.action,
       changedBy: input.actorUserId,
       account: input.targetUserId,
       added: input.added && input.added.length > 0 ? input.added.join(' ') : undefined,
       removed: input.removed && input.removed.length > 0 ? input.removed.join(' ') : undefined,
     },
+    access: {
+      action: input.action,
+      actorUserId: input.actorUserId,
+      subjectUserId: input.targetUserId,
+      added: input.added,
+      removed: input.removed,
+      reason: input.reason ?? null,
+      system: input.system ?? false,
+    },
     where:
       `Audit log action ${input.action} for this account (before and after, and the reason). ` +
       'Every change of who holds power is mailed, so a change nobody expected is seen the same ' +
-      'day. If it was not planned, ask the person in changedBy, and revoke it in Admin console > ' +
+      'day. If it was not planned, ask the person who made it, and revoke it in Admin console > ' +
       'Staff.',
   };
 }

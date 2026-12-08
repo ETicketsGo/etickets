@@ -6,83 +6,20 @@ import {
   EMAIL_TRANSPORT,
   type EmailTransport,
 } from '../../notifications/channels/transports/email.transport';
+import { PrismaService } from '../../prisma/prisma.service';
+import { adminConsoleLink } from '../../common/console-urls';
+import {
+  OPS_ALERT_COPY,
+  renderOpsAlert,
+  type OpsAlertPeople,
+  type StaffPerson,
+} from './ops-alert-render';
 
-/**
- * The money-critical failures somebody must hear about the same day.
- *
- * Each one is a case where a customer's money and our records can disagree, and where the
- * platform already does the right thing (records it, holds stock, files a discrepancy) but
- * until now told nobody. See `docs/incidents/2026-10-06-payment-capture-without-confirmation.md`.
- */
-export type OpsAlertKind =
-  | 'WEBHOOK_SIGNATURE_REJECTED'
-  | 'CAPTURE_NOT_APPLIED'
-  | 'EXPIRY_FOUND_CAPTURE'
-  /** A late or duplicate capture could not be put right automatically; a person must act. */
-  | 'LATE_CAPTURE_ATTENTION'
-  /** The daily payment reconciliation found a payment record that disagrees with the provider. */
-  | 'PAYMENT_RECONCILIATION'
-  | 'FINANCE_DISCREPANCY_OPENED'
-  | 'CONFIRMATION_FAILED_AFTER_PAYMENT'
-  | 'WEBHOOK_DEAD_LETTERED'
-  | 'NOTIFICATION_FAILED'
-  | 'PILOT_AUTO_PAUSED'
-  /** The daily sign-in-code SMS budget was reached (or neared). See auth/otp-sms-guard.ts. */
-  | 'OTP_SMS_BUDGET'
-  /*
-    Security signals (security-audit-alerts.ts, auth/login-backoff.ts). Not money, but each one
-    is a moment where somebody may be inside an account, or changing who holds power, and the
-    audit log alone is read only after the fact.
-  */
-  /** A spent refresh token was presented again: a session secret is in two places. */
-  | 'AUTH_REFRESH_TOKEN_REUSE'
-  /** A back-office account was locked after too many wrong second-factor codes. */
-  | 'ADMIN_MFA_LOCKOUT'
-  /** Back-office duties granted, changed or removed, or a back-office account suspended. */
-  | 'ADMIN_ACCESS_CHANGED'
-  /** Many different accounts started a sign-in wait in one window: password guessing at scale. */
-  | 'LOGIN_BACKOFF_BURST'
-  /** A plan price in the admin catalogue no longer matches its price at the billing provider. */
-  | 'BILLING_PRICE_MISMATCH'
-  /*
-    Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Not failures: the
-    exception to "the verifier may not pay" is never used without the ops inbox hearing of it,
-    and an organizer saying a bank account is not theirs is read the same day.
-  */
-  /** A payout was recorded paid by the person who verified its bank account. */
-  | 'SOLE_OPERATOR_PAYOUT'
-  /** An organizer owner disputed a payout bank account: every payout into it is held. */
-  | 'PAYOUT_ACCOUNT_DISPUTED'
-  /** A payment already made outside the console (UPI, PhonePe, a bank transfer) was recorded. */
-  | 'EXTERNAL_PAYOUT_RECORDED'
-  /*
-    Database backups (ops/backup-alert.service.ts). The monitor decides WHEN to mail from the
-    state it records (a change, a daily reminder, a recovery); the throttle is only the backstop.
-  */
-  /** A local backup or off-platform upload failed, or the newest one is older than allowed. */
-  | 'BACKUP_UNHEALTHY'
-  /** Every backup problem previously alerted has cleared. */
-  | 'BACKUP_RECOVERED'
-  /** This environment's Redis holds keys under another environment's namespace. */
-  | 'REDIS_FOREIGN_NAMESPACE';
+import type { OpsAlert, OpsAlertKind } from './ops-alert-types';
+import { redactForOps } from './ops-redact';
 
-/** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
-export type OpsAlertFact = string | number | boolean | null | undefined;
-
-export interface OpsAlert {
-  kind: OpsAlertKind;
-  /**
-   * What repeats are grouped by inside one throttle window: the provider for a rejected
-   * webhook, the provider reference for a capture, the booking for a failed confirmation.
-   * Must not identify a person.
-   */
-  key: string;
-  /** One line. It becomes the email subject. */
-  summary: string;
-  facts: Record<string, OpsAlertFact>;
-  /** Where an operator looks first. */
-  where: string;
-}
+export type { OpsAlert, OpsAlertFact, OpsAlertKind } from './ops-alert-types';
+export { redactForOps } from './ops-redact';
 
 export interface OpsAlertResult {
   /** True when this occurrence produced an alert (logged, and emailed if configured). */
@@ -171,29 +108,10 @@ export type OpsAlertListener = (alert: OpsAlert) => unknown;
 
 const REDIS_PREFIX = 'ops-alert';
 const LAST_KEY = `${REDIS_PREFIX}:last`;
-const MAX_FACT_LENGTH = 300;
-
-const EMAIL_PATTERN = /[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+/g;
-/** A value that is nothing but a phone number (8+ digits with the usual separators). */
-const PHONE_ONLY = /^\+?[\d\s().-]{8,}$/;
-/** A phone number inside prose: an international prefix and at least eight more digits. */
-const PHONE_IN_TEXT = /\+\d[\d\s().-]{7,}\d/g;
-
-/**
- * Strips anything that could identify a customer before it goes into a log line or an email.
- *
- * The callers only pass ids, amounts and codes, so this is the second line, not the first: it
- * exists because a discrepancy's `detail` and an exception message are prose, and prose is
- * where an address slips in unnoticed.
- */
-export function redactForOps(value: string): string {
-  const oneLine = value.replace(/[\r\n\t]+/g, ' ').trim();
-  if (PHONE_ONLY.test(oneLine) && (oneLine.match(/\d/g)?.length ?? 0) >= 8) return '[redacted]';
-  const cleaned = oneLine
-    .replace(EMAIL_PATTERN, '[redacted email]')
-    .replace(PHONE_IN_TEXT, '[redacted phone]');
-  return cleaned.length > MAX_FACT_LENGTH ? `${cleaned.slice(0, MAX_FACT_LENGTH)}...` : cleaned;
-}
+/** How long an alert may wait for the staff names before it goes with ids only. */
+const PEOPLE_LOOKUP_MS = 4000;
+/** How long a "Staff Access Granted" alert waits for the duties granted in the same step. */
+const GRANT_SETTLE_MS = 1500;
 
 /** The SES message tag that marks an ops alert, and the one that names its kind. */
 export const OPS_ALERT_TAG = 'etg-message';
@@ -290,6 +208,8 @@ export class OpsAlertService implements OnModuleInit {
     @Optional() private readonly redis?: RedisService,
     /** For tests: a fixed clock. */
     @Optional() @Inject('OPS_ALERT_CLOCK') private readonly now: () => number = Date.now,
+    /** Names the back-office staff in a staff-access or lockout alert. Absent: ids only. */
+    @Optional() private readonly prisma?: PrismaService,
   ) {
     const parsed = readOpsAlertEmails(this.config?.get<string>('OPS_ALERT_EMAILS'));
     this.recipients = parsed.recipients;
@@ -333,10 +253,13 @@ export class OpsAlertService implements OnModuleInit {
       const gate = await this.claim(alert.kind, alert.key);
       if (!gate.won) return { raised: false, count: gate.count, delivered: 0 };
       const at = new Date(this.now()).toISOString();
-      const { subject, body } = this.render(alert, gate.count, at);
+      const people = await this.lookupPeople(alert);
+      const { subject, body, html } = this.render(alert, gate.count, at, people);
       // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
-      this.logger.error(`${subject} | ${body.replace(/\n+/g, ' | ')}`);
-      const { delivered, messageIds } = await this.send(alert.kind, subject, body);
+      // The log copy never names anybody: it ships to a log service, the email to one inbox.
+      const forLog = people ? this.render(alert, gate.count, at, null).body : body;
+      this.logger.error(`${subject} | ${forLog.replace(/\n+/g, ' | ')}`);
+      const { delivered, messageIds } = await this.send(alert.kind, subject, body, html);
       await this.markLast(at, alert.kind);
       return {
         raised: true,
@@ -446,28 +369,108 @@ export class OpsAlertService implements OnModuleInit {
     return { won: true, count };
   }
 
-  private render(alert: OpsAlert, count: number, at: string): { subject: string; body: string } {
-    const env = redactForOps(this.appEnv);
-    const subject = `[ETicketsGo ${env}] ${redactForOps(alert.summary)}`;
-    const lines = [
-      `What happened: ${redactForOps(alert.summary)}`,
-      `Alert type: ${alert.kind}`,
-      `Environment: ${env}`,
-      `Time (UTC): ${at}`,
-      count > 1
-        ? `Occurrences: ${count} since the last alert of this type (throttled).`
-        : 'Occurrences: 1',
-      '',
-      'Details:',
-      ...Object.entries(alert.facts)
-        .filter(([, v]) => v !== undefined && v !== null && v !== '')
-        .map(([k, v]) => `- ${redactForOps(k)}: ${redactForOps(String(v))}`),
-      '',
-      `Where to look: ${redactForOps(alert.where)}`,
-      '',
-      'This message carries ids only. Customer details are in the admin console.',
-    ];
-    return { subject, body: lines.join('\n') };
+  /**
+   * The email: a title, severity and "what to do" for a person, the codes and ids in a
+   * technical block for whoever investigates (ops-alert-render.ts). Every free-form value goes
+   * through redactForOps; only the staff looked up below are named.
+   */
+  private render(
+    alert: OpsAlert,
+    count: number,
+    at: string,
+    people: OpsAlertPeople | null,
+  ): { subject: string; body: string; html: string } {
+    const consoleUrl = this.config
+      ? adminConsoleLink(this.config, OPS_ALERT_COPY[alert.kind].consolePath)
+      : null;
+    return renderOpsAlert({
+      alert,
+      count,
+      at,
+      appEnv: this.appEnv,
+      people,
+      consoleUrl,
+      redact: redactForOps,
+    });
+  }
+
+  /**
+   * The staff an alert is about, by name and email.
+   *
+   * Only back-office accounts, and only in the alerts that are about back-office power (a
+   * change of access, an MFA lockout): the people who decide who holds power are told who holds
+   * it. A customer is never looked up, and an account that is not staff stays an id in the
+   * technical block. Bounded and never throws: a slow or broken database costs the names, never
+   * the alert.
+   */
+  private async lookupPeople(alert: OpsAlert): Promise<OpsAlertPeople | null> {
+    if (!this.prisma || (!alert.access && !alert.staffUserId)) return null;
+    const run = async (): Promise<OpsAlertPeople> => {
+      const subjectId = alert.access?.subjectUserId ?? alert.staffUserId ?? null;
+      // The subject of an access change was staff a moment ago even when the change removed it.
+      const subjectWasStaff = Boolean(alert.access) || Boolean(alert.staffUserId);
+      let subject = subjectId ? await this.staffPerson(subjectId, subjectWasStaff) : null;
+      /*
+        Granting access writes the role, then the duties in a second step (AdminStaffService
+        .grantAccess -> setPermissions), and the alert is raised between the two. Read once more
+        after a moment so "Staff Access Granted" lists the duties that were granted with it.
+      */
+      if (
+        alert.access?.action === 'ADMIN_ROLE_GRANTED' &&
+        subject &&
+        !subject.superAdmin &&
+        subject.duties.length === 0
+      ) {
+        await this.settle(GRANT_SETTLE_MS);
+        subject = (await this.staffPerson(subjectId as string, true)) ?? subject;
+      }
+      const actorId = alert.access?.actorUserId ?? null;
+      const actor = actorId ? await this.staffPerson(actorId, false) : null;
+      return { subject, actor };
+    };
+    try {
+      return await Promise.race([
+        run(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), PEOPLE_LOOKUP_MS).unref?.()),
+      ]);
+    } catch (err) {
+      this.logger.warn(
+        `Ops alert ${alert.kind}: staff names unavailable (${
+          err instanceof Error ? redactForOps(err.message) : 'unknown error'
+        }); sending ids only.`,
+      );
+      return null;
+    }
+  }
+
+  /** Overridden in tests. */
+  private settle = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  private async staffPerson(userId: string, knownStaff: boolean): Promise<StaffPerson | null> {
+    const user = await this.prisma!.user.findUnique({
+      where: { id: userId },
+      select: {
+        fullName: true,
+        email: true,
+        roles: true,
+        status: true,
+        adminGrants: { select: { permission: true } },
+      },
+    });
+    if (!user) return null;
+    const roles = user.roles as string[];
+    const staff = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+    const duties = user.adminGrants.map((g) => String(g.permission));
+    // Not staff now and not known to have been: a customer, so not named.
+    if (!staff && duties.length === 0 && !knownStaff) return null;
+    return {
+      name: user.fullName?.trim() || 'Name not set',
+      email: user.email,
+      superAdmin: roles.includes('SUPER_ADMIN'),
+      staff,
+      suspended: String(user.status) === 'SUSPENDED',
+      duties,
+    };
   }
 
   /**
@@ -481,6 +484,7 @@ export class OpsAlertService implements OnModuleInit {
     kind: OpsAlertKind,
     subject: string,
     body: string,
+    html: string,
   ): Promise<{ delivered: number; messageIds: (string | null)[] }> {
     const messageIds: (string | null)[] = [];
     if (!this.transport || this.recipients.length === 0) return { delivered: 0, messageIds };
@@ -499,7 +503,9 @@ export class OpsAlertService implements OnModuleInit {
           toEmail,
           subject,
           body,
-          html: null,
+          // The same message as `body`, laid out (ops-alert-render.ts); the text stays the
+          // fallback for clients that show only text.
+          html,
           payload: {},
           // So the delivery events SES publishes for it are recognised as an ops alert's.
           emailTags: { [OPS_ALERT_TAG]: OPS_ALERT_TAG_VALUE, [OPS_ALERT_KIND_TAG]: kind },
