@@ -90,8 +90,11 @@ sizes fixed, weight included in each size):
 | `text-brand-page`      | 24 -> 28px  | display 650       | console page title (the only display text in a console besides empty states) |
 | `text-brand-lead`      | 18px / 1.55 | text 400          | intro paragraph                                                              |
 | `text-brand-body`      | 16px / 1.6  | text 400          | reading text (never smaller on a phone)                                      |
+| `text-brand-control`   | 15px / 1.4  | text 400-600      | a page's one-line description, form field text, a button label (new)         |
+| `text-brand-price`     | 15px / 1.3  | text 600, tabular | a price on a card or a ticket row (new); always with `tabular-nums`          |
 | `text-brand-ui`        | 14px / 1.45 | text 400-600      | buttons, nav, table cells, field text                                        |
 | `text-brand-meta`      | 13px / 1.4  | text 400          | dates, venues, captions                                                      |
+| `text-brand-badge`     | 12px / 1    | text 600, +0.02em | a badge's word or a count; the floor for any text (new)                      |
 | `text-brand-eyebrow`   | 12px caps   | text 600, +0.08em | section labels, table headers, categories                                    |
 | `text-brand-figure`    | 28 -> 36px  | text 600, tabular | the number that IS the content                                               |
 | `text-brand-figure-sm` | 20px        | text 600, tabular | totals in a booking bar, table summaries                                     |
@@ -100,12 +103,22 @@ Line length 45-70 characters (`max-w-prose`). Titles wrap balanced (`text-balanc
 two lines on cards (three for featured). Never set running text in the display face, never set a
 headline in Inter bold "because it fits".
 
+**One scale, and nothing written by hand.** This is the only type scale for new work. The older
+console scale (`text-display`, `text-h2`, `text-title`, `font-display` and the rest in
+`tokens.ts typeScale`) is deprecated and is being moved across screen by screen. A size written
+by hand (`text-[0.9375rem]`), any text under 12px and any new use of the old scale fail
+`typography-guard.test.ts`. Use 12px only for a secondary label of a word or two, never for
+reading text. The body stack is written once (`--font-stack-text`). Fluid sizes, gutters,
+container queries and how this is validated are in
+[RESPONSIVE-FOUNDATION.md](RESPONSIVE-FOUNDATION.md).
+
 ## 3. Space, grid, shape, elevation
 
 - **Spacing scale (px):** 4, 8, 12, 16, 24, 32, 48, 64, 96. Nothing in between. Related items 8-12,
   groups 24-32, sections 64 (desktop) / 48 (phone).
 - **Customer grid:** 12 columns, `max-w-shell` (1440px), gutters 16 (phone) / 24 (tablet) / 40
-  (desktop), column gap 24-32. Sections alternate rhythm (feature + list, rail, poster row); a
+  (desktop), column gap 24-32. The fluid form of that gutter is `px-gutter` (16 -> 40px, no
+  jumps; 16 -> 32px inside a console); see RESPONSIVE-FOUNDATION.md. Sections alternate rhythm (feature + list, rail, poster row); a
   page never shows more than one uniform card grid in a row.
 - **Console grid:** 232px sidebar + content up to `max-w-brand-console` (1280px), page gutter 32
   (desktop) / 16 (phone). Forms keep `max-w-form`.
@@ -173,7 +186,14 @@ Shared pieces live in `packages/web-kit/src/brand.tsx`; everything else is compo
 
 ## 7. Responsive rules
 
+[RESPONSIVE-FOUNDATION.md](RESPONSIVE-FOUNDATION.md) is the full statement: the fluid range, the
+container queries, the validation matrix (320px to 3840px, three browser engines, zoom and text
+size) and the mobile principles. In short:
+
 - Design at 390 first, then 768, 1024, 1440. Check 320 for overflow.
+- Size against the space a component is given (`@container`, `@md:`), not the window, when it
+  can sit in a sidebar, a panel or a dialog. Never branch on a device or a screen resolution, and
+  never scale the page from JavaScript.
 - No horizontal page scroll at any width; rails scroll inside themselves with the next card
   peeking (a 42% card width on phones says "there is more").
 - Touch targets 44px; spacing between adjacent targets 8px.

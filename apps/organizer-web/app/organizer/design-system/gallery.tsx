@@ -241,7 +241,7 @@ export function DesignSystemGallery() {
       <Section
         id="ds-type"
         title="Type"
-        note="Plus Jakarta Sans (font-display) for titles and big numbers; Inter for everything read at length. Scale 30 / 24 / 20 / 16 / 14 / 13 / 12; tabular figures for money, counts and times."
+        note="Bricolage Grotesque (font-display, mapped by console-bridge.css) for titles; Inter for everything read at length and every number. Scale 30 / 24 / 20 / 16 / 14 / 13 / 12; tabular figures for money, counts and times."
       >
         <Card padding="md" className="space-y-3">
           <p className="font-display text-display font-bold">text-display, 30px page title</p>

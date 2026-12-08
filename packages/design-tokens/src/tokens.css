@@ -181,6 +181,26 @@
   --shadow-sm: 0 1px 3px rgb(16 24 40 / 0.05), 0 1px 2px -1px rgb(16 24 40 / 0.04);
   --shadow-md: 0 6px 16px -6px rgb(16 24 40 / 0.1), 0 2px 6px -2px rgb(16 24 40 / 0.05);
   --shadow-lg: 0 16px 40px -12px rgb(16 24 40 / 0.16), 0 4px 12px -6px rgb(16 24 40 / 0.08);
+
+  /*
+    ── THE RESPONSIVE FOUNDATION ────────────────────────────────────────────────────
+    docs/design/RESPONSIVE-FOUNDATION.md. Each value is generated in tokens.ts (`fontStackText`,
+    `layoutSpace`) and copied here, because CSS cannot import TypeScript; token-foundation.test.ts
+    fails if the two copies disagree, so neither can drift.
+
+    The text stack: every app's <body> reads it, so the list is written once. The fallback inside
+    var() keeps a page that renders outside its layout (a root 404) in Inter, not in serif.
+  */
+  --font-stack-text:
+    var(--font-inter, Inter), Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+  /*
+    A page's side padding (`px-gutter`): 16px on a phone -> 40px from 1280px, the storefront's
+    px-4 / sm:px-6 / lg:px-10 without the jumps. The consoles override it below (16 -> 32).
+  */
+  --space-gutter: clamp(1rem, 0.3427rem + 2.6966vw, 2.5rem);
+  /* The vertical space between storefront sections: 32px -> 64px (`py-section`). */
+  --space-section: clamp(2rem, 1.1236rem + 3.5955vw, 4rem);
 }
 
 .dark {
@@ -379,4 +399,6 @@
   --radius-md: 0.625rem; /* 10px - buttons, inputs, nav pills */
   --radius-lg: 0.875rem; /* 14px - cards */
   --radius-xl: 1rem; /* 16px - dialogs, drawers */
+  /* A console's page gutter is tighter than the storefront's: 16px -> 32px (tokens.ts). */
+  --space-gutter: clamp(1rem, 0.5618rem + 1.7978vw, 2rem);
 }

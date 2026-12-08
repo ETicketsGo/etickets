@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { fontStackText } from '@eticketsgo/design-tokens';
 import { inter } from '@eticketsgo/web-kit/fonts/inter';
 import { brandDisplay } from '@eticketsgo/web-kit/fonts/brand-display';
 import { NotFoundInShell } from '@/components/not-found-shell';
@@ -31,8 +32,9 @@ export default async function RootNotFound() {
     <html lang="en" className={`${inter.variable} ${brandDisplay.variable}`}>
       <body
         // The locale layout's font variable is not available out here in every build, and an unset
-        // variable drops the whole declaration to the browser's serif. Named stack instead.
-        style={{ fontFamily: 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' }}
+        // variable drops the whole declaration to the browser's serif. The shared stack names its
+        // own fallback (`var(--font-inter, Inter)`), so it is safe here and is the same list.
+        style={{ fontFamily: fontStackText }}
       >
         <NotFoundInShell initialSignedIn={signedInHint} buildId={buildId()} />
       </body>

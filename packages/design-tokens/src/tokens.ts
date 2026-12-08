@@ -59,6 +59,13 @@ export const radius = {
 } as const;
 
 /**
+ * @deprecated The LEGACY type scale. New code uses `brandTypeScale` (`text-brand-*`), the one
+ * scale for every surface (docs/design/RESPONSIVE-FOUNDATION.md). This scale stays defined, and
+ * renders exactly as before, until no screen uses it: the consoles still do in about a thousand
+ * places, and typography-guard.test.ts stops that number growing while they move across. It is
+ * also fluid over a different range (360-640px) from the brand scale (390-1280px), which is part
+ * of why a console heading and a storefront heading never quite agree.
+ *
  * Type scale — Inter. Large and comfortable on a desktop, and sized for the screen on a phone.
  *
  * ── WHY THE HEADINGS ARE FLUID AND THE READING SIZES ARE NOT ───────────────────────
@@ -115,8 +122,9 @@ export const typeScale: Record<string, FontSizeValue> = {
     ── THE CONSOLE SCALE: 30 / 24 / 20 / 16 / 14 / 13 / 12 ───────────────────────────
     DESIGN-DIRECTION's scale for the organizer and admin consoles. 20, 16 and 13 are `title`,
     `body` and `caption` above; these are the four it adds. `display` and `headline` are set in
-    Plus Jakarta Sans (`font-display`) by the components that use them - a size here does not
-    choose a face, so a page that wants Inter at 24px can still have it.
+    the display face (`font-display`) by the components that use them: Bricolage Grotesque in the
+    organizer console (console-bridge.css), Plus Jakarta Sans in admin until phase 1 moves it.
+    A size here does not choose a face, so a page that wants Inter at 24px can still have it.
   */
   // Page titles and the big number in a stat card: 24px on a 360px phone, 30px from 640px.
   display: [
@@ -153,6 +161,113 @@ export const fontFamily = {
     'Arial',
     'sans-serif',
   ],
+} as const;
+
+/** A font list as one CSS value: family names with a space are quoted, keywords and var() are not. */
+function cssFontList(list: readonly string[]): string {
+  return list.map((f) => (/\s/.test(f) && !f.startsWith('var(') ? `'${f}'` : f)).join(', ');
+}
+
+/**
+ * ── THE TEXT STACK, WRITTEN ONCE ───────────────────────────────────────────────────
+ * The body face of all three web apps, as one CSS value. tokens.css declares it as
+ * `--font-stack-text` (token-foundation.test.ts holds the two copies together) and each app's
+ * globals.css sets `body { font-family: var(--font-stack-text) }`, so there is no second list.
+ *
+ * `var(--font-inter, Inter)` rather than a bare `var(--font-inter)`: when a page renders outside
+ * the layout that sets the variable (a root 404), an unset variable would make the whole
+ * declaration invalid and drop the page to the browser's serif. With the fallback it names Inter.
+ */
+export const fontStackText = cssFontList(['var(--font-inter, Inter)', ...fontFamily.sans]);
+
+/**
+ * Fallback faces for Indian scripts, in the order a device is likely to have them: Android and
+ * ChromeOS ship Noto, Windows ships Nirmala UI, Apple ships Kohinoor and the Sangam family.
+ * None of the brand faces draws Devanagari, Telugu, Tamil, Kannada, Malayalam, Bengali or
+ * Gujarati; today a title in one of them falls through to whatever the browser picks.
+ *
+ * Defined here, NOT yet applied: adding it to `fontStackText` changes how any Indian-script
+ * text renders, which is a visible change and belongs to a reviewed phase with screenshots
+ * (docs/design/RESPONSIVE-FOUNDATION.md, phase 3).
+ */
+export const indicFontFallback = [
+  'Noto Sans Devanagari',
+  'Noto Sans Telugu',
+  'Noto Sans Tamil',
+  'Noto Sans Kannada',
+  'Noto Sans Malayalam',
+  'Noto Sans Bengali',
+  'Noto Sans Gujarati',
+  'Nirmala UI',
+  'Kohinoor Devanagari',
+  'Devanagari Sangam MN',
+  'Telugu Sangam MN',
+  'Tamil Sangam MN',
+] as const;
+
+/**
+ * ── THE FLUID RANGE ────────────────────────────────────────────────────────────────
+ * Every fluid brand size is at its minimum at 390px (the common phone width) and at its
+ * maximum at 1280px, and is fixed outside that range: narrower than a phone it does not
+ * shrink further, wider than a laptop it does not keep growing. The preferred term keeps a
+ * rem component so the size still follows the reader's own font-size setting (WCAG 1.4.4).
+ *
+ * `fluidSize(16, 24)` is the one way to write a new fluid size. The brand sizes below were
+ * written by hand before it existed; token-foundation.test.ts holds them to the same range.
+ */
+export const FLUID_MIN_VIEWPORT_PX = 390;
+export const FLUID_MAX_VIEWPORT_PX = 1280;
+
+export function fluidSize(
+  minPx: number,
+  maxPx: number,
+  minViewportPx: number = FLUID_MIN_VIEWPORT_PX,
+  maxViewportPx: number = FLUID_MAX_VIEWPORT_PX,
+): string {
+  const slope = (maxPx - minPx) / (maxViewportPx - minViewportPx);
+  const interceptRem = (minPx - slope * minViewportPx) / 16;
+  const round = (n: number) => Number(n.toFixed(4));
+  return `clamp(${round(minPx / 16)}rem, ${round(interceptRem)}rem + ${round(slope * 100)}vw, ${round(maxPx / 16)}rem)`;
+}
+
+/**
+ * ── LAYOUT: GUTTERS AND SECTION RHYTHM ─────────────────────────────────────────────
+ * The space around and between page regions, fluid over the same range as the headings.
+ * tokens.css declares them as `--space-gutter` and `--space-section`; Tailwind exposes them as
+ * `px-gutter`, `py-section` and so on. Spacing inside a component stays on the 4px scale.
+ *
+ * - gutter: a page's side padding. On the storefront 16px on a phone, 40px from 1280px: the
+ *   `px-4 sm:px-6 lg:px-10` the shells write today, without the jump at each breakpoint. In a
+ *   console (`data-console`) 16px -> 32px, as DESIGN-SYSTEM.md section 3 sets it. tokens.css
+ *   switches between the two, the same way it switches the radii.
+ * - section: the vertical space between storefront sections. 32px, growing to 64px.
+ */
+export const layoutSpace = {
+  gutter: fluidSize(16, 40),
+  gutterConsole: fluidSize(16, 32),
+  section: fluidSize(32, 64),
+} as const;
+
+/**
+ * Container sizes for container queries: `@container` on a parent, then `@md:grid-cols-2` on a
+ * child. The same names and values as Tailwind 4's built-in container variants, so a later move
+ * to Tailwind 4 keeps every class. A component that can sit in a sidebar, a dashboard panel or a
+ * dialog responds to the width it is GIVEN, not to the width of the window.
+ */
+export const containerSizes = {
+  '3xs': '16rem',
+  '2xs': '18rem',
+  xs: '20rem',
+  sm: '24rem',
+  md: '28rem',
+  lg: '32rem',
+  xl: '36rem',
+  '2xl': '42rem',
+  '3xl': '48rem',
+  '4xl': '56rem',
+  '5xl': '64rem',
+  '6xl': '72rem',
+  '7xl': '80rem',
 } as const;
 
 /**
@@ -230,8 +345,17 @@ export const brandTypeScale: Record<string, FontSizeValue> = {
   // Text face from here down.
   'brand-lead': ['1.125rem', { lineHeight: '1.55' }],
   'brand-body': ['1rem', { lineHeight: '1.6' }],
+  // A page's one-line description under its title, a form field's text, a button's label.
+  // 15px, between ui and body: what the consoles wrote by hand as `text-[0.9375rem]`.
+  'brand-control': ['0.9375rem', { lineHeight: '1.4' }],
+  // A price on a card or a ticket row, the number somebody is deciding on. Always with
+  // `tabular-nums` so prices in a column line up; a total that IS the content is a figure.
+  'brand-price': ['0.9375rem', { lineHeight: '1.3', fontWeight: '600' }],
   'brand-ui': ['0.875rem', { lineHeight: '1.45' }],
   'brand-meta': ['0.8125rem', { lineHeight: '1.4', letterSpacing: '0.005em' }],
+  // A badge's word or a count: a content rating, a language, the number on a bell. The floor
+  // for any text, and only ever a word or two: a sentence is never this small.
+  'brand-badge': ['0.75rem', { lineHeight: '1', letterSpacing: '0.02em', fontWeight: '600' }],
   // Section labels and table headers. Set with `uppercase`; never smaller than 12px.
   'brand-eyebrow': ['0.75rem', { lineHeight: '1.2', letterSpacing: '0.08em', fontWeight: '600' }],
   // Money and counts that ARE the content: a stat, a balance, a total. Always `tabular-nums`.

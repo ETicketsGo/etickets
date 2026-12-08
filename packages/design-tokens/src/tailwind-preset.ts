@@ -1,7 +1,9 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 import {
   brandFontFamily,
   brandTypeScale,
+  containerSizes,
   etgPalette,
   fontFamily,
   radius,
@@ -10,6 +12,46 @@ import {
 
 /** Wraps a CSS variable so Tailwind can apply alpha via <alpha-value>. */
 const hsl = (v: string) => `hsl(var(${v}) / <alpha-value>)`;
+
+/**
+ * ── CONTAINER QUERIES ────────────────────────────────────────────────────────────────
+ * Tailwind 3 has no container queries of its own. This adds them with the class names Tailwind 4
+ * builds in, so nothing is renamed when the repo moves:
+ *
+ *   <section class="@container">            container-type: inline-size
+ *     <div class="grid @md:grid-cols-2">    two columns once THIS section is 28rem wide
+ *
+ *   <aside class="@container/rail">          a named container, for nesting
+ *     <p class="@sm/rail:block">             answers to the rail, not the nearest container
+ *
+ * A component inside a sidebar, a dashboard panel or a dialog should answer to the width it is
+ * given; a viewport breakpoint cannot know that a 1440px window holds a 320px panel. Only the
+ * classes a page uses are generated, so defining these changes no existing stylesheet.
+ */
+export const containerQueries = plugin(
+  ({ matchUtilities, matchVariant, theme }) => {
+    matchUtilities(
+      {
+        '@container': (value, { modifier }) => ({
+          'container-type': value,
+          ...(modifier ? { 'container-name': modifier } : {}),
+        }),
+      },
+      { values: { DEFAULT: 'inline-size', normal: 'normal' }, modifiers: 'any' },
+    );
+    const sizes = (theme('containers') ?? {}) as Record<string, string>;
+    matchVariant(
+      '@',
+      (value = '', { modifier }) =>
+        `@container ${modifier ? `${modifier} ` : ''}(min-width: ${value})`,
+      {
+        values: sizes,
+        sort: (a, z) => parseFloat(a.value) - parseFloat(z.value),
+      },
+    );
+  },
+  { theme: { containers: { ...containerSizes } } },
+);
 
 /**
  * Shared Tailwind preset consumed by every frontend app. Colors, radii, shadows
@@ -23,9 +65,11 @@ const preset: Partial<Config> = {
       fontFamily: {
         sans: ['var(--font-inter)', ...fontFamily.sans],
         /*
-          Page titles and big numbers only. The consoles load Plus Jakarta Sans into
-          --font-display; anywhere that does not, this falls back to the UI face rather than
-          to a browser default.
+          LEGACY: console page titles and big numbers. The organizer console maps
+          --font-display to Bricolage Grotesque (console-bridge.css); admin still loads Plus
+          Jakarta Sans into it until phase 1 (RESPONSIVE-FOUNDATION.md). Anywhere neither is
+          set, this falls back to the UI face rather than to a browser default.
+          New code uses `font-brand-display`.
         */
         display: ['var(--font-display)', 'var(--font-inter)', ...fontFamily.sans],
         /*
@@ -86,6 +130,13 @@ const preset: Partial<Config> = {
         'shell-sidebar': '17rem',
         'shell-rail': '4.5rem',
         'shell-topbar': '4rem',
+        /*
+          The fluid page gutter and section rhythm (tokens.ts `layoutSpace`, tokens.css):
+          `px-gutter` is 16px on a phone and 40px from 1280px on the storefront (32px in a
+          console), without a jump at a breakpoint.
+        */
+        gutter: 'var(--space-gutter)',
+        section: 'var(--space-section)',
       },
       colors: {
         background: {
@@ -272,6 +323,7 @@ const preset: Partial<Config> = {
       },
     },
   },
+  plugins: [containerQueries],
 };
 
 export default preset;
