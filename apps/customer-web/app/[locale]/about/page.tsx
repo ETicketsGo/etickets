@@ -44,7 +44,7 @@ export default function AboutPage() {
 
       <Section>
         <Container>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-brand-card border border-brand-line bg-brand-surface p-8">
               <span className="flex h-11 w-11 items-center justify-center rounded-brand-control bg-brand-sunken text-brand-ink">
                 <Target className="h-5 w-5" />
@@ -76,7 +76,7 @@ export default function AboutPage() {
             title="How we build"
             lead="Four rules we keep to."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard icon={Cpu} title="Technology">
               One codebase, split into modules. The rules about money and tickets are plain
               functions with tests.

@@ -68,7 +68,7 @@ export function PricingCompliancePanel({
       */}
       <p
         role="status"
-        className={`rounded-md px-3 py-2 text-[0.9375rem] ${
+        className={`rounded-md px-3 py-2 text-brand-control ${
           headline.tone === 'error'
             ? 'bg-tint-error text-status-error'
             : headline.tone === 'warning'
@@ -78,7 +78,7 @@ export function PricingCompliancePanel({
       >
         {headline.text}
         {headline.more > 0 && (
-          <span className="mt-1 block text-caption">
+          <span className="mt-1 block text-brand-meta">
             {headline.more === 1
               ? '1 more problem is listed under Online sales above.'
               : `${headline.more} more problems are listed under Online sales above.`}
@@ -86,7 +86,7 @@ export function PricingCompliancePanel({
         )}
       </p>
 
-      <dl className="mt-4 grid gap-x-6 gap-y-3 text-[0.9375rem] sm:grid-cols-2">
+      <dl className="mt-4 grid gap-x-6 gap-y-3 text-brand-control grid-cols-1 sm:grid-cols-2">
         <Row
           label="Jurisdiction"
           value={[c.jurisdiction.city, c.jurisdiction.region, c.jurisdiction.country]
@@ -111,7 +111,7 @@ export function PricingCompliancePanel({
         <Row label="Order" value={orderReference(c)} />
         {classLines.length > 0 && c.maxTicketPriceMinor == null ? (
           <div>
-            <dt className="text-caption uppercase tracking-wide text-text-muted">
+            <dt className="text-brand-eyebrow uppercase text-text-muted">
               Maximum price by seat class
             </dt>
             <dd className="text-text-primary">
@@ -149,25 +149,25 @@ export function PricingCompliancePanel({
 
       {currentPrices.length > 0 && (
         <div className="mt-5">
-          <h3 className="text-caption font-semibold uppercase tracking-wide text-text-secondary">
+          <h3 className="text-brand-eyebrow uppercase text-text-secondary">
             Your ticket prices on upcoming shows
           </h3>
           <ul className="mt-2 space-y-1">
             {groupPrices(currentPrices).map((p) => (
               <li
                 key={`${p.name}-${p.priceMinor}-${p.ok}`}
-                className={`flex items-baseline justify-between gap-4 text-[0.9375rem] ${
+                className={`flex items-baseline justify-between gap-4 text-brand-control ${
                   p.ok ? 'text-text-secondary' : 'text-status-error'
                 }`}
               >
                 <span>
                   {p.name}
-                  <span className="ml-2 text-caption text-text-muted">
+                  <span className="ml-2 text-brand-meta text-text-muted">
                     {p.shows} {p.shows === 1 ? 'show' : 'shows'}
                   </span>
                   {/* The reason, inline, next to the price it refers to - not in a banner
                       the organizer has to hold in their head while scrolling. */}
-                  {!p.ok && p.reason && <span className="ml-2 text-caption">{p.reason}</span>}
+                  {!p.ok && p.reason && <span className="ml-2 text-brand-meta">{p.reason}</span>}
                 </span>
                 <span className="tabular-nums">{money(p.priceMinor, 'INR')}</span>
               </li>
@@ -179,18 +179,18 @@ export function PricingCompliancePanel({
       {/* Prices left on shows that have finished. Kept for the record; they cannot be sold. */}
       {pastPrices.length > 0 && (
         <details className="mt-5">
-          <summary className="cursor-pointer text-caption font-semibold uppercase tracking-wide text-text-secondary">
+          <summary className="cursor-pointer text-brand-eyebrow uppercase text-text-secondary">
             Earlier shows ({pastPrices.length})
           </summary>
           <ul className="mt-2 space-y-1">
             {groupPrices(pastPrices).map((p) => (
               <li
                 key={`${p.name}-${p.priceMinor}-${p.ok}`}
-                className="flex items-baseline justify-between gap-4 text-[0.9375rem] text-text-muted"
+                className="flex items-baseline justify-between gap-4 text-brand-control text-text-muted"
               >
                 <span>
                   {p.name}
-                  <span className="ml-2 text-caption">
+                  <span className="ml-2 text-brand-meta">
                     {p.shows} {p.shows === 1 ? 'show' : 'shows'}
                   </span>
                 </span>
@@ -220,10 +220,10 @@ export function PricingCompliancePanel({
 function Row({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div>
-      <dt className="text-caption uppercase tracking-wide text-text-muted">{label}</dt>
+      <dt className="text-brand-eyebrow uppercase text-text-muted">{label}</dt>
       <dd className="text-text-primary">
         {value}
-        {hint && <span className="block text-caption text-text-muted">{hint}</span>}
+        {hint && <span className="block text-brand-meta text-text-muted">{hint}</span>}
       </dd>
     </div>
   );

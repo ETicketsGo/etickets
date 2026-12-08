@@ -126,8 +126,8 @@ export function StickyContinue({
       aria-hidden="true"
       className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 border-t border-brand-line bg-brand-surface px-4 py-3 font-brand-text shadow-brand-overlay lg:hidden print:hidden"
     >
-      <div className="mx-auto flex max-w-shell items-center gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="mx-auto flex max-w-shell flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-[min(8rem,100%)] flex-1">
           {mode === 'continue' ? (
             <>
               <p className="text-brand-eyebrow uppercase text-brand-ink-3">
@@ -159,7 +159,7 @@ export function StickyContinue({
             onClick={onContinue}
             aria-busy={pending || undefined}
             disabled={disabled}
-            className="shrink-0 uppercase tracking-[0.08em]"
+            className="min-w-0 uppercase tracking-caps"
           >
             {label}
           </BrandButton>
@@ -167,7 +167,7 @@ export function StickyContinue({
           <a
             tabIndex={-1}
             href={`#${TICKETS_SECTION_ID}`}
-            className={`${brandButtonClasses('primary', 'lg')} shrink-0 uppercase tracking-[0.08em]`}
+            className={`${brandButtonClasses('primary', 'lg')} min-w-0 uppercase tracking-caps`}
           >
             {jumpLabel}
           </a>

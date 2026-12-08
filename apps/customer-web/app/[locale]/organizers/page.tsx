@@ -124,7 +124,7 @@ export default function OrganizersPage() {
       <Section>
         <Container>
           <SectionHeading eyebrow="How it works" title="Four steps" />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             {STEPS.map((s) => (
               <div
                 key={s.n}
@@ -146,7 +146,7 @@ export default function OrganizersPage() {
       <Section className="border-t border-brand-line bg-brand-sunken">
         <Container>
           <SectionHeading eyebrow="Your tools" title="What you can do" />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             {CAPS.map((c) => (
               <FeatureCard key={c.title} icon={c.icon} title={c.title}>
                 {c.body}

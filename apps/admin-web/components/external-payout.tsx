@@ -88,16 +88,16 @@ export function ExternalPaymentCard({ payout }: { payout: PayoutDetail }) {
         </span>
       }
     >
-      <div className="space-y-3 text-sm" data-testid="external-payment">
+      <div className="space-y-3 text-brand-ui" data-testid="external-payment">
         <p className="text-text-secondary">
           This payout records a payment that had <strong>already been made</strong> outside
           ETicketsGo. Nothing was sent from here. Its bookings are paid and will not be included in
           any later payout.
         </p>
-        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
           {rows.map(([k, v]) => (
             <div key={k}>
-              <dt className="text-caption text-text-muted">{k}</dt>
+              <dt className="text-brand-meta text-text-muted">{k}</dt>
               <dd className="break-words text-text-primary">{v}</dd>
             </div>
           ))}
@@ -114,12 +114,12 @@ export function ExternalPaymentCard({ payout }: { payout: PayoutDetail }) {
           >
             Download receipt
           </Button>
-          <span className="text-caption text-text-muted">
+          <span className="text-brand-meta text-text-muted">
             {ext.receipt.fileName} · SHA-256 {ext.receipt.sha256.slice(0, 12)}…
           </span>
         </div>
         {payout.funds && !payout.funds.proven ? (
-          <p className="text-caption text-text-muted" data-testid="external-provider-pending">
+          <p className="text-brand-meta text-text-muted" data-testid="external-provider-pending">
             The payment provider has not yet paid the platform for{' '}
             {money(payout.funds.waitingMinor, payout.currency)} of the buyers&rsquo; payments behind
             it ({payout.funds.settledCount} of {payout.funds.paymentCount} settled). That is tracked
@@ -128,7 +128,7 @@ export function ExternalPaymentCard({ payout }: { payout: PayoutDetail }) {
         ) : null}
         {owner ? (
           ext.reimbursedAt ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Paid back to the owner {recordedAt(ext.reimbursedAt)}
               {ext.reimbursementReference ? `, reference ${ext.reimbursementReference}` : ''}.
             </p>
@@ -159,7 +159,7 @@ export function ExternalPaymentCard({ payout }: { payout: PayoutDetail }) {
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             The company has paid the owner back {money(ext.amountMinor, ext.currency)}. This can be
             recorded once.
           </p>
@@ -204,11 +204,11 @@ export function OwnerAdvancesCard() {
           )
         }
       >
-        <p className="mb-2 text-sm text-text-secondary">
+        <p className="mb-2 text-brand-ui text-text-secondary">
           Payments to organizers made from the owner&rsquo;s own money and recorded here. Each is
           owed back to the owner until its reimbursement is recorded on the payout.
         </p>
-        <ul className="divide-y divide-border text-sm">
+        <ul className="divide-y divide-border text-brand-ui">
           {(open.length ? open : data.advances.slice(0, 5)).map((a) => (
             <li key={a.payoutId} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <Link

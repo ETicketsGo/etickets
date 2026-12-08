@@ -794,7 +794,7 @@ export function CityPicker({
 
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    const mq = globalThis.matchMedia?.('(max-width: 639px)');
+    const mq = globalThis.matchMedia?.('(max-width: 39.9375em)');
     if (!mq) return;
     const sync = () => setIsPhone(mq.matches);
     sync();
@@ -951,7 +951,7 @@ export function CityPicker({
         aria-label={`Location: ${label}. Change`}
         className={
           triggerClassName ??
-          'flex min-h-11 items-center gap-1.5 rounded-md sm:min-h-0 px-2.5 py-1.5 text-[0.9375rem] text-text-secondary transition-colors hover:bg-background-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
+          'flex min-h-11 items-center gap-1.5 rounded-md sm:min-h-0 px-2.5 py-1.5 text-brand-control text-text-secondary transition-colors hover:bg-background-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50'
         }
       >
         <MapPin className="h-4 w-4 shrink-0" />
@@ -1008,10 +1008,10 @@ export function CityPicker({
                 <div className="flex items-center gap-2 border-b border-border bg-background-subtle px-3 py-2.5">
                   <MapPin className="h-4 w-4 shrink-0 text-action-primary" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[0.9375rem] font-medium text-text-primary">
+                    <p className="truncate text-brand-control font-medium text-text-primary">
                       {label}
                     </p>
-                    <p className="truncate text-caption text-text-muted">
+                    <p className="truncate text-brand-meta text-text-muted">
                       {city
                         ? 'Events here come first'
                         : country
@@ -1040,7 +1040,7 @@ export function CityPicker({
                       // the explanation the person needs and looks exactly like a dead button.
                       if ((await useMyLocation()) === 'applied') setOpen(false);
                     }}
-                    className="flex w-full items-center gap-2 border-b border-border px-3 py-2.5 text-left text-[0.9375rem] font-medium text-action-primary transition-colors hover:bg-background-subtle disabled:opacity-60"
+                    className="flex w-full items-center gap-2 border-b border-border px-3 py-2.5 text-left text-brand-control font-medium text-action-primary transition-colors hover:bg-background-subtle disabled:opacity-60"
                   >
                     {locating ? (
                       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
@@ -1062,7 +1062,7 @@ export function CityPicker({
                 {locateError && !locating ? (
                   <p
                     role="status"
-                    className="border-b border-border bg-background-subtle px-3 py-2.5 text-caption text-text-secondary"
+                    className="border-b border-border bg-background-subtle px-3 py-2.5 text-brand-meta text-text-secondary"
                   >
                     {locateError === 'refused'
                       ? 'Location is off or blocked for this site. Search for your city below.'
@@ -1083,7 +1083,7 @@ export function CityPicker({
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     placeholder="Search for a city…"
-                    className="w-full bg-transparent py-2.5 pl-9 pr-3 text-[0.9375rem] text-text-primary placeholder:text-text-muted focus:outline-none"
+                    className="w-full bg-transparent py-2.5 pl-9 pr-3 text-brand-control text-text-primary placeholder:text-text-muted focus:outline-none"
                   />
                 </div>
 
@@ -1104,7 +1104,7 @@ export function CityPicker({
                 obvious, so the picker says so and points at the box directly above it.
               */}
                   {!results && shown.length === 0 && country ? (
-                    <li className="px-2.5 py-3 text-[0.9375rem] text-text-secondary">
+                    <li className="px-2.5 py-3 text-brand-control text-text-secondary">
                       We have nothing on sale in {countryPhrase(country)} yet. To look somewhere
                       else, search for the city above.
                     </li>
@@ -1113,7 +1113,7 @@ export function CityPicker({
                   {groups.map((g) => (
                     <li key={g.code} role="presentation">
                       {/* The country is the heading: more than one place is called Springfield. */}
-                      <p className="px-2.5 pb-1 pt-2 text-caption font-medium uppercase tracking-wide text-text-muted">
+                      <p className="px-2.5 pb-1 pt-2 text-brand-eyebrow uppercase text-text-muted">
                         {g.name}
                       </p>
                       <ul role="group" aria-label={g.name}>
@@ -1134,20 +1134,20 @@ export function CityPicker({
                                   })
                                 }
                                 onMouseEnter={() => setActive(i)}
-                                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[0.9375rem] text-text-primary transition-colors ${
+                                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-brand-control text-text-primary transition-colors ${
                                   i === active ? 'bg-background-subtle' : ''
                                 }`}
                               >
                                 <span className="min-w-0 flex-1 truncate">
                                   {c.city}
                                   {c.region ? (
-                                    <span className="ml-1.5 text-caption text-text-muted">
+                                    <span className="ml-1.5 text-brand-meta text-text-muted">
                                       {c.region}
                                     </span>
                                   ) : null}
                                 </span>
                                 {/* The count is the honest reason to pick one city over another. */}
-                                <span className="shrink-0 text-caption text-text-muted">
+                                <span className="shrink-0 text-brand-meta text-text-muted">
                                   {c.eventCount > 0 ? c.eventCount : 'No events yet'}
                                 </span>
                                 {city === c.city ? (
@@ -1162,7 +1162,7 @@ export function CityPicker({
                   ))}
 
                   {q.trim() && !searching && shown.length === 0 ? (
-                    <li className="px-2.5 py-3 text-caption text-text-muted">
+                    <li className="px-2.5 py-3 text-brand-meta text-text-muted">
                       {/*
                     Names the reason. A city with nothing on sale is not a city we are
                     hiding — it is a city with nothing on sale, and saying so stops the
@@ -1179,7 +1179,7 @@ export function CityPicker({
                 reads as the panel arguing with itself.
               */}
                   {!q.trim() && shown.length === 0 && !country ? (
-                    <li className="px-2.5 py-3 text-caption text-text-muted">
+                    <li className="px-2.5 py-3 text-brand-meta text-text-muted">
                       No cities with events on sale yet.
                     </li>
                   ) : null}
@@ -1197,7 +1197,7 @@ export function CityPicker({
                 <button
                   type="button"
                   onClick={() => choose(null)}
-                  className="flex w-full items-center gap-2 border-t border-border px-3 py-2.5 text-left text-[0.9375rem] text-text-secondary transition-colors hover:bg-background-subtle"
+                  className="flex w-full items-center gap-2 border-t border-border px-3 py-2.5 text-left text-brand-control text-text-secondary transition-colors hover:bg-background-subtle"
                 >
                   <Globe className="h-4 w-4 shrink-0 text-text-muted" />
                   <span className="flex-1">
@@ -1233,7 +1233,7 @@ export function CitySuggestionBar({ preference }: { preference?: CityPreference 
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-border bg-background-subtle px-4 py-2 text-[0.9375rem] text-text-secondary"
+      className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-border bg-background-subtle px-4 py-2 text-brand-control text-text-secondary"
     >
       <span className="flex items-center gap-1.5">
         <MapPin className="h-4 w-4 shrink-0 text-text-muted" />

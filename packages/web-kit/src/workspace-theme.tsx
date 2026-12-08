@@ -174,7 +174,7 @@ export function ColorSchemeSwitch({
     <div
       role="radiogroup"
       aria-label="Appearance"
-      className={`${className} shrink-0 items-center gap-0.5 rounded-md border border-border bg-background-surface p-0.5`}
+      className={`${className} ${labels ? 'max-w-full flex-wrap' : 'shrink-0'} items-center gap-0.5 rounded-md border border-border bg-background-surface p-0.5`}
     >
       {SCHEME_OPTIONS.map(({ value, label, Icon }) => {
         const active = scheme === value;
@@ -187,7 +187,7 @@ export function ColorSchemeSwitch({
             aria-label={label}
             title={label}
             onClick={() => setScheme(value)}
-            className={`flex h-8 items-center justify-center gap-1.5 rounded-sm text-caption font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
+            className={`flex min-h-8 items-center justify-center gap-1.5 rounded-sm text-brand-meta font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none ${
               labels ? 'px-2.5' : 'w-8'
             } ${
               active

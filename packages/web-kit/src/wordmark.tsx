@@ -37,12 +37,17 @@ export type WordmarkSize = 'sm' | 'md' | 'lg' | 'xl';
 export type WordmarkTone = 'light' | 'dark' | 'auto' | 'brand';
 
 /** Type sizes. `sm` is the consoles' header and sidebar, `md` the storefront header,
- * `lg` a footer or a sign-in page, `xl` a page with nothing else to look at (a 404). */
+ * `lg` a footer or a sign-in page, `xl` a page with nothing else to look at (a 404).
+ *
+ * In px, not rem (2026-12-08): the mark is a logotype, drawn the same at every text size like
+ * an image of it would be (WCAG 1.4.4 and 1.4.5 exempt logotypes). In rem it doubled with a
+ * reader's 200% text and pushed every header sideways; the workspace label beside it is words,
+ * so it stays in rem and grows. At the usual 16px these are the same 18 / 22 / 26 / 36px. */
 const SIZE: Record<WordmarkSize, string> = {
-  sm: 'text-[1.125rem]',
-  md: 'text-[1.375rem]',
-  lg: 'text-[1.625rem]',
-  xl: 'text-[2.25rem]',
+  sm: 'text-[18px]',
+  md: 'text-[22px]',
+  lg: 'text-[26px]',
+  xl: 'text-[36px]',
 };
 
 const TONE: Record<WordmarkTone, { text: string; dot: string; label: string; rule: string }> = {
@@ -149,7 +154,7 @@ export function Wordmark({
               flex gap does not give. */}
           <span className="sr-only"> </span>
           <span
-            className={`truncate font-brand-text text-[length:max(0.6875rem,0.5em)] font-semibold uppercase tracking-[0.16em] ${t.label}`}
+            className={`truncate font-brand-text text-[length:max(0.75rem,0.5em)] font-semibold uppercase tracking-[0.16em] ${t.label}`}
           >
             {product}
           </span>

@@ -28,6 +28,7 @@ import {
   type AdminCalendarSession,
   type CalendarEntry,
   type OpenCalendarEntry,
+  layoutWidth,
 } from '@eticketsgo/web-kit';
 import { viewerToday, viewerZoneLabel } from '@eticketsgo/shared-types';
 import { CountryFilter } from '@/components/country-filter';
@@ -148,7 +149,7 @@ function WeekColumns({
         return (
           <section key={day} aria-label={dayLabel(day)} className="min-w-0">
             <h3
-              className={`flex flex-wrap items-center gap-1.5 border-b border-border px-2 py-2.5 text-caption font-semibold ${
+              className={`flex flex-wrap items-center gap-1.5 border-b border-border px-2 py-2.5 text-brand-meta font-semibold ${
                 day === today ? 'text-action-primary' : 'text-text-primary'
               }`}
             >
@@ -156,7 +157,7 @@ function WeekColumns({
               {day === today && <CalendarTodayBadge />}
             </h3>
             {list.length === 0 ? (
-              <p className="px-2 py-2 text-caption text-text-muted">No shows</p>
+              <p className="px-2 py-2 text-brand-meta text-text-muted">No shows</p>
             ) : (
               <ul className="space-y-1 p-1">
                 {list.slice(0, WEEK_LIMIT).map((e) => (
@@ -170,7 +171,7 @@ function WeekColumns({
                       type="button"
                       onClick={() => onShowDay(day)}
                       aria-label={`Show all ${list.length} shows on ${dayLabel(day)}`}
-                      className="w-full rounded-md px-1.5 py-0.5 text-left text-micro font-semibold text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="w-full rounded-md px-1.5 py-0.5 text-left text-brand-label font-semibold text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       +{list.length - WEEK_LIMIT} more
                     </button>
@@ -234,7 +235,7 @@ function Facts({ s }: { s: AdminCalendarSession }) {
           <span className="text-text-muted">({zoneNote(s.startsAt, s.timezone)})</span>
         </p>
         {unknown && (
-          <p className="mt-1 text-caption text-status-warning">
+          <p className="mt-1 text-brand-meta text-status-warning">
             This venue has no time zone recorded, so the time is shown in UTC.
           </p>
         )}
@@ -244,7 +245,7 @@ function Facts({ s }: { s: AdminCalendarSession }) {
           {s.venue.name}, {s.venue.city}
           {s.venue.country ? `, ${s.venue.country}` : ''}
         </p>
-        {s.room && <p className="text-caption text-text-muted">Room: {s.room}</p>}
+        {s.room && <p className="text-brand-meta text-text-muted">Room: {s.room}</p>}
       </CalendarFact>
       <CalendarFact icon={Building2} label="Organizer">
         <p className="font-medium text-text-primary">{s.organization.name}</p>
@@ -268,7 +269,7 @@ export default function AdminCalendarPage() {
     mount; the month is drawn until then.
   */
   const [phone, setPhone] = useState(false);
-  useEffect(() => setPhone(window.innerWidth < 768), []);
+  useEffect(() => setPhone(layoutWidth() < 768), []);
   const view = v.view ? parseView(v.view) : phone ? 'agenda' : 'month';
   /*
     Today is the reader's own date, in the zone their browser reports - the policy in
@@ -336,7 +337,7 @@ export default function AdminCalendarPage() {
       <div className="space-y-6">
         <PageHeader title="Calendar" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             The calendar shows every event on the platform, which is part of the event review duty.
             Your account does not have that duty. Ask a super admin if your job needs it.
           </p>
@@ -371,7 +372,7 @@ export default function AdminCalendarPage() {
         activeFilters={activeFilters}
         filters={
           <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <OrganizerPicker
                 value={v.organizationId || undefined}
                 onChange={(id) => filters.set({ organizationId: id })}
@@ -394,7 +395,9 @@ export default function AdminCalendarPage() {
                   value={v.country || undefined}
                   onChange={(code) => filters.set({ country: code, city: undefined })}
                 />
-                <p className="mt-1.5 text-caption text-text-muted">The country the venue is in.</p>
+                <p className="mt-1.5 text-brand-meta text-text-muted">
+                  The country the venue is in.
+                </p>
               </div>
               <div>
                 <Select
@@ -413,7 +416,7 @@ export default function AdminCalendarPage() {
                     </option>
                   ))}
                 </Select>
-                <p className="mt-1.5 text-caption text-text-muted">
+                <p className="mt-1.5 text-brand-meta text-text-muted">
                   Cities with shows in this period.
                 </p>
               </div>
@@ -440,7 +443,7 @@ export default function AdminCalendarPage() {
         }
       >
         <div
-          className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-muted"
+          className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-brand-meta text-text-muted"
           role="status"
         >
           {query.data && (
@@ -453,7 +456,7 @@ export default function AdminCalendarPage() {
         </div>
 
         {query.data?.meta.truncated && (
-          <div className="mt-3 flex items-start gap-2 rounded-md border border-status-warning bg-tint-warning px-3 py-2 text-sm text-text-primary">
+          <div className="mt-3 flex items-start gap-2 rounded-md border border-status-warning bg-tint-warning px-3 py-2 text-brand-ui text-text-primary">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden />
             <p>
               There are more than {query.data.meta.limit} shows in this period, so the latest ones
@@ -462,7 +465,7 @@ export default function AdminCalendarPage() {
           </div>
         )}
         {anyUnknownZone && (
-          <p className="mt-3 text-caption text-status-warning">
+          <p className="mt-3 text-brand-meta text-status-warning">
             Some venues have no time zone recorded. Their shows are placed and timed in UTC, and say
             so when opened.
           </p>

@@ -104,7 +104,7 @@ function Prospects() {
       render: (l) => (
         <div className="min-w-0 space-y-0.5">
           <p className="font-medium text-text-primary">{l.organizationName}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {[l.city, countryName(l.country), l.contactName].filter(Boolean).join(' - ')}
           </p>
         </div>
@@ -152,7 +152,9 @@ function Prospects() {
       key: 'source',
       header: 'Source',
       className: 'whitespace-nowrap',
-      render: (l) => <span className="text-caption text-text-muted">{sourceLabel(l.source)}</span>,
+      render: (l) => (
+        <span className="text-brand-meta text-text-muted">{sourceLabel(l.source)}</span>
+      ),
     },
   ];
 
@@ -190,7 +192,7 @@ function Prospects() {
       <NoTeamNotice me={me} />
 
       <Card padding="md">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
           <div className="md:col-span-2">
             <SearchInput
               value={q}
@@ -261,7 +263,7 @@ function Prospects() {
               </option>
             ))}
           </Select>
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
             <input
               type="checkbox"
               checked={archived}
@@ -387,7 +389,7 @@ function ImportDialog({
       }
     >
       <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select label="Team" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
@@ -409,7 +411,7 @@ function ImportDialog({
         </div>
         <div>
           <label
-            className="mb-1.5 block text-sm font-medium text-text-primary"
+            className="mb-1.5 block text-brand-ui font-medium text-text-primary"
             htmlFor="crm-csv-file"
           >
             CSV file
@@ -418,7 +420,7 @@ function ImportDialog({
             id="crm-csv-file"
             type="file"
             accept=".csv,text/csv"
-            className="text-sm"
+            className="text-brand-ui"
             onChange={(e) => readFile(e.target.files?.[0])}
           />
         </div>
@@ -434,19 +436,19 @@ function ImportDialog({
         />
         {result && (
           <div className="space-y-2" aria-live="polite">
-            <p className="text-sm text-text-primary">
+            <p className="text-brand-ui text-text-primary">
               {result.committed
                 ? `Imported ${result.summary.created} of ${result.summary.rows} rows.`
                 : `${result.summary.rows} rows: ${result.summary.ok} ready, ${result.summary.duplicates} match an existing lead, ${result.summary.errors} have errors. ${result.summary.willCreate} would be imported.`}
             </p>
             {result.ignoredColumns.length > 0 && (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Columns not read: {result.ignoredColumns.join(', ')}
               </p>
             )}
             <div className="max-h-64 overflow-auto rounded-lg border border-border">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-background-subtle text-caption text-text-secondary">
+              <table className="w-full text-left text-brand-ui">
+                <thead className="bg-background-subtle text-brand-meta text-text-secondary">
                   <tr>
                     <th className="px-3 py-2">Line</th>
                     <th className="px-3 py-2">Organization</th>

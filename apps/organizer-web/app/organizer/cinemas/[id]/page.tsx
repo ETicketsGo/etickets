@@ -308,7 +308,7 @@ export default function CinemaDetailPage() {
           <span className="flex flex-col gap-0.5">
             <Badge tone={STATUS_TONE[value]}>{STATUS_LABEL[value]}</Badge>
             {value !== 'ACTIVE' && future > 0 ? (
-              <span className="text-caption text-text-muted">
+              <span className="text-brand-meta text-text-muted">
                 {future} future show{future === 1 ? '' : 's'} need review
               </span>
             ) : null}
@@ -413,7 +413,7 @@ export default function CinemaDetailPage() {
             onChange={(e) => setField('name', e.target.value)}
             error={fieldErrors.name}
           />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/*
               "What is brand?" — asked, fairly, of a box with a one-word label.
 
@@ -447,10 +447,10 @@ export default function CinemaDetailPage() {
               <div className="flex min-w-0 items-start gap-2">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden />
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-text-primary">
+                  <p className="text-brand-ui font-medium text-text-primary">
                     Location from {linkedVenue.name ?? 'its venue'}
                   </p>
-                  <p className="break-words text-caption text-text-secondary [overflow-wrap:anywhere]">
+                  <p className="break-words text-brand-meta text-text-secondary [overflow-wrap:anywhere]">
                     {linkedVenue.city
                       ? venueAddressLine({
                           city: linkedVenue.city,
@@ -460,7 +460,7 @@ export default function CinemaDetailPage() {
                         })
                       : cinema.city}
                   </p>
-                  <p className="mt-1 text-caption text-text-muted">
+                  <p className="mt-1 text-brand-meta text-text-muted">
                     The address, city and time zone are the venue&apos;s. Change them on the venue
                     and this cinema follows.
                   </p>
@@ -508,7 +508,7 @@ export default function CinemaDetailPage() {
           {ownLocation ? (
             <div className="space-y-3 rounded-md border border-border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-caption font-medium text-text-secondary">
+                <p className="text-brand-meta font-medium text-text-secondary">
                   Map location (optional)
                 </p>
                 <a
@@ -517,7 +517,7 @@ export default function CinemaDetailPage() {
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-caption font-medium text-action-primary underline underline-offset-2"
+                  className="text-brand-meta font-medium text-action-primary underline underline-offset-2"
                 >
                   Find this venue on a map
                 </a>
@@ -537,7 +537,7 @@ export default function CinemaDetailPage() {
                   setField('longitude', String(found.longitude));
                 }}
               />
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
                   id="latitude"
                   label="Latitude"
@@ -560,7 +560,7 @@ export default function CinemaDetailPage() {
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-block text-caption font-medium text-action-primary underline underline-offset-2"
+                  className="inline-block text-brand-meta font-medium text-action-primary underline underline-offset-2"
                 >
                   Check this pin on a map
                 </a>
@@ -711,7 +711,7 @@ export default function CinemaDetailPage() {
         {statusTarget ? (
           <div className="space-y-4">
             <div>
-              <label htmlFor="screen-status" className="mb-1 block text-sm font-medium">
+              <label htmlFor="screen-status" className="mb-1 block text-brand-ui font-medium">
                 New status
               </label>
               <Select
@@ -726,7 +726,7 @@ export default function CinemaDetailPage() {
             </div>
 
             {(statusTarget.futureShowsRequiringAttention ?? 0) > 0 && nextStatus !== 'ACTIVE' ? (
-              <p className="rounded-md bg-status-warning/10 p-3 text-sm" role="alert">
+              <p className="rounded-md bg-status-warning/10 p-3 text-brand-ui" role="alert">
                 <strong>
                   {statusTarget.name} has {statusTarget.futureShowsRequiringAttention} future show
                   {statusTarget.futureShowsRequiringAttention === 1 ? '' : 's'}.
@@ -736,14 +736,17 @@ export default function CinemaDetailPage() {
               </p>
             ) : null}
 
-            <ul className="list-disc space-y-1 pl-5 text-sm text-text-secondary">
+            <ul className="list-disc space-y-1 pl-5 text-brand-ui text-text-secondary">
               {STATUS_EFFECT[nextStatus].map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
 
             <div>
-              <label htmlFor="screen-status-reason" className="mb-1 block text-sm font-medium">
+              <label
+                htmlFor="screen-status-reason"
+                className="mb-1 block text-brand-ui font-medium"
+              >
                 Reason (optional)
               </label>
               <Input
@@ -752,7 +755,7 @@ export default function CinemaDetailPage() {
                 onChange={(e) => setStatusReason(e.target.value)}
                 placeholder="e.g. projector replacement"
               />
-              <p className="mt-1 text-caption text-text-muted">Recorded in the audit trail.</p>
+              <p className="mt-1 text-brand-meta text-text-muted">Recorded in the audit trail.</p>
             </div>
           </div>
         ) : null}

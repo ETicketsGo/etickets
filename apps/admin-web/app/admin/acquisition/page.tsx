@@ -94,7 +94,7 @@ function Overview() {
       {overview.isError ? (
         <ErrorState message="We could not load the overview." onRetry={() => overview.refetch()} />
       ) : !o ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {Array.from({ length: 10 }).map((_, i) => (
             <Skeleton key={i} className="h-24" />
           ))}
@@ -102,10 +102,10 @@ function Overview() {
       ) : (
         <>
           <section aria-labelledby="kpi-pipeline" className="space-y-3">
-            <h2 id="kpi-pipeline" className="text-title font-semibold text-text-primary">
+            <h2 id="kpi-pipeline" className="text-brand-title font-semibold text-text-primary">
               Where leads are now
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <Kpi label="Total prospects" value={o.totalProspects} hint="Not archived" />
               <Kpi label="New" value={o.newInWindow} hint="Added in the last 30 days" />
               <Kpi label="Contacted" value={o.currentStage.CONTACTED} />
@@ -124,10 +124,10 @@ function Overview() {
           </section>
 
           <section aria-labelledby="kpi-derived" className="space-y-3">
-            <h2 id="kpi-derived" className="text-title font-semibold text-text-primary">
+            <h2 id="kpi-derived" className="text-brand-title font-semibold text-text-primary">
               Won, from the platform&apos;s own records
             </h2>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Kpi
                 label="Activated (organizer approved)"
                 value={o.derived.activated.numerator}
@@ -144,12 +144,12 @@ function Overview() {
                 hint={`Of ${o.derived.linked.denominator} prospects`}
               />
             </div>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Activated means the linked organizer was approved to sell by the organizer review.
               Marked Activated by hand: {o.currentStage.ACTIVATED}. Logged activities in the last 30
               days: {o.activitiesLoggedInWindow}. {LOGGED_NOT_SENT}
             </p>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Activation rate: <RatioText value={o.derived.activated} of="prospects" />.
             </p>
           </section>
@@ -177,7 +177,10 @@ function Overview() {
         ) : (
           <ul className="divide-y divide-border">
             {mine.data!.data.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
+              <li
+                key={f.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-brand-ui"
+              >
                 <span
                   className={`w-44 shrink-0 tabular-nums ${
                     followUpState(f.dueAt) === 'overdue'

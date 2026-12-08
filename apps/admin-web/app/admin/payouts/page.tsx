@@ -68,7 +68,7 @@ export default function AdminPayouts() {
           <p className="font-medium text-text-primary">
             {p.organization?.name ?? p.organizationId.slice(0, 8)}
           </p>
-          <p className="text-caption text-text-muted">Raised {dateOnly(p.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">Raised {dateOnly(p.createdAt)}</p>
         </div>
       ),
     },
@@ -84,7 +84,7 @@ export default function AdminPayouts() {
       render: (p) => (
         <div className="space-y-0.5">
           <p className="font-semibold">{money(p.netMinor, p.currency)}</p>
-          <p className="text-caption text-text-muted">Gross {money(p.grossMinor, p.currency)}</p>
+          <p className="text-brand-meta text-text-muted">Gross {money(p.grossMinor, p.currency)}</p>
         </div>
       ),
       sortable: true,
@@ -98,7 +98,7 @@ export default function AdminPayouts() {
           <MoneyStatusPill entity="payout" status={p.status} />
           {/* Why "Mark paid" would be refused, before anyone tries (the API re-checks on pay). */}
           {p.hold ? (
-            <p className="max-w-xs text-caption text-status-warning" data-testid="payout-hold">
+            <p className="max-w-xs text-brand-meta text-status-warning" data-testid="payout-hold">
               {p.hold.message}
             </p>
           ) : null}
@@ -125,7 +125,7 @@ export default function AdminPayouts() {
           <div className="text-right">
             <button
               type="button"
-              className="text-caption font-medium text-action-primary hover:underline"
+              className="text-brand-meta font-medium text-action-primary hover:underline"
               onClick={() =>
                 setTermsFor({
                   organizationId: p.organizationId,
@@ -145,7 +145,7 @@ export default function AdminPayouts() {
     const action = payoutRowAction(p, mayExecute);
     if (action === 'MISSING_DUTY') {
       return (
-        <p className="text-right text-caption text-text-muted">
+        <p className="text-right text-brand-meta text-text-muted">
           {missingDutyNote('mark payouts paid', 'PAYOUT_EXECUTE')}
         </p>
       );
@@ -159,7 +159,7 @@ export default function AdminPayouts() {
             </Button>
           ) : (
             // The reason is under the status; nothing here suggests it can be paid yet.
-            <span className="text-caption font-medium text-status-warning">On hold</span>
+            <span className="text-brand-meta font-medium text-status-warning">On hold</span>
           )}
           <Button variant="ghost" size="sm" onClick={() => setFailing(p)}>
             Failed
@@ -170,7 +170,7 @@ export default function AdminPayouts() {
     if (action === 'PAID') {
       return (
         <div className="text-right">
-          <p className="text-caption text-text-secondary">Paid {dateOnly(p.paidAt)}</p>
+          <p className="text-brand-meta text-text-secondary">Paid {dateOnly(p.paidAt)}</p>
           {/* Founder-operated: the verifier also recorded the payment (audited, alerted). */}
           {p.soleOperator ? (
             <p className="mt-0.5" data-testid="payout-sole-operator">
@@ -188,12 +188,12 @@ export default function AdminPayouts() {
           ) : null}
           {/* The reference is what reconciles this row to a bank statement. */}
           {p.paidReference ? (
-            <p className="text-caption text-text-muted">{p.paidReference}</p>
+            <p className="text-brand-meta text-text-muted">{p.paidReference}</p>
           ) : null}
           {mayExecute ? (
             <button
               type="button"
-              className="text-caption text-action-primary hover:underline"
+              className="text-brand-meta text-action-primary hover:underline"
               onClick={() => setFailing(p)}
             >
               Returned by bank
@@ -203,7 +203,9 @@ export default function AdminPayouts() {
       );
     }
     if (action === 'FAILED') {
-      return <span className="text-caption text-status-error">{p.failureReason ?? 'Failed'}</span>;
+      return (
+        <span className="text-brand-meta text-status-error">{p.failureReason ?? 'Failed'}</span>
+      );
     }
     return <span className="text-text-muted">—</span>;
   }
@@ -227,7 +229,7 @@ export default function AdminPayouts() {
         title="Payouts"
         action={<Badge tone="neutral">{filtered.length.toLocaleString()} matching</Badge>}
       >
-        <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_220px]">
+        <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-[1fr_220px]">
           <SearchInput
             value={q}
             onChange={(v) => {

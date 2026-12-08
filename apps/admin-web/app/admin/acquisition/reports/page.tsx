@@ -118,8 +118,8 @@ function GroupTable({
   if (rows.length === 0) return <EmptyState compact title="No leads match these filters" />;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] text-left text-sm">
-        <thead className="text-caption text-text-secondary">
+      <table className="w-full min-w-[820px] text-left text-brand-ui">
+        <thead className="text-brand-meta text-text-secondary">
           <tr className="border-b border-border">
             <th className="py-2 pr-3">{keyLabel}</th>
             <th className="py-2 pr-3">Leads</th>
@@ -203,7 +203,7 @@ function Reports() {
 
       <Card padding="md">
         <form
-          className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
           onSubmit={(e) => {
             e.preventDefault();
             setF(draft);
@@ -264,7 +264,7 @@ function Reports() {
               <EmptyState compact title="No leads match these filters" />
             ) : (
               <div className="space-y-4">
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   {d.cohortDefinition} A lead counts at a stage when it reached that stage or a
                   later one. Lost now: {ratioText(d.lost)}.
                 </p>
@@ -276,7 +276,7 @@ function Reports() {
                     return (
                       <li
                         key={s.stage}
-                        className="grid grid-cols-[160px_1fr] items-center gap-3 text-sm sm:grid-cols-[200px_1fr_220px]"
+                        className="grid grid-cols-[160px_1fr] items-center gap-3 text-brand-ui sm:grid-cols-[200px_1fr_220px]"
                       >
                         <span className="text-text-primary">{stageLabel(s.stage)}</span>
                         <span className="h-3 rounded-full bg-background-subtle" aria-hidden>
@@ -285,14 +285,14 @@ function Reports() {
                             style={{ width: `${Math.max(pct, s.reached > 0 ? 2 : 0)}%` }}
                           />
                         </span>
-                        <span className="col-span-2 text-caption text-text-secondary sm:col-span-1">
+                        <span className="col-span-2 text-brand-meta text-text-secondary sm:col-span-1">
                           <RatioText value={s.ofCohort} of="leads" />
                         </span>
                       </li>
                     );
                   })}
                 </ol>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Kpi
                     label="Activated (organizer approved)"
                     value={ratioText(d.derived.activated, 'leads')}
@@ -311,8 +311,8 @@ function Reports() {
       <Section title="Conversion by stage" filters={filters}>
         <Loadable q={funnel}>
           {(d) => (
-            <table className="w-full text-left text-sm">
-              <thead className="text-caption text-text-secondary">
+            <table className="w-full text-left text-brand-ui">
+              <thead className="text-brand-meta text-text-secondary">
                 <tr className="border-b border-border">
                   <th className="py-2 pr-3">From</th>
                   <th className="py-2 pr-3">To</th>
@@ -353,7 +353,7 @@ function Reports() {
         <Loadable q={conversion}>
           {(d) => (
             <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Kpi label="Reached onboarding" value={d.onboarding.reached} />
                 <Kpi
                   label="Of those, linked to an account"
@@ -370,7 +370,7 @@ function Reports() {
                   }
                 />
               </div>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Linked leads approved: {ratioText(d.firstEvent.approved)}. Marked Activated by hand:{' '}
                 {d.manualStage.activated}
                 {d.manualStage.activatedButNotApprovedNow > 0 &&
@@ -384,7 +384,7 @@ function Reports() {
 
       <Section title="Logged activity" csv="activity" filters={{ ...filters, bucket }}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-caption text-text-muted">{LOGGED_NOT_SENT}</p>
+          <p className="text-brand-meta text-text-muted">{LOGGED_NOT_SENT}</p>
           <SegmentedControl<'week' | 'month'>
             label="Group by"
             value={bucket}
@@ -401,8 +401,8 @@ function Reports() {
               <EmptyState compact title="No activity logged in this period" />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-left text-sm">
-                  <thead className="text-caption text-text-secondary">
+                <table className="w-full min-w-[640px] text-left text-brand-ui">
+                  <thead className="text-brand-meta text-text-secondary">
                     <tr className="border-b border-border">
                       <th className="py-2 pr-3">{d.bucket === 'week' ? 'Week of' : 'Month of'}</th>
                       <th className="py-2 pr-3">Logged</th>
@@ -437,9 +437,9 @@ function Reports() {
         <Loadable q={aging}>
           {(d) => (
             <div className="space-y-2">
-              <p className="text-caption text-text-muted">{d.definition}</p>
-              <table className="w-full text-left text-sm">
-                <thead className="text-caption text-text-secondary">
+              <p className="text-brand-meta text-text-muted">{d.definition}</p>
+              <table className="w-full text-left text-brand-ui">
+                <thead className="text-brand-meta text-text-secondary">
                   <tr className="border-b border-border">
                     <th className="py-2 pr-3">Stage</th>
                     <th className="py-2 pr-3">Leads</th>

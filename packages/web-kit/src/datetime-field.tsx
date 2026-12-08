@@ -36,10 +36,10 @@ import {
  */
 
 const inputClass =
-  'rounded-md border border-border bg-background-surface px-3 py-2 text-[0.9375rem] text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60';
+  'rounded-md border border-border bg-background-surface px-3 py-2 text-brand-control text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-60';
 
 const chipClass =
-  'rounded-full border border-border px-2.5 py-1 text-caption text-text-secondary transition-colors hover:bg-background-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+  'rounded-full border border-border px-2.5 py-1 text-brand-meta text-text-secondary transition-colors hover:bg-background-subtle hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
 export function DateTimeField({
   id,
@@ -136,7 +136,9 @@ export function DateTimeField({
       once; each control says only what it contributes to the answer.
     */
     <fieldset className="space-y-1.5 border-0 p-0">
-      <legend className="mb-1.5 block text-caption font-medium text-text-secondary">{label}</legend>
+      <legend className="mb-1.5 block text-brand-meta font-medium text-text-secondary">
+        {label}
+      </legend>
 
       <div className="flex flex-wrap gap-2">
         <input
@@ -195,7 +197,7 @@ export function DateTimeField({
 
       {(shortcuts.length > 0 || !offList) && !disabled ? (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          {relativeTo ? <span className="text-caption text-text-muted">Runs for</span> : null}
+          {relativeTo ? <span className="text-brand-meta text-text-muted">Runs for</span> : null}
           {shortcuts.map((s) => (
             <button
               key={s.label}
@@ -212,7 +214,7 @@ export function DateTimeField({
               aria-expanded={exactOpen}
               aria-controls={exactOpen ? exactId : undefined}
               onClick={() => setExactOpen((open) => !open)}
-              className="rounded px-1 text-caption font-medium text-action-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="rounded px-1 text-brand-meta font-medium text-action-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Other time
             </button>
@@ -226,14 +228,14 @@ export function DateTimeField({
         words rather than discovering it when nobody turns up.
       */}
       {described ? (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           {described}
           {timeZoneLabel ? ` · ${timeZoneLabel}` : ''}
         </p>
       ) : null}
 
       {error ? (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           {error}
         </p>
       ) : null}

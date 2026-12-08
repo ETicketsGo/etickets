@@ -213,15 +213,15 @@ export function Showtimes({
                         : 'bg-background-subtle text-text-primary'
                     }`}
                   >
-                    <span className="text-[0.625rem] font-semibold uppercase tracking-wide opacity-80">
+                    <span className="text-brand-badge uppercase opacity-80">
                       {WEEKDAY.format(d)}
                     </span>
-                    <span className="mt-0.5 font-display text-[1.0625rem] font-bold tabular-nums">
+                    <span className="mt-0.5 font-brand-text text-brand-title tabular-nums">
                       {d.getUTCDate()}
                     </span>
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2 font-display text-[0.9375rem] font-bold text-text-primary">
+                    <span className="flex flex-wrap items-center gap-2 font-brand-display text-brand-control font-bold text-text-primary">
                       {isToday ? (
                         <>
                           <StatusPill tone="marquee" size="sm">
@@ -233,7 +233,7 @@ export function Showtimes({
                         heading
                       )}
                     </span>
-                    <span className="block text-caption font-normal text-text-muted">
+                    <span className="block text-brand-meta font-normal text-text-muted">
                       {day.shows.length} {day.shows.length === 1 ? 'show' : 'shows'}
                     </span>
                   </span>
@@ -252,19 +252,19 @@ export function Showtimes({
                         className="grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-x-3 gap-y-3 px-4 py-3.5 transition-colors duration-150 hover:bg-background-subtle/60 sm:grid-cols-[4.5rem_minmax(0,1fr)_auto] sm:gap-x-4"
                       >
                         <p className="leading-tight">
-                          <span className="block font-display text-[1.125rem] font-bold tabular-nums text-text-primary">
+                          <span className="block font-brand-text text-brand-title tabular-nums text-text-primary">
                             {formatClock(s.startsAt, zone)}
                           </span>
-                          <span className="text-micro text-text-muted">
+                          <span className="text-brand-label text-text-muted">
                             {zoneShort(s.startsAt, zone)}
                           </span>
                         </p>
                         <div className="min-w-0 space-y-2">
                           <div className="min-w-0">
-                            <p className="break-words text-ui font-semibold text-text-primary">
+                            <p className="break-words text-brand-ui font-semibold text-text-primary">
                               {s.cinemaName ?? 'Unknown cinema'}
                             </p>
-                            <p className="text-caption text-text-muted">
+                            <p className="text-brand-meta text-text-muted">
                               {s.screenName ?? 'No screen'} - ends {formatClock(s.endsAt, zone)}
                             </p>
                           </div>

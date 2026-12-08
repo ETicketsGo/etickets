@@ -61,7 +61,7 @@ export function PlatformFeeCard({
   if (q.isError || !q.data) {
     return (
       <Card title={title} className={className}>
-        <p className="text-sm text-status-error">
+        <p className="text-brand-ui text-status-error">
           We could not load the platform fee. {q.error ? errorMessage(q.error) : ''}
         </p>
       </Card>
@@ -79,7 +79,7 @@ export function PlatformFeeCard({
 
   return (
     <Card title={title} className={className}>
-      <div className="space-y-4 text-sm">
+      <div className="space-y-4 text-brand-ui">
         {fee.isFree ? (
           <p className="text-text-secondary">
             Free event. Nothing is paid, so no platform fee or payment processing fee is charged,
@@ -139,7 +139,7 @@ export function PlatformFeeCard({
                   </p>
                 )}
                 {c.feeScheduleVersion && c.source === 'SCHEDULE' && (
-                  <p className="mt-1 text-caption text-text-muted">
+                  <p className="mt-1 text-brand-meta text-text-muted">
                     Schedule {c.feeScheduleVersion}
                   </p>
                 )}
@@ -174,7 +174,7 @@ export function PlatformFeeCard({
           </p>
         )}
 
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           A change applies to new purchases only. Bookings already made keep the fee they were
           charged. Precedence: event, then organizer, then the platform schedule.
         </p>
@@ -209,7 +209,7 @@ export function PlatformFeeCard({
           </div>
         )}
         {access.mayEdit && !fee.isFree && (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Each change shows its effect before you send it, needs a written reason, and goes live
             only when a second administrator approves it.
           </p>
@@ -231,7 +231,7 @@ function PolicyLine({ policy }: { policy: PlatformFeePolicyView }) {
       <Badge tone={STATUS_TONE[policy.effectiveStatus]}>
         {STATUS_LABEL[policy.effectiveStatus]}
       </Badge>
-      <span className="text-caption text-text-muted">
+      <span className="text-brand-meta text-text-muted">
         {currencyScopeLabel(policy.currency)}
         {policy.endsAt ? `, until ${new Date(policy.endsAt).toLocaleDateString('en-GB')}` : ''}
       </span>

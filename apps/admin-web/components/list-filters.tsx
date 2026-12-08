@@ -224,9 +224,9 @@ function EntityPicker({
   if (value) {
     return (
       <div>
-        <p className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary">{label}</p>
+        <p className="mb-1.5 block text-brand-meta font-medium text-text-secondary">{label}</p>
         <div className="flex min-w-0 items-center gap-2 rounded-md border border-border-input bg-background-surface py-1.5 pl-3.5 pr-1.5">
-          <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-text-primary">
+          <span className="min-w-0 flex-1 truncate text-brand-control text-text-primary">
             {valueName ?? <Spinner className="h-4 w-4" />}
           </span>
           <button
@@ -246,7 +246,7 @@ function EntityPicker({
     <div ref={wrapper} className="relative">
       <label
         htmlFor={fieldId}
-        className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary"
+        className="mb-1.5 block text-brand-meta font-medium text-text-secondary"
       >
         {label}
       </label>
@@ -285,7 +285,7 @@ function EntityPicker({
               setOpen(false);
             }
           }}
-          className="w-full rounded-md border border-border-input bg-background-surface py-2.5 pl-10 pr-3.5 text-[0.9375rem] text-text-primary placeholder:text-text-muted transition-[box-shadow,border-color] duration-150 focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
+          className="w-full rounded-md border border-border-input bg-background-surface py-2.5 pl-10 pr-3.5 text-brand-control text-text-primary placeholder:text-text-muted transition-[box-shadow,border-color] duration-150 focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
         />
       </div>
       {open && debounced.length >= 2 && (
@@ -296,17 +296,17 @@ function EntityPicker({
           className="absolute left-0 right-0 z-20 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-background-elevated p-1 shadow-lg"
         >
           {results.isLoading && (
-            <li className="flex items-center gap-2 px-2.5 py-2 text-caption text-text-secondary">
+            <li className="flex items-center gap-2 px-2.5 py-2 text-brand-meta text-text-secondary">
               <Spinner className="h-4 w-4" /> Searching
             </li>
           )}
           {results.isError && (
-            <li className="px-2.5 py-2 text-caption text-status-error">
+            <li className="px-2.5 py-2 text-brand-meta text-status-error">
               We could not search. Try again.
             </li>
           )}
           {!results.isLoading && !results.isError && options.length === 0 && (
-            <li className="px-2.5 py-2 text-caption text-text-secondary">
+            <li className="px-2.5 py-2 text-brand-meta text-text-secondary">
               Nothing matches &quot;{debounced}&quot;.
             </li>
           )}
@@ -319,13 +319,13 @@ function EntityPicker({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(o)}
               onMouseEnter={() => setActive(i)}
-              className={`cursor-pointer rounded-md px-2.5 py-2 text-[0.9375rem] text-text-primary ${
+              className={`cursor-pointer rounded-md px-2.5 py-2 text-brand-control text-text-primary ${
                 i === active ? 'bg-background-subtle' : ''
               }`}
             >
               <span className="block truncate">{o.label}</span>
               {o.hint && (
-                <span className="block truncate text-caption text-text-muted">{o.hint}</span>
+                <span className="block truncate text-brand-meta text-text-muted">{o.hint}</span>
               )}
             </li>
           ))}
@@ -521,13 +521,13 @@ export function FilterBar({
         aria-expanded={openOnPhone}
         aria-controls={gridId}
         onClick={() => setOpenOnPhone((o) => !o)}
-        className="flex w-full items-center justify-between gap-2 rounded-md border border-border-input bg-background-surface px-3.5 py-2.5 text-ui font-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+        className="flex w-full items-center justify-between gap-2 rounded-md border border-border-input bg-background-surface px-3.5 py-2.5 text-brand-ui font-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
       >
         <span className="inline-flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-text-muted" aria-hidden />
           Filters
           {on > 0 && (
-            <span className="rounded-full bg-tint-primary px-2 py-0.5 text-micro font-semibold text-action-primary">
+            <span className="rounded-full bg-tint-primary px-2 py-0.5 text-brand-label font-semibold text-action-primary">
               {on} on
             </span>
           )}
@@ -603,7 +603,7 @@ export function FilterBar({
           the field it made that one cell taller than its row, and every control after it sat out
           of line with the one beside it.
         */}
-        <p className={`text-caption text-text-muted ${openOnPhone ? '' : 'hidden sm:block'}`}>
+        <p className={`text-brand-meta text-text-muted ${openOnPhone ? '' : 'hidden sm:block'}`}>
           {countryHint
             ? `Country: ${countryHint.charAt(0).toLowerCase()}${countryHint.slice(1)} `
             : ''}
@@ -612,7 +612,7 @@ export function FilterBar({
         {filters.active && (
           <div className="flex items-center gap-2">
             {on > 0 && (
-              <span className="rounded-full bg-tint-primary px-2.5 py-0.5 text-micro font-semibold text-action-primary">
+              <span className="rounded-full bg-tint-primary px-2.5 py-0.5 text-brand-label font-semibold text-action-primary">
                 {on} {on === 1 ? 'filter' : 'filters'} on
               </span>
             )}
@@ -686,7 +686,7 @@ export function CurrencyTotals({
   });
   if (!enabled) return null;
   return (
-    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-caption text-text-secondary">
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-brand-meta text-text-secondary">
       <span className="font-medium text-text-primary">
         {resource === 'settlements' ? 'Payable per currency' : 'Total per currency'}
       </span>

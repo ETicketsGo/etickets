@@ -54,7 +54,7 @@ export function WizardSteps({
             <>
               <span
                 aria-hidden="true"
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-caption font-semibold transition-colors ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-brand-meta font-semibold transition-colors ${
                   status === 'error'
                     ? 'bg-tint-error text-status-error ring-2 ring-status-error'
                     : status === 'complete'
@@ -74,7 +74,7 @@ export function WizardSteps({
               </span>
               <span
                 aria-hidden="true"
-                className={`hidden text-center text-caption leading-tight sm:block ${
+                className={`hidden text-center text-brand-meta leading-tight sm:block ${
                   status === 'current'
                     ? 'font-semibold text-text-primary'
                     : status === 'error'
@@ -111,7 +111,7 @@ export function WizardSteps({
           );
         })}
       </ol>
-      <p className="mt-2 text-center text-caption text-text-secondary">
+      <p className="mt-2 text-center text-brand-meta text-text-secondary">
         Step {current + 1} of {steps.length}: {steps[current]?.title}
         {errorCount > 0 &&
           ` - ${errorCount} step${errorCount === 1 ? ' needs' : 's need'} attention`}

@@ -19,7 +19,7 @@ export function ReadMore({ text, className = '' }: { text: string; className?: s
     <div className={className}>
       <p
         id={id}
-        className={`whitespace-pre-line break-words text-[0.9375rem] leading-relaxed text-text-secondary [overflow-wrap:anywhere] ${
+        className={`whitespace-pre-line break-words text-brand-control leading-relaxed text-text-secondary [overflow-wrap:anywhere] ${
           long && !open ? 'line-clamp-5' : ''
         }`}
       >
@@ -31,7 +31,7 @@ export function ReadMore({ text, className = '' }: { text: string; className?: s
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen((o) => !o)}
-          className="mt-1.5 rounded text-[0.875rem] font-medium text-action-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="mt-1.5 rounded text-brand-ui font-medium text-action-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {open ? 'Show less' : 'Read more'}
         </button>

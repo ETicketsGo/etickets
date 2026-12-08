@@ -54,16 +54,16 @@ function Figure({
 }) {
   return (
     <div className="rounded-md border border-border bg-background-surface px-4 py-3">
-      <dt className="text-caption font-medium text-text-secondary">{label}</dt>
+      <dt className="text-brand-meta font-medium text-text-secondary">{label}</dt>
       <dd className="mt-1">
-        <span className="font-display text-title font-bold tabular-nums text-text-primary">
+        <span className="font-brand-text text-brand-title tabular-nums text-text-primary">
           {/*
             Null means the route does not report this concept - not that it is zero. A dash says
             so; a currency figure would state something the server declined to.
           */}
           {amountMinor === null ? '—' : money(amountMinor, currency, undefined, fractionDigits)}
         </span>
-        <span className="mt-0.5 block text-caption font-normal text-text-muted">{hint}</span>
+        <span className="mt-0.5 block text-brand-meta font-normal text-text-muted">{hint}</span>
       </dd>
     </div>
   );
@@ -120,12 +120,12 @@ export function ProviderSettled({ organizationId }: { organizationId: string }) 
             <section key={section.currency} aria-labelledby={`provider-${section.currency}`}>
               <h3
                 id={`provider-${section.currency}`}
-                className="mb-2 text-micro font-semibold uppercase tracking-[0.08em] text-text-muted"
+                className="mb-2 text-brand-eyebrow uppercase text-text-muted"
               >
                 {section.currency}
               </h3>
 
-              <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <Figure
                   label="Yours from these events"
                   amountMinor={section.entitlementMinor}
@@ -162,7 +162,7 @@ export function ProviderSettled({ organizationId }: { organizationId: string }) 
               tell the organizer money left when it has not.
             */}
               {section.refundsMinor !== null && (
-                <p className="mt-2 text-caption text-text-secondary">
+                <p className="mt-2 text-brand-meta text-text-secondary">
                   Refunds recorded against these events:{' '}
                   <span className="font-medium tabular-nums text-text-primary">
                     {money(section.refundsMinor, section.currency, undefined, fractionDigits)}

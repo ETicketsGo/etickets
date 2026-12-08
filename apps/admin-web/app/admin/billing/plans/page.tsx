@@ -128,11 +128,11 @@ export default function BillingPlansPage() {
 
       <p
         role="note"
-        className="rounded-md border border-status-warning/40 bg-tint-warning p-3 text-sm text-text-primary"
+        className="rounded-md border border-status-warning/40 bg-tint-warning p-3 text-brand-ui text-text-primary"
       >
         {BILLING_COPY.provisional}
       </p>
-      {!mayManage && <p className="text-sm text-text-secondary">{BILLING_COPY.readOnly}</p>}
+      {!mayManage && <p className="text-brand-ui text-text-secondary">{BILLING_COPY.readOnly}</p>}
 
       {plans.isError ? (
         <ErrorState message="We could not load the plans." onRetry={() => plans.refetch()} />
@@ -158,7 +158,7 @@ export default function BillingPlansPage() {
             title={
               <span className="flex flex-wrap items-center gap-2">
                 {plan.name}
-                <span className="text-caption font-normal text-text-muted">{plan.code}</span>
+                <span className="text-brand-meta font-normal text-text-muted">{plan.code}</span>
                 {plan.active ? (
                   <Badge tone="success">Active</Badge>
                 ) : (
@@ -180,15 +180,17 @@ export default function BillingPlansPage() {
             }
           >
             {plan.description && (
-              <p className="mb-4 text-sm text-text-secondary">{plan.description}</p>
+              <p className="mb-4 text-brand-ui text-text-secondary">{plan.description}</p>
             )}
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div>
-                <h3 className="mb-2 text-sm font-semibold text-text-primary">What it includes</h3>
+                <h3 className="mb-2 text-brand-ui font-semibold text-text-primary">
+                  What it includes
+                </h3>
                 {plan.entitlements.length === 0 ? (
-                  <p className="text-sm text-text-secondary">Nothing beyond the basics.</p>
+                  <p className="text-brand-ui text-text-secondary">Nothing beyond the basics.</p>
                 ) : (
-                  <ul className="divide-y divide-border text-sm">
+                  <ul className="divide-y divide-border text-brand-ui">
                     {plan.entitlements.map((e) => (
                       <li key={e.id} className="flex justify-between gap-3 py-1.5">
                         <span>{entitlementLabel(e.key)}</span>
@@ -202,7 +204,7 @@ export default function BillingPlansPage() {
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-text-primary">Prices</h3>
+                  <h3 className="text-brand-ui font-semibold text-text-primary">Prices</h3>
                   {mayManage && (
                     <Button
                       size="sm"
@@ -215,10 +217,10 @@ export default function BillingPlansPage() {
                   )}
                 </div>
                 {plan.prices.length === 0 ? (
-                  <p className="text-sm text-text-secondary">No prices set.</p>
+                  <p className="text-brand-ui text-text-secondary">No prices set.</p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
+                    <table className="w-full text-brand-ui">
                       <thead>
                         <tr className="text-left text-text-secondary">
                           <th className="py-1 pr-2 font-medium">Country</th>
@@ -302,7 +304,7 @@ export default function BillingPlansPage() {
               </>
             }
           >
-            <p className="text-sm text-text-secondary">{BILLING_COPY.loadExplains}</p>
+            <p className="text-brand-ui text-text-secondary">{BILLING_COPY.loadExplains}</p>
           </Dialog>
 
           <Dialog
@@ -330,7 +332,7 @@ export default function BillingPlansPage() {
               </>
             }
           >
-            <div className="space-y-3 text-sm text-text-secondary">
+            <div className="space-y-3 text-brand-ui text-text-secondary">
               <p>
                 Finds the Stripe price for each paid USD price by its lookup key (for example
                 etg_pro_usd_month). It links a price only if the amount, currency, interval and tax
@@ -346,7 +348,7 @@ export default function BillingPlansPage() {
                 <option value="test">Test</option>
               </Select>
               {linkResult && (
-                <pre className="whitespace-pre-wrap rounded-md border border-border p-2 text-xs text-text-primary">
+                <pre className="whitespace-pre-wrap rounded-md border border-border p-2 text-brand-label text-text-primary">
                   {linkResult}
                 </pre>
               )}
@@ -390,7 +392,7 @@ export default function BillingPlansPage() {
             }
           >
             {deactivating && (
-              <p className="text-sm text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 Switch off the {INTERVAL_WORDS[deactivating.interval].toLowerCase()} price of{' '}
                 {money(deactivating.amountMinor, deactivating.currency)} in {deactivating.country}?
                 Nobody can choose it after this. It stays on file.
@@ -483,7 +485,7 @@ function PlanDialog({
             value={current.description}
             onChange={(e) => setDraft({ ...current, description: e.target.value })}
           />
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
             <input
               type="checkbox"
               checked={current.active}
@@ -603,7 +605,7 @@ function EntitlementsDialog({
                     onChange={(e) => set(key, { amount: e.target.value })}
                   />
                 ) : (
-                  <label className="flex items-start gap-2 text-sm">
+                  <label className="flex items-start gap-2 text-brand-ui">
                     <input
                       type="checkbox"
                       className="mt-1"
@@ -612,7 +614,9 @@ function EntitlementsDialog({
                     />
                     <span>
                       <span className="font-medium text-text-primary">{def.label}</span>
-                      <span className="block text-caption text-text-muted">{def.description}</span>
+                      <span className="block text-brand-meta text-text-muted">
+                        {def.description}
+                      </span>
                     </span>
                   </label>
                 )}
@@ -700,7 +704,7 @@ function NewPriceDialog({
         </>
       }
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Input
           label="Country"
           maxLength={2}
@@ -823,7 +827,7 @@ function EditPriceDialog({
       }
     >
       {current && price && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             label="Amount"
             inputMode="decimal"

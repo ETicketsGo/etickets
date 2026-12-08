@@ -30,7 +30,7 @@ export function CampaignGateNotice({ gate }: { gate: Exclude<Gate, { kind: 'read
           gate.kind === 'plan' ? (
             <Link
               href="/organizer/billing"
-              className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
             >
               See plans
             </Link>
@@ -56,14 +56,14 @@ export function BarList({
 }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   if (rows.length === 0 || rows.every((r) => r.value === 0)) {
-    return <p className="text-ui text-text-secondary">{emptyText}</p>;
+    return <p className="text-brand-ui text-text-secondary">{emptyText}</p>;
   }
   return (
     <ul className="space-y-2" aria-label={label}>
       {rows.map((r) => (
         <li
           key={r.key}
-          className="grid grid-cols-[minmax(6rem,10rem)_1fr_3rem] items-center gap-3 text-ui"
+          className="grid grid-cols-[minmax(6rem,10rem)_1fr_3rem] items-center gap-3 text-brand-ui"
         >
           <span className="truncate text-text-secondary">{r.label}</span>
           <span className="h-3 rounded-full bg-background-subtle" aria-hidden>
@@ -105,7 +105,7 @@ export function SeriesBars({
       <figcaption className="sr-only">
         {label}: {points.map((p) => `${p.start} ${p.count}`).join(', ')}
       </figcaption>
-      <div className="mt-1 flex justify-between text-caption text-text-muted" aria-hidden>
+      <div className="mt-1 flex justify-between text-brand-meta text-text-muted" aria-hidden>
         <span>{points[0]?.start}</span>
         <span>{points[points.length - 1]?.start}</span>
       </div>
@@ -139,18 +139,18 @@ export function AudienceCounts({ counts }: { counts: AudiencePreview }) {
   ];
   return (
     <div data-testid="audience-counts">
-      <dl className="grid gap-3 sm:grid-cols-4">
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         {rows.map((r) => (
           <div key={r.label} className="rounded-lg border border-border p-3">
-            <dt className="text-caption text-text-secondary">{r.label}</dt>
-            <dd className="mt-1 text-xl font-semibold tabular-nums text-text-primary">
+            <dt className="text-brand-meta text-text-secondary">{r.label}</dt>
+            <dd className="mt-1 font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
               {r.value.toLocaleString()}
             </dd>
-            <dd className="mt-1 text-caption text-text-muted">{r.hint}</dd>
+            <dd className="mt-1 text-brand-meta text-text-muted">{r.hint}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-3 text-ui text-text-secondary">
+      <p className="mt-3 text-brand-ui text-text-secondary">
         {counts.matched.toLocaleString()} people match. Sending uses{' '}
         {counts.estimatedCredits.toLocaleString()}{' '}
         {counts.estimatedCredits === 1 ? 'email' : 'emails'} from your plan.{' '}
@@ -172,7 +172,7 @@ export function AudienceCounts({ counts }: { counts: AudiencePreview }) {
 export function SendingModeNote({ mode }: { mode: CampaignReview['sendingMode'] }) {
   if (mode !== 'SHARED_TRANSACTIONAL') return null;
   return (
-    <p className="text-caption text-text-muted" data-testid="sending-mode-note">
+    <p className="text-brand-meta text-text-muted" data-testid="sending-mode-note">
       Test environment: campaign mail shares some delivery settings with ticket mail here.
     </p>
   );

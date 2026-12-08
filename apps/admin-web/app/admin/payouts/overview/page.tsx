@@ -42,7 +42,7 @@ export default function FinanceOverviewPage() {
         breadcrumbs={[{ label: 'Payouts', href: '/admin/payouts' }, { label: 'Finance overview' }]}
         meta={
           q.data ? (
-            <span className="text-caption text-text-muted">As of {recordedAt(q.data.asOf)}</span>
+            <span className="text-brand-meta text-text-muted">As of {recordedAt(q.data.asOf)}</span>
           ) : undefined
         }
       />
@@ -92,15 +92,15 @@ function CurrencyBlock({ c }: { c: Cur }) {
       className="space-y-3"
       data-testid={`overview-${c.currency}`}
     >
-      <h2 className="text-title font-semibold text-text-primary">
+      <h2 className="text-brand-title font-semibold text-text-primary">
         {c.currency}{' '}
-        <span className="text-caption font-normal text-text-muted">
+        <span className="text-brand-meta font-normal text-text-muted">
           {c.bookings.toLocaleString()} online booking{c.bookings === 1 ? '' : 's'} ·{' '}
           {c.capturedPayments.toLocaleString()} captured payment
           {c.capturedPayments === 1 ? '' : 's'}
         </span>
       </h2>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <MoneySection
           title="What buyers paid"
           lines={[
@@ -162,7 +162,7 @@ function CurrencyBlock({ c }: { c: Cur }) {
         />
       </div>
       {c.failedPayouts || c.openDisputes ? (
-        <p className="text-sm text-status-warning">
+        <p className="text-brand-ui text-status-warning">
           {c.failedPayouts
             ? c.failedPayouts === 1
               ? '1 failed payout: its money is owed again. '
@@ -199,7 +199,7 @@ function TopUnpaid({ rows }: { rows: FinanceOverview['topUnpaid'] }) {
       }
     >
       {rows.length === 0 ? (
-        <p className="text-sm text-text-muted">
+        <p className="text-brand-ui text-text-muted">
           Every organizer&rsquo;s earnings are paid or in a payout.
         </p>
       ) : (
@@ -207,7 +207,7 @@ function TopUnpaid({ rows }: { rows: FinanceOverview['topUnpaid'] }) {
           {rows.map((r) => (
             <li
               key={`${r.organizationId}-${r.currency}`}
-              className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-sm"
+              className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 text-brand-ui"
             >
               <Link
                 href={`/admin/settlements?organizationId=${r.organizationId}`}

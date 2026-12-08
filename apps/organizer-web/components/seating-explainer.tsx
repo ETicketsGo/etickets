@@ -43,10 +43,10 @@ export function SeatingExplainer({ current }: { current?: SeatingStep }) {
       data-testid="seating-explainer"
       className="rounded-lg border border-border bg-background-surface p-4"
     >
-      <h2 id="how-seating-works" className="text-sm font-semibold text-text-primary">
+      <h2 id="how-seating-works" className="text-brand-ui font-semibold text-text-primary">
         How seating works
       </h2>
-      <ol className="mt-3 grid gap-2 sm:grid-cols-5 sm:gap-1">
+      <ol className="mt-3 grid gap-2 grid-cols-1 sm:grid-cols-5 sm:gap-1">
         {STEPS.map((step, i) => {
           const here = step.key === current;
           return (
@@ -57,7 +57,7 @@ export function SeatingExplainer({ current }: { current?: SeatingStep }) {
                   here ? 'border-action-primary bg-tint-primary' : 'border-border'
                 }`}
               >
-                <p className="text-caption font-semibold text-text-primary">
+                <p className="text-brand-meta font-semibold text-text-primary">
                   <span
                     className={`tabular-nums ${here ? 'text-text-primary' : 'text-text-muted'}`}
                   >
@@ -66,7 +66,7 @@ export function SeatingExplainer({ current }: { current?: SeatingStep }) {
                   {step.name}
                 </p>
                 <p
-                  className={`mt-0.5 text-caption leading-snug ${here ? 'text-text-primary' : 'text-text-muted'}`}
+                  className={`mt-0.5 text-brand-meta leading-snug ${here ? 'text-text-primary' : 'text-text-muted'}`}
                 >
                   {step.line}
                 </p>

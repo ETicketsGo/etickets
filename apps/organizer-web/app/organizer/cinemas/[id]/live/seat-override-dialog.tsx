@@ -120,7 +120,7 @@ export function SeatOverrideDialog({
   return (
     <Dialog open onClose={onClose} title={`Seat ${seat.label}`}>
       <div className="space-y-4">
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-brand-ui">
           <dt className="text-text-muted">Status</dt>
           <dd>
             <Badge tone={seat.overrideKind ? OVERRIDE_TONE[seat.overrideKind] : 'neutral'}>
@@ -164,7 +164,7 @@ export function SeatOverrideDialog({
             dialog — and the sold case names the two honest alternatives rather than just
             refusing.
           */
-          <p className="rounded-md bg-background-subtle p-3 text-sm" role="note">
+          <p className="rounded-md bg-background-subtle p-3 text-brand-ui" role="note">
             {seat.status === 'SOLD'
               ? 'This seat has already been sold and cannot be changed. Cancel the show or refund the booking instead.'
               : 'This seat is currently held by a customer. Try again after the hold expires.'}
@@ -173,7 +173,7 @@ export function SeatOverrideDialog({
           <>
             {isBlocked ? null : (
               <div>
-                <label htmlFor="ov-kind" className="mb-1 block text-sm font-medium">
+                <label htmlFor="ov-kind" className="mb-1 block text-brand-ui font-medium">
                   Withdraw because
                 </label>
                 <Select
@@ -192,7 +192,7 @@ export function SeatOverrideDialog({
 
             {!isBlocked && kind === 'HOUSE' ? (
               <div>
-                <label htmlFor="ov-purpose" className="mb-1 block text-sm font-medium">
+                <label htmlFor="ov-purpose" className="mb-1 block text-brand-ui font-medium">
                   House seat purpose
                 </label>
                 <Select
@@ -211,7 +211,7 @@ export function SeatOverrideDialog({
 
             {!isBlocked && kind === 'MAINTENANCE' ? (
               <div>
-                <label htmlFor="ov-expiry" className="mb-1 block text-sm font-medium">
+                <label htmlFor="ov-expiry" className="mb-1 block text-brand-ui font-medium">
                   Return to sale at (optional, cinema time)
                 </label>
                 <Input
@@ -224,7 +224,7 @@ export function SeatOverrideDialog({
                   Precise about what expiry does. An operator must not read this as a promise
                   that a seat somebody has since bought will be taken back off them.
                 */}
-                <p className="mt-1 text-caption text-text-muted">
+                <p className="mt-1 text-brand-meta text-text-muted">
                   Expiry automatically returns the seat to service if it is still safe to do so. A
                   seat that has been sold or is being checked out is never disturbed.
                 </p>
@@ -232,7 +232,7 @@ export function SeatOverrideDialog({
             ) : null}
 
             <div>
-              <label htmlFor="ov-reason" className="mb-1 block text-sm font-medium">
+              <label htmlFor="ov-reason" className="mb-1 block text-brand-ui font-medium">
                 Reason <span aria-hidden>*</span>
                 <span className="sr-only">(required)</span>
               </label>
@@ -247,7 +247,7 @@ export function SeatOverrideDialog({
             </div>
 
             {isBlocked && seat.overrideKind === 'EMERGENCY' ? (
-              <label className="flex items-start gap-2 rounded-md bg-status-error/10 p-3 text-sm">
+              <label className="flex items-start gap-2 rounded-md bg-status-error/10 p-3 text-brand-ui">
                 <input
                   type="checkbox"
                   className="mt-1"
@@ -264,7 +264,7 @@ export function SeatOverrideDialog({
 
         {error ? (
           // role=alert so a refusal is announced, not only painted.
-          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
             {error}
           </p>
         ) : null}

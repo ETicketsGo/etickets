@@ -91,14 +91,14 @@ export default function HandoffPage() {
           {state.kind === 'working' ? (
             <div role="status" className="flex flex-col items-center gap-3 py-2">
               <Spinner />
-              <p className="text-[0.9375rem] text-text-muted">Signing you in to the console.</p>
+              <p className="text-brand-control text-text-muted">Signing you in to the console.</p>
             </div>
           ) : (
             <>
               <p
                 role="alert"
                 data-testid="handoff-failed"
-                className="text-[0.9375rem] text-text-primary"
+                className="text-brand-control text-text-primary"
               >
                 {state.message}
               </p>

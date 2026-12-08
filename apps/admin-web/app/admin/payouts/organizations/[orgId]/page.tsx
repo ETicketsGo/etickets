@@ -67,7 +67,7 @@ function OrganizerPayoutView({ data }: { data: PayoutDeskOrganization }) {
       />
       {data.rows.length === 0 ? (
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {name} is not owed anything right now: every online sale is paid out.
           </p>
         </Card>
@@ -141,14 +141,14 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
 
   return (
     <section className="space-y-4" aria-label={`${cur} payouts`} data-testid={`desk-${cur}`}>
-      <h2 className="text-title font-semibold text-text-primary">
+      <h2 className="text-brand-title font-semibold text-text-primary">
         {cur}{' '}
-        <span className="text-caption font-normal text-text-muted">
+        <span className="text-brand-meta font-normal text-text-muted">
           {r.bookings.toLocaleString()} online booking{r.bookings === 1 ? '' : 's'}
         </span>
       </h2>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <MoneySection
           title="What buyers paid"
           lines={[
@@ -236,65 +236,65 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
         }
       >
         {funds.data ? (
-          <div className="space-y-2 text-sm" data-testid={`desk-funds-${cur}`}>
-            <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-3">
+          <div className="space-y-2 text-brand-ui" data-testid={`desk-funds-${cur}`}>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-3">
               <div>
-                <dt className="text-caption text-text-muted">Received by the platform</dt>
+                <dt className="text-brand-meta text-text-muted">Received by the platform</dt>
                 <dd className="font-semibold tabular-nums text-text-primary">
                   {money(funds.data.settledMinor, cur)}
                 </dd>
               </div>
               <div>
-                <dt className="text-caption text-text-muted">Pending with the provider</dt>
+                <dt className="text-brand-meta text-text-muted">Pending with the provider</dt>
                 <dd className="font-semibold tabular-nums text-text-primary">
                   {money(funds.data.pendingMinor, cur)}
                 </dd>
               </div>
               <div>
-                <dt className="text-caption text-text-muted">Not confirmed</dt>
+                <dt className="text-brand-meta text-text-muted">Not confirmed</dt>
                 <dd className="font-semibold tabular-nums text-text-primary">
                   {money(funds.data.unknownMinor, cur)}
                 </dd>
               </div>
             </dl>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               What buyers paid for this organizer&rsquo;s unpaid bookings, including fees, as the
               provider reports it. Checked {recordedAt(funds.data.checkedAt)}.
               {funds.data.notes.length ? ` ${funds.data.notes.join(' ')}` : ''}
             </p>
           </div>
         ) : funds.isError ? (
-          <p className="text-sm text-status-error">{errorMessage(funds.error)}</p>
+          <p className="text-brand-ui text-status-error">{errorMessage(funds.error)}</p>
         ) : r.lastFundsCheck ? (
-          <div className="space-y-2 text-sm" data-testid={`desk-funds-last-${cur}`}>
-            <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-3">
+          <div className="space-y-2 text-brand-ui" data-testid={`desk-funds-last-${cur}`}>
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-3">
               <div>
-                <dt className="text-caption text-text-muted">Received by the platform</dt>
+                <dt className="text-brand-meta text-text-muted">Received by the platform</dt>
                 <dd className="font-semibold tabular-nums text-text-primary">
                   {money(r.lastFundsCheck.settledMinor, cur)}
                 </dd>
               </div>
               <div>
-                <dt className="text-caption text-text-muted">Pending with the provider</dt>
+                <dt className="text-brand-meta text-text-muted">Pending with the provider</dt>
                 <dd className="font-semibold tabular-nums text-text-primary">
                   {money(r.lastFundsCheck.pendingMinor, cur)}
                 </dd>
               </div>
               <div>
-                <dt className="text-caption text-text-muted">Not confirmed</dt>
+                <dt className="text-brand-meta text-text-muted">Not confirmed</dt>
                 <dd className="font-semibold tabular-nums text-text-primary">
                   {money(r.lastFundsCheck.unknownMinor, cur)}
                 </dd>
               </div>
             </dl>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Last verified {recordedAt(r.lastFundsCheck.checkedAt)}:{' '}
               {r.lastFundsCheck.settledCount} of {r.lastFundsCheck.paymentCount} payments settled.
               Settled payments are kept as evidence; check again for the rest.
             </p>
           </div>
         ) : (
-          <p className="text-sm text-text-muted">
+          <p className="text-brand-ui text-text-muted">
             Ask Razorpay or Stripe whether they have paid the platform for this money yet. A payout
             is prepared and recorded only once they have; what they report as settled is kept as
             evidence.
@@ -306,7 +306,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
         <div className="space-y-4">
           {r.blockers.length > 0 ? (
             <div className="space-y-1">
-              <p className="text-sm font-medium text-text-primary">
+              <p className="text-brand-ui font-medium text-text-primary">
                 {hard.length > 0 ? 'What stops payment' : 'Worth knowing'}
               </p>
               <Blockers items={r.blockers} />
@@ -390,7 +390,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
             </Step>
           </Steps>
           {!open && r.outstandingMinor > 0 ? (
-            <div className="space-y-1 border-t border-border pt-3 text-sm">
+            <div className="space-y-1 border-t border-border pt-3 text-brand-ui">
               <p className="text-text-secondary">
                 Already paid this organizer outside ETicketsGo (UPI, PhonePe, a bank transfer)?
                 Record it against the bookings it covered so they are not paid again. Nothing is
@@ -405,7 +405,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                   Record a payment already made…
                 </ButtonLink>
               ) : (
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   Recording one needs a Super Admin with the payout-execute duty.
                 </p>
               )}
@@ -419,7 +419,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
           <h3 className="font-semibold text-text-primary">Held events</h3>
           {r.heldEvents.map((e) => (
             <div key={e.eventId} className="space-y-1">
-              <p className="text-sm text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 <span className="font-medium text-text-primary">{e.eventTitle}</span>:{' '}
                 {money(e.amountMinor, cur)} payable from {recordedAt(e.payableFrom)}
                 {e.holdDays != null
@@ -455,7 +455,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
           </>
         }
       >
-        <div className="space-y-2 text-sm text-text-secondary">
+        <div className="space-y-2 text-brand-ui text-text-secondary">
           <p>
             This prepares one payout for {data.organization.name} covering every booking that is
             available now. It does <strong className="text-text-primary">not</strong> send money.
@@ -481,13 +481,13 @@ function PayoutHistory({ data }: { data: PayoutDeskOrganization }) {
       }
     >
       {data.payouts.length === 0 ? (
-        <p className="text-sm text-text-muted">No payouts yet.</p>
+        <p className="text-brand-ui text-text-muted">No payouts yet.</p>
       ) : (
         <ul className="divide-y divide-border">
           {data.payouts.map((p) => (
             <li
               key={p.id}
-              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-brand-ui"
             >
               <Link
                 href={`/admin/payouts/${p.id}`}
@@ -519,7 +519,7 @@ function PayoutHistory({ data }: { data: PayoutDeskOrganization }) {
         </ul>
       )}
       {data.accounts.length > 0 ? (
-        <p className="mt-3 text-caption text-text-muted">
+        <p className="mt-3 text-brand-meta text-text-muted">
           Bank accounts:{' '}
           {data.accounts
             .map(
@@ -549,7 +549,7 @@ function EventHolds({ data }: { data: PayoutDeskOrganization }) {
   return (
     <div data-testid="desk-event-holds">
       <Card title="Event holding periods">
-        <ul className="divide-y divide-border text-sm">
+        <ul className="divide-y divide-border text-brand-ui">
           {holds.map((h) => (
             <li
               key={h.eventId}

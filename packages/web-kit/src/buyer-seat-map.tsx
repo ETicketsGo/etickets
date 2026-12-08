@@ -78,13 +78,13 @@ export const SEAT_MAP_LOOK = {
     screen:
       'mx-auto h-1.5 w-[88%] rounded-t-[100%] bg-gradient-to-b from-action-primary/60 to-transparent',
     screenLabel:
-      'mt-1 flex items-center justify-center gap-1.5 text-caption font-medium uppercase tracking-widest text-text-muted',
+      'mt-1 flex items-center justify-center gap-1.5 text-brand-eyebrow uppercase text-text-muted',
     sectionRule: 'mb-2.5 flex items-center gap-2 border-b border-border pb-1.5',
-    sectionName: 'text-caption font-semibold uppercase tracking-wide text-text-secondary',
+    sectionName: 'text-brand-eyebrow uppercase text-text-secondary',
     sectionPrice: 'tabular-nums text-text-primary',
     sectionTier: 'font-medium normal-case tracking-normal text-text-muted',
     rowLabel:
-      'sticky left-0 z-10 shrink-0 bg-background-surface pr-2 text-center text-caption font-medium text-text-muted',
+      'sticky left-0 z-10 shrink-0 bg-background-surface pr-2 text-center text-brand-meta font-medium text-text-muted',
     seat: 'flex shrink-0 items-center justify-center rounded-[0.3125rem] border font-medium tabular-nums leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background-surface motion-safe:transition-colors',
     selected: 'border-action-primary bg-action-primary text-action-primary-foreground',
     available:
@@ -201,7 +201,12 @@ export function BuyerSeatMap({
     spacing exception. A room wider than the screen then pans inside its own box, as it already
     does when zoomed in. The organizer's preview keeps its fit-to-box behaviour.
   */
-  const minSeat = appearance === 'stage' ? 24 : 0;
+  /*
+    28px rather than 24 (2026-12-08): the seat number inside is 43% of the seat, so 28px is the
+    smallest seat whose number reaches the 12px floor (docs/design/RESPONSIVE-FOUNDATION.md,
+    phase 5). At 24px it was 9px, which nobody could read on a phone.
+  */
+  const minSeat = appearance === 'stage' ? 28 : 0;
   const fitted = width > 0 ? clamp((width - 48) / (span * 1.24), Math.max(22, minSeat), 32) : 28;
   const size = Math.max(minSeat, Math.round(fitted * ZOOM_STEPS[zoom]));
   // Zooming out further would not change anything once the floor is reached.
@@ -209,6 +214,14 @@ export function BuyerSeatMap({
   const gap = Math.max(3, Math.round(size * 0.22));
   const step = size + gap;
   const gutter = Math.max(28, Math.round(size * 1.15));
+  /*
+    The seat number: 43% of the seat, never under 12px. A seat too small for that (the
+    organizer's fitted preview of a big room) shows no number, like a printed plan; its name is
+    still on the button for assistive technology and in the tooltip, and zooming in brings the
+    numbers back.
+  */
+  const numberPx = Math.round(size * 0.43);
+  const showNumbers = numberPx >= 12;
 
   const seatRefs = useRef(new Map<string, HTMLButtonElement>());
   const [active, setActive] = useState<string | null>(null);
@@ -415,7 +428,7 @@ export function BuyerSeatMap({
                                     width: size,
                                     height: size,
                                     marginLeft: offset,
-                                    fontSize: Math.max(9, Math.round(size * 0.37)),
+                                    fontSize: numberPx,
                                   }}
                                   className={`${look.seat} ${state}`}
                                 >
@@ -430,9 +443,9 @@ export function BuyerSeatMap({
                                         aria-hidden
                                         style={{ width: size * 0.55, height: size * 0.55 }}
                                       />
-                                    ) : (
+                                    ) : showNumbers ? (
                                       seat.label.replace(/^[A-Za-z]+/, '')
-                                    )
+                                    ) : null
                                   ) : null}
                                 </button>
                               );

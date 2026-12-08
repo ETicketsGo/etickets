@@ -20,12 +20,12 @@ import { SalePill } from './sale-pill';
 import { SeatPreview } from './seat-preview';
 
 const LINK =
-  'inline-flex items-center gap-1.5 rounded-sm text-ui font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'inline-flex items-center gap-1.5 rounded-sm text-brand-ui font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-2.5">
-      <h3 id={id} className="text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
+      <h3 id={id} className="text-brand-eyebrow uppercase text-text-muted">
         {title}
       </h3>
       {children}
@@ -117,28 +117,28 @@ export function ShowQuickLook({
             <Button onClick={() => onEdit(show)} className="w-full">
               Edit, pause or cancel this show
             </Button>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Move it, change its prices, stop selling for a while, or cancel it. Each change asks
               before it is made.
             </p>
           </div>
         ) : (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             This show has {show.status === 'CANCELLED' ? 'been cancelled' : 'started'}, so it can no
             longer be changed here.
           </p>
         )
       }
     >
-      <div className="space-y-6 text-ui">
+      <div className="space-y-6 text-brand-ui">
         <section className="rounded-lg border border-border bg-background-subtle/60 p-4">
-          <p className="text-caption text-text-secondary">
+          <p className="text-brand-meta text-text-secondary">
             {show.cinemaName ?? 'Unknown cinema'} - {show.screenName ?? 'No screen'}
           </p>
-          <p className="mt-1 font-display text-[1.375rem] font-bold leading-tight tabular-nums text-text-primary">
+          <p className="mt-1 font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
             {formatClock(show.startsAt, zone)} to {formatClock(show.endsAt, zone)}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {zone ? `${zoneShort(show.startsAt, zone)}, cinema time` : 'your time'}
           </p>
           <div className="mt-3">
@@ -178,7 +178,7 @@ export function ShowQuickLook({
             <table className="w-full text-left">
               <caption className="sr-only">Price per seat category</caption>
               <thead>
-                <tr className="text-caption text-text-muted">
+                <tr className="text-brand-meta text-text-muted">
                   <th scope="col" className="pb-1.5 font-medium">
                     Category
                   </th>
@@ -227,7 +227,7 @@ export function ShowQuickLook({
               <IconTile icon={Scale} tone={rules.blocksPublishing ? 'rose' : 'amber'} size="sm" />
               <div className="min-w-0 space-y-1">
                 <p className="text-text-primary">{rules.summary}</p>
-                <dl className="space-y-0.5 text-caption text-text-secondary">
+                <dl className="space-y-0.5 text-brand-meta text-text-secondary">
                   {rules.maxTicketPriceMinor != null ? (
                     <div className="flex flex-wrap gap-x-1">
                       <dt>Maximum ticket price:</dt>
@@ -243,7 +243,7 @@ export function ShowQuickLook({
                     </div>
                   ) : null}
                 </dl>
-                <p className="text-micro text-text-muted">
+                <p className="text-brand-label text-text-muted">
                   Read only. Checkout and publishing apply these rules themselves.
                 </p>
               </div>

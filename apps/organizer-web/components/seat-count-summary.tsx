@@ -31,7 +31,7 @@ export function SeatCountSummary({
   ];
   if (compact) {
     return (
-      <p data-testid="seat-reconciliation" className="text-caption text-text-muted">
+      <p data-testid="seat-reconciliation" className="text-brand-meta text-text-muted">
         <strong className="tabular-nums text-text-primary" data-testid="reconciled-bookable">
           {counts.bookable.toLocaleString()}
         </strong>{' '}
@@ -45,14 +45,14 @@ export function SeatCountSummary({
       data-testid="seat-reconciliation"
       className="rounded-md border border-border bg-background-subtle/40 p-3"
     >
-      <p className="text-[0.9375rem] text-text-primary">
+      <p className="text-brand-control text-text-primary">
         Buyers can book{' '}
         <strong className="tabular-nums" data-testid="reconciled-bookable">
           {counts.bookable.toLocaleString()}
         </strong>{' '}
         seat{counts.bookable === 1 ? '' : 's'}.
       </p>
-      <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-caption sm:grid-cols-4">
+      <dl className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] gap-x-4 gap-y-1 text-brand-meta sm:grid-cols-4">
         {items.map((item) => (
           <div key={item.testid}>
             <dt className="text-text-muted">{item.label}</dt>

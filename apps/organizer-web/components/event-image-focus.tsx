@@ -110,10 +110,10 @@ export function EventImageFocus({
   return (
     <section className="space-y-3 rounded-md border border-border p-3" aria-labelledby="focus-h">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id="focus-h" className="text-sm font-medium text-text-primary">
+        <h3 id="focus-h" className="text-brand-ui font-medium text-text-primary">
           Focus point
         </h3>
-        <span className="text-caption text-text-muted" aria-live="polite">
+        <span className="text-brand-meta text-text-muted" aria-live="polite">
           {saving ? 'Saving...' : ''}
         </span>
       </div>
@@ -126,7 +126,7 @@ export function EventImageFocus({
               type="button"
               aria-pressed={option.id === image.id}
               onClick={() => setSelectedId(option.id)}
-              className={`rounded-md border px-2 py-1 text-caption font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              className={`rounded-md border px-2 py-1 text-brand-meta font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                 option.id === image.id
                   ? 'border-action-primary bg-tint-primary text-text-primary'
                   : 'border-border text-text-secondary hover:bg-background-subtle'
@@ -138,12 +138,12 @@ export function EventImageFocus({
         </div>
       )}
 
-      <p id="focus-hint" className="text-caption text-text-muted">
+      <p id="focus-hint" className="text-brand-meta text-text-muted">
         Click the part of the picture that must always show, such as a face or the title. Cards and
         the event page banner are cut around it. Arrow keys move it too.
       </p>
 
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex items-center justify-center rounded-md bg-background-subtle p-2">
           <button
             type="button"
@@ -191,7 +191,9 @@ export function EventImageFocus({
                 style={{ objectPosition: position(EVENT_IMAGE_ASPECT.card) }}
               />
             </div>
-            <figcaption className="text-caption text-text-muted">Card on browse pages</figcaption>
+            <figcaption className="text-brand-meta text-text-muted">
+              Card on browse pages
+            </figcaption>
           </figure>
           <figure className="space-y-1">
             <div
@@ -206,7 +208,7 @@ export function EventImageFocus({
                 style={{ objectPosition: position(EVENT_IMAGE_ASPECT.banner) }}
               />
             </div>
-            <figcaption className="text-caption text-text-muted">
+            <figcaption className="text-brand-meta text-text-muted">
               Banner on the event page. Buyers can also open the whole picture.
             </figcaption>
           </figure>
@@ -214,7 +216,7 @@ export function EventImageFocus({
             <button
               type="button"
               onClick={() => move(CENTRE_FOCAL_POINT)}
-              className="text-caption font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="text-brand-meta font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               Reset to the middle
             </button>
@@ -222,7 +224,7 @@ export function EventImageFocus({
         </div>
       </div>
       {error && (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           {error}
         </p>
       )}

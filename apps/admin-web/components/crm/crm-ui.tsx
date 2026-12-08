@@ -73,7 +73,7 @@ export function NoTeamNotice({ me }: { me: CrmMe | undefined }) {
   return (
     <div
       role="status"
-      className="rounded-lg border border-status-warning/30 bg-status-warning/5 p-4 text-sm text-text-secondary"
+      className="rounded-lg border border-status-warning/30 bg-status-warning/5 p-4 text-brand-ui text-text-secondary"
     >
       You are not on an acquisition team yet, so there are no leads to show. Ask your manager or a
       super admin to add you to the India or USA team.
@@ -108,7 +108,7 @@ export function DuplicateList({ matches }: { matches: CrmDuplicateMatch[] }) {
   return (
     <div
       role="alert"
-      className="space-y-2 rounded-lg border border-status-warning/30 bg-status-warning/5 p-3 text-sm"
+      className="space-y-2 rounded-lg border border-status-warning/30 bg-status-warning/5 p-3 text-brand-ui"
     >
       <p className="font-medium text-text-primary">
         This looks like a prospect already in the CRM.
@@ -276,7 +276,7 @@ export function QuickLeadDialog({ open, onClose }: { open: boolean; onClose: () 
             error={fieldErrors.organizationName}
             autoFocus
           />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Contact name"
               value={form.contactName}
@@ -335,7 +335,7 @@ export function QuickLeadDialog({ open, onClose }: { open: boolean; onClose: () 
           />
           <DuplicateList matches={matches} />
           {matches.length > 0 && !managesTeam && (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               If it really is a different organization, ask your manager to add it.
             </p>
           )}
@@ -349,9 +349,11 @@ export function QuickLeadDialog({ open, onClose }: { open: boolean; onClose: () 
 export function Kpi({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
     <div className="rounded-lg border border-border bg-background-surface p-4 shadow-sm">
-      <p className="text-caption font-medium text-text-secondary">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-text-primary">{value}</p>
-      {hint && <p className="mt-1 text-caption text-text-muted">{hint}</p>}
+      <p className="text-brand-meta font-medium text-text-secondary">{label}</p>
+      <p className="mt-1 font-brand-text text-brand-figure tabular-nums text-text-primary">
+        {value}
+      </p>
+      {hint && <p className="mt-1 text-brand-meta text-text-muted">{hint}</p>}
     </div>
   );
 }

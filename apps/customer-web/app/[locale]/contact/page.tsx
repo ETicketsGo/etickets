@@ -129,7 +129,7 @@ export default async function ContactPage({ searchParams }: Pick<ContactProps, '
             {(CHANNELS.length > 0 || FACTS.length > 0) && (
               <div className="space-y-6">
                 {CHANNELS.length > 0 && (
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {CHANNELS.map((c) => (
                       <div
                         key={c.title}

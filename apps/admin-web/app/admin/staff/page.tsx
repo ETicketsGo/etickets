@@ -216,12 +216,15 @@ export default function StaffPage() {
                   <p className="font-medium text-text-primary">
                     {person.fullName}
                     {person.isSuperAdmin ? (
-                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-tint-primary px-2 py-0.5 text-caption font-medium text-action-primary">
+                      <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-tint-primary px-2 py-0.5 text-brand-meta font-medium text-action-primary">
                         <ShieldCheck className="h-3 w-3" /> Super admin
                       </span>
                     ) : null}
                   </p>
-                  <AccountContact email={person.email} className="text-caption text-text-muted" />
+                  <AccountContact
+                    email={person.email}
+                    className="text-brand-meta text-text-muted"
+                  />
                 </div>
                 {person.isSuperAdmin ? (
                   /*
@@ -230,11 +233,11 @@ export default function StaffPage() {
                     an empty permission list would read as "can do nothing", which is the
                     exact opposite of the truth.
                   */
-                  <span className="text-caption text-text-muted">
+                  <span className="text-brand-meta text-text-muted">
                     Holds every permission. Change this at the database level, deliberately.
                   </span>
                 ) : person.id === me?.id ? (
-                  <span className="text-caption text-text-muted">
+                  <span className="text-brand-meta text-text-muted">
                     These are your own duties. Another member of staff who manages staff can change
                     them.
                   </span>
@@ -263,7 +266,7 @@ export default function StaffPage() {
 
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {person.permissions.length === 0 ? (
-                  <span className="text-caption text-text-muted">
+                  <span className="text-brand-meta text-text-muted">
                     No duties assigned — can sign in and see nothing.
                   </span>
                 ) : (
@@ -271,7 +274,7 @@ export default function StaffPage() {
                     <span
                       key={p}
                       title={dutyWhat(p) ?? undefined}
-                      className={`rounded-full px-2 py-0.5 text-caption ${
+                      className={`rounded-full px-2 py-0.5 text-brand-meta ${
                         RISKY.has(p)
                           ? 'bg-status-warning/10 text-text-primary'
                           : 'bg-background-subtle text-text-secondary'
@@ -298,7 +301,7 @@ export default function StaffPage() {
       >
         {revoking ? (
           <div className="space-y-4">
-            <p className="text-[0.9375rem] text-text-secondary">
+            <p className="text-brand-control text-text-secondary">
               <strong className="text-text-primary">{revoking.fullName}</strong> (
               {accountContactText(revoking.email)}) loses the back-office role and every duty they
               hold, and can no longer use this console. Giving access back means choosing their
@@ -340,7 +343,7 @@ export default function StaffPage() {
               placeholder="Why (optional) — a ticket, an approval, a rota"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full rounded-md border border-border bg-background-surface px-3 py-2 text-[0.9375rem] text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="w-full rounded-md border border-border bg-background-surface px-3 py-2 text-brand-control text-text-primary placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             />
 
             <div className="flex justify-end gap-2">
@@ -362,7 +365,7 @@ export default function StaffPage() {
         description="For someone who lost their phone and their recovery codes."
       >
         <div className="space-y-4">
-          <p className="text-[0.9375rem] text-text-primary">
+          <p className="text-brand-control text-text-primary">
             This removes the authenticator for{' '}
             <strong>
               {accountContactText(resettingMfa?.email) ?? resettingMfa?.fullName ?? 'this person'}
@@ -397,7 +400,7 @@ export default function StaffPage() {
         <div className="space-y-4">
           {inviteSent && (
             <div className="space-y-2 rounded-md border border-border bg-background-canvas p-3">
-              <p className="text-[0.9375rem] text-text-primary">
+              <p className="text-brand-control text-text-primary">
                 {inviteSent.status === 'SENT' ? (
                   <>
                     Invitation sent to <strong>{inviteSent.email}</strong>
@@ -408,7 +411,7 @@ export default function StaffPage() {
                   </>
                 )}
               </p>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 {inviteSent.status === 'SENT'
                   ? 'They open the link in that email, confirm the address with a code and choose a password. It works once and expires in seven days. Their duties are already recorded; the account cannot be used until then.'
                   : 'Email is not working right now, so nobody has the invitation link. The account cannot be used. Try again once email works.'}
@@ -421,7 +424,7 @@ export default function StaffPage() {
               onChange={setSearch}
               placeholder="Find someone by name or email…"
             />
-            <p className="mt-1.5 text-caption text-text-muted">
+            <p className="mt-1.5 text-brand-meta text-text-muted">
               {/*
                 Said out loud, because "add staff" usually means "create an account" and it
                 does not here. The person has to already have signed up — we never set
@@ -441,7 +444,7 @@ export default function StaffPage() {
 
           <div className="space-y-1">
             {search.trim().length < 2 ? (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Type at least two characters to search.
               </p>
             ) : candidatesQ.isLoading ? (
@@ -452,10 +455,10 @@ export default function StaffPage() {
                 and completely unhelpful — it named the obstacle and offered nothing.
               */
               <div className="space-y-2 rounded-md border border-border p-3">
-                <p className="text-caption text-text-muted">Nobody matches “{search}”.</p>
+                <p className="text-brand-meta text-text-muted">Nobody matches “{search}”.</p>
                 {looksLikeEmail ? (
                   <>
-                    <p className="text-[0.9375rem] text-text-primary">
+                    <p className="text-brand-control text-text-primary">
                       Invite <strong>{search.trim()}</strong> instead. They&rsquo;ll get a link to
                       set their own password — you never see it.
                     </p>
@@ -470,13 +473,13 @@ export default function StaffPage() {
                     {selected.size === 0 && (
                       // The duties are the point of the screen; inviting with none would
                       // create a back-office account that can do nothing.
-                      <p className="text-caption text-text-muted">
+                      <p className="text-brand-meta text-text-muted">
                         Choose at least one duty above first.
                       </p>
                     )}
                   </>
                 ) : (
-                  <p className="text-caption text-text-muted">
+                  <p className="text-brand-meta text-text-muted">
                     Search by name, or type a full email address to invite somebody new.
                   </p>
                 )}
@@ -490,18 +493,20 @@ export default function StaffPage() {
                     className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-[0.9375rem] text-text-primary">{u.fullName}</p>
+                      <p className="truncate text-brand-control text-text-primary">{u.fullName}</p>
                       {/* Candidates include customers, and some sign in by phone only. */}
                       <AccountContact
                         email={u.email}
                         phone={u.phone}
-                        className="text-caption text-text-muted"
+                        className="text-brand-meta text-text-muted"
                       />
                     </div>
                     {already ? (
                       // Shown rather than hidden: a person searching for somebody who is
                       // already staff needs to know that, not to wonder why they vanished.
-                      <span className="shrink-0 text-caption text-text-muted">Already staff</span>
+                      <span className="shrink-0 text-brand-meta text-text-muted">
+                        Already staff
+                      </span>
                     ) : (
                       <Button
                         size="sm"
@@ -566,7 +571,7 @@ function DutyChecklist({
         */}
       {(catalogue?.presets ?? []).length > 0 && (
         <div>
-          <p className="mb-2 text-caption font-medium text-text-secondary">Start from</p>
+          <p className="mb-2 text-brand-meta font-medium text-text-secondary">Start from</p>
           <div className="flex flex-wrap gap-2">
             {catalogue!.presets.map((preset) => {
               const active = sameSet(preset.grants);
@@ -577,7 +582,7 @@ function DutyChecklist({
                   title={preset.description}
                   aria-pressed={active}
                   onClick={() => setSelected(new Set(preset.grants))}
-                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                  className={`rounded-md border px-2.5 py-1 text-brand-meta transition-colors ${
                     active
                       ? 'border-action-primary bg-action-primary text-action-primary-foreground'
                       : 'border-border text-text-primary hover:bg-background-subtle'
@@ -593,7 +598,7 @@ function DutyChecklist({
 
       <div className="space-y-2 rounded-md border border-border p-3" data-testid="duty-summary">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-caption font-medium text-text-secondary">
+          <p className="text-brand-meta font-medium text-text-secondary">
             {picked.length === 0
               ? 'No duties chosen yet'
               : `${picked.length} ${picked.length === 1 ? 'duty' : 'duties'} chosen`}
@@ -602,7 +607,7 @@ function DutyChecklist({
             <button
               type="button"
               onClick={() => setSelected(new Set())}
-              className="text-caption text-action-primary hover:underline"
+              className="text-brand-meta text-action-primary hover:underline"
             >
               Clear all
             </button>
@@ -616,7 +621,7 @@ function DutyChecklist({
                 type="button"
                 onClick={() => toggle(p)}
                 aria-label={`Remove ${dutyLabel(p)}`}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-background-subtle px-2 py-0.5 text-caption text-text-primary hover:border-status-error"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-background-subtle px-2 py-0.5 text-brand-meta text-text-primary hover:border-status-error"
               >
                 {dutyLabel(p)}
                 <span aria-hidden="true">×</span>
@@ -636,11 +641,11 @@ function DutyChecklist({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Find a duty, e.g. fee, bank, refund"
-          className="mb-2 w-full rounded-md border border-border bg-background-canvas px-3 py-2 text-[0.9375rem] text-text-primary placeholder:text-text-muted"
+          className="mb-2 w-full rounded-md border border-border bg-background-canvas px-3 py-2 text-brand-control text-text-primary placeholder:text-text-muted"
         />
         <div className="max-h-[45vh] space-y-1.5 overflow-auto pr-1">
           {shown.length === 0 && (
-            <p className="p-1.5 text-caption text-text-muted">No duty matches “{filter}”.</p>
+            <p className="p-1.5 text-brand-meta text-text-muted">No duty matches “{filter}”.</p>
           )}
           {shown.map((permission) => (
             <label
@@ -654,11 +659,13 @@ function DutyChecklist({
                 className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-action-primary"
               />
               <span className="min-w-0">
-                <span className="text-[0.9375rem] text-text-primary">{dutyLabel(permission)}</span>
+                <span className="text-brand-control text-text-primary">
+                  {dutyLabel(permission)}
+                </span>
                 {/* Every duty says what it hands over; the two that are dangerous say it in amber. */}
                 {dutyWhat(permission) && (
                   <span
-                    className={`block text-caption ${
+                    className={`block text-brand-meta ${
                       permission === 'ADMIN_MANAGE' || permission === 'REFUND_APPROVE'
                         ? 'text-status-warning'
                         : 'text-text-muted'

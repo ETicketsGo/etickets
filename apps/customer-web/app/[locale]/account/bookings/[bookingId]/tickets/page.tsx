@@ -605,7 +605,7 @@ export default function BookingTicketsViewer() {
             this person holds an active ticket to a show that has not ended (the server's rule
             for a transfer link). TRANSFER opens the same Share dialog, on "Transfer ownership".
           */}
-          <div className="grid grid-cols-1 gap-3 empty:hidden min-[360px]:grid-cols-2 [&>*:only-child]:col-span-full">
+          <div className="grid grid-cols-1 gap-3 empty:hidden min-[22.5em]:grid-cols-2 [&>*:only-child]:col-span-full">
             <WalletPasses ticketId={current.id} ticketStatus={current.status} variant="pass" />
             {canTransfer && (
               <button type="button" onClick={() => openShare('TRANSFER')} className={PASS_OUTLINE}>

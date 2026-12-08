@@ -119,7 +119,7 @@ export default function LayoutPreviewPage() {
       <div
         role="note"
         data-testid="preview-banner"
-        className="flex items-start gap-2 rounded-md border border-border bg-tint-primary px-3 py-2.5 text-sm text-text-primary"
+        className="flex items-start gap-2 rounded-md border border-border bg-tint-primary px-3 py-2.5 text-brand-ui text-text-primary"
       >
         <Eye className="mt-0.5 h-4 w-4 shrink-0 text-action-primary" aria-hidden />
         <span>
@@ -143,7 +143,7 @@ export default function LayoutPreviewPage() {
           <SeatCountSummary counts={counts} />
 
           <Card title="Ticket categories">
-            <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-text-secondary">
+            <ul className="flex flex-wrap gap-x-5 gap-y-2 text-brand-ui text-text-secondary">
               {data.categories.map((c) => (
                 <li key={c.id} className="flex items-center gap-1.5">
                   <span
@@ -158,7 +158,7 @@ export default function LayoutPreviewPage() {
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="mt-2 text-brand-meta text-text-muted">
               A ticket category is a price, not a place in the room. Status:{' '}
               <Badge tone={data.preview.status === 'PUBLISHED' ? 'success' : 'warning'}>
                 {data.preview.status}
@@ -185,7 +185,7 @@ export default function LayoutPreviewPage() {
               </Card>
               <Card title={activeBlock ? activeBlock.name : 'Seats in a block'}>
                 {!sectionId ? (
-                  <p className="text-sm text-text-muted">
+                  <p className="text-brand-ui text-text-muted">
                     Choose a block on the map to see its seats as a buyer does.
                   </p>
                 ) : blockQ.isPending ? (

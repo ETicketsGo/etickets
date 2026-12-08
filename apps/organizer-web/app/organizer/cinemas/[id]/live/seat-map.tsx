@@ -60,12 +60,14 @@ export function SeatMap({
         <div className="min-w-max space-y-6">
           {map.sections.map((section) => (
             <section key={section.name} aria-label={`${section.name} seating`}>
-              <h3 className="mb-2 text-sm font-semibold text-text-secondary">{section.name}</h3>
+              <h3 className="mb-2 text-brand-ui font-semibold text-text-secondary">
+                {section.name}
+              </h3>
               <div className="space-y-1">
                 {section.rows.map((row) => (
                   <div key={row.label} className="flex items-center gap-1">
                     <span
-                      className="w-6 shrink-0 text-caption font-mono text-text-muted"
+                      className="w-6 shrink-0 text-brand-meta font-mono text-text-muted"
                       aria-hidden
                     >
                       {row.label}
@@ -86,7 +88,7 @@ export function SeatMap({
         </div>
       </div>
 
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         Screen this way ↑ — seats shown are the layout version this show was scheduled against.
       </p>
     </div>
@@ -121,7 +123,7 @@ function SeatButton({
       data-status={seat.status}
       data-override={seat.overrideKind ?? ''}
       data-actionable={actions.block || actions.release ? 'true' : 'false'}
-      className={`h-8 w-8 shrink-0 rounded border text-[0.625rem] font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+      className={`h-8 w-8 shrink-0 rounded border text-brand-label font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
         TONE_CLASS[tone]
       } ${selected ? 'ring-2 ring-action-primary ring-offset-1' : ''}`}
     >
@@ -150,9 +152,9 @@ function Legend() {
   return (
     <div className="flex flex-wrap gap-x-5 gap-y-2" aria-label="Seat map legend">
       {items.map((i) => (
-        <span key={i.tone} className="flex items-center gap-2 text-caption">
+        <span key={i.tone} className="flex items-center gap-2 text-brand-meta">
           <span
-            className={`flex h-5 w-5 items-center justify-center rounded border text-[0.5rem] ${TONE_CLASS[i.tone]}`}
+            className={`flex h-6 w-6 items-center justify-center rounded border text-brand-label ${TONE_CLASS[i.tone]}`}
             aria-hidden
           >
             {TONE_GLYPH[i.tone]}
@@ -160,7 +162,7 @@ function Legend() {
           {i.label}
         </span>
       ))}
-      <span className="flex items-center gap-2 text-caption">
+      <span className="flex items-center gap-2 text-brand-meta">
         <span aria-hidden>♿</span> Wheelchair space
       </span>
     </div>

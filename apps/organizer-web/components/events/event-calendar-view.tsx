@@ -103,7 +103,7 @@ export function EventCalendarView({
   };
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 min-w-0 gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
       <section
         aria-labelledby="events-month-title"
         className="min-w-0 rounded-lg border border-border bg-background-surface p-4 shadow-xs"
@@ -112,7 +112,7 @@ export function EventCalendarView({
           <h2
             id="events-month-title"
             aria-live="polite"
-            className="font-display text-title font-semibold text-text-primary"
+            className="font-brand-display text-brand-title font-semibold text-text-primary"
           >
             {monthTitle(month)}
           </h2>
@@ -143,7 +143,7 @@ export function EventCalendarView({
             </Button>
           </div>
         </div>
-        <p className="mt-0.5 text-caption text-text-muted">
+        <p className="mt-0.5 text-brand-meta text-text-muted">
           {q.isLoading
             ? 'Loading sessions'
             : `${monthCount} session${monthCount === 1 ? '' : 's'} this month`}
@@ -151,7 +151,7 @@ export function EventCalendarView({
 
         <div className="mt-3 grid grid-cols-7 text-center" aria-hidden>
           {WEEKDAYS.map((d) => (
-            <span key={d} className="py-1 text-micro font-medium text-text-muted">
+            <span key={d} className="py-1 text-brand-label font-medium text-text-muted">
               {d}
             </span>
           ))}
@@ -169,7 +169,7 @@ export function EventCalendarView({
             if (!c.inMonth)
               return (
                 <li key={c.date} aria-hidden className="flex h-11 items-start justify-center pt-1">
-                  <span className="text-caption text-text-muted">{c.day}</span>
+                  <span className="text-brand-meta text-text-muted">{c.day}</span>
                 </li>
               );
             return (
@@ -179,7 +179,7 @@ export function EventCalendarView({
                   aria-pressed={isPicked}
                   aria-label={`${dayTitle(c.date)}, ${count === 0 ? 'no sessions' : `${count} session${count === 1 ? '' : 's'}`}${isToday ? ', today' : ''}`}
                   onClick={() => setPicked(c.date)}
-                  className={`flex h-11 w-full max-w-[2.5rem] flex-col items-center justify-start gap-1 rounded-md pt-1 text-caption tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background-surface ${
+                  className={`flex h-11 w-full max-w-[2.5rem] flex-col items-center justify-start gap-1 rounded-md pt-1 text-brand-meta tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background-surface ${
                     isPicked
                       ? 'bg-action-primary font-semibold text-action-primary-foreground'
                       : isToday
@@ -202,13 +202,13 @@ export function EventCalendarView({
           })}
         </ul>
         {q.data?.truncated ? (
-          <p className="mt-2 text-caption text-status-warning">
+          <p className="mt-2 text-brand-meta text-status-warning">
             This month has more sessions than one page shows. The calendar has all of them.
           </p>
         ) : null}
         <Link
           href="/organizer/calendar"
-          className="mt-3 inline-flex items-center gap-1.5 rounded-sm text-caption font-semibold text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-3 inline-flex items-center gap-1.5 rounded-sm text-brand-meta font-semibold text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <CalendarDays className="h-4 w-4" aria-hidden />
           Open the full calendar
@@ -221,7 +221,7 @@ export function EventCalendarView({
       >
         <h2
           id="events-day-title"
-          className="font-display text-title font-semibold text-text-primary"
+          className="font-brand-display text-brand-title font-semibold text-text-primary"
         >
           {selected === todayKey ? 'Today - ' : ''}
           {dayTitle(selected)}
@@ -265,7 +265,7 @@ export function EventCalendarView({
                   >
                     {s.event.title}
                   </Link>
-                  <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-text-secondary">
+                  <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-brand-meta text-text-secondary">
                     <span className="tabular-nums">{timeOf(s)}</span>
                     <span className="flex min-w-0 items-center gap-1">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />

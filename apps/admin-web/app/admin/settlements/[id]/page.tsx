@@ -156,7 +156,7 @@ function SettlementView({
 
       <ExplanationPanel explanation={explanation}>
         {!automatic && detail.automaticTransfers?.reason ? (
-          <p className="text-caption text-text-primary" data-testid="automatic-transfers-off">
+          <p className="text-brand-meta text-text-primary" data-testid="automatic-transfers-off">
             Automatic transfers: off. {detail.automaticTransfers.reason}
           </p>
         ) : null}
@@ -168,7 +168,7 @@ function SettlementView({
 
       <EventHoldCard eventId={detail.eventId} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <MoneySection
           title="What buyers paid"
           description="Collected at checkout. Buyer-paid fees are not the organizer's money and are not taken from it."
@@ -271,7 +271,7 @@ function SettlementView({
       {disagrees && b ? (
         <p
           role="alert"
-          className="rounded-md border border-status-error/30 bg-tint-error px-4 py-3 text-sm text-status-error"
+          className="rounded-md border border-status-error/30 bg-tint-error px-4 py-3 text-brand-ui text-status-error"
         >
           The settlement&rsquo;s stored organizer share ({m(detail.grossSalesMinor)}) does not match
           the bookings it lists ({m(b.organizerNetMinor)}). Check this event in Finance
@@ -288,7 +288,7 @@ function SettlementView({
       <RecordHistory subjects={[`Settlement:${detail.id}`]} title="History" />
 
       <Card title="Technical details">
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-brand-ui sm:grid-cols-2 lg:grid-cols-3">
           {[
             ['Provider', detail.provider ?? '—'],
             ['Settlement id', detail.id],
@@ -299,14 +299,14 @@ function SettlementView({
             ['Stored payable (provider transfer)', m(detail.payableMinor)],
           ].map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <dt className="text-caption text-text-muted">{k}</dt>
-              <dd className="break-words font-mono text-caption text-text-primary [overflow-wrap:anywhere]">
+              <dt className="text-brand-meta text-text-muted">{k}</dt>
+              <dd className="break-words font-mono text-brand-meta text-text-primary [overflow-wrap:anywhere]">
                 {v}
               </dd>
             </div>
           ))}
         </dl>
-        <p className="mt-3 text-caption text-text-muted">
+        <p className="mt-3 text-brand-meta text-text-muted">
           &ldquo;Stored payable&rdquo; is written only when a provider transfer is released, so it
           is 0 until then. It is not what the organizer is owed; that is Net organizer earnings
           above.
@@ -328,7 +328,7 @@ function LedgerPayouts({ detail }: { detail: SettlementDetail }) {
       }
     >
       {rows.length === 0 ? (
-        <p className="text-sm text-text-muted">
+        <p className="text-brand-ui text-text-muted">
           None yet. A payout appears here once the organizer generates a settlement after the
           holding period (or the settlement run raises it automatically).
         </p>
@@ -337,16 +337,16 @@ function LedgerPayouts({ detail }: { detail: SettlementDetail }) {
           {rows.map((p) => (
             <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
-                <p className="text-sm font-medium text-text-primary">
+                <p className="text-brand-ui font-medium text-text-primary">
                   {money(p.allocatedToEventMinor ?? p.netMinor, p.currency)}
                   {p.allocatedToEventMinor !== null && p.allocatedToEventMinor !== p.netMinor ? (
-                    <span className="text-caption font-normal text-text-muted">
+                    <span className="text-brand-meta font-normal text-text-muted">
                       {' '}
                       of a {money(p.netMinor, p.currency)} payout
                     </span>
                   ) : null}
                 </p>
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   Raised {recordedAt(p.createdAt)}
                   {p.paidAt ? ` · paid ${recordedAt(p.paidAt)}` : ''}
                   {p.paidReference ? ` · bank reference ${p.paidReference}` : ''}
@@ -471,7 +471,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
     {
       key: 'booking',
       header: 'Booking',
-      className: 'min-w-[13rem]',
+      className: 'min-w-[min(13rem,100%)]',
       render: (p) => (
         <div className="min-w-0 space-y-0.5">
           {p.booking ? (
@@ -484,14 +484,14 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
           ) : (
             <span className="text-text-muted">No booking</span>
           )}
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {p.paidAt ? recordedAt(p.paidAt) : '—'}
             {p.booking
               ? ` · ${p.booking.ticketCount} ticket${p.booking.ticketCount === 1 ? '' : 's'}`
               : ''}
           </p>
           {p.providerRef ? (
-            <p className="font-mono text-[0.6875rem] text-text-muted [overflow-wrap:anywhere]">
+            <p className="font-mono text-brand-badge text-text-muted [overflow-wrap:anywhere]">
               {p.providerRef}
             </p>
           ) : null}
@@ -533,7 +533,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
         <div className="space-y-0.5 whitespace-nowrap">
           <MoneyStatusPill entity="payment" status={p.status} size="sm" />
           {p.refundedMinor ? (
-            <p className="text-caption tabular-nums text-text-secondary">
+            <p className="text-brand-meta tabular-nums text-text-secondary">
               Refunded {money(p.refundedMinor, cur)}
             </p>
           ) : null}
@@ -551,12 +551,12 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
         </Button>
       }
     >
-      <p className="mb-3 text-caption text-text-muted">
+      <p className="mb-3 text-brand-meta text-text-muted">
         Organizer share is the ticket amount less discounts and organizer-paid fees, before refunds.
         Buyer-paid fees are shown for reference and are not deducted. Refunds come off the earnings
         above at the organizer&rsquo;s share.
       </p>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_15rem_13rem]">
+      <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_15rem_13rem]">
         <SearchInput
           value={search}
           onChange={(v) => {
@@ -674,7 +674,7 @@ function SettlementActions({ detail }: { detail: SettlementDetail }) {
   return (
     <Card title="Actions">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-2 text-sm text-text-secondary">
+        <div className="space-y-2 text-brand-ui text-text-secondary">
           {automatic ? (
             canApprove || canRelease ? (
               <div className="flex flex-wrap gap-2">
@@ -708,7 +708,7 @@ function SettlementActions({ detail }: { detail: SettlementDetail }) {
             <Button variant="danger" onClick={() => setAction('block')}>
               Block settlement…
             </Button>
-            <p className="mt-1 max-w-xs text-caption text-text-muted">
+            <p className="mt-1 max-w-xs text-brand-meta text-text-muted">
               Stops automatic transfers. Does not stop a bank-transfer payout.
             </p>
           </div>
@@ -731,7 +731,7 @@ function SettlementActions({ detail }: { detail: SettlementDetail }) {
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             This asks the payment provider to send the organizer&rsquo;s earnings to their connected
             account. The amount is recomputed at release from earnings, refunds, disputes and any
             reserve.
@@ -766,7 +766,7 @@ function SettlementActions({ detail }: { detail: SettlementDetail }) {
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Blocking stops any automatic transfer of this event&rsquo;s earnings. It does not stop a
             bank-transfer payout from Payouts. The reason is recorded in the audit log.
           </p>

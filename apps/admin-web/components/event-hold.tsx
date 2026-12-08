@@ -86,11 +86,14 @@ export function EventHoldCard({
       {q.isLoading ? (
         <Skeleton className="h-12 w-full" />
       ) : q.isError || !h ? (
-        <p className="text-sm text-text-muted">The holding period could not be loaded.</p>
+        <p className="text-brand-ui text-text-muted">The holding period could not be loaded.</p>
       ) : (
-        <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2" data-testid="event-hold">
+        <dl
+          className="grid grid-cols-1 gap-x-6 gap-y-2 text-brand-ui sm:grid-cols-2"
+          data-testid="event-hold"
+        >
           <div>
-            <dt className="text-caption text-text-muted">Hold</dt>
+            <dt className="text-brand-meta text-text-muted">Hold</dt>
             <dd className="text-text-primary">
               {h.holdDays} {h.holdDays === 1 ? 'day' : 'days'} after the last show{' '}
               <span className="text-text-muted">
@@ -101,14 +104,14 @@ export function EventHoldCard({
             </dd>
           </div>
           <div>
-            <dt className="text-caption text-text-muted">Payable from</dt>
+            <dt className="text-brand-meta text-text-muted">Payable from</dt>
             <dd className="text-text-primary">
               {h.payableFrom ? recordedAt(h.payableFrom) : 'When the last show has a date'}
             </dd>
           </div>
           {h.source === 'event' && h.reason ? (
             <div className="sm:col-span-2">
-              <dt className="text-caption text-text-muted">
+              <dt className="text-brand-meta text-text-muted">
                 {h.earlyRelease ? 'Early release reason' : 'Reason'}
                 {h.setAt ? `, ${recordedAt(h.setAt)}` : ''}
               </dt>
@@ -144,7 +147,7 @@ export function EventHoldCard({
             onChange={(e) => setDays(e.target.value)}
           />
           {early ? (
-            <p className="text-sm text-status-warning" data-testid="early-release-warning">
+            <p className="text-brand-ui text-status-warning" data-testid="early-release-warning">
               Shorter than the platform&rsquo;s {h?.platformHoldDays}-day hold: this is an early
               release. Super admin only, with your authenticator. It does not skip bank
               verification, open disputes or duplicate checks, and the payout is recorded paid only

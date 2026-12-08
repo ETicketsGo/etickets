@@ -30,7 +30,7 @@ import { useRatingText } from './reviews/use-rating-text';
 */
 
 /** The page's side gutters inside a full-width band, matching the header's. */
-export const BRAND_WRAP = 'mx-auto max-w-shell px-4 sm:px-6 lg:px-10';
+export const BRAND_WRAP = 'mx-auto max-w-shell px-gutter';
 
 /**
  * The page on paper, out to the edges of the app shell's column.
@@ -128,7 +128,7 @@ export function FilmCard({
       <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-brand-meta text-brand-ink-2">
         <ContentLabelBadge label={movie.contentLabel} />
         {movie.certificate && (
-          <span className="inline-flex h-5 items-center rounded border border-brand-line-strong px-1.5 text-[0.6875rem] font-semibold text-brand-ink-2">
+          <span className="inline-flex h-5 items-center rounded border border-brand-line-strong px-1.5 text-brand-badge font-semibold text-brand-ink-2">
             {movie.certificate}
           </span>
         )}

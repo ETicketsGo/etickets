@@ -58,7 +58,7 @@ export function OrganizerEventsCard({ organizationId }: { organizationId: string
           >
             {e.title}
           </Link>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {e.category} · {e.venue.city}
           </p>
         </div>
@@ -122,7 +122,7 @@ export function OrganizerEventsCard({ organizationId }: { organizationId: string
               setStatus(t.value);
               setPage(1);
             }}
-            className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+            className={`rounded-full border px-3 py-1 text-brand-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
               status === t.value
                 ? 'border-action-primary bg-tint-primary text-action-primary'
                 : 'border-border text-text-secondary hover:bg-background-subtle'

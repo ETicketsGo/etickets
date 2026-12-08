@@ -25,9 +25,9 @@ export function LegalBusinessInformation() {
         <div
           key={fact.key}
           data-fact={fact.key}
-          className="grid gap-1 px-5 py-4 sm:grid-cols-[12rem_1fr] sm:gap-6"
+          className="grid grid-cols-1 gap-1 px-5 py-4 sm:grid-cols-[12rem_1fr] sm:gap-6"
         >
-          <dt className="text-[0.875rem] font-semibold text-brand-ink">{fact.label}</dt>
+          <dt className="text-brand-ui font-semibold text-brand-ink">{fact.label}</dt>
           <dd className="text-brand-ui leading-relaxed text-brand-ink-2">
             {fact.href ? (
               <a

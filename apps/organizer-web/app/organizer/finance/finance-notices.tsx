@@ -45,7 +45,9 @@ export function FinanceNotices({ organizationId }: { organizationId: string }) {
           <div key={group.currency}>
             {/* Named only when there is more than one, so a single-currency page reads plainly. */}
             {multiCurrency && (
-              <h3 className="mb-1 text-sm font-semibold text-text-primary">{group.currency}</h3>
+              <h3 className="mb-1 text-brand-ui font-semibold text-text-primary">
+                {group.currency}
+              </h3>
             )}
             <ul className="space-y-2">
               {group.notices.map((n) => (
@@ -67,7 +69,9 @@ export function FinanceNotices({ organizationId }: { organizationId: string }) {
                   <StatusPill tone={n.tone === 'attention' ? 'warning' : 'neutral'} size="sm">
                     {n.tone === 'attention' ? 'Needs attention' : 'Note'}
                   </StatusPill>
-                  <span className="min-w-0 flex-1 text-ui text-text-secondary">{n.message}</span>
+                  <span className="min-w-0 flex-1 text-brand-ui text-text-secondary">
+                    {n.message}
+                  </span>
                 </li>
               ))}
             </ul>

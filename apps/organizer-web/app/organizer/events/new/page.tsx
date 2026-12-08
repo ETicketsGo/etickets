@@ -1092,7 +1092,7 @@ function NewEventWizard() {
   const savedAt = lastSaved.current?.at ?? null;
   const saveStatus =
     savedAt !== null ? (
-      <span className="inline-flex items-center gap-1.5 text-caption text-text-muted">
+      <span className="inline-flex items-center gap-1.5 text-brand-meta text-text-muted">
         <CircleCheck aria-hidden="true" className="h-3.5 w-3.5 text-status-success" />
         Draft saved on this device {draftAge(savedAt)}
       </span>
@@ -1119,7 +1119,7 @@ function NewEventWizard() {
             aside={<HowItWorks publishes={happens.submitStatus === 'Published'} />}
           />
           {pickError ? (
-            <p role="alert" className="text-caption text-status-error">
+            <p role="alert" className="text-brand-meta text-status-error">
               Choose the kind of event you are organizing to continue.
             </p>
           ) : null}
@@ -1128,10 +1128,10 @@ function NewEventWizard() {
         {picked !== 'movie' ? (
           <ActionBar>
             {pickedExp ? (
-              <span className="flex min-w-0 items-center gap-2.5 text-caption text-text-secondary">
+              <span className="flex min-w-0 items-center gap-2.5 text-brand-meta text-text-secondary">
                 <span
                   aria-hidden="true"
-                  className={`relative hidden h-9 w-14 shrink-0 overflow-hidden rounded-md min-[400px]:block ${tileClasses(pickedExp.tone)}`}
+                  className={`relative hidden h-9 w-14 shrink-0 overflow-hidden rounded-md min-[25em]:block ${tileClasses(pickedExp.tone)}`}
                 >
                   <ExperienceArt id={pickedExp.id} className="absolute inset-0 h-full w-full" />
                 </span>
@@ -1141,11 +1141,11 @@ function NewEventWizard() {
                 </span>
               </span>
             ) : (
-              <span className="text-caption text-text-muted">Choose one to continue.</span>
+              <span className="text-brand-meta text-text-muted">Choose one to continue.</span>
             )}
             <Button onClick={() => startExperience(picked)} className="ml-auto">
               Continue{' '}
-              <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[360px]:inline" />
+              <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
             </Button>
           </ActionBar>
         ) : null}
@@ -1190,7 +1190,7 @@ function NewEventWizard() {
           */}
           {restoredAt !== null && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background-surface px-4 py-2.5">
-              <p className="text-caption text-text-secondary">
+              <p className="text-brand-meta text-text-secondary">
                 Picked up where you left off. Saved {draftAge(restoredAt)}.
               </p>
               <Button
@@ -1217,21 +1217,21 @@ function NewEventWizard() {
                 <IconTile icon={look.icon} tone={look.tone} size="lg" />
                 <div className="min-w-0">
                   {/* The compact indicator above already says this on a phone. */}
-                  <p className="hidden text-micro font-semibold uppercase tracking-[0.08em] text-text-muted md:block">
+                  <p className="hidden text-brand-eyebrow uppercase text-text-muted md:block">
                     Step {step + 1} of {stepTitles.length}
                   </p>
                   <h2
                     id="step-heading"
                     ref={headingRef}
                     tabIndex={-1}
-                    className="font-display text-title font-bold tracking-tight text-text-primary focus:outline-none sm:text-headline"
+                    className="font-brand-display text-brand-title text-text-primary focus:outline-none sm:text-brand-d3"
                   >
                     {current.title}
                   </h2>
-                  <p className="mt-0.5 text-ui text-text-secondary">{intro}</p>
+                  <p className="mt-0.5 text-brand-ui text-text-secondary">{intro}</p>
                 </div>
               </div>
-              <p className="mt-3 flex items-start gap-1.5 text-caption text-text-muted">
+              <p className="mt-3 flex items-start gap-1.5 text-brand-meta text-text-muted">
                 <Info aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
                 {current.required}
               </p>
@@ -1243,7 +1243,7 @@ function NewEventWizard() {
               {refusedProblems.length > 0 ? (
                 <div
                   role="alert"
-                  className="mt-3 rounded-md border border-status-error/40 bg-tint-error px-3 py-2 text-caption"
+                  className="mt-3 rounded-md border border-status-error/40 bg-tint-error px-3 py-2 text-brand-meta"
                 >
                   <p className="font-semibold text-status-error">
                     {refusedProblems.length === 1
@@ -1262,7 +1262,7 @@ function NewEventWizard() {
             {current.id === 'basics' && (
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background-subtle p-2 pr-3">
-                  <span className="inline-flex min-w-0 items-center gap-3 text-ui text-text-primary">
+                  <span className="inline-flex min-w-0 items-center gap-3 text-brand-ui text-text-primary">
                     <span
                       aria-hidden="true"
                       className={`relative h-10 w-16 shrink-0 overflow-hidden rounded-md ${tileClasses(exp.tone)}`}
@@ -1270,7 +1270,7 @@ function NewEventWizard() {
                       <ExperienceArt id={exp.id} className="absolute inset-0 h-full w-full" />
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-micro font-medium uppercase tracking-[0.08em] text-text-muted">
+                      <span className="block text-brand-eyebrow uppercase text-text-muted">
                         Kind of event
                       </span>
                       <span className="sr-only">: </span>
@@ -1307,7 +1307,7 @@ function NewEventWizard() {
                 */}
                 {exp.categories.length > 1 || exp.allowOther ? (
                   <fieldset>
-                    <legend className="mb-1.5 text-[0.8125rem] font-medium text-text-secondary">
+                    <legend className="mb-1.5 text-brand-meta font-medium text-text-secondary">
                       Category
                     </legend>
                     <div className="flex flex-wrap gap-2">
@@ -1319,7 +1319,7 @@ function NewEventWizard() {
                         return (
                           <label
                             key={c}
-                            className={`relative inline-flex min-h-10 cursor-pointer items-center rounded-full border px-4 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-action-primary focus-within:ring-offset-1 ${
+                            className={`relative inline-flex min-h-10 cursor-pointer items-center rounded-full border px-4 text-brand-ui font-medium transition-colors focus-within:ring-2 focus-within:ring-action-primary focus-within:ring-offset-1 ${
                               checked
                                 ? 'border-action-primary bg-tint-primary text-text-primary'
                                 : 'border-border-input bg-background-surface text-text-secondary hover:bg-background-subtle'
@@ -1351,11 +1351,11 @@ function NewEventWizard() {
                       })}
                     </div>
                     {categoryMode === 'list' && fieldErrors.category ? (
-                      <p role="alert" className="mt-1.5 text-caption text-status-error">
+                      <p role="alert" className="mt-1.5 text-brand-meta text-status-error">
                         {fieldErrors.category}
                       </p>
                     ) : (
-                      <p className="mt-1.5 text-caption text-text-muted">
+                      <p className="mt-1.5 text-brand-meta text-text-muted">
                         Where buyers find it when they browse.
                       </p>
                     )}
@@ -1441,7 +1441,10 @@ function NewEventWizard() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <IconTile icon={MapPin} tone="blue" size="sm" />
-                      <h3 id="where-venue" className="text-ui font-semibold text-text-primary">
+                      <h3
+                        id="where-venue"
+                        className="text-brand-ui font-semibold text-text-primary"
+                      >
                         Where
                       </h3>
                     </div>
@@ -1465,7 +1468,7 @@ function NewEventWizard() {
                             venueModeTouched.current = true;
                             setVenueMode(mode);
                           }}
-                          className={`rounded-sm px-3 py-1.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary ${
+                          className={`rounded-sm px-3 py-1.5 text-brand-meta font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary ${
                             venueMode === mode
                               ? 'bg-background-surface text-text-primary shadow-xs'
                               : 'text-text-secondary hover:text-text-primary'
@@ -1495,7 +1498,7 @@ function NewEventWizard() {
                     venuesQ.isLoading ? (
                       <Skeleton className="h-28 w-full" />
                     ) : (venuesQ.data ?? []).length === 0 ? (
-                      <p className="text-caption text-text-muted">
+                      <p className="text-brand-meta text-text-muted">
                         You have no saved venues yet. Choose New venue to add one.
                       </p>
                     ) : (
@@ -1510,7 +1513,7 @@ function NewEventWizard() {
                     )
                   ) : (
                     <div className="space-y-3">
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <Input
                           id="vname"
                           label="Venue name"
@@ -1540,7 +1543,7 @@ function NewEventWizard() {
                         }}
                         countryHint="Sets the currency you sell in and the tax rules that apply."
                       />
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <Input
                           id="vaddress"
                           label="Street address"
@@ -1572,11 +1575,11 @@ function NewEventWizard() {
                 >
                   <div className="flex items-center gap-3">
                     <IconTile icon={CalendarClock} tone="purple" size="sm" />
-                    <h3 id="where-when" className="text-ui font-semibold text-text-primary">
+                    <h3 id="where-when" className="text-brand-ui font-semibold text-text-primary">
                       When
                     </h3>
                   </div>
-                  <p className="text-caption text-text-muted">
+                  <p className="text-brand-meta text-text-muted">
                     {sessions.length === 1
                       ? `One date for now. For a run of dates, add another ${nouns.session.toLowerCase()} below - it is still one event.`
                       : `${sessions.length} ${nouns.session.toLowerCase()}s, one event.`}{' '}
@@ -1587,10 +1590,10 @@ function NewEventWizard() {
                       key={i}
                       className="rounded-lg border border-border bg-background-canvas/40 p-3 sm:p-4"
                     >
-                      <legend className="rounded-full border border-border bg-background-surface px-2.5 py-0.5 text-caption font-semibold text-text-primary">
+                      <legend className="rounded-full border border-border bg-background-surface px-2.5 py-0.5 text-brand-meta font-semibold text-text-primary">
                         {nouns.session} {i + 1}
                       </legend>
-                      <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div onBlur={revealOnLeave(`s${i}Start`)}>
                           <DateTimeField
                             id={`ss${i}`}
@@ -1692,10 +1695,10 @@ function NewEventWizard() {
                   session and no ticket types at all. Radios underneath: one tab stop.
                 */}
                 <fieldset>
-                  <legend className="mb-3 text-ui font-semibold text-text-primary">
+                  <legend className="mb-3 text-brand-ui font-semibold text-text-primary">
                     How do people get in?
                   </legend>
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {ADMISSION_CHOICES.map((choice, i) => {
                       const checked = admission === choice.value;
                       const unavailable = choice.value === 'seated' && !seatingAvailable;
@@ -1720,7 +1723,7 @@ function NewEventWizard() {
                       return (
                         <label
                           key={choice.value}
-                          className={`relative flex min-h-11 gap-3 rounded-lg border p-3 text-sm transition-[box-shadow,border-color] duration-150 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background-surface sm:flex-col sm:p-4 ${
+                          className={`relative flex min-h-11 gap-3 rounded-lg border p-3 text-brand-ui transition-[box-shadow,border-color] duration-150 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background-surface sm:flex-col sm:p-4 ${
                             unavailable
                               ? 'cursor-not-allowed border-dashed border-border bg-background-subtle text-text-muted'
                               : checked
@@ -1769,7 +1772,7 @@ function NewEventWizard() {
                             </span>
                             <span
                               id={`admission-${choice.value}-hint`}
-                              className={`mt-0.5 text-caption ${checked ? 'text-text-secondary' : 'text-text-muted'}`}
+                              className={`mt-0.5 text-brand-meta ${checked ? 'text-text-secondary' : 'text-text-muted'}`}
                             >
                               {description}
                             </span>
@@ -1779,7 +1782,7 @@ function NewEventWizard() {
                     })}
                   </div>
                   {fieldErrors.admission ? (
-                    <p role="alert" className="mt-1.5 text-caption text-status-error">
+                    <p role="alert" className="mt-1.5 text-brand-meta text-status-error">
                       {fieldErrors.admission}
                     </p>
                   ) : null}
@@ -1796,7 +1799,7 @@ function NewEventWizard() {
                       drawing a map in the other tab, "Check again" offers it here without a
                       reload.
                     */
-                    <details className="group mt-2 rounded-md border border-border bg-background-subtle text-caption">
+                    <details className="group mt-2 rounded-md border border-border bg-background-subtle text-brand-meta">
                       <summary
                         className={`flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-text-secondary hover:text-text-primary ${FOCUS_RING}`}
                       >
@@ -1852,9 +1855,9 @@ function NewEventWizard() {
                       seat category, priced from the category. A second set typed here would
                       conflict, and the room's would win at the point of sale, silently.
                     */}
-                    <div className="rounded-md border border-border bg-background-subtle p-3 text-sm">
+                    <div className="rounded-md border border-border bg-background-subtle p-3 text-brand-ui">
                       <p className="font-medium">Ticket types come from the seat map</p>
-                      <p className="mt-1 text-caption text-text-muted">
+                      <p className="mt-1 text-brand-meta text-text-muted">
                         A ticket type is created for each seat category and priced from it. You can
                         change prices per {nouns.session.toLowerCase()} afterwards from the
                         event&apos;s pricing page.
@@ -1866,10 +1869,10 @@ function NewEventWizard() {
                       with no way to see which map that was without leaving the wizard.
                     */}
                     <div className="space-y-2">
-                      <h3 className="text-ui font-semibold text-text-primary">
+                      <h3 className="text-brand-ui font-semibold text-text-primary">
                         Seat maps at {chosenVenue?.name ?? 'this venue'}
                       </h3>
-                      <ul className="grid gap-2 sm:grid-cols-2">
+                      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {venueRooms.map((r) => {
                           const used = sessions.some((x) => x.seatMapId === r.layoutId);
                           return (
@@ -1878,7 +1881,7 @@ function NewEventWizard() {
                               className={`flex items-center gap-3 rounded-lg border p-3 ${used ? 'border-action-primary bg-tint-primary' : 'border-border bg-background-surface'}`}
                             >
                               <IconTile icon={Armchair} tone="blue" size="sm" />
-                              <span className="min-w-0 flex-1 text-caption">
+                              <span className="min-w-0 flex-1 text-brand-meta">
                                 <span className="block truncate font-semibold text-text-primary">
                                   {r.name}
                                 </span>
@@ -1961,10 +1964,10 @@ function NewEventWizard() {
                         data-testid="standing-space"
                         className="space-y-2 rounded-md border border-border p-3"
                       >
-                        <legend className="px-1 text-sm font-medium text-text-primary">
+                        <legend className="px-1 text-brand-ui font-medium text-text-primary">
                           Where in {chosenVenue?.name ?? 'the venue'}?
                         </legend>
-                        <p className="text-caption text-text-muted">
+                        <p className="text-brand-meta text-text-muted">
                           A standing space holds a set number of people. You cannot put more tickets
                           on sale for one {nouns.session.toLowerCase()} than it holds.
                         </p>
@@ -1977,7 +1980,7 @@ function NewEventWizard() {
                         ].map((o) => (
                           <label
                             key={o.id || 'none'}
-                            className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-text-primary"
+                            className="flex min-h-9 cursor-pointer items-center gap-2 text-brand-ui text-text-primary"
                           >
                             <input
                               type="radio"
@@ -1996,12 +1999,12 @@ function NewEventWizard() {
                       </fieldset>
                     ) : null}
                     {isFree ? (
-                      <p className="rounded-md border border-border bg-background-subtle p-3 text-caption text-text-secondary">
+                      <p className="rounded-md border border-border bg-background-subtle p-3 text-brand-meta text-text-secondary">
                         Nobody is charged, so there is no checkout, no booking fee and no platform
                         share. Attendees still book, get tickets and QR codes, and can cancel.
                       </p>
                     ) : (
-                      <p className="text-caption text-text-muted">
+                      <p className="text-brand-meta text-text-muted">
                         Prices are in {eventCurrency}, the currency of the venue&apos;s country.
                       </p>
                     )}
@@ -2016,7 +2019,7 @@ function NewEventWizard() {
                         aria-labelledby="ticket-presets"
                         className="flex flex-wrap items-center gap-2"
                       >
-                        <span id="ticket-presets" className="text-caption text-text-secondary">
+                        <span id="ticket-presets" className="text-brand-meta text-text-secondary">
                           Start from
                         </span>
                         {presets.map((p) => {
@@ -2027,7 +2030,7 @@ function NewEventWizard() {
                               type="button"
                               aria-pressed={on}
                               onClick={() => setTickets(applyTicketPreset(tickets, p.names))}
-                              className={`inline-flex min-h-9 items-center rounded-full border px-3 text-caption font-medium transition-colors ${FOCUS_RING} ${
+                              className={`inline-flex min-h-9 items-center rounded-full border px-3 text-brand-meta font-medium transition-colors ${FOCUS_RING} ${
                                 on
                                   ? 'border-action-primary bg-tint-primary text-text-primary'
                                   : 'border-border-input bg-background-surface text-text-secondary hover:bg-background-subtle hover:text-text-primary'
@@ -2050,7 +2053,7 @@ function NewEventWizard() {
                           <p
                             key={`cap-${i}`}
                             role="status"
-                            className="rounded-md border border-status-warning/40 bg-tint-warning px-3 py-2 text-caption text-status-warning"
+                            className="rounded-md border border-status-warning/40 bg-tint-warning px-3 py-2 text-brand-meta text-status-warning"
                           >
                             {nouns.session} {i + 1} has {forSession.toLocaleString()} on sale but
                             the venue holds {venueCapacity.toLocaleString()}. Change one of them if
@@ -2067,7 +2070,7 @@ function NewEventWizard() {
                         key={i}
                         className="relative rounded-lg border border-border bg-background-canvas/40 p-3 sm:p-4"
                       >
-                        <legend className="rounded-full border border-border bg-background-surface px-2.5 py-0.5 text-caption font-semibold text-text-primary">
+                        <legend className="rounded-full border border-border bg-background-surface px-2.5 py-0.5 text-brand-meta font-semibold text-text-primary">
                           {nouns.ticket} {i + 1}
                         </legend>
                         {tickets.length > 1 ? (
@@ -2191,7 +2194,7 @@ function NewEventWizard() {
                         )}
                       </fieldset>
                     ))}
-                    <p className="text-caption text-text-muted">
+                    <p className="text-brand-meta text-text-muted">
                       Quantity is how many you sell, not the venue&apos;s capacity. Max per order is
                       the most one buyer can take at once.
                     </p>
@@ -2201,7 +2204,7 @@ function NewEventWizard() {
                     */}
                     <p
                       role="status"
-                      className="flex items-start gap-2 rounded-lg bg-background-subtle px-3 py-2.5 text-sm font-medium tabular-nums text-text-primary"
+                      className="flex items-start gap-2 rounded-lg bg-background-subtle px-3 py-2.5 text-brand-ui font-medium tabular-nums text-text-primary"
                     >
                       <Ticket
                         aria-hidden="true"
@@ -2230,7 +2233,7 @@ function NewEventWizard() {
                       <p
                         role="alert"
                         data-testid="standing-over-cap"
-                        className="rounded-md border border-status-error/40 bg-status-error/10 px-3 py-2 text-sm text-text-primary"
+                        className="rounded-md border border-status-error/40 bg-status-error/10 px-3 py-2 text-brand-ui text-text-primary"
                       >
                         {standingSpace.name} holds {standingSpace.capacity.toLocaleString()} people.
                         Lower a quantity so each {nouns.session.toLowerCase()} has no more than that
@@ -2286,7 +2289,7 @@ function NewEventWizard() {
                   refund path), and the box that describes comes after, labelled as words.
                 */}
                 <fieldset className="space-y-3 rounded-lg border border-border p-4 sm:p-5">
-                  <legend className="flex items-center gap-2 px-1 text-ui font-semibold text-text-primary">
+                  <legend className="flex items-center gap-2 px-1 text-brand-ui font-semibold text-text-primary">
                     <Undo2 aria-hidden="true" className="h-4 w-4 text-text-muted" />
                     Refunds
                   </legend>
@@ -2298,9 +2301,9 @@ function NewEventWizard() {
                       checked={basics.refundsEnabled}
                       onChange={(e) => setBasics({ ...basics, refundsEnabled: e.target.checked })}
                     />
-                    <span className="text-sm">
+                    <span className="text-brand-ui">
                       <span className="font-medium">Attendees can request a refund</span>
-                      <span className="mt-1 block text-caption text-text-muted">
+                      <span className="mt-1 block text-brand-meta text-text-muted">
                         Turn this off and the refund button never appears. Your team can still
                         refund someone by hand.
                       </span>
@@ -2335,7 +2338,7 @@ function NewEventWizard() {
             )}
 
             {current.id === 'review' && (
-              <div className="space-y-5 text-sm">
+              <div className="space-y-5 text-brand-ui">
                 {/*
                   The event in one glance before the detail: its cover as the card will crop
                   it, its name, when and where, and whether anything is still missing.
@@ -2364,25 +2367,25 @@ function NewEventWizard() {
                     ) : (
                       <span
                         aria-hidden="true"
-                        className="absolute inset-0 flex items-center justify-center text-3xl font-bold text-text-primary/25"
+                        className="absolute inset-0 flex items-center justify-center font-brand-display text-brand-d2 text-text-primary/25"
                       >
                         {(basics.title.trim().charAt(0) || 'E').toUpperCase()}
                       </span>
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 break-words font-display text-title font-bold text-text-primary">
+                    <p className="line-clamp-2 break-words font-brand-display text-brand-title text-text-primary">
                       {basics.title || 'Untitled event'}
                     </p>
-                    <p className="mt-1 text-caption text-text-secondary">
+                    <p className="mt-1 text-brand-meta text-text-secondary">
                       <span className="tabular-nums">{previewWhen}</span>
                     </p>
-                    <p className="line-clamp-1 break-all text-caption text-text-secondary">
+                    <p className="line-clamp-1 break-all text-brand-meta text-text-secondary">
                       {previewWhere}
                     </p>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {setupPill()}
-                      <span className="text-caption text-text-muted">{previewPrice}</span>
+                      <span className="text-brand-meta text-text-muted">{previewPrice}</span>
                     </div>
                   </div>
                 </div>
@@ -2481,7 +2484,7 @@ function NewEventWizard() {
                         ))}
                     </ul>
                     {/* Ink, not the secondary grey: grey on the warning tint fails AA in dark mode. */}
-                    <p className="mt-2 text-caption text-text-primary">
+                    <p className="mt-2 text-brand-meta text-text-primary">
                       You can still create the event now.
                       {/*
                         What the platform actually does: a missing bank account does not stop a
@@ -2527,7 +2530,7 @@ function NewEventWizard() {
                   >
                     {sessions.map((s, i) => sessionWhen(s, i, nouns.session)).join(', ')}
                     {eventTimezone ? (
-                      <span className="block text-caption text-text-muted">
+                      <span className="block text-brand-meta text-text-muted">
                         {zoneLabel(eventTimezone)}
                       </span>
                     ) : null}
@@ -2596,7 +2599,7 @@ function NewEventWizard() {
                     Answered, and changeable: a default an organizer can see and override
                     without having been stopped by it. Phrased as what the buyer pays.
                   */
-                  <div className="grid gap-2 rounded-md border border-border p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-border p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-end">
                     <Select
                       id="feeMode"
                       label="Who pays the booking fee?"
@@ -2609,13 +2612,15 @@ function NewEventWizard() {
                         </option>
                       ))}
                     </Select>
-                    <p className="text-caption text-text-muted">
+                    <p className="text-brand-meta text-text-muted">
                       {buyerFeeNote(admission, feeMode)} Most organizers leave this as it is.
                     </p>
                   </div>
                 )}
                 {isFree ? (
-                  <p className="text-caption text-text-muted">{buyerFeeNote(admission, feeMode)}</p>
+                  <p className="text-brand-meta text-text-muted">
+                    {buyerFeeNote(admission, feeMode)}
+                  </p>
                 ) : null}
 
                 {/*
@@ -2639,7 +2644,7 @@ function NewEventWizard() {
                   aria-labelledby="review-next"
                   className="rounded-lg border border-border p-4 sm:p-5"
                 >
-                  <h3 id="review-next" className="text-ui font-semibold text-text-primary">
+                  <h3 id="review-next" className="text-brand-ui font-semibold text-text-primary">
                     What happens next
                   </h3>
                   {/*
@@ -2684,7 +2689,7 @@ function NewEventWizard() {
             )}
 
             {error && (
-              <p role="alert" className="mt-4 text-sm text-status-error">
+              <p role="alert" className="mt-4 text-brand-ui text-status-error">
                 {error}
               </p>
             )}
@@ -2693,9 +2698,9 @@ function NewEventWizard() {
           {/* Below the wide layout the preview is one tap away rather than gone. */}
           {current.id !== 'review' ? (
             <details className="group rounded-lg border border-border bg-background-surface xl:hidden">
-              <summary className="cursor-pointer list-none rounded-lg px-4 py-3 text-sm font-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary">
+              <summary className="cursor-pointer list-none rounded-lg px-4 py-3 text-brand-ui font-medium text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action-primary">
                 Preview what buyers will see
-                <span className="ml-2 text-caption font-normal text-text-muted group-open:hidden">
+                <span className="ml-2 text-brand-meta font-normal text-text-muted group-open:hidden">
                   Show
                 </span>
               </summary>
@@ -2710,18 +2715,18 @@ function NewEventWizard() {
               onClick={() => (step === 0 ? setExperienceId('') : goTo(step - 1))}
               disabled={busy}
             >
-              <ArrowLeft aria-hidden="true" className="hidden h-4 w-4 min-[360px]:inline" />
+              <ArrowLeft aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
               Back
             </Button>
             {step < REVIEW_STEP ? (
               <>
                 <Button variant="ghost" size="sm" onClick={saveDraftNow} className="ml-auto">
-                  <Save aria-hidden="true" className="hidden h-4 w-4 min-[360px]:inline" />
+                  <Save aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
                   Save draft
                 </Button>
                 <Button size="sm" onClick={() => goTo(step + 1)}>
                   Continue{' '}
-                  <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[360px]:inline" />
+                  <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
                 </Button>
               </>
             ) : (
@@ -2739,7 +2744,7 @@ function NewEventWizard() {
                 </Button>
                 <Button
                   size="sm"
-                  className="max-[480px]:w-full"
+                  className="max-[30em]:w-full"
                   loading={busy}
                   disabled={outstanding.length > 0}
                   onClick={() => commit(true)}
@@ -2749,7 +2754,7 @@ function NewEventWizard() {
               </>
             )}
             {savedNotice ? (
-              <p role="status" className="w-full text-caption text-text-secondary">
+              <p role="status" className="w-full text-brand-meta text-text-secondary">
                 {savedNotice}
               </p>
             ) : null}
@@ -2766,7 +2771,9 @@ function NewEventWizard() {
           className="hidden xl:sticky xl:top-20 xl:block xl:space-y-4"
         >
           <div className="rounded-lg border border-border bg-background-surface p-4 shadow-xs">
-            <h2 className="mb-1 text-ui font-semibold text-text-primary">What buyers will see</h2>
+            <h2 className="mb-1 text-brand-ui font-semibold text-text-primary">
+              What buyers will see
+            </h2>
             {preview('preview-panel')}
           </div>
 
@@ -2779,7 +2786,7 @@ function NewEventWizard() {
             className="rounded-lg border border-border bg-background-surface p-4 shadow-xs"
           >
             <div className="flex items-center justify-between gap-2">
-              <h2 id="panel-setup" className="text-ui font-semibold text-text-primary">
+              <h2 id="panel-setup" className="text-brand-ui font-semibold text-text-primary">
                 Setup
               </h2>
               {setupPill('sm')}
@@ -2826,7 +2833,7 @@ function NewEventWizard() {
                       {s.title}
                     </span>
                     <span
-                      className={`text-caption ${done ? 'text-status-success' : cannotSell ? 'text-status-warning' : n > 0 && reached ? 'text-status-error' : 'text-text-muted'}`}
+                      className={`text-brand-meta ${done ? 'text-status-success' : cannotSell ? 'text-status-warning' : n > 0 && reached ? 'text-status-error' : 'text-text-muted'}`}
                     >
                       {state}
                     </span>
@@ -2838,7 +2845,7 @@ function NewEventWizard() {
                       <button
                         type="button"
                         onClick={() => goTo(i)}
-                        className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-background-subtle ${FOCUS_RING}`}
+                        className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-brand-ui transition-colors hover:bg-background-subtle ${FOCUS_RING}`}
                       >
                         <span className="sr-only">Go to </span>
                         {row}
@@ -2846,7 +2853,7 @@ function NewEventWizard() {
                     ) : (
                       <div
                         aria-current={i === step ? 'step' : undefined}
-                        className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm ${i === step ? 'bg-background-subtle' : ''}`}
+                        className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 text-brand-ui ${i === step ? 'bg-background-subtle' : ''}`}
                       >
                         {row}
                       </div>
@@ -2863,7 +2870,7 @@ function NewEventWizard() {
           >
             <h2
               id="panel-tips"
-              className="flex items-center gap-2 text-ui font-semibold text-text-primary"
+              className="flex items-center gap-2 text-brand-ui font-semibold text-text-primary"
             >
               <span
                 className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${tileClasses('amber')}`}
@@ -2872,7 +2879,7 @@ function NewEventWizard() {
               </span>
               Tips for {current.title.toLowerCase()}
             </h2>
-            <ul className="mt-2.5 space-y-2 text-caption text-text-secondary">
+            <ul className="mt-2.5 space-y-2 text-brand-meta text-text-secondary">
               {current.tips.map((tip) => (
                 <li key={tip} className="flex gap-2">
                   <span
@@ -2935,7 +2942,7 @@ function NewEventWizard() {
                 ? 'Some images did not upload. Retry now, or continue and retry from the event page. They stay on this device until then.'
                 : 'Keep this page open while its images upload.'}
             </p>
-            <p role="status" className="text-sm font-medium text-text-primary">
+            <p role="status" className="text-brand-ui font-medium text-text-primary">
               {uploadProgressWords(uploadQueue)}
             </p>
             <ImageUploadList queue={uploadQueue} />
@@ -2974,7 +2981,7 @@ function ReviewRow({
   return (
     // On a phone the label sits above the answer: side by side left the answer a sliver.
     <div className="grid grid-cols-1 items-start gap-x-3 px-3 py-2.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
-      <dt className="text-caption text-text-muted sm:pt-1.5 sm:text-sm">{label}</dt>
+      <dt className="text-brand-meta text-text-muted sm:pt-1.5 sm:text-brand-ui">{label}</dt>
       <dd className="flex min-w-0 items-start justify-between gap-2">
         <span className="min-w-0 break-words pt-1.5 font-medium text-text-primary">{children}</span>
         {onEdit ? (

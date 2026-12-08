@@ -191,10 +191,8 @@ function ShowtimeSwitcher({ summary, locale }: { summary: PublicShowSummary; loc
           const body = (
             <>
               <span className="text-brand-ui font-semibold tabular-nums">{time}</span>
-              {detail ? (
-                <span className="text-[0.75rem] uppercase tracking-wide">{detail}</span>
-              ) : null}
-              {state ? <span className="text-[0.75rem] font-medium">{state}</span> : null}
+              {detail ? <span className="text-brand-eyebrow uppercase">{detail}</span> : null}
+              {state ? <span className="text-brand-label font-medium">{state}</span> : null}
             </>
           );
           const base =

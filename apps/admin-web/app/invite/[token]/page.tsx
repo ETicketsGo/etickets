@@ -74,11 +74,13 @@ export default function AcceptInvitePage() {
     return (
       <main className="grid min-h-screen place-items-center p-6">
         <Card className="w-full max-w-md">
-          <h1 className="text-title font-semibold text-text-primary">
+          <h1 className="text-brand-title font-semibold text-text-primary">
             This invitation cannot be used
           </h1>
           {/* The server's own words: expired, spent and withdrawn each say what to do next. */}
-          <p className="mt-2 text-[0.9375rem] text-text-secondary">{errorMessage(summary.error)}</p>
+          <p className="mt-2 text-brand-control text-text-secondary">
+            {errorMessage(summary.error)}
+          </p>
           <ButtonLink href="/login" className="mt-5 w-full">
             Go to sign in
           </ButtonLink>
@@ -96,11 +98,11 @@ export default function AcceptInvitePage() {
   return (
     <main className="grid min-h-screen place-items-center p-6">
       <Card className="w-full max-w-md">
-        <h1 className="text-title font-semibold text-text-primary">Join the back office</h1>
+        <h1 className="text-brand-title font-semibold text-text-primary">Join the back office</h1>
 
         {done ? (
           <>
-            <p className="mt-2 text-[0.9375rem] text-text-secondary">
+            <p className="mt-2 text-brand-control text-text-secondary">
               Your account for {invite.email} is ready. Sign in with your new password. You will
               then set up your authenticator app.
             </p>
@@ -110,7 +112,7 @@ export default function AcceptInvitePage() {
           </>
         ) : !invite.needsPassword ? (
           <>
-            <p className="mt-2 text-[0.9375rem] text-text-secondary">
+            <p className="mt-2 text-brand-control text-text-secondary">
               You already have an ETicketsGo account for {invite.email}. Sign in with it.
             </p>
             <ButtonLink href="/login" className="mt-5 w-full">
@@ -119,7 +121,7 @@ export default function AcceptInvitePage() {
           </>
         ) : (
           <>
-            <p className="mt-2 text-[0.9375rem] text-text-secondary">
+            <p className="mt-2 text-brand-control text-text-secondary">
               You have been invited to the ETicketsGo back office, for {invite.email}. Your duties
               are already set. We send a code to that address to check that it is yours, then you
               choose a password.
@@ -182,7 +184,7 @@ export default function AcceptInvitePage() {
                 </form>
               )}
               {error && (
-                <p role="alert" className="text-[0.9375rem] text-status-error">
+                <p role="alert" className="text-brand-control text-status-error">
                   {error}
                 </p>
               )}

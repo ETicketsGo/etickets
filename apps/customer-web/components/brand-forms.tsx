@@ -31,7 +31,7 @@ import { BRAND_WRAP, BrandPage } from './storefront-brand';
   ── FORMS, SMALL PAGES AND THEIR STATES ON THE BRAND LAYER ─────────────────────────────
   Sign-in, sign-up, the two password pages, Find my booking, the emailed booking link and the
   handful of short pages around a purchase were the last storefront screens still drawn in the
-  old system: a white card on grey, blue buttons, `text-caption` labels. They are forms and
+  old system: a white card on grey, blue buttons, `text-brand-meta` labels. They are forms and
   single-panel pages, so they share the same few pieces - a labelled field, a submit button that
   says it is busy, the Mobile | Email tabs, a centred panel, and the loading and error states.
 

@@ -356,7 +356,7 @@ export function OfflineCheckin({
       action={<Badge tone={online ? 'success' : 'warning'}>{online ? 'Online' : 'Offline'}</Badge>}
     >
       <div className="space-y-4">
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Scans validate against a signed manifest and queue durably; the server reconciles on
           reconnect and remains the authority.
         </p>
@@ -365,7 +365,7 @@ export function OfflineCheckin({
           <div
             role="alert"
             data-testid="durability-warning"
-            className="rounded-md border border-status-error/30 bg-tint-error px-3 py-2 text-caption text-status-error"
+            className="rounded-md border border-status-error/30 bg-tint-error px-3 py-2 text-brand-meta text-status-error"
           >
             Durable offline queueing is unavailable in this browser (IndexedDB disabled). Do not
             rely on offline mode here — use a supported browser, or stay online.
@@ -373,7 +373,7 @@ export function OfflineCheckin({
         )}
 
         {/* Device + manifest preflight */}
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Button variant="outline" onClick={setupDevice} disabled={!!deviceId || !online}>
             <ShieldCheck className="h-4 w-4" />{' '}
             {deviceId ? 'Device approved' : 'Register + approve device'}
@@ -404,7 +404,7 @@ export function OfflineCheckin({
         </Select>
 
         {manifest && admission.canAdmit && (
-          <p className="text-caption text-text-muted" data-testid="manifest-status">
+          <p className="text-brand-meta text-text-muted" data-testid="manifest-status">
             Manifest ready · {manifest.entries.length} tickets · v{manifest.meta.version}.{' '}
             {listValidUntilMessage(manifest.meta, clockTime)}
           </p>
@@ -415,7 +415,7 @@ export function OfflineCheckin({
           <div
             role="alert"
             data-testid="offline-stopped"
-            className="rounded-md border border-status-error/30 bg-tint-error px-3 py-2 text-caption text-status-error"
+            className="rounded-md border border-status-error/30 bg-tint-error px-3 py-2 text-brand-meta text-status-error"
           >
             {admission.message}
           </div>
@@ -441,7 +441,7 @@ export function OfflineCheckin({
             role="status"
             aria-live="polite"
             data-testid="offline-result"
-            className={`rounded-md border px-3 py-2 text-[0.9375rem] font-medium ${
+            className={`rounded-md border px-3 py-2 text-brand-control font-medium ${
               lastResult === 'VALID'
                 ? 'border-status-success/30 bg-tint-success text-status-success'
                 : 'border-status-warning/30 bg-tint-warning text-status-warning'
@@ -453,7 +453,7 @@ export function OfflineCheckin({
 
         {/* Queue health + sync */}
         <div className="flex items-center justify-between border-t border-border pt-3">
-          <span className="text-caption text-text-secondary" data-testid="queue-count">
+          <span className="text-brand-meta text-text-secondary" data-testid="queue-count">
             {pending} queued · {retrying} retrying · {blocked} blocked · {conflicts} conflicts
           </span>
           <Button size="sm" variant="outline" onClick={sync} disabled={!online || pending === 0}>
@@ -464,7 +464,7 @@ export function OfflineCheckin({
         {blocked > 0 && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-error/30 bg-tint-error px-3 py-2 text-caption text-status-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-status-error/30 bg-tint-error px-3 py-2 text-brand-meta text-status-error"
             data-testid="deadletter-banner"
           >
             <span>
@@ -487,7 +487,7 @@ export function OfflineCheckin({
             {queue.slice(0, 8).map((r) => (
               <li
                 key={r.localId}
-                className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-caption"
+                className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-brand-meta"
               >
                 <span className="min-w-0">
                   <span className="font-mono text-text-muted">{r.ticketId.slice(0, 12)}…</span>

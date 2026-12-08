@@ -74,10 +74,7 @@ export function ShowCalendar({
       className="rounded-lg border border-border bg-background-surface p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2
-          id="show-calendar"
-          className="font-display text-[1.0625rem] font-bold text-text-primary"
-        >
+        <h2 id="show-calendar" className="font-brand-display text-brand-card text-text-primary">
           {MONTH.format(new Date(`${shown}-15T12:00:00Z`))}
         </h2>
         <div className="flex items-center gap-1">
@@ -95,7 +92,7 @@ export function ShowCalendar({
           />
         </div>
       </div>
-      <p className="mt-0.5 text-caption text-text-muted" aria-live="polite">
+      <p className="mt-0.5 text-brand-meta text-text-muted" aria-live="polite">
         {showsInMonth === 0
           ? 'No upcoming shows this month'
           : `${showsInMonth} upcoming ${showsInMonth === 1 ? 'show' : 'shows'} on ${inMonth.length} ${
@@ -107,7 +104,7 @@ export function ShowCalendar({
         <thead>
           <tr>
             {WEEKDAYS.map((d) => (
-              <th key={d} scope="col" className="pb-1 text-micro font-medium text-text-muted">
+              <th key={d} scope="col" className="pb-1 text-brand-label font-medium text-text-muted">
                 {d}
               </th>
             ))}
@@ -126,7 +123,7 @@ export function ShowCalendar({
                 const face = (
                   <>
                     <span
-                      className={`flex h-8 w-8 items-center justify-center rounded-full text-ui tabular-nums ${
+                      className={`flex h-8 w-8 items-center justify-center rounded-full text-brand-ui tabular-nums ${
                         isToday
                           ? 'font-bold text-action-primary ring-2 ring-action-primary'
                           : outside

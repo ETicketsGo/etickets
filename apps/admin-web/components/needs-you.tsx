@@ -190,16 +190,16 @@ function ActionTile({ item }: { item: AttentionItem }) {
           </StatusPill>
         </span>
         <span className="block">
-          <span className="block font-display text-[1.75rem] font-bold leading-none tracking-tight tabular-nums text-text-primary">
+          <span className="block font-brand-text text-brand-figure tabular-nums text-text-primary">
             {count}
           </span>
-          <span className="mt-1.5 block text-ui font-semibold text-text-primary group-hover:underline">
+          <span className="mt-1.5 block text-brand-ui font-semibold text-text-primary group-hover:underline">
             {capitalise(queueNoun(queue))}
           </span>
         </span>
-        <span className="text-caption text-text-secondary">{queue.consequence}</span>
-        {note && <span className="text-caption font-semibold text-text-primary">{note}</span>}
-        <span className="mt-auto inline-flex items-center gap-1 text-caption font-semibold text-action-primary">
+        <span className="text-brand-meta text-text-secondary">{queue.consequence}</span>
+        {note && <span className="text-brand-meta font-semibold text-text-primary">{note}</span>}
+        <span className="mt-auto inline-flex items-center gap-1 text-brand-meta font-semibold text-action-primary">
           Open the queue <ArrowRight className="h-3.5 w-3.5" aria-hidden />
         </span>
       </Link>
@@ -263,7 +263,7 @@ export function NeedsYou({
   if (queues.length === 0) {
     return (
       <SectionCard title="Needs you">
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Your account does not have any duties assigned yet, so there are no queues to show. This
           is not the same as there being no work. Ask a super admin to give your account the duties
           for your job.
@@ -287,7 +287,10 @@ export function NeedsYou({
         }
       >
         {s.needsAction.length > 0 && (
-          <ul className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3" aria-label="Queues with work">
+          <ul
+            className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3"
+            aria-label="Queues with work"
+          >
             {s.needsAction.map((item) => (
               <ActionTile key={item.queue.key} item={item} />
             ))}
@@ -295,7 +298,7 @@ export function NeedsYou({
         )}
 
         {s.loading.length > 0 && s.needsAction.length === 0 && (
-          <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3">
             {s.loading.slice(0, 3).map((i) => (
               <SkeletonCard key={i.queue.key} variant="stat" />
             ))}
@@ -308,7 +311,7 @@ export function NeedsYou({
           as a fact, on the one screen whose whole job is to be trusted when it says so.
         */}
         {s.allChecked && s.needsAction.length === 0 && (
-          <div className="flex items-center gap-3 rounded-lg bg-tint-success px-4 py-3 text-sm">
+          <div className="flex items-center gap-3 rounded-lg bg-tint-success px-4 py-3 text-brand-ui">
             <CheckCircle2 className="h-5 w-5 shrink-0 text-status-success" aria-hidden />
             <p className="font-medium text-text-primary">
               Nothing is waiting in {s.clear.length === 1 ? 'your queue' : 'any of your queues'}.
@@ -322,7 +325,7 @@ export function NeedsYou({
             {s.unchecked.map(({ queue }) => (
               <li
                 key={queue.key}
-                className="flex items-start gap-3 rounded-lg border border-border bg-background-subtle px-4 py-3 text-sm"
+                className="flex items-start gap-3 rounded-lg border border-border bg-background-subtle px-4 py-3 text-brand-ui"
               >
                 <IconTile icon={CircleAlert} tone="amber" size="sm" />
                 <span className="min-w-0">
@@ -351,16 +354,14 @@ export function NeedsYou({
         */}
         {s.clear.length > 0 && (
           <div className="mt-5 border-t border-border pt-4">
-            <p className="mb-2.5 text-micro font-semibold uppercase tracking-wide text-text-muted">
-              Clear
-            </p>
+            <p className="mb-2.5 text-brand-eyebrow uppercase text-text-muted">Clear</p>
             <ul className="flex flex-wrap gap-2">
               {s.clear.map(({ queue }) => (
                 <li key={queue.key}>
                   <Link
                     href={queue.href}
                     data-queue={queue.key}
-                    className={`inline-flex items-center gap-1.5 rounded-full border border-border bg-background-surface px-3 py-1 text-caption text-text-secondary transition-colors duration-150 hover:bg-background-subtle hover:text-text-primary ${FOCUS}`}
+                    className={`inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-background-surface px-3 py-1 text-brand-meta text-text-secondary transition-colors duration-150 hover:bg-background-subtle hover:text-text-primary ${FOCUS}`}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5 text-status-success" aria-hidden />
                     No {queueNoun(queue)}
@@ -384,14 +385,14 @@ export function NeedsYou({
                 >
                   <IconTile icon={iconFor(queue)} tone="neutral" size="md" />
                   <span className="min-w-0 flex-1 basis-48">
-                    <span className="block text-sm font-semibold text-text-primary group-hover:underline">
+                    <span className="block text-brand-ui font-semibold text-text-primary group-hover:underline">
                       {outcome.status === 'ok'
                         ? capitalise(queue.label(outcome.count))
                         : outcome.status === 'error'
                           ? `We could not count ${queueNoun(queue)}`
                           : `Counting ${queueNoun(queue)}`}
                     </span>
-                    <span className="block text-caption text-text-secondary">
+                    <span className="block text-brand-meta text-text-secondary">
                       {queue.consequence}
                     </span>
                   </span>

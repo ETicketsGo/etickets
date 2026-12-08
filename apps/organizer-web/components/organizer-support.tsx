@@ -108,14 +108,14 @@ export function OrganizerSupportForm() {
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold text-text-primary">Contact support</h2>
-            <p className="mt-1 text-[0.9375rem] text-text-muted">
+            <p className="mt-1 text-brand-control text-text-muted">
               Ask us anything about {activeOrg.name}. We reply to the email address you sign in
               with.
             </p>
             {sent ? (
               <div
                 role="status"
-                className="mt-4 flex items-start gap-2 rounded-md border border-status-success/30 bg-status-success/10 px-3 py-2 text-[0.9375rem] text-text-primary"
+                className="mt-4 flex items-start gap-2 rounded-md border border-status-success/30 bg-status-success/10 px-3 py-2 text-brand-control text-text-primary"
               >
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" aria-hidden />
                 <span>

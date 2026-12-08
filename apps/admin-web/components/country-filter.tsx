@@ -68,9 +68,9 @@ export function CountryFilter({
 /** A stored country value as code and name, or a muted "Not recorded". */
 export function CountryLabel({ stored }: { stored: string | null | undefined }) {
   const country = countryDisplay(stored);
-  if (!country) return <span className="text-caption text-text-muted">Not recorded</span>;
+  if (!country) return <span className="text-brand-meta text-text-muted">Not recorded</span>;
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-caption text-text-secondary">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-brand-meta text-text-secondary">
       {country.code && <Badge tone="neutral">{country.code}</Badge>}
       <span>{country.name}</span>
     </span>

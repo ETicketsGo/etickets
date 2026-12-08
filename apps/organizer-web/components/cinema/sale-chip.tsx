@@ -34,7 +34,7 @@ export function SaleChip({
         : CircleDashed;
   return (
     <span
-      className={`inline-flex max-w-full items-start gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-medium ${TONE[verdict.tone]} ${className}`}
+      className={`inline-flex max-w-full items-start gap-1.5 rounded-full px-2.5 py-0.5 text-brand-meta font-medium ${TONE[verdict.tone]} ${className}`}
     >
       <Icon
         className={`mt-[3px] h-3.5 w-3.5 shrink-0 ${checking ? 'animate-spin motion-reduce:animate-none' : ''}`}

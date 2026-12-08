@@ -698,7 +698,7 @@ function AccountConfirmation() {
           <h2 className="font-brand-display text-brand-d2 text-brand-ink">
             {e('recommendations')}
           </h2>
-          <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {suggestions.map((ev) => (
               <BrandEventCard key={ev.id} event={ev} />
             ))}

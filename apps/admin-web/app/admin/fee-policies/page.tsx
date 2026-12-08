@@ -160,7 +160,7 @@ export default function AdminFeePolicies() {
       <div className="space-y-6">
         <PageHeader title="Platform fee policies" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {access.known ? NO_READ_ACCESS : 'Loading...'}
           </p>
         </Card>
@@ -179,7 +179,7 @@ export default function AdminFeePolicies() {
           <ScopeBadge scope={p.scope} />
           <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{targetName(p)}</p>
           {p.scope === 'EVENT' && p.organizationName && (
-            <p className="text-xs text-text-muted">{p.organizationName}</p>
+            <p className="text-brand-label text-text-muted">{p.organizationName}</p>
           )}
         </div>
       ),
@@ -190,7 +190,7 @@ export default function AdminFeePolicies() {
       render: (p) => (
         <div>
           <p className="tabular-nums text-text-primary">{termsLabel(p)}</p>
-          <p className="text-xs text-text-muted">{currencyScopeLabel(p.currency)}</p>
+          <p className="text-brand-label text-text-muted">{currencyScopeLabel(p.currency)}</p>
         </div>
       ),
     },
@@ -198,7 +198,7 @@ export default function AdminFeePolicies() {
       key: 'window',
       header: 'Window',
       render: (p) => (
-        <div className="text-xs text-text-secondary">
+        <div className="text-brand-label text-text-secondary">
           <p>Starts {dateTime(p.startsAt)}</p>
           <p>{p.endsAt ? `Ends ${dateTime(p.endsAt)}` : 'No end date'}</p>
         </div>
@@ -208,7 +208,7 @@ export default function AdminFeePolicies() {
       key: 'orders',
       header: 'Orders',
       render: (p) => (
-        <div className="text-xs text-text-secondary">
+        <div className="text-brand-label text-text-secondary">
           <p className="tabular-nums">{ordersLabel(p)}</p>
           <p className="tabular-nums text-text-muted">
             {p.bookingCount} booking{p.bookingCount === 1 ? '' : 's'}
@@ -225,7 +225,7 @@ export default function AdminFeePolicies() {
       key: 'created',
       header: 'Created',
       render: (p) => (
-        <div className="text-xs text-text-secondary">
+        <div className="text-brand-label text-text-secondary">
           <p>{p.createdByName ?? 'Unknown'}</p>
           <p className="text-text-muted">{dateTime(p.createdAt)}</p>
         </div>
@@ -269,10 +269,10 @@ export default function AdminFeePolicies() {
         }
       />
 
-      {!mayEdit && <p className="text-sm text-text-secondary">{READ_ONLY_NOTE}</p>}
+      {!mayEdit && <p className="text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>}
 
       <Card>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-text-secondary">
+        <ul className="list-disc space-y-1 pl-5 text-brand-ui text-text-secondary">
           <li>A policy changes only the platform booking fee.</li>
           <li>Payment processing and tax are not waived.</li>
           <li>An event policy wins over an organizer policy.</li>
@@ -284,7 +284,7 @@ export default function AdminFeePolicies() {
         </ul>
       </Card>
 
-      <div className="grid gap-3 md:grid-cols-[1fr_180px_200px]">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_180px_200px]">
         <SearchInput
           value={search}
           onChange={setSearch}
@@ -457,7 +457,9 @@ function TargetPicker({
     return (
       <div className="space-y-2">
         <div className="rounded-md border border-border bg-background-subtle p-3">
-          <p className="text-xs text-text-muted">{scope === 'EVENT' ? 'Event' : 'Organizer'}</p>
+          <p className="text-brand-label text-text-muted">
+            {scope === 'EVENT' ? 'Event' : 'Organizer'}
+          </p>
           <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{chosenName}</p>
         </div>
         <Button
@@ -470,7 +472,7 @@ function TargetPicker({
         >
           Choose a different {noun}
         </Button>
-        {error && <p className="text-sm text-status-error">{error}</p>}
+        {error && <p className="text-brand-ui text-status-error">{error}</p>}
       </div>
     );
   }
@@ -489,20 +491,20 @@ function TargetPicker({
           {term.length >= 2 && (
             <div className="rounded-md border border-border">
               {results.isLoading ? (
-                <p className="p-3 text-sm text-text-muted">Searching...</p>
+                <p className="p-3 text-brand-ui text-text-muted">Searching...</p>
               ) : results.isError ? (
-                <p className="p-3 text-sm text-status-error">
+                <p className="p-3 text-brand-ui text-status-error">
                   The search did not work. Paste the id below instead.
                 </p>
               ) : (results.data ?? []).length === 0 ? (
-                <p className="p-3 text-sm text-text-muted">Nothing found.</p>
+                <p className="p-3 text-brand-ui text-text-muted">Nothing found.</p>
               ) : (
                 <ul className="divide-y divide-border">
                   {(results.data ?? []).map((o) => (
                     <li key={o.id}>
                       <button
                         type="button"
-                        className={`w-full px-3 py-2 text-left text-sm hover:bg-background-subtle ${
+                        className={`w-full px-3 py-2 text-left text-brand-ui hover:bg-background-subtle ${
                           o.id === value ? 'bg-background-subtle' : ''
                         }`}
                         onClick={() => {
@@ -512,7 +514,7 @@ function TargetPicker({
                       >
                         <span className="font-medium text-text-primary">{o.name}</span>
                         {o.detail && (
-                          <span className="block text-xs text-text-muted">{o.detail}</span>
+                          <span className="block text-brand-label text-text-muted">{o.detail}</span>
                         )}
                       </button>
                     </li>
@@ -540,7 +542,7 @@ function TargetPicker({
         }
       />
       {picked && picked.id === value && (
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Chosen: <strong className="text-text-primary">{picked.name}</strong>
         </p>
       )}
@@ -704,10 +706,10 @@ function NewPolicyDrawer({
     >
       <div className="space-y-5">
         <fieldset className="space-y-2">
-          <legend className="mb-1 text-sm font-medium text-text-primary">Applies to</legend>
+          <legend className="mb-1 text-brand-ui font-medium text-text-primary">Applies to</legend>
           <div className="flex flex-wrap gap-4">
             {(['EVENT', 'ORGANIZATION'] as const).map((s) => (
-              <label key={s} className="flex items-center gap-2 text-sm text-text-primary">
+              <label key={s} className="flex items-center gap-2 text-brand-ui text-text-primary">
                 <input
                   type="radio"
                   name="fee-policy-scope"
@@ -751,7 +753,7 @@ function NewPolicyDrawer({
           />
         )}
         {draft.kind === 'COMBINED' && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Percentage of the order"
               inputMode="decimal"
@@ -798,7 +800,7 @@ function NewPolicyDrawer({
         {(draft.kind === 'PERCENT' ||
           draft.kind === 'COMBINED' ||
           draft.kind === 'FIXED_PER_TICKET') && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Lowest fee for the order (optional)"
               inputMode="decimal"
@@ -833,12 +835,14 @@ function NewPolicyDrawer({
 
         <section className="space-y-3 rounded-md border border-border p-4" aria-label="Preview">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-sm font-semibold text-text-primary">Preview on a sample order</h3>
-            <p className="text-xs text-text-muted">
+            <h3 className="text-brand-ui font-semibold text-text-primary">
+              Preview on a sample order
+            </h3>
+            <p className="text-brand-label text-text-muted">
               Before tax. Checkout uses the same calculation.
             </p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Input
               label="Order subtotal"
               inputMode="decimal"
@@ -877,7 +881,7 @@ function NewPolicyDrawer({
             Show preview
           </Button>
           {previewError && (
-            <p role="alert" className="text-sm text-status-error">
+            <p role="alert" className="text-brand-ui text-status-error">
               {previewError}
             </p>
           )}
@@ -894,11 +898,11 @@ function NewPolicyDrawer({
           className="rounded-md border border-border px-4 py-3"
           open={Boolean(draft.startsAt || draft.endsAt || draft.maxOrders)}
         >
-          <summary className="cursor-pointer text-sm font-medium text-text-primary">
+          <summary className="cursor-pointer text-brand-ui font-medium text-text-primary">
             Dates and order limit (optional)
           </summary>
           <div className="mt-3 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label="Starts (optional)"
                 type="datetime-local"
@@ -948,7 +952,7 @@ function NewPolicyDrawer({
             role="alert"
             className="space-y-2 rounded-md border border-status-error/30 bg-status-error/5 p-3"
           >
-            <p className="text-sm text-status-error">{submitError.message}</p>
+            <p className="text-brand-ui text-status-error">{submitError.message}</p>
             {submitError.policyId && (
               <Button
                 size="sm"
@@ -984,7 +988,7 @@ function PreviewResult({
   return (
     <div className="space-y-3">
       {preview.currentPolicy && (
-        <div className="space-y-2 rounded-md bg-tint-warning p-3 text-sm text-status-warning">
+        <div className="space-y-2 rounded-md bg-tint-warning p-3 text-brand-ui text-status-warning">
           <p>
             <strong>A live policy already exists for this target:</strong>{' '}
             {termsLabel(preview.currentPolicy)} (
@@ -1000,14 +1004,14 @@ function PreviewResult({
           </Button>
         </div>
       )}
-      <ul className="list-disc space-y-1 pl-5 text-sm text-text-primary">
+      <ul className="list-disc space-y-1 pl-5 text-brand-ui text-text-primary">
         {previewSummary(preview).map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <table className="w-full text-sm">
+      <table className="w-full text-brand-ui">
         <thead>
-          <tr className="text-left text-xs text-text-muted">
+          <tr className="text-left text-brand-label text-text-muted">
             <th className="py-1 font-medium">For a {money(preview.subtotalMinor, cur)} order</th>
             <th className="py-1 text-right font-medium">Normal schedule</th>
             <th className="py-1 text-right font-medium">With this policy</th>
@@ -1052,7 +1056,7 @@ function HistoryDrawer({ id, onClose }: { id: string | null; onClose: () => void
         </div>
       ) : detail.isError ? (
         <div role="alert" className="space-y-3">
-          <p className="text-sm text-status-error">
+          <p className="text-brand-ui text-status-error">
             We could not load this policy. {errorMessage(detail.error)}
           </p>
           <Button variant="outline" onClick={() => void detail.refetch()}>
@@ -1071,7 +1075,7 @@ function HistoryDrawer({ id, onClose }: { id: string | null; onClose: () => void
             </p>
           </div>
           <DecisionPanel policy={p} mayEdit={mayEdit} mayApprove={mayApprove} />
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-brand-ui">
             <dt className="text-text-muted">Terms</dt>
             <dd className="tabular-nums">{termsLabel(p)}</dd>
             <dt className="text-text-muted">Currency</dt>
@@ -1125,13 +1129,13 @@ function HistoryDrawer({ id, onClose }: { id: string | null; onClose: () => void
             )}
           </dl>
           <div>
-            <h3 className="mb-2 text-sm font-semibold text-text-primary">What happened</h3>
+            <h3 className="mb-2 text-brand-ui font-semibold text-text-primary">What happened</h3>
             {p.history.length === 0 ? (
-              <p className="text-sm text-text-muted">Nothing has been recorded yet.</p>
+              <p className="text-brand-ui text-text-muted">Nothing has been recorded yet.</p>
             ) : (
               <ol className="space-y-3">
                 {p.history.map((h) => (
-                  <li key={h.id} className="flex gap-3 text-sm">
+                  <li key={h.id} className="flex gap-3 text-brand-ui">
                     <span
                       aria-hidden
                       className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-action-primary"
@@ -1141,11 +1145,11 @@ function HistoryDrawer({ id, onClose }: { id: string | null; onClose: () => void
                         {HISTORY_LABEL[h.action] ?? h.action} by {h.actorName ?? 'System'}
                       </p>
                       {h.reason && (
-                        <p className="text-caption text-text-secondary [overflow-wrap:anywhere]">
+                        <p className="text-brand-meta text-text-secondary [overflow-wrap:anywhere]">
                           {h.reason}
                         </p>
                       )}
-                      <p className="text-caption text-text-muted">{dateTime(h.createdAt)}</p>
+                      <p className="text-brand-meta text-text-muted">{dateTime(h.createdAt)}</p>
                     </div>
                   </li>
                 ))}
@@ -1200,13 +1204,13 @@ function DeactivateDialog({
     <Dialog open={!!policy} onClose={onClose} title="Ask to switch off fee policy">
       {policy && (
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Stop the policy <strong className="text-text-primary">{termsLabel(policy)}</strong> for{' '}
             <strong className="text-text-primary">{targetName(policy)}</strong>. When another
             administrator approves, new orders pay the normal booking fee. Until then the policy
             stays live.
           </p>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             Bookings already made keep the fee they were charged.
           </p>
           <Textarea
@@ -1220,7 +1224,7 @@ function DeactivateDialog({
             hint={`At least ${MIN_REASON} characters.`}
           />
           {error && (
-            <p role="alert" className="text-sm text-status-error">
+            <p role="alert" className="text-brand-ui text-status-error">
               {error}
             </p>
           )}
@@ -1337,15 +1341,15 @@ function DecisionPanel({
 
   return (
     <div className="space-y-3 rounded-md border border-status-warning/40 bg-tint-warning p-3">
-      <p className="text-sm font-medium text-text-primary">{what}</p>
+      <p className="text-brand-ui font-medium text-text-primary">{what}</p>
       {pending === 'DEACTIVATION' && request && (
-        <p className="text-sm text-text-secondary [overflow-wrap:anywhere]">
+        <p className="text-brand-ui text-text-secondary [overflow-wrap:anywhere]">
           Asked by {request.requestedByName ?? 'Unknown'}
           {request.requestedAt ? `, ${dateTime(request.requestedAt)}` : ''}
           {request.reason ? `: ${request.reason}` : ''}
         </p>
       )}
-      <div className="text-sm">
+      <div className="text-brand-ui">
         <p className="font-medium text-text-primary">Estimated effect (last 30 days of orders)</p>
         {impact.isLoading ? (
           <Skeleton className="h-10 w-full" />
@@ -1371,7 +1375,7 @@ function DecisionPanel({
                 ))}
               </ul>
             )}
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               An estimate on today&apos;s schedule. Bookings already made keep their fees.
             </p>
           </div>
@@ -1380,7 +1384,7 @@ function DecisionPanel({
 
       {blocked && policy.viewerMaySelfApprove ? (
         <div className="space-y-2 rounded-md border border-border bg-background-surface p-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {blocked === 'CREATOR' ? 'You created this policy.' : 'You asked for this switch-off.'}{' '}
             As Super Admin you may approve it yourself. It needs your authenticator code, a written
             reason and your confirmation, and it is recorded as a self-approval. Other
@@ -1396,7 +1400,7 @@ function DecisionPanel({
             }}
             hint="Kept with the decision and in the audit log under your name."
           />
-          <label className="flex items-start gap-2 text-sm text-text-primary">
+          <label className="flex items-start gap-2 text-brand-ui text-text-primary">
             <input
               type="checkbox"
               className="mt-1"
@@ -1418,13 +1422,15 @@ function DecisionPanel({
           </div>
         </div>
       ) : blocked ? (
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           {blocked === 'CREATOR'
             ? 'You created this policy, so another administrator must decide.'
             : 'You asked for this switch-off, so another administrator must decide.'}
         </p>
       ) : !mayApprove ? (
-        <p className="text-sm text-text-secondary">Deciding needs the Approve booking fees duty.</p>
+        <p className="text-brand-ui text-text-secondary">
+          Deciding needs the Approve booking fees duty.
+        </p>
       ) : null}
 
       {(mayApprove && !blocked) || (blocked && mayEdit) ? (
@@ -1442,7 +1448,7 @@ function DecisionPanel({
             />
           )}
           {error && (
-            <p role="alert" className="text-sm text-status-error">
+            <p role="alert" className="text-brand-ui text-status-error">
               {error}
             </p>
           )}
@@ -1531,7 +1537,7 @@ function EmergencySwitchOff({
   }
   return (
     <div className="space-y-2 rounded-md border border-status-error/30 bg-status-error/5 p-3">
-      <p className="text-sm text-text-primary">
+      <p className="text-brand-ui text-text-primary">
         Switch this policy off now, without a second approval. New orders pay the normal booking
         fee. Use this only when it cannot wait. It is recorded as an emergency.
       </p>
@@ -1546,7 +1552,7 @@ function EmergencySwitchOff({
         hint="At least 20 characters."
       />
       {error && (
-        <p role="alert" className="text-sm text-status-error">
+        <p role="alert" className="text-brand-ui text-status-error">
           {error}
         </p>
       )}

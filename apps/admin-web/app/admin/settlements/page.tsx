@@ -96,10 +96,10 @@ export default function AdminSettlements() {
       render: (s) => (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-text-primary">{s.event?.title ?? s.eventId.slice(0, 8)}</p>
-          <p className="text-caption text-text-secondary">
+          <p className="text-brand-meta text-text-secondary">
             {s.organization?.name ?? s.organizationId.slice(0, 8)}
           </p>
-          <p className="text-caption text-text-muted">Created {recordedAt(s.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">Created {recordedAt(s.createdAt)}</p>
         </div>
       ),
     },
@@ -119,7 +119,7 @@ export default function AdminSettlements() {
             {money(Math.max(0, s.grossSalesMinor - s.refundsMinor - s.disputesMinor), s.currency)}
           </p>
           {s.refundsMinor || s.disputesMinor ? (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Sales {money(s.grossSalesMinor, s.currency)}, refunds{' '}
               {money(s.refundsMinor + s.disputesMinor, s.currency)}
             </p>

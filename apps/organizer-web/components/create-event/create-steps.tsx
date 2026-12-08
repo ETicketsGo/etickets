@@ -42,7 +42,7 @@ export function CreateSteps({
         with their names on ONE line - "Where and when" wrapping onto two lines pushed its
         connector off the line of the circles.
       */}
-      <p className="mb-2 flex flex-wrap items-baseline gap-x-2 text-caption md:hidden">
+      <p className="mb-2 flex flex-wrap items-baseline gap-x-2 text-brand-meta md:hidden">
         <span className="text-text-muted">
           Step {current + 1} of {steps.length}
         </span>
@@ -78,7 +78,7 @@ export function CreateSteps({
               {/* md and up: circle and name. */}
               <span
                 aria-hidden="true"
-                className={`relative z-10 hidden h-7 w-7 shrink-0 items-center justify-center rounded-full text-caption font-semibold tabular-nums transition-colors md:flex ${
+                className={`relative z-10 hidden h-7 w-7 shrink-0 items-center justify-center rounded-full text-brand-meta font-semibold tabular-nums transition-colors md:flex ${
                   status === 'error'
                     ? 'bg-tint-error text-status-error ring-2 ring-status-error'
                     : status === 'complete'
@@ -98,7 +98,7 @@ export function CreateSteps({
               </span>
               <span
                 aria-hidden="true"
-                className={`hidden whitespace-nowrap text-caption md:inline ${
+                className={`hidden whitespace-nowrap text-brand-meta md:inline ${
                   status === 'current'
                     ? 'font-semibold text-text-primary'
                     : status === 'error'

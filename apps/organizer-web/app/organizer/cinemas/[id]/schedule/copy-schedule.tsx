@@ -143,9 +143,9 @@ export function CopyScheduleDialog({
   return (
     <Dialog open onClose={onClose} title="Copy schedule">
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="copy-source" className="mb-1 block text-sm font-medium">
+            <label htmlFor="copy-source" className="mb-1 block text-brand-ui font-medium">
               From screen
             </label>
             <Select
@@ -163,10 +163,12 @@ export function CopyScheduleDialog({
                 </option>
               ))}
             </Select>
-            <p className="mt-1 text-xs text-text-muted">on {formatDayHeading(sourceDate)}</p>
+            <p className="mt-1 text-brand-label text-text-muted">
+              on {formatDayHeading(sourceDate)}
+            </p>
           </div>
           <div>
-            <label htmlFor="copy-target-screen" className="mb-1 block text-sm font-medium">
+            <label htmlFor="copy-target-screen" className="mb-1 block text-brand-ui font-medium">
               To screen
             </label>
             <Select
@@ -193,7 +195,7 @@ export function CopyScheduleDialog({
             </Select>
           </div>
           <div>
-            <label htmlFor="copy-target-date" className="mb-1 block text-sm font-medium">
+            <label htmlFor="copy-target-date" className="mb-1 block text-brand-ui font-medium">
               To date
             </label>
             <Input
@@ -207,7 +209,7 @@ export function CopyScheduleDialog({
             />
           </div>
           <div>
-            <label htmlFor="copy-movie" className="mb-1 block text-sm font-medium">
+            <label htmlFor="copy-movie" className="mb-1 block text-brand-ui font-medium">
               Films
             </label>
             <Select
@@ -235,14 +237,14 @@ export function CopyScheduleDialog({
           </div>
         </div>
 
-        <p className="rounded-md bg-background-subtle p-2 text-xs text-text-secondary">
+        <p className="rounded-md bg-background-subtle p-2 text-brand-label text-text-secondary">
           This creates new shows at the same times and prices. Bookings on the source day are not
           moved or affected.
         </p>
 
         {previews ? (
           <div className="space-y-3">
-            <div className="rounded-md bg-background-subtle p-3 text-sm" role="status">
+            <div className="rounded-md bg-background-subtle p-3 text-brand-ui" role="status">
               <div>
                 <strong className="text-status-success">{willCreate}</strong>{' '}
                 {willCreate === 1 ? 'show' : 'shows'} will be created on{' '}
@@ -254,7 +256,7 @@ export function CopyScheduleDialog({
                   </>
                 ) : null}
               </div>
-              <ul className="mt-1 space-y-0.5 text-caption text-text-secondary">
+              <ul className="mt-1 space-y-0.5 text-brand-meta text-text-secondary">
                 {previews.map((p) => (
                   <li key={p.movieId}>
                     {p.title}: <span className="tabular-nums">{p.result.times.join(', ')}</span>
@@ -268,7 +270,7 @@ export function CopyScheduleDialog({
                   p.result.rejected.map((r, i) => (
                     <li
                       key={`${p.movieId}-${r.startsAt}-${i}`}
-                      className="rounded-md border border-border bg-tint-warning p-2 text-sm"
+                      className="rounded-md border border-border bg-tint-warning p-2 text-brand-ui"
                     >
                       {p.title}: {explainRejection(r, p.result.turnaroundMinutes, timezone)}
                     </li>

@@ -151,7 +151,7 @@ export function Tooltip({
             aria-hidden={describes ? undefined : true}
             data-tooltip=""
             style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}
-            className="pointer-events-none fixed z-[70] max-w-[16rem] rounded-md bg-text-primary px-2.5 py-1.5 text-micro font-medium text-background-surface shadow-md motion-safe:animate-fade-in"
+            className="pointer-events-none fixed z-[70] max-w-[16rem] rounded-md bg-text-primary px-2.5 py-1.5 text-brand-label font-medium text-background-surface shadow-md motion-safe:animate-fade-in"
           >
             {content}
           </span>,
@@ -221,7 +221,7 @@ export function IconButton({
       {badge != null && badge !== false && (
         <span
           aria-hidden
-          className="absolute -right-0.5 -top-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-action-danger px-1 text-[0.625rem] font-bold leading-none text-action-danger-foreground ring-2 ring-background-surface"
+          className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-action-danger px-1 text-brand-badge text-action-danger-foreground ring-2 ring-background-surface"
         >
           {badge}
         </span>
@@ -350,7 +350,7 @@ export function StatusPill({
     <span
       title={title}
       className={`inline-flex max-w-full items-start gap-1.5 rounded-[0.6875rem] font-semibold ${
-        size === 'sm' ? 'px-2 py-0.5 text-[0.6875rem] leading-4' : 'px-2.5 py-0.5 text-micro'
+        size === 'sm' ? 'px-2 py-0.5 text-brand-badge leading-4' : 'px-2.5 py-0.5 text-brand-label'
       } ${PILL[tone].pill} ${className}`}
     >
       {dot && (
@@ -476,7 +476,7 @@ export function SellingPill({
           {sellingWord(s.state)}
           <span className="sr-only">: </span>
         </StatusPill>
-        <span className="min-w-0 max-w-full whitespace-normal break-words text-micro text-text-secondary">
+        <span className="min-w-0 max-w-full whitespace-normal break-words text-brand-label text-text-secondary">
           {reason}
         </span>
       </span>
@@ -579,7 +579,7 @@ export function ProgressMeter({
         </div>
       )}
       <div
-        className={`flex items-baseline justify-between gap-2 tabular-nums ${hasMax ? 'mt-1.5' : ''} ${size === 'sm' ? 'text-micro' : 'text-caption'}`}
+        className={`flex items-baseline justify-between gap-2 tabular-nums ${hasMax ? 'mt-1.5' : ''} ${size === 'sm' ? 'text-brand-label' : 'text-brand-meta'}`}
         aria-hidden={hasMax ? true : undefined}
       >
         <span className="truncate text-text-secondary">
@@ -688,7 +688,7 @@ export function ImageFrame({
             <Icon className="h-5 w-5" aria-hidden />
           </span>
           {placeholderLabel && (
-            <span className="relative line-clamp-2 max-w-[90%] text-micro font-semibold text-nav-foreground">
+            <span className="relative line-clamp-2 max-w-[90%] text-brand-label font-semibold text-nav-foreground">
               {placeholderLabel}
             </span>
           )}
@@ -865,7 +865,7 @@ export function Menu({
     },
   };
   const row =
-    'flex w-full min-h-[2.5rem] items-center gap-2.5 rounded-md px-3 py-2 text-left text-ui focus-visible:outline-none focus-visible:bg-background-subtle';
+    'flex w-full min-h-[2.5rem] items-center gap-2.5 rounded-md px-3 py-2 text-left text-brand-ui focus-visible:outline-none focus-visible:bg-background-subtle';
 
   return (
     <div ref={wrapRef} className="relative inline-block" onClick={(e) => e.stopPropagation()}>
@@ -883,7 +883,7 @@ export function Menu({
         <button
           {...triggerProps}
           aria-label={name !== visible ? name : undefined}
-          className={`inline-flex ${height} items-center gap-1 rounded-md border border-border-input bg-background-surface px-3 text-ui font-medium text-text-primary transition-colors duration-150 hover:bg-background-subtle active:translate-y-px motion-reduce:transition-none ${FOCUS_RING}`}
+          className={`inline-flex ${height} items-center gap-1 rounded-md border border-border-input bg-background-surface px-3 text-brand-ui font-medium text-text-primary transition-colors duration-150 hover:bg-background-subtle active:translate-y-px motion-reduce:transition-none ${FOCUS_RING}`}
         >
           {visible}
           <ChevronDown
@@ -927,10 +927,10 @@ export function Menu({
                   key={it.label}
                   role="menuitem"
                   aria-disabled="true"
-                  className="px-3 py-2 text-ui"
+                  className="px-3 py-2 text-brand-ui"
                 >
                   <span className="block text-text-muted">{it.label}</span>
-                  <span className="mt-0.5 block text-caption text-text-muted">{it.reason}</span>
+                  <span className="mt-0.5 block text-brand-meta text-text-muted">{it.reason}</span>
                 </div>
               );
             const Icon = it.icon;
@@ -972,7 +972,7 @@ export interface TabItem<T extends string> {
 }
 
 const tabClass = (on: boolean) =>
-  `relative inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md px-3 text-ui font-medium transition-colors duration-150 motion-reduce:transition-none ${FOCUS_RING} focus-visible:ring-offset-0 ${
+  `relative inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-t-md px-3 text-brand-ui font-medium transition-colors duration-150 motion-reduce:transition-none ${FOCUS_RING} focus-visible:ring-offset-0 ${
     on
       ? 'text-text-primary after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full after:bg-action-primary'
       : 'text-text-secondary hover:text-text-primary'
@@ -981,7 +981,7 @@ const tabClass = (on: boolean) =>
 function TabCount({ n, on }: { n: number; on: boolean }) {
   return (
     <span
-      className={`rounded-full px-1.5 py-px text-[0.6875rem] font-semibold tabular-nums ${
+      className={`rounded-full px-1.5 py-px text-brand-badge font-semibold tabular-nums ${
         on ? 'bg-tint-primary text-action-primary' : 'bg-background-subtle text-text-secondary'
       }`}
     >

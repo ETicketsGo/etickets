@@ -52,7 +52,7 @@ export function OrganizersToPay() {
       ) : q.isError || !q.data ? (
         <ErrorState message="We couldn't load who is owed money." onRetry={() => q.refetch()} />
       ) : q.data.rows.length === 0 ? (
-        <p className="text-sm text-text-muted">No organizer is owed money right now.</p>
+        <p className="text-brand-ui text-text-muted">No organizer is owed money right now.</p>
       ) : (
         <ul className="divide-y divide-border" data-testid="organizers-to-pay">
           {q.data.rows.map((r) => (
@@ -84,9 +84,9 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
     <li className="flex flex-col gap-3 py-3 lg:flex-row lg:items-center lg:justify-between">
       <div className="min-w-0 space-y-1">
         <p className="font-medium text-text-primary">
-          {r.name} <span className="text-caption text-text-muted">· {r.currency}</span>
+          {r.name} <span className="text-brand-meta text-text-muted">· {r.currency}</span>
         </p>
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Outstanding{' '}
           <strong className="tabular-nums text-text-primary">{m(r.outstandingMinor)}</strong> · past
           holding period {m(r.availableMinor)} · ready{' '}
@@ -95,7 +95,7 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
           {fig.paidExternally ? ` (outside the console ${m(fig.paidExternally)})` : ''}
         </p>
         {fig.waitingForProvider ? (
-          <p className="text-caption text-text-secondary" data-testid="desk-provider-wait">
+          <p className="text-brand-meta text-text-secondary" data-testid="desk-provider-wait">
             Provider funds: {fig.settledCount} of {fig.paymentCount} payments settled
             {fig.expectedBy
               ? fig.overdue
@@ -106,7 +106,7 @@ function DeskLine({ r }: { r: PayoutDeskRow }) {
           </p>
         ) : null}
         {why && r.nextStep !== 'PREPARE' ? (
-          <p className="text-caption text-text-muted">{why.message}</p>
+          <p className="text-brand-meta text-text-muted">{why.message}</p>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-3">

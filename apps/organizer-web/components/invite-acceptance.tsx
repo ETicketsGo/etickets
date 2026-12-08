@@ -132,11 +132,11 @@ export function InviteAcceptance({
   if (loadError) {
     return (
       <Shell>
-        <h1 className="text-title font-semibold text-text-primary">
+        <h1 className="text-brand-title font-semibold text-text-primary">
           This invitation cannot be used
         </h1>
         {/* The server's own words: expired, spent and withdrawn each say what to do next. */}
-        <p className="mt-2 text-[0.9375rem] text-text-secondary">{loadError}</p>
+        <p className="mt-2 text-brand-control text-text-secondary">{loadError}</p>
         <ButtonLink href="/login" className="mt-5 w-full">
           Go to sign in
         </ButtonLink>
@@ -154,17 +154,17 @@ export function InviteAcceptance({
   const roleLabel = ROLE_WORDS[summary.role] ?? summary.role.replaceAll('_', ' ').toLowerCase();
   const heading = (
     <>
-      <h1 className="text-title font-semibold text-text-primary">
+      <h1 className="text-brand-title font-semibold text-text-primary">
         Join {summary.organizationName}
       </h1>
-      <p className="mt-2 text-[0.9375rem] text-text-secondary">
+      <p className="mt-2 text-brand-control text-text-secondary">
         You have been invited as <strong>{roleLabel}</strong>, for <strong>{summary.email}</strong>.
         Only the person with this email address can accept.
       </p>
     </>
   );
   const errorLine = error ? (
-    <p role="alert" className="mt-3 text-[0.9375rem] text-status-error">
+    <p role="alert" className="mt-3 text-brand-control text-status-error">
       {error}
     </p>
   ) : null;
@@ -172,8 +172,12 @@ export function InviteAcceptance({
   if (stage === 'joined') {
     return (
       <Shell>
-        <h1 className="text-title font-semibold text-text-primary">You have joined {joinedName}</h1>
-        <p className="mt-2 text-[0.9375rem] text-text-secondary">Opening the organizer console.</p>
+        <h1 className="text-brand-title font-semibold text-text-primary">
+          You have joined {joinedName}
+        </h1>
+        <p className="mt-2 text-brand-control text-text-secondary">
+          Opening the organizer console.
+        </p>
       </Shell>
     );
   }
@@ -201,7 +205,7 @@ export function InviteAcceptance({
     return (
       <Shell>
         {heading}
-        <p className="mt-3 text-[0.9375rem] text-text-secondary">
+        <p className="mt-3 text-brand-control text-text-secondary">
           First, create your ETicketsGo account for this address. We send a code to {summary.email}{' '}
           to check that it is yours.
         </p>
@@ -279,7 +283,7 @@ export function InviteAcceptance({
     return (
       <Shell>
         {heading}
-        <p className="mt-3 rounded-md border border-border bg-background-canvas p-3 text-[0.9375rem] text-text-primary">
+        <p className="mt-3 rounded-md border border-border bg-background-canvas p-3 text-brand-control text-text-primary">
           You are signed in with a different account. This invitation is for {summary.email}. Sign
           out, then sign in with that address to accept it.
         </p>
@@ -295,7 +299,7 @@ export function InviteAcceptance({
     return (
       <Shell>
         {heading}
-        <p className="mt-3 text-[0.9375rem] text-text-secondary">
+        <p className="mt-3 text-brand-control text-text-secondary">
           Confirm your email address first. We send a code to {summary.email}.
         </p>
         <div className="mt-5 space-y-4">
@@ -357,7 +361,7 @@ export function InviteAcceptance({
       <button
         type="button"
         onClick={() => void signOut()}
-        className="mt-3 w-full text-center text-caption font-semibold text-text-secondary underline underline-offset-4"
+        className="mt-3 w-full text-center text-brand-meta font-semibold text-text-secondary underline underline-offset-4"
       >
         Not you? Sign out
       </button>

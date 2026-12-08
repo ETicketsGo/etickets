@@ -227,7 +227,7 @@ export default function PromotionsPage() {
       // between a promotion and a leak, and it should be readable at a glance rather than
       // only by opening the edit dialog.
       render: (c) => (
-        <span className="text-caption text-text-secondary">
+        <span className="text-brand-meta text-text-secondary">
           {c.isPublic ? 'Shown at checkout' : 'Private — typed only'}
         </span>
       ),
@@ -309,7 +309,7 @@ export default function PromotionsPage() {
               onChange={(e) => setForm({ ...form, code: e.target.value })}
             />
           ) : (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Code <span className="font-mono font-medium text-text-primary">{editing?.code}</span>{' '}
               (the code and type can’t be changed).
             </p>
@@ -354,7 +354,7 @@ export default function PromotionsPage() {
                   </option>
                 ))}
               </Select>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Your venues sell in more than one currency. A fixed amount comes off bookings in
                 this currency only &mdash; create a separate code for each currency you want to
                 discount.
@@ -404,10 +404,10 @@ export default function PromotionsPage() {
                 className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-action-primary"
               />
               <span>
-                <span className="text-[0.9375rem] font-medium text-text-primary">
+                <span className="text-brand-control font-medium text-text-primary">
                   Show this code to every buyer at checkout
                 </span>
-                <span className="mt-0.5 block text-caption text-text-muted">
+                <span className="mt-0.5 block text-brand-meta text-text-muted">
                   Off by default. Leave it off for a code you sent to specific people — it still
                   works when they type it, and stays worth something.
                 </span>
@@ -442,7 +442,7 @@ export default function PromotionsPage() {
         title="Delete discount code?"
       >
         <div className="space-y-4">
-          <p className="text-[0.9375rem] text-text-secondary">
+          <p className="text-brand-control text-text-secondary">
             Delete <span className="font-mono font-medium">{deleting?.code}</span>? This can’t be
             undone.
           </p>

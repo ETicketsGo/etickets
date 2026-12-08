@@ -82,10 +82,10 @@ function Section({
 }) {
   return (
     <section aria-labelledby={id} className="scroll-mt-24">
-      <h2 id={id} className="font-display text-headline font-bold text-text-primary">
+      <h2 id={id} className="font-brand-display text-brand-d3 text-text-primary">
         {title}
       </h2>
-      {note && <p className="mt-1 max-w-prose text-ui text-text-secondary">{note}</p>}
+      {note && <p className="mt-1 max-w-prose text-brand-ui text-text-secondary">{note}</p>}
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -95,11 +95,11 @@ function Swatch({ name, className, text }: { name: string; className: string; te
   return (
     <div className="min-w-0">
       <div
-        className={`flex h-14 items-end rounded-md border border-border p-2 text-micro font-semibold ${className}`}
+        className={`flex h-14 items-end rounded-md border border-border p-2 text-brand-label font-semibold ${className}`}
       >
         {text ?? 'Aa'}
       </div>
-      <p className="mt-1 truncate font-mono text-[0.6875rem] text-text-muted">{name}</p>
+      <p className="mt-1 truncate font-mono text-brand-badge text-text-muted">{name}</p>
     </div>
   );
 }
@@ -241,23 +241,24 @@ export function DesignSystemGallery() {
       <Section
         id="ds-type"
         title="Type"
-        note="Bricolage Grotesque (font-display, mapped by console-bridge.css) for titles; Inter for everything read at length and every number. Scale 30 / 24 / 20 / 16 / 14 / 13 / 12; tabular figures for money, counts and times."
+        note="Bricolage Grotesque (font-brand-display) for titles; Inter for everything read at length and every number. One scale for all three apps (docs/design/RESPONSIVE-FOUNDATION.md); 12px is the floor; tabular figures for money, counts and times."
       >
         <Card padding="md" className="space-y-3">
-          <p className="font-display text-display font-bold">text-display, 30px page title</p>
-          <p className="font-display text-headline font-bold">text-headline, 24px section</p>
-          <p className="font-display text-title font-semibold">text-title, 20px card title</p>
-          <p className="text-body">text-body, 16px - reading text for paragraphs.</p>
-          <p className="text-ui">text-ui, 14px - nav items, table cells, controls.</p>
-          <p className="text-caption text-text-secondary">
-            text-caption, 13px - captions and hints.
+          <p className="font-brand-display text-brand-page">text-brand-page, 24-28px page title</p>
+          <p className="font-brand-display text-brand-d3">text-brand-d3, 20-24px section</p>
+          <p className="text-brand-title">text-brand-title, 17-20px panel title</p>
+          <p className="text-brand-body">text-brand-body, 16px - reading text for paragraphs.</p>
+          <p className="text-brand-control">
+            text-brand-control, 15px - descriptions and field text.
           </p>
-          <p className="text-micro font-semibold uppercase tracking-[0.08em] text-text-muted">
-            text-micro, 12px - labels and group headings
+          <p className="text-brand-ui">text-brand-ui, 14px - nav items, table cells, controls.</p>
+          <p className="text-brand-meta text-text-secondary">
+            text-brand-meta, 13px - captions and hints.
           </p>
-          <p className="font-display text-[1.625rem] font-bold tabular-nums">
-            Rs 1,23,456.00 / 482
+          <p className="text-brand-eyebrow uppercase text-text-muted">
+            text-brand-eyebrow, 12px - labels and group headings
           </p>
+          <p className="font-brand-text text-brand-figure tabular-nums">Rs 1,23,456.00 / 482</p>
         </Card>
       </Section>
 
@@ -270,7 +271,7 @@ export function DesignSystemGallery() {
           {(['rounded-sm', 'rounded-md', 'rounded-lg', 'rounded-2xl'] as const).map((r) => (
             <div
               key={r}
-              className={`flex h-20 w-28 items-end border border-border bg-background-surface p-2 text-micro text-text-muted ${r}`}
+              className={`flex h-20 w-28 items-end border border-border bg-background-surface p-2 text-brand-label text-text-muted ${r}`}
             >
               {r}
             </div>
@@ -278,7 +279,7 @@ export function DesignSystemGallery() {
           {(['shadow-xs', 'shadow-sm', 'shadow-md', 'shadow-lg'] as const).map((s) => (
             <div
               key={s}
-              className={`flex h-20 w-28 items-end rounded-lg bg-background-surface p-2 text-micro text-text-muted ${s}`}
+              className={`flex h-20 w-28 items-end rounded-lg bg-background-surface p-2 text-brand-label text-text-muted ${s}`}
             >
               {s}
             </div>
@@ -365,7 +366,7 @@ export function DesignSystemGallery() {
 
       <Section id="ds-forms" title="Form controls">
         <Card padding="md">
-          <div className="grid max-w-form gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 max-w-form gap-4 sm:grid-cols-2">
             <Input label="Event name" placeholder="Sample event" hint="Shown to buyers." />
             <Input label="With an error" defaultValue="x" error="Use at least 3 characters." />
             <Input label="Search" icon={Search} placeholder="Find a sample" />
@@ -378,7 +379,7 @@ export function DesignSystemGallery() {
             </div>
             <div className="flex items-center gap-3">
               <Toggle checked={toggle} onChange={setToggle} aria-label="Sample switch" />
-              <span className="text-ui text-text-secondary">
+              <span className="text-brand-ui text-text-secondary">
                 Sample switch is {toggle ? 'on' : 'off'}
               </span>
             </div>
@@ -418,9 +419,11 @@ export function DesignSystemGallery() {
             A restriction is never cut off: a long reason wraps in the pill, and in a dense
             column the stacked layout prints the reason as text under the state word.
           */}
-          <div className="grid gap-4 sm:grid-cols-2" data-testid="ds-long-reasons">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="ds-long-reasons">
             <div className="min-w-0 space-y-2">
-              <p className="text-caption font-semibold text-text-secondary">Long reason, wraps</p>
+              <p className="text-brand-meta font-semibold text-text-secondary">
+                Long reason, wraps
+              </p>
               <SellingPill
                 state="partly"
                 reason="Telangana pricing rules are not set for 3 of 5 shows"
@@ -428,7 +431,9 @@ export function DesignSystemGallery() {
               />
             </div>
             <div className="w-40 min-w-0 space-y-2">
-              <p className="text-caption font-semibold text-text-secondary">Dense cell, stacked</p>
+              <p className="text-brand-meta font-semibold text-text-secondary">
+                Dense cell, stacked
+              </p>
               <SellingPill
                 state="not"
                 reason="Telangana pricing rules are not set"
@@ -454,7 +459,7 @@ export function DesignSystemGallery() {
         title="Cards and stat cards"
         note="Stat cards carry no trend unless an API returns a comparable prior period."
       >
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             icon={Ticket}
             tile="teal"
@@ -485,7 +490,7 @@ export function DesignSystemGallery() {
             href="/organizer/design-system#ds-cards"
           />
         </div>
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid gap-4 grid-cols-1 lg:grid-cols-2">
           <SectionCard
             title="Section card"
             description="A titled region with one way onward."
@@ -495,7 +500,9 @@ export function DesignSystemGallery() {
               </SectionLink>
             }
           >
-            <p className="text-ui text-text-secondary">Body content sits here with 20px padding.</p>
+            <p className="text-brand-ui text-text-secondary">
+              Body content sits here with 20px padding.
+            </p>
           </SectionCard>
           <Card padding="md" title="Card with a title" action={<Badge>Sample</Badge>}>
             <div className="flex flex-wrap gap-2">
@@ -512,7 +519,7 @@ export function DesignSystemGallery() {
         title="Images, meters and the event card"
         note="ImageFrame keeps a fixed ratio with object-cover, lazy loads, needs alt text, and falls back to the branded placeholder when there is no image or it fails to load."
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <ImageFrame alt="" ratio="16:9" category="event" />
           <ImageFrame
             alt="Placeholder for a venue with no photo"
@@ -531,7 +538,7 @@ export function DesignSystemGallery() {
             <ImageFrame alt="" ratio="1:1" category="comedy" />
           </div>
         </div>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-6 grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {SAMPLE_ROWS.map((r, i) => (
             <article
               key={r.id}
@@ -551,14 +558,14 @@ export function DesignSystemGallery() {
                 }
               />
               <div className="p-4">
-                <h3 className="truncate font-display text-[1rem] font-bold text-text-primary">
+                <h3 className="truncate font-brand-display text-brand-card text-text-primary">
                   {r.name}
                 </h3>
-                <p className="mt-1.5 flex items-center gap-1.5 text-caption text-text-secondary">
+                <p className="mt-1.5 flex items-center gap-1.5 text-brand-meta text-text-secondary">
                   <Clock className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
                   Sample: Sat, 24 Oct, 6:00 PM IST
                 </p>
-                <p className="mt-1 flex items-center gap-1.5 text-caption text-text-secondary">
+                <p className="mt-1 flex items-center gap-1.5 text-brand-meta text-text-secondary">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden />
                   <span className="truncate">{r.venue}</span>
                 </p>
@@ -580,12 +587,12 @@ export function DesignSystemGallery() {
             </article>
           ))}
         </div>
-        <Card padding="md" className="mt-4 grid gap-5 sm:grid-cols-2">
+        <Card padding="md" className="mt-4 grid gap-5 grid-cols-1 sm:grid-cols-2">
           <ProgressMeter value={45} max={100} />
           <ProgressMeter value={1} max={51001} tone="success" />
           <ProgressMeter value={37} max={0} unit="sold, no capacity set" />
           <div>
-            <p className="mb-2 text-caption text-text-secondary">Meter (bar only)</p>
+            <p className="mb-2 text-brand-meta text-text-secondary">Meter (bar only)</p>
             <Meter value={3} max={4} label="Sample: 3 of 4 steps done" />
           </div>
         </Card>
@@ -605,15 +612,15 @@ export function DesignSystemGallery() {
             ]}
           />
           <TabPanel tabsId="ds-sample-tabs" value="overview" selected={tab}>
-            <p className="text-ui text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               Arrow keys move between tabs; Tab moves into this panel.
             </p>
           </TabPanel>
           <TabPanel tabsId="ds-sample-tabs" value="sessions" selected={tab}>
-            <p className="text-ui text-text-secondary">Sample sessions panel.</p>
+            <p className="text-brand-ui text-text-secondary">Sample sessions panel.</p>
           </TabPanel>
           <TabPanel tabsId="ds-sample-tabs" value="tickets" selected={tab}>
-            <p className="text-ui text-text-secondary">Sample tickets panel.</p>
+            <p className="text-brand-ui text-text-secondary">Sample tickets panel.</p>
           </TabPanel>
           <div className="mt-6">
             <TabLinks
@@ -682,7 +689,7 @@ export function DesignSystemGallery() {
             </>
           }
         >
-          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-ui">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-brand-ui">
             <dt className="text-text-muted">Reference</dt>
             <dd className="font-mono">ETG-SAMPLE-0001</dd>
             <dt className="text-text-muted">Status</dt>
@@ -714,7 +721,7 @@ export function DesignSystemGallery() {
         title="Loading and empty states"
         note="Skeletons are shaped like the content they stand in for and stop pulsing for reduced motion."
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <SkeletonCard variant="stat" label="Loading sample figure" />
           <SkeletonCard variant="media" label="Loading sample event" />
           <Card padding="md">
@@ -722,7 +729,7 @@ export function DesignSystemGallery() {
             <SkeletonText lines={4} />
           </Card>
         </div>
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4 grid gap-4 grid-cols-1 lg:grid-cols-2">
           <EmptyState
             icon={Building2}
             tone="teal"

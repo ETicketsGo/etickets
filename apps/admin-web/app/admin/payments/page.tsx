@@ -126,7 +126,7 @@ export default function AdminPayments() {
           <p>
             <AccountContact email={p.buyerEmail} />
           </p>
-          <p className="font-mono text-caption text-text-muted">
+          <p className="font-mono text-brand-meta text-text-muted">
             {p.bookingReference ?? 'no booking reference'}
           </p>
         </div>
@@ -152,13 +152,13 @@ export default function AdminPayments() {
             failureCode={p.failureCode}
             providerStatus={p.providerStatus}
           />
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {/* Which provider took it, and what they call it - the pair you quote when chasing one. */}
             {p.provider}
             {p.providerRef ? ' · ' : ''}
             <span className="break-all font-mono">{p.providerRef ?? ''}</span>
           </p>
-          <p className="text-caption text-text-muted">{recordedAt(p.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">{recordedAt(p.createdAt)}</p>
         </div>
       ),
       sortable: true,
@@ -326,23 +326,26 @@ function PaymentQuickLook({
         <div className="space-y-5">
           <MoneyStatusPill entity="payment" status={payment.status} />
           {payment.outcome && (
-            <p className="text-ui text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               <span className="font-medium text-text-primary">
                 {PAYMENT_OUTCOME_LABELS[payment.outcome]}.
               </span>{' '}
               {PAYMENT_OUTCOME_HINTS[payment.outcome]}
             </p>
           )}
-          <p className="font-display text-headline font-bold tabular-nums text-text-primary">
+          <p className="font-brand-text text-brand-figure tabular-nums text-text-primary">
             {money(payment.amountMinor, payment.currency)}
           </p>
-          <dl className="divide-y divide-border rounded-lg border border-border text-ui">
+          <dl className="divide-y divide-border rounded-lg border border-border text-brand-ui">
             <Fact label="Event">{payment.eventTitle}</Fact>
             <Fact label="Booking">
               <span className="font-mono">{payment.bookingReference ?? 'No reference'}</span>
             </Fact>
             <Fact label="Buyer">
-              <AccountContact email={payment.buyerEmail} className="text-ui text-text-primary" />
+              <AccountContact
+                email={payment.buyerEmail}
+                className="text-brand-ui text-text-primary"
+              />
             </Fact>
             <Fact label="Provider">{payment.provider}</Fact>
             <Fact label="Provider reference">

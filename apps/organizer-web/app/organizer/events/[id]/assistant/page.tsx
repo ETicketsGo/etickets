@@ -69,8 +69,8 @@ export default function AssistantTab() {
       <div className="flex items-center gap-2">
         <Sparkles className="h-5 w-5 text-action-primary" />
         <div>
-          <h2 className="text-title font-semibold text-text-primary">Assistant</h2>
-          <p className="text-caption text-text-secondary">
+          <h2 className="text-brand-title font-semibold text-text-primary">Assistant</h2>
+          <p className="text-brand-meta text-text-secondary">
             Suggestions based on your current data. Advisory only — you decide what to act on.
           </p>
         </div>
@@ -97,7 +97,7 @@ export default function AssistantTab() {
             <button
               key={s}
               onClick={() => submit(s)}
-              className="rounded-full border border-border px-3 py-1 text-caption text-text-secondary hover:border-border-strong hover:text-text-primary"
+              className="rounded-full border border-border px-3 py-1 text-brand-meta text-text-secondary hover:border-border-strong hover:text-text-primary"
             >
               {s}
             </button>
@@ -105,8 +105,8 @@ export default function AssistantTab() {
         </div>
         {answer && (
           <div className="mt-4 rounded-xl border border-action-primary/30 bg-action-primary/5 p-4">
-            <p className="text-[0.9375rem] text-text-primary">{answer.answer}</p>
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="text-brand-control text-text-primary">{answer.answer}</p>
+            <p className="mt-2 text-brand-meta text-text-muted">
               Based on your current data{answer.aiEnabled ? '' : ' (deterministic)'}.
             </p>
           </div>
@@ -122,14 +122,14 @@ export default function AssistantTab() {
         ) : (
           <div className="space-y-3">
             <p className="font-medium text-text-primary">{summaryQ.data.summary.headline}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {summaryQ.data.summary.sections.map((s) => (
                 <div
                   key={s.key}
                   className={`rounded-lg border px-3 py-2 ${LEVEL_STYLE[s.level] ?? ''}`}
                 >
-                  <p className="text-caption font-semibold text-text-secondary">{s.label}</p>
-                  <p className="text-[0.9375rem] text-text-primary">{s.text}</p>
+                  <p className="text-brand-meta font-semibold text-text-secondary">{s.label}</p>
+                  <p className="text-brand-control text-text-primary">{s.text}</p>
                 </div>
               ))}
             </div>
@@ -144,7 +144,7 @@ export default function AssistantTab() {
         ) : recsQ.isLoading || !recsQ.data ? (
           <Skeleton className="h-32 w-full" />
         ) : recsQ.data.recommendations.length === 0 ? (
-          <div className="flex items-center gap-2 text-[0.9375rem] text-text-muted">
+          <div className="flex items-center gap-2 text-brand-control text-text-muted">
             <Lightbulb className="h-4 w-4" /> No suggestions right now — your event looks healthy.
           </div>
         ) : (
@@ -155,12 +155,12 @@ export default function AssistantTab() {
                   <TrendingUp className="mt-0.5 h-4 w-4 shrink-0 text-action-primary" />
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-text-primary">{r.title}</p>
-                    <p className="mt-0.5 text-caption text-text-muted">{r.metric}</p>
-                    <p className="mt-1.5 text-[0.9375rem] text-text-secondary">{r.reason}</p>
-                    <p className="mt-1.5 text-[0.9375rem] text-text-primary">
+                    <p className="mt-0.5 text-brand-meta text-text-muted">{r.metric}</p>
+                    <p className="mt-1.5 text-brand-control text-text-secondary">{r.reason}</p>
+                    <p className="mt-1.5 text-brand-control text-text-primary">
                       <span className="font-medium">Consider:</span> {r.action}
                     </p>
-                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-background-subtle px-2 py-0.5 text-caption text-text-muted">
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-background-subtle px-2 py-0.5 text-brand-meta text-text-muted">
                       <AlertTriangle className="h-3 w-3" />{' '}
                       {EVIDENCE_LABEL[r.evidence] ?? r.evidence}
                     </span>

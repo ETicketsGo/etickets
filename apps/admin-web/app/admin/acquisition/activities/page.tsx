@@ -78,7 +78,9 @@ function Activities() {
       render: (a) => (
         <div>
           <p className="font-medium text-text-primary">{activityLabel(a.type)}</p>
-          {a.outcome && <p className="text-caption text-text-muted">{outcomeLabel(a.outcome)}</p>}
+          {a.outcome && (
+            <p className="text-brand-meta text-text-muted">{outcomeLabel(a.outcome)}</p>
+          )}
         </div>
       ),
     },
@@ -104,7 +106,7 @@ function Activities() {
       key: 'notes',
       header: 'Notes',
       render: (a) => (
-        <span className="line-clamp-2 text-caption text-text-muted">{a.notes ?? ''}</span>
+        <span className="line-clamp-2 text-brand-meta text-text-muted">{a.notes ?? ''}</span>
       ),
     },
   ];
@@ -114,7 +116,7 @@ function Activities() {
       <PageHeader title="Activities" description={LOGGED_NOT_SENT} />
       <NoTeamNotice me={me} />
       <Card padding="md">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Select label="Kind" value={type} onChange={set(setType)}>
             <option value="">Every kind</option>
             {CRM_ACTIVITY_TYPES.map((t) => (

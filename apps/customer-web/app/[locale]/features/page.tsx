@@ -120,7 +120,7 @@ export default function FeaturesPage() {
             title="Fourteen features"
             lead="Ticketing, seating, payments, check-in and reports all read the same data."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f) => (
               <FeatureCard key={f.title} icon={f.icon} title={f.title}>
                 {f.body}

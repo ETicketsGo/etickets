@@ -149,13 +149,13 @@ export default function BillingAccountPage() {
               </Button>
             )}
           </div>
-          <p className="mt-3 text-caption text-text-muted">
+          <p className="mt-3 text-brand-meta text-text-muted">
             Each action asks for a reason. It is saved in the audit log.
           </p>
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Billing account">
           {d.account ? (
             <Facts
@@ -168,7 +168,7 @@ export default function BillingAccountPage() {
               ]}
             />
           ) : (
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               No billing account yet. One is made the first time staff give this organization
               something, or when it starts a paid plan.
             </p>
@@ -193,7 +193,7 @@ export default function BillingAccountPage() {
               ]}
             />
           ) : (
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               No subscription. This organization is on the Free plan.
             </p>
           )}
@@ -223,7 +223,7 @@ export default function BillingAccountPage() {
       <Card title="Credit and usage ledger">
         <LedgerTable rows={d.ledger.slice(0, 50)} />
         {d.ledger.length > 50 && (
-          <p className="mt-2 text-caption text-text-muted">Showing the latest 50.</p>
+          <p className="mt-2 text-brand-meta text-text-muted">Showing the latest 50.</p>
         )}
       </Card>
 
@@ -285,7 +285,7 @@ type Fact = [string, ReactNode];
 
 function Facts({ rows }: { rows: Fact[] }) {
   return (
-    <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm">
+    <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-brand-ui">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-text-secondary">{k}</dt>
@@ -307,7 +307,7 @@ function EntitlementsTable({ rows }: { rows: ResolvedEntitlement[] }) {
         <div>
           <span className="font-medium">{entitlementLabel(e.key)}</span>
           {e.switchedOffInDeployment && (
-            <span className="block text-caption text-status-warning">
+            <span className="block text-brand-meta text-status-warning">
               {BILLING_COPY.switchedOff}. The plan or a grant gives it, but it is off for everybody
               here.
             </span>
@@ -373,7 +373,7 @@ function OverridesTable({
         <div>
           <span>{o.reason}</span>
           {o.revokedAt && (
-            <span className="block text-caption text-text-muted">
+            <span className="block text-brand-meta text-text-muted">
               Taken back {day(o.revokedAt)}
               {o.revokeReason ? `: ${o.revokeReason}` : ''}
             </span>
@@ -641,7 +641,7 @@ function ActionDialog({
         {children}
         <ReasonField value={reason} onChange={setReason} tried={tried} />
         {tried && !valid && (
-          <p role="alert" className="text-sm text-status-error">
+          <p role="alert" className="text-brand-ui text-status-error">
             Check the fields above.
           </p>
         )}
@@ -935,7 +935,7 @@ function OverrideDialog({ orgId, onClose, onDone }: DialogProps) {
           <option value="false">Off</option>
         </Select>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Input
           label="Starts on (optional)"
           type="date"

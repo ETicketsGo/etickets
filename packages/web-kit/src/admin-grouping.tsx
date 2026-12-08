@@ -139,7 +139,7 @@ export function GroupedSummary({
           </Select>
         </div>
         {isLoading && (
-          <div className="flex items-center gap-2 pb-2 text-caption text-text-secondary">
+          <div className="flex items-center gap-2 pb-2 text-brand-meta text-text-secondary">
             <Spinner className="h-4 w-4" />
             <span>Counting…</span>
           </div>
@@ -147,7 +147,7 @@ export function GroupedSummary({
       </div>
 
       {isError && (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           We could not count these. The list below is unaffected.
         </p>
       )}
@@ -173,14 +173,14 @@ export function GroupedSummary({
             <button
               type="button"
               onClick={() => onChange({ groupBy })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border-input px-3 py-1.5 text-caption text-text-secondary hover:bg-background-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border-input px-3 py-1.5 text-brand-meta text-text-secondary hover:bg-background-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
               Show all groups
             </button>
           )}
           {data.truncated && (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               {/*
                 The list below is still complete; only the summary is capped. Saying so is the
                 difference between a cap and a total that is silently wrong.
@@ -192,7 +192,7 @@ export function GroupedSummary({
       )}
 
       {groupBy && data && data.groups.length === 0 && (
-        <p className="text-caption text-text-secondary">Nothing to group yet.</p>
+        <p className="text-brand-meta text-text-secondary">Nothing to group yet.</p>
       )}
     </div>
   );
@@ -223,16 +223,16 @@ function GroupChip({
           : 'border-border-input bg-background-surface hover:bg-background-elevated'
       }`}
     >
-      <span className="flex items-center gap-1.5 truncate text-body font-medium text-text-primary">
+      <span className="flex items-center gap-1.5 truncate text-brand-body font-medium text-text-primary">
         {selected && <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
         <span className="truncate">{group.label}</span>
       </span>
-      <span className="text-caption tabular-nums text-text-secondary">
+      <span className="text-brand-meta tabular-nums text-text-secondary">
         {group.count.toLocaleString()} {group.count === 1 ? 'row' : 'rows'}
         {selected ? ' · selected' : ''}
       </span>
       {group.totals.length > 0 && (
-        <span className="text-caption tabular-nums text-text-secondary">
+        <span className="text-brand-meta tabular-nums text-text-secondary">
           {/*
             One amount per currency, joined - never added together. A group selling in INR and USD
             has two totals, and summing them is the bug that once printed dollars as rupees on the

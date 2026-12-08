@@ -3,11 +3,13 @@ import plugin from 'tailwindcss/plugin';
 import {
   brandFontFamily,
   brandTypeScale,
+  breakpoints,
+  displayFit as displayFitCaps,
   containerSizes,
   etgPalette,
   fontFamily,
+  printTypeScale,
   radius,
-  typeScale,
 } from './tokens';
 
 /** Wraps a CSS variable so Tailwind can apply alpha via <alpha-value>. */
@@ -58,20 +60,39 @@ export const containerQueries = plugin(
  * and type scale all map to the semantic tokens in tokens.css so the three apps
  * render as one premium product.
  */
+/** The display sizes, capped to their container (tokens.ts, `displayFit`). */
+export const displayFit = plugin(({ addUtilities }) => {
+  const fit: Record<string, Record<string, string>> = {};
+  for (const [name, cap] of Object.entries(displayFitCaps)) {
+    fit[`.text-${name}`] = { fontSize: `min(${brandTypeScale[name][0]}, ${cap})` };
+  }
+  addUtilities({ '@supports (font-size: 1cqi)': fit });
+});
+
+/** The money and count sizes use tabular figures, so amounts line up in a column without each
+    screen remembering `tabular-nums` (a font size cannot carry font-variant-numeric). */
+export const tabularFigures = plugin(({ addUtilities }) => {
+  const rules: Record<string, Record<string, string>> = {};
+  for (const name of ['brand-price', 'brand-figure', 'brand-figure-sm'])
+    rules[`.text-${name}`] = { fontVariantNumeric: 'tabular-nums' };
+  addUtilities(rules);
+});
+
 const preset: Partial<Config> = {
   darkMode: 'class',
   theme: {
+    // In em so a larger default text size moves the layout too (tokens.ts, `breakpoints`).
+    screens: { ...breakpoints },
+    /*
+      The one type scale (`text-brand-hero` ... `text-brand-figure-sm`; tokens.ts), and only it:
+      set here rather than under `extend`, so Tailwind's own sizes (`text-sm` ...) no longer
+      exist. The console scale (`text-caption`, `text-h2` ...) and Tailwind's were both retired
+      on 2026-12-08; typography-guard.test.ts keeps them at zero.
+    */
+    fontSize: { ...brandTypeScale, ...printTypeScale },
     extend: {
       fontFamily: {
         sans: ['var(--font-inter)', ...fontFamily.sans],
-        /*
-          LEGACY: console page titles and big numbers. The organizer console maps
-          --font-display to Bricolage Grotesque (console-bridge.css); admin still loads Plus
-          Jakarta Sans into it until phase 1 (RESPONSIVE-FOUNDATION.md). Anywhere neither is
-          set, this falls back to the UI face rather than to a browser default.
-          New code uses `font-brand-display`.
-        */
-        display: ['var(--font-display)', 'var(--font-inter)', ...fontFamily.sans],
         /*
           The brand layer's two faces (docs/design/DESIGN-SYSTEM.md). `font-brand-display`
           resolves where an ancestor carries `brandDisplay.variable` (web-kit/fonts/brand-display);
@@ -105,23 +126,14 @@ const preset: Partial<Config> = {
         /** The brand console's content column beside its sidebar (DESIGN-SYSTEM.md). */
         'brand-console': '80rem',
       },
-      fontSize: {
-        hero: typeScale.hero,
-        h1: typeScale.h1,
-        h2: typeScale.h2,
-        h3: typeScale.h3,
-        title: typeScale.title,
-        body: typeScale.body,
-        caption: typeScale.caption,
-        button: typeScale.button,
-        // The console scale (30 / 24 / 14 / 12) - see tokens.ts.
-        display: typeScale.display,
-        headline: typeScale.headline,
-        ui: typeScale.ui,
-        micro: typeScale.micro,
-        // The brand layer's scale (`text-brand-hero` ... `text-brand-figure-sm`); see tokens.ts.
-        ...brandTypeScale,
-      },
+      /*
+        Letter spacing and line height beyond what each size carries, named so no screen writes
+        its own: `caps` for an uppercase button or label set outside `text-brand-eyebrow`,
+        `caps-wide` for the pass and wallet's engraved capitals, `display` for a multi-line
+        display-face title clamped to a few lines (poster fallback art).
+      */
+      letterSpacing: { caps: '0.08em', 'caps-wide': '0.16em' },
+      lineHeight: { display: '1.05' },
       spacing: {
         /*
           The console frame, named once so the sidebar, the rail, the top bar and anything
@@ -323,7 +335,7 @@ const preset: Partial<Config> = {
       },
     },
   },
-  plugins: [containerQueries],
+  plugins: [containerQueries, displayFit, tabularFigures],
 };
 
 export default preset;

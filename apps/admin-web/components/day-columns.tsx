@@ -49,7 +49,7 @@ export function DayColumns({
   const tableId = useId();
 
   if (points.length === 0) {
-    return <p className="py-6 text-center text-ui text-text-muted">{emptyText}</p>;
+    return <p className="py-6 text-center text-brand-ui text-text-muted">{emptyText}</p>;
   }
 
   const max = Math.max(...points.map((p) => p.value), 0);
@@ -63,7 +63,7 @@ export function DayColumns({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-caption text-text-secondary" aria-live="polite">
+        <p className="text-brand-meta text-text-secondary" aria-live="polite">
           {shown ? (
             <>
               <span className="font-semibold text-text-primary">{shortDay(shown.day)}</span>
@@ -83,7 +83,7 @@ export function DayColumns({
           aria-expanded={asTable}
           aria-controls={tableId}
           onClick={() => setAsTable((v) => !v)}
-          className="rounded-sm text-caption font-semibold text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="rounded-sm text-brand-meta font-semibold text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           {asTable ? 'Show as a chart' : 'Show as a table'}
         </button>
@@ -102,7 +102,7 @@ export function DayColumns({
           */}
           <div
             aria-hidden
-            className="flex h-44 shrink-0 flex-col justify-between text-right text-micro tabular-nums text-text-muted"
+            className="flex h-44 shrink-0 flex-col justify-between text-right text-brand-label tabular-nums text-text-muted"
           >
             <span className="-translate-y-1/2">{peak.display}</span>
             <span className="translate-y-1/2">{zero}</span>
@@ -145,7 +145,7 @@ export function DayColumns({
             </div>
             <div
               aria-hidden
-              className="relative mt-1.5 h-4 text-micro tabular-nums text-text-muted"
+              className="relative mt-1.5 h-4 text-brand-label tabular-nums text-text-muted"
             >
               {ticks.map((t) => (
                 <span
@@ -177,19 +177,19 @@ export function DayColumns({
         tabIndex={asTable ? 0 : -1}
         className="max-h-80 overflow-y-auto rounded-md border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <table className="w-full text-ui">
+        <table className="w-full text-brand-ui">
           <caption className="sr-only">{label}</caption>
           <thead className="sticky top-0 bg-background-subtle">
             <tr>
               <th
                 scope="col"
-                className="px-4 py-2 text-left text-micro font-semibold uppercase tracking-[0.06em] text-text-muted"
+                className="px-4 py-2 text-left text-brand-eyebrow uppercase text-text-muted"
               >
                 Day
               </th>
               <th
                 scope="col"
-                className="px-4 py-2 text-right text-micro font-semibold uppercase tracking-[0.06em] text-text-muted"
+                className="px-4 py-2 text-right text-brand-eyebrow uppercase text-text-muted"
               >
                 Value
               </th>

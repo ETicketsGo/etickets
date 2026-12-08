@@ -65,7 +65,7 @@ function Team() {
         }
       />
       <Card title="By person">
-        <p className="mb-3 text-caption text-text-muted">{LOGGED_NOT_SENT}</p>
+        <p className="mb-3 text-brand-meta text-text-muted">{LOGGED_NOT_SENT}</p>
         {perf.isError ? (
           <ErrorState
             message="We could not load team performance."
@@ -77,9 +77,9 @@ function Team() {
           <EmptyState compact title="No leads or activity on your teams yet" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[720px] text-left text-brand-ui">
               <caption className="sr-only">Performance by person</caption>
-              <thead className="text-caption text-text-secondary">
+              <thead className="text-brand-meta text-text-secondary">
                 <tr className="border-b border-border">
                   <th className="py-2 pr-3">Person</th>
                   <th className="py-2 pr-3">Leads assigned</th>
@@ -103,7 +103,7 @@ function Team() {
                     </td>
                     <td className="py-2 pr-3">
                       <span className="tabular-nums">{r.activitiesLogged}</span>
-                      <span className="block text-caption text-text-muted">
+                      <span className="block text-brand-meta text-text-muted">
                         {CRM_ACTIVITY_TYPES.filter((t) => r.activitiesByType[t] > 0)
                           .map((t) => `${r.activitiesByType[t]} ${activityLabel(t).toLowerCase()}`)
                           .join(', ')}
@@ -183,11 +183,11 @@ function TeamMembers({
         {team.members.map((m) => (
           <li
             key={m.userId}
-            className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+            className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-brand-ui"
           >
             <span className="min-w-0">
               <span className="font-medium text-text-primary">{m.fullName}</span>{' '}
-              <span className="text-caption text-text-muted">{m.email}</span>{' '}
+              <span className="text-brand-meta text-text-muted">{m.email}</span>{' '}
               <Badge tone={m.role === 'MANAGER' ? 'info' : 'neutral'}>
                 {m.role === 'MANAGER' ? 'Manager' : 'Agent'}
               </Badge>
@@ -208,7 +208,7 @@ function TeamMembers({
           </li>
         ))}
       </ul>
-      <div className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_160px_auto] sm:items-end">
+      <div className="mt-4 grid gap-3 border-t border-border pt-4 grid-cols-1 sm:grid-cols-[1fr_160px_auto] sm:items-end">
         <Select label="Add somebody" value={pick} onChange={(e) => setPick(e.target.value)}>
           <option value="">
             {candidates.data?.length
@@ -235,7 +235,7 @@ function TeamMembers({
           Add
         </Button>
       </div>
-      <p className="mt-2 text-caption text-text-muted">
+      <p className="mt-2 text-brand-meta text-text-muted">
         To give somebody the Acquisition agent duty, a super admin uses Staff and duties. No
         invitation is sent from here.
       </p>

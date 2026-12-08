@@ -64,17 +64,17 @@ export function EventTable({
                 {e.title}
               </p>
               <p
-                className="truncate text-caption text-text-muted"
+                className="truncate text-brand-meta text-text-muted"
                 title={`${e.venue.name}, ${e.venue.city}`}
               >
                 {e.category} - {e.venue.name}, {e.venue.city}
               </p>
               {/* Said here only where their own columns have stepped out. */}
-              <p className="break-words text-caption tabular-nums text-text-muted xl:hidden">
+              <p className="break-words text-brand-meta tabular-nums text-text-muted xl:hidden">
                 {schedule.lead ? `${schedule.lead}: ` : ''}
                 {schedule.when}
               </p>
-              <p className="text-caption tabular-nums text-text-muted xl:hidden">
+              <p className="text-brand-meta tabular-nums text-text-muted xl:hidden">
                 {soldOfCapacity(e.tickets).percent === null
                   ? soldOfCapacity(e.tickets).label
                   : `${soldOfCapacity(e.tickets).label} sold`}
@@ -91,10 +91,10 @@ export function EventTable({
       render: (e) => {
         const s = scheduleSummary(e);
         return (
-          <div className="w-40 text-ui tabular-nums">
+          <div className="w-40 text-brand-ui tabular-nums">
             {s.lead ? <span className="text-text-muted">{s.lead}: </span> : null}
             {s.when}
-            {s.more ? <p className="text-caption text-text-muted">{s.more}</p> : null}
+            {s.more ? <p className="text-brand-meta text-text-muted">{s.more}</p> : null}
           </div>
         );
       },
@@ -120,7 +120,7 @@ export function EventTable({
         <div className="w-32 space-y-1">
           <SoldMeter event={e} />
           {showSales ? (
-            <div className="text-caption">
+            <div className="text-brand-meta">
               <SalesLines event={e} />
             </div>
           ) : null}

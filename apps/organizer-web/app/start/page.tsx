@@ -103,8 +103,8 @@ function StartInner() {
   if (alreadySetUp) {
     return (
       <Card className="mx-auto max-w-sm space-y-4 text-center">
-        <h1 className="text-h2 font-bold text-text-primary">You are all set</h1>
-        <p className="text-caption text-text-muted">
+        <h1 className="font-brand-display text-brand-d2 text-text-primary">You are all set</h1>
+        <p className="text-brand-meta text-text-muted">
           This account already belongs to an organization.
         </p>
         <Button className="w-full" onClick={() => router.replace('/organizer')}>
@@ -117,8 +117,10 @@ function StartInner() {
   return (
     <Card className="mx-auto max-w-sm space-y-4">
       <div>
-        <h1 className="text-h2 font-bold text-text-primary">Set up your organization</h1>
-        <p className="mt-1 text-caption text-text-muted">
+        <h1 className="font-brand-display text-brand-d2 text-text-primary">
+          Set up your organization
+        </h1>
+        <p className="mt-1 text-brand-meta text-text-muted">
           One step. This is the business that sells the tickets — it appears on customer receipts,
           and it is what gives this account access to the organizer console.
         </p>
@@ -205,7 +207,7 @@ function StartInner() {
         */}
 
         {error ? (
-          <p role="alert" className="text-caption text-status-error">
+          <p role="alert" className="text-brand-meta text-status-error">
             {error}
           </p>
         ) : null}
@@ -226,7 +228,7 @@ function StartInner() {
         </Button>
       </form>
 
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         New organizations are reviewed by ETicketsGo before they can sell. You can set everything
         else up while that happens.
       </p>

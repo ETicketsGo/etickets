@@ -51,7 +51,7 @@ export function MarketingLanding() {
       <div className="relative overflow-hidden border-b border-brand-line">
         {/* Tighter above and below the fold on a phone; unchanged from `sm` up. */}
         <Container className="pb-10 pt-10 sm:pb-24 sm:pt-24">
-          <div className="grid items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-[1.05fr_0.95fr]">
             <div>
               <Eyebrow>Ticketing platform</Eyebrow>
               <h1 className="mt-3 text-balance font-brand-display text-brand-hero text-brand-ink">
@@ -118,7 +118,7 @@ export function MarketingLanding() {
             title="Ticketing, seating, payments, check-in"
             lead="You set all of it up in one place, and the parts read the same data."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             <FeatureCard icon={Ticket} title="Events and tickets">
               Publish an event with its sessions and ticket types. Change the inventory later, and
               watch sales as they come in.
@@ -150,7 +150,7 @@ export function MarketingLanding() {
       {/* ── Organizer + Customer benefits ── */}
       <Section className="border-b border-brand-line">
         <Container>
-          <div className="grid gap-12 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-12 lg:grid-cols-2">
             <div className="rounded-brand-card border border-brand-line bg-brand-surface p-8">
               <Eyebrow>For organizers</Eyebrow>
               <h3 className="mt-4 font-brand-display text-brand-d3 text-brand-ink">
@@ -190,7 +190,7 @@ export function MarketingLanding() {
       {/* ── Offline highlight ── */}
       <Section className="border-b border-brand-line bg-brand-sunken">
         <Container>
-          <div className="grid items-center gap-12 lg:grid-cols-2">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-2">
             <div>
               <Eyebrow>Never miss a scan</Eyebrow>
               <h2 className="mt-3 font-brand-display text-brand-d2 text-brand-ink">
@@ -241,7 +241,7 @@ export function MarketingLanding() {
             title="How we protect tickets and money"
             lead="We store amounts as whole units, and every ticket code works once."
           />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <FeatureCard icon={ShieldCheck} title="Secure by default">
               We do not store card numbers. The app refuses to start when a production setting is
               unsafe.
@@ -269,7 +269,7 @@ export function MarketingLanding() {
             title="Three plans"
             lead="Start on the free plan. The prices below are placeholders while we set the real ones."
           />
-          <div className="mx-auto mt-12 grid max-w-5xl gap-6 lg:grid-cols-3">
+          <div className="mx-auto mt-12 grid max-w-5xl gap-6 grid-cols-1 lg:grid-cols-3">
             <PlanCard
               name="Starter"
               price="Free"

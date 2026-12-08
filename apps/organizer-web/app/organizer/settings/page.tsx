@@ -594,20 +594,20 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Settings" />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Organization">
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between">
+          <dl className="space-y-2 text-brand-ui">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Name</dt>
               <dd className="text-text-primary">{activeOrg.name}</dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Status</dt>
               <dd>
                 <StatusBadge status={activeOrg.status} />
               </dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Contact</dt>
               <dd className="text-text-primary">{activeOrg.contactEmail ?? '—'}</dd>
             </div>
@@ -621,12 +621,12 @@ export default function SettingsPage() {
         */}
         <Card title="Cash at the venue">
           <div className="space-y-3">
-            <p className="text-[0.9375rem] text-text-secondary">
+            <p className="text-brand-control text-text-secondary">
               Let people reserve seats online and pay you in cash when they arrive. Seats are held
               until the show starts, and your staff mark them paid from <strong>Counter</strong>.
               Selling to somebody standing at the counter does not need this.
             </p>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               This money never passes through ETicketsGo, so it is not part of a payout and no card
               fee is taken from it.
             </p>
@@ -638,11 +638,11 @@ export default function SettingsPage() {
                 disabled={cashToggle.isPending || !can.ownerActions}
                 onChange={(e) => cashToggle.mutate(e.target.checked)}
               />
-              <span className="text-[0.9375rem] text-text-primary">Accept cash at the venue</span>
+              <span className="text-brand-control text-text-primary">Accept cash at the venue</span>
             </label>
             {!can.ownerActions && (
               // The API lets only the owner change this; the current setting stays readable.
-              <p className="text-caption text-text-muted">Only the owner can change this.</p>
+              <p className="text-brand-meta text-text-muted">Only the owner can change this.</p>
             )}
           </div>
         </Card>
@@ -686,13 +686,13 @@ export default function SettingsPage() {
         box office.
       */}
       <Card title="Appearance">
-        <p className="-mt-2 mb-4 text-caption text-text-secondary">
+        <p className="-mt-2 mb-4 text-brand-meta text-text-secondary">
           Make this workspace look like yours. Every palette here is checked for contrast in both
           light and dark, so whichever you pick stays readable.
         </p>
 
         <fieldset className="space-y-3">
-          <legend className="text-caption font-medium text-text-secondary">
+          <legend className="text-brand-meta font-medium text-text-secondary">
             Workspace colour — everyone in {activeOrgSentenceName} sees this
           </legend>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Workspace colour">
@@ -705,7 +705,7 @@ export default function SettingsPage() {
                   role="radio"
                   aria-checked={current}
                   onClick={() => setTheme(t.key)}
-                  className={`flex items-center gap-2 rounded-md border px-3 py-2 text-[0.9375rem] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  className={`flex items-center gap-2 rounded-md border px-3 py-2 text-brand-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                     current
                       ? 'border-action-primary bg-tint-primary font-semibold text-action-primary'
                       : 'border-border text-text-secondary hover:bg-background-subtle'
@@ -727,10 +727,10 @@ export default function SettingsPage() {
         </fieldset>
 
         <div className="mt-6 border-t border-border pt-5">
-          <p className="text-caption font-medium text-text-secondary">
+          <p className="text-brand-meta font-medium text-text-secondary">
             Light or dark — this device only
           </p>
-          <p className="mt-1 text-caption text-text-muted">
+          <p className="mt-1 text-brand-meta text-text-muted">
             Yours alone. It is saved on this device and takes effect straight away.
           </p>
           <div className="mt-3">
@@ -746,7 +746,7 @@ export default function SettingsPage() {
       */}
       <div id="public-profile" className="scroll-mt-24">
         <Card title="Public organizer profile">
-          <p className="-mt-2 mb-4 text-caption text-text-secondary">
+          <p className="-mt-2 mb-4 text-brand-meta text-text-secondary">
             Shown on your organizer page and event listings. Leave a field blank to hide it.
           </p>
           <div className="space-y-4">
@@ -771,7 +771,7 @@ export default function SettingsPage() {
               error={profileErrors.description}
               onChange={(e) => setField('description', e.target.value)}
             />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {PROFILE_FIELDS.map((f) =>
                 f.key === 'contactPhone' ? (
                   <ContactPhoneField
@@ -805,7 +805,7 @@ export default function SettingsPage() {
                 Save organizer profile
               </Button>
               {profileDirty ? (
-                <p className="text-caption text-text-muted" role="status">
+                <p className="text-brand-meta text-text-muted" role="status">
                   You have changes that are not saved.
                 </p>
               ) : null}
@@ -816,7 +816,7 @@ export default function SettingsPage() {
 
       <div id="legal" className="scroll-mt-24">
         <Card title="Legal and tax details">
-          <p className="-mt-2 mb-4 text-caption text-text-secondary">
+          <p className="-mt-2 mb-4 text-brand-meta text-text-secondary">
             These appear on the receipts and invoices your customers receive, and on the records
             your payouts are reported against. They are never shown on your public page.
           </p>
@@ -833,7 +833,7 @@ export default function SettingsPage() {
           {legalQuery.data ? (
             <div
               data-testid="legal-document-status"
-              className={`mb-4 rounded-md border px-3 py-2 text-caption text-text-primary ${
+              className={`mb-4 rounded-md border px-3 py-2 text-brand-meta text-text-primary ${
                 legalQuery.data.canIssueTaxInvoice ||
                 (savedReceiptsOnly && legalQuery.data.missing.length === 0)
                   ? 'border-status-success/40 bg-status-success/10'
@@ -878,7 +878,7 @@ export default function SettingsPage() {
           ) : null}
 
           {legalGaps.length > 0 && (
-            <div className="mb-4 rounded-md border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-caption text-text-primary">
+            <div className="mb-4 rounded-md border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-brand-meta text-text-primary">
               <p className="font-semibold">Still missing here</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5">
                 {legalGaps.map((g) => (
@@ -896,7 +896,7 @@ export default function SettingsPage() {
               onRetry={() => legalQuery.refetch()}
             />
           ) : !legalQuery.data ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Skeleton className="h-16 w-full" />
               <Skeleton className="h-16 w-full" />
               <Skeleton className="h-16 w-full" />
@@ -904,7 +904,7 @@ export default function SettingsPage() {
             </div>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {LEGAL_FIELDS.map((f) => {
                   /*
                   ── THE TWO THAT DECIDE SOMETHING ARE PICKED, NOT TYPED ──────────────────
@@ -1059,7 +1059,7 @@ export default function SettingsPage() {
                   }
                   if (f.key === 'taxRegistrationNumber' && chosenType?.notRegistered) {
                     return (
-                      <p key={f.key} className="self-end pb-3 text-caption text-text-muted">
+                      <p key={f.key} className="self-end pb-3 text-brand-meta text-text-muted">
                         No number is needed. Your buyers get receipts.
                       </p>
                     );
@@ -1147,7 +1147,7 @@ export default function SettingsPage() {
                         return (
                           <div
                             key={i}
-                            className="grid items-start gap-2 sm:grid-cols-[1fr_1fr_auto]"
+                            className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[1fr_1fr_auto]"
                           >
                             <Select
                               id={`legal-extra-kind-${i}`}
@@ -1222,7 +1222,7 @@ export default function SettingsPage() {
                   ];
                 })}
               </div>
-              <p className="mt-4 text-caption text-text-muted">
+              <p className="mt-4 text-brand-meta text-text-muted">
                 We print your registration number exactly as you enter it. For the United States and
                 India we check that it has the right format. We do not check it with the tax
                 authority. Documents already issued keep the details they were issued with.
@@ -1237,7 +1237,7 @@ export default function SettingsPage() {
                   Save legal and tax details
                 </Button>
                 {legalDirty && can.ownerActions ? (
-                  <p className="text-caption text-text-muted" role="status">
+                  <p className="text-brand-meta text-text-muted" role="status">
                     You have changes that are not saved.
                   </p>
                 ) : null}
@@ -1249,7 +1249,7 @@ export default function SettingsPage() {
             Owner only at the API: these details are printed on tax invoices, and changing a
             registration number is a different act from editing a bio.
           */
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="mt-2 text-brand-meta text-text-muted">
               Only the owner can change legal and tax details.
             </p>
           )}

@@ -117,7 +117,7 @@ export function ShowPricingDialog({
       }
     >
       <div className="space-y-4">
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-brand-ui">
           <dt className="text-text-muted">Movie</dt>
           <dd className="font-medium">{show.movieTitle ?? 'Untitled'}</dd>
           <dt className="text-text-muted">Screen</dt>
@@ -126,21 +126,21 @@ export function ShowPricingDialog({
           <dd>{formatLocalTime(show.startsAt, timezone)}</dd>
         </dl>
 
-        {q.isLoading ? <p className="text-sm text-text-muted">Loading prices…</p> : null}
+        {q.isLoading ? <p className="text-brand-ui text-text-muted">Loading prices…</p> : null}
         {q.isError ? (
-          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
             {explainMutationError(q.error)}
           </p>
         ) : null}
 
         {blocked ? (
-          <p role="alert" className="rounded-md bg-status-warning/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-warning/10 p-3 text-brand-ui">
             {blocked}
           </p>
         ) : null}
 
         {pricing && pricing.categories.length === 0 ? (
-          <p className="rounded-md bg-background-subtle p-3 text-sm text-text-muted">
+          <p className="rounded-md bg-background-subtle p-3 text-brand-ui text-text-muted">
             This show has no seat categories to price.
           </p>
         ) : null}
@@ -154,7 +154,7 @@ export function ShowPricingDialog({
               const fieldId = `price-${cat.ticketTypeId}`;
               return (
                 <div key={cat.ticketTypeId} data-testid={`pricing-row-${cat.name}`}>
-                  <label htmlFor={fieldId} className="mb-1 block text-sm font-medium">
+                  <label htmlFor={fieldId} className="mb-1 block text-brand-ui font-medium">
                     {cat.name}
                     <span className="ml-2 font-normal text-text-muted">
                       {cat.seatCount} seats
@@ -164,7 +164,7 @@ export function ShowPricingDialog({
                   <div className="flex items-center gap-2">
                     {/* The unit is stated, not implied by a placeholder that vanishes on focus,
                         and it is the show's own currency: a Boise show is in dollars. */}
-                    <span aria-hidden className="text-sm text-text-muted">
+                    <span aria-hidden className="text-brand-ui text-text-muted">
                       {currencySign(cat.currency ?? 'INR')}
                     </span>
                     <Input
@@ -189,21 +189,21 @@ export function ShowPricingDialog({
                     <p
                       id={`${fieldId}-problem`}
                       role="alert"
-                      className="mt-1 text-caption text-status-error"
+                      className="mt-1 text-brand-meta text-status-error"
                     >
                       {problem.message}
                     </p>
                   ) : null}
                   {locked ? (
-                    <p id={`${fieldId}-locked`} className="mt-1 text-caption text-text-muted">
+                    <p id={`${fieldId}-locked`} className="mt-1 text-brand-meta text-text-muted">
                       {locked}
                     </p>
                   ) : null}
                   {!problem && limitLine(cat) ? (
-                    <p className="mt-1 text-caption text-text-secondary">{limitLine(cat)}</p>
+                    <p className="mt-1 text-brand-meta text-text-secondary">{limitLine(cat)}</p>
                   ) : null}
                   {!locked && house ? (
-                    <p className="mt-1 text-caption text-text-muted">
+                    <p className="mt-1 text-brand-meta text-text-muted">
                       {house} — changing it here affects this show only.
                     </p>
                   ) : null}
@@ -214,14 +214,14 @@ export function ShowPricingDialog({
         ) : null}
 
         {everyRowLocked && !blocked ? (
-          <p className="rounded-md bg-background-subtle p-3 text-caption text-text-muted">
+          <p className="rounded-md bg-background-subtle p-3 text-brand-meta text-text-muted">
             Every category has sold, so this show&rsquo;s prices are fixed. Future shows are
             unaffected.
           </p>
         ) : null}
 
         {pricing && !blocked ? (
-          <p className="rounded-md bg-background-subtle p-2 text-caption text-text-muted">
+          <p className="rounded-md bg-background-subtle p-2 text-brand-meta text-text-muted">
             This changes {formatLocalTime(show.startsAt, timezone)} only. Other showings, and the
             layout&rsquo;s own house prices, are untouched. Anyone already holding a seat keeps the
             price they were quoted.
@@ -229,14 +229,14 @@ export function ShowPricingDialog({
         ) : null}
 
         {error ? (
-          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
             {error}
           </p>
         ) : null}
 
         {/* A running total, because "did I just triple the balcony" is the question. */}
         {pricing && changed.length > 0 ? (
-          <p className="text-caption text-text-muted" data-testid="pricing-summary">
+          <p className="text-brand-meta text-text-muted" data-testid="pricing-summary">
             {changed
               .map((c) => {
                 const cat = pricing.categories.find((x) => x.ticketTypeId === c.ticketTypeId)!;

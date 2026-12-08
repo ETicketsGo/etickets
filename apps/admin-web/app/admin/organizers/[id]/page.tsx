@@ -85,9 +85,9 @@ export default function OrganizerDetail() {
         breadcrumbs={[{ label: 'Organizers', href: '/admin/organizers' }, { label: org.name }]}
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card title="Details" className="lg:col-span-2">
-          <dl className="grid grid-cols-2 gap-y-3 text-sm">
+          <dl className="grid grid-cols-2 gap-y-3 text-brand-ui">
             <dt className="text-text-muted">Status</dt>
             <dd>
               <StatusBadge status={org.status} />
@@ -107,12 +107,12 @@ export default function OrganizerDetail() {
 
         <Card title="Publishing">
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               {org.autoApproveEvents
                 ? 'Their events go live the moment they are submitted. Nobody reviews them.'
                 : 'Every event they submit waits for a reviewer before it can sell a ticket.'}
             </p>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               {/*
                 Both halves stated, because the reason to hesitate and the reason to do it are
                 the same fact seen from two sides.

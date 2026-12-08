@@ -93,7 +93,7 @@ export function EditShowDialog({
       }
     >
       <div className="space-y-4">
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-brand-ui">
           <dt className="text-text-muted">Movie</dt>
           <dd className="font-medium">{show.movieTitle ?? 'Untitled'}</dd>
           <dt className="text-text-muted">Cinema</dt>
@@ -110,14 +110,14 @@ export function EditShowDialog({
           Screens are not offered. The endpoint cannot move a show between them, and a
           picker that always failed would be worse than its absence.
         */}
-        <p className="rounded-md bg-background-subtle p-2 text-caption text-text-muted">
+        <p className="rounded-md bg-background-subtle p-2 text-brand-meta text-text-muted">
           Times are local to the cinema ({timezone}). To move a show to a different screen, cancel
           it and schedule it on the other screen.
         </p>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="edit-date" className="mb-1 block text-sm font-medium">
+            <label htmlFor="edit-date" className="mb-1 block text-brand-ui font-medium">
               New date
             </label>
             <Input
@@ -128,7 +128,7 @@ export function EditShowDialog({
             />
           </div>
           <div>
-            <label htmlFor="edit-time" className="mb-1 block text-sm font-medium">
+            <label htmlFor="edit-time" className="mb-1 block text-brand-ui font-medium">
               New start time
             </label>
             <Input
@@ -142,7 +142,7 @@ export function EditShowDialog({
 
         {error ? (
           // role=alert so the refusal is announced, not just painted.
-          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-sm">
+          <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
             {error}
           </p>
         ) : null}

@@ -40,10 +40,10 @@ export function CinemaLegalType({
 
   return (
     <div>
-      <dt className="text-caption uppercase tracking-wide text-text-muted">Legal type</dt>
+      <dt className="text-brand-eyebrow uppercase text-text-muted">Legal type</dt>
       <dd className="text-text-primary">
         {text ?? 'Not on record'}
-        <span className="block text-caption text-text-muted">
+        <span className="block text-brand-meta text-text-muted">
           {needed && !text
             ? 'Needed here: the state sets prices by it. Only ETicketsGo can set it.'
             : 'Local body, format and cooling. It decides the highest price allowed, so only ETicketsGo can set it.'}
@@ -51,7 +51,7 @@ export function CinemaLegalType({
         {sent ? (
           <span
             role="status"
-            className="mt-2 flex items-start gap-1.5 text-caption text-status-success"
+            className="mt-2 flex items-start gap-1.5 text-brand-meta text-status-success"
           >
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
             Request sent. ETicketsGo will reply by email.

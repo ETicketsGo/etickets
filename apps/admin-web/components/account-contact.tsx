@@ -12,7 +12,7 @@ export function AccountContact({
   email,
   phone,
   fallback = null,
-  className = 'text-caption text-text-secondary',
+  className = 'text-brand-meta text-text-secondary',
 }: {
   email: string | null | undefined;
   /** The account's stored number, where the response has it. */

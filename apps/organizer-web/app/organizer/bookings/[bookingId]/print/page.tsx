@@ -38,7 +38,7 @@ export default function BoxOfficePrintPage() {
   const tickets = q.data ?? [];
   if (tickets.length === 0) {
     return (
-      <p className="mx-auto max-w-2xl p-8 text-sm text-text-muted">
+      <p className="mx-auto max-w-2xl p-8 text-brand-ui text-text-muted">
         This booking has no tickets to print. Tickets are issued once a booking is confirmed, and a
         cancelled or refunded booking has none that still work.
       </p>
@@ -60,11 +60,11 @@ export default function BoxOfficePrintPage() {
               if (window.history.length > 1) window.history.back();
               else window.location.assign('/organizer/bookings');
             }}
-            className="text-sm font-medium text-text-secondary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="text-brand-ui font-medium text-text-secondary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             Back
           </button>
-          <p className="text-sm text-text-muted">
+          <p className="text-brand-ui text-text-muted">
             {tickets.length} ticket{tickets.length === 1 ? '' : 's'}. Printing is recorded against
             your account.
           </p>
@@ -72,7 +72,7 @@ export default function BoxOfficePrintPage() {
         <button
           type="button"
           onClick={() => window.print()}
-          className="rounded-md bg-action-primary px-4 py-2 text-sm font-medium text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="rounded-md bg-action-primary px-4 py-2 text-brand-ui font-medium text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           Print
         </button>

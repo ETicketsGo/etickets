@@ -126,7 +126,7 @@ export function SeatMapPreviewDialog({
       <div className="space-y-4">
         <p
           role="note"
-          className="flex items-start gap-2 rounded-md border border-border bg-tint-primary px-3 py-2.5 text-sm text-text-primary"
+          className="flex items-start gap-2 rounded-md border border-border bg-tint-primary px-3 py-2.5 text-brand-ui text-text-primary"
         >
           <Eye className="mt-0.5 h-4 w-4 shrink-0 text-action-primary" aria-hidden />
           <span>
@@ -152,7 +152,7 @@ export function SeatMapPreviewDialog({
               pendingSectionId={blockQ.isFetching ? sectionId : null}
             />
             {!sectionId ? (
-              <p className="text-sm text-text-muted">
+              <p className="text-brand-ui text-text-muted">
                 Choose a block on the map to see its seats as a buyer does.
               </p>
             ) : blockQ.isPending ? (

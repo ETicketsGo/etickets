@@ -140,7 +140,7 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
         </Card>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <MoneySection
           title="What the organizer is owed"
           testId="payout-owed"
@@ -174,8 +174,8 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
         {payout.origin !== 'EXTERNAL' ? (
           <Card title="Paid into">
             {dest ? (
-              <div className="space-y-3 text-sm" data-testid="payout-destination">
-                <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
+              <div className="space-y-3 text-brand-ui" data-testid="payout-destination">
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
                   <dt className="text-text-muted">Account holder</dt>
                   <dd className="text-text-primary">{dest.holderName}</dd>
                   <dt className="text-text-muted">Bank</dt>
@@ -185,7 +185,7 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
                   <dt className="text-text-muted">Account</dt>
                   <dd className="font-mono text-text-primary">ending {dest.accountLast4}</dd>
                 </dl>
-                <ul className="space-y-1 text-caption">
+                <ul className="space-y-1 text-brand-meta">
                   <Check
                     ok={!!dest.verifiedAt}
                     yes={`Verified ${dest.verifiedAt ? recordedAt(dest.verifiedAt) : ''}${dest.verificationMethod ? ` (${dest.verificationMethod.toLowerCase().replace(/_/g, ' ')})` : ''}`}
@@ -202,13 +202,13 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
                     no="Disputed by the organizer: nothing can be paid into it"
                   />
                 </ul>
-                <p className="text-caption text-text-muted">
+                <p className="text-brand-meta text-text-muted">
                   The full number is shown only when you press &ldquo;View verified bank
                   details&rdquo; in step 2 below, with a reason; every view is recorded.
                 </p>
               </div>
             ) : (
-              <p className="text-sm text-status-warning">
+              <p className="text-brand-ui text-status-warning">
                 No {cur} bank account on file for this organizer.
               </p>
             )}
@@ -310,7 +310,7 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
       <Card title="Other actions">
         {action === 'PAYABLE' ? (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <p className="max-w-prose text-sm text-text-secondary">
+            <p className="max-w-prose text-brand-ui text-text-secondary">
               Record the transfer in step 3 above once the bank has sent it.
             </p>
             <div className="shrink-0 border-t border-border pt-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
@@ -321,14 +321,14 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
           </div>
         ) : action === 'HELD' ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-status-warning">On hold: see the reason above.</p>
+            <p className="text-brand-ui text-status-warning">On hold: see the reason above.</p>
             <Button variant="ghost" onClick={() => setFailing(true)}>
               Record as failed…
             </Button>
           </div>
         ) : action === 'PAID' && mayExecute ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               If the bank returns this transfer, record it so the money goes back into the next
               settlement.
             </p>
@@ -337,11 +337,11 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
             </Button>
           </div>
         ) : action === 'MISSING_DUTY' ? (
-          <p className="text-sm text-text-muted">
+          <p className="text-brand-ui text-text-muted">
             {missingDutyNote('mark payouts paid', 'PAYOUT_EXECUTE')}
           </p>
         ) : (
-          <p className="text-sm text-text-muted">Nothing to do on this payout.</p>
+          <p className="text-brand-ui text-text-muted">Nothing to do on this payout.</p>
         )}
       </Card>
 
@@ -349,11 +349,11 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
 
       <Card title="History">
         {payout.history.length === 0 ? (
-          <p className="text-sm text-text-muted">Nothing has been recorded about this yet.</p>
+          <p className="text-brand-ui text-text-muted">Nothing has been recorded about this yet.</p>
         ) : (
           <ol className="space-y-3">
             {payout.history.map((h, i) => (
-              <li key={i} className="flex gap-3 text-sm">
+              <li key={i} className="flex gap-3 text-brand-ui">
                 <span
                   aria-hidden
                   className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-action-primary"
@@ -372,7 +372,7 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
                         }`
                       : (ACTION_WORDS[h.action] ?? h.action)}
                   </p>
-                  <p className="text-caption text-text-muted [overflow-wrap:anywhere]">
+                  <p className="text-brand-meta text-text-muted [overflow-wrap:anywhere]">
                     {recordedAt(h.at)}
                     {h.actorEmail ? ` · ${h.actorEmail}` : ''}
                     {typeof h.details.reference === 'string'
@@ -475,7 +475,7 @@ function AllocationsTable({ payout }: { payout: PayoutDetail }) {
           >
             {a.bookingReference ?? 'No reference'}
           </Link>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {a.eventTitle ?? 'Event'}
             {a.confirmedAt ? ` · ${recordedAt(a.confirmedAt)}` : ''}
           </p>
@@ -522,7 +522,7 @@ function AllocationsTable({ payout }: { payout: PayoutDetail }) {
       }
     >
       {payout.allocations.length === 0 ? (
-        <p className="text-sm text-text-muted">
+        <p className="text-brand-ui text-text-muted">
           This payout was raised before payouts recorded their bookings, so its breakdown by booking
           is not available. Its totals above are as recorded.
         </p>
@@ -595,18 +595,20 @@ function ProviderFunds({ payoutId, currency }: { payoutId: string; currency: str
       }
     >
       {!asked ? (
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Before paying, check that the buyers&rsquo; payments in this payout have reached the
           platform&rsquo;s bank account. Razorpay settles about two working days after a payment;
           Stripe when the balance becomes available.
         </p>
       ) : q.isError ? (
-        <p className="text-sm text-status-error">The check could not run. Try again in a moment.</p>
+        <p className="text-brand-ui text-status-error">
+          The check could not run. Try again in a moment.
+        </p>
       ) : !r ? (
         <Skeleton className="h-16 w-full" />
       ) : (
-        <div className="space-y-3 text-sm" data-testid="provider-funds">
-          <dl className="grid gap-3 sm:grid-cols-3">
+        <div className="space-y-3 text-brand-ui" data-testid="provider-funds">
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {(
               [
                 ['Settled to the platform', r.settledMinor, 'text-status-success'],
@@ -623,13 +625,13 @@ function ProviderFunds({ payoutId, currency }: { payoutId: string; currency: str
               ] as const
             ).map(([label, minor, tone]) => (
               <div key={label} className="rounded-md border border-border px-3 py-2">
-                <dt className="text-caption text-text-muted">{label}</dt>
+                <dt className="text-brand-meta text-text-muted">{label}</dt>
                 <dd className={`font-semibold tabular-nums ${tone}`}>{money(minor, currency)}</dd>
               </div>
             ))}
           </dl>
           {pending.length > 0 ? (
-            <ul className="space-y-1 text-caption text-text-secondary">
+            <ul className="space-y-1 text-brand-meta text-text-secondary">
               {pending.slice(0, 20).map((i) => (
                 <li key={`${i.provider}-${i.providerRef}`}>
                   {i.bookingReference ?? 'Booking'} · {i.providerRef ?? 'no provider reference'} ·{' '}
@@ -645,11 +647,11 @@ function ProviderFunds({ payoutId, currency }: { payoutId: string; currency: str
             </p>
           )}
           {r.notes.map((n) => (
-            <p key={n} className="text-caption text-text-muted">
+            <p key={n} className="text-brand-meta text-text-muted">
               {n}
             </p>
           ))}
-          <p className="text-caption text-text-muted">Checked {recordedAt(r.checkedAt)}.</p>
+          <p className="text-brand-meta text-text-muted">Checked {recordedAt(r.checkedAt)}.</p>
         </div>
       )}
     </Card>

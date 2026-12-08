@@ -93,7 +93,7 @@ export function SessionSeatingCard({
         <div className="min-w-0">
           <h3
             id={headingId}
-            className="break-words text-base font-semibold tabular-nums text-text-primary"
+            className="break-words text-brand-body font-semibold tabular-nums text-text-primary"
           >
             {when}
           </h3>
@@ -120,16 +120,16 @@ export function SessionSeatingCard({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <dl className="min-w-0 space-y-2 text-sm">
+      <div className="mt-4 grid gap-4 grid-cols-1 md:grid-cols-2">
+        <dl className="min-w-0 space-y-2 text-brand-ui">
           {reserved ? (
             <>
               <div className="min-w-0">
-                <dt className="text-caption text-text-muted">Space</dt>
+                <dt className="text-brand-meta text-text-muted">Space</dt>
                 <dd className="break-words text-text-primary">{seating.place}</dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-caption text-text-muted">Layout</dt>
+                <dt className="text-brand-meta text-text-muted">Layout</dt>
                 <dd className="break-words text-text-primary">
                   {seating.layout ? (
                     <>
@@ -148,7 +148,7 @@ export function SessionSeatingCard({
                     <span className="text-text-muted">Loading the layout version...</span>
                   )}
                   {seating.newer ? (
-                    <span className="mt-0.5 block text-caption text-text-muted">
+                    <span className="mt-0.5 block text-brand-meta text-text-muted">
                       A newer layout, {layoutLabel(seating.newer)}, is published. This show keeps
                       version {seating.layout?.version}, because a show keeps the layout it was
                       scheduled with
@@ -158,7 +158,7 @@ export function SessionSeatingCard({
                 </dd>
               </div>
               <div className="min-w-0">
-                <dt className="text-caption text-text-muted">Layout owned by</dt>
+                <dt className="text-brand-meta text-text-muted">Layout owned by</dt>
                 <dd className="break-words text-text-primary">
                   {owner?.kind === 'cinema'
                     ? `${owner.name} (cinema). Its screen layouts are managed in the cinema's setup.`
@@ -169,7 +169,7 @@ export function SessionSeatingCard({
           ) : (
             <>
               <div className="min-w-0">
-                <dt className="text-caption text-text-muted">Seating</dt>
+                <dt className="text-brand-meta text-text-muted">Seating</dt>
                 <dd className="text-text-primary">
                   Buyers choose how many tickets they want; there is no seat map. Capacity is the
                   quantity of each ticket type
@@ -185,7 +185,7 @@ export function SessionSeatingCard({
               */}
               {standing && standing.options.length > 0 ? (
                 <div className="min-w-0">
-                  <dt className="text-caption text-text-muted">
+                  <dt className="text-brand-meta text-text-muted">
                     <label htmlFor={`standing-${sessionId}`}>Standing space</label>
                   </dt>
                   <dd className="mt-1 space-y-1.5">
@@ -206,7 +206,7 @@ export function SessionSeatingCard({
                       <p
                         role="alert"
                         data-testid="session-over-cap"
-                        className="rounded-md border border-status-error/40 bg-status-error/10 px-2.5 py-1.5 text-caption text-text-primary"
+                        className="rounded-md border border-status-error/40 bg-status-error/10 px-2.5 py-1.5 text-brand-meta text-text-primary"
                       >
                         {standing.onSale.toLocaleString()} tickets are on sale, which is{' '}
                         {(standing.onSale - standing.current.capacity).toLocaleString()} more than{' '}
@@ -225,7 +225,7 @@ export function SessionSeatingCard({
         </dl>
 
         <div className="min-w-0">
-          <dl className="grid grid-cols-3 gap-2 text-sm">
+          <dl className="grid grid-cols-3 gap-2 text-brand-ui">
             {[
               ['Sold', sold],
               ['Held', held],
@@ -235,12 +235,14 @@ export function SessionSeatingCard({
                 key={label}
                 className="min-w-0 rounded-md border border-border bg-background-canvas px-2.5 py-2"
               >
-                <dt className="text-caption text-text-muted">{label}</dt>
-                <dd className="text-base font-semibold tabular-nums text-text-primary">{value}</dd>
+                <dt className="text-brand-meta text-text-muted">{label}</dt>
+                <dd className="text-brand-body font-semibold tabular-nums text-text-primary">
+                  {value}
+                </dd>
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-caption text-text-muted">
+          <p className="mt-2 text-brand-meta text-text-muted">
             {capacity > 0 ? (
               <>
                 <span className="tabular-nums">
@@ -268,11 +270,11 @@ export function SessionSeatingCard({
       </div>
 
       <div className="mt-4">
-        <h4 className="text-caption font-medium uppercase tracking-wide text-text-muted">
+        <h4 className="text-brand-eyebrow uppercase text-text-muted">
           Ticket categories and prices
         </h4>
         {seating.categories.length === 0 ? (
-          <p className="mt-1.5 text-sm text-text-muted">
+          <p className="mt-1.5 text-brand-ui text-text-muted">
             No ticket types yet.{' '}
             <Link href={`${base}/tickets`} className="font-medium text-action-primary underline">
               Add tickets
@@ -283,7 +285,7 @@ export function SessionSeatingCard({
             {seating.categories.map((c) => (
               <li
                 key={c.id}
-                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-sm"
+                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2 text-brand-ui"
               >
                 <span className="min-w-0 break-words font-medium text-text-primary">
                   {c.name}
@@ -299,7 +301,7 @@ export function SessionSeatingCard({
                     {c.sold} / {c.total} sold
                   </span>
                   {c.priceLocked ? (
-                    <span className="text-caption text-text-muted">
+                    <span className="text-brand-meta text-text-muted">
                       Price fixed after the first sale
                     </span>
                   ) : null}
@@ -313,7 +315,7 @@ export function SessionSeatingCard({
       <div className="mt-4 border-t border-border pt-3">
         {seating.change.allowed ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 text-caption text-text-muted">
+            <p className="min-w-0 text-brand-meta text-text-muted">
               Nothing is sold or held, so you can still move this show to another space or layout
               {reserved ? ', or make it general admission' : ''}.
             </p>
@@ -322,7 +324,7 @@ export function SessionSeatingCard({
             </Button>
           </div>
         ) : (
-          <p className="flex items-start gap-2 text-sm text-text-secondary">
+          <p className="flex items-start gap-2 text-brand-ui text-text-secondary">
             <Lock className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden />
             <span>
               <span className="sr-only">Seating locked. </span>

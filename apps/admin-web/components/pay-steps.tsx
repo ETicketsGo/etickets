@@ -54,7 +54,9 @@ export function Step({
           </span>
           {n}. {title}
         </p>
-        {children ? <div className="space-y-2 text-sm text-text-secondary">{children}</div> : null}
+        {children ? (
+          <div className="space-y-2 text-brand-ui text-text-secondary">{children}</div>
+        ) : null}
       </div>
     </li>
   );
@@ -77,7 +79,7 @@ export function Blockers({
   if (items.length === 0) return null;
   return (
     <ul
-      className="space-y-2 rounded-md border border-status-warning/40 bg-status-warning/10 p-3 text-sm"
+      className="space-y-2 rounded-md border border-status-warning/40 bg-status-warning/10 p-3 text-brand-ui"
       data-testid="pay-blockers"
     >
       {items.map((b) => (
@@ -150,7 +152,10 @@ export function RevealBankDetails({
         }
       >
         {shown ? (
-          <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-sm" data-testid="revealed">
+          <dl
+            className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-2 text-brand-ui"
+            data-testid="revealed"
+          >
             <dt className="text-text-muted">Amount</dt>
             <dd className="font-semibold tabular-nums text-text-primary">{amount}</dd>
             <dt className="text-text-muted">Account holder</dt>
@@ -161,14 +166,14 @@ export function RevealBankDetails({
             <dd className="font-mono text-text-primary">{shown.bankCode}</dd>
             <dt className="text-text-muted">Account number</dt>
             <dd className="font-mono text-text-primary">{shown.accountNumber}</dd>
-            <dd className="col-span-2 pt-2 text-caption text-text-muted">
+            <dd className="col-span-2 pt-2 text-brand-meta text-text-muted">
               Send it from the platform&rsquo;s bank. ETicketsGo does not send this money. Then come
               back and record the transfer with the bank&rsquo;s reference.
             </dd>
           </dl>
         ) : (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               The full account number is shown once, here, and the view is recorded with your
               reason.
             </p>

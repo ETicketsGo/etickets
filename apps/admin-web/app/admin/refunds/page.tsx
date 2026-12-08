@@ -97,9 +97,9 @@ export default function AdminRefunds() {
           <p>
             <AccountContact email={r.booking?.buyerEmail} fallback="No buyer" />
           </p>
-          <p className="text-caption text-text-muted">{r.reason}</p>
+          <p className="text-brand-meta text-text-muted">{r.reason}</p>
           {r.booking?.reference && (
-            <p className="font-mono text-caption text-text-muted">{r.booking.reference}</p>
+            <p className="font-mono text-brand-meta text-text-muted">{r.booking.reference}</p>
           )}
         </div>
       ),
@@ -120,7 +120,7 @@ export default function AdminRefunds() {
       render: (r) => (
         <div className="space-y-1">
           <MoneyStatusPill entity="refund" status={r.status} />
-          <p className="text-caption text-text-muted">Asked {recordedAt(r.createdAt)}</p>
+          <p className="text-brand-meta text-text-muted">Asked {recordedAt(r.createdAt)}</p>
         </div>
       ),
       sortable: true,

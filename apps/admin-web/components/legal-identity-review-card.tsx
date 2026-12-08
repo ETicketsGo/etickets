@@ -77,16 +77,16 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
         }
       >
         <div className="space-y-4">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             The organizer&apos;s payout-critical legal details differ from what was approved.
             Payouts stay on hold until someone other than the person who made the change approves
             them. Approving a new name or legal form sends their verified bank accounts back for
             verification.
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-brand-ui">
               <thead>
-                <tr className="text-left text-caption text-text-muted">
+                <tr className="text-left text-brand-meta text-text-muted">
                   <th className="py-1 pr-3 font-medium">Field</th>
                   <th className="py-1 pr-3 font-medium">Approved</th>
                   <th className="py-1 font-medium">Now on file</th>
@@ -103,7 +103,9 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
               </tbody>
             </table>
           </div>
-          {review.note ? <p className="text-caption text-text-muted">Note: {review.note}</p> : null}
+          {review.note ? (
+            <p className="text-brand-meta text-text-muted">Note: {review.note}</p>
+          ) : null}
           {pending ? (
             <>
               <Textarea

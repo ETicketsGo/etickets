@@ -17,13 +17,13 @@ export default function NotFound() {
     <main className="flex min-h-dvh items-center justify-center bg-background-canvas p-6">
       <div className="w-full max-w-sm text-center">
         <Wordmark size="lg" tone="auto" product="Organizer" />
-        <h1 className="mt-8 text-h3 font-bold tracking-tight text-text-primary">Page not found</h1>
-        <p className="mt-2 text-[0.9375rem] text-text-muted">
+        <h1 className="mt-8 font-brand-display text-brand-d3 text-text-primary">Page not found</h1>
+        <p className="mt-2 text-brand-control text-text-muted">
           This address is not a page in the console. It may be an old link.
         </p>
         <Link
           href="/organizer"
-          className="mt-6 inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="mt-6 inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           Go to the dashboard
         </Link>

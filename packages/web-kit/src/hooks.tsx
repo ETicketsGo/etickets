@@ -187,10 +187,10 @@ export function RequireAuth({
     const refused = status === 403;
     const notice = (
       <div className="mx-auto max-w-md p-10 text-center" role="alert">
-        <h1 className="text-lg font-semibold text-text-primary">
+        <h1 className="text-brand-lead font-semibold text-text-primary">
           {refused ? 'Access denied' : 'We could not confirm your session'}
         </h1>
-        <p className="mt-2 text-sm text-text-muted">
+        <p className="mt-2 text-brand-ui text-text-muted">
           {refused
             ? 'Your account cannot open this area.'
             : status === 429
@@ -200,7 +200,7 @@ export function RequireAuth({
         {refused ? null : (
           <button
             type="button"
-            className="mt-4 text-sm font-medium text-action-primary hover:underline disabled:opacity-60"
+            className="mt-4 text-brand-ui font-medium text-action-primary hover:underline disabled:opacity-60"
             disabled={isFetching}
             onClick={() => void refetch()}
           >
@@ -219,8 +219,10 @@ export function RequireAuth({
   if (roles && user && !user.roles.some((r) => roles.includes(r))) {
     return (
       <div className="mx-auto max-w-md p-10 text-center">
-        <h1 className="text-lg font-semibold text-text-primary">Access denied</h1>
-        <p className="mt-2 text-sm text-text-muted">Your account role cannot access this area.</p>
+        <h1 className="text-brand-lead font-semibold text-text-primary">Access denied</h1>
+        <p className="mt-2 text-brand-ui text-text-muted">
+          Your account role cannot access this area.
+        </p>
       </div>
     );
   }

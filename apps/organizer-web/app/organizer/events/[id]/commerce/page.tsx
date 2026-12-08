@@ -69,8 +69,8 @@ export default function CommerceTab() {
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="text-title font-semibold text-text-primary">Commerce</h2>
-        <p className="mt-1 text-caption text-text-secondary">
+        <h2 className="text-brand-title font-semibold text-text-primary">Commerce</h2>
+        <p className="mt-1 text-brand-meta text-text-secondary">
           Sell add-ons and bundles alongside tickets — merchandise, parking, F&amp;B, upgrades,
           donations and more.
         </p>
@@ -171,7 +171,7 @@ function AddOnsSection({ eventId, currency }: { eventId: string; currency: strin
       render: (a) => (
         <div>
           <p className="font-medium text-text-primary">{a.name}</p>
-          <p className="text-caption text-text-muted">{label(a.type)}</p>
+          <p className="text-brand-meta text-text-muted">{label(a.type)}</p>
         </div>
       ),
     },
@@ -316,7 +316,7 @@ function AddOnsSection({ eventId, currency }: { eventId: string; currency: strin
               onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
             />
           </div>
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
             <input
               type="checkbox"
               checked={form.enabled}
@@ -346,7 +346,7 @@ function AddOnsSection({ eventId, currency }: { eventId: string; currency: strin
           </div>
         }
       >
-        <p className="text-[0.9375rem] text-text-secondary">
+        <p className="text-brand-control text-text-secondary">
           Delete <span className="font-medium text-text-primary">{confirmDel?.name}</span>? This
           can&rsquo;t be undone. Add-ons with sales can&rsquo;t be deleted — disable them instead.
         </p>
@@ -492,7 +492,7 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
       render: (b) => (
         <div>
           <p className="font-medium text-text-primary">{b.name}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {label(b.type)} · {b.components.length} item{b.components.length === 1 ? '' : 's'}
           </p>
         </div>
@@ -507,7 +507,7 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
             {money(b.priceFromMinor, b.currency)}
           </span>
           {b.savingsMinor > 0 && (
-            <span className="ml-1 text-caption text-status-success">
+            <span className="ml-1 text-brand-meta text-status-success">
               save {money(b.savingsMinor, b.currency)}
             </span>
           )}
@@ -656,18 +656,18 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
           />
 
           <div>
-            <p className="mb-2 text-caption font-medium text-text-secondary">
+            <p className="mb-2 text-brand-meta font-medium text-text-secondary">
               Items in this bundle
             </p>
             {options.length === 0 ? (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Add ticket types or add-ons first, then build a bundle.
               </p>
             ) : (
               <div className="space-y-2">
                 {options.map((o) => (
                   <div key={o.refId} className="flex items-center gap-3">
-                    <span className="flex-1 text-sm text-text-primary">
+                    <span className="flex-1 text-brand-ui text-text-primary">
                       {o.label}{' '}
                       <span className="text-text-muted">
                         ({o.kind}, {money(o.priceMinor, o.currency)})
@@ -676,7 +676,7 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
                     <input
                       type="number"
                       min={0}
-                      className="w-20 rounded-lg border border-border-strong bg-background-subtle px-2 py-1 text-sm"
+                      className="w-20 rounded-lg border border-border-strong bg-background-subtle px-2 py-1 text-brand-ui"
                       aria-label={`Quantity of ${o.label}`}
                       value={qty[o.refId] ?? 0}
                       onChange={(e) =>
@@ -688,7 +688,7 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
               </div>
             )}
           </div>
-          <label className="flex items-center gap-2 text-sm text-text-secondary">
+          <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
             <input
               type="checkbox"
               checked={form.enabled}
@@ -718,7 +718,7 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
           </div>
         }
       >
-        <p className="text-[0.9375rem] text-text-secondary">
+        <p className="text-brand-control text-text-secondary">
           Delete <span className="font-medium text-text-primary">{confirmDel?.name}</span>? This
           can&rsquo;t be undone. Bundles with sales can&rsquo;t be deleted — disable them instead.
         </p>

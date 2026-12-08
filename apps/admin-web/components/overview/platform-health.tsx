@@ -42,9 +42,11 @@ function Row({
     <li className="flex items-center gap-3 py-2.5">
       <IconTile icon={icon} tone="neutral" size="sm" />
       <span className="min-w-0 flex-1">
-        <span className="block text-ui font-semibold text-text-primary">{label}</span>
+        <span className="block text-brand-ui font-semibold text-text-primary">{label}</span>
         {detail && (
-          <span className="block truncate text-caption tabular-nums text-text-muted">{detail}</span>
+          <span className="block truncate text-brand-meta tabular-nums text-text-muted">
+            {detail}
+          </span>
         )}
       </span>
       <StatusPill tone={TONE[status] ?? 'neutral'} size="sm">
@@ -87,7 +89,7 @@ export function PlatformHealth() {
       ) : (
         <>
           <div
-            className={`flex items-center justify-between gap-3 rounded-md px-3 py-2 text-ui font-semibold ${
+            className={`flex items-center justify-between gap-3 rounded-md px-3 py-2 text-brand-ui font-semibold ${
               h.status === 'ok'
                 ? 'bg-tint-success text-status-success'
                 : 'bg-tint-warning text-status-warning'

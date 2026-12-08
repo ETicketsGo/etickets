@@ -125,13 +125,13 @@ export function MarkPaidDialog({
       {payout && (
         <div className="space-y-4">
           <p
-            className="rounded-md border border-status-warning/30 bg-tint-warning px-3 py-2 text-sm text-text-primary"
+            className="rounded-md border border-status-warning/30 bg-tint-warning px-3 py-2 text-brand-ui text-text-primary"
             data-testid="record-not-send"
           >
             <strong>This does not send money.</strong> Send the bank transfer from the platform
             account first, then record it here with the bank&rsquo;s reference.
           </p>
-          <dl className="grid gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2 text-sm sm:grid-cols-[auto_1fr]">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2 text-brand-ui sm:grid-cols-[auto_1fr]">
             <dt className="text-text-muted">Organizer</dt>
             <dd className="text-text-primary">
               {payout.organization?.name ?? payout.organizationId}
@@ -147,7 +147,7 @@ export function MarkPaidDialog({
           </dl>
           {soleOperator ? (
             <p
-              className="rounded-md border border-border bg-background-subtle px-3 py-2 text-caption text-text-secondary"
+              className="rounded-md border border-border bg-background-subtle px-3 py-2 text-brand-meta text-text-secondary"
               data-testid="sole-operator-note"
             >
               You verified this bank account. You can record this payout yourself only under
@@ -176,7 +176,7 @@ export function MarkPaidDialog({
             onChange={(e) => setReference(e.target.value)}
           />
           {soleOperator ? (
-            <label className="flex items-start gap-2 text-sm text-text-secondary">
+            <label className="flex items-start gap-2 text-brand-ui text-text-secondary">
               <input
                 type="checkbox"
                 className="mt-1"

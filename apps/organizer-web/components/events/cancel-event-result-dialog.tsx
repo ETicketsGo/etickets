@@ -35,7 +35,7 @@ export function CancelEventResultDialog({
           {refunds && refunds.count > 0 ? (
             <Link
               href={`/organizer/refunds?event=${eventId}`}
-              className="inline-flex min-h-[2.5rem] items-center rounded-md px-3 text-sm font-medium text-action-primary underline underline-offset-2"
+              className="inline-flex min-h-[2.5rem] items-center rounded-md px-3 text-brand-ui font-medium text-action-primary underline underline-offset-2"
             >
               Review refunds
             </Link>
@@ -45,7 +45,7 @@ export function CancelEventResultDialog({
       }
     >
       {result && (
-        <div className="space-y-4 text-[0.9375rem] text-text-secondary">
+        <div className="space-y-4 text-brand-control text-text-secondary">
           <ul className="list-disc space-y-1 pl-5">
             <li>
               Sales stopped. {result.datesCancelled}{' '}
@@ -64,7 +64,7 @@ export function CancelEventResultDialog({
           </ul>
           {cashCount > 0 ? (
             <div className="space-y-2">
-              <h3 className="text-[0.9375rem] font-semibold text-text-primary">
+              <h3 className="text-brand-control font-semibold text-text-primary">
                 Cash to give back
               </h3>
               <CashReturnsList
@@ -72,7 +72,7 @@ export function CancelEventResultDialog({
                 eventId={eventId}
                 showEvent={false}
               />
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 This list stays on the{' '}
                 <Link
                   href="/organizer/counter"

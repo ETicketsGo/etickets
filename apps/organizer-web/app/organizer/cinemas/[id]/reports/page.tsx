@@ -98,7 +98,7 @@ export default function OverrideReportPage() {
       <Card>
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label htmlFor="rep-from" className="mb-1 block text-sm font-medium">
+            <label htmlFor="rep-from" className="mb-1 block text-brand-ui font-medium">
               From
             </label>
             <Input
@@ -109,13 +109,13 @@ export default function OverrideReportPage() {
             />
           </div>
           <div>
-            <label htmlFor="rep-to" className="mb-1 block text-sm font-medium">
+            <label htmlFor="rep-to" className="mb-1 block text-brand-ui font-medium">
               To
             </label>
             <Input id="rep-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="rep-kind" className="mb-1 block text-sm font-medium">
+            <label htmlFor="rep-kind" className="mb-1 block text-brand-ui font-medium">
               Reason type
             </label>
             <Select
@@ -132,7 +132,7 @@ export default function OverrideReportPage() {
             </Select>
           </div>
           <div>
-            <label htmlFor="rep-actor" className="mb-1 block text-sm font-medium">
+            <label htmlFor="rep-actor" className="mb-1 block text-brand-ui font-medium">
               Operator
             </label>
             <Select
@@ -162,13 +162,13 @@ export default function OverrideReportPage() {
               Never silent. A capped audit report that does not say so reads as "that is all
               that happened", which is the one impression it must never give.
             */
-            <p role="status" className="rounded-md bg-status-warning/10 p-3 text-sm">
+            <p role="status" className="rounded-md bg-status-warning/10 p-3 text-brand-ui">
               This window hit the server limit, so older entries are not shown. Narrow the date
               range to see them.
             </p>
           ) : null}
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <MetricCard label="Actions" value={String(report.totalActions)} />
             <MetricCard label="Seats withheld" value={String(report.seatsBlocked)} />
             <MetricCard label="Seats returned" value={String(report.seatsReleased)} />
@@ -192,7 +192,7 @@ export default function OverrideReportPage() {
                 Free text as entered. A fault recurring eleven times is a maintenance signal,
                 not a data-entry problem, and normalising it away would hide that.
               */}
-              <ul className="space-y-1 text-sm">
+              <ul className="space-y-1 text-brand-ui">
                 {report.byReason.slice(0, 8).map((r) => (
                   <li key={r.reason} className="flex justify-between gap-4">
                     <span className="truncate">{r.reason}</span>
@@ -211,7 +211,7 @@ export default function OverrideReportPage() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full text-brand-ui">
                   <caption className="sr-only">Seat override actions, most recent first</caption>
                   <thead>
                     <tr className="border-b border-border text-left text-text-muted">
@@ -259,7 +259,7 @@ export default function OverrideReportPage() {
                         </td>
                         <td className="py-2 pr-4">{r.movieTitle ?? '—'}</td>
                         <td className="py-2 pr-4">{r.screenName ?? '—'}</td>
-                        <td className="py-2 pr-4 font-mono text-caption">
+                        <td className="py-2 pr-4 font-mono text-brand-meta">
                           {r.seats.length > 0 ? r.seats.join(', ') : r.seatCount}
                         </td>
                         <td className="py-2">{r.reason ?? '—'}</td>

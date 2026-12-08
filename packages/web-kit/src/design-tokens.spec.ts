@@ -54,7 +54,7 @@ function tokenNames(): Set<string> {
  * The colour utilities worth checking, and only those.
  *
  * Deliberately narrow. `text-` and `border-` also carry sizes and styles, and a checker that
- * tried to cover every prefix would spend its life distinguishing `text-lg` from `text-lime`.
+ * tried to cover every prefix would spend its life distinguishing `text-brand-lead` from `text-lime`.
  * These four are unambiguous: whatever follows them is a colour or it is nothing.
  */
 const COLOUR_PREFIXES = ['bg', 'outline', 'ring', 'fill'] as const;

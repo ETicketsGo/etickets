@@ -28,7 +28,7 @@ export function PaymentOutcomeNote({
     Boolean,
   );
   return (
-    <p className="text-caption text-text-secondary" title={PAYMENT_OUTCOME_HINTS[outcome]}>
+    <p className="text-brand-meta text-text-secondary" title={PAYMENT_OUTCOME_HINTS[outcome]}>
       <span className="font-medium text-text-primary">{PAYMENT_OUTCOME_LABELS[outcome]}</span>
       {facts.length > 0 && (
         <span className="break-all font-mono text-text-muted"> ({facts.join(', ')})</span>

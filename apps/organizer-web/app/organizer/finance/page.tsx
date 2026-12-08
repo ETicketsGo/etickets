@@ -205,13 +205,16 @@ function CurrencyBlock({
     <section aria-labelledby={`finance-${row.currency}`} className="space-y-4">
       <h2
         id={`finance-${row.currency}`}
-        className="flex items-center gap-2 text-micro font-semibold uppercase tracking-[0.08em] text-text-muted"
+        className="flex items-center gap-2 text-brand-eyebrow uppercase text-text-muted"
       >
         <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-action-primary" />
         {currencyTitle(row.currency)}
       </h2>
 
-      <ol className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Where this money is">
+      <ol
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        aria-label="Where this money is"
+      >
         {stages.map((s) => (
           <li key={s.label} className="min-w-0">
             <StatCard
@@ -225,13 +228,13 @@ function CurrencyBlock({
         ))}
       </ol>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <SectionCard
           title="How 'Ready to pay out now' is worked out"
           description="Only shows that have finished and passed the holding period, and are not in a payout yet."
           headingLevel={3}
         >
-          <dl className="divide-y divide-border rounded-md border border-border text-ui">
+          <dl className="divide-y divide-border rounded-md border border-border text-brand-ui">
             {LADDER.map(({ key, label, negative }) => (
               <div key={key} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
                 <dt className="text-text-secondary">{label}</dt>
@@ -247,7 +250,7 @@ function CurrencyBlock({
             ))}
             <div className="flex items-baseline justify-between gap-4 rounded-b-md bg-background-subtle px-4 py-3">
               <dt className="font-semibold text-text-primary">{readyLabel}</dt>
-              <dd className="font-display text-title font-bold tabular-nums text-text-primary">
+              <dd className="font-brand-text text-brand-title tabular-nums text-text-primary">
                 {money(row.net, row.currency)}
               </dd>
             </div>
@@ -258,7 +261,7 @@ function CurrencyBlock({
             no money - browser QA once showed "Your net 0" above "Pending 1,598" and "Held 4,596".
             This line says where the rest went.
           */}
-          <p className="mt-3 text-caption text-text-muted">
+          <p className="mt-3 text-brand-meta text-text-muted">
             Money from shows that have not finished is under &quot;Held until shows finish&quot;.
             Money already in a payout is under &quot;In a payout, not sent&quot; or &quot;Paid to
             you&quot;.
@@ -270,7 +273,7 @@ function CurrencyBlock({
           description="Charged on top of the ticket price for the same shows. Not deducted above."
           headingLevel={3}
         >
-          <dl className="divide-y divide-border rounded-md border border-border text-ui">
+          <dl className="divide-y divide-border rounded-md border border-border text-brand-ui">
             {BUYER_FEES.map(({ key, label }) => (
               <div key={key} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
                 <dt className="text-text-secondary">{label}</dt>
@@ -293,8 +296,8 @@ function CurrencyBlock({
           description="Your Overview counts every ticket sold. This is where that money is now."
           headingLevel={3}
         >
-          <div className="grid items-start gap-4 lg:grid-cols-2">
-            <dl className="divide-y divide-border rounded-md border border-border text-ui">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+            <dl className="divide-y divide-border rounded-md border border-border text-brand-ui">
               {bridge.sold.map((line) => (
                 <div
                   key={line.label}
@@ -319,7 +322,7 @@ function CurrencyBlock({
               </div>
             </dl>
             <dl
-              className="divide-y divide-border rounded-md border border-border text-ui"
+              className="divide-y divide-border rounded-md border border-border text-brand-ui"
               aria-label="Where that money is now"
             >
               {bridge.where.map((line) => (
@@ -343,7 +346,7 @@ function CurrencyBlock({
           {(bridge.discountMinor !== null ||
             bridge.feesReturnedMinor !== null ||
             providerSettledEvents > 0) && (
-            <p className="mt-3 text-caption text-text-muted">
+            <p className="mt-3 text-brand-meta text-text-muted">
               {bridge.feesReturnedMinor !== null && (
                 <>
                   Buyers also got back {money(bridge.feesReturnedMinor, bridge.currency)} of booking
@@ -421,7 +424,7 @@ export default function FinancePage() {
         this page follows that same money through the ledger. Without it the two screens read as
         disagreeing about one number.
       */}
-      <p className="-mt-4 rounded-lg border border-border bg-background-surface px-4 py-3 text-ui text-text-secondary">
+      <p className="-mt-4 rounded-lg border border-border bg-background-surface px-4 py-3 text-brand-ui text-text-secondary">
         <span className="font-semibold text-text-primary">Sales so far:</span> see{' '}
         <Link
           href="/organizer"
@@ -434,7 +437,7 @@ export default function FinancePage() {
 
       {isLoading && (
         <div className="space-y-4" role="status" aria-busy="true" aria-label="Loading finance">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <SkeletonCard key={i} variant="stat" label="Loading figure" />
             ))}
@@ -475,7 +478,7 @@ export default function FinancePage() {
               className="flex items-start gap-3 rounded-lg border border-border bg-tint-warning p-4"
             >
               <Info className="mt-0.5 h-5 w-5 shrink-0 text-status-warning" aria-hidden />
-              <p className="text-ui text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 <span className="font-semibold text-text-primary">
                   {data.excluded.providerSettledEvents === 1
                     ? 'One event is settled through your connected payment provider'
@@ -490,7 +493,7 @@ export default function FinancePage() {
 
           {data.currencies.length === 0 ? (
             <SectionCard title="Nothing to settle yet">
-              <p className="text-ui text-text-secondary">
+              <p className="text-brand-ui text-text-secondary">
                 Nothing has been sold yet, so there is nothing to settle.{' '}
                 <span className="text-text-muted">
                   Figures appear here once an event has finished and its holding period has passed.
@@ -518,7 +521,10 @@ export default function FinancePage() {
                   (row) => emptyCurrency(row) && !overviewBridge(analyticsQ.data, row),
                 );
                 return quiet.length > 0 ? (
-                  <p className="text-sm text-text-muted" data-testid="finance-quiet-currencies">
+                  <p
+                    className="text-brand-ui text-text-muted"
+                    data-testid="finance-quiet-currencies"
+                  >
                     Nothing to settle in {quiet.map((r) => currencyTitle(r.currency)).join(', ')}.
                   </p>
                 ) : null;

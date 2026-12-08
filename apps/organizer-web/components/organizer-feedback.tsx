@@ -69,7 +69,7 @@ export function OrganizerFeedback() {
           </span>
           <div>
             <p className="font-semibold text-text-primary">How is ETicketsGo working for you?</p>
-            <p className="mt-1 text-[0.9375rem] text-text-muted">
+            <p className="mt-1 text-brand-control text-text-muted">
               Share a quick rating and any thoughts — it helps us improve the organizer experience.
             </p>
           </div>
@@ -96,7 +96,7 @@ export function OrganizerFeedback() {
       >
         <div className="space-y-4">
           <div>
-            <p className="mb-1.5 text-[0.8125rem] font-medium text-text-secondary">
+            <p className="mb-1.5 text-brand-meta font-medium text-text-secondary">
               Overall, how satisfied are you?
             </p>
             <RatingStars value={rating} onChange={setRating} size="lg" label="Your rating" />

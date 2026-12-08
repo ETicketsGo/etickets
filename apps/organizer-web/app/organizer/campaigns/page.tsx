@@ -49,7 +49,7 @@ export default function CampaignsPage() {
         gate.kind === 'ready' ? (
           <Link
             href="/organizer/campaigns/new"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-action-primary px-5 text-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-action-primary px-5 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
           >
             <Plus className="h-4 w-4" aria-hidden />
             New campaign
@@ -95,12 +95,12 @@ export default function CampaignsPage() {
     <div className="space-y-4">
       {header}
       {status.data?.quota && (
-        <p className="text-ui text-text-secondary" data-testid="campaign-quota">
+        <p className="text-brand-ui text-text-secondary" data-testid="campaign-quota">
           {status.data.quota.remaining.toLocaleString()} emails left this month on your plan.
         </p>
       )}
       {status.data && !status.data.sending.allowed && (
-        <p className="rounded-md bg-tint-warning p-3 text-ui text-status-warning">
+        <p className="rounded-md bg-tint-warning p-3 text-brand-ui text-status-warning">
           {status.data.sending.refusal}
         </p>
       )}
@@ -111,7 +111,7 @@ export default function CampaignsPage() {
             type="button"
             aria-pressed={filter === f.value}
             onClick={() => setFilter(f.value)}
-            className={`min-h-9 rounded-full border px-3 text-ui ${
+            className={`min-h-9 rounded-full border px-3 text-brand-ui ${
               filter === f.value
                 ? 'border-action-primary bg-tint-primary text-action-primary'
                 : 'border-border text-text-secondary hover:bg-background-subtle'
@@ -134,7 +134,7 @@ export default function CampaignsPage() {
           action={
             <Link
               href="/organizer/campaigns/new"
-              className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
+              className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover"
             >
               New campaign
             </Link>
@@ -143,8 +143,8 @@ export default function CampaignsPage() {
       ) : (
         <Card padding="none">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-ui">
-              <thead className="text-caption text-text-secondary">
+            <table className="w-full text-left text-brand-ui">
+              <thead className="text-brand-meta text-text-secondary">
                 <tr>
                   <th scope="col" className="px-4 py-3 font-medium">
                     Campaign
@@ -180,7 +180,7 @@ export default function CampaignsPage() {
                         <Link href={href} className="font-medium text-text-primary hover:underline">
                           {c.name}
                         </Link>
-                        <p className="text-caption text-text-muted">{c.subject}</p>
+                        <p className="text-brand-meta text-text-muted">{c.subject}</p>
                       </td>
                       <td className="px-4 py-3">
                         <CampaignStatusChip status={c.status} />

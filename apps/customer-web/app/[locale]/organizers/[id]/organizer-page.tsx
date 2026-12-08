@@ -168,7 +168,7 @@ export function OrganizerProfilePage() {
         <section className="space-y-5">
           <h2 className="font-brand-display text-brand-d3 text-brand-ink">Events by {org.name}</h2>
           {org.events.length > 0 ? (
-            <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
               {org.events.map((e) => (
                 <EventTile key={e.id} event={e} />
               ))}

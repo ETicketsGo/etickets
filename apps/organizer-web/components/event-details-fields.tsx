@@ -89,7 +89,7 @@ export function EventDetailsFields({
 
   return (
     <fieldset className="space-y-4 rounded-md border border-border p-4" disabled={disabled}>
-      <legend className="px-1 text-sm font-semibold">What buyers should know</legend>
+      <legend className="px-1 text-brand-ui font-semibold">What buyers should know</legend>
 
       {/* Disabled by name as well as by the fieldset: a locked page left this one select live. */}
       <Select
@@ -109,7 +109,7 @@ export function EventDetailsFields({
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-sm font-medium">Artists and presenters</p>
+          <p className="text-brand-ui font-medium">Artists and presenters</p>
           <Button
             type="button"
             size="sm"
@@ -123,13 +123,13 @@ export function EventDetailsFields({
           </Button>
         </div>
         {value.artists.length === 0 ? (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Optional. Add the performers, speakers or hosts buyers are coming to see.
           </p>
         ) : null}
         {value.artists.map((artist, index) => (
           <div key={index} className="space-y-2 rounded-md border border-border p-3">
-            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
               <Input
                 label={`Artist ${index + 1} name`}
                 value={artist.name}

@@ -75,7 +75,7 @@ export default function SecurityPage() {
         <Card className="space-y-2">
           {canEnroll ? (
             <>
-              <p className="text-[0.9375rem] text-text-primary">
+              <p className="text-brand-control text-text-primary">
                 You have not set up two-step sign-in yet. You need it for refunds, payouts, payment
                 settings and staff changes.
               </p>
@@ -84,7 +84,7 @@ export default function SecurityPage() {
               </Button>
             </>
           ) : (
-            <p className="text-[0.9375rem] text-text-primary">
+            <p className="text-brand-control text-text-primary">
               The second sign-in step is not turned on for this server.
             </p>
           )}
@@ -92,8 +92,8 @@ export default function SecurityPage() {
       ) : (
         <div className="space-y-4">
           <Card className="space-y-1">
-            <h2 className="text-[1rem] font-semibold text-text-primary">Authenticator app</h2>
-            <p className="text-[0.9375rem] text-text-muted">
+            <h2 className="text-brand-body font-semibold text-text-primary">Authenticator app</h2>
+            <p className="text-brand-control text-text-muted">
               On since{' '}
               {status.data.enrolledAt
                 ? new Date(status.data.enrolledAt).toLocaleDateString()
@@ -108,8 +108,8 @@ export default function SecurityPage() {
           </Card>
 
           <Card className="space-y-2">
-            <h2 className="text-[1rem] font-semibold text-text-primary">Recovery codes</h2>
-            <p className="text-[0.9375rem] text-text-muted">
+            <h2 className="text-brand-body font-semibold text-text-primary">Recovery codes</h2>
+            <p className="text-brand-control text-text-muted">
               {status.data.recoveryCodesRemaining} of 10 codes left. A new set makes the old codes
               stop working.
             </p>
@@ -136,7 +136,7 @@ export default function SecurityPage() {
         description="Use this when you have a new phone."
       >
         <div className="space-y-4">
-          <p className="text-[0.9375rem] text-text-primary">
+          <p className="text-brand-control text-text-primary">
             This removes your current authenticator and signs you out everywhere. At your next
             sign-in you set up the new phone and get new recovery codes.
           </p>

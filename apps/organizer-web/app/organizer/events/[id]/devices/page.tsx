@@ -254,7 +254,7 @@ export default function DevicesPage() {
             )}
           </div>
         ) : (
-          <span className="text-xs text-text-muted">View only</span>
+          <span className="text-brand-label text-text-muted">View only</span>
         ),
     },
   ];
@@ -266,9 +266,9 @@ export default function DevicesPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-text-primary">Offline devices</h2>
+          <h2 className="text-brand-lead font-semibold text-text-primary">Offline devices</h2>
           {!offlineOff && (
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               Register, approve, suspend, revoke and report devices. State changes are audited; the
               server enforces activation + readiness rules.
             </p>
@@ -295,7 +295,7 @@ export default function DevicesPage() {
       ) : (
         <>
           <Card>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Input
                 id="d-search"
                 label="Search"
@@ -369,7 +369,7 @@ export default function DevicesPage() {
         }
       >
         <div className="space-y-3">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             A new device must be <strong>approved</strong> before it can check tickets offline.
           </p>
           <Input
@@ -432,14 +432,14 @@ export default function DevicesPage() {
       >
         {acting && (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               {ACTION_LABEL[acting.action]} &quot;
               <span className="font-medium text-text-primary">{acting.device.name}</span>&quot;?
             </p>
             {impact && (
               <p
                 role="alert"
-                className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-sm text-status-warning"
+                className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-brand-ui text-status-warning"
               >
                 <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 <span>
@@ -478,7 +478,7 @@ export default function DevicesPage() {
         }
       >
         {viewing && (
-          <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-sm">
+          <dl className="grid grid-cols-3 gap-x-3 gap-y-2 text-brand-ui">
             <dt className="text-text-muted">Name</dt>
             <dd className="col-span-2 text-text-primary">{viewing.name}</dd>
             <dt className="text-text-muted">Status</dt>

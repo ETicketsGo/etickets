@@ -88,7 +88,7 @@ export function OperatorLine({ market }: { market?: string | null }) {
   return (
     <p
       data-testid="operator-line"
-      className="border-t border-brand-line pt-6 text-[0.875rem] text-brand-ink-2"
+      className="border-t border-brand-line pt-6 text-brand-ui text-brand-ink-2"
     >
       {operatorSentences(market).join(' ')}{' '}
       <Link
@@ -131,7 +131,7 @@ export function OperatorLine({ market }: { market?: string | null }) {
 export function LegalDocument({ children }: { children: React.ReactNode }) {
   return (
     <section className="pb-4 pt-8 sm:pt-10">
-      <div className="mx-auto w-full max-w-shell px-4 sm:px-6 lg:px-10">
+      <div className="mx-auto w-full max-w-shell px-gutter">
         <div className="mx-auto max-w-[46rem] space-y-6">{children}</div>
       </div>
     </section>

@@ -49,7 +49,7 @@ export interface WalletStubInfo {
 
 /** The outlined, letter-spaced status label of the stub. Colour helps; the words carry it. */
 const STUB_PILL =
-  'inline-flex min-h-8 items-center rounded-[3px] border border-current px-3 py-1 text-[0.6875rem] font-semibold uppercase tracking-[0.16em]';
+  'inline-flex min-h-8 items-center rounded-[3px] border border-current px-3 py-1 text-brand-eyebrow uppercase tracking-caps-wide';
 const PILL_TONE = {
   positive: 'text-brand-positive',
   caution: 'text-brand-gold-text',
@@ -154,12 +154,12 @@ export function WalletCard({
       <div className="flex min-w-0 flex-1">
         <PassPhoto
           image={info?.image}
-          className="min-h-[8rem] w-24 shrink-0 self-stretch min-[400px]:w-28 sm:w-44 lg:w-56"
+          className="min-h-[8rem] w-24 shrink-0 self-stretch min-[25em]:w-28 sm:w-44 lg:w-56"
         />
 
         <div className="flex min-w-0 flex-1 flex-col justify-center gap-2 p-4 sm:px-7 sm:py-6">
           {when ? (
-            <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-brand-gold-text">
+            <p className="text-brand-eyebrow uppercase tracking-caps-wide text-brand-gold-text">
               {when.day}
               <span aria-hidden> · </span>
               <span className="sr-only">, </span>
@@ -169,14 +169,14 @@ export function WalletCard({
               </span>
             </p>
           ) : (
-            <p className="flex items-center gap-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-brand-gold-text">
+            <p className="flex items-center gap-1.5 text-brand-eyebrow uppercase tracking-caps-wide text-brand-gold-text">
               <Icon className="h-3.5 w-3.5" aria-hidden />
               {item.badge ?? item.type}
             </p>
           )}
           <h2
             id={titleId}
-            className="line-clamp-2 break-words font-brand-display text-[1.25rem] font-bold leading-tight tracking-[-0.01em] text-brand-ink sm:text-[1.625rem]"
+            className="line-clamp-2 break-words font-brand-display text-brand-d3 text-brand-ink"
           >
             {item.title}
           </h2>
@@ -234,7 +234,7 @@ export function WalletCard({
 
       <div className="flex flex-col items-stretch gap-3 px-4 pb-4 pt-5 sm:w-52 sm:shrink-0 sm:items-center sm:justify-center sm:px-6 sm:py-6 lg:w-60">
         {item.reference && (
-          <p className="truncate text-center font-mono text-brand-meta uppercase tracking-[0.08em] text-brand-ink-3">
+          <p className="truncate text-center font-mono text-brand-eyebrow uppercase text-brand-ink-3">
             <span className="sr-only">{wc('reference')}: </span>
             {item.reference}
           </p>
@@ -244,7 +244,7 @@ export function WalletCard({
             <Link
               href={href}
               aria-describedby={titleId}
-              className={`inline-flex min-h-12 flex-1 items-center justify-center rounded-[3px] bg-brand-action px-6 text-brand-meta font-semibold uppercase tracking-[0.18em] text-brand-on-action transition-colors duration-150 hover:bg-brand-action-hover sm:w-full sm:flex-none ${BRAND_FOCUS}`}
+              className={`inline-flex min-h-12 flex-1 items-center justify-center rounded-[3px] bg-brand-action px-6 text-brand-eyebrow uppercase text-brand-on-action transition-colors duration-150 hover:bg-brand-action-hover sm:w-full sm:flex-none ${BRAND_FOCUS}`}
             >
               {isTicket ? wc('openPass') : item.primaryAction.label}
             </Link>
@@ -261,7 +261,7 @@ export function WalletCard({
             <Link
               href={`${href}?transfer=1`}
               aria-describedby={titleId}
-              className={`inline-flex min-h-11 items-center justify-center rounded-sm px-1 text-brand-meta font-semibold uppercase tracking-[0.18em] text-brand-ink underline decoration-brand-ink underline-offset-[6px] hover:text-brand-gold-text hover:decoration-brand-gold-text ${BRAND_FOCUS}`}
+              className={`inline-flex min-h-11 items-center justify-center rounded-sm px-1 text-brand-eyebrow uppercase text-brand-ink underline decoration-brand-ink underline-offset-[6px] hover:text-brand-gold-text hover:decoration-brand-gold-text ${BRAND_FOCUS}`}
             >
               {wc('transfer')}
             </Link>

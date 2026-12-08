@@ -780,7 +780,7 @@ export function EventDetailPage() {
       // Out to the edges of the page column, so the paper runs edge to edge.
       className="-mx-4 -mt-6 bg-brand-canvas pb-16 font-brand-text text-brand-ink sm:-mx-6 sm:-mt-10 lg:-mx-8 lg:pb-24"
     >
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-10">
+      <div className="mx-auto max-w-6xl px-gutter">
         {/*
           ── THE EDITORIAL HEADER ───────────────────────────────────────────────────────
           Centred: the gold line, the title and a short gold rule. The separators are drawn
@@ -1516,7 +1516,7 @@ export function EventDetailPage() {
                           <p className="text-brand-ui text-brand-ink-2">{sf('event.seatedLead')}</p>
                           <Link
                             href={`/shows/${session.id}`}
-                            className={`${brandButtonClasses('primary', 'lg')} w-full uppercase tracking-[0.08em]`}
+                            className={`${brandButtonClasses('primary', 'lg')} w-full uppercase tracking-caps`}
                           >
                             {sf('event.chooseSeats')}
                           </Link>
@@ -1555,7 +1555,7 @@ export function EventDetailPage() {
                           )}
                           <BrandButton
                             size="lg"
-                            className="w-full uppercase tracking-[0.08em]"
+                            className="w-full uppercase tracking-caps"
                             disabled={
                               zoneTicketTypes.every(
                                 (ticketType) => (qty[ticketType.id] ?? 0) === 0,
@@ -1731,7 +1731,7 @@ export function EventDetailPage() {
                       <div id={CONTINUE_ANCHOR_ID} className="mt-6">
                         <BrandButton
                           size="lg"
-                          className="w-full uppercase tracking-[0.08em]"
+                          className="w-full uppercase tracking-caps"
                           aria-busy={(book.isPending && !payWithCash) || undefined}
                           disabled={
                             totalQty === 0 || book.isPending || sessionStarted || blockedByPayments
@@ -1808,7 +1808,7 @@ export function EventDetailPage() {
           <h2 id="alternatives-heading" className="font-brand-display text-brand-d2 text-brand-ink">
             {sf('event.endedAlternatives')}
           </h2>
-          <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {alternatives.data.map((rec) => (
               <BrandEventCard key={rec.id} event={rec} />
             ))}
@@ -1818,11 +1818,11 @@ export function EventDetailPage() {
 
       {/* You might also like — recommendations seeded by this event. */}
       {event.ended ? null : recommendations.isLoading ? (
-        <section className="mx-auto mt-20 max-w-6xl space-y-4 px-4 sm:px-6 lg:px-10">
+        <section className="mx-auto mt-20 max-w-6xl space-y-4 px-gutter">
           <h2 className="font-brand-display text-brand-d2 text-brand-ink">
             {sf('event.recommendations')}
           </h2>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <BrandSkeleton key={i} className="h-64 w-full" />
             ))}
@@ -1833,7 +1833,7 @@ export function EventDetailPage() {
           <h2 className="font-brand-display text-brand-d2 text-brand-ink">
             {sf('event.recommendations')}
           </h2>
-          <div className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {recommendations.data.map((rec) => (
               <BrandEventCard key={rec.id} event={rec} />
             ))}

@@ -172,7 +172,7 @@ export default function FollowingPage() {
       <AccountHeading title={t('heading')} lead={t('lead')} />
 
       {signedIn === null || list.isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2" aria-busy="true">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" aria-busy="true">
           {Array.from({ length: 4 }).map((_, i) => (
             <Placeholder key={i} className="h-24 w-full" />
           ))}
@@ -180,7 +180,7 @@ export default function FollowingPage() {
       ) : list.isError ? (
         <BrandError message={t('loadError')} onRetry={() => list.refetch()} />
       ) : list.data && list.data.items.length > 0 ? (
-        <ul className="grid gap-4 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {list.data.items.map((item) => (
             <FollowedCard key={item.organization.id} item={item} />
           ))}

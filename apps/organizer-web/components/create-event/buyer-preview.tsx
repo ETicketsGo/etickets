@@ -79,7 +79,7 @@ export function BuyerPreview({ id, ...props }: BuyerPreviewProps & { id: string 
         <PreviewHeader {...props} />
       </TabPanel>
       {props.image ? null : (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           No cover yet, so buyers see a plain letter card. Add a picture on Basics.
         </p>
       )}
@@ -92,7 +92,10 @@ function LetterArt({ title }: { title: string }) {
     <div
       className={`absolute inset-0 flex items-center justify-center bg-gradient-to-br ${gradientFor(title)}`}
     >
-      <span aria-hidden="true" className="select-none text-5xl font-bold text-text-primary/25">
+      <span
+        aria-hidden="true"
+        className="select-none font-brand-display text-brand-d1 text-text-primary/25"
+      >
         {title.trim().charAt(0).toUpperCase() || 'E'}
       </span>
     </div>
@@ -139,8 +142,8 @@ export function PreviewCard({
         </span>
       </div>
       <div className="space-y-2.5 p-4">
-        <h3 className="line-clamp-2 text-title font-semibold text-text-primary">{title}</h3>
-        <div className="space-y-1 text-caption text-text-muted">
+        <h3 className="line-clamp-2 text-brand-title font-semibold text-text-primary">{title}</h3>
+        <div className="space-y-1 text-brand-meta text-text-muted">
           <p className="flex items-start gap-1.5">
             <CalendarDays aria-hidden="true" className="mt-px h-4 w-4 shrink-0" />
             <span className="tabular-nums">{when}</span>
@@ -151,8 +154,8 @@ export function PreviewCard({
           </p>
         </div>
         <div className="flex items-center justify-between border-t border-border pt-3">
-          <span className="text-caption text-text-muted">{showFrom ? 'From' : ''}</span>
-          <span className="text-[1.05rem] font-semibold tabular-nums text-text-primary">
+          <span className="text-brand-meta text-text-muted">{showFrom ? 'From' : ''}</span>
+          <span className="text-brand-card font-semibold tabular-nums text-text-primary">
             {price}
           </span>
         </div>
@@ -188,10 +191,10 @@ export function PreviewHeader({
       ) : null}
       <div className="p-4">
         {category ? <Badge tone="info">{category}</Badge> : null}
-        <p className="mt-2 text-xl font-bold tracking-tight text-text-primary [text-wrap:balance]">
+        <p className="mt-2 font-brand-display text-brand-d3 text-text-primary [text-wrap:balance]">
           {title}
         </p>
-        <div className="mt-2 space-y-1 text-caption text-text-secondary">
+        <div className="mt-2 space-y-1 text-brand-meta text-text-secondary">
           <p className="flex items-start gap-1.5">
             <CalendarDays aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
             <span className="tabular-nums">{when}</span>

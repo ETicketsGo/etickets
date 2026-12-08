@@ -117,14 +117,14 @@ export function QuickNavTrigger({
         desk
           ? `gap-2 rounded-brand-control border-brand-line bg-brand-surface text-brand-ui text-brand-ink-3 hover:border-brand-line-strong hover:text-brand-ink-2 ${DESK_FOCUS}`
           : tone === 'nav'
-            ? `gap-2.5 rounded-md border-nav-border bg-nav-hover text-ui text-nav-foreground hover:border-nav-muted ${NAV_FOCUS}`
-            : `gap-2.5 rounded-md border-border bg-background-canvas text-ui text-text-muted hover:border-border-input hover:text-text-secondary ${FOCUS}`
+            ? `gap-2.5 rounded-md border-nav-border bg-nav-hover text-brand-ui text-nav-foreground hover:border-nav-muted ${NAV_FOCUS}`
+            : `gap-2.5 rounded-md border-border bg-background-canvas text-brand-ui text-text-muted hover:border-border-input hover:text-text-secondary ${FOCUS}`
       }`}
     >
       <Search className="h-4 w-4 shrink-0" aria-hidden />
       <span className="flex-1 truncate">Find a page</span>
       <kbd
-        className={`hidden whitespace-nowrap rounded border px-1.5 py-0.5 font-sans text-[0.6875rem] font-medium sm:inline ${
+        className={`hidden whitespace-nowrap rounded border px-1.5 py-0.5 font-sans text-brand-badge font-medium sm:inline ${
           desk
             ? 'border-brand-line bg-brand-canvas text-brand-ink-3'
             : tone === 'nav'
@@ -207,7 +207,7 @@ function ClassicNavTree({
                     : 'border-transparent text-brand-ink-2 hover:bg-brand-sunken hover:text-brand-ink'
               }`
             : `group/link relative flex min-h-[2.75rem] min-w-0 flex-1 items-center gap-3 rounded-md px-3 transition-colors duration-150 lg:min-h-[2.375rem] ${NAV_FOCUS} ${
-                depth === 1 ? 'text-[0.8125rem]' : 'text-ui'
+                depth === 1 ? 'text-brand-meta' : 'text-brand-ui'
               } ${
                 isCurrent
                   ? 'bg-nav-active font-semibold text-nav-active-foreground'
@@ -310,7 +310,7 @@ function ClassicNavTree({
                   ? `flex h-11 w-full items-center justify-between gap-2 rounded-brand-control px-3 text-left text-brand-eyebrow uppercase transition-colors duration-150 hover:bg-brand-sunken hover:text-brand-ink lg:h-8 ${DESK_FOCUS} ${
                       isActive ? 'text-brand-ink-2' : 'text-brand-ink-3'
                     }`
-                  : `flex h-11 w-full items-center justify-between gap-2 rounded-md px-3 text-left text-micro font-semibold uppercase tracking-[0.05em] transition-colors duration-150 hover:bg-nav-hover hover:text-white lg:h-[1.875rem] ${NAV_FOCUS} ${
+                  : `flex h-11 w-full items-center justify-between gap-2 rounded-md px-3 text-left text-brand-eyebrow uppercase transition-colors duration-150 hover:bg-nav-hover hover:text-white lg:h-[1.875rem] ${NAV_FOCUS} ${
                       isActive ? 'text-nav-foreground' : 'text-nav-muted'
                     }`
               }
@@ -575,7 +575,7 @@ export function RailTip({
           aria-hidden
           data-rail-tooltip=""
           style={{ top: at.top, left: at.left }}
-          className="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-md bg-text-primary px-2.5 py-1.5 text-[0.8125rem] font-medium text-background-surface shadow-md"
+          className="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-md bg-text-primary px-2.5 py-1.5 text-brand-meta font-medium text-background-surface shadow-md"
         >
           {label}
         </span>
@@ -787,7 +787,7 @@ function ClassicNavRail({
                 style={{ top: open.top - shift, left: open.left }}
                 className="fixed z-50 max-h-[calc(100dvh-1.5rem)] w-64 overflow-y-auto rounded-lg border border-border bg-background-elevated p-2 shadow-lg [scrollbar-width:thin] motion-safe:animate-scale-in"
               >
-                <p className="px-2 pb-1.5 pt-1 text-[0.75rem] font-semibold uppercase tracking-[0.06em] text-text-muted">
+                <p className="px-2 pb-1.5 pt-1 text-brand-eyebrow uppercase text-text-muted">
                   {section.label}
                 </p>
                 <ul className="space-y-0.5">
@@ -826,8 +826,8 @@ function FlyoutLink({
     <Link
       href={item.href}
       aria-current={isCurrent ? 'page' : undefined}
-      className={`flex min-h-[2.25rem] items-center gap-2.5 rounded-md px-2 text-[0.875rem] transition-colors duration-150 ${FOCUS} ${
-        indent ? 'pl-8 text-[0.8125rem]' : ''
+      className={`flex min-h-[2.25rem] items-center gap-2.5 rounded-md px-2 text-brand-ui transition-colors duration-150 ${FOCUS} ${
+        indent ? 'pl-8 text-brand-meta' : ''
       } ${
         isCurrent
           ? 'bg-tint-primary font-semibold text-action-primary'
@@ -940,7 +940,7 @@ export function QuickNav({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKey}
-            className="h-14 min-w-0 flex-1 bg-transparent text-[1rem] text-text-primary placeholder:text-text-muted focus:outline-none"
+            className="h-14 min-w-0 flex-1 bg-transparent text-brand-body text-text-primary placeholder:text-text-muted focus:outline-none"
           />
           <button
             type="button"
@@ -984,14 +984,16 @@ export function QuickNav({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span
-                    className={`block truncate text-[0.9375rem] font-medium ${
+                    className={`block truncate text-brand-control font-medium ${
                       selected ? 'text-action-primary' : 'text-text-primary'
                     }`}
                   >
                     {r.label}
                   </span>
                   {r.trail && (
-                    <span className="block truncate text-caption text-text-muted">{r.trail}</span>
+                    <span className="block truncate text-brand-meta text-text-muted">
+                      {r.trail}
+                    </span>
                   )}
                 </span>
                 {selected && (
@@ -1002,11 +1004,11 @@ export function QuickNav({
           })}
         </ul>
         {results.length === 0 && (
-          <p className="px-5 pb-5 pt-1 text-[0.9375rem] text-text-muted" role="status">
+          <p className="px-5 pb-5 pt-1 text-brand-control text-text-muted" role="status">
             No page matches &quot;{query}&quot;. Pages you do not have access to are not listed.
           </p>
         )}
-        <p className="border-t border-border px-4 py-2 text-caption text-text-muted" aria-hidden>
+        <p className="border-t border-border px-4 py-2 text-brand-meta text-text-muted" aria-hidden>
           Up and down arrows to choose, Enter to open, Esc to close
         </p>
       </div>

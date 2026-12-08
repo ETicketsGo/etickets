@@ -14,12 +14,12 @@ import { sessionBreakdown, ticketTotals } from './event-overview-model';
 function Figure({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
   return (
     <div className="min-w-0 rounded-md border border-border bg-background-canvas p-3">
-      <dt className="text-caption text-text-muted">{label}</dt>
-      <dd className="mt-0.5 break-words text-title font-semibold tabular-nums text-text-primary">
+      <dt className="text-brand-meta text-text-muted">{label}</dt>
+      <dd className="mt-0.5 break-words text-brand-title font-semibold tabular-nums text-text-primary">
         {value}
         {/* Inside the dd: a definition list's groups may hold only dt and dd. */}
         {hint ? (
-          <span className="mt-0.5 block text-caption font-normal text-text-muted">{hint}</span>
+          <span className="mt-0.5 block text-brand-meta font-normal text-text-muted">{hint}</span>
         ) : null}
       </dd>
     </div>
@@ -41,19 +41,19 @@ export function TicketsSection({ event }: { event: OrgEventDetail }) {
       }
     >
       {t.types === 0 ? (
-        <p className="text-[0.9375rem] text-text-muted">
+        <p className="text-brand-control text-text-muted">
           No ticket types yet. Add a session, then the tickets people can buy for it.
         </p>
       ) : (
         <>
-          <dl className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 min-[25em]:grid-cols-3">
             <Figure label="Sold" value={t.sold} />
             <Figure label="On hold" value={t.held} hint="In a basket, not yet paid" />
             <Figure label="Capacity" value={t.capacity} />
           </dl>
           {percent !== null ? (
             <div className="mt-4">
-              <div className="flex justify-between text-caption text-text-muted">
+              <div className="flex justify-between text-brand-meta text-text-muted">
                 <span>Sold of capacity</span>
                 <span className="tabular-nums">{percent}%</span>
               </div>
@@ -69,7 +69,7 @@ export function TicketsSection({ event }: { event: OrgEventDetail }) {
               </div>
             </div>
           ) : null}
-          <p className="mt-3 text-caption text-text-muted">
+          <p className="mt-3 text-brand-meta text-text-muted">
             Across {t.types} ticket type{t.types === 1 ? '' : 's'} in all sessions.
           </p>
         </>
@@ -104,13 +104,13 @@ export function SalesSection({ event }: { event: OrgEventDetail }) {
       }
     >
       {event.isFree ? (
-        <p className="text-[0.9375rem] text-text-muted">
+        <p className="text-brand-control text-text-muted">
           This is a free event. Nobody is charged, so there are no sales figures.
         </p>
       ) : report.isLoading ? (
         <Skeleton className="h-20 w-full" />
       ) : report.isError ? (
-        <p className="text-[0.9375rem] text-text-muted">
+        <p className="text-brand-control text-text-muted">
           {isForbidden(report.error)
             ? 'Sales figures are shown to owners and managers of this organization.'
             : 'We could not load the sales figures. Open the full report to try again.'}
@@ -131,7 +131,7 @@ export function SalesSection({ event }: { event: OrgEventDetail }) {
             <Figure label="Refunds" value={money(report.data.refundsMinor, report.data.currency)} />
             <Figure label="Tickets issued" value={report.data.ticketsSold} />
           </dl>
-          <p className="mt-3 text-caption text-text-muted">
+          <p className="mt-3 text-brand-meta text-text-muted">
             In {report.data.currency}. Booking and payment fees paid by buyers are in the full
             report.
           </p>
@@ -163,7 +163,7 @@ export function SessionsSection({ event }: { event: OrgEventDetail }) {
         </ButtonLink>
       }
     >
-      <p className="text-[0.875rem] text-text-muted">
+      <p className="text-brand-ui text-text-muted">
         {upcoming.length} to come, {past} past
         {cancelled ? `, ${cancelled} cancelled` : ''}.
       </p>
@@ -172,12 +172,12 @@ export function SessionsSection({ event }: { event: OrgEventDetail }) {
           {shown.map((s) => (
             <li
               key={s.id}
-              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-[0.9375rem]"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-brand-control"
             >
               <span className="min-w-0 break-words text-text-primary">
                 {timeAtVenue(s.startsAt, event.venue)}
               </span>
-              <span className="min-w-0 break-words text-caption text-text-muted">
+              <span className="min-w-0 break-words text-brand-meta text-text-muted">
                 {s.screen
                   ? `${s.screen.venue?.name ?? s.screen.cinema?.name ?? ''} ${s.screen.name}`.trim()
                   : 'General admission'}
@@ -186,7 +186,7 @@ export function SessionsSection({ event }: { event: OrgEventDetail }) {
           ))}
         </ul>
       ) : (
-        <p className="mt-3 text-[0.9375rem] text-text-muted">
+        <p className="mt-3 text-brand-control text-text-muted">
           {event.sessions.length === 0
             ? 'No sessions yet. Add one so people have a date to buy for.'
             : 'Nothing still to come.'}
@@ -195,7 +195,7 @@ export function SessionsSection({ event }: { event: OrgEventDetail }) {
       {rest > 0 ? (
         <Link
           href={`${base}/sessions`}
-          className="mt-3 inline-flex items-center gap-1 rounded text-[0.875rem] font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="mt-3 inline-flex items-center gap-1 rounded text-brand-ui font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           +{rest} more session{rest === 1 ? '' : 's'} to come
           <ArrowRight className="h-3.5 w-3.5" aria-hidden />
@@ -229,11 +229,11 @@ export function QuickLinks({ eventId }: { eventId: string }) {
               className="flex min-h-[2.75rem] items-center justify-between gap-3 rounded-md border border-border px-3 py-2 transition-colors hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               <span className="min-w-0">
-                <span className="block text-[0.9375rem] font-medium text-text-primary">
+                <span className="block text-brand-control font-medium text-text-primary">
                   {s.label}
                 </span>
                 {SECTION_PURPOSE[s.key] ? (
-                  <span className="block text-caption text-text-muted">
+                  <span className="block text-brand-meta text-text-muted">
                     {SECTION_PURPOSE[s.key]}
                   </span>
                 ) : null}

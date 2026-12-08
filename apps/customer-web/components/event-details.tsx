@@ -199,7 +199,7 @@ export function ArtistsCard({ artists }: { artists: EventArtist[] | null | undef
       <h2 id="artists-heading" className="font-brand-display text-brand-d2 text-brand-ink">
         {t('artistsHeading')}
       </h2>
-      <ul className="mt-4 grid gap-6 sm:grid-cols-2">
+      <ul className="mt-4 grid gap-6 grid-cols-1 sm:grid-cols-2">
         {artists.map((artist, index) => (
           <li key={`${artist.name}-${index}`} className="flex items-start gap-4">
             {/*

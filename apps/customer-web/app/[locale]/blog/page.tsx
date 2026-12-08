@@ -49,7 +49,7 @@ export default function BlogPage() {
             href={`/blog/${featured.slug}`}
             className="mx-auto mt-8 block max-w-5xl overflow-hidden rounded-brand-card border border-brand-line bg-brand-surface transition-all hover:border-brand-ink-3"
           >
-            <div className="grid gap-6 p-7 sm:grid-cols-2 sm:items-center sm:p-9">
+            <div className="grid grid-cols-1 gap-6 p-7 sm:grid-cols-2 sm:items-center sm:p-9">
               <div>
                 <span className="inline-flex items-center rounded-full bg-brand-sunken px-3 py-1 text-brand-meta font-semibold text-brand-ink">
                   Featured - {featured.category}
@@ -77,7 +77,7 @@ export default function BlogPage() {
           </Link>
 
           {/* Grid */}
-          <div className="mx-auto mt-8 grid max-w-5xl gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mx-auto mt-8 grid max-w-5xl gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             {rest.map((p) => (
               <Link
                 key={p.slug}

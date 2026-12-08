@@ -124,8 +124,10 @@ export default function CommandCenter() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-text-primary">Live Event Command Center</h2>
-          <p className="text-caption text-text-muted">
+          <h2 className="text-brand-lead font-semibold text-text-primary">
+            Live Event Command Center
+          </h2>
+          <p className="text-brand-meta text-text-muted">
             Read-only operational view. The server remains authoritative — nothing here admits a
             ticket or changes the gate.
           </p>
@@ -144,7 +146,7 @@ export default function CommandCenter() {
             ))}
           </Select>
           <div className="flex items-center gap-2 pb-1">
-            <span className="text-caption text-text-muted" aria-live="polite">
+            <span className="text-brand-meta text-text-muted" aria-live="polite">
               {snap.isFetching ? 'Refreshing…' : s ? `Updated ${recordedAt(s.generatedAt)}` : ''}
             </span>
             <Button variant="outline" size="sm" onClick={() => snap.refetch()}>
@@ -170,7 +172,7 @@ export default function CommandCenter() {
           {/* Alerts first — severity-ranked, icon + text, never colour alone. */}
           <Card title={`Alerts (${s.alerts.length})`}>
             {s.alerts.length === 0 ? (
-              <p className="flex items-center gap-2 text-sm text-text-secondary">
+              <p className="flex items-center gap-2 text-brand-ui text-text-secondary">
                 <ShieldCheck className="h-4 w-4 text-status-success" aria-hidden /> No active alerts
                 for this session.
               </p>
@@ -184,18 +186,18 @@ export default function CommandCenter() {
                     <div className="flex items-start gap-2">
                       <SeverityIcon severity={a.severity} />
                       <div>
-                        <p className="text-sm font-medium text-text-primary">
+                        <p className="text-brand-ui font-medium text-text-primary">
                           <Badge tone={SEV_TONE[a.severity]}>{a.severity.toUpperCase()}</Badge>{' '}
                           {a.title}
                           {a.acknowledged && (
-                            <span className="ml-2 text-xs font-normal text-text-muted">
+                            <span className="ml-2 text-brand-label font-normal text-text-muted">
                               · acknowledged
                             </span>
                           )}
                         </p>
-                        <p className="text-caption text-text-secondary">{a.detail}</p>
+                        <p className="text-brand-meta text-text-secondary">{a.detail}</p>
                         {a.acknowledged && a.acknowledgeReason && (
-                          <p className="text-caption text-text-muted">
+                          <p className="text-brand-meta text-text-muted">
                             Ack: “{a.acknowledgeReason}”
                           </p>
                         )}
@@ -231,18 +233,18 @@ export default function CommandCenter() {
           >
             <div className="space-y-2">
               {s.downgrade.downgradeActive && (
-                <p className="flex items-center gap-2 text-sm text-status-error">
+                <p className="flex items-center gap-2 text-brand-ui text-status-error">
                   <ShieldAlert className="h-4 w-4" aria-hidden /> Downgraded:{' '}
                   {s.downgrade.downgradeReasons.join('; ') || 'a safety condition is active'}.
                 </p>
               )}
-              <ul className="grid gap-1 sm:grid-cols-2">
+              <ul className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                 {s.activation.checks
                   .filter((c) => !c.passed)
                   .map((c) => (
                     <li
                       key={c.key}
-                      className="flex items-center gap-1.5 text-sm text-text-secondary"
+                      className="flex items-center gap-1.5 text-brand-ui text-text-secondary"
                     >
                       <AlertTriangle className="h-3.5 w-3.5 text-status-warning" aria-hidden />
                       {c.label}
@@ -250,7 +252,7 @@ export default function CommandCenter() {
                     </li>
                   ))}
                 {s.activation.checks.every((c) => c.passed) && (
-                  <li className="flex items-center gap-1.5 text-sm text-status-success">
+                  <li className="flex items-center gap-1.5 text-brand-ui text-status-success">
                     <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> All checks pass.
                   </li>
                 )}
@@ -259,7 +261,7 @@ export default function CommandCenter() {
           </Card>
 
           {/* Attendance + reconciliation metrics */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard label="Tickets" value={s.attendance.total} />
             <MetricCard label="Admitted" value={s.attendance.admitted} />
             <MetricCard label="Remaining" value={s.attendance.remaining} />
@@ -279,19 +281,19 @@ export default function CommandCenter() {
 
           {/* Devices */}
           <Card title="Devices">
-            <p className="mb-2 text-caption text-text-muted">
+            <p className="mb-2 text-brand-meta text-text-muted">
               {s.devices.counts.active} active · {s.devices.counts.online} online ·{' '}
               {s.devices.counts.revoked} revoked · {s.devices.counts.expired} expired ·{' '}
               {s.devices.counts.pending} pending. Manifest v{s.manifest.version ?? '—'}
               {s.manifest.stale ? ' (stale)' : ''}.
             </p>
-            <ul className="divide-y divide-border text-sm">
+            <ul className="divide-y divide-border text-brand-ui">
               {s.devices.list.slice(0, 10).map((d) => (
                 <li key={d.id} className="flex items-center justify-between py-1.5">
                   <span className="text-text-secondary">{d.name}</span>
                   <span className="flex items-center gap-2 text-text-muted">
                     <Badge tone={d.status === 'ACTIVE' ? 'success' : 'neutral'}>{d.status}</Badge>
-                    <span className="text-xs">
+                    <span className="text-brand-label">
                       seen {d.lastSeenAt ? recordedAt(d.lastSeenAt) : 'never'} · v
                       {d.manifestVersion}
                     </span>
@@ -318,7 +320,7 @@ export default function CommandCenter() {
           rowKey={(a) => a.id}
         />
         {activity.data && activity.data.meta.totalPages > 1 && (
-          <div className="mt-2 flex items-center justify-between text-sm text-text-muted">
+          <div className="mt-2 flex items-center justify-between text-brand-ui text-text-muted">
             <Button
               variant="ghost"
               size="sm"
@@ -359,7 +361,7 @@ export default function CommandCenter() {
       >
         {acking && (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               Acknowledging <span className="font-medium text-text-primary">{acking.title}</span>{' '}
               records who/when/why for audit. It does <strong>not</strong> resolve the underlying
               condition or change the gate — the alert stays visible until the condition clears.

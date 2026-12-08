@@ -94,7 +94,7 @@ export default function AdminSettings() {
       <div className="space-y-6">
         <PageHeader title="Booking fees" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {access.known ? NO_READ_ACCESS : 'Loading...'}
           </p>
         </Card>
@@ -118,7 +118,7 @@ export default function AdminSettings() {
         }
       />
 
-      <label className="flex items-center gap-2 text-sm text-text-secondary">
+      <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
         <input
           type="checkbox"
           checked={showDeleted}
@@ -154,11 +154,11 @@ export default function AdminSettings() {
           </Card>
         ))}
 
-      {!mayEdit && <p className="text-sm text-text-secondary">{READ_ONLY_NOTE}</p>}
+      {!mayEdit && <p className="text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>}
 
       {mayEdit && !isLoading && unconfigured.length > 0 && (
         <Card title="Set up fees for another market">
-          <p className="mb-3 text-sm text-text-secondary">
+          <p className="mb-3 text-brand-ui text-text-secondary">
             These markets have no fee bands of their own yet, so they use the built-in defaults.
             Start a draft to give one its own schedule.
           </p>
@@ -179,7 +179,7 @@ export default function AdminSettings() {
 
       {!isLoading && currencies.length === 0 && (
         <Card title="Booking fee rules">
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             No fee rules configured. The booking engine falls back to the built-in India defaults
             until rules exist.
           </p>
@@ -187,7 +187,7 @@ export default function AdminSettings() {
       )}
 
       <Card title="How booking fees resolve">
-        <ul className="list-disc space-y-1 pl-5 text-xs text-text-muted">
+        <ul className="list-disc space-y-1 pl-5 text-brand-label text-text-muted">
           <li>
             Fees are matched per <strong>currency</strong>, then each paid ticket by the first band
             whose range contains <strong>that ticket&apos;s price</strong> (after its share of any

@@ -43,7 +43,7 @@ import {
   The page gutters, as `BRAND_WRAP` in storefront-brand. Spelled out because that module is a
   client module, and a constant imported from one is not a string in a server component.
 */
-const WRAP = 'mx-auto max-w-shell px-4 sm:px-6 lg:px-10';
+const WRAP = 'mx-auto max-w-shell px-gutter';
 
 const BUILD_API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
 const apiBase = () => runtimeValue('API_URL', BUILD_API) ?? BUILD_API;
@@ -232,7 +232,7 @@ export async function CityEventsPage({
             {/* Only what can be counted from the events below. */}
             <dl
               aria-label={t('factsLabel', { city: data.city })}
-              className="grid gap-6 border-y border-brand-line py-6 sm:grid-cols-2 lg:grid-cols-4"
+              className="grid grid-cols-1 gap-6 border-y border-brand-line py-6 sm:grid-cols-2 lg:grid-cols-4"
             >
               <div>
                 <dt className="text-brand-eyebrow uppercase text-brand-ink-3">{t('countLabel')}</dt>
@@ -280,7 +280,7 @@ export async function CityEventsPage({
               >
                 {t('listHeading', { city: data.city })}
               </h2>
-              <ul className="grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+              <ul className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
                 {data.events.map((event, index) => (
                   <li key={event.id} className="min-w-0">
                     <BrandEventCard event={event} priority={index < 4} showRegion={showRegion} />

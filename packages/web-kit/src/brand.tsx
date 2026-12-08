@@ -40,10 +40,15 @@ const BRAND_BUTTON_VARIANT: Record<BrandButtonVariant, string> = {
 };
 
 /* 44px is the default because it is the touch target; `sm` is for dense console rows only. */
+/*
+  A minimum height, not a fixed one, and a label that may wrap (2026-12-08): at the usual text
+  size every label fits one line and the button is exactly 36 / 44 / 48px, as before; a reader
+  with 200% text gets a taller button rather than one that pushes the page sideways (WCAG 1.4.4).
+*/
 const BRAND_BUTTON_SIZE: Record<BrandButtonSize, string> = {
-  sm: 'h-9 px-3 text-brand-ui',
-  md: 'h-11 px-5 text-brand-ui',
-  lg: 'h-12 px-6 text-brand-body',
+  sm: 'min-h-9 px-3 py-1.5 text-brand-ui',
+  md: 'min-h-11 px-5 py-2 text-brand-ui',
+  lg: 'min-h-12 px-6 py-2 text-brand-body',
 };
 
 /** The class string for a brand button, for a `<Link>` or `<a>` that must look like one. */
@@ -52,7 +57,7 @@ export function brandButtonClasses(
   size: BrandButtonSize = 'md',
 ): string {
   return [
-    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-brand-control font-brand-text font-semibold',
+    'inline-flex max-w-full items-center justify-center gap-2 text-balance text-center leading-tight rounded-brand-control font-brand-text font-semibold',
     'transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50',
     BRAND_FOCUS,
     BRAND_BUTTON_VARIANT[variant],
@@ -210,7 +215,7 @@ export function EventArtwork({
             <span className="text-brand-eyebrow uppercase text-brand-gold-text">{eyebrow}</span>
           )}
           <span
-            className={`break-words font-brand-display font-bold leading-[1.05] tracking-tight text-brand-ink ${
+            className={`break-words font-brand-display font-bold leading-display tracking-tight text-brand-ink ${
               ratio === '1:1'
                 ? 'line-clamp-2 text-brand-ui'
                 : ratio === '2:3'

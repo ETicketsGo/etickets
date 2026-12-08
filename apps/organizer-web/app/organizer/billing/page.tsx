@@ -327,7 +327,7 @@ export default function BillingPage() {
         <Card>
           <div className="flex items-start gap-3">
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-action-primary" aria-hidden />
-            <p className="text-[0.9375rem] text-text-secondary">{PAID_PLANS_CLOSED}</p>
+            <p className="text-brand-control text-text-secondary">{PAID_PLANS_CLOSED}</p>
           </div>
         </Card>
       )}
@@ -340,7 +340,7 @@ export default function BillingPage() {
             ) : (
               <Info className="mt-0.5 h-5 w-5 shrink-0 text-action-primary" aria-hidden />
             )}
-            <p className="text-[0.9375rem] text-text-secondary">{returnMessage}</p>
+            <p className="text-brand-control text-text-secondary">{returnMessage}</p>
           </div>
         </Card>
       )}
@@ -354,16 +354,20 @@ export default function BillingPage() {
               <Info className="mt-0.5 h-5 w-5 shrink-0 text-action-primary" aria-hidden />
             )}
             <div className="space-y-3">
-              <p className="text-[0.9375rem] text-text-secondary">
+              <p className="text-brand-control text-text-secondary">
                 {pending.blocked && !pendingStatus.data
                   ? PAYMENT_TAB_BLOCKED
                   : pendingPanel.message}
               </p>
               {!pendingPanel.done && Date.now() > pending.until && (
-                <p className="text-[0.9375rem] text-text-secondary">{PAYMENT_NOT_CONFIRMED_YET}</p>
+                <p className="text-brand-control text-text-secondary">
+                  {PAYMENT_NOT_CONFIRMED_YET}
+                </p>
               )}
               {pendingStatus.isError && (
-                <p className="text-sm text-status-error">{errorMessage(pendingStatus.error)}</p>
+                <p className="text-brand-ui text-status-error">
+                  {errorMessage(pendingStatus.error)}
+                </p>
               )}
               {!pendingPanel.done && (
                 <div className="flex flex-wrap gap-2">
@@ -382,7 +386,7 @@ export default function BillingPage() {
                     href={pending.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-sm font-medium text-text-primary"
+                    className="inline-flex items-center rounded-md border border-border px-3 py-1.5 text-brand-ui font-medium text-text-primary"
                   >
                     Open the payment page
                   </a>
@@ -402,18 +406,18 @@ export default function BillingPage() {
         <Card>
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-status-warning" aria-hidden />
-            <p className="text-[0.9375rem] text-text-secondary">{DISPUTED_NOTICE}</p>
+            <p className="text-brand-control text-text-secondary">{DISPUTED_NOTICE}</p>
           </div>
         </Card>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <p className="text-caption uppercase tracking-wide text-text-muted">Your plan</p>
-          <p className="mt-1 text-2xl font-semibold text-text-primary">
+          <p className="text-brand-eyebrow uppercase text-text-muted">Your plan</p>
+          <p className="mt-1 font-brand-display text-brand-d3 text-text-primary">
             {PLAN_NAMES[b.currentPlanCode]}
           </p>
-          <p className="mt-2 text-[0.9375rem] text-text-secondary">{planStatusSentence(b)}</p>
+          <p className="mt-2 text-brand-control text-text-secondary">{planStatusSentence(b)}</p>
           {(controls.portal || controls.cancel) && (
             <div className="mt-4 flex flex-wrap gap-2">
               {controls.portal && (
@@ -436,8 +440,8 @@ export default function BillingPage() {
           )}
         </Card>
         <Card>
-          <p className="text-caption uppercase tracking-wide text-text-muted">Campaign emails</p>
-          <p className="mt-2 text-[0.9375rem] text-text-secondary">{usageSentence(b.usage)}</p>
+          <p className="text-brand-eyebrow uppercase text-text-muted">Campaign emails</p>
+          <p className="mt-2 text-brand-control text-text-secondary">{usageSentence(b.usage)}</p>
         </Card>
       </div>
 
@@ -445,7 +449,7 @@ export default function BillingPage() {
         <h2 className="font-semibold text-text-primary">What your plan includes</h2>
         <ul className="mt-3 space-y-2">
           {included.map((e) => (
-            <li key={e.key} className="flex items-start gap-2 text-[0.9375rem]">
+            <li key={e.key} className="flex items-start gap-2 text-brand-control">
               {e.enabled ? (
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" aria-hidden />
               ) : (
@@ -470,23 +474,23 @@ export default function BillingPage() {
           Compare plans
         </h2>
         {!b.country && (
-          <p className="text-[0.9375rem] text-text-muted">
+          <p className="text-brand-control text-text-muted">
             Add your registered country in Settings to see prices for your country.
           </p>
         )}
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {b.plans.map((plan) => {
             const action = upgradeAction(b, plan);
             return (
               <Card key={plan.code}>
                 <div className="flex items-start justify-between gap-3">
-                  <p className="text-lg font-semibold text-text-primary">{plan.name}</p>
+                  <p className="text-brand-lead font-semibold text-text-primary">{plan.name}</p>
                   {action.kind === 'current' && <Badge tone="success">Your plan</Badge>}
                 </div>
                 {plan.description && (
-                  <p className="mt-1 text-[0.9375rem] text-text-muted">{plan.description}</p>
+                  <p className="mt-1 text-brand-control text-text-muted">{plan.description}</p>
                 )}
-                <div className="mt-3 space-y-1 text-[0.9375rem] tabular-nums text-text-primary">
+                <div className="mt-3 space-y-1 text-brand-control tabular-nums text-text-primary">
                   {plan.code === 'FREE' ? (
                     <p>{money(0, plan.prices[0]?.currency ?? 'USD')}</p>
                   ) : plan.prices.length > 0 ? (
@@ -497,7 +501,10 @@ export default function BillingPage() {
                 </div>
                 <ul className="mt-3 space-y-1.5">
                   {planFeatureLines(plan).map((line) => (
-                    <li key={line} className="flex items-start gap-2 text-sm text-text-secondary">
+                    <li
+                      key={line}
+                      className="flex items-start gap-2 text-brand-ui text-text-secondary"
+                    >
                       <CheckCircle2
                         className="mt-0.5 h-4 w-4 shrink-0 text-status-success"
                         aria-hidden
@@ -517,7 +524,7 @@ export default function BillingPage() {
                   </Button>
                 )}
                 {action.kind === 'unavailable' && (
-                  <p className="mt-4 text-sm text-text-muted">{action.label}</p>
+                  <p className="mt-4 text-brand-ui text-text-muted">{action.label}</p>
                 )}
                 {action.kind === 'checkout' && (
                   <div className="mt-4 flex flex-wrap gap-2">
@@ -549,11 +556,11 @@ export default function BillingPage() {
           <h2 id="credit-packs" className="font-semibold text-text-primary">
             Extra campaign email credits
           </h2>
-          <p className="text-[0.9375rem] text-text-muted">
+          <p className="text-brand-control text-text-muted">
             Credits are used after your monthly emails run out. They do not expire. Prices are
             before tax; tax is added at checkout.
           </p>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {packs.map((pack) => (
               <Card key={pack.code}>
                 <p className="font-semibold text-text-primary">{pack.name}</p>
@@ -593,7 +600,7 @@ export default function BillingPage() {
               {(invoices.data ?? []).map((inv) => (
                 <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                   <span className="font-medium tabular-nums">{inv.number}</span>
-                  <span className="text-sm text-text-muted">{dateOnly(inv.issuedAt)}</span>
+                  <span className="text-brand-ui text-text-muted">{dateOnly(inv.issuedAt)}</span>
                   <span className="tabular-nums">{money(inv.totalMinor, inv.currency)}</span>
                   <Badge tone={inv.status === 'PAID' ? 'success' : undefined}>{inv.status}</Badge>
                   <Button variant="outline" size="sm" onClick={() => void viewInvoice(inv.id)}>
@@ -629,12 +636,12 @@ export default function BillingPage() {
         {quote.isLoading ? (
           <Skeleton className="h-24" />
         ) : quote.isError ? (
-          <p className="text-sm text-status-error" role="alert">
+          <p className="text-brand-ui text-status-error" role="alert">
             {errorMessage(quote.error)}
           </p>
         ) : quote.data ? (
           <div className="space-y-3">
-            <table className="w-full text-sm tabular-nums">
+            <table className="w-full text-brand-ui tabular-nums">
               <tbody>
                 {quoteRows(quote.data).map((r) => (
                   <tr
@@ -650,12 +657,12 @@ export default function BillingPage() {
               </tbody>
             </table>
             {!quoteCanContinue(quote.data) && (
-              <p className="text-sm text-status-error" role="alert">
+              <p className="text-brand-ui text-status-error" role="alert">
                 {QUOTE_MISMATCH}
               </p>
             )}
             {b.providerForCountry === 'RAZORPAY_BILLING' && quoteCanContinue(quote.data) && (
-              <p className="text-sm text-text-muted">
+              <p className="text-brand-ui text-text-muted">
                 The payment page opens in a new tab. This amount is charged now and again each{' '}
                 {quote.data.interval === 'YEAR' ? 'year' : 'month'} until you cancel.
               </p>
@@ -663,7 +670,7 @@ export default function BillingPage() {
           </div>
         ) : null}
         {checkoutError && (
-          <p className="mt-3 text-sm text-status-error" role="alert">
+          <p className="mt-3 text-brand-ui text-status-error" role="alert">
             {checkoutError}
           </p>
         )}
@@ -684,7 +691,7 @@ export default function BillingPage() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">{CANCEL_DIALOG_TEXT}</p>
+        <p className="text-brand-ui text-text-secondary">{CANCEL_DIALOG_TEXT}</p>
       </Dialog>
 
       <Dialog
@@ -702,8 +709,8 @@ export default function BillingPage() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">{ASK_DIALOG_TEXT}</p>
-        <p className="mt-2 text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">{ASK_DIALOG_TEXT}</p>
+        <p className="mt-2 text-brand-ui text-text-secondary">
           We will reply about <strong>{activeOrgSentenceName}</strong>.
         </p>
         <div className="mt-3">

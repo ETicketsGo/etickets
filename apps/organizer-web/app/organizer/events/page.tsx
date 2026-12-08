@@ -77,7 +77,7 @@ const PAGE_SIZE = 12;
   browser rather than hidden with CSS, because two copies of every title in the page (one
   hidden) makes "find this event" find two.
 */
-const WIDE_QUERY = '(min-width: 640px)';
+const WIDE_QUERY = '(min-width: 40em)';
 function subscribeWide(onChange: () => void) {
   const mq = window.matchMedia(WIDE_QUERY);
   mq.addEventListener('change', onChange);
@@ -98,14 +98,14 @@ const VIEWS: { value: EventListView; label: string; icon: typeof LayoutGrid }[] 
 ];
 
 const toggleButton = (active: boolean) =>
-  `inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-caption font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:px-3 ${
+  `inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-brand-meta font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:px-3 ${
     active
       ? 'bg-background-surface text-text-primary shadow-xs'
       : 'text-text-secondary hover:text-text-primary'
   }`;
 
 /** The filter fields' size: a toolbar, not a form - 40px high, the UI type size. */
-const compact = '!py-2 !text-ui';
+const compact = '!py-2 !text-brand-ui';
 
 /*
   ── WHERE THE SEARCHING HAPPENS ──────────────────────────────────────────────────
@@ -297,7 +297,7 @@ export default function OrganizerEvents() {
         onChange={(e) => set({ q: e.target.value })}
         placeholder="Search events…"
         aria-label="Search events by title, venue or city"
-        className="h-10 w-full rounded-md border border-border-input bg-background-surface pl-9 pr-3 text-ui text-text-primary placeholder:text-text-muted focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
+        className="h-10 w-full rounded-md border border-border-input bg-background-surface pl-9 pr-3 text-brand-ui text-text-primary placeholder:text-text-muted focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
       />
     </form>
   );
@@ -339,7 +339,7 @@ export default function OrganizerEvents() {
 
   const tableNote =
     view === 'table' && !wide ? (
-      <p className="text-caption text-text-muted">
+      <p className="text-brand-meta text-text-muted">
         The table needs a wider screen, so events show as cards here.
       </p>
     ) : null;
@@ -430,7 +430,7 @@ export default function OrganizerEvents() {
   );
 
   const countLine = (
-    <p className="text-ui text-text-secondary" aria-live="polite">
+    <p className="text-brand-ui text-text-secondary" aria-live="polite">
       {isLoading ? (
         'Loading events'
       ) : (
@@ -490,14 +490,14 @@ export default function OrganizerEvents() {
         {countLine}
         {shown !== 'calendar' ? (
           <div className="flex items-center gap-2">
-            <label htmlFor="event-sort" className="text-caption font-medium text-text-secondary">
+            <label htmlFor="event-sort" className="text-brand-meta font-medium text-text-secondary">
               Sort by
             </label>
             <select
               id="event-sort"
               value={sort}
               onChange={(e) => onSort(e.target.value)}
-              className="h-9 cursor-pointer rounded-md border border-border-input bg-background-surface px-2.5 text-ui text-text-primary focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
+              className="h-9 cursor-pointer rounded-md border border-border-input bg-background-surface px-2.5 text-brand-ui text-text-primary focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/15"
             >
               {sortOptions}
             </select>
@@ -528,7 +528,7 @@ export default function OrganizerEvents() {
             {viewSwitch}
             {tableNote}
           </div>
-          <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 min-[30em]:grid-cols-2">
             {filterFields}
             {shown !== 'calendar' ? (
               <Select
@@ -673,7 +673,7 @@ export default function OrganizerEvents() {
       )}
       {shown !== 'calendar' && rows.length > 0 ? (
         <div className="space-y-2">
-          <p className="text-center text-caption tabular-nums text-text-muted sm:text-left">
+          <p className="text-center text-brand-meta tabular-nums text-text-muted sm:text-left">
             {first}-{last} of {rows.length}
           </p>
           <Pagination page={currentPage} totalPages={totalPages} onChange={setPage} />

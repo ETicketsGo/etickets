@@ -280,7 +280,7 @@ function DetailDialog({ id, onClose }: { id: string; onClose: () => void }) {
         <Skeleton className="h-64" />
       ) : (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex items-center gap-2 text-brand-ui">
             <Badge tone={STATUS_TONE[record.status]}>{record.status}</Badge>
             <span className="text-text-muted">
               {record.env} · {record.provider} · {record.country}/{record.settlementCurrency}
@@ -288,8 +288,10 @@ function DetailDialog({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
 
           <div>
-            <p className="mb-1 text-xs font-medium text-text-muted">Activation checklist</p>
-            <ul className="space-y-1 text-sm">
+            <p className="mb-1 text-brand-label font-medium text-text-muted">
+              Activation checklist
+            </p>
+            <ul className="space-y-1 text-brand-ui">
               {data.checklist.map((item) => (
                 <li key={item.key} className="flex items-center gap-2">
                   {item.done ? (
@@ -298,7 +300,9 @@ function DetailDialog({ id, onClose }: { id: string; onClose: () => void }) {
                     <Circle className="h-4 w-4 text-text-muted" />
                   )}
                   <span className={item.done ? '' : 'text-text-secondary'}>{item.label}</span>
-                  {!item.blocking && <span className="text-xs text-text-muted">(optional)</span>}
+                  {!item.blocking && (
+                    <span className="text-brand-label text-text-muted">(optional)</span>
+                  )}
                 </li>
               ))}
             </ul>

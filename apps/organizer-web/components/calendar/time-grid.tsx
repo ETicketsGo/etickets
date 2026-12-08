@@ -53,7 +53,7 @@ function SessionBlock({
       title={sessionLabel(s)}
       onClick={(e) => onOpen(entryFor(segment), e.currentTarget)}
       style={style}
-      className={`absolute flex flex-col justify-start overflow-hidden rounded-md border border-l-[3px] border-border bg-background-surface px-2 py-1 text-left text-micro leading-tight text-text-primary shadow-xs transition-shadow duration-150 hover:z-10 hover:shadow-md focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${CALENDAR_RULE[statusTone(shown.status)]}`}
+      className={`absolute flex flex-col justify-start overflow-hidden rounded-md border border-l-[3px] border-border bg-background-surface px-2 py-1 text-left text-brand-label leading-tight text-text-primary shadow-xs transition-shadow duration-150 hover:z-10 hover:shadow-md focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${CALENDAR_RULE[statusTone(shown.status)]}`}
     >
       <span className="flex items-center gap-1">
         <span className="font-semibold tabular-nums">{start}</span>
@@ -132,7 +132,7 @@ export function TimeGrid({
             return (
               <div
                 key={d}
-                className="border-l border-border px-2 py-2.5 text-caption"
+                className="border-l border-border px-2 py-2.5 text-brand-meta"
                 data-testid={`grid-day-${d}`}
               >
                 <span
@@ -154,7 +154,7 @@ export function TimeGrid({
             style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }}
             data-testid="spanning-strip"
           >
-            <div className="px-1 py-1.5 text-right text-caption text-text-muted">Multi-day</div>
+            <div className="px-1 py-1.5 text-right text-brand-meta text-text-muted">Multi-day</div>
             {days.map((d) => {
               const { spanning } = splitSpanning(byDay.get(d) ?? []);
               const { shown, hidden } = capItems(spanning, SPANNING_CAP);
@@ -167,7 +167,7 @@ export function TimeGrid({
                     <button
                       type="button"
                       onClick={() => onShowMore(d)}
-                      className="rounded px-1 text-caption font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="rounded px-1 text-brand-meta font-medium text-action-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       +{hidden} more
                     </button>
@@ -193,7 +193,7 @@ export function TimeGrid({
               {HOURS.map((h) => (
                 <div
                   key={h}
-                  className="absolute right-1 -translate-y-1/2 font-mono text-caption tabular-nums text-text-muted"
+                  className="absolute right-1 -translate-y-1/2 font-mono text-brand-meta tabular-nums text-text-muted"
                   style={{ top: h * HOUR_PX }}
                 >
                   {h === 0 ? '' : `${String(h).padStart(2, '0')}:00`}
@@ -240,7 +240,7 @@ export function TimeGrid({
                     <button
                       type="button"
                       onClick={() => onShowMore(d)}
-                      className="sticky top-1 z-20 m-1 rounded bg-background-elevated px-2 py-0.5 text-caption font-medium text-action-primary shadow-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="sticky top-1 z-20 m-1 rounded bg-background-elevated px-2 py-0.5 text-brand-meta font-medium text-action-primary shadow-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={`${hidden} more on ${formatDayLong(d)}. Show the list`}
                     >
                       +{hidden} more

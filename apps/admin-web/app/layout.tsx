@@ -8,9 +8,9 @@ import {
   WebProviders,
   workspaceThemeScript,
 } from '@eticketsgo/web-kit';
-// Self-hosted, so `next build` never downloads fonts; the display face is for titles only.
+// Self-hosted, so `next build` never downloads fonts. Inter for everything read; Bricolage below
+// for titles and the wordmark (the console's old Plus Jakarta Sans was retired 2026-12-08).
 import { inter } from '@eticketsgo/web-kit/fonts/inter';
-import { display } from '@eticketsgo/web-kit/fonts/display';
 // The wordmark's face (wordmark.tsx); the header, sidebar and sign-in page draw the brand in it.
 import { brandDisplay } from '@eticketsgo/web-kit/fonts/brand-display';
 
@@ -58,7 +58,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // storefront never sets it, which is what keeps its blue unchanged.
     <html
       lang="en"
-      className={`${inter.variable} ${display.variable} ${brandDisplay.variable}`}
+      className={`${inter.variable} ${brandDisplay.variable}`}
       data-console=""
       suppressHydrationWarning
     >

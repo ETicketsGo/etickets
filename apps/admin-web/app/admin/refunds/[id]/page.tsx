@@ -145,32 +145,32 @@ export default function RefundDetail() {
         />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card title="Details" className="lg:col-span-2">
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between">
+          <dl className="space-y-2 text-brand-ui">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Status</dt>
               <dd>
                 <MoneyStatusPill entity="refund" status={refund.status} />
               </dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Amount</dt>
               <dd className="font-semibold text-text-primary">
                 {money(refund.amountMinor, refund.booking?.currency)}
               </dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Buyer</dt>
               <dd className="text-text-primary">
                 {accountContactText(refund.booking?.buyerEmail) ?? '—'}
               </dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Tickets</dt>
               <dd className="text-text-primary">{refund.ticketIds.length}</dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Requested</dt>
               <dd className="text-text-primary">{recordedAt(refund.createdAt)}</dd>
             </div>
@@ -180,7 +180,7 @@ export default function RefundDetail() {
                 <dd className="text-right text-text-primary">
                   {providerName(refund.booking.payment.provider)}
                   {refund.booking.payment.providerRef && (
-                    <span className="block break-all font-mono text-caption text-text-muted">
+                    <span className="block break-all font-mono text-brand-meta text-text-muted">
                       {refund.booking.payment.providerRef}
                     </span>
                   )}
@@ -188,7 +188,7 @@ export default function RefundDetail() {
               </div>
             )}
           </dl>
-          <p className="mt-4 rounded-md bg-background-subtle p-3 text-sm text-text-secondary">
+          <p className="mt-4 rounded-md bg-background-subtle p-3 text-brand-ui text-text-secondary">
             {refund.reason}
           </p>
           <ButtonLink
@@ -222,7 +222,7 @@ export default function RefundDetail() {
               </Button>
             </div>
           ) : (
-            <p className="text-sm text-text-muted">
+            <p className="text-brand-ui text-text-muted">
               {DECIDED[refund.status] ?? `${moneyStatusLabel('refund', refund.status)}.`}
             </p>
           )}
@@ -274,7 +274,7 @@ export default function RefundDetail() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           {accountContactText(refund.booking?.buyerEmail) ?? 'The buyer'} keeps their tickets and is
           not paid anything back.
         </p>
@@ -333,7 +333,7 @@ function FailedRefundPanel({
       }
       className="border-status-error/40"
     >
-      <div className="space-y-3 text-sm">
+      <div className="space-y-3 text-brand-ui">
         <p className="text-text-primary">{advice.cause}</p>
         {/*
           The manual-intervention state: set by the API when a provider call lost its answer and
@@ -344,7 +344,7 @@ function FailedRefundPanel({
             <span className="font-semibold">Why: </span>
             {manualReviewReason}
             {manualReviewAt && (
-              <span className="mt-1 block text-caption text-text-secondary">
+              <span className="mt-1 block text-brand-meta text-text-secondary">
                 Held since {recordedAt(manualReviewAt)}
               </span>
             )}
@@ -355,7 +355,7 @@ function FailedRefundPanel({
             <li key={step}>{step}</li>
           ))}
         </ol>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-caption">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-brand-meta">
           {provider && (
             <>
               <dt className="text-text-muted">Provider</dt>
@@ -436,7 +436,7 @@ function RetryRefundCard({
     <Card
       title={a?.refusal === 'NOT_PAID' ? 'Why this refund cannot be sent' : 'Try the refund again'}
     >
-      <div className="space-y-3 text-sm">
+      <div className="space-y-3 text-brand-ui">
         {lastRetry && (
           <div
             role="status"
@@ -450,14 +450,14 @@ function RetryRefundCard({
               Last try: {retryOutcomeText(lastRetry)}
             </p>
             {lastRetry.providerRef && (
-              <p className="mt-1 text-caption text-text-secondary">
+              <p className="mt-1 text-brand-meta text-text-secondary">
                 Provider reference{' '}
                 <span className="break-all font-mono">{lastRetry.providerRef}</span>
               </p>
             )}
             {lastRetry.message &&
               (lastRetry.outcome === 'FAILED' || lastRetry.outcome === 'ERROR') && (
-                <p className="mt-1 break-words text-caption text-text-secondary">
+                <p className="mt-1 break-words text-brand-meta text-text-secondary">
                   Provider said: {lastRetry.message}
                 </p>
               )}
@@ -470,7 +470,7 @@ function RetryRefundCard({
           </p>
         )}
         {failed && lookupText && (
-          <p className="text-caption text-text-secondary" data-testid="provider-lookup">
+          <p className="text-brand-meta text-text-secondary" data-testid="provider-lookup">
             {lookupText}
           </p>
         )}
@@ -501,7 +501,7 @@ function RetryRefundCard({
           </>
         }
       >
-        <div className="space-y-3 text-sm text-text-secondary">
+        <div className="space-y-3 text-brand-ui text-text-secondary">
           {records ? (
             <p>
               {provider || 'The payment provider'} already has this refund of{' '}

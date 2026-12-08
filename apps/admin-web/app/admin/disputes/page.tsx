@@ -74,9 +74,9 @@ export default function DisputesPage() {
         const due = dueIn(d.evidenceDueBy);
         return (
           <div>
-            <span className={`block text-sm ${TONE_CLASS[due.tone]}`}>{due.text}</span>
+            <span className={`block text-brand-ui ${TONE_CLASS[due.tone]}`}>{due.text}</span>
             {d.evidenceDueBy && (
-              <span className="block text-caption text-text-muted">
+              <span className="block text-brand-meta text-text-muted">
                 {recordedAt(d.evidenceDueBy)}
               </span>
             )}
@@ -118,7 +118,7 @@ export default function DisputesPage() {
       key: 'providerDisputeId',
       header: 'Provider reference',
       render: (d) => (
-        <span className="text-caption text-text-muted">
+        <span className="text-brand-meta text-text-muted">
           {d.provider} · {d.providerDisputeId}
         </span>
       ),
@@ -133,7 +133,7 @@ export default function DisputesPage() {
       />
 
       <Card title="How a chargeback is answered">
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Evidence goes to the payment provider, in the provider&apos;s own dashboard, using the
           provider reference in the last column. The result comes back here on its own. This page is
           here so that no deadline passes without somebody seeing it: if the date passes with no
@@ -156,7 +156,7 @@ export default function DisputesPage() {
             One card per currency, never a total. Rupees added to dollars is not an amount of
             anything - the same rule the platform overview had to be fixed for.
           */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {data.atRisk.map((a) => (
               <MetricCard
                 key={a.currency}

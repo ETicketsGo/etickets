@@ -82,7 +82,7 @@ export default function AdminCampaignDetailPage() {
         action={<CampaignBrake campaign={c} size="md" onChanged={() => void q.refetch()} />}
       />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Summary c={c} />
         <Schedule c={c} />
       </div>
@@ -93,13 +93,13 @@ export default function AdminCampaignDetailPage() {
 
       <Card title="Campaign history">
         {c.history.length === 0 ? (
-          <p className="text-ui text-text-muted">Nothing has been recorded about this yet.</p>
+          <p className="text-brand-ui text-text-muted">Nothing has been recorded about this yet.</p>
         ) : (
           <ol className="space-y-3">
             {c.history.map((h) => {
               const line = historyText(h);
               return (
-                <li key={h.id} className="flex gap-3 text-ui">
+                <li key={h.id} className="flex gap-3 text-brand-ui">
                   <span
                     aria-hidden
                     className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
@@ -111,11 +111,11 @@ export default function AdminCampaignDetailPage() {
                       {line.text}
                     </p>
                     {line.detail && (
-                      <p className="break-words text-caption text-text-secondary [overflow-wrap:anywhere]">
+                      <p className="break-words text-brand-meta text-text-secondary [overflow-wrap:anywhere]">
                         {line.detail}
                       </p>
                     )}
-                    <p className="text-caption text-text-muted">
+                    <p className="text-brand-meta text-text-muted">
                       {recordedAt(h.occurredAt)} - {h.byPerson ? 'A person' : 'The system'}
                     </p>
                   </div>
@@ -145,12 +145,12 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Summary({ c }: { c: AdminCampaignDetail }) {
   return (
     <Card title="Summary">
-      <dl className="space-y-2 text-ui">
+      <dl className="space-y-2 text-brand-ui">
         <Row label="Status">
           <span className="inline-flex flex-col items-start gap-1 sm:items-end">
             <CampaignStatusPill status={c.status} />
             {c.pausedReason && (
-              <span className="text-caption text-text-secondary">
+              <span className="text-brand-meta text-text-secondary">
                 {pausedReasonText(c.pausedReason)}
               </span>
             )}
@@ -202,7 +202,7 @@ function Schedule({ c }: { c: AdminCampaignDetail }) {
   const at = (v: string | null) => (v ? recordedAt(v) : '-');
   return (
     <Card title="Schedule">
-      <dl className="space-y-2 text-ui">
+      <dl className="space-y-2 text-brand-ui">
         <Row label="Created">{at(c.createdAt)}</Row>
         <Row label="Send confirmed">{at(c.confirmedAt)}</Row>
         <Row label="Scheduled for">{at(c.scheduledAt)}</Row>
@@ -251,7 +251,7 @@ function Delivery({ c }: { c: AdminCampaignDetail }) {
   return (
     <Card title="Delivery">
       {test > 0 && (
-        <p className="mb-3 flex flex-wrap items-center gap-2 text-ui text-text-secondary">
+        <p className="mb-3 flex flex-wrap items-center gap-2 text-brand-ui text-text-secondary">
           <Badge tone="info">{test === s.sent ? 'Test mail only' : 'Some test mail'}</Badge>
           <span>
             {[
@@ -277,7 +277,7 @@ function Delivery({ c }: { c: AdminCampaignDetail }) {
           />
         ))}
       </div>
-      <p className="mt-3 text-caption text-text-muted">
+      <p className="mt-3 text-brand-meta text-text-muted">
         Rates are out of the {n(s.sent)} emails sent. Opens are not tracked. Recipients are counts;
         no address is ever shown here.
       </p>
@@ -289,10 +289,10 @@ function Failures({ c }: { c: AdminCampaignDetail }) {
   return (
     <Card title="Why some did not send">
       {c.failureReason && (
-        <p className="mb-3 text-ui text-status-error">Campaign: {c.failureReason}</p>
+        <p className="mb-3 text-brand-ui text-status-error">Campaign: {c.failureReason}</p>
       )}
       {c.failureReasons.length > 0 && (
-        <ul className="space-y-1.5 text-ui">
+        <ul className="space-y-1.5 text-brand-ui">
           {c.failureReasons.map((f) => (
             <li key={f.reason} className="flex justify-between gap-4">
               <span className="min-w-0 text-text-primary [overflow-wrap:anywhere]">{f.reason}</span>

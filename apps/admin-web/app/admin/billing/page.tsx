@@ -70,7 +70,7 @@ export default function BillingOverviewPage() {
             Open
           </Button>
         </form>
-        <p className="mt-3 text-caption text-text-muted">
+        <p className="mt-3 text-brand-meta text-text-muted">
           To find one by name, search the{' '}
           <Link className="underline underline-offset-2" href="/admin/billing/subscriptions">
             subscriptions list
@@ -85,7 +85,7 @@ export default function BillingOverviewPage() {
           onRetry={() => metrics.refetch()}
         />
       ) : !m ? (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-24" />
           ))}
@@ -95,23 +95,23 @@ export default function BillingOverviewPage() {
           {m.paidSubscriptions === 0 && (
             <p
               role="status"
-              className="rounded-md border border-border bg-background-subtle p-3 text-sm text-text-secondary"
+              className="rounded-md border border-border bg-background-subtle p-3 text-brand-ui text-text-secondary"
             >
               {BILLING_COPY.noPaid}
             </p>
           )}
 
           <section aria-labelledby="billing-now" className="space-y-3">
-            <h2 id="billing-now" className="text-title font-semibold text-text-primary">
+            <h2 id="billing-now" className="text-brand-title font-semibold text-text-primary">
               Subscriptions now
             </h2>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Figure label="Paid subscriptions" value={m.paidSubscriptions} />
               <Figure label="Trials" value={m.trials} />
               <Figure label="Free of charge" value={m.complimentary} hint="Given by staff" />
             </div>
             {statuses.length > 0 && (
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 By state:{' '}
                 {statuses.map(([s, n]) => `${subscriptionStatusWords(s)} ${n}`).join(', ')}.
               </p>
@@ -119,19 +119,19 @@ export default function BillingOverviewPage() {
           </section>
 
           <section aria-labelledby="billing-mrr" className="space-y-3">
-            <h2 id="billing-mrr" className="text-title font-semibold text-text-primary">
+            <h2 id="billing-mrr" className="text-brand-title font-semibold text-text-primary">
               Monthly and yearly revenue
             </h2>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               From paid subscriptions only. Each currency is shown on its own line.
             </p>
             {m.mrr.length === 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Figure label="Monthly recurring revenue" value={0} hint="No paid subscriptions" />
                 <Figure label="Yearly recurring revenue" value={0} hint="No paid subscriptions" />
               </div>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {m.mrr.map((r) => (
                   <Figure
                     key={r.currency}
@@ -144,12 +144,12 @@ export default function BillingOverviewPage() {
             )}
           </section>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card title="Monthly revenue by plan">
               {m.mrrByPlan.length === 0 ? (
-                <p className="text-sm text-text-secondary">None. No paid subscriptions.</p>
+                <p className="text-brand-ui text-text-secondary">None. No paid subscriptions.</p>
               ) : (
-                <table className="w-full text-sm">
+                <table className="w-full text-brand-ui">
                   <thead>
                     <tr className="text-left text-text-secondary">
                       <th className="py-1 font-medium">Plan</th>
@@ -174,9 +174,9 @@ export default function BillingOverviewPage() {
 
             <Card title={`Paid invoices in the last ${m.windowDays} days`}>
               {m.revenueByPlan.length === 0 ? (
-                <p className="text-sm text-text-secondary">None. No invoices were paid.</p>
+                <p className="text-brand-ui text-text-secondary">None. No invoices were paid.</p>
               ) : (
-                <table className="w-full text-sm">
+                <table className="w-full text-brand-ui">
                   <thead>
                     <tr className="text-left text-text-secondary">
                       <th className="py-1 font-medium">Plan</th>
@@ -197,14 +197,14 @@ export default function BillingOverviewPage() {
                   </tbody>
                 </table>
               )}
-              <p className="mt-3 text-caption text-text-muted">
+              <p className="mt-3 text-brand-meta text-text-muted">
                 From {day(m.from)} to {day(m.to)}.
               </p>
             </Card>
           </div>
 
           <Card title={`Cancellations in the last ${m.windowDays} days`}>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Figure label="Cancelled" value={m.churn.cancellations} />
               <Figure label="Paid at the start" value={m.churn.paidAtStart} />
               <Figure

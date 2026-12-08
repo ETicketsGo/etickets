@@ -46,10 +46,10 @@ function AdminDuties({ summary, duties }: { summary: string | null; duties: stri
   return (
     <div className="px-4 py-2" data-testid="account-menu-duties">
       <p className={meta}>{duties.length > 0 ? 'Your duties' : 'Duties'}</p>
-      {summary && <p className="text-ui text-text-primary">{summary}</p>}
+      {summary && <p className="text-brand-ui text-text-primary">{summary}</p>}
       {duties.length > 0 && (
         // Capped: an operator with many duties still reaches Sign out without scrolling the page.
-        <ul className="max-h-40 overflow-y-auto text-ui text-text-primary">
+        <ul className="max-h-40 overflow-y-auto text-brand-ui text-text-primary">
           {duties.map((d) => (
             <li key={d}>{d}</li>
           ))}
@@ -83,7 +83,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       headerAccessory={<ColorSchemeSwitch className="hidden sm:flex" />}
       drawerAccessory={
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:hidden">
-          <span className="text-sm text-text-secondary">Appearance</span>
+          <span className="text-brand-ui text-text-secondary">Appearance</span>
           <ColorSchemeSwitch />
         </div>
       }

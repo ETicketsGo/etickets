@@ -116,7 +116,7 @@ function Lead() {
             <StageBadge stage={l.stage} />
             <DerivedBadge derived={l.derived} />
             {l.archivedAt && <Badge tone="neutral">Archived</Badge>}
-            <span className="text-caption text-text-muted">
+            <span className="text-brand-meta text-text-muted">
               {l.team.name} - {countryName(l.country)} - in this stage{' '}
               {wholeDays(l.stageChangedAt) === 0
                 ? 'since today'
@@ -129,7 +129,7 @@ function Lead() {
 
       <div
         role="status"
-        className={`rounded-lg border p-4 text-sm ${
+        className={`rounded-lg border p-4 text-brand-ui ${
           followUpState(l.nextFollowUpAt) === 'overdue' && !['LOST', 'ACTIVATED'].includes(l.stage)
             ? 'border-status-error/30 bg-status-error/5 text-status-error'
             : 'border-border bg-background-surface text-text-secondary'
@@ -140,7 +140,7 @@ function Lead() {
         {l.assignedTo ? ` - assigned to ${l.assignedTo.fullName}` : ' - nobody is assigned yet'}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-6">
           <LogActivity lead={l} />
           <Timeline lead={l} />
@@ -202,10 +202,10 @@ function LogActivity({ lead }: { lead: CrmLeadDetail }) {
           m.mutate(undefined, { onSuccess: () => setNotes('') });
         }}
       >
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Record outreach you already did. ETicketsGo does not send anything to the prospect.
         </p>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Select label="What" value={type} onChange={(e) => setType(e.target.value)}>
             {CRM_ACTIVITY_TYPES.map((t) => (
               <option key={t} value={t}>
@@ -233,7 +233,7 @@ function LogActivity({ lead }: { lead: CrmLeadDetail }) {
           </Select>
         </div>
         <Textarea label="Notes" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        <label className="flex items-center gap-2 text-sm text-text-secondary">
+        <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
           <input
             type="checkbox"
             checked={withFollowUp}
@@ -242,7 +242,7 @@ function LogActivity({ lead }: { lead: CrmLeadDetail }) {
           Schedule a follow-up for me
         </label>
         {withFollowUp && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Follow up on"
               type="datetime-local"
@@ -284,15 +284,15 @@ function Timeline({ lead }: { lead: CrmLeadDetail }) {
   }, [lead]);
   return (
     <Card title="History">
-      <p className="mb-3 text-caption text-text-muted">{LOGGED_NOT_SENT}</p>
+      <p className="mb-3 text-brand-meta text-text-muted">{LOGGED_NOT_SENT}</p>
       {items.length === 0 ? (
         <EmptyState compact title="Nothing logged yet" />
       ) : (
         <ol className="space-y-3">
           {items.map((i) => (
-            <li key={i.key} className="border-l-2 border-border pl-3 text-sm">
+            <li key={i.key} className="border-l-2 border-border pl-3 text-brand-ui">
               <p className="font-medium text-text-primary">{i.title}</p>
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 {recordedAt(i.at)} - {i.by}
               </p>
               {i.notes && <p className="mt-1 whitespace-pre-line text-text-secondary">{i.notes}</p>}
@@ -323,12 +323,12 @@ function StageCard({ lead }: { lead: CrmLeadDetail }) {
   return (
     <Card title="Pipeline stage">
       <div className="space-y-3">
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           Now: <StageBadge stage={lead.stage} />
           {lead.lostReason && <span className="block pt-1">Lost because: {lead.lostReason}</span>}
         </p>
         {lead.allowedStages.length === 0 ? (
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {reopening ? 'Only a manager can reopen a lost lead.' : 'There is no next stage.'}
           </p>
         ) : (
@@ -361,7 +361,7 @@ function StageCard({ lead }: { lead: CrmLeadDetail }) {
               />
             )}
             {stage === 'ACTIVATED' && !lead.derived.activated && (
-              <p className="text-caption text-status-warning">
+              <p className="text-brand-meta text-status-warning">
                 A lead is activated only when it is linked to an organizer account that the
                 organizer review has approved. This one is not yet.
               </p>
@@ -437,14 +437,14 @@ function FollowUps({ lead }: { lead: CrmLeadDetail }) {
     <Card title="Follow-ups">
       <div className="space-y-4">
         {open.length === 0 ? (
-          <p className="text-sm text-text-muted">No follow-up scheduled.</p>
+          <p className="text-brand-ui text-text-muted">No follow-up scheduled.</p>
         ) : (
           <ul className="space-y-2">
             {open.map((f) => (
-              <li key={f.id} className="rounded-lg border border-border p-3 text-sm">
+              <li key={f.id} className="rounded-lg border border-border p-3 text-brand-ui">
                 <p className="font-medium text-text-primary">{f.title}</p>
                 <p
-                  className={`text-caption ${
+                  className={`text-brand-meta ${
                     followUpState(f.dueAt) === 'overdue' ? 'text-status-error' : 'text-text-muted'
                   }`}
                 >
@@ -498,8 +498,8 @@ function FollowUps({ lead }: { lead: CrmLeadDetail }) {
         </form>
         {closed.length > 0 && (
           <div>
-            <p className="mb-1 text-caption font-medium text-text-secondary">Recently closed</p>
-            <ul className="space-y-1 text-caption text-text-muted">
+            <p className="mb-1 text-brand-meta font-medium text-text-secondary">Recently closed</p>
+            <ul className="space-y-1 text-brand-meta text-text-muted">
               {closed.map((f) => (
                 <li key={f.id}>
                   {f.status === 'DONE' ? 'Done' : 'Cancelled'}: {f.title} ({dateOnly(f.dueAt)})
@@ -536,7 +536,7 @@ function Conversion({ lead }: { lead: CrmLeadDetail }) {
   const d = lead.derived;
   return (
     <Card title="Organizer account">
-      <div className="space-y-3 text-sm">
+      <div className="space-y-3 text-brand-ui">
         {d.organization ? (
           <dl className="space-y-1">
             <div className="flex justify-between gap-2">
@@ -570,7 +570,7 @@ function Conversion({ lead }: { lead: CrmLeadDetail }) {
             here. The CRM never creates or approves an organizer.
           </p>
         )}
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           These facts come from the organizer account and its events, not from the stage above.
         </p>
         {lead.access.manage && (
@@ -603,14 +603,14 @@ function Conversion({ lead }: { lead: CrmLeadDetail }) {
               </Button>
             </form>
             {search.data && search.data.length === 0 && (
-              <p className="text-caption text-text-muted">No organizer account matches.</p>
+              <p className="text-brand-meta text-text-muted">No organizer account matches.</p>
             )}
             <ul className="space-y-1">
               {search.data?.map((o) => (
                 <li key={o.id} className="flex items-center justify-between gap-2">
                   <span className="min-w-0">
                     <span className="font-medium text-text-primary">{o.name}</span>{' '}
-                    <span className="text-caption text-text-muted">
+                    <span className="text-brand-meta text-text-muted">
                       {o.slug} - {o.status.toLowerCase()}
                     </span>
                   </span>
@@ -712,7 +712,7 @@ function Details({ lead }: { lead: CrmLeadDetail }) {
             save.mutate();
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {editable.map(([k, label]) => (
               <Input
                 key={k}
@@ -772,34 +772,34 @@ function Details({ lead }: { lead: CrmLeadDetail }) {
         </form>
       ) : (
         <div className="space-y-3">
-          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-brand-ui sm:grid-cols-2">
             {editable.map(([k, label]) => (
               <div key={k}>
-                <dt className="text-caption text-text-muted">{label}</dt>
+                <dt className="text-brand-meta text-text-muted">{label}</dt>
                 <dd className="break-words text-text-primary">
                   {(lead[k] as string | null) || '-'}
                 </dd>
               </div>
             ))}
             <div>
-              <dt className="text-caption text-text-muted">Source</dt>
+              <dt className="text-brand-meta text-text-muted">Source</dt>
               <dd>{sourceLabel(lead.source)}</dd>
             </div>
             <div>
-              <dt className="text-caption text-text-muted">Priority</dt>
+              <dt className="text-brand-meta text-text-muted">Priority</dt>
               <dd>{lead.priority.charAt(0) + lead.priority.slice(1).toLowerCase()}</dd>
             </div>
             <div>
-              <dt className="text-caption text-text-muted">Tags</dt>
+              <dt className="text-brand-meta text-text-muted">Tags</dt>
               <dd>{lead.tags.length ? lead.tags.join(', ') : '-'}</dd>
             </div>
             <div>
-              <dt className="text-caption text-text-muted">Added</dt>
+              <dt className="text-brand-meta text-text-muted">Added</dt>
               <dd>{recordedAt(lead.createdAt)}</dd>
             </div>
           </dl>
           {lead.socialLinks.length > 0 && (
-            <ul className="text-sm">
+            <ul className="text-brand-ui">
               {lead.socialLinks.map((s) => (
                 <li key={s}>
                   <a
@@ -815,7 +815,7 @@ function Details({ lead }: { lead: CrmLeadDetail }) {
             </ul>
           )}
           {lead.notes && (
-            <p className="whitespace-pre-line text-sm text-text-secondary">{lead.notes}</p>
+            <p className="whitespace-pre-line text-brand-ui text-text-secondary">{lead.notes}</p>
           )}
           <DuplicateList matches={dupes} />
         </div>

@@ -106,7 +106,7 @@ function timeOfDay(iso: string): string {
  */
 function Entry({ row }: { row: AuditRow }) {
   return (
-    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2.5 text-sm">
+    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2.5 text-brand-ui">
       {/* Wide enough for "12:58 am GMT+5:30" in one line, so the zone never runs into the action. */}
       <span className="w-32 shrink-0 whitespace-nowrap tabular-nums text-text-muted">
         {timeOfDay(row.createdAt)}
@@ -115,7 +115,7 @@ function Entry({ row }: { row: AuditRow }) {
       <span className="text-text-secondary">
         {row.entityType}
         {row.entityId ? (
-          <span className="ml-1 font-mono text-caption text-text-muted">
+          <span className="ml-1 font-mono text-brand-meta text-text-muted">
             {row.entityId.slice(0, 8)}
           </span>
         ) : null}
@@ -123,12 +123,12 @@ function Entry({ row }: { row: AuditRow }) {
       {row.organizationName && (
         <span className="text-text-secondary">· {row.organizationName}</span>
       )}
-      <span className="text-caption text-text-muted">
+      <span className="text-brand-meta text-text-muted">
         ·{' '}
         {row.actor ? (accountContactText(row.actor.email) ?? 'an account') : 'the platform itself'}
       </span>
       {row.correlationId && (
-        <span className="font-mono text-caption text-text-muted" title="Correlation id">
+        <span className="font-mono text-brand-meta text-text-muted" title="Correlation id">
           · {row.correlationId.slice(0, 8)}
         </span>
       )}
@@ -229,7 +229,9 @@ export default function AuditPage() {
       <div className="space-y-6">
         <PageHeader title="Audit log" />
         <Card>
-          <p className="text-sm text-text-secondary">{known ? NO_AUDIT_ACCESS : 'Loading...'}</p>
+          <p className="text-brand-ui text-text-secondary">
+            {known ? NO_AUDIT_ACCESS : 'Loading...'}
+          </p>
         </Card>
       </div>
     );
@@ -268,12 +270,14 @@ export default function AuditPage() {
           {summary.isLoading ? (
             <Skeleton className="h-48 w-full" />
           ) : (summary.data?.byOrganization.length ?? 0) === 0 ? (
-            <p className="text-sm text-text-secondary">Nothing was recorded in this window.</p>
+            <p className="text-brand-ui text-text-secondary">
+              Nothing was recorded in this window.
+            </p>
           ) : (
             <div className="space-y-4">
               {byCountry.map((group) => (
                 <div key={group.name}>
-                  <p className="mb-1.5 text-caption font-semibold uppercase tracking-wide text-text-muted">
+                  <p className="mb-1.5 text-brand-eyebrow uppercase text-text-muted">
                     {group.name} · {group.count}
                   </p>
                   <ul className="space-y-0.5">
@@ -291,7 +295,7 @@ export default function AuditPage() {
                                   : (org.organizationId ?? undefined),
                               })
                             }
-                            className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                            className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-brand-ui transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                               selected
                                 ? 'bg-tint-primary font-medium text-action-primary'
                                 : 'text-text-secondary hover:bg-background-subtle hover:text-text-primary'
@@ -347,7 +351,7 @@ export default function AuditPage() {
             <div className="space-y-5">
               {days.map((group) => (
                 <div key={group.day}>
-                  <p className="mb-1 border-b border-border pb-1.5 text-caption font-semibold uppercase tracking-wide text-text-muted">
+                  <p className="mb-1 border-b border-border pb-1.5 text-brand-eyebrow uppercase text-text-muted">
                     {dayHeading(group.day)}
                   </p>
                   <ul className="divide-y divide-border/60">

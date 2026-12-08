@@ -296,7 +296,7 @@ export default function TicketDetailPage() {
                 className="h-56 w-56 rounded-brand-control border border-brand-line bg-white p-2"
               />
               {ticket.bookingRef && (
-                <p className="mt-4 font-mono text-brand-ui uppercase tracking-[0.08em] text-brand-ink-2">
+                <p className="mt-4 font-mono text-brand-eyebrow uppercase text-brand-ink-2">
                   <span className="sr-only">{b('bookingReference')}: </span>
                   {ticket.bookingRef}
                 </p>
@@ -314,7 +314,7 @@ export default function TicketDetailPage() {
           </PassCard>
 
           {/* Wallet passes (only when a provider is configured + the ticket is eligible) */}
-          <div className="grid grid-cols-1 gap-3 empty:hidden min-[360px]:grid-cols-2 [&>*:only-child]:col-span-full">
+          <div className="grid grid-cols-1 gap-3 empty:hidden min-[22.5em]:grid-cols-2 [&>*:only-child]:col-span-full">
             <WalletPasses ticketId={ticket.id} ticketStatus={ticket.status} variant="pass" />
           </div>
 
@@ -395,7 +395,7 @@ export default function TicketDetailPage() {
           </div>
 
           {/* Venue + placeholders */}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className={`${BRAND_PANEL} p-4 sm:col-span-3`}>
               <p className="font-brand-display text-brand-card text-brand-ink">
                 {venueName || td('venue')}

@@ -206,12 +206,12 @@ function NewPolicyDialog({ open, onClose }: { open: boolean; onClose: () => void
       }
     >
       <div className="space-y-3">
-        <p className="text-caption text-text-secondary">
+        <p className="text-brand-meta text-text-secondary">
           Creates a DRAFT. Nothing changes what a customer is charged until it is activated, and an
           active policy can only be replaced — never edited.
         </p>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
             label="Country"
             value={form.country}
@@ -290,7 +290,7 @@ function NewPolicyDialog({ open, onClose }: { open: boolean; onClose: () => void
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Input
             label={`Maximum ticket price (minor units, ${currency})`}
             inputMode="numeric"
@@ -429,7 +429,7 @@ export default function CinemaPricingPolicies() {
       render: (p) => (
         <div>
           <div className="font-medium text-text-primary">{scopeOf(p)}</div>
-          <div className="text-caption text-text-muted">{p.regulatoryReference}</div>
+          <div className="text-brand-meta text-text-muted">{p.regulatoryReference}</div>
         </div>
       ),
     },
@@ -438,7 +438,7 @@ export default function CinemaPricingPolicies() {
       header: 'Status',
       render: (p) => (
         <span
-          className={`rounded-md px-2 py-0.5 text-caption font-medium ${STATUS_TONE[p.status]}`}
+          className={`rounded-md px-2 py-0.5 text-brand-meta font-medium ${STATUS_TONE[p.status]}`}
         >
           {p.status} · v{p.version}
         </span>
@@ -448,7 +448,7 @@ export default function CinemaPricingPolicies() {
       key: 'effective',
       header: 'Effective',
       render: (p) => (
-        <span className="text-caption">
+        <span className="text-brand-meta">
           {dateOnly(p.effectiveFrom)}
           {p.effectiveTo ? ` → ${dateOnly(p.effectiveTo)}` : ''}
         </span>
@@ -477,7 +477,7 @@ export default function CinemaPricingPolicies() {
       key: 'fee',
       header: 'Online fee',
       render: (p) => (
-        <span className="text-caption">
+        <span className="text-brand-meta">
           {p.onlineFeePolicy.replace(/_/g, ' ').toLowerCase()}
           {p.onlineFeeCapMinor != null ? ` · max ${money(p.onlineFeeCapMinor, currencyOf(p))}` : ''}
         </span>
@@ -498,7 +498,9 @@ export default function CinemaPricingPolicies() {
     {
       key: 'updated',
       header: 'Last changed',
-      render: (p) => <span className="text-caption text-text-muted">{dateOnly(p.updatedAt)}</span>,
+      render: (p) => (
+        <span className="text-brand-meta text-text-muted">{dateOnly(p.updatedAt)}</span>
+      ),
     },
     {
       key: 'actions',
@@ -538,7 +540,7 @@ export default function CinemaPricingPolicies() {
       <div className="space-y-6">
         <PageHeader title="Cinema pricing policies" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {access.known ? NO_READ_ACCESS : 'Loading...'}
           </p>
         </Card>
@@ -568,7 +570,7 @@ export default function CinemaPricingPolicies() {
         }
       />
 
-      {!mayEdit && <p className="text-sm text-text-secondary">{READ_ONLY_NOTE}</p>}
+      {!mayEdit && <p className="text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>}
 
       {/*
         ── THERE WAS NO WAY TO ADD ONE ───────────────────────────────────────────────
@@ -595,7 +597,7 @@ export default function CinemaPricingPolicies() {
           cities a cinema is in or a policy names in the chosen state, and is cleared when the
           state changes.
         */}
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Select
             label="Country"
             value={filter.country}
@@ -648,7 +650,7 @@ export default function CinemaPricingPolicies() {
       </Card>
 
       <Card title="What applies right now">
-        <p className="mb-3 text-caption text-text-secondary">
+        <p className="mb-3 text-brand-meta text-text-secondary">
           Answers the question an organizer asks as &quot;why can&apos;t I publish?&quot;. It reads
           the same resolver the checkout uses, so it cannot disagree with what a customer would be
           charged.
@@ -661,7 +663,7 @@ export default function CinemaPricingPolicies() {
           questions, so the difference is said in words rather than left to look like a
           disagreement.
         */}
-        <p className="mb-3 text-caption text-text-secondary">
+        <p className="mb-3 text-brand-meta text-text-secondary">
           This answers for one exact place, <strong>{placeLabel(filter)}</strong>
           {show.localBodyType || show.cinemaFormat || show.climateType || show.seatCategory
             ? ', for a cinema of the type chosen here'
@@ -676,7 +678,7 @@ export default function CinemaPricingPolicies() {
           about a regulation that does not exist there and were sent to the resolver anyway.
         */}
         {(show.localBodyType || show.cinemaFormat || show.climateType || show.seatCategory) && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {show.localBodyType && (
               <Select
                 label="Local body"
@@ -740,9 +742,9 @@ export default function CinemaPricingPolicies() {
         {inspectQ.data && (
           <div className="mt-4 rounded-md border border-border bg-background-subtle p-3">
             <p className="font-medium text-text-primary">{inspectQ.data.status}</p>
-            <p className="mt-1 text-caption text-text-secondary">{inspectQ.data.explanation}</p>
+            <p className="mt-1 text-brand-meta text-text-secondary">{inspectQ.data.explanation}</p>
             {inspectQ.data.policy?.ticketPriceMaxMinor != null && (
-              <p className="mt-2 text-caption text-text-secondary">
+              <p className="mt-2 text-brand-meta text-text-secondary">
                 Maximum permitted ticket price:{' '}
                 <strong>
                   {money(
@@ -757,7 +759,7 @@ export default function CinemaPricingPolicies() {
       </Card>
 
       <Card title={`Policies in ${placeLabel(filter)}`}>
-        <p className="mb-3 text-caption text-text-secondary">
+        <p className="mb-3 text-brand-meta text-text-secondary">
           Every policy that applies anywhere in the selected jurisdiction, including nationwide and
           statewide ones, in every status.
         </p>
@@ -783,7 +785,7 @@ export default function CinemaPricingPolicies() {
             <Pagination page={page} totalPages={q.data.meta.totalPages} onChange={setPage} />
           </div>
         )}
-        <p className="mt-3 text-caption text-text-muted">
+        <p className="mt-3 text-brand-meta text-text-muted">
           An ACTIVE policy cannot be edited. Replace it with a new version instead, so what was
           already sold under it stays readable.
         </p>

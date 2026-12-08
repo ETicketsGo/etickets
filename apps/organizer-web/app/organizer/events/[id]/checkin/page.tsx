@@ -230,7 +230,7 @@ export default function CheckinTab() {
       {!online && (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-4 py-2.5 text-[0.9375rem] text-status-warning"
+          className="flex items-center gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-4 py-2.5 text-brand-control text-status-warning"
         >
           <WifiOff className="h-4 w-4" /> You’re offline — scans will fail until the connection
           returns.
@@ -247,17 +247,15 @@ export default function CheckinTab() {
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-caption uppercase tracking-wide text-text-muted">
-                Live attendance
-              </p>
-              <p className="mt-1 text-h3 font-bold tracking-tight text-text-primary">
+              <p className="text-brand-eyebrow uppercase text-text-muted">Live attendance</p>
+              <p className="mt-1 font-brand-text text-brand-figure-sm tabular-nums text-text-primary">
                 {checkedIn}
-                <span className="text-title font-medium text-text-muted"> / {expected}</span>
+                <span className="text-brand-title font-medium text-text-muted"> / {expected}</span>
               </p>
             </div>
             <div className="text-right">
-              <p className="text-title font-bold text-action-primary">{pct}%</p>
-              <p className="text-caption text-text-muted">checked in</p>
+              <p className="text-brand-title font-bold text-action-primary">{pct}%</p>
+              <p className="text-brand-meta text-text-muted">checked in</p>
             </div>
           </div>
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-background-subtle">
@@ -275,7 +273,7 @@ export default function CheckinTab() {
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="space-y-4">
           <Card title="Scan a ticket">
             <div className="space-y-3">
@@ -321,7 +319,7 @@ export default function CheckinTab() {
                 <p
                   role="alert"
                   data-testid="camera-error"
-                  className="text-caption text-status-error"
+                  className="text-brand-meta text-status-error"
                 >
                   {cameraError}
                 </p>
@@ -344,7 +342,7 @@ export default function CheckinTab() {
                 Check in
               </Button>
               {typedNumber ? (
-                <p role="status" className="text-sm text-text-secondary">
+                <p role="status" className="text-brand-ui text-text-secondary">
                   {sessionId
                     ? 'That is a ticket number, not a QR code. It is shown under Admit by eye: check the ticket, then press Admit.'
                     : 'That is a ticket number, not a QR code. Choose the session above, then find it under Admit by eye.'}
@@ -363,32 +361,34 @@ export default function CheckinTab() {
                   <span className="flex h-16 w-16 animate-scale-in items-center justify-center rounded-full bg-tint-success text-status-success">
                     <CheckCircle2 className="h-9 w-9" strokeWidth={2.25} />
                   </span>
-                  <p className="mt-2 text-title font-bold text-status-success">Welcome in!</p>
+                  <p className="mt-2 text-brand-title font-bold text-status-success">Welcome in!</p>
                 </div>
               )}
               <div className="flex items-center gap-2">
                 <Badge tone={RESULT_TONE[outcome.result]}>
                   {outcome.result.replaceAll('_', ' ')}
                 </Badge>
-                <p className="text-sm text-text-secondary">{outcome.message}</p>
+                <p className="text-brand-ui text-text-secondary">{outcome.message}</p>
               </div>
               {outcome.ticket && (
-                <div className="mt-3 space-y-1 text-sm">
+                <div className="mt-3 space-y-1 text-brand-ui">
                   <p className="font-medium text-text-primary">
                     {outcome.ticket.holderName ?? '—'}
                     {outcome.ticket.seatLabel && (
-                      <span className="ml-2 rounded bg-background-subtle px-1.5 py-0.5 text-xs font-normal text-text-secondary">
+                      <span className="ml-2 rounded bg-background-subtle px-1.5 py-0.5 text-brand-label font-normal text-text-secondary">
                         Seat {outcome.ticket.seatLabel}
                       </span>
                     )}
                   </p>
                   <p className="text-text-muted">
                     {outcome.ticket.ticketType} ·{' '}
-                    <span className="font-mono text-xs">{outcome.ticket.serial}</span>
+                    <span className="font-mono text-brand-label">{outcome.ticket.serial}</span>
                     {outcome.ticket.reference && (
                       <>
                         {' · '}
-                        <span className="font-mono text-xs">{outcome.ticket.reference}</span>
+                        <span className="font-mono text-brand-label">
+                          {outcome.ticket.reference}
+                        </span>
                       </>
                     )}
                   </p>
@@ -429,9 +429,9 @@ export default function CheckinTab() {
           />
           <Card title="Recent scans">
             {history.length === 0 ? (
-              <p className="text-sm text-text-muted">No scans yet in this session.</p>
+              <p className="text-brand-ui text-text-muted">No scans yet in this session.</p>
             ) : (
-              <ul className="divide-y divide-border text-sm">
+              <ul className="divide-y divide-border text-brand-ui">
                 {history.map((h, i) => (
                   <li key={i} className="flex items-center justify-between py-2">
                     <span className="text-text-secondary">
@@ -481,7 +481,7 @@ function AttendeeLookup({ eventId, onReversed }: { eventId: string; onReversed: 
   return (
     <Card title="Find attendee">
       {/* Said, because this list only finds: letting someone in is Admit by eye's button. */}
-      <p className="mb-3 text-sm text-text-muted">
+      <p className="mb-3 text-brand-ui text-text-muted">
         Look up any ticket of this event, and undo a check-in made by mistake. To let someone in,
         use Admit by eye.
       </p>
@@ -503,7 +503,7 @@ function AttendeeLookup({ eventId, onReversed }: { eventId: string; onReversed: 
         </Button>
       </form>
       {data && (
-        <ul className="mt-3 divide-y divide-border text-sm">
+        <ul className="mt-3 divide-y divide-border text-brand-ui">
           {data.data.length === 0 && <li className="py-2 text-text-muted">No matches.</li>}
           {data.data.map((a) => (
             <li key={a.id} className="flex items-center justify-between py-2">
@@ -511,7 +511,7 @@ function AttendeeLookup({ eventId, onReversed }: { eventId: string; onReversed: 
                 <p className="text-text-primary">
                   {a.attendeeName ?? a.buyerName ?? a.serial ?? a.reference}
                 </p>
-                <p className="text-xs text-text-muted">
+                <p className="text-brand-label text-text-muted">
                   {a.ticketType}
                   {a.seatLabel ? ` - seat ${a.seatLabel}` : ''}
                   {/* Two tickets of one booking read the same without it. */}

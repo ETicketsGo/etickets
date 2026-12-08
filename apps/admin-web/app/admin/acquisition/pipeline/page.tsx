@@ -67,7 +67,7 @@ function Pipeline() {
       <NoTeamNotice me={me} />
       {(countries.length > 1 || access.manager) && (
         <Card padding="md">
-          <div className="grid max-w-xl gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 max-w-xl gap-3 sm:grid-cols-2">
             {countries.length > 1 && (
               <Select label="Country" value={country} onChange={(e) => setCountry(e.target.value)}>
                 <option value="">India and USA</option>
@@ -103,10 +103,10 @@ function Pipeline() {
                 className="flex min-w-0 flex-col rounded-lg border border-border bg-background-subtle p-2"
               >
                 <div className="mb-2 flex items-baseline justify-between gap-1 px-1">
-                  <h2 className="text-caption font-semibold text-text-primary">
+                  <h2 className="text-brand-meta font-semibold text-text-primary">
                     {stageLabel(stage)}
                   </h2>
-                  <span className="text-caption tabular-nums text-text-muted">
+                  <span className="text-brand-meta tabular-nums text-text-muted">
                     {q.data ? q.data.meta.total : '-'}
                   </span>
                 </div>
@@ -115,24 +115,24 @@ function Pipeline() {
                 ) : !q.data ? (
                   <Skeleton className="h-20" />
                 ) : q.data.data.length === 0 ? (
-                  <p className="px-1 py-3 text-caption text-text-muted">None</p>
+                  <p className="px-1 py-3 text-brand-meta text-text-muted">None</p>
                 ) : (
                   <ul className="space-y-2">
                     {q.data.data.map((l) => (
                       <li key={l.id}>
                         <Link
                           href={`/admin/acquisition/prospects/${l.id}`}
-                          className="block rounded-md border border-border bg-background-surface p-2 text-sm shadow-sm hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="block rounded-md border border-border bg-background-surface p-2 text-brand-ui shadow-sm hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="block font-medium text-text-primary">
                             {l.organizationName}
                           </span>
-                          <span className="block text-caption text-text-muted">
+                          <span className="block text-brand-meta text-text-muted">
                             {wholeDays(l.stageChangedAt)}d here
                             {l.assignedTo ? ` - ${l.assignedTo.fullName}` : ' - unassigned'}
                           </span>
                           <span
-                            className={`block text-caption ${
+                            className={`block text-brand-meta ${
                               followUpState(l.nextFollowUpAt) === 'overdue' &&
                               !['LOST', 'ACTIVATED'].includes(l.stage)
                                 ? 'text-status-error'

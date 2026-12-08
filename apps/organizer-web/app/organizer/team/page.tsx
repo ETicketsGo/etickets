@@ -297,17 +297,17 @@ export default function TeamPage() {
         form's width beside it, and below `xl` it moves under the table rather than squeezing
         both into a laptop.
       */}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:gap-8">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:gap-8">
         <div className="min-w-0 space-y-4">
           {sent && (
             <div data-testid="invitation-email-status" role="status">
               <Card>
-                <h2 className="text-title font-semibold text-text-primary">
+                <h2 className="text-brand-title font-semibold text-text-primary">
                   {sent.status === 'SENT'
                     ? `Invitation sent to ${sent.email}`
                     : `We could not email ${sent.email}`}
                 </h2>
-                <p className="mt-1 text-[0.9375rem] text-text-secondary">
+                <p className="mt-1 text-brand-control text-text-secondary">
                   {sent.status === 'SENT'
                     ? 'They open the link in that email and sign in with that address to join. Only they can accept it. It works once and expires in seven days.'
                     : 'Email is not working right now, so nobody has the invitation link yet. They are listed as invited. Use "Send invitation again" later, or ask ETicketsGo support.'}
@@ -389,7 +389,7 @@ export default function TeamPage() {
           }
         >
           {managing && confirmRemove ? (
-            <div className="space-y-2 text-[0.9375rem] text-text-secondary">
+            <div className="space-y-2 text-brand-control text-text-secondary">
               <p>
                 {managing.user.fullName} ({managing.user.email}) will lose access to{' '}
                 {activeOrg.name} straight away.
@@ -463,7 +463,7 @@ export default function TeamPage() {
                 Disabled with the reason rather than removed. The API lets only the owner change
                 the team, and a manager who came here to add somebody needs to know who can.
               */
-              <p className="text-caption text-text-muted">
+              <p className="text-brand-meta text-text-muted">
                 Only the owner of the organization can add people to the team.
               </p>
             )}
@@ -529,7 +529,7 @@ export default function TeamPage() {
             >
               Create invitation
             </Button>
-            <p className="text-caption text-text-muted">
+            <p className="text-brand-meta text-text-muted">
               We email them a link. They do not need an account first: the link lets them make one
               with this address, then join. Only they can accept it.
             </p>

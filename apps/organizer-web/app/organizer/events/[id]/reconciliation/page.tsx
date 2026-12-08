@@ -123,7 +123,7 @@ export default function ReconciliationConsole() {
     {
       key: 'ticket',
       header: 'Ticket',
-      render: (r) => <span className="font-mono text-xs">{r.ticketId.slice(0, 12)}…</span>,
+      render: (r) => <span className="font-mono text-brand-label">{r.ticketId.slice(0, 12)}…</span>,
     },
     {
       key: 'outcome',
@@ -142,13 +142,13 @@ export default function ReconciliationConsole() {
       key: 'review',
       header: 'Status',
       render: (r) => (
-        <span className="text-sm text-text-secondary">{REVIEW_LABEL[r.reviewState]}</span>
+        <span className="text-brand-ui text-text-secondary">{REVIEW_LABEL[r.reviewState]}</span>
       ),
     },
     {
       key: 'device',
       header: 'Device',
-      render: (r) => <span className="font-mono text-xs">{r.deviceId.slice(0, 8)}</span>,
+      render: (r) => <span className="font-mono text-brand-label">{r.deviceId.slice(0, 8)}</span>,
     },
     { key: 'operator', header: 'Operator', render: (r) => r.operator?.email ?? '—' },
     { key: 'scanned', header: 'Scanned (device)', render: (r) => recordedAt(r.localScannedAt) },
@@ -162,11 +162,11 @@ export default function ReconciliationConsole() {
             Resolve
           </Button>
         ) : r.reviewState === 'RESOLVED' ? (
-          <span className="text-xs text-text-muted" title={r.resolutionReason ?? ''}>
+          <span className="text-brand-label text-text-muted" title={r.resolutionReason ?? ''}>
             {r.resolutionAction} · {r.resolvedBy?.email ?? ''}
           </span>
         ) : (
-          <span className="text-xs text-text-muted">—</span>
+          <span className="text-brand-label text-text-muted">—</span>
         ),
     },
   ];
@@ -179,14 +179,16 @@ export default function ReconciliationConsole() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-text-primary">Reconciliation console</h2>
-          <p className="text-caption text-text-muted">
+          <h2 className="text-brand-lead font-semibold text-text-primary">
+            Reconciliation console
+          </h2>
+          <p className="text-brand-meta text-text-muted">
             Offline scans reconciled by the server. The server always wins — resolving a case is an
             audit-only annotation and never admits a ticket.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-caption text-text-muted" aria-live="polite">
+          <span className="text-brand-meta text-text-muted" aria-live="polite">
             {list.isFetching
               ? 'Refreshing…'
               : list.dataUpdatedAt
@@ -200,7 +202,7 @@ export default function ReconciliationConsole() {
       </div>
 
       <Card>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Select
             id="f-session"
             label="Session"
@@ -321,14 +323,14 @@ export default function ReconciliationConsole() {
       >
         {resolving && (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               This records an audit-only decision on{' '}
               <span className="font-medium text-text-primary">
                 {RECONCILE_META[resolving.outcome].label}
               </span>{' '}
               for ticket{' '}
-              <span className="font-mono text-xs">{resolving.ticketId.slice(0, 12)}</span>. It does
-              not change the outcome or admit the ticket.
+              <span className="font-mono text-brand-label">{resolving.ticketId.slice(0, 12)}</span>.
+              It does not change the outcome or admit the ticket.
             </p>
             <Select
               id="r-action"

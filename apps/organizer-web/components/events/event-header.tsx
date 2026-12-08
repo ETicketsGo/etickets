@@ -56,7 +56,7 @@ export function EventHeader({
   const source = cardImage(event);
 
   return (
-    <header className="flex min-w-0 items-start gap-3 rounded-lg border border-border bg-background-surface p-3 shadow-xs sm:gap-5 sm:p-4">
+    <header className="flex min-w-0 flex-wrap items-start gap-3 rounded-lg border border-border bg-background-surface p-3 shadow-xs sm:gap-5 sm:p-4">
       <div className="w-16 shrink-0 sm:w-52 lg:w-60">
         <ImageFrame
           src={source?.src}
@@ -70,12 +70,10 @@ export function EventHeader({
           className="max-sm:aspect-square"
         />
       </div>
-      <div className="min-w-0 flex-1 space-y-2">
+      <div className="min-w-[min(12rem,100%)] flex-1 space-y-2">
         <div className="min-w-0">
-          <p className="truncate text-micro font-semibold uppercase tracking-wider text-text-muted">
-            {event.category}
-          </p>
-          <h1 className="break-words font-display text-[1.25rem] font-bold leading-tight text-text-primary [overflow-wrap:anywhere] sm:text-headline">
+          <p className="truncate text-brand-eyebrow uppercase text-text-muted">{event.category}</p>
+          <h1 className="break-words font-brand-display text-brand-d3 text-text-primary [overflow-wrap:anywhere]">
             {event.title}
           </h1>
         </div>
@@ -105,13 +103,13 @@ export function EventHeader({
           {ownerNote ? (
             <div className="flex items-center">
               <dt className="sr-only">Organization</dt>
-              <dd className="rounded-full bg-tint-warning px-2.5 py-0.5 text-micro font-semibold text-status-warning">
+              <dd className="rounded-full bg-tint-warning px-2.5 py-0.5 text-brand-label font-semibold text-status-warning">
                 {ownerNote}
               </dd>
             </div>
           ) : null}
         </dl>
-        <div className="grid min-w-0 gap-x-6 gap-y-1.5 text-caption text-text-secondary sm:text-ui xl:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] xl:items-end">
+        <div className="grid grid-cols-1 min-w-0 gap-x-6 gap-y-1.5 text-brand-meta text-text-secondary sm:text-brand-ui xl:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] xl:items-end">
           <ul className="min-w-0 space-y-1">
             <li className="flex min-w-0 items-start gap-1.5">
               <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" aria-hidden />
@@ -148,7 +146,7 @@ export function EventHeader({
           {/* Hidden on a phone: the Overview's Tickets section says it in full right below. */}
           {totals.types > 0 ? (
             <div className="mt-1 hidden min-w-0 sm:block xl:mt-0">
-              <p className="mb-1.5 text-micro font-semibold uppercase tracking-wider text-text-muted">
+              <p className="mb-1.5 text-brand-eyebrow uppercase text-text-muted">
                 Tickets, all sessions
               </p>
               <ProgressMeter value={totals.sold} max={totals.capacity} size="sm" />

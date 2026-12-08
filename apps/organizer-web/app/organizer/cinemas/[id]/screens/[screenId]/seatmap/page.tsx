@@ -428,7 +428,7 @@ export default function ScreenSeatMapPage() {
               )}
             />
           </div>
-          <div className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-caption text-text-secondary">
+          <div className="mb-4 flex flex-wrap gap-x-5 gap-y-2 text-brand-meta text-text-secondary">
             {seatMap.categories.map((c) => (
               <span key={c.id} className="flex items-center gap-1.5">
                 <span
@@ -445,15 +445,13 @@ export default function ScreenSeatMapPage() {
           <div className="space-y-6 overflow-x-auto">
             {seatMap.sections.map((section) => (
               <div key={section.id}>
-                <p className="mb-2 text-caption font-semibold uppercase tracking-wide text-text-muted">
-                  {section.name}
-                </p>
+                <p className="mb-2 text-brand-eyebrow uppercase text-text-muted">{section.name}</p>
                 <div className="space-y-1.5">
                   {section.rows.map((row) => {
                     const sorted = [...row.seats].sort((a, b) => a.colIndex - b.colIndex);
                     return (
                       <div key={row.id} className="flex items-center gap-2">
-                        <span className="w-6 shrink-0 text-center text-caption font-medium text-text-muted">
+                        <span className="w-6 shrink-0 text-center text-brand-meta font-medium text-text-muted">
                           {row.label}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
@@ -490,7 +488,7 @@ export default function ScreenSeatMapPage() {
                                       : ''
                                 }`}
                                 style={color ? { borderColor: color } : undefined}
-                                className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background-surface text-[0.625rem] font-medium text-text-secondary"
+                                className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background-surface text-brand-label font-medium text-text-secondary"
                               >
                                 {accessible ? (
                                   <Accessibility aria-hidden className="h-3.5 w-3.5" />
@@ -511,12 +509,12 @@ export default function ScreenSeatMapPage() {
         </Card>
       ) : (
         <Card title="Generate seat map">
-          <p className="mb-4 text-[0.9375rem] text-text-muted">
+          <p className="mb-4 text-brand-control text-text-muted">
             This space has no seat map yet. Start from a layout that fits it, or describe the room
             yourself below. Each section gets a ticket category with its own price.
           </p>
           <div className="mb-6 space-y-3">
-            <p className="text-sm font-medium text-text-primary">Start from a template</p>
+            <p className="text-brand-ui font-medium text-text-primary">Start from a template</p>
             <LayoutTemplateGallery
               templates={templatesForSpaceKind(kind)}
               targetSeats={space?.capacity}
@@ -526,14 +524,14 @@ export default function ScreenSeatMapPage() {
             {chosen?.option.style === 'GRID' ? (
               <p
                 role="status"
-                className="rounded-md bg-tint-primary px-3 py-2 text-caption text-text-primary"
+                className="rounded-md bg-tint-primary px-3 py-2 text-brand-meta text-text-primary"
               >
                 {chosen.option.label} is filled in below. Set a base price for each section, change
                 anything you need, then generate it.
               </p>
             ) : chosen && chosen.option.template ? (
               <div className="space-y-3 rounded-md border border-border p-3">
-                <p className="text-sm text-text-primary">
+                <p className="text-brand-ui text-text-primary">
                   {chosen.option.label} is built as a draft layout of blocks around the{' '}
                   {chosen.outline?.focal.label.toLowerCase() ?? 'stage'}. You check it as a buyer
                   before you publish it.
@@ -594,7 +592,7 @@ export default function ScreenSeatMapPage() {
                       </Button>
                     )}
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {/*
                       ── SECTION vs CATEGORY ───────────────────────────────────────────
                       Two boxes side by side, both wanting a name, neither saying what for.
@@ -639,7 +637,7 @@ export default function ScreenSeatMapPage() {
                     <div>
                       <label
                         htmlFor={`sec-${i}-color`}
-                        className="mb-1.5 block text-caption font-medium text-text-secondary"
+                        className="mb-1.5 block text-brand-meta font-medium text-text-secondary"
                       >
                         Colour
                       </label>
@@ -676,7 +674,7 @@ export default function ScreenSeatMapPage() {
                               colorHex: /^#[0-9a-fA-F]{6}$/.test(withHash) ? withHash : raw,
                             });
                           }}
-                          className="h-10 w-full rounded-md border border-border bg-background-surface px-3 font-mono text-[0.9375rem] uppercase text-text-primary"
+                          className="h-10 w-full rounded-md border border-border bg-background-surface px-3 font-mono text-brand-control uppercase text-text-primary"
                         />
                       </div>
                     </div>
@@ -691,7 +689,7 @@ export default function ScreenSeatMapPage() {
                   */}
                   {fromTemplate.has(i) ? (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background-subtle/40 px-3 py-2">
-                      <p className="text-[0.9375rem] text-text-primary">
+                      <p className="text-brand-control text-text-primary">
                         {previewSection(s).rows.length} rows of {s.seatsPerRow} -{' '}
                         <strong>{previewSection(s).sellable}</strong> seats to sell, from the{' '}
                         {chosen?.option.label ?? 'chosen'} template.
@@ -740,11 +738,11 @@ export default function ScreenSeatMapPage() {
                     }}
                     className="rounded-lg border border-border"
                   >
-                    <summary className="cursor-pointer select-none px-3 py-2 text-caption font-medium text-text-secondary">
+                    <summary className="cursor-pointer select-none px-3 py-2 text-brand-meta font-medium text-text-secondary">
                       Set it exactly — {s.rowLabels ? previewSection(s).rows.length : 0} rows ×{' '}
                       {s.seatsPerRow || 0}
                     </summary>
-                    <div className="grid gap-4 border-t border-border p-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 border-t border-border p-3 sm:grid-cols-2">
                       <Input
                         id={`sec-${i}-rows`}
                         label="Rows"
@@ -773,13 +771,13 @@ export default function ScreenSeatMapPage() {
                   labels out by hand.
                 */}
                   <details className="mt-4 rounded-md border border-border">
-                    <summary className="cursor-pointer px-3 py-2 text-caption font-medium text-text-secondary">
+                    <summary className="cursor-pointer px-3 py-2 text-brand-meta font-medium text-text-secondary">
                       Accessible seating and aisles
                       {preview.wheelchair + preview.companion + preview.gaps > 0
                         ? ` · ${preview.wheelchair} wheelchair, ${preview.companion} companion, ${preview.gaps} gap`
                         : ' · none set'}
                     </summary>
-                    <div className="grid gap-4 border-t border-border p-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-4 border-t border-border p-3 sm:grid-cols-3">
                       <Input
                         id={`sec-${i}-wheel`}
                         label="Wheelchair spaces"
@@ -812,12 +810,12 @@ export default function ScreenSeatMapPage() {
                   {preview.total > 0 ? (
                     <div className="mt-4 rounded-md border border-border bg-background-subtle/40 p-3">
                       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                        <span className="text-caption font-medium text-text-primary">
+                        <span className="text-brand-meta font-medium text-text-primary">
                           {preview.rows.length} row{preview.rows.length === 1 ? '' : 's'} ·{' '}
                           {preview.sellable} bookable seat{preview.sellable === 1 ? '' : 's'}
                         </span>
                         {preview.wheelchair > 0 ? (
-                          <span className="text-caption text-text-muted">
+                          <span className="text-brand-meta text-text-muted">
                             includes {preview.wheelchair} wheelchair space
                             {preview.wheelchair === 1 ? '' : 's'}
                           </span>
@@ -827,14 +825,14 @@ export default function ScreenSeatMapPage() {
                         <div className="inline-block min-w-full space-y-1">
                           {preview.rows.map((row) => (
                             <div key={row.label} className="flex items-center gap-1">
-                              <span className="w-6 shrink-0 text-right text-[0.625rem] font-medium text-text-muted">
+                              <span className="w-6 shrink-0 text-right text-brand-label font-medium text-text-muted">
                                 {row.label}
                               </span>
                               {row.seats.map((seat) => (
                                 <span
                                   key={seat.position}
                                   title={`${row.label}${seat.position} · ${seat.kind.toLowerCase()}`}
-                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border text-[0.5rem] ${KIND_STYLE[seat.kind]}`}
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[2px] border text-brand-label ${KIND_STYLE[seat.kind]}`}
                                 >
                                   {seat.kind === 'WHEELCHAIR' ? '♿' : ''}
                                 </span>
@@ -843,7 +841,7 @@ export default function ScreenSeatMapPage() {
                           ))}
                         </div>
                       </div>
-                      <p className="mt-2 text-caption text-text-muted">
+                      <p className="mt-2 text-brand-meta text-text-muted">
                         Aisle gaps are drawn as blanks and sell nothing. Screen is at the top.
                       </p>
                     </div>
@@ -861,13 +859,13 @@ export default function ScreenSeatMapPage() {
                 data-testid="capacity-summary"
                 className="rounded-md border border-border bg-background-subtle/40 p-3"
               >
-                <p className="text-[0.9375rem] text-text-primary">
+                <p className="text-brand-control text-text-primary">
                   This space will sell{' '}
                   <strong data-testid="bookable-count">{capacity.bookable}</strong> seat
                   {capacity.bookable === 1 ? '' : 's'} across {sections.length} section
                   {sections.length === 1 ? '' : 's'}.
                 </p>
-                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-caption sm:grid-cols-4">
+                <dl className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(7rem,100%),1fr))] gap-x-4 gap-y-1 text-brand-meta sm:grid-cols-4">
                   {capacity.requested !== null ? (
                     <div>
                       <dt className="text-text-muted">You asked for</dt>
@@ -888,7 +886,7 @@ export default function ScreenSeatMapPage() {
                   </div>
                 </dl>
                 {capacity.differsFromRequest ? (
-                  <label className="mt-3 flex items-start gap-2 rounded-md bg-tint-warning px-3 py-2 text-caption text-text-primary">
+                  <label className="mt-3 flex items-start gap-2 rounded-md bg-tint-warning px-3 py-2 text-brand-meta text-text-primary">
                     <input
                       type="checkbox"
                       className="mt-0.5"
@@ -911,7 +909,7 @@ export default function ScreenSeatMapPage() {
             </Button>
 
             {errors && (
-              <p role="alert" className="text-caption text-status-error">
+              <p role="alert" className="text-brand-meta text-status-error">
                 {errors}
               </p>
             )}

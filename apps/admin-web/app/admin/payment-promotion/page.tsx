@@ -215,7 +215,7 @@ export default function PaymentPromotionPage() {
               <Badge tone={preview.ok ? 'success' : 'error'}>
                 {preview.ok ? 'READY' : 'BLOCKED'}
               </Badge>
-              <ul className="space-y-1 text-sm">
+              <ul className="space-y-1 text-brand-ui">
                 {preview.checks.map((c) => (
                   <li key={c.key} className="flex items-center gap-2">
                     {c.passed ? (
@@ -224,7 +224,9 @@ export default function PaymentPromotionPage() {
                       <XCircle className="h-4 w-4 text-status-error" />
                     )}
                     <span className={c.passed ? '' : 'text-status-error'}>{c.label}</span>
-                    {!c.blocking && <span className="text-xs text-text-muted">(optional)</span>}
+                    {!c.blocking && (
+                      <span className="text-brand-label text-text-muted">(optional)</span>
+                    )}
                   </li>
                 ))}
               </ul>

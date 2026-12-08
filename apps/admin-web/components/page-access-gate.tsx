@@ -25,16 +25,16 @@ export function PageAccessGate({ children }: { children: ReactNode }) {
       aria-labelledby="access-denied-heading"
       className="mx-auto mt-10 max-w-lg rounded-lg border border-border bg-background-surface p-6 text-center"
     >
-      <h1 id="access-denied-heading" className="text-h3 font-bold tracking-tight text-text-primary">
+      <h1 id="access-denied-heading" className="font-brand-display text-brand-d3 text-text-primary">
         You do not have access to this page
       </h1>
-      <p className="mt-2 text-[0.9375rem] text-text-muted">
+      <p className="mt-2 text-brand-control text-text-muted">
         Your account does not have the duty this page needs. Ask a platform administrator if you
         need it.
       </p>
       <Link
         href="/admin"
-        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="mt-6 inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-5 text-brand-ui font-semibold text-action-primary-foreground hover:bg-action-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         Go to the dashboard
       </Link>

@@ -157,13 +157,17 @@ export function PrintableTickets({ tickets, copyLabel, autoPrint }: PrintableTic
                     drawn, not a background, so it survives a printer that drops backgrounds. */}
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                   <Wordmark size="sm" tone="light" />
-                  <p className="text-[0.7rem] uppercase tracking-widest text-black/60">
+                  <p className="text-brand-eyebrow uppercase text-black/60 print:text-print-label">
                     Ticket {i + 1} of {tickets.length}
                     {copyLabel ? ` · ${copyLabel}` : ''}
                   </p>
                 </div>
-                <h1 className="mt-1 text-xl font-bold leading-tight">{t.event.title}</h1>
-                {place && <p className="text-sm text-black/70">{place}</p>}
+                <h1 className="mt-1 font-brand-display text-brand-d3 print:text-print-title">
+                  {t.event.title}
+                </h1>
+                {place && (
+                  <p className="text-brand-ui text-black/70 print:text-print-body">{place}</p>
+                )}
               </header>
 
               <div className="mt-3 flex items-start justify-between gap-5">
@@ -171,48 +175,54 @@ export function PrintableTickets({ tickets, copyLabel, autoPrint }: PrintableTic
                   {/* Screen and seat first: they are what the door reads. */}
                   {t.screenName && (
                     <div>
-                      <dt className="text-[0.65rem] uppercase tracking-wider text-black/55">
+                      <dt className="text-brand-eyebrow uppercase text-black/55 print:text-print-label">
                         Screen
                       </dt>
-                      <dd className="text-lg font-bold leading-tight">{t.screenName}</dd>
+                      <dd className="text-brand-lead font-bold leading-tight print:text-print-value">
+                        {t.screenName}
+                      </dd>
                     </div>
                   )}
                   {t.seatLabel && (
                     <div>
-                      <dt className="text-[0.65rem] uppercase tracking-wider text-black/55">
+                      <dt className="text-brand-eyebrow uppercase text-black/55 print:text-print-label">
                         Seat
                       </dt>
-                      <dd className="text-lg font-bold leading-tight">{t.seatLabel}</dd>
+                      <dd className="text-brand-lead font-bold leading-tight print:text-print-value">
+                        {t.seatLabel}
+                      </dd>
                     </div>
                   )}
                   <div className="col-span-2">
-                    <dt className="text-[0.65rem] uppercase tracking-wider text-black/55">
+                    <dt className="text-brand-eyebrow uppercase text-black/55 print:text-print-label">
                       Show time{zone ? ` (${zone})` : ''}
                     </dt>
-                    <dd className="text-lg font-bold leading-tight">
+                    <dd className="text-brand-lead font-bold leading-tight print:text-print-value">
                       {dateTime(t.startsAt, undefined, t.timezone ?? undefined)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[0.65rem] uppercase tracking-wider text-black/55">
+                    <dt className="text-brand-eyebrow uppercase text-black/55 print:text-print-label">
                       Ticket
                     </dt>
-                    <dd className="text-sm">{t.ticketType}</dd>
+                    <dd className="text-brand-ui print:text-print-body">{t.ticketType}</dd>
                   </div>
                   {t.bookingRef && (
                     <div>
-                      <dt className="text-[0.65rem] uppercase tracking-wider text-black/55">
+                      <dt className="text-brand-eyebrow uppercase text-black/55 print:text-print-label">
                         Booking
                       </dt>
-                      <dd className="font-mono text-sm">{t.bookingRef}</dd>
+                      <dd className="font-mono text-brand-ui print:text-print-body">
+                        {t.bookingRef}
+                      </dd>
                     </div>
                   )}
                   {t.holderName && (
                     <div className="col-span-2">
-                      <dt className="text-[0.65rem] uppercase tracking-wider text-black/55">
+                      <dt className="text-brand-eyebrow uppercase text-black/55 print:text-print-label">
                         Attendee
                       </dt>
-                      <dd className="text-sm">{t.holderName}</dd>
+                      <dd className="text-brand-ui print:text-print-body">{t.holderName}</dd>
                     </div>
                   )}
                 </dl>
@@ -227,7 +237,7 @@ export function PrintableTickets({ tickets, copyLabel, autoPrint }: PrintableTic
                 )}
               </div>
 
-              <footer className="mt-3 flex items-center justify-between border-t border-black/20 pt-2 text-[0.7rem] text-black/60">
+              <footer className="mt-3 flex items-center justify-between border-t border-black/20 pt-2 text-brand-label text-black/60 print:text-print-label">
                 <span className="font-mono">{t.serial}</span>
                 {/* Printed on the ticket, because paper outlives the screen that could have
                     shown it was refunded. */}

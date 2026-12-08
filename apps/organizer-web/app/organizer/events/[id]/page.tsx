@@ -195,7 +195,7 @@ export default function EventOverview() {
         organizer most often comes back to do, so it has its own button at the top.
       */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-title font-semibold text-text-primary">Overview</h2>
+        <h2 className="text-brand-title font-semibold text-text-primary">Overview</h2>
         <ButtonLink href={`/organizer/events/${id}/edit`} icon={Pencil}>
           Edit event
         </ButtonLink>
@@ -222,7 +222,7 @@ export default function EventOverview() {
 
       <ManageTiles event={event} />
 
-      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           {/* In review and what is being reviewed, changes that will need review, or the decision. */}
           <ReviewStatusCard
@@ -252,7 +252,7 @@ export default function EventOverview() {
             {event.description ? (
               <ReadMore text={event.description} />
             ) : (
-              <p className="text-[0.9375rem] text-text-muted">
+              <p className="text-brand-control text-text-muted">
                 No description yet. Buyers read this on the event page.{' '}
                 <Link
                   href={`/organizer/events/${id}/edit`}
@@ -262,7 +262,7 @@ export default function EventOverview() {
                 </Link>
               </p>
             )}
-            <dl className="mt-5 grid grid-cols-1 gap-y-3 border-t border-border pt-4 text-[0.9375rem]">
+            <dl className="mt-5 grid grid-cols-1 gap-y-3 border-t border-border pt-4 text-brand-control">
               {[
                 ['Category', event.typeLabel ? `Other: ${event.typeLabel}` : event.category],
                 [
@@ -289,7 +289,7 @@ export default function EventOverview() {
                 ],
               ].map(([label, value]) => (
                 <div key={label} className="min-w-0">
-                  <dt className="text-caption text-text-muted">{label}</dt>
+                  <dt className="text-brand-meta text-text-muted">{label}</dt>
                   <dd className="break-words text-text-primary [overflow-wrap:anywhere]">
                     {value}
                   </dd>
@@ -372,7 +372,7 @@ function OverviewSkeleton() {
           <SkeletonCard key={i} variant="stat" label="Loading" />
         ))}
       </div>
-      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
           <Skeleton className="h-48 w-full rounded-lg" />
           <Skeleton className="h-56 w-full rounded-lg" />

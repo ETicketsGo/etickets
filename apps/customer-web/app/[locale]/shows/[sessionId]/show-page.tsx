@@ -677,7 +677,7 @@ export function SeatSelectionPage() {
       className="-mx-4 -mt-6 bg-brand-canvas pb-16 font-brand-text text-brand-ink sm:-mx-6 sm:-mt-10 lg:-mx-8 lg:pb-24"
     >
       {header}
-      <div className={`space-y-6 px-4 sm:px-6 lg:px-10 ${header ? 'mt-8' : 'pt-8'}`}>
+      <div className={`space-y-6 px-gutter ${header ? 'mt-8' : 'pt-8'}`}>
         {closedNotice}
         {children}
       </div>

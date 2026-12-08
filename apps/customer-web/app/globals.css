@@ -25,6 +25,16 @@ body {
   line-height: 1.6;
 }
 
+/*
+  A word wider than its line (a long title word at a large text size, an email, a reference)
+  breaks inside its box rather than pushing the page sideways. `break-word` only breaks a word
+  that would otherwise overflow, so nothing moves at the usual sizes. It is set on the body so
+  every screen, including new ones, inherits it.
+*/
+body {
+  overflow-wrap: break-word;
+}
+
 ::selection {
   background: hsl(var(--action-primary) / 0.16);
 }

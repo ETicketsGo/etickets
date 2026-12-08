@@ -67,7 +67,7 @@ export function BookingBar({
             */}
             <a
               href={detailsHref}
-              className="hidden whitespace-nowrap rounded-sm text-brand-meta font-medium text-brand-ink underline decoration-brand-line-strong underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-focus min-[360px]:inline"
+              className="hidden whitespace-nowrap rounded-sm text-brand-meta font-medium text-brand-ink underline decoration-brand-line-strong underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-focus min-[22.5em]:inline"
             >
               {s('priceDetails')}
             </a>

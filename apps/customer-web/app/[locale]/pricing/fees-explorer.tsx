@@ -236,7 +236,7 @@ function Calculator({ schedule: s }: { schedule: PublicFeeSchedule }) {
       <p className="mt-1 text-brand-meta text-brand-ink-3">
         For an event where the attendee pays the fees. Use 0 for a free ticket.
       </p>
-      <div className="mt-5 grid gap-6 lg:grid-cols-2">
+      <div className="mt-5 grid gap-6 grid-cols-1 lg:grid-cols-2">
         <div className="space-y-3">
           {lines.map((l, i) => (
             <div key={i} className="flex items-end gap-3">

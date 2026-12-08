@@ -217,7 +217,7 @@ export default function AdminEventsPage() {
       render: (e) => (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-text-primary [overflow-wrap:anywhere]">{e.title}</p>
-          <p className="text-caption text-text-muted">{e.category}</p>
+          <p className="text-brand-meta text-text-muted">{e.category}</p>
         </div>
       ),
     },
@@ -234,7 +234,9 @@ export default function AdminEventsPage() {
             {e.organization.name}
           </Link>
           {e.organization.status && e.organization.status !== 'APPROVED' && (
-            <p className="text-caption text-status-warning">{statusWords(e.organization.status)}</p>
+            <p className="text-brand-meta text-status-warning">
+              {statusWords(e.organization.status)}
+            </p>
           )}
         </div>
       ),
@@ -245,7 +247,7 @@ export default function AdminEventsPage() {
       render: (e) => (
         <div className="space-y-1">
           <p className="text-text-primary">{e.venue.city}</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             <CountryLabel stored={e.venue.country} />
           </p>
         </div>
@@ -277,16 +279,16 @@ export default function AdminEventsPage() {
               {when.until && <span className="block whitespace-nowrap">{when.until}</span>}
             </p>
             {e.sessionCount > 1 && (
-              <p className="text-caption text-text-muted">{e.sessionCount} shows</p>
+              <p className="text-brand-meta text-text-muted">{e.sessionCount} shows</p>
             )}
             {/* A reviewer must not approve a show that cannot happen; the queue says so, and decides nothing. */}
             {alreadyHappened(e) && (
-              <p className="text-caption font-semibold text-status-warning">
+              <p className="text-brand-meta font-semibold text-status-warning">
                 Show already happened
               </p>
             )}
             {/* An event nobody can buy a ticket to looks identical to a healthy one otherwise. */}
-            {when.broken && <p className="text-caption text-text-muted">Nothing to sell yet</p>}
+            {when.broken && <p className="text-brand-meta text-text-muted">Nothing to sell yet</p>}
           </div>
         );
       },
@@ -301,7 +303,7 @@ export default function AdminEventsPage() {
             <p className="text-text-primary">
               {free ? <Badge tone="info">Free</Badge> : priceWords(e.ticketing, e.isFree)}
             </p>
-            <p className="text-caption text-text-muted">{soldWords(e.ticketing)}</p>
+            <p className="text-brand-meta text-text-muted">{soldWords(e.ticketing)}</p>
           </div>
         );
       },
@@ -312,7 +314,7 @@ export default function AdminEventsPage() {
       render: (e) => (
         <div className="space-y-1">
           <StatusBadge status={e.status} />
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             Edited <span className="whitespace-nowrap">{dateOnly(e.updatedAt)}</span>
           </p>
         </div>
@@ -356,7 +358,7 @@ export default function AdminEventsPage() {
               role="radio"
               aria-checked={status === tab.value}
               onClick={() => filters.set({ status: tab.value })}
-              className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+              className={`rounded-full border px-3 py-1 text-brand-ui font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                 status === tab.value
                   ? 'border-action-primary bg-tint-primary text-action-primary'
                   : 'border-border text-text-secondary hover:bg-background-subtle'
@@ -365,7 +367,7 @@ export default function AdminEventsPage() {
               {tab.label}
               {n !== undefined && (
                 <span
-                  className={`ml-1.5 rounded-full px-1.5 text-xs tabular-nums ${
+                  className={`ml-1.5 rounded-full px-1.5 text-brand-label tabular-nums ${
                     tab.value === 'UNDER_REVIEW' && n > 0
                       ? 'bg-status-warning/15 text-status-warning'
                       : 'text-text-muted'
@@ -387,7 +389,7 @@ export default function AdminEventsPage() {
             under "More filters". Every value lives in the URL, so a view survives a refresh.
           */}
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[18rem] flex-[3_1_22rem]">
+            <div className="min-w-[min(18rem,100%)] flex-[3_1_22rem]">
               <SearchInput
                 value={q}
                 onChange={setQ}
@@ -395,7 +397,7 @@ export default function AdminEventsPage() {
                 placeholder="Search title, organizer or city"
               />
             </div>
-            <div className="min-w-[13rem] flex-[1_1_13rem]">
+            <div className="min-w-[min(13rem,100%)] flex-[1_1_13rem]">
               <EventOrganizerPicker
                 value={v.organizationId || undefined}
                 onChange={(id) => filters.set({ organizationId: id })}
@@ -435,7 +437,7 @@ export default function AdminEventsPage() {
           {moreOpen && (
             <div
               id="event-more-filters"
-              className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4"
+              className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-4"
             >
               <CountryFilter
                 label="Country"
@@ -514,7 +516,7 @@ export default function AdminEventsPage() {
                 ))}
               </Select>
               {/* What the two less obvious filters mean, said once, where they are set. */}
-              <p className="self-end text-caption text-text-muted sm:col-span-2 lg:col-span-1">
+              <p className="self-end text-brand-meta text-text-muted sm:col-span-2 lg:col-span-1">
                 Dates keep an event with a show starting between them (UTC days, both included).
                 City matches the whole name.
               </p>

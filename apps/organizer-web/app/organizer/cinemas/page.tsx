@@ -43,7 +43,7 @@ export default function OrganizerCinemas() {
       render: (c) => (
         <div>
           <p className="font-medium text-text-primary">{c.name}</p>
-          {c.brand && <p className="text-xs text-text-muted">{c.brand}</p>}
+          {c.brand && <p className="text-brand-label text-text-muted">{c.brand}</p>}
         </div>
       ),
     },

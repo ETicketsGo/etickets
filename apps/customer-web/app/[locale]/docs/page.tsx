@@ -106,7 +106,7 @@ export default function DocsPage() {
       <Section>
         <Container>
           <SectionHeading eyebrow="Browse the docs" title="Documentation by area" />
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-12 grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
             {SECTIONS.map((s) => (
               <Link
                 key={s.title}

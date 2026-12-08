@@ -204,13 +204,13 @@ export function consoleAccountMenuMetaClass(appearance: 'classic' | 'desk' = 'cl
 const CLASSIC = {
   trigger: 'rounded-md hover:bg-background-subtle',
   focus: 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-  avatar: 'bg-tint-primary text-[0.8125rem] font-semibold text-action-primary',
-  name: 'text-ui font-semibold text-text-primary',
-  body: 'text-ui text-text-primary',
-  meta: 'text-micro text-text-muted',
+  avatar: 'bg-tint-primary text-brand-meta font-semibold text-action-primary',
+  name: 'text-brand-ui font-semibold text-text-primary',
+  body: 'text-brand-ui text-text-primary',
+  meta: 'text-brand-label text-text-muted',
   line: 'border-border',
   panel: 'rounded-md border border-border bg-background-surface text-text-primary shadow-lg',
-  item: 'flex min-h-11 w-full items-center gap-2.5 px-4 py-2 text-left text-ui text-text-secondary hover:bg-background-subtle hover:text-text-primary',
+  item: 'flex min-h-11 w-full items-center gap-2.5 px-4 py-2 text-left text-brand-ui text-text-secondary hover:bg-background-subtle hover:text-text-primary',
 } as const;
 
 const DESK: Record<keyof typeof CLASSIC, string> = {

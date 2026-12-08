@@ -146,9 +146,9 @@ export default function AdminBookingDetail() {
         ]}
       />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Summary">
-          <dl className="space-y-2 text-sm">
+          <dl className="space-y-2 text-brand-ui">
             {/*
               Linked: a booking question is usually an event or organizer question next, and the
               page named both without a way to reach either.
@@ -177,13 +177,13 @@ export default function AdminBookingDetail() {
               label="Buyer"
               value={[b.buyerName, accountContactText(b.buyerEmail)].filter(Boolean).join(' · ')}
             />
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Booking</dt>
               <dd>
                 <MoneyStatusPill entity="booking" status={b.status} />
               </dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-wrap justify-between gap-x-4">
               <dt className="text-text-muted">Payment</dt>
               <dd>
                 {b.payment ? (
@@ -264,7 +264,7 @@ export default function AdminBookingDetail() {
             const feesTotal = feeRows.reduce((sum, r) => sum + r.amountMinor, 0);
             return (
               <>
-                <dl className="space-y-2 text-sm">
+                <dl className="space-y-2 text-brand-ui">
                   <Row label="Tickets" value={fmt(b.subtotalMinor)} />
                   {b.discountMinor > 0 && (
                     <Row label="Discount" value={`- ${fmt(b.discountMinor)}`} />
@@ -296,7 +296,7 @@ export default function AdminBookingDetail() {
                             value={fmt(group.totalMinor)}
                           />
                           {group.taxLines.length > 0 && (
-                            <div className="space-y-1 border-l-2 border-border pl-3 text-xs">
+                            <div className="space-y-1 border-l-2 border-border pl-3 text-brand-label">
                               <SubRow label="Base amount" value={fmt(group.baseMinor)} />
                               {group.taxLines.map((tax) => (
                                 <SubRow
@@ -313,7 +313,7 @@ export default function AdminBookingDetail() {
                   <Row label="Total" value={fmt(b.totalMinor)} />
                 </dl>
                 {breakdown.includedTax.length > 0 && (
-                  <p className="mt-2 text-xs text-text-muted">
+                  <p className="mt-2 text-brand-label text-text-muted">
                     Ticket price includes{' '}
                     {breakdown.includedTax
                       .map(
@@ -337,7 +337,7 @@ export default function AdminBookingDetail() {
       */}
       {refundedMinor > 0 && (
         <Card title="Money back">
-          <dl className="space-y-2 text-sm">
+          <dl className="space-y-2 text-brand-ui">
             <Row label="Paid" value={money(b.totalMinor, b.currency)} />
             <Row label="Refunded so far" value={money(refundedMinor, b.currency)} />
             <Row
@@ -346,7 +346,7 @@ export default function AdminBookingDetail() {
             />
           </dl>
           {refundedMinor < b.totalMinor && (
-            <p className="mt-2 text-caption text-text-muted">
+            <p className="mt-2 text-brand-meta text-text-muted">
               Not everything paid has been refunded. A refund returns the tickets it names and the
               tax on them; the booking and payment fees are kept unless the whole booking is
               cancelled.
@@ -357,7 +357,7 @@ export default function AdminBookingDetail() {
 
       <Card title={`Tickets (${b.tickets.length})`}>
         {b.tickets.length > 0 ? (
-          <ul className="divide-y divide-border text-sm">
+          <ul className="divide-y divide-border text-brand-ui">
             {b.tickets.map((t) => (
               <li key={t.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
@@ -366,14 +366,14 @@ export default function AdminBookingDetail() {
                       .filter(Boolean)
                       .join(', ')}
                   </p>
-                  <p className="truncate font-mono text-xs text-text-muted">{t.id}</p>
+                  <p className="truncate font-mono text-brand-label text-text-muted">{t.id}</p>
                 </div>
                 <StatusBadge status={t.status} />
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-text-muted">No tickets on this booking.</p>
+          <p className="text-brand-ui text-text-muted">No tickets on this booking.</p>
         )}
       </Card>
 
@@ -381,7 +381,7 @@ export default function AdminBookingDetail() {
         {refundsQ.isLoading ? (
           <Skeleton className="h-20 w-full" />
         ) : refundsQ.data && refundsQ.data.length > 0 ? (
-          <ul className="divide-y divide-border text-sm">
+          <ul className="divide-y divide-border text-brand-ui">
             {refundsQ.data.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-3 py-2">
                 <div>
@@ -391,7 +391,7 @@ export default function AdminBookingDetail() {
                   >
                     {money(r.amountMinor, b.currency)}
                   </Link>
-                  <p className="text-xs text-text-muted">
+                  <p className="text-brand-label text-text-muted">
                     {r.reason} - asked {recordedAt(r.createdAt)}
                   </p>
                 </div>
@@ -429,7 +429,7 @@ export default function AdminBookingDetail() {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-text-muted">No refunds for this booking.</p>
+          <p className="text-brand-ui text-text-muted">No refunds for this booking.</p>
         )}
       </Card>
 
@@ -463,7 +463,7 @@ export default function AdminBookingDetail() {
           </>
         }
       >
-        <p className="text-sm text-text-secondary">
+        <p className="text-brand-ui text-text-secondary">
           The buyer keeps their tickets and is not paid anything back.
         </p>
       </Dialog>
@@ -519,7 +519,7 @@ function Row({
   return (
     <div className="flex justify-between gap-4">
       <dt className="text-text-muted">{label}</dt>
-      <dd className={`text-right text-text-primary ${mono ? 'font-mono text-xs' : ''}`}>
+      <dd className={`text-right text-text-primary ${mono ? 'font-mono text-brand-label' : ''}`}>
         {href ? (
           <Link href={href} className="text-action-primary underline-offset-4 hover:underline">
             {value}

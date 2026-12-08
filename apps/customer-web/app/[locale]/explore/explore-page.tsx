@@ -133,7 +133,7 @@ function FilmRail({ items, label }: { items: PublicMovieCard[]; label: string })
 function LeadList({ items, states }: { items: PublicEventCard[]; states: States }) {
   if (!hasPhoto(items[0])) {
     return (
-      <ul className="grid gap-x-10 divide-y divide-brand-line lg:grid-cols-2 lg:divide-y-0">
+      <ul className="grid grid-cols-1 gap-x-10 divide-y divide-brand-line lg:grid-cols-2 lg:divide-y-0">
         {items.map((e) => (
           <li key={e.id} className="lg:border-b lg:border-brand-line">
             <EventRow event={e} state={states.get(e.slug)} />
@@ -143,7 +143,7 @@ function LeadList({ items, states }: { items: PublicEventCard[]; states: States 
     );
   }
   return (
-    <div className="grid gap-8 lg:grid-cols-[7fr_5fr] lg:gap-10">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr] lg:gap-10">
       <div className="relative">
         <FeatureCard event={items[0]} state={states.get(items[0].slug)} />
         <SaveEventButton event={items[0]} />
@@ -172,7 +172,7 @@ function SpotlightList({
   return (
     <ul
       aria-label={label}
-      className="grid gap-x-8 border-t border-brand-line sm:grid-cols-2 lg:grid-cols-3"
+      className="grid grid-cols-1 gap-x-8 border-t border-brand-line sm:grid-cols-2 lg:grid-cols-3"
     >
       {items.map((item) => (
         <li key={item.key} className="min-w-0 border-b border-brand-line">
@@ -482,7 +482,7 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
               <Placeholder key={i} className="aspect-[2/3] w-full" />
             ))}
           </div>
-          <div className="grid gap-8 lg:grid-cols-[7fr_5fr]">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr]">
             <Placeholder className="aspect-video w-full" />
             <div className="space-y-4">
               <Placeholder className="h-20 w-full" />
@@ -562,7 +562,7 @@ export function ExplorePage({ recentIds = [] }: { recentIds?: string[] }) {
                   ) : undefined
                 }
               />
-              <ul className="grid gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
+              <ul className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
                 {upcomingShown.map((e) => (
                   <li key={e.id}>
                     <Tile event={e} states={states} />

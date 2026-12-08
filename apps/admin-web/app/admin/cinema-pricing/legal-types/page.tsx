@@ -77,7 +77,7 @@ export default function AdminCinemas() {
       render: (r) => (
         <div className="min-w-0">
           <p className="font-medium text-text-primary">{r.name}</p>
-          <p className="text-xs text-text-muted">{r.organization.name}</p>
+          <p className="text-brand-label text-text-muted">{r.organization.name}</p>
         </div>
       ),
     },
@@ -85,7 +85,7 @@ export default function AdminCinemas() {
       key: 'where',
       header: 'Where',
       render: (r) => (
-        <span className="text-sm text-text-secondary">{placeLine(r) || 'Not recorded'}</span>
+        <span className="text-brand-ui text-text-secondary">{placeLine(r) || 'Not recorded'}</span>
       ),
     },
     {
@@ -94,7 +94,9 @@ export default function AdminCinemas() {
       render: (r) => {
         const text = legalTypeSummary(r);
         return (
-          <span className={text ? 'text-sm text-text-primary' : 'text-sm text-text-muted'}>
+          <span
+            className={text ? 'text-brand-ui text-text-primary' : 'text-brand-ui text-text-muted'}
+          >
             {text ?? 'Not on record'}
           </span>
         );
@@ -118,7 +120,7 @@ export default function AdminCinemas() {
       <div className="space-y-6">
         <PageHeader title="Cinema legal types" />
         <Card>
-          <p className="text-sm text-text-secondary">
+          <p className="text-brand-ui text-text-secondary">
             {access.known ? NO_READ_ACCESS : 'Loading...'}
           </p>
         </Card>
@@ -136,7 +138,7 @@ export default function AdminCinemas() {
         title="Cinema legal types"
         description="Local body, format and cooling for each cinema. A state's price order uses them to set the highest ticket price, so only the platform team sets them. Every change is recorded."
       />
-      {!access.mayEdit && <p className="text-sm text-text-secondary">{READ_ONLY_NOTE}</p>}
+      {!access.mayEdit && <p className="text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>}
 
       <Card>
         <SearchInput
@@ -259,11 +261,11 @@ function LegalTypeDialog({
       <div className="space-y-4">
         {mayEdit ? (
           <>
-            <p className="text-sm text-text-secondary">
+            <p className="text-brand-ui text-text-secondary">
               This changes the highest price this cinema&apos;s tickets may be sold at, from the
               next sale. Tickets already sold keep their price.
             </p>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Select
                 id="legal-local-body"
                 label="Local body"
@@ -314,7 +316,9 @@ function LegalTypeDialog({
             />
           </>
         ) : (
-          <p className="text-sm text-text-primary">{legalTypeSummary(cinema) ?? 'Not on record'}</p>
+          <p className="text-brand-ui text-text-primary">
+            {legalTypeSummary(cinema) ?? 'Not on record'}
+          </p>
         )}
         <RecordHistory subjects={[`Cinema:${cinema.id}`]} title="Changes so far" />
       </div>

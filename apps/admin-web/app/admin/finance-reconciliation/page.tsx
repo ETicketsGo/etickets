@@ -159,10 +159,10 @@ export default function FinanceReconciliationPage() {
         <div className="min-w-0 space-y-1">
           <p className="font-semibold text-text-primary">{TYPE_LABELS[r.type] ?? r.type}</p>
           {/* The stored sentence is evidence: kept whole in the title for finance staff. */}
-          <p className="text-caption text-text-secondary" title={r.detail ?? undefined}>
+          <p className="text-brand-meta text-text-secondary" title={r.detail ?? undefined}>
             {describeDiscrepancy(r.detail, r.currency)}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-brand-meta text-text-muted">
             {r.provider}
             {r.entityRef ? ` · ${r.entityRef}` : ''}
           </p>
@@ -195,7 +195,7 @@ export default function FinanceReconciliationPage() {
               {unprovenClose ? 'Closed without proof' : STATUS_LABELS[r.status]}
             </StatusPill>
             {r.workflowState && WORKFLOW_LABELS[r.workflowState] && !unprovenClose && (
-              <p className="text-caption text-text-muted">{WORKFLOW_LABELS[r.workflowState]}</p>
+              <p className="text-brand-meta text-text-muted">{WORKFLOW_LABELS[r.workflowState]}</p>
             )}
           </div>
         );
@@ -274,7 +274,7 @@ export default function FinanceReconciliationPage() {
         }
       />
       {!mayResolve && (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           {missingDutyNote('run detection or resolve discrepancies', 'FINANCE_RESOLVE')}
         </p>
       )}
@@ -282,7 +282,7 @@ export default function FinanceReconciliationPage() {
       {(unproven.data?.length ?? 0) > 0 && (
         <div
           role="alert"
-          className="rounded-lg border border-border-strong bg-background-elevated p-4 text-body"
+          className="rounded-lg border border-border-strong bg-background-elevated p-4 text-brand-body"
         >
           <p className="font-semibold text-text-primary">
             {unproven.data!.length === 1
@@ -302,7 +302,7 @@ export default function FinanceReconciliationPage() {
         report carries no amounts, and an amount across buckets would add currencies together.
       */}
       <section aria-labelledby="aging-heading" className="space-y-3">
-        <h2 id="aging-heading" className="font-display text-title font-bold text-text-primary">
+        <h2 id="aging-heading" className="font-brand-display text-brand-title text-text-primary">
           How long they have waited
         </h2>
         {aging.isLoading ? (

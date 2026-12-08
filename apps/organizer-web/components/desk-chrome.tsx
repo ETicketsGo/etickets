@@ -79,7 +79,7 @@ export function DeskNotificationsButton({ href, unread }: { href: string; unread
       {n > 0 && (
         <span
           aria-hidden
-          className="absolute right-0.5 top-0.5 flex h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-full bg-brand-ink px-1 text-[0.625rem] font-bold tabular-nums leading-none text-brand-canvas ring-2 ring-brand-canvas"
+          className="absolute right-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-ink px-1 text-brand-badge tabular-nums text-brand-canvas ring-2 ring-brand-canvas"
         >
           {n > 99 ? '99+' : n}
         </span>

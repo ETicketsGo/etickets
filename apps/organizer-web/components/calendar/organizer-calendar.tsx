@@ -21,6 +21,7 @@ import {
   Skeleton,
   errorMessage,
   type CalendarEntry,
+  layoutWidth,
 } from '@eticketsgo/web-kit';
 import { viewerToday, viewerZoneLabel } from '@eticketsgo/shared-types';
 import { useOrg } from '@/components/org-context';
@@ -104,7 +105,7 @@ export function OrganizerCalendar() {
     skeleton holds the place rather than a month grid that would flash and then vanish.
   */
   const [fallbackView, setFallbackView] = useState<CalendarView | null>(null);
-  useEffect(() => setFallbackView(defaultViewFor(window.innerWidth)), []);
+  useEffect(() => setFallbackView(defaultViewFor(layoutWidth())), []);
   const urlView = params.get('view') as CalendarView | null;
   const view: CalendarView | null = VIEWS.some((v) => v.id === urlView) ? urlView : fallbackView;
 
@@ -245,7 +246,7 @@ export function OrganizerCalendar() {
         activeFilters={activeFilters}
         filtersLabel="Filters and date"
         filters={
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Select
               label="Status"
               value={status}
@@ -293,7 +294,7 @@ export function OrganizerCalendar() {
           </div>
         }
       >
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-muted">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-brand-meta text-text-muted">
           <CalendarZoneNote zone={viewerZoneLabel(viewer)} />
           {!loading && !sessionsQ.isError && !nothingAtAll && (
             <p aria-live="polite">
@@ -315,7 +316,7 @@ export function OrganizerCalendar() {
         </div>
 
         {sessionsQ.data?.truncated && (
-          <p className="mt-3 text-caption text-status-warning" data-testid="calendar-cap-note">
+          <p className="mt-3 text-brand-meta text-status-warning" data-testid="calendar-cap-note">
             This range has more than {sessionsQ.data.limit} sessions, so the latest ones are not
             shown. Pick a shorter view or a venue to see them all.
           </p>
