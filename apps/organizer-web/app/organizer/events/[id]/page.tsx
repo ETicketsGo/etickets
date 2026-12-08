@@ -34,6 +34,7 @@ import { CancelEventDialog } from '@/components/events/cancel-event-dialog';
 import { CancelEventResultDialog } from '@/components/events/cancel-event-result-dialog';
 import { timeAtVenue } from '@/components/events/event-list-model';
 import { useEventSaleState } from '@/components/events/event-header';
+import { ReviewStatusCard } from '@/components/events/review-status-card';
 import {
   hasSessionToday,
   nextStepOf,
@@ -114,7 +115,10 @@ export default function EventOverview() {
     onSuccess: (result) => {
       // "Resume succeeded" for an event that is now in the review queue would read as live.
       if (result.sentForReview) {
-        toast.push('Sent for review because it was edited while paused.', 'info');
+        toast.push(
+          'Sent for review because you changed details the platform team checks while it was paused. It goes back on sale once they approve.',
+          'info',
+        );
         qc.invalidateQueries({ queryKey: ['event', id] });
       } else {
         onSuccess('Sales resumed. Tickets are on sale again.')();
@@ -220,6 +224,12 @@ export default function EventOverview() {
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
+          {/* In review and what is being reviewed, changes that will need review, or the decision. */}
+          <ReviewStatusCard
+            eventId={id}
+            status={event.status}
+            when={(iso) => timeAtVenue(iso, event.venue)}
+          />
           {/*
             Only when there is something to say. With nothing wrong the panel used to say
             "Ready to sell" - for drafts too - which the stage and sales line above now answer
@@ -286,11 +296,6 @@ export default function EventOverview() {
                 </div>
               ))}
             </dl>
-            {event.reviewNote && (
-              <p className="mt-4 break-words rounded-md bg-tint-warning p-3 text-[0.9375rem] text-status-warning">
-                Reviewer note: {event.reviewNote}
-              </p>
-            )}
           </Card>
           <QuickLinks eventId={id} />
         </div>
