@@ -30,6 +30,18 @@ test.skip(QA_VALIDATE && !QA_PASSWORD, QA_PASSWORD_SKIP_REASON);
 const API = 'https://api-qa-f580.up.railway.app/api';
 
 let customer: AuthTokens;
+/*
+  Every booking this file opens is cancelled again. QA allows a customer 3 bookings waiting for
+  payment, and unpaid ones from earlier runs filled that allowance, so the next run's booking
+  was refused (correctly) and the test read the refusal as a missing currency.
+*/
+const opened: string[] = [];
+test.afterAll(async ({ request }) => {
+  for (const id of opened)
+    await request.post(`${API}/bookings/${id}/cancel`, {
+      headers: { Authorization: `Bearer ${customer.accessToken}` },
+    });
+});
 test.beforeAll(async ({ request }) => {
   test.skip(!QA_VALIDATE, QA_SKIP_REASON);
   customer = await apiLogin(request, 'customer1@eticketsgo.test', QA_PASSWORD);
@@ -63,13 +75,14 @@ test('a US venue prices in dollars, all the way to the booking', async ({ reques
       },
     })
   ).json();
+  if (booking.id) opened.push(booking.id);
 
   /*
     The booking's currency comes from the ticket types, not from a column default. Before
     the currency work every booking on this platform claimed INR whatever it was selling —
     and the currency is what chooses the fee tiers, the tax rules and the payment provider.
   */
-  expect(booking.currency).toBe('USD');
+  expect(booking.currency, `booking refused: ${booking.message ?? ''}`).toBe('USD');
   expect(booking.fees.currency).toBe('USD');
 });
 
@@ -98,6 +111,7 @@ test('the charge is refused while the organizer has nowhere to be paid', async (
       },
     })
   ).json();
+  if (booking.id) opened.push(booking.id);
 
   const pay = await request.post(`${API}/bookings/${booking.id}/pay`, { headers: auth, data: {} });
   const body = await pay.json();
@@ -145,7 +159,8 @@ test('an INR booking still goes to Razorpay, untouched by any of this', async ({
       },
     })
   ).json();
-  expect(booking.currency).toBe('INR');
+  if (booking.id) opened.push(booking.id);
+  expect(booking.currency, `booking refused: ${booking.message ?? ''}`).toBe('INR');
 
   const pay = await (
     await request.post(`${API}/bookings/${booking.id}/pay`, { headers: auth, data: {} })

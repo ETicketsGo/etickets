@@ -142,7 +142,9 @@ test.describe('QA: back-office duties', () => {
     // Said out loud, because "add staff" usually means "create an account" and here it does not.
     await expect(page.getByText(/They need an ETicketsGo account already/)).toBeVisible();
     // The two warnings that stop somebody clicking straight through into granting everything.
-    await expect(page.getByText(/Grants everything in practice/)).toBeVisible();
+    // Manage staff: reworded on 2026-10-21 when self-granting was blocked (de0e037f); it is
+    // still the duty that can hand out every other one, and the screen still says so.
+    await expect(page.getByText(/so it is the most powerful one/)).toBeVisible();
     await expect(page.getByText(/Moves money, and it does not come back/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refund desk' })).toBeVisible();
   });

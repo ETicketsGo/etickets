@@ -27,6 +27,7 @@ let tokens: AuthTokens;
 let owner: AuthTokens;
 let target: { slug: string; sessionId: string; code: string } | null = null;
 let couponId: string | null = null;
+let heldBooking: string | null = null;
 
 /*
   The offer is made here, not assumed.
@@ -84,6 +85,10 @@ test.beforeAll(async ({ request }) => {
 });
 
 test.afterAll(async ({ request }) => {
+  if (heldBooking)
+    await request.post(`${API}/bookings/${heldBooking}/cancel`, {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    });
   if (!couponId) return;
   const headers = { authorization: `Bearer ${owner.accessToken}` };
   // Delete it; a code that was applied to a booking cannot be deleted, so switch it off.
@@ -108,6 +113,8 @@ test('the offers an organizer advertises are offered at checkout', async ({ page
   await chooseQuantity(page.getByRole('group', { name: /^Quantity of / }).first(), 1);
   await page.getByRole('button', { name: /^Reserve/ }).click();
   await expect(page).toHaveURL(/\/booking\/.+\/payment/, { timeout: 40_000 });
+  // Cancelled again at the end: QA allows a customer 3 bookings waiting for payment.
+  heldBooking = /\/booking\/([^/]+)\/payment/.exec(page.url())?.[1] ?? null;
 
   // The organizer's code is on the screen, not something the buyer had to be told.
   const offers = page.getByRole('combobox', { name: /Available offers/i });
