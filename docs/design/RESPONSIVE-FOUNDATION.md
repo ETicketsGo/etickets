@@ -127,6 +127,26 @@ of each size, so a heading cannot drift into the wrong weight.
 12px is the lower bound for a secondary label of a word or two. It is never the size of a
 sentence, and never the default for reading text.
 
+**Display sizes fit their container.** A display size is fluid against the window, but a long
+word is not: "d'improvisation" in a 56px title on a 390px phone at 200% text is wider than the
+phone, and `overflow-wrap` then splits it mid-word. So the display sizes (`hero`, `d1`, `d2`,
+`page`, `figure`) are capped at `11cqi`, 11% of the nearest container's width, inside
+`@supports (font-size: 1cqi)` (`displayFit` in tokens.ts, the `displayFit` plugin in the
+preset). 11% fits a 15-letter word at 200% text; at the usual text size it only touches the hero
+below a 364px window (40px becomes 35px at 320px). Without a sized container `cqi` falls back to
+the small viewport, so the cap is never larger than the page. Reading sizes (`d3` and below) are
+never capped: they follow the reader's text size exactly. The body sets
+`overflow-wrap: break-word` in all three apps, so an email address or a URL wraps instead of
+pushing the page sideways; it only breaks a word that cannot fit on a line of its own.
+
+**Print has its own scale, in points.** A printed ticket is not a screen: it has a fixed page,
+no viewport and no text-size setting, so the fluid scale is wrong for it. `printTypeScale` adds
+four sizes used only behind `print:` (`print:text-print-title` 15pt, `print-value` 13.5pt,
+`print-body` 10.5pt, `print-label` 8pt caps), which keep the printed ticket at the sizes it had
+before the reset (20 / 18 / 14 / 10.7px). On screen the same component uses the brand scale.
+`token-foundation.test.ts` holds every print size in `pt` and checks that it compiles only
+inside `@media print`.
+
 ### The fluid range: 390px to 1280px, kept
 
 Reviewed for this foundation and kept, for these reasons:
@@ -187,6 +207,29 @@ phase; Android build 15 stays as released.
 
 ## 5. Guardrails
 
+### Engineering standards (every new screen)
+
+These hold for every screen in the three web apps and in `web-kit`. CI fails the first four.
+
+1. **Type comes from the scale.** `text-brand-*` on screen, `print:text-print-*` for paper. No
+   `text-sm` / `text-lg` (they generate nothing), no `text-[13px]`, no inline font sizes.
+2. **Breakpoints are em.** `sm:` to `2xl:`, or an arbitrary breakpoint in em
+   (`min-[26.25em]:`). Never `min-[700px]:`. Script that needs a width uses `layoutWidth()`.
+3. **A responsive grid starts from one column.** `grid grid-cols-1 sm:grid-cols-2`, never
+   `grid sm:grid-cols-2`. Tracks that must sit side by side on a phone use
+   `minmax(0,1fr)` or `min(<size>,<share>)`, so a long word cannot widen them.
+4. **Colours and sizes are tokens.** Anything Tailwind cannot resolve fails
+   `check-design-tokens.mjs`.
+5. **Rows that hold text wrap.** A row of label + value + action is `flex-wrap` with a gap, and
+   any fixed width is written `min-w-[min(12rem,100%)]` so it gives way on a phone.
+6. **Components size against their space.** If it can sit in a sidebar, a panel or a dialog,
+   it uses `@container` and `@md:` instead of the window.
+7. **Prices, dates and counts never truncate.** Titles may clamp (`line-clamp-2`); numbers use
+   the tabular sizes (`brand-price`, `brand-figure`).
+8. **Check it the way a reader sees it.** 320, 390, 768, 1280 and 1920px, and 390 and 1280px
+   with the browser text at 200%, before asking for review. `responsive-reflow.spec.ts` covers
+   the key routes in CI; a new route with a new layout is added to it.
+
 | Check               | Where                                        | What fails it                                                                                                                                                                                 |
 | ------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Typography ratchet  | `design-tokens/src/typography-guard.test.ts` | a new hand-written size, line height, tracking or weight; new text under 12px; a new use of the deprecated scale; an inline font style; or a file that improved without lowering its baseline |
@@ -194,6 +237,9 @@ phase; Android build 15 stays as released.
 | Colour contrast     | `design-tokens/src/token-contrast.test.ts`   | any declared text or control pair under WCAG AA                                                                                                                                               |
 | Accessibility sweep | `apps/e2e/tests/accessibility-sweep.spec.ts` | an axe WCAG 2.1 AA violation on any of 72 routes                                                                                                                                              |
 | Responsive matrix   | `apps/e2e/tests/responsive-reflow.spec.ts`   | the page scrolling sideways at 320, 768 or 1280px, or at 768 or 1280px with 200% text; visible text under 12px                                                                                |
+| Responsive rules    | `scripts/check-responsive.mjs` (CI)          | a responsive grid with no base column; an arbitrary font size outside the SVG drawings and the wordmark; a px breakpoint                                                                      |
+| Token names         | `scripts/check-design-tokens.mjs` (CI)       | a colour or type class that resolves to nothing, including Tailwind's retired `text-sm`, `text-lg` ...                                                                                        |
+| Display fit + print | `design-tokens/src/token-foundation.test.ts` | a display size without its container cap; a print size not in points or emitted outside `@media print`                                                                                        |
 
 **Updating the baseline.** When a change removes debt, run
 `UPDATE_TYPOGRAPHY_BASELINE=1 npm test -w @eticketsgo/design-tokens` and commit the smaller

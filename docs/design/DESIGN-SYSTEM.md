@@ -213,6 +213,13 @@ size) and the mobile principles. In short:
 - The hero is 520px tall on phones with text at the bottom; 560-640px on desktop with text on
   the left third.
 - Prices and dates never truncate; titles clamp.
+- A responsive grid starts from one column (`grid grid-cols-1 sm:grid-cols-2`); a row of text
+  and actions wraps (`flex-wrap`); a fixed width gives way on a phone (`min-w-[min(12rem,100%)]`).
+- Display titles fit their container (capped at `11cqi`), so a long French or Telugu word stays
+  whole at 200% text; long emails and URLs wrap instead of widening the page.
+- Printed tickets use the print scale (`print:text-print-*`, in points), never the screen scale.
+- The engineering standards and the CI checks that enforce them are in
+  [RESPONSIVE-FOUNDATION.md, section 5](RESPONSIVE-FOUNDATION.md#5-guardrails).
 
 ## 8. Motion
 
