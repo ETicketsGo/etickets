@@ -103,7 +103,7 @@ export function OrganizerReviewCard({ org }: { org: Organization }) {
       <div className="space-y-4">
         <div className="space-y-2 text-brand-ui">
           <p className="font-medium text-text-primary">Who they say they are</p>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
             <dt className="text-text-muted">Legal name</dt>
             <dd className="text-text-primary">{org.legalName || 'Not given'}</dd>
             <dt className="text-text-muted">Registered as</dt>

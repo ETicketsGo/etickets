@@ -359,7 +359,7 @@ function OverridesTable({
 }) {
   const columns: Column<AdminOverrideRow>[] = [
     { key: 'name', header: 'Feature', render: (o) => entitlementLabel(o.key) },
-    { key: 'value', header: 'Value', render: (o) => entitlementValueText(o) },
+    { numeric: true, key: 'value', header: 'Value', render: (o) => entitlementValueText(o) },
     {
       key: 'when',
       header: 'When',
@@ -454,6 +454,7 @@ function InvoicesTable({ detail }: { detail: AdminBillingAccountDetail }) {
     { key: 'status', header: 'State', render: (r) => r.status.toLowerCase() },
     {
       key: 'total',
+      numeric: true,
       header: 'Total',
       className: 'whitespace-nowrap tabular-nums',
       render: (r) => money(r.totalMinor, r.currency),
@@ -484,6 +485,7 @@ function PaymentsTable({ detail }: { detail: AdminBillingAccountDetail }) {
     { key: 'at', header: 'When', render: (r) => recordedAt(r.createdAt) },
     {
       key: 'amount',
+      numeric: true,
       header: 'Amount',
       className: 'whitespace-nowrap tabular-nums',
       render: (r) => money(r.amountMinor, r.currency),
@@ -508,6 +510,7 @@ function AdjustmentsTable({ rows }: { rows: AdminAdjustmentRow[] }) {
     { key: 'kind', header: 'Kind', render: (r) => ADJUSTMENT_KIND_WORDS[r.kind] ?? r.kind },
     {
       key: 'amount',
+      numeric: true,
       header: 'Amount',
       className: 'whitespace-nowrap tabular-nums',
       render: (r) =>

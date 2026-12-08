@@ -120,9 +120,9 @@ export function FromPrice({
       : 'text-brand-ui font-semibold text-brand-ink';
   if (event.fromPriceMinor === 0) return <span className={amount}>{t('free')}</span>;
   return (
-    <span className="whitespace-nowrap text-brand-meta text-brand-ink-3">
+    <span className="text-brand-meta text-brand-ink-3">
       {t('from')}{' '}
-      <span className={`tabular-nums ${amount}`}>
+      <span className={`whitespace-nowrap tabular-nums ${amount}`}>
         {money(event.fromPriceMinor, event.currency)}
       </span>
     </span>
@@ -299,7 +299,7 @@ export function EventRow({ event, state }: { event: PublicEventCard; state?: Buy
   return (
     <Link
       href={`/events/${event.slug}`}
-      className={`grid grid-cols-[96px_1fr] items-center gap-x-4 gap-y-1 rounded-brand-control py-4 sm:grid-cols-[112px_1fr_auto] ${BRAND_FOCUS}`}
+      className={`grid grid-cols-[96px_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-brand-control py-4 sm:grid-cols-[112px_minmax(0,1fr)_auto] ${BRAND_FOCUS}`}
     >
       <div className="row-span-2 sm:row-span-1">
         <RowThumb event={event} />

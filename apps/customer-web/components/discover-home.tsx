@@ -507,7 +507,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
                 }
               />
               {leadLoading ? (
-                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr]">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
                   <Placeholder className="aspect-video w-full" />
                   <div className="space-y-4">
                     <Placeholder className="h-20 w-full" />
@@ -545,7 +545,7 @@ export function DiscoverHome({ recentIds = [] }: { recentIds?: string[] }) {
                   ))}
                 </ul>
               ) : (
-                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[7fr_5fr] lg:gap-10">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-10">
                   <FeatureCard event={lead[0]} state={states.get(lead[0].slug)} />
                   {lead.length > 1 && (
                     <ul className="divide-y divide-brand-line lg:-mt-4">

@@ -66,7 +66,12 @@ export default function AdminSettings() {
       header: 'To',
       render: (r) => (r.maxMinor == null ? 'and above' : money(r.maxMinor, currency)),
     },
-    { key: 'fee', header: 'Booking fee', render: (r) => describeCharge(r, currency) },
+    {
+      numeric: true,
+      key: 'fee',
+      header: 'Booking fee',
+      render: (r) => describeCharge(r, currency),
+    },
     { key: 'active', header: 'Active', render: (r) => bandStatus(r) },
   ];
 

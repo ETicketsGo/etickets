@@ -132,6 +132,7 @@ export default function OrdersTab() {
     { key: 'tickets', header: 'Tickets', render: (o) => o.ticketCount },
     {
       key: 'total',
+      numeric: true,
       header: 'Total',
       sortable: true,
       sortValue: (o) => o.totalMinor,
@@ -179,7 +180,7 @@ export default function OrdersTab() {
           </Link>
         </div>
       ) : null}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
         <SearchInput
           value={q}
           onChange={setQ}

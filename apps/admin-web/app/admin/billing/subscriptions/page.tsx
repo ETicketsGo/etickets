@@ -96,6 +96,7 @@ export default function BillingSubscriptionsPage() {
     { key: 'source', header: 'How', render: (r) => subscriptionSourceWords(r.source) },
     {
       key: 'price',
+      numeric: true,
       header: 'Price',
       className: 'whitespace-nowrap',
       render: (r) =>

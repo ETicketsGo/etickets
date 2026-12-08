@@ -521,6 +521,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
     },
     {
       key: 'net',
+      numeric: true,
       // Before refunds: refunds come off the event's earnings above, at the organizer's share.
       header: 'Organizer share',
       className: 'whitespace-nowrap tabular-nums font-semibold',
@@ -556,7 +557,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
         Buyer-paid fees are shown for reference and are not deducted. Refunds come off the earnings
         above at the organizer&rsquo;s share.
       </p>
-      <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_15rem_13rem]">
+      <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_15rem_13rem]">
         <SearchInput
           value={search}
           onChange={(v) => {

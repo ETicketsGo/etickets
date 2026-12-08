@@ -295,6 +295,7 @@ export default function AdminEventsPage() {
     },
     {
       key: 'price',
+      numeric: true,
       header: 'Tickets',
       render: (e) => {
         const free = e.ticketing?.isFree ?? e.isFree;

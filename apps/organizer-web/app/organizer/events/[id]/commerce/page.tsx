@@ -176,7 +176,12 @@ function AddOnsSection({ eventId, currency }: { eventId: string; currency: strin
       ),
     },
     // The row's own currency: an add-on keeps the one it was priced in.
-    { key: 'price', header: 'Price', render: (a) => money(a.priceMinor, a.currency) },
+    {
+      numeric: true,
+      key: 'price',
+      header: 'Price',
+      render: (a) => money(a.priceMinor, a.currency),
+    },
     {
       key: 'stock',
       header: 'Stock',
@@ -500,6 +505,7 @@ function BundlesSection({ eventId, currency }: { eventId: string; currency: stri
     },
     {
       key: 'price',
+      numeric: true,
       header: 'Price',
       render: (b) => (
         <div>

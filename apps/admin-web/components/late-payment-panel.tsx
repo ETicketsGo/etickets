@@ -150,7 +150,7 @@ export function LatePaymentPanel({ row, mayAct }: { row: DiscrepancyRow; mayAct:
       </div>
       {c.stateReason && <p className="text-text-secondary">{c.stateReason}</p>}
       {c.lastError && <p className="text-text-muted">Last provider error: {c.lastError}</p>}
-      <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
         {facts.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-text-muted">{k}</dt>

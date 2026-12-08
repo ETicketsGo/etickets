@@ -63,7 +63,7 @@ export function BarList({
       {rows.map((r) => (
         <li
           key={r.key}
-          className="grid grid-cols-[minmax(6rem,10rem)_1fr_3rem] items-center gap-3 text-brand-ui"
+          className="grid grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)_3rem] items-center gap-3 text-brand-ui"
         >
           <span className="truncate text-text-secondary">{r.label}</span>
           <span className="h-3 rounded-full bg-background-subtle" aria-hidden>

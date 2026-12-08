@@ -13,6 +13,9 @@
  *      must be fixed (SVG labels sized in viewBox units, the wordmark) are named below.
  *   3. Breakpoints are the em scale (sm..2xl). `min-[700px]:` is a px breakpoint, which does not
  *      move when the reader enlarges text, so 200% text gets the wide layout and overflows.
+ *   4. A flexible track in a hand-written grid template is `minmax(0,1fr)`, not `1fr`. A bare
+ *      `1fr` cannot shrink below its longest word, so "EVENEMENT" in a badge at 200% text
+ *      widened the whole home page (QA, 2026-12-08).
  *
  *   node scripts/check-responsive.mjs
  */
@@ -51,6 +54,24 @@ const BASE_COLS = /(^|\s)grid-cols-/;
 const DISPLAY_GRID = /(^|\s)grid(\s|$)/;
 const ARBITRARY_SIZE = /(^|\s)(?:[^\s:]+:)*text-\[[\d.]+(?:px|rem|em|pt)\]/;
 const PX_BREAKPOINT = /(^|\s)(?:[^\s:]+:)*(?:min|max)-\[[\d.]+px\]:/;
+const GRID_TEMPLATE = /grid-cols-\[([^\]\s]*)\]/g;
+
+/** The top-level tracks of an arbitrary template: `a_minmax(0,1fr)_b` -> [a, minmax(0,1fr), b]. */
+function tracks(template) {
+  const out = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of template) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === '_' && depth === 0) {
+      out.push(current);
+      current = '';
+    } else current += ch;
+  }
+  out.push(current);
+  return out;
+}
 
 const offenders = [];
 for (const root of ROOTS) {
@@ -66,6 +87,9 @@ for (const root of ROOTS) {
         offenders.push(
           `${rel}: arbitrary font size in "${classes.trim()}" - use a text-brand-* size`,
         );
+      for (const [, template] of classes.matchAll(GRID_TEMPLATE))
+        if (tracks(template).some((t) => /^[\d.]+fr$/.test(t)))
+          offenders.push(`${rel}: bare fr track in grid-cols-[${template}] - write minmax(0,1fr)`);
       if (PX_BREAKPOINT.test(classes))
         offenders.push(`${rel}: px breakpoint in "${classes.trim()}" - use sm/md/lg/xl/2xl (em)`);
     }

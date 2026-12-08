@@ -179,7 +179,7 @@ export default function OrganizersPage() {
       />
 
       <Card>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px_200px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_200px_200px]">
           <SearchInput
             value={q}
             onChange={setQ}

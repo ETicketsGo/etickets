@@ -79,6 +79,7 @@ export default function AdminPayouts() {
     */
     {
       key: 'net',
+      numeric: true,
       header: 'Net payout',
       className: 'whitespace-nowrap tabular-nums',
       render: (p) => (
@@ -229,7 +230,7 @@ export default function AdminPayouts() {
         title="Payouts"
         action={<Badge tone="neutral">{filtered.length.toLocaleString()} matching</Badge>}
       >
-        <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-[1fr_220px]">
+        <div className="mb-4 grid gap-3 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_220px]">
           <SearchInput
             value={q}
             onChange={(v) => {

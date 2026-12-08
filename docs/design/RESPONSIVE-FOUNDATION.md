@@ -218,6 +218,9 @@ These hold for every screen in the three web apps and in `web-kit`. CI fails the
 3. **A responsive grid starts from one column.** `grid grid-cols-1 sm:grid-cols-2`, never
    `grid sm:grid-cols-2`. Tracks that must sit side by side on a phone use
    `minmax(0,1fr)` or `min(<size>,<share>)`, so a long word cannot widen them.
+   A hand-written template writes every flexible track as `minmax(0,1fr)`, never a bare `1fr`,
+   which cannot shrink below its longest word. A `<fieldset>` sizes like a block (the base
+   style resets its `min-content` minimum), so a list of choices can narrow.
 4. **Colours and sizes are tokens.** Anything Tailwind cannot resolve fails
    `check-design-tokens.mjs`.
 5. **Rows that hold text wrap.** A row of label + value + action is `flex-wrap` with a gap, and
@@ -225,7 +228,11 @@ These hold for every screen in the three web apps and in `web-kit`. CI fails the
 6. **Components size against their space.** If it can sit in a sidebar, a panel or a dialog,
    it uses `@container` and `@md:` instead of the window.
 7. **Prices, dates and counts never truncate.** Titles may clamp (`line-clamp-2`); numbers use
-   the tabular sizes (`brand-price`, `brand-figure`).
+   the tabular sizes (`brand-price`, `brand-figure`). A price never splits (`whitespace-nowrap` on the
+   amount) but is allowed to move to its own line: its row is `flex-wrap` and the name beside
+   it has a basis (`flex-[1_1_min(10rem,100%)]`), so nothing changes until the room runs out. A money or count
+   column in a `DataTable` sets `numeric: true`: right-aligned, tabular, lined up by the decimal
+   point. The money sizes (`brand-figure`, `brand-figure-sm`, `brand-price`) are tabular already.
 8. **Check it the way a reader sees it.** 320, 390, 768, 1280 and 1920px, and 390 and 1280px
    with the browser text at 200%, before asking for review. `responsive-reflow.spec.ts` covers
    the key routes in CI; a new route with a new layout is added to it.
@@ -237,7 +244,7 @@ These hold for every screen in the three web apps and in `web-kit`. CI fails the
 | Colour contrast     | `design-tokens/src/token-contrast.test.ts`   | any declared text or control pair under WCAG AA                                                                                                                                               |
 | Accessibility sweep | `apps/e2e/tests/accessibility-sweep.spec.ts` | an axe WCAG 2.1 AA violation on any of 72 routes                                                                                                                                              |
 | Responsive matrix   | `apps/e2e/tests/responsive-reflow.spec.ts`   | the page scrolling sideways at 320, 768 or 1280px, or at 768 or 1280px with 200% text; visible text under 12px                                                                                |
-| Responsive rules    | `scripts/check-responsive.mjs` (CI)          | a responsive grid with no base column; an arbitrary font size outside the SVG drawings and the wordmark; a px breakpoint                                                                      |
+| Responsive rules    | `scripts/check-responsive.mjs` (CI)          | a responsive grid with no base column; a bare `1fr` track in a hand-written template; an arbitrary font size outside the SVG drawings and the wordmark; a px breakpoint                       |
 | Token names         | `scripts/check-design-tokens.mjs` (CI)       | a colour or type class that resolves to nothing, including Tailwind's retired `text-sm`, `text-lg` ...                                                                                        |
 | Display fit + print | `design-tokens/src/token-foundation.test.ts` | a display size without its container cap; a print size not in points or emitted outside `@media print`                                                                                        |
 

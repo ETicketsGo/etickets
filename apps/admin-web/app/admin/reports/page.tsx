@@ -424,6 +424,7 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
     },
     {
       key: 'gross',
+      numeric: true,
       header: 'Gross sales',
       className: 'whitespace-nowrap tabular-nums',
       render: (o) => money(o.grossMinor, o.currency),
@@ -432,6 +433,7 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
     },
     {
       key: 'fees',
+      numeric: true,
       header: 'Platform fees',
       className: 'whitespace-nowrap tabular-nums',
       render: (o) => money(o.platformFeesMinor, o.currency),
@@ -449,6 +451,7 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
     // Not the market report's net: this one also takes off the organizer's own fee, as a payout does.
     {
       key: 'net',
+      numeric: true,
       header: 'Net to organizer',
       className: 'whitespace-nowrap tabular-nums',
       render: (o) => <span className="font-semibold">{money(o.netMinor, o.currency)}</span>,
@@ -503,6 +506,7 @@ function SettlementSection() {
     },
     {
       key: 'paid',
+      numeric: true,
       header: 'Paid',
       className: 'whitespace-nowrap tabular-nums',
       render: (o) => (
@@ -700,6 +704,7 @@ function taxColumns<T extends TaxReportAmounts>(currency: string): Column<T>[] {
     },
     {
       key: 'net',
+      numeric: true,
       header: 'Net tax',
       className: 'whitespace-nowrap tabular-nums',
       render: (r) => <span className="font-semibold">{money(r.netMinor, currency)}</span>,
@@ -715,6 +720,7 @@ function TaxTables({ c }: { c: TaxBlock }) {
   const rateColumns: Column<TaxBlock['breakdown'][number]>[] = [
     {
       key: 'tax',
+      numeric: true,
       header: 'Tax',
       render: (b) => <span className="font-medium text-text-primary">{b.label}</span>,
     },
@@ -935,6 +941,7 @@ function TopExperiencesSection({ range }: { range: ReportRange }) {
     // The currency is in the amount, as in Organizer Revenue: rows in two currencies never add.
     {
       key: 'gross',
+      numeric: true,
       header: 'Gross sales',
       className: 'whitespace-nowrap tabular-nums',
       render: (e) => <span className="font-semibold">{money(e.grossMinor, e.currency)}</span>,

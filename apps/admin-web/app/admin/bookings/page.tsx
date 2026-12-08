@@ -118,6 +118,7 @@ export default function AdminBookings() {
     },
     {
       key: 'total',
+      numeric: true,
       header: 'Total',
       className: 'whitespace-nowrap tabular-nums',
       render: (b) => <span className="font-semibold">{money(b.totalMinor, b.currency)}</span>,

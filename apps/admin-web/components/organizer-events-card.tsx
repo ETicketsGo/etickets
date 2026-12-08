@@ -82,6 +82,7 @@ export function OrganizerEventsCard({ organizationId }: { organizationId: string
     },
     {
       key: 'price',
+      numeric: true,
       header: 'Price',
       render: (e) =>
         (e.ticketing?.isFree ?? e.isFree) ? (

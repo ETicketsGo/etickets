@@ -475,6 +475,7 @@ export default function CinemaPricingPolicies() {
     },
     {
       key: 'fee',
+      numeric: true,
       header: 'Online fee',
       render: (p) => (
         <span className="text-brand-meta">

@@ -97,7 +97,7 @@ export function MarketingFooter({
       className="mt-auto bg-brand-canvas font-brand-text text-brand-ink"
     >
       <div className="mx-auto max-w-shell px-4 py-12 sm:px-6 lg:px-10 lg:py-16">
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[1.4fr_repeat(4,1fr)]">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[minmax(0,1.4fr)_repeat(4,1fr)]">
           <div className="col-span-2 lg:col-span-1">
             <Link
               href="/"

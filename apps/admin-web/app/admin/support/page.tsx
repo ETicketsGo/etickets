@@ -268,7 +268,7 @@ export default function AdminSupport() {
               <StatusBadge status={selected.status} />
               {selected.rating && <RatingStars value={selected.rating} size="sm" />}
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-brand-control">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-brand-control">
               {/* The reference the sender was given, and the one in both support mails. */}
               <dt className="text-text-muted">Reference</dt>
               <dd className="font-mono text-text-primary">{selected.reference ?? selected.id}</dd>

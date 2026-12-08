@@ -175,7 +175,7 @@ function PayoutView({ payout }: { payout: PayoutDetail }) {
           <Card title="Paid into">
             {dest ? (
               <div className="space-y-3 text-brand-ui" data-testid="payout-destination">
-                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_1fr]">
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)]">
                   <dt className="text-text-muted">Account holder</dt>
                   <dd className="text-text-primary">{dest.holderName}</dd>
                   <dt className="text-text-muted">Bank</dt>
@@ -506,6 +506,7 @@ function AllocationsTable({ payout }: { payout: PayoutDetail }) {
     },
     {
       key: 'net',
+      numeric: true,
       header: 'Paid to organizer',
       className: 'whitespace-nowrap tabular-nums font-semibold',
       render: (a) => money(a.allocatedNetMinor, cur),

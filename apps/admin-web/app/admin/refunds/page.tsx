@@ -106,6 +106,7 @@ export default function AdminRefunds() {
     },
     {
       key: 'amount',
+      numeric: true,
       header: 'Amount',
       className: 'whitespace-nowrap tabular-nums',
       render: (r) => (

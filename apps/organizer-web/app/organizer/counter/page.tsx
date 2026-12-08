@@ -96,6 +96,7 @@ export default function CounterPage() {
     },
     {
       key: 'amount',
+      numeric: true,
       header: 'To collect',
       // Tabular figures: the person at the counter is comparing this against notes in hand.
       render: (b) => (

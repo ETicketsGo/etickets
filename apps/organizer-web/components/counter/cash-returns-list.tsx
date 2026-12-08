@@ -110,6 +110,7 @@ export function CashReturnsList({
       : []),
     {
       key: 'amount',
+      numeric: true,
       header: 'Cash to give back',
       // Tabular figures: the person at the counter is counting notes against this.
       render: (r) => (
