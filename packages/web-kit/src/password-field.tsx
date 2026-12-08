@@ -112,11 +112,11 @@ export function PasswordField({
               />
             ))}
           </div>
-          <p className="mt-1 text-caption text-text-secondary" data-testid="password-strength">
+          <p className="mt-1 text-brand-meta text-text-secondary" data-testid="password-strength">
             {copy.strength(copy.levels[score])}
           </p>
           {message && (
-            <p className="mt-1 text-caption text-status-error" data-testid="password-problem">
+            <p className="mt-1 text-brand-meta text-status-error" data-testid="password-problem">
               {message}
             </p>
           )}

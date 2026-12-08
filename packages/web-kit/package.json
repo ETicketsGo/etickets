@@ -7,7 +7,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./fonts/inter": "./src/fonts/inter.ts",
-    "./fonts/display": "./src/fonts/display.ts",
     "./fonts/brand-display": "./src/fonts/brand-display.ts",
     "./server": "./src/server.ts",
     "./runtime-config": "./src/runtime-config.ts",

@@ -1,6 +1,9 @@
 """Regenerate the self-hosted font files in this folder. See README.md.
 
-usage: python make-fonts.py <path to Inter[opsz,wght].ttf> <path to PlusJakartaSans[wght].ttf>
+usage: python make-fonts.py <path to Inter[opsz,wght].ttf>
+
+(Bricolage Grotesque has its own script, make-brand-fonts.py. Plus Jakarta Sans, the consoles'
+old display face, was retired on 2026-12-08; docs/design/RESPONSIVE-FOUNDATION.md.)
 
 Needs `pip install fonttools brotli`. Cuts each google/fonts variable file into the same
 unicode-range subsets Google Fonts serves, and writes the @font-face rules for every subset
@@ -39,10 +42,6 @@ FAMILIES = [
     ("Inter", "inter", "100 900",
      ["cyrillic-ext", "cyrillic", "greek-ext", "greek", "vietnamese", "latin-ext", "latin"],
      "calt,ccmp,dnom,frac,kern,locl,mark,mkmk,numr,pnum,tnum"),
-    # The consoles only ever asked Google for 600 and 700.
-    ("Plus Jakarta Sans", "plus-jakarta-sans", "600 700",
-     ["cyrillic-ext", "vietnamese", "latin-ext", "latin"],
-     "calt,ccmp,dnom,frac,kern,liga,locl,mark,numr,pnum,tnum"),
 ]
 
 
@@ -51,7 +50,6 @@ FAMILIES = [
 # little, so text takes the same space while the real font loads.
 FALLBACKS = {
     "Inter": ("90.44%", "22.52%", "0.00%", "107.12%"),
-    "Plus Jakarta Sans": ("98.88%", "21.15%", "0.00%", "104.98%"),
 }
 
 
@@ -62,13 +60,13 @@ def run(*args):
     subprocess.run([sys.executable, "-m", *args], check=True, env=env)
 
 
-def main(inter_ttf, jakarta_ttf):
+def main(inter_ttf):
     with tempfile.TemporaryDirectory() as tmp:
         # Google serves Inter with the optical-size axis pinned at its default (14) when a page
         # asks only for weights, as ours did. Pin it the same way so text sets identically.
         inter_pinned = os.path.join(tmp, "inter-opsz14.ttf")
         run("fontTools.varLib.instancer", inter_ttf, "opsz=14", "-q", "-o", inter_pinned)
-        sources = {"inter": inter_pinned, "plus-jakarta-sans": jakarta_ttf}
+        sources = {"inter": inter_pinned}
 
         for family, prefix, weight, subsets, features in FAMILIES:
             css = [
@@ -117,6 +115,6 @@ def main(inter_ttf, jakarta_ttf):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) != 2:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1])

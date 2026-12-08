@@ -232,11 +232,11 @@ export function HumanCheckProvider({
         description={labels.description}
       >
         <div className="space-y-4">
-          <p role="status" aria-live="polite" className="text-body text-text-muted">
+          <p role="status" aria-live="polite" className="text-brand-body text-text-muted">
             {failed ? '' : labels.checking}
           </p>
           {failed ? (
-            <p role="alert" className="text-body text-status-error">
+            <p role="alert" className="text-brand-body text-status-error">
               {labels.failed}
             </p>
           ) : (

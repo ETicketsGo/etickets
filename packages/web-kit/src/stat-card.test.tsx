@@ -15,7 +15,7 @@ describe('StatCard density', () => {
     const html = renderToStaticMarkup(<StatCard {...props} />);
     expect(html).toContain('p-5');
     expect(html).toContain('h-12 w-12');
-    expect(html).toContain('text-[1.625rem]');
+    expect(html).toContain('text-brand-figure ');
   });
 
   it('draws the compact card with the small tile, tight padding and every fact', () => {

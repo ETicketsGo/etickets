@@ -81,4 +81,5 @@ export * from './venue-address';
 export * from './sidebar-nav';
 export * from './primitives';
 export * from './calendar-status';
+export * from './layout-width';
 export * from './calendar-view';

@@ -540,7 +540,7 @@ export function VenueMap({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 text-caption text-text-muted">{hint}</p>
+        <p className="min-w-0 text-brand-meta text-text-muted">{hint}</p>
         <div className="flex shrink-0 items-center gap-1" data-testid="venue-map-zoom">
           {(
             [
@@ -844,7 +844,7 @@ export function VenueMap({
 
       {categoryKey.length > 0 || availabilityLegend ? (
         <div
-          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-caption text-text-secondary"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-brand-meta text-text-secondary"
           data-testid="venue-map-key"
         >
           {categoryKey.map(([name, hex]) => (
@@ -881,7 +881,7 @@ export function VenueMap({
 
       {listWhenNarrow && narrow && drawable.length > 0 ? (
         <div data-testid="venue-map-list" className="space-y-2">
-          <p className="text-caption text-text-muted">{labels.listLead}</p>
+          <p className="text-brand-meta text-text-muted">{labels.listLead}</p>
           <ul className="grid gap-2">
             {drawable.map((section) => {
               const soldOut = fillFor(section) === 'none';
@@ -895,7 +895,7 @@ export function VenueMap({
                     aria-pressed={
                       activeSectionId === undefined ? undefined : activeSectionId === section.id
                     }
-                    className={`flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left text-sm text-text-primary transition-colors hover:bg-background-subtle disabled:opacity-50 ${
+                    className={`flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2.5 text-left text-brand-ui text-text-primary transition-colors hover:bg-background-subtle disabled:opacity-50 ${
                       activeSectionId === section.id
                         ? 'border-action-primary bg-tint-primary'
                         : 'border-border'
@@ -921,7 +921,7 @@ export function VenueMap({
 
       {unplaced.length > 0 ? (
         <div className="rounded-lg border border-border p-3">
-          <p className="mb-2 text-caption text-text-muted">{labels.unplacedLead}</p>
+          <p className="mb-2 text-brand-meta text-text-muted">{labels.unplacedLead}</p>
           <div className="flex flex-wrap gap-2">
             {unplaced.map((section) => (
               <button
@@ -929,7 +929,7 @@ export function VenueMap({
                 type="button"
                 disabled={section.availableCount === 0 || section.kind === 'ZONE'}
                 onClick={() => onSelect(section.id)}
-                className="rounded-md border border-border px-2.5 py-1 text-caption text-text-primary transition-colors hover:bg-background-subtle disabled:opacity-50"
+                className="rounded-md border border-border px-2.5 py-1 text-brand-meta text-text-primary transition-colors hover:bg-background-subtle disabled:opacity-50"
               >
                 {section.name}
                 {section.priceMinorFrom !== null

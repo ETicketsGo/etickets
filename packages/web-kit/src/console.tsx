@@ -83,16 +83,16 @@ export function StatCard({
     <>
       <div className="flex min-w-0 items-center gap-2">
         {Icon && <IconTile icon={Icon} tone={tile} size="sm" />}
-        <p className="min-w-0 text-caption font-medium leading-tight text-text-secondary">
+        <p className="min-w-0 text-brand-meta font-medium leading-tight text-text-secondary">
           {label}
         </p>
       </div>
       <p
-        className={`mt-1.5 font-display text-[clamp(1.0625rem,5vw,1.25rem)] font-bold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere] ${TONE_TEXT[tone]}`}
+        className={`mt-1.5 font-brand-text text-brand-figure-sm tabular-nums [overflow-wrap:anywhere] ${TONE_TEXT[tone]}`}
       >
         {value}
       </p>
-      {hint && <p className="mt-0.5 text-micro leading-snug text-text-muted">{hint}</p>}
+      {hint && <p className="mt-0.5 text-brand-label leading-snug text-text-muted">{hint}</p>}
       {footer && <div className="mt-2">{footer}</div>}
     </>
   ) : (
@@ -100,13 +100,13 @@ export function StatCard({
       <div className="flex items-start gap-4">
         {Icon && <IconTile icon={Icon} tone={tile} size="lg" />}
         <div className="min-w-0 flex-1">
-          <p className="text-ui font-medium text-text-secondary">{label}</p>
+          <p className="text-brand-ui font-medium text-text-secondary">{label}</p>
           <p
-            className={`mt-1 break-words font-display text-[1.625rem] font-bold leading-tight tracking-tight tabular-nums ${TONE_TEXT[tone]}`}
+            className={`mt-1 break-words font-brand-text text-brand-figure tabular-nums ${TONE_TEXT[tone]}`}
           >
             {value}
           </p>
-          {hint && <p className="mt-1 text-caption text-text-muted">{hint}</p>}
+          {hint && <p className="mt-1 text-brand-meta text-text-muted">{hint}</p>}
         </div>
       </div>
       {footer && <div className="mt-3">{footer}</div>}
@@ -162,10 +162,10 @@ export function SectionCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-5 pb-3 pt-5">
         <div className="min-w-0">
-          <Heading id={id} className="font-display text-[1.0625rem] font-bold text-text-primary">
+          <Heading id={id} className="font-brand-display text-brand-card text-text-primary">
             {title}
           </Heading>
-          {description && <p className="mt-0.5 text-caption text-text-muted">{description}</p>}
+          {description && <p className="mt-0.5 text-brand-meta text-text-muted">{description}</p>}
         </div>
         {action}
       </div>
@@ -188,7 +188,7 @@ export function SectionLink({
   return (
     <Link
       href={href}
-      className={`inline-flex items-center gap-1 rounded-sm text-caption font-semibold text-action-primary hover:underline ${FOCUS}`}
+      className={`inline-flex items-center gap-1 rounded-sm text-brand-meta font-semibold text-action-primary hover:underline ${FOCUS}`}
     >
       {children}
       {srLabel && <span className="sr-only"> {srLabel}</span>}
@@ -261,7 +261,7 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(o.value)}
-            className={`rounded-sm px-3 py-1.5 text-caption font-medium transition-colors ${FOCUS} ${
+            className={`rounded-sm px-3 py-1.5 text-brand-meta font-medium transition-colors ${FOCUS} ${
               on
                 ? 'bg-background-surface text-text-primary shadow-xs'
                 : 'text-text-secondary hover:text-text-primary'

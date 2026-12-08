@@ -40,16 +40,16 @@ import { tileClasses, type TileTone } from './primitives';
 const focus =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background-canvas';
 
-const btnBase = `inline-flex items-center justify-center gap-2 rounded-md text-button font-semibold transition-all duration-200 ease-premium active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none ${focus}`;
+const btnBase = `inline-flex items-center justify-center gap-2 max-w-full rounded-md text-center text-brand-control leading-tight font-semibold transition-all duration-200 ease-premium active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none ${focus}`;
 
 /*
   `md` stays 44px, the touch-target size, because it is the size most buttons already are and a
   smaller default would move every form in three apps. `lg` is a page's one big call to action.
 */
 const sizes = {
-  sm: 'h-9 px-3.5',
-  md: 'h-11 px-5',
-  lg: 'h-12 px-6 text-[1rem]',
+  sm: 'min-h-9 px-3.5 py-1.5',
+  md: 'min-h-11 px-5 py-2',
+  lg: 'min-h-12 px-6 py-2 text-brand-body',
 };
 
 const variants = {
@@ -167,13 +167,13 @@ export function ButtonLink({
   decoration and exempt.
 */
 const fieldBase =
-  'w-full rounded-md border border-border-input bg-background-surface px-3.5 py-2.5 text-[0.9375rem] text-text-primary placeholder:text-text-muted transition-[box-shadow,border-color] duration-150 focus:outline-none focus:border-ring focus:ring-4 focus:ring-ring/15 disabled:opacity-60 disabled:cursor-not-allowed';
+  'w-full rounded-md border border-border-input bg-background-surface px-3.5 py-2.5 text-brand-control text-text-primary placeholder:text-text-muted transition-[box-shadow,border-color] duration-150 focus:outline-none focus:border-ring focus:ring-4 focus:ring-ring/15 disabled:opacity-60 disabled:cursor-not-allowed';
 
 function FieldLabel({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
   return (
     <label
       htmlFor={htmlFor}
-      className="mb-1.5 block text-[0.8125rem] font-medium text-text-secondary"
+      className="mb-1.5 block text-brand-meta font-medium text-text-secondary"
     >
       {children}
     </label>
@@ -226,12 +226,12 @@ export function Input({
         />
       </div>
       {hint && !error && (
-        <p id={`${fieldId}-hint`} className="mt-1.5 text-caption text-text-muted">
+        <p id={`${fieldId}-hint`} className="mt-1.5 text-brand-meta text-text-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-1.5 text-caption text-status-error">
+        <p role="alert" className="mt-1.5 text-brand-meta text-status-error">
           {error}
         </p>
       )}
@@ -264,12 +264,12 @@ export function Textarea({
         {...props}
       />
       {hint && !error && (
-        <p id={`${fieldId}-hint`} className="mt-1.5 text-caption text-text-muted">
+        <p id={`${fieldId}-hint`} className="mt-1.5 text-brand-meta text-text-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-1.5 text-caption text-status-error">
+        <p role="alert" className="mt-1.5 text-brand-meta text-status-error">
           {error}
         </p>
       )}
@@ -307,12 +307,12 @@ export function Select({
         <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
       </div>
       {hint && !error && (
-        <p id={`${fieldId}-hint`} className="mt-1.5 text-caption text-text-muted">
+        <p id={`${fieldId}-hint`} className="mt-1.5 text-brand-meta text-text-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-1.5 text-caption text-status-error">
+        <p role="alert" className="mt-1.5 text-brand-meta text-status-error">
           {error}
         </p>
       )}
@@ -354,8 +354,10 @@ export function Card({
       } ${className}`}
     >
       {(title || action) && (
-        <div className="mb-4 flex items-center justify-between gap-3">
-          {title && <h2 className="text-title font-semibold text-text-primary">{title}</h2>}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          {title && (
+            <h2 className="min-w-0 text-brand-title font-semibold text-text-primary">{title}</h2>
+          )}
           {action}
         </div>
       )}
@@ -394,7 +396,7 @@ export type BadgeTone = keyof typeof badgeTone;
 export function Badge({ tone = 'neutral', children }: { tone?: BadgeTone; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-medium ${badgeTone[tone]}`}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-0.5 text-brand-meta font-medium ${badgeTone[tone]}`}
     >
       {children}
     </span>
@@ -579,7 +581,7 @@ export function EmptyState({
         </div>
       )}
       <p className="font-semibold text-text-primary">{title}</p>
-      {hint && <p className="mx-auto mt-1.5 max-w-sm text-[0.9375rem] text-text-muted">{hint}</p>}
+      {hint && <p className="mx-auto mt-1.5 max-w-sm text-brand-control text-text-muted">{hint}</p>}
       {(action || secondaryAction) && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           {action}
@@ -776,7 +778,7 @@ export function DataTable<T>({
         table does not collapse into columns one word wide on a phone, but it is well under
         a phone's width, and cells wrap instead of forcing the table wider.
       */}
-      <table className="w-full min-w-[22rem] text-left text-[0.9375rem]">
+      <table className="w-full min-w-[22rem] text-left text-brand-control">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead className={stickyHeader ? 'sticky top-0 z-[1]' : ''}>
           <tr className="border-b border-border bg-background-subtle">
@@ -793,7 +795,7 @@ export function DataTable<T>({
                   aria-sort={
                     active ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined
                   }
-                  className={`h-11 whitespace-nowrap px-5 text-micro font-semibold uppercase tracking-[0.06em] text-text-muted ${c.className ?? ''}`}
+                  className={`h-11 whitespace-nowrap px-5 text-brand-eyebrow uppercase text-text-muted ${c.className ?? ''}`}
                 >
                   {c.sortable ? (
                     <button
@@ -861,17 +863,23 @@ export function DataTable<T>({
           <li
             key={rowKey(row)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={`rounded-lg border border-border bg-background-surface p-4 shadow-xs ${
+            className={`rounded-lg border border-border bg-background-surface p-4 shadow-xs @container ${
               onRowClick ? 'cursor-pointer' : ''
             }`}
           >
             <div className="font-semibold text-text-primary">{firstCell(row, head)}</div>
             {rest.length > 0 && (
-              <dl className="mt-3 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2 text-ui">
+              /*
+                Label and value side by side when the card has room, label above value when it
+                does not (a large text size on a phone): the value never squeezes to nothing.
+              */
+              <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-0.5 text-brand-ui @[15rem]:grid-cols-[minmax(0,auto)_minmax(0,1fr)] @[15rem]:gap-y-2">
                 {rest.map((c) => (
                   <div key={c.key} className="contents">
                     <dt className="text-text-muted">{c.mobileLabel ?? c.header}</dt>
-                    <dd className="min-w-0 text-right text-text-primary">{c.render(row)}</dd>
+                    <dd className="mb-2 min-w-0 text-text-primary @[15rem]:mb-0 @[15rem]:text-right">
+                      {c.render(row)}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -898,7 +906,7 @@ export function Pagination({
       <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
         Previous
       </Button>
-      <span className="text-[0.9375rem] text-text-muted">
+      <span className="text-brand-control text-text-muted">
         Page {page} of {totalPages}
       </span>
       <Button
@@ -926,14 +934,14 @@ export function SearchInput({
 }) {
   return (
     <form
-      className="flex gap-2"
+      className="flex flex-wrap gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit?.();
       }}
       role="search"
     >
-      <div className="relative flex-1">
+      <div className="relative min-w-[min(12rem,100%)] flex-1">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
         <input
           type="search"
@@ -1041,7 +1049,7 @@ export function Stepper({
           <li key={label} className="flex flex-1 items-center last:flex-none">
             <div className="flex items-center gap-2">
               <span
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-caption font-semibold transition-colors ${
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-brand-meta font-semibold transition-colors ${
                   done
                     ? 'bg-action-primary text-action-primary-foreground'
                     : active
@@ -1053,7 +1061,7 @@ export function Stepper({
                 {done ? '✓' : i + 1}
               </span>
               <span
-                className={`hidden whitespace-nowrap text-caption sm:inline ${
+                className={`hidden whitespace-nowrap text-brand-meta sm:inline ${
                   active ? 'font-semibold text-text-primary' : 'text-text-muted'
                 }`}
               >
@@ -1093,7 +1101,7 @@ export function MetricCard({
   return (
     <div className="rounded-lg border border-border bg-background-surface p-5 shadow-sm transition-shadow duration-200 hover:shadow-md">
       <div className="flex items-center justify-between">
-        <p className="text-[0.9375rem] text-text-muted">{label}</p>
+        <p className="text-brand-control text-text-muted">{label}</p>
         {Icon && (
           <span
             className={`flex h-8 w-8 items-center justify-center rounded-full bg-background-subtle ${accent[tone]}`}
@@ -1102,8 +1110,10 @@ export function MetricCard({
           </span>
         )}
       </div>
-      <p className={`mt-2 text-h3 font-bold tracking-tight ${accent[tone]}`}>{value}</p>
-      {hint && <p className="mt-1 text-caption text-text-muted">{hint}</p>}
+      <p className={`mt-2 font-brand-text text-brand-figure-sm tabular-nums ${accent[tone]}`}>
+        {value}
+      </p>
+      {hint && <p className="mt-1 text-brand-meta text-text-muted">{hint}</p>}
     </div>
   );
 }
@@ -1218,7 +1228,7 @@ export function Dialog({
               className={
                 brand
                   ? 'shrink-0 text-balance font-brand-display text-brand-d3 text-brand-ink'
-                  : 'shrink-0 font-display text-title font-semibold text-text-primary'
+                  : 'shrink-0 font-brand-display text-brand-title font-semibold text-text-primary'
               }
             >
               {title}
@@ -1229,7 +1239,7 @@ export function Dialog({
                 className={
                   brand
                     ? 'mt-1 shrink-0 text-brand-ui text-brand-ink-2'
-                    : 'mt-1 shrink-0 text-ui text-text-secondary'
+                    : 'mt-1 shrink-0 text-brand-ui text-text-secondary'
                 }
               >
                 {description}
@@ -1237,7 +1247,7 @@ export function Dialog({
             )}
             <div
               className={`mt-3 flex-1 overflow-y-auto ${
-                brand ? 'text-brand-ui text-brand-ink-2' : 'text-[0.9375rem] text-text-secondary'
+                brand ? 'text-brand-ui text-brand-ink-2' : 'text-brand-control text-text-secondary'
               }`}
             >
               {children}
@@ -1407,7 +1417,7 @@ export function Drawer({
                   className={
                     brand
                       ? 'font-brand-display text-brand-d3 text-brand-ink'
-                      : 'font-display text-title font-semibold text-text-primary'
+                      : 'font-brand-display text-brand-title font-semibold text-text-primary'
                   }
                 >
                   {title}
@@ -1418,7 +1428,7 @@ export function Drawer({
                     className={
                       brand
                         ? 'mt-0.5 text-brand-ui text-brand-ink-2'
-                        : 'mt-0.5 text-ui text-text-secondary'
+                        : 'mt-0.5 text-brand-ui text-text-secondary'
                     }
                   >
                     {description}
@@ -1519,7 +1529,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <motion.div
                 key={t.id}
                 role="status"
-                className="pointer-events-auto flex items-center gap-3 rounded-md border border-border bg-background-elevated px-4 py-3 text-[0.9375rem] text-text-primary shadow-lg"
+                className="pointer-events-auto flex items-center gap-3 rounded-md border border-border bg-background-elevated px-4 py-3 text-brand-control text-text-primary shadow-lg"
                 initial={{ opacity: 0, x: 24, scale: 0.96 }}
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={{ opacity: 0, x: 24, scale: 0.96 }}

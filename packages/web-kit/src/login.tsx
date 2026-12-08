@@ -244,14 +244,14 @@ export function LoginForm({
           <div className="mb-5 flex justify-center">
             <Wordmark size="lg" tone="auto" product={product} />
           </div>
-          <h1 className="text-h3 font-bold tracking-tight text-text-primary">{title}</h1>
-          {subtitle && <p className="mt-1.5 text-[0.9375rem] text-text-muted">{subtitle}</p>}
+          <h1 className="font-brand-display text-brand-d3 text-text-primary">{title}</h1>
+          {subtitle && <p className="mt-1.5 text-brand-control text-text-muted">{subtitle}</p>}
         </div>
         {notice && (
           <p
             role="status"
             data-testid="signed-out-notice"
-            className="mb-4 rounded-lg bg-tint-warning px-4 py-3 text-[0.9375rem] text-status-warning"
+            className="mb-4 rounded-lg bg-tint-warning px-4 py-3 text-brand-control text-status-warning"
           >
             {notice} To work with this team again, ask one of its owners to invite you.
           </p>
@@ -259,7 +259,7 @@ export function LoginForm({
         <Card className="space-y-4">
           {challenge ? (
             <form className="space-y-4" onSubmit={submitCode}>
-              <p className="text-[0.9375rem] text-text-muted">
+              <p className="text-brand-control text-text-muted">
                 {useRecovery
                   ? 'Enter one of your recovery codes. Each code works once.'
                   : 'Enter the 6-digit code from your authenticator app.'}
@@ -276,14 +276,14 @@ export function LoginForm({
                 required
               />
               {error && (
-                <p role="alert" className="text-caption text-status-error">
+                <p role="alert" className="text-brand-meta text-status-error">
                   {error}
                 </p>
               )}
               <Button type="submit" className="w-full" loading={loading}>
                 Verify
               </Button>
-              <div className="flex justify-between text-caption">
+              <div className="flex justify-between text-brand-meta">
                 <button
                   type="button"
                   className="text-text-muted underline"
@@ -332,7 +332,7 @@ export function LoginForm({
                         setMode(key);
                         setError(null);
                       }}
-                      className={`min-h-11 rounded-md text-[0.9375rem] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                      className={`min-h-11 rounded-md text-brand-control font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
                         activeMode === key
                           ? 'bg-background-surface text-text-primary shadow-sm'
                           : 'text-text-muted hover:text-text-primary'
@@ -373,7 +373,7 @@ export function LoginForm({
                     required
                   />
                   {error && (
-                    <p role="alert" className="text-caption text-status-error">
+                    <p role="alert" className="text-brand-meta text-status-error">
                       {error}
                     </p>
                   )}
@@ -386,7 +386,7 @@ export function LoginForm({
             </>
           )}
         </Card>
-        {footer ? <div className="mt-5 space-y-2 text-center text-caption">{footer}</div> : null}
+        {footer ? <div className="mt-5 space-y-2 text-center text-brand-meta">{footer}</div> : null}
       </div>
     </div>
   );

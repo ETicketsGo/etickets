@@ -96,12 +96,12 @@ export function PhoneCodeSignIn({
   if (blocked || unavailable) {
     return (
       <div role="status" data-testid="console-phone-unavailable" className="space-y-3">
-        <p className="text-[0.9375rem] text-text-primary">
+        <p className="text-brand-control text-text-primary">
           {blocked && market && smsCountries && smsCountries.length > 0
             ? `We can't send sign-in codes to ${market.name} yet.`
             : "We can't send sign-in codes by text message right now."}
         </p>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Sign in with your email address instead, or open the console from your ETicketsGo account.
         </p>
         {onUseEmail && (
@@ -112,7 +112,7 @@ export function PhoneCodeSignIn({
         {blocked && (
           <button
             type="button"
-            className="text-caption text-text-muted underline"
+            className="text-brand-meta text-text-muted underline"
             onClick={() => {
               setCountry('');
               setUnavailable(false);
@@ -164,11 +164,11 @@ export function PhoneCodeSignIn({
             required
           />
         </div>
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           We will text you a 6-digit code. Use the number you signed up with on ETicketsGo.
         </p>
         {error && (
-          <p role="alert" className="text-caption text-status-error">
+          <p role="alert" className="text-brand-meta text-status-error">
             {error}
           </p>
         )}
@@ -186,7 +186,7 @@ export function PhoneCodeSignIn({
 
   return (
     <form className="space-y-4" onSubmit={verify} data-testid="console-phone-code-form">
-      <p className="text-[0.9375rem] text-text-muted">We sent a code to {sentTo}.</p>
+      <p className="text-brand-control text-text-muted">We sent a code to {sentTo}.</p>
       <Input
         id="phone-code"
         label="Code"
@@ -200,14 +200,14 @@ export function PhoneCodeSignIn({
         required
       />
       {error && (
-        <p role="alert" className="text-caption text-status-error">
+        <p role="alert" className="text-brand-meta text-status-error">
           {error}
         </p>
       )}
       <Button type="submit" className="w-full" loading={loading} disabled={code.length !== 6}>
         Verify and sign in
       </Button>
-      <div className="flex justify-between gap-4 text-caption">
+      <div className="flex justify-between gap-4 text-brand-meta">
         <button
           type="button"
           className="min-h-11 text-text-muted underline"

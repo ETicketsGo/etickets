@@ -371,7 +371,7 @@ export function AppShell({
     >
       <a
         href="#main"
-        className="sr-only z-[80] rounded-md bg-background-surface px-4 py-2 text-ui font-semibold text-text-primary shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:outline-none focus:ring-2 focus:ring-ring"
+        className="sr-only z-[80] rounded-md bg-background-surface px-4 py-2 text-brand-ui font-semibold text-text-primary shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:outline-none focus:ring-2 focus:ring-ring"
       >
         Skip to content
       </a>
@@ -404,7 +404,7 @@ export function AppShell({
             */}
             <Link
               href={home}
-              className={`min-w-0 shrink-0 items-center gap-2 rounded-sm lg:hidden ${workspace ? 'hidden sm:flex' : 'flex'} ${focus}`}
+              className={`min-w-0 items-center gap-2 rounded-sm lg:hidden ${workspace ? 'hidden sm:flex' : 'flex'} ${focus}`}
             >
               <Wordmark size="sm" tone={desk ? 'brand' : 'auto'} product={brand} />
             </Link>
@@ -487,7 +487,7 @@ export function AppShell({
                 {/* Words from `xl`; below that the icon, named and with a tooltip. */}
                 <Link
                   href={primaryAction.href}
-                  className={`hidden h-10 items-center gap-2 rounded-md bg-action-primary px-4 text-ui font-semibold text-action-primary-foreground shadow-xs transition-colors duration-150 hover:bg-action-primary-hover active:translate-y-px motion-reduce:transition-none xl:inline-flex ${FOCUS} focus-visible:ring-offset-2 focus-visible:ring-offset-background-surface`}
+                  className={`hidden h-10 items-center gap-2 rounded-md bg-action-primary px-4 text-brand-ui font-semibold text-action-primary-foreground shadow-xs transition-colors duration-150 hover:bg-action-primary-hover active:translate-y-px motion-reduce:transition-none xl:inline-flex ${FOCUS} focus-visible:ring-offset-2 focus-visible:ring-offset-background-surface`}
                 >
                   <ActionIcon className="h-4 w-4" aria-hidden />
                   {primaryAction.label}
@@ -584,7 +584,7 @@ export function AppShell({
               <WordmarkMonogram
                 tone={desk ? 'brand' : 'light'}
                 label={null}
-                className="h-9 w-9 text-[1rem]"
+                className="h-9 w-9 text-brand-body"
               />
             ) : (
               // Stacked, so the console's name is never cut short beside the collapse control.
@@ -655,7 +655,7 @@ export function AppShell({
                 <span className="flex min-w-0 items-center gap-2.5">
                   {workspace?.name.trim() ? (
                     <span
-                      className={`min-w-0 truncate font-semibold ${desk ? 'text-brand-body text-brand-ink' : 'font-display text-white'}`}
+                      className={`min-w-0 truncate font-semibold ${desk ? 'text-brand-body text-brand-ink' : 'font-brand-display text-white'}`}
                     >
                       {workspace.name}
                     </span>
@@ -791,9 +791,10 @@ const CLASSIC = {
   root: 'bg-background-canvas',
   header: 'border-border bg-background-surface',
   iconButton: 'rounded-md text-text-secondary hover:bg-background-subtle hover:text-text-primary',
-  monogram: 'rounded-md bg-tint-primary font-display text-micro font-bold text-action-primary',
+  monogram:
+    'rounded-md bg-tint-primary font-brand-display text-brand-label font-bold text-action-primary',
   mastheadName:
-    'font-display text-[0.9375rem] font-bold tracking-tight text-text-primary sm:text-[1.0625rem]',
+    'font-brand-display text-brand-control font-semibold text-text-primary sm:text-brand-card',
   divider: 'bg-border',
   aside: 'bg-nav text-nav-foreground',
   asideWidth: 'w-shell-sidebar',
@@ -811,7 +812,7 @@ const DESK: Record<keyof typeof CLASSIC, string> = {
   iconButton:
     'rounded-brand-control text-brand-ink-2 transition-colors duration-150 hover:bg-brand-sunken hover:text-brand-ink',
   monogram:
-    'rounded-brand-control bg-brand-ink font-brand-display text-[0.8125rem] font-bold text-brand-canvas',
+    'rounded-brand-control bg-brand-ink font-brand-display text-brand-meta font-bold text-brand-canvas',
   mastheadName: 'text-brand-ui font-semibold text-brand-ink sm:text-brand-body sm:font-semibold',
   divider: 'bg-brand-line',
   // 232px: the specimen's sidebar; the page gets the rest of a 1024px laptop.
@@ -858,7 +859,7 @@ export function PageHeader({
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav
           aria-label="Breadcrumb"
-          className="mb-3 flex flex-wrap items-center gap-1.5 text-caption text-text-muted"
+          className="mb-3 flex flex-wrap items-center gap-1.5 text-brand-meta text-text-muted"
         >
           {breadcrumbs.map((b, i) => (
             <span key={i} className="flex items-center gap-1.5">
@@ -882,15 +883,13 @@ export function PageHeader({
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 max-w-3xl">
           {eyebrow && (
-            <p className="mb-1.5 text-micro font-semibold uppercase tracking-[0.08em] text-action-primary">
-              {eyebrow}
-            </p>
+            <p className="mb-1.5 text-brand-eyebrow uppercase text-action-primary">{eyebrow}</p>
           )}
-          <h1 className="text-balance break-words font-display text-display font-bold tracking-tight text-text-primary">
+          <h1 className="text-balance break-words font-brand-display text-brand-page text-text-primary">
             {title}
           </h1>
           {description && (
-            <p className="mt-1.5 text-[0.9375rem] text-text-secondary">{description}</p>
+            <p className="mt-1.5 text-brand-control text-text-secondary">{description}</p>
           )}
           {meta && <div className="mt-3 flex flex-wrap items-center gap-2">{meta}</div>}
         </div>

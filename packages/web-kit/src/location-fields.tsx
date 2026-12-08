@@ -175,7 +175,7 @@ export function LocationFields({
   const unknownCountry = value.country && !market ? value.country : null;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Select
         id={`${idPrefix}-country`}
         label="Country"
@@ -321,7 +321,7 @@ function TimezoneField({
       <p
         data-testid={`${id}-summary`}
         aria-live="polite"
-        className="text-[0.9375rem] text-text-primary"
+        className="text-brand-control text-text-primary"
       >
         <span className="font-semibold">Time zone: </span>
         {status.sentence}
@@ -371,7 +371,7 @@ function TimezoneField({
           ))}
         </Select>
       ) : (
-        <p className="text-caption text-text-muted">
+        <p className="text-brand-meta text-text-muted">
           Show times are entered and shown in this clock, wherever the reader is.
         </p>
       )}

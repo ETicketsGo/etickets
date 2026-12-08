@@ -59,7 +59,7 @@ export function BuyerRegionField({
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-caption font-medium text-text-secondary">
+      <label htmlFor={id} className="text-brand-meta font-medium text-text-secondary">
         {label}
       </label>
       <select
@@ -88,7 +88,7 @@ export function BuyerRegionField({
           not what fixes this one: removing it changes nothing, removing `w-full` brings the
           sideways scroll straight back, and `mobile-storefront.spec.ts` measures exactly that.
         */
-        className="min-h-11 w-full min-w-0 rounded-md border border-border bg-background-surface px-3 py-2 text-[0.9375rem] text-text-primary sm:min-h-0"
+        className="min-h-11 w-full min-w-0 rounded-md border border-border bg-background-surface px-3 py-2 text-brand-control text-text-primary sm:min-h-0"
       >
         <option value="">{noneLabel}</option>
         {/*
@@ -102,7 +102,7 @@ export function BuyerRegionField({
           </option>
         ))}
       </select>
-      <p id={`${id}-hint`} className="text-caption text-text-muted">
+      <p id={`${id}-hint`} className="text-brand-meta text-text-muted">
         {/*
           A prefilled field says so. Silently filling a form on somebody's behalf is how
           people submit an answer they never gave — and this one ends up on an invoice. Saying

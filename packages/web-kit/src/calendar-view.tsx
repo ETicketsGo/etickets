@@ -36,6 +36,7 @@ import {
   type CalendarTone,
   type CalendarWeekStart,
 } from './calendar-status';
+import { layoutWidth } from './layout-width';
 
 /**
  * How BOTH console calendars look: the month grid, the day panel beside it, the day cards of the
@@ -104,7 +105,7 @@ export function calendarCount(n: number, noun: CalendarNoun): string {
 }
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-const LINK = `rounded-sm text-caption font-semibold text-action-primary hover:underline ${FOCUS}`;
+const LINK = `rounded-sm text-brand-meta font-semibold text-action-primary hover:underline ${FOCUS}`;
 
 // ─── Small pieces ───
 
@@ -120,7 +121,7 @@ export function CalendarTodayPill() {
 /** "Today" in a dense column heading: the same teal ring the month draws round today's date. */
 export function CalendarTodayBadge() {
   return (
-    <span className="rounded-full bg-tint-primary px-2 py-0.5 text-[0.6875rem] font-semibold text-action-primary ring-1 ring-action-primary">
+    <span className="rounded-full bg-tint-primary px-2 py-0.5 text-brand-badge font-semibold text-action-primary ring-1 ring-action-primary">
       Today
     </span>
   );
@@ -210,7 +211,7 @@ export function CalendarChip<T>({
         e.stopPropagation();
         onOpen(entry, e.currentTarget);
       }}
-      className={`block w-full min-w-0 rounded-md px-1.5 py-1 text-left text-micro leading-4 text-text-primary transition-colors duration-150 hover:bg-background-subtle ${FOCUS}`}
+      className={`block w-full min-w-0 rounded-md px-1.5 py-1 text-left text-brand-label leading-4 text-text-primary transition-colors duration-150 hover:bg-background-subtle ${FOCUS}`}
     >
       <span className="flex min-w-0 items-center gap-1">
         <CalendarStatusMark tone={entry.tone} />
@@ -262,18 +263,22 @@ export function CalendarRow<T>({
         </span>
         <span className="min-w-0 flex-1 basis-40">
           <span
-            className={`block break-words text-sm font-semibold text-text-primary [overflow-wrap:anywhere] ${entry.struck ? 'line-through' : ''}`}
+            className={`block break-words text-brand-ui font-semibold text-text-primary [overflow-wrap:anywhere] ${entry.struck ? 'line-through' : ''}`}
           >
             {entry.title}
           </span>
-          <span className="block text-caption tabular-nums text-text-secondary">{entry.time}</span>
+          <span className="block text-brand-meta tabular-nums text-text-secondary">
+            {entry.time}
+          </span>
           {entry.viewerTime && (
-            <span className="block text-caption tabular-nums text-text-muted">
+            <span className="block text-brand-meta tabular-nums text-text-muted">
               {entry.viewerTime}
             </span>
           )}
           {entry.detail && (
-            <span className="block break-words text-caption text-text-muted">{entry.detail}</span>
+            <span className="block break-words text-brand-meta text-text-muted">
+              {entry.detail}
+            </span>
           )}
         </span>
         <EntryPill entry={entry} />
@@ -312,7 +317,7 @@ const DOT_CAP = 4;
 function useMonthCap(): number {
   const [cap, setCap] = useState(CALENDAR_MONTH_CELL_CAP);
   useEffect(() => {
-    const update = () => setCap(calendarMonthCap(window.innerWidth));
+    const update = () => setCap(calendarMonthCap(layoutWidth()));
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
@@ -398,7 +403,7 @@ export function CalendarMonthGrid<T>({
           <div
             key={n}
             role="columnheader"
-            className="px-1 pb-2 text-center text-micro font-semibold uppercase tracking-wide text-text-muted sm:px-2 sm:text-left"
+            className="px-1 pb-2 text-center text-brand-eyebrow uppercase text-text-muted sm:px-2 sm:text-left"
           >
             {n}
           </div>
@@ -440,7 +445,7 @@ export function CalendarMonthGrid<T>({
                 <div className="mb-1 flex justify-center sm:justify-start">
                   <span
                     aria-hidden
-                    className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-caption tabular-nums ${
+                    className={`inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-brand-meta tabular-nums ${
                       isToday
                         ? 'bg-tint-primary font-bold text-action-primary ring-2 ring-action-primary'
                         : inMonth
@@ -464,9 +469,7 @@ export function CalendarMonthGrid<T>({
                       />
                     ))}
                     {list.length > DOT_CAP && (
-                      <span className="text-[0.625rem] font-semibold leading-none text-text-muted">
-                        +
-                      </span>
+                      <span className="text-brand-badge text-text-muted">+</span>
                     )}
                   </div>
                 )}
@@ -496,7 +499,7 @@ export function CalendarMonthGrid<T>({
                         }, 0);
                       }}
                       aria-label={`${hidden} more ${hidden === 1 ? noun.one : noun.many} on ${formatDay(day)}. Show them in the day panel`}
-                      className={`w-full rounded-md px-1.5 py-0.5 text-left text-micro font-semibold text-action-primary hover:underline ${FOCUS}`}
+                      className={`w-full rounded-md px-1.5 py-0.5 text-left text-brand-label font-semibold text-action-primary hover:underline ${FOCUS}`}
                     >
                       +{hidden} more
                     </button>
@@ -567,11 +570,11 @@ export function CalendarDayPanel<T>({
             id={CALENDAR_DAY_PANEL_ID}
             tabIndex={-1}
             aria-live="polite"
-            className="font-display text-[1.0625rem] font-bold text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="font-brand-display text-brand-card text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {heading}
           </h2>
-          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-caption text-text-muted">
+          <p className="mt-0.5 flex flex-wrap items-center gap-2 text-brand-meta text-text-muted">
             {day === today && <CalendarTodayPill />}
             {entries.length === 0
               ? 'Nothing scheduled'
@@ -585,7 +588,7 @@ export function CalendarDayPanel<T>({
         )}
       </div>
       {entries.length === 0 ? (
-        <p className="px-5 pb-5 text-sm text-text-secondary">
+        <p className="px-5 pb-5 text-brand-ui text-text-secondary">
           No {noun.many} on this day. Pick another day in the month.
         </p>
       ) : (
@@ -661,16 +664,16 @@ export function CalendarDayCard<T>({
       <h3
         id={headingId}
         tabIndex={-1}
-        className="sticky top-shell-topbar z-10 flex scroll-mt-20 flex-wrap items-center gap-2 border-b border-border bg-background-surface px-4 py-3 font-display text-ui font-bold text-text-primary focus:outline-none"
+        className="sticky top-shell-topbar z-10 flex scroll-mt-20 flex-wrap items-center gap-2 border-b border-border bg-background-surface px-4 py-3 font-brand-display text-brand-ui font-bold text-text-primary focus:outline-none"
       >
         {heading}
         {day === today && <CalendarTodayPill />}
-        <span className="ml-auto text-caption font-medium text-text-muted">
+        <span className="ml-auto text-brand-meta font-medium text-text-muted">
           {calendarCount(entries.length, noun)}
         </span>
       </h3>
       {entries.length === 0 ? (
-        <p className="px-4 py-3 text-caption text-text-muted">No {noun.many}</p>
+        <p className="px-4 py-3 text-brand-meta text-text-muted">No {noun.many}</p>
       ) : (
         <ul className="divide-y divide-border">
           {shown.map((entry) => (
@@ -758,7 +761,7 @@ export function CalendarToolbar<V extends string>({
           />
         </div>
         <h2
-          className="min-w-0 flex-1 font-display text-title font-bold text-text-primary"
+          className="min-w-0 flex-1 font-brand-display text-brand-title text-text-primary"
           aria-live="polite"
           data-testid={titleTestId}
         >
@@ -778,7 +781,7 @@ export function CalendarToolbar<V extends string>({
               type="button"
               aria-pressed={view === v.id}
               onClick={() => onView(v.id)}
-              className={`rounded-sm px-3 py-1.5 text-caption font-semibold transition-colors duration-150 ${FOCUS} ${
+              className={`rounded-sm px-3 py-1.5 text-brand-meta font-semibold transition-colors duration-150 ${FOCUS} ${
                 view === v.id
                   ? 'bg-background-surface text-action-primary shadow-xs'
                   : 'text-text-secondary hover:text-text-primary'
@@ -795,7 +798,7 @@ export function CalendarToolbar<V extends string>({
         aria-expanded={open}
         aria-controls="calendar-filters"
         onClick={() => setOpen((o) => !o)}
-        className={`mt-4 inline-flex w-full items-center justify-between rounded-md border border-border px-3 py-2 text-caption font-semibold text-text-primary sm:hidden ${FOCUS}`}
+        className={`mt-4 inline-flex w-full items-center justify-between rounded-md border border-border px-3 py-2 text-brand-meta font-semibold text-text-primary sm:hidden ${FOCUS}`}
       >
         <span className="inline-flex items-center gap-2">
           <SlidersHorizontal className="h-4 w-4 text-text-secondary" aria-hidden />
@@ -821,7 +824,7 @@ export function CalendarToolbar<V extends string>({
 /** The month beside its day panel: side by side from `xl`, the panel under the grid below. */
 export function CalendarMonthLayout({ grid, panel }: { grid: ReactNode; panel: ReactNode }) {
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0 rounded-lg border border-border bg-background-surface p-2 shadow-xs sm:p-3">
         {grid}
       </div>
@@ -833,7 +836,7 @@ export function CalendarMonthLayout({ grid, panel }: { grid: ReactNode; panel: R
 /** A skeleton shaped like the body: the grid, and the panel beside a month. */
 export function CalendarLoading({ withPanel }: { withPanel: boolean }) {
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Skeleton className="h-[32rem] w-full rounded-lg" />
       {withPanel && <Skeleton className="hidden h-72 w-full rounded-lg xl:block" />}
     </div>
@@ -856,7 +859,7 @@ export function CalendarFact({
     <div className="flex gap-3">
       <IconTile icon={icon} tone="neutral" size="sm" />
       <div className="min-w-0 flex-1">
-        <p className="text-caption font-medium text-text-secondary">{label}</p>
+        <p className="text-brand-meta font-medium text-text-secondary">{label}</p>
         {children}
       </div>
     </div>
@@ -885,12 +888,12 @@ export function CalendarPreview({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-5 text-ui" data-testid="calendar-preview">
+    <div className="space-y-5 text-brand-ui" data-testid="calendar-preview">
       <div className="space-y-3">
         <p
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
-          className="text-micro font-semibold uppercase tracking-wide text-text-muted focus:outline-none"
+          className="text-brand-eyebrow uppercase text-text-muted focus:outline-none"
         >
           {category}
         </p>

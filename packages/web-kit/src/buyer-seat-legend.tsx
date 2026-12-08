@@ -6,7 +6,7 @@ import type { BuyerSeatMapAppearance } from './buyer-seat-map';
 /* The legend's tiles, painted as the map paints the seats (see SEAT_MAP_LOOK). */
 const LEGEND_LOOK = {
   classic: {
-    list: 'flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-border pt-3 text-caption text-text-secondary',
+    list: 'flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-border pt-3 text-brand-meta text-text-secondary',
     available: 'border-border-input bg-background-surface',
     selected: 'border-action-primary bg-action-primary',
     sold: 'border-transparent bg-background-subtle',
