@@ -92,13 +92,50 @@ Movies use a catalog → cinema → screen → seat-map → shows chain:
 3. Once **PUBLISHED**, the event is discoverable on customer-web (`/events`,
    `/events/[slug]`, and — for movies — `/movies`, `/shows/[sessionId]`).
 4. You can **pause** a live event (`POST /api/events/:id/pause`) and **resume** it
-   (`/resume`). Resuming publishes it again — unless you changed its reviewed details
-   (title, description, category, venue, fee handling or refund terms) while it was paused,
-   in which case it goes back to **UNDER_REVIEW** for the platform team first. Organizations
-   trusted for auto-approval resume straight to published. Images can be changed at any time
-   without review. If the **platform team** paused your event, only they can resume it —
+   (`/resume`). If the **platform team** paused your event, only they can resume it —
    resume, submit and delete are refused until they do. Other statuses you may see:
    `SOLD_OUT`, `CANCELLED`, `COMPLETED`, `ARCHIVED`.
+
+### Changes made while an event is paused need reapproval (since 2026-12-08)
+
+Resuming puts the event straight back on sale **only if nothing a reviewer checks has changed
+since you paused it**. If something has, resuming sends the event to the platform team first.
+It goes to **UNDER_REVIEW** and stays off sale until a reviewer approves the changes.
+
+What needs reapproval when changed while paused:
+
+- **Tickets:** price, stock (quantity), name, per-order limit, sales start or end, a ticket
+  type added or removed.
+- **Shows:** a show added, moved to a new date or time, cancelled, or moved to another room or
+  seat map.
+- **Event details:** title, category, event type, description, venue, attendance mode, free or
+  paid, fee handling, tax classification, refund terms, age limit, terms and conditions,
+  artists, add-ons and offers.
+
+What does **not** need reapproval:
+
+- **Images:** posters and the gallery can be changed at any time.
+- **Undone changes:** a change you put back to what was approved, for example a price changed
+  and then set back, counts as no change.
+
+Before you resume, the review card at the top of the event page lists which changes will need
+review. Undo any you did not mean to make.
+
+What happens next:
+
+- **Approved:** the event goes back on sale with the changes, and you are emailed.
+- **Rejected:** the event returns to you as a **DRAFT** (off sale), with the reviewer's note on
+  the event page. Fix what the note asks and submit it again.
+
+Rules that apply whether or not the event is paused:
+
+- **Prices are locked once a ticket type has sold.** Bookings already made keep the price they
+  were sold at.
+- **Stock can never go below what is already sold or held.**
+- **Trusted organizations:** an organization trusted for auto-approval resumes straight to
+  published. The version that went live is still recorded as approved.
+- **Published events:** ticket and show edits on an event that is on sale (not paused) take
+  effect without review. They are part of the comparison the next time the event is reviewed.
 
 ## 6. Invite your team
 
