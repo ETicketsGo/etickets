@@ -228,6 +228,7 @@ export class AuditQueryService {
     return {
       data: rows.map((r) => ({
         ...r,
+        metadata: withoutVersions(r.metadata),
         organizationName: r.organizationId ? (nameById.get(r.organizationId) ?? null) : null,
       })),
       meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
@@ -238,4 +239,19 @@ export class AuditQueryService {
   static defaultFrom(): string {
     return new Date(Date.now() - 30 * DAY_MS).toISOString().slice(0, 10);
   }
+}
+
+/**
+ * An approval or a pause keeps the whole event version it saw (see
+ * events/moderation/event-version.ts) - up to tens of kilobytes. A list of entries shows the
+ * revision instead; the version itself is read by the review panel, which needs it.
+ */
+export function withoutVersions(metadata: unknown): unknown {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata;
+  const m = { ...(metadata as Record<string, unknown>) };
+  for (const key of ['approvedVersion', 'pausedVersion']) {
+    const v = m[key] as { revision?: unknown } | undefined;
+    if (v && typeof v === 'object') m[key] = { revision: v.revision ?? null };
+  }
+  return m;
 }

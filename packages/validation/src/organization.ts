@@ -226,5 +226,15 @@ export const reviewDecisionSchema = z.object({
     checkbox somebody ticks; one that will not proceed without a sentence is a decision.
   */
   overrideIdentityCheck: z.object({ reason: z.string().trim().min(10).max(500) }).optional(),
+  /*
+    Events only: the revision of the event the reviewer was looking at. The decision is refused
+    if the organizer changed the event since, so an approval always means the version on screen.
+    Optional so a console that predates it still works; the admin console always sends it.
+  */
+  revision: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{8,64}$/)
+    .optional(),
 });
 export type ReviewDecisionInput = z.infer<typeof reviewDecisionSchema>;

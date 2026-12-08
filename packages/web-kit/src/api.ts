@@ -2515,6 +2515,9 @@ export const api = {
      * blocker can appear on a live event when a price is edited or a room is reassigned.
      */
     sellability: (id: string) => request<EventSellability>(`/events/${id}/sellability`),
+    /** Where the event stands with review, and the changes since its last approval. */
+    reviewStatus: (id: string, locale?: string) =>
+      request<EventReviewState>(`/events/${encodeURIComponent(id)}/review-status${qs({ locale })}`),
     duplicate: (id: string) => request<OrgEventRow>(`/events/${id}/duplicate`, { method: 'POST' }),
     promotion: (id: string) => request<EventPromotion>(`/events/${id}/promotion`),
     pause: (id: string) => request<OrgEventDetail>(`/events/${id}/pause`, { method: 'POST' }),
@@ -3555,11 +3558,18 @@ export const api = {
       organizationId?: string;
       status?: string;
     }) => request<AdminCalendarResponse>(`/admin/events/calendar${qs(params)}`),
-    reviewEvent: (id: string, decision: 'APPROVE' | 'REJECT', note?: string) =>
+    /**
+     * `revision` is the version on screen (from `eventChanges`). The API refuses the decision
+     * with a 409 (details.reason STALE_REVISION) if the organizer changed the event since.
+     */
+    reviewEvent: (id: string, decision: 'APPROVE' | 'REJECT', note?: string, revision?: string) =>
       request<OrgEventDetail>(`/admin/events/${id}/review`, {
         method: 'POST',
-        body: JSON.stringify({ decision, note }),
+        body: JSON.stringify({ decision, note, ...(revision ? { revision } : {}) }),
       }),
+    /** What changed since the event was last approved, and the revision a decision must name. */
+    eventChanges: (id: string) =>
+      request<EventReviewState>(`/admin/events/${encodeURIComponent(id)}/changes`),
     /** `reason` is recorded in the audit log beside the change. */
     setEventStatus: (id: string, status: string, reason?: string) =>
       request<OrgEventDetail>(`/admin/events/${id}/status`, {
@@ -8650,6 +8660,83 @@ export interface AdminEventOrganizerOption {
  * session in UTC and says so.
  */
 /** `GET /admin/events/:id/overview`: stock per tier and sellability. Counts only, no money. */
+/** One change since the event's last approval, with words ready to show. */
+export interface EventReviewChange {
+  field: string;
+  group: 'details' | 'venue' | 'policies' | 'schedule' | 'tickets' | 'extras' | 'media';
+  kind: 'added' | 'removed' | 'modified';
+  valueType: string;
+  before: unknown;
+  after: unknown;
+  subject?: { ticket?: string; session?: string; addOn?: string; bundle?: string };
+  currency?: string;
+  timeZone?: string | null;
+  reviewed: boolean;
+  important: boolean;
+  /** Words, in the requested language. */
+  label: string;
+  display: { label: string; kind: string; before: string; after: string };
+}
+
+export type EventReviewKind = 'NEW' | 'CHANGES' | 'RESUME' | 'RESUME_WITH_CHANGES';
+
+/** An event's version as the review panel compares it (see the API's event-version.ts). */
+export interface EventReviewVersion {
+  title: string;
+  description: string | null;
+  images: { id: string; position: number }[];
+  sessions: {
+    id: string;
+    startsAt: string;
+    endsAt: string;
+    status: string;
+    room: string | null;
+    ticketTypes: {
+      id: string;
+      name: string;
+      priceMinor: number;
+      currency: string;
+      quantityTotal: number;
+      status: string;
+    }[];
+  }[];
+  venue: { name: string; city: string; timezone: string | null };
+  [key: string]: unknown;
+}
+
+export interface EventReviewState {
+  eventId: string;
+  status: string;
+  revision: string;
+  kind: EventReviewKind | null;
+  submission: {
+    at: string;
+    by: { id: string; name: string | null } | null;
+    previousStatus: string | null;
+    revision: string | null;
+    changedSinceSubmitted: boolean | null;
+  } | null;
+  /** `not_kept`: approved before versions were recorded; only field names are known. */
+  baseline: {
+    state: 'recorded' | 'not_kept' | 'none';
+    approvedAt: string | null;
+    revision: string | null;
+  };
+  changeCount: number;
+  reviewedChangeCount: number;
+  changes: EventReviewChange[];
+  recordedFields: string[];
+  pendingOnResume: { needsReview: boolean; changes: EventReviewChange[] } | null;
+  lastDecision: {
+    decision: 'APPROVED' | 'REJECTED' | 'AUTO_APPROVED';
+    at: string;
+    by: string | null;
+    note: string | null;
+  } | null;
+  approvedVersion: EventReviewVersion | null;
+  currentVersion: EventReviewVersion;
+}
+
 export interface AdminEventOverview {
   eventId: string;
   isFree: boolean;
