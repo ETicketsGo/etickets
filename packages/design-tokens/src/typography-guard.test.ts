@@ -46,7 +46,7 @@ const SCANNED = [
   'packages/web-kit/src',
 ];
 
-type Metric = 'size' | 'sub12' | 'otherArbitrary' | 'legacyScale' | 'inlineFont';
+type Metric = 'size' | 'sub12' | 'otherArbitrary' | 'legacyScale' | 'defaultScale' | 'inlineFont';
 type Counts = Partial<Record<Metric, number>>;
 
 /**
@@ -55,9 +55,29 @@ type Counts = Partial<Record<Metric, number>>;
  */
 const EXCEPTIONS: Record<string, { allow: Counts; reason: string }> = {
   'packages/web-kit/src/wordmark.tsx': {
-    allow: { otherArbitrary: 1, inlineFont: 1 },
+    allow: { size: 6, otherArbitrary: 3, inlineFont: 1 },
     reason:
-      'The ETicketsGo wordmark is drawn to fixed geometry: its face, weight and letter spacing (-0.035em) are part of the mark, like the gold dot, not a text setting.',
+      'The ETicketsGo wordmark is drawn to fixed geometry: its four lockup sizes, face, weight and letter spacing (-0.035em, the label at 0.16em) are part of the mark, like the gold dot, not a text setting. Its workspace label never renders under 12px (max(0.75rem, 0.5em)).',
+  },
+  'packages/web-kit/src/venue-map.tsx': {
+    allow: { size: 3 },
+    reason:
+      'Labels inside an SVG venue drawing are in the units of the drawing and scale with it (viewBox), so a rem size would be wrong; each section is also a labelled control and listed beside the map.',
+  },
+  'apps/organizer-web/components/layout-thumbnail.tsx': {
+    allow: { size: 1 },
+    reason:
+      'The section letter inside an SVG thumbnail, in viewBox units (it scales with the drawing); the thumbnail is either hidden as decoration or labelled as one image.',
+  },
+  'apps/organizer-web/app/organizer/_dashboard/desk.tsx': {
+    allow: { inlineFont: 1 },
+    reason:
+      'A dashboard figure is text-brand-figure, shrunk only when a long amount would not fit its card: container units (100cqi) divided by its length, never under 16px (desk-model.ts figureSize). A class cannot carry a per-value size.',
+  },
+  'packages/web-kit/src/buyer-seat-map.tsx': {
+    allow: { inlineFont: 1 },
+    reason:
+      'A seat number is sized from the seat it sits in (43% of the seat, which the map sizes to the room and the zoom) and is not drawn at all below 12px.',
   },
   'apps/customer-web/app/not-found.tsx': {
     allow: { inlineFont: 1 },
@@ -76,9 +96,12 @@ const SIZE =
   /(?<![\w-])text-\[(?:length:)?(?:-?\d*\.?\d+(?:px|rem|em|vw|vh|vmin|vmax|%|ch)|clamp\(|calc\(|min\(|max\()[^\]\s"'`]*\]/g;
 // A hand-written line height, letter spacing or numeric weight.
 const OTHER = /(?<![\w-])(?:leading-\[[^\]\s"'`]+\]|tracking-\[[^\]\s"'`]+\]|font-\[\d{3}\])/g;
-// The legacy scale and its display face (tokens.ts `typeScale`, `font-display`).
+// The retired console scale and its display face (`text-caption`, `font-display` ...).
 const LEGACY =
   /(?<![\w-])(?:text-(?:hero|h1|h2|h3|title|body|caption|button|display|headline|ui|micro)|font-display)(?![\w-])/g;
+// Tailwind's own size scale (text-sm, text-xs ...): a second scale beside the brand one, which
+// is how 14px and 12px text drifted apart in line height. Retired 2026-12-08; stays at zero.
+const DEFAULT_SCALE = /(?<![\w-])text-(?:xs|sm|base|lg|xl|[2-9]xl)(?![\w-])/g;
 // An inline font style in a component: style={{ fontSize: ... }} / fontFamily.
 const INLINE = /\bfont(?:Size|Family)\s*:/g;
 
@@ -119,6 +142,7 @@ function scanFile(path: string): Finding {
     sub12: [],
     otherArbitrary: [],
     legacyScale: [],
+    defaultScale: [],
     inlineFont: [],
   };
   text.split('\n').forEach((line, i) => {
@@ -130,6 +154,7 @@ function scanFile(path: string): Finding {
     }
     for (const _ of line.match(OTHER) ?? []) lines.otherArbitrary.push(at);
     for (const _ of line.match(LEGACY) ?? []) lines.legacyScale.push(at);
+    for (const _ of line.match(DEFAULT_SCALE) ?? []) lines.defaultScale.push(at);
     for (const _ of line.match(INLINE) ?? []) lines.inlineFont.push(at);
   });
   const counts: Counts = {};
@@ -148,7 +173,14 @@ function scanAll(): Record<string, Finding> {
   return result;
 }
 
-const METRICS: Metric[] = ['size', 'sub12', 'otherArbitrary', 'legacyScale', 'inlineFont'];
+const METRICS: Metric[] = [
+  'size',
+  'sub12',
+  'otherArbitrary',
+  'legacyScale',
+  'defaultScale',
+  'inlineFont',
+];
 
 describe('typography ratchet (RESPONSIVE-FOUNDATION.md)', () => {
   const current = scanAll();
@@ -225,5 +257,9 @@ describe('typography ratchet (RESPONSIVE-FOUNDATION.md)', () => {
     expect(minPx('text-[length:var(--x)]')).toBeNull();
     expect('text-[#fff] text-[hsl(var(--a))]'.match(SIZE)).toBeNull();
     expect('sm:text-h2 text-brand-d2 text-title-case'.match(LEGACY)).toEqual(['text-h2']);
+    expect('md:text-sm text-2xl text-sm-foo text-brand-ui'.match(DEFAULT_SCALE)).toEqual([
+      'text-sm',
+      'text-2xl',
+    ]);
   });
 });

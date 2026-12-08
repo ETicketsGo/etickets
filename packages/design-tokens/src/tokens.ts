@@ -58,97 +58,55 @@ export const radius = {
   full: '9999px',
 } as const;
 
-/**
- * @deprecated The LEGACY type scale. New code uses `brandTypeScale` (`text-brand-*`), the one
- * scale for every surface (docs/design/RESPONSIVE-FOUNDATION.md). This scale stays defined, and
- * renders exactly as before, until no screen uses it: the consoles still do in about a thousand
- * places, and typography-guard.test.ts stops that number growing while they move across. It is
- * also fluid over a different range (360-640px) from the brand scale (390-1280px), which is part
- * of why a console heading and a storefront heading never quite agree.
- *
- * Type scale — Inter. Large and comfortable on a desktop, and sized for the screen on a phone.
- *
- * ── WHY THE HEADINGS ARE FLUID AND THE READING SIZES ARE NOT ───────────────────────
- * Every size here used to be one fixed number, so a page heading was 32px on a 1280px desktop
- * and 32px on a 411px phone. A heading that takes a third of the width of the screen it is on
- * is not emphasis, it is an obstacle - measured on the installed app, "Browse events" alone
- * pushed the first result most of a screen down.
- *
- * Each display size is now `clamp(min, a·rem + b·vw, max)`, and the middle term is tuned so it
- * reaches `max` at EXACTLY 640px. At and above the `sm` breakpoint the computed value is the
- * same number it has always been, so every desktop and tablet rendering is unchanged to the
- * pixel; below it the heading scales down with the viewport.
- *
- * `body`, `caption` and `button` are deliberately fixed. They are what somebody READS, 16px is
- * already the floor for comfortable reading, and shrinking running text on a small screen is
- * how a phone ends up needing a pinch-zoom. The complaint was never that the text was too big -
- * it was that the headings were.
- *
- * The preferred term keeps a `rem` component rather than being pure `vw`, so the scale still
- * responds to the reader's own font-size setting (WCAG 1.4.4).
- */
+/** A Tailwind font size: the size, then its line height, letter spacing and default weight. */
 type FontSizeValue = [string, { lineHeight?: string; letterSpacing?: string; fontWeight?: string }];
-export const typeScale: Record<string, FontSizeValue> = {
-  // 30px at 360px wide → 48px from 640px up (was a flat 48px).
-  hero: [
-    'clamp(1.875rem, 0.4286rem + 6.4286vw, 3rem)',
-    { lineHeight: '1.05', letterSpacing: '-0.02em', fontWeight: '700' },
-  ],
-  // 27px → 40px.
-  h1: [
-    'clamp(1.6875rem, 0.6429rem + 4.6429vw, 2.5rem)',
-    { lineHeight: '1.1', letterSpacing: '-0.02em', fontWeight: '700' },
-  ],
-  // 23px → 32px. This is the one page headings use, and the one that was reported.
-  h2: [
-    'clamp(1.4375rem, 0.7143rem + 3.2143vw, 2rem)',
-    { lineHeight: '1.15', letterSpacing: '-0.015em', fontWeight: '650' },
-  ],
-  // 19px → 24px.
-  h3: [
-    'clamp(1.1875rem, 0.7857rem + 1.7857vw, 1.5rem)',
-    { lineHeight: '1.25', letterSpacing: '-0.01em', fontWeight: '600' },
-  ],
-  // 17px → 20px.
-  title: [
-    'clamp(1.0625rem, 0.8214rem + 1.0714vw, 1.25rem)',
-    { lineHeight: '1.35', letterSpacing: '-0.005em', fontWeight: '600' },
-  ],
-  body: ['1rem', { lineHeight: '1.6' }],
-  caption: ['0.8125rem', { lineHeight: '1.45' }],
-  button: ['0.9375rem', { lineHeight: '1', letterSpacing: '0.005em', fontWeight: '600' }],
 
-  /*
-    ── THE CONSOLE SCALE: 30 / 24 / 20 / 16 / 14 / 13 / 12 ───────────────────────────
-    DESIGN-DIRECTION's scale for the organizer and admin consoles. 20, 16 and 13 are `title`,
-    `body` and `caption` above; these are the four it adds. `display` and `headline` are set in
-    the display face (`font-display`) by the components that use them: Bricolage Grotesque in the
-    organizer console (console-bridge.css), Plus Jakarta Sans in admin until phase 1 moves it.
-    A size here does not choose a face, so a page that wants Inter at 24px can still have it.
-  */
-  // Page titles and the big number in a stat card: 24px on a 360px phone, 30px from 640px.
-  display: [
-    'clamp(1.5rem, 1.0179rem + 2.1429vw, 1.875rem)',
-    { lineHeight: '1.2', letterSpacing: '-0.02em', fontWeight: '700' },
-  ],
-  // A section or card heading that leads a page region: 20px -> 24px.
-  headline: [
-    'clamp(1.25rem, 0.9286rem + 1.4286vw, 1.5rem)',
-    { lineHeight: '1.3', letterSpacing: '-0.01em', fontWeight: '650' },
-  ],
-  // Dense interface text: nav items, table cells, menu items, field text.
-  ui: ['0.875rem', { lineHeight: '1.45' }],
-  // Labels, pills, table headers and the sidebar's group headings.
-  micro: ['0.75rem', { lineHeight: '1.35' }],
-};
-
+/**
+ * The page frame's breakpoints, in `em`, which every app's `sm:` ... `2xl:` use.
+ *
+ * In a media query `1em` is the reader's default text size, not the page's. At the usual 16px
+ * these are exactly 640 / 768 / 1024 / 1280 / 1536px, so nothing moves. A reader who sets 200%
+ * text gets the phone arrangement up to 1279px and the desktop one from 2048px, because that is
+ * where their text fits: in `px` the desktop header kept its one row while its words doubled,
+ * and the page scrolled sideways (WCAG 1.4.4, RESPONSIVE-FOUNDATION.md finding 5).
+ * Code that checks a width in script uses `layoutWidth()` from web-kit, which answers in the
+ * same terms. `breakpointPx` keeps the 16px equivalents for tests and docs.
+ */
 export const breakpoints = {
-  sm: '640px',
-  md: '768px',
-  lg: '1024px',
-  xl: '1280px',
-  '2xl': '1536px',
+  sm: '40em',
+  md: '48em',
+  lg: '64em',
+  xl: '80em',
+  '2xl': '96em',
 } as const;
+
+export const breakpointPx = { sm: 640, md: 768, lg: 1024, xl: 1280, '2xl': 1536 } as const;
+
+/**
+ * Fallback faces for Indian scripts, in the order a device is likely to have them: Android and
+ * ChromeOS ship Noto, Windows ships Nirmala UI, Apple ships Kohinoor and the Sangam family.
+ * None of the brand faces draws Devanagari, Telugu, Tamil, Kannada, Malayalam, Bengali or
+ * Gujarati; today a title in one of them falls through to whatever the browser picks.
+ *
+ * Applied (2026-12-08) at the end of every stack, just before the generic family. A browser
+ * picks a face per character, so Latin text still renders in Inter or Bricolage and only an
+ * Indian-script character falls through to the first of these the device has, rather than to
+ * whatever default it happens to pick (on Windows, a serif in some browsers).
+ */
+export const indicFontFallback = [
+  'Noto Sans Devanagari',
+  'Noto Sans Telugu',
+  'Noto Sans Tamil',
+  'Noto Sans Kannada',
+  'Noto Sans Malayalam',
+  'Noto Sans Bengali',
+  'Noto Sans Gujarati',
+  'Nirmala UI',
+  'Kohinoor Devanagari',
+  'Devanagari Sangam MN',
+  'Telugu Sangam MN',
+  'Tamil Sangam MN',
+] as const;
 
 export const fontFamily = {
   sans: [
@@ -159,6 +117,7 @@ export const fontFamily = {
     'Roboto',
     'Helvetica Neue',
     'Arial',
+    ...indicFontFallback,
     'sans-serif',
   ],
 } as const;
@@ -179,31 +138,6 @@ function cssFontList(list: readonly string[]): string {
  * declaration invalid and drop the page to the browser's serif. With the fallback it names Inter.
  */
 export const fontStackText = cssFontList(['var(--font-inter, Inter)', ...fontFamily.sans]);
-
-/**
- * Fallback faces for Indian scripts, in the order a device is likely to have them: Android and
- * ChromeOS ship Noto, Windows ships Nirmala UI, Apple ships Kohinoor and the Sangam family.
- * None of the brand faces draws Devanagari, Telugu, Tamil, Kannada, Malayalam, Bengali or
- * Gujarati; today a title in one of them falls through to whatever the browser picks.
- *
- * Defined here, NOT yet applied: adding it to `fontStackText` changes how any Indian-script
- * text renders, which is a visible change and belongs to a reviewed phase with screenshots
- * (docs/design/RESPONSIVE-FOUNDATION.md, phase 3).
- */
-export const indicFontFallback = [
-  'Noto Sans Devanagari',
-  'Noto Sans Telugu',
-  'Noto Sans Tamil',
-  'Noto Sans Kannada',
-  'Noto Sans Malayalam',
-  'Noto Sans Bengali',
-  'Noto Sans Gujarati',
-  'Nirmala UI',
-  'Kohinoor Devanagari',
-  'Devanagari Sangam MN',
-  'Telugu Sangam MN',
-  'Tamil Sangam MN',
-] as const;
 
 /**
  * ── THE FLUID RANGE ────────────────────────────────────────────────────────────────
@@ -308,11 +242,11 @@ export function isAccentTheme(value: string | null | undefined): value is Accent
  * (`font-brand-display`) for headlines, event titles and a console page title; Inter
  * (`font-brand-text`) for everything a person reads, every label and every number.
  *
- * Named `brand-*` so none of it collides with the scale above, which every existing screen
- * still uses. Headlines are fluid like the scale above (they reach their maximum at 1280px
- * rather than 640px, because a storefront hero is meant to grow on a desktop, and are at their
- * minimum at 390px, the common phone width); reading sizes are fixed. Weights are part of
- * each size so a slice cannot drift into a 500 headline.
+ * THE ONLY TYPE SCALE, for the storefront and both consoles alike (2026-12-08: the console
+ * scale and Tailwind's own sizes were retired; the preset defines nothing else). Headlines are
+ * fluid between 390px and 1280px (`fluidSize`), in rem, so they also follow the reader's text
+ * size; reading sizes are fixed. Weights are part of each size so a slice cannot drift into a
+ * 500 headline; an explicit `font-*` class still wins where a context needs another weight.
  */
 export const brandTypeScale: Record<string, FontSizeValue> = {
   // Storefront hero line, display face: 40px on a phone, 80px from 1280px.
@@ -342,6 +276,12 @@ export const brandTypeScale: Record<string, FontSizeValue> = {
     'clamp(1.5rem, 1.39rem + 0.45vw, 1.75rem)',
     { lineHeight: '1.15', letterSpacing: '-0.015em', fontWeight: '650' },
   ],
+  // A panel or section title in a console, in the text face: 17px -> 20px. What the retired
+  // console scale called `title`; a console section is smaller than a storefront `d3`.
+  'brand-title': [
+    fluidSize(17, 20),
+    { lineHeight: '1.35', letterSpacing: '-0.005em', fontWeight: '600' },
+  ],
   // Text face from here down.
   'brand-lead': ['1.125rem', { lineHeight: '1.55' }],
   'brand-body': ['1rem', { lineHeight: '1.6' }],
@@ -356,6 +296,9 @@ export const brandTypeScale: Record<string, FontSizeValue> = {
   // A badge's word or a count: a content rating, a language, the number on a bell. The floor
   // for any text, and only ever a word or two: a sentence is never this small.
   'brand-badge': ['0.75rem', { lineHeight: '1', letterSpacing: '0.02em', fontWeight: '600' }],
+  // A field's label, a pill's word, a table header in a dense console table: 12px at the
+  // weight the context gives it. What the retired console scale called `micro`.
+  'brand-label': ['0.75rem', { lineHeight: '1.35' }],
   // Section labels and table headers. Set with `uppercase`; never smaller than 12px.
   'brand-eyebrow': ['0.75rem', { lineHeight: '1.2', letterSpacing: '0.08em', fontWeight: '600' }],
   // Money and counts that ARE the content: a stat, a balance, a total. Always `tabular-nums`.

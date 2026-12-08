@@ -5,11 +5,16 @@ import tailwindcss from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 import preset from './tailwind-preset';
 import {
+  brandFontFamily,
   brandTypeScale,
+  breakpointPx,
+  breakpoints,
   FLUID_MAX_VIEWPORT_PX,
   FLUID_MIN_VIEWPORT_PX,
   fluidSize,
+  fontFamily,
   fontStackText,
+  indicFontFallback,
   layoutSpace,
 } from './tokens';
 
@@ -129,5 +134,42 @@ describe('the preset', () => {
     expect(css).toContain('padding-left: var(--space-gutter)');
     expect(css).toContain('padding-top: var(--space-section)');
     expect(await build('<p class="text-brand-body"></p>')).not.toContain('@container');
+  });
+
+  it('is the one type scale: no console scale, no Tailwind sizes', async () => {
+    expect(Object.keys(preset.theme?.fontSize ?? {}).sort()).toEqual(
+      Object.keys(brandTypeScale).sort(),
+    );
+    const css = await build('<p class="text-sm text-xs text-caption text-h2 text-brand-ui"></p>');
+    expect(css).toContain('.text-brand-ui');
+    expect(css).not.toMatch(/\.text-(sm|xs|caption|h2)/);
+  });
+
+  it('puts the page-frame breakpoints in em, so 200% text moves the layout', async () => {
+    const css = await build('<p class="md:hidden lg:flex"></p>');
+    expect(css).toContain('@media (min-width: 48em)');
+    expect(css).toContain('@media (min-width: 64em)');
+    expect(css).not.toMatch(/min-width: \d+px/);
+  });
+});
+
+describe('breakpoints', () => {
+  it('are the familiar px widths at the usual 16px text size', () => {
+    for (const [k, em] of Object.entries(breakpoints)) {
+      expect(parseFloat(em) * 16).toBe(breakpointPx[k as keyof typeof breakpointPx]);
+      expect(em.endsWith('em')).toBe(true);
+    }
+  });
+});
+
+describe('Indian scripts', () => {
+  it('every stack reaches an Indian-script face before the generic family', () => {
+    for (const stack of [fontFamily.sans, brandFontFamily.display, brandFontFamily.text]) {
+      const list = [...stack] as string[];
+      expect(list.at(-1)).toBe('sans-serif');
+      for (const face of indicFontFallback) expect(list).toContain(face);
+      expect(list.indexOf('Noto Sans Devanagari')).toBeGreaterThan(list.indexOf('Arial'));
+    }
+    expect(fontStackText).toContain("'Nirmala UI'");
   });
 });
