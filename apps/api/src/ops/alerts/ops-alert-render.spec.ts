@@ -69,7 +69,7 @@ describe('Staff Access Granted', () => {
   const out = render(granted(), { subject: asha, actor: owner });
 
   it('has the subject and title the owner asked for', () => {
-    expect(out.subject).toBe('[ETicketsGo Production] Staff Access Granted');
+    expect(out.subject).toBe('[ETicketsGo PRODUCTION] Staff Access Granted');
     expect(out.body.split('\n')[0]).toBe('Staff Access Granted');
     expect(out.html).toContain('Staff Access Granted');
     expect(out.html).toContain('Security alert - Production');
@@ -126,7 +126,7 @@ describe('every staff-access change has its own title', () => {
     ['USER_REINSTATED', 'Staff Account Reinstated'],
   ])('%s -> %s', (action, title) => {
     const alert = adminAccessChangedAlert({ action, actorUserId: 'a', targetUserId: 'b' });
-    expect(render(alert).subject).toBe(`[ETicketsGo Production] ${title}`);
+    expect(render(alert).subject).toBe(`[ETicketsGo PRODUCTION] ${title}`);
   });
 
   it('shows the duties added and removed by name', () => {
@@ -209,7 +209,7 @@ describe('every alert kind', () => {
       facts: { bookingId: 'b_1', amountMinor: 500, state: 'X' },
       where: 'Look here.',
     });
-    expect(out.subject).toMatch(/^\[ETicketsGo Production\] [A-Z][A-Za-z -]+/);
+    expect(out.subject).toMatch(/^\[ETicketsGo PRODUCTION\] [A-Z][A-Za-z -]+/);
     expect(out.subject).not.toContain(kind);
     expect(out.body).toMatch(/(Critical|High|Medium|Information) severity\. /);
     expect(out.body).toContain('- Booking id: b_1');
@@ -352,8 +352,8 @@ describe('OpsAlertService names staff, and only staff', () => {
     expect(sent[0].body).toContain('- Staff member: Asha Rao');
     expect(sent[0].body).toContain('- Changed by: Srini Owner (owner@eticketsgo.test)');
     expect(sent[0].html).toContain('Asha Rao');
-    expect(logged.join('\n')).toContain('Staff Access Granted');
-    expect(logged.join('\n')).not.toMatch(/Asha Rao|@eticketsgo\.test/);
+    expect(logged.join('[ETicketsGo PRODUCTION]')).toContain('Staff Access Granted');
+    expect(logged.join('[ETicketsGo PRODUCTION]')).not.toMatch(/Asha Rao|@eticketsgo\.test/);
   });
 
   it('reads again for the duties granted in the same step', async () => {
@@ -393,13 +393,13 @@ describe('OpsAlertService names staff, and only staff', () => {
     const { service, sent, calls } = make({ cust_1: staffRow({ roles: ['CUSTOMER'] }) });
     await service.notify(refreshTokenReuseAlert({ userId: 'cust_1' }));
     expect(calls).toEqual([]);
-    expect(sent[0].subject).toBe('[ETicketsGo Production] Possible Stolen Session');
+    expect(sent[0].subject).toBe('[ETicketsGo PRODUCTION] Possible Stolen Session');
   });
 
   it('names the locked staff account in an MFA lockout', async () => {
     const { service, sent } = make({ staff_1: staffRow() });
     await service.notify(adminMfaLockoutAlert({ userId: 'staff_1', minutes: 15 }));
-    expect(sent[0].subject).toBe('[ETicketsGo Production] Staff Account Locked');
+    expect(sent[0].subject).toBe('[ETicketsGo PRODUCTION] Staff Account Locked');
     expect(sent[0].body).toContain('- Staff member: Asha Rao');
     expect(sent[0].body).toContain('- Locked minutes: 15');
   });

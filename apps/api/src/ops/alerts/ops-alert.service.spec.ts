@@ -210,7 +210,7 @@ describe('OpsAlertService - configured', () => {
     expect(result).toEqual({ raised: true, count: 1, delivered: 2, messageIds: [null, null] });
     expect(sent.map((s) => s.toEmail)).toEqual(['ops@eticketsgo.test', 'oncall@eticketsgo.test']);
     const [msg] = sent;
-    expect(msg.subject).toBe('[ETicketsGo Production] Payment Webhook Rejected (Razorpay)');
+    expect(msg.subject).toBe('[ETicketsGo PRODUCTION] Payment Webhook Rejected (Razorpay)');
     expect(msg.body).toContain('Critical severity. Action required now.');
     expect(msg.body).toContain(
       'What happened: razorpay webhook rejected: signature did not verify',

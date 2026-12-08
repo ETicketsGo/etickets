@@ -162,9 +162,10 @@ Low = tidiness.
 
 ## 6. Ops and security alerts (#749)
 
-- **Subject:** `[ETicketsGo <Environment>] <Title>`, e.g. `[ETicketsGo Production] Staff Access
-Granted`. Environment as a word (Production, UAT, QA, Local). Note for inbox filters: the prefix
-  was `[ETicketsGo PRODUCTION]` before.
+- **Subject:** `[ETicketsGo <APP_ENV>] <Title>`, e.g. `[ETicketsGo PRODUCTION] Staff Access
+Granted`. The prefix keeps APP_ENV exactly as configured, as it always has, so existing inbox
+  filters keep matching (owner decision 2026-12-08). The body names the environment as a word
+  (Production, UAT, QA, Local).
 - **Body:** eyebrow "<Category> alert - <Environment>", the title, a notice with severity and when
   to act ("High severity. Action required only if this was not expected."), the details, "What to do",
   a button to the right console page, then the technical reference (alert type, audit action,

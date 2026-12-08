@@ -449,7 +449,9 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
   const title = redact(alert.title ?? copy.title);
   const env = environmentName(redact(input.appEnv));
   const severity = SEVERITY_WORDS[copy.severity];
-  const subject = `[ETicketsGo ${env}] ${title}`;
+  // The subject keeps APP_ENV exactly as configured ("[ETicketsGo PRODUCTION]"), as it always
+  // has: inbox filters match on it. The body says the environment the way a person does.
+  const subject = `[ETicketsGo ${redact(input.appEnv)}] ${title}`;
   const summary = redact(alert.summary);
   const when = alertTimeLine(at);
 
