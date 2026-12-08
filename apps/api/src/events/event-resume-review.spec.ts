@@ -218,8 +218,8 @@ describe('resuming a paused event', () => {
         reviewKind: 'RESUME_WITH_CHANGES',
         previousStatus: 'PAUSED',
       }),
-      // One email per admin per revision, however often the same content is sent.
-      { intentKey: expect.stringMatching(/^event-review:ev-1:[0-9a-f]+$/) },
+      // One email per admin per revision and review round, however often the same content is sent.
+      { intentKey: expect.stringMatching(/^event-review:ev-1:[0-9a-f]+:[\w-]+$/) },
     );
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({

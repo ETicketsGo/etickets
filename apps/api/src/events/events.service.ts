@@ -257,8 +257,14 @@ export class EventsService {
 
   /**
    * What the reviewers are told about a submission: the event, the organizer, the kind of
-   * review, and what changed. One revision is announced once per admin (`intentKey`), so a
-   * repeated submit or resume of the same content never sends a second email.
+   * review, and what changed. One revision is announced once per admin per review round
+   * (`intentKey`), so a repeated submit or resume of the same content never sends a second
+   * email.
+   *
+   * The round is the last decision. Keyed on the revision alone, an organizer who was rejected
+   * and sent the same version back (to argue the case rather than change it) paged nobody:
+   * the key matched the first submission's, the notice was dropped as a duplicate, and the
+   * event sat under review unannounced (QA, 2026-12-08).
    */
   private async notifyReviewers(input: {
     eventId: string;
@@ -273,6 +279,21 @@ export class EventsService {
     const details = await this.moderation
       .notificationDetails(input.eventId, input.kind, input.previousStatus, input.revision)
       .catch(() => null);
+    let round = 'first';
+    try {
+      const lastDecision = await this.prisma.auditLog.findFirst({
+        where: {
+          entityType: 'Event',
+          entityId: input.eventId,
+          action: { in: ['EVENT_APPROVED', 'EVENT_REJECTED', 'EVENT_AUTO_APPROVED'] },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      });
+      if (lastDecision?.id) round = lastDecision.id;
+    } catch {
+      // Without the round the key is still per revision: at worst a notice is deduplicated.
+    }
     await this.audience.notifyAdmins(
       NotificationType.EVENT_SUBMITTED,
       {
@@ -284,7 +305,7 @@ export class EventsService {
         ...(details ?? { reviewKind: input.kind, previousStatus: input.previousStatus }),
         ...this.reviewLinks(input.eventId, input.organizationId),
       },
-      { intentKey: `event-review:${input.eventId}:${input.revision}` },
+      { intentKey: `event-review:${input.eventId}:${input.revision}:${round}` },
     );
   }
 
