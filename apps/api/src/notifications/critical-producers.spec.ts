@@ -70,6 +70,9 @@ const NOT_PRODUCERS = new Set(
     // The India DLT SMS wording: it names types to say which registered text each one uses.
     // It is handed a message that is already being sent; it has no way to send one.
     'notifications/templates/dlt-sms-templates.ts',
+    // The notification catalog: it DESCRIBES every type (purpose, recipients, privacy) and
+    // sends none of them.
+    'notifications/catalog/notification-catalog.ts',
   ].map((p) => p.replace(/\//g, require('node:path').sep)),
 );
 
