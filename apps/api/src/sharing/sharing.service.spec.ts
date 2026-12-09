@@ -130,6 +130,18 @@ describe('SharingService', () => {
       expect(String(created[0].tokenHash)).not.toBe(res.token); // hashed at rest
     });
 
+    it('names the event in the share email', async () => {
+      const { svc, notifications } = setup();
+      await svc.createShare(OWNER, 'TICKET', 'tk1', {
+        permission: 'VIEW',
+        expiry: '24h',
+        email: 'friend@e.test',
+      });
+      expect((notifications.send as jest.Mock).mock.calls[0][0].payload).toMatchObject({
+        eventTitle: 'DevConf India 2026',
+      });
+    });
+
     it('puts the link on the customer site, not on the first CORS origin', async () => {
       /*
         The owner's report, exactly as QA is configured. CORS_ORIGINS lists the Railway host

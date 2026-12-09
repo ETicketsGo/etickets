@@ -28,6 +28,18 @@ export interface EmailPanel {
   technical: EmailRow[];
 }
 
+/** Dispute reason codes the provider sends that have words in the catalogue. */
+const DISPUTE_REASONS = [
+  'fraudulent',
+  'product_not_received',
+  'product_unacceptable',
+  'duplicate',
+  'credit_not_processed',
+  'unrecognized',
+  'subscription_canceled',
+  'general',
+];
+
 type PanelBuilder = (locale: Locale, p: Payload) => EmailPanel;
 
 function text(p: Payload, key: string): string {
@@ -152,18 +164,25 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
   },
 
   /*
-    The producer sends the NEW time only (`startsAt`); it does not carry the time it replaced,
-    so there is no "was" row. The row says "New time" so nobody reads it as the whole story.
+    The producer sends the new time (`startsAt`) and the time it replaced (`previousStartsAt`),
+    both in the show's zone. A message queued before the producer sent the old time has no
+    "was" row and keeps the single "New time" row.
   */
-  [NotificationType.SHOW_CHANGED]: (l, p) =>
-    panel(
+  [NotificationType.SHOW_CHANGED]: (l, p) => {
+    const was = text(p, 'previousStartsAt')
+      ? whenValue(l, { ...p, startsAt: p.previousStartsAt })
+      : '';
+    return panel(
       [t(l, 'emails.leads.SHOW_CHANGED')],
       rowsOf(
         row(l, 'eventTitle', eventTitle(p)),
-        row(l, 'newTime', when(l, p)),
+        ...(was
+          ? [row(l, 'wasTime', was), row(l, 'nowTime', when(l, p))]
+          : [row(l, 'newTime', when(l, p))]),
         row(l, 'reference', text(p, 'reference')),
       ),
-    ),
+    );
+  },
 
   [NotificationType.REFUND_REQUESTED]: (l, p) =>
     panel(
@@ -188,14 +207,21 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
             ? 'emails.leads.REFUND_COMPLETED.processing'
             : 'emails.leads.REFUND_COMPLETED.completed',
         ),
+        // The refund that ended the booking says so: this is the buyer's one email about it.
+        ...(p.bookingEnded === true ? [t(l, 'emails.leads.REFUND_COMPLETED.bookingEnded')] : []),
       ],
-      rowsOf(row(l, 'reference', text(p, 'reference')), row(l, 'refundAmount', amount(l, p))),
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'reference', text(p, 'reference')),
+        row(l, 'refundAmount', amount(l, p)),
+      ),
       rowsOf(row(l, 'refundReference', text(p, 'refundId'))),
     ),
 
   /*
-    No "when": this producer sends a start time and no time zone, and a time with no zone is
-    exactly the ambiguity the other messages were built to avoid.
+    The "when" row needs the venue's time zone, which this producer now sends. A message queued
+    without one leaves the row out: a time with no zone is exactly the ambiguity the other
+    messages were built to avoid.
   */
   [NotificationType.LATE_PAYMENT_UPDATE]: (l, p) => {
     const raw = text(p, 'stage');
@@ -217,6 +243,7 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       ],
       rowsOf(
         row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'when', text(p, 'timeZone') ? when(l, p) : ''),
         row(l, 'amount', amount(l, p)),
         row(l, 'refundReference', refundId),
       ),
@@ -241,14 +268,30 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     const ref = text(p, 'ref');
     return panel(
       [t(l, 'emails.leads.ATTENDEE_INVITED')],
-      rowsOf(row(l, 'reference', ref && ref !== text(p, 'ticketId') ? ref : '')),
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'reference', ref && ref !== text(p, 'ticketId') ? ref : ''),
+      ),
     );
   },
 
   [NotificationType.ATTENDEE_ACCEPTED]: (l, p) =>
     panel(
       [t(l, 'emails.leads.ATTENDEE_ACCEPTED')],
-      rowsOf(row(l, 'attendee', text(p, 'attendee'))),
+      rowsOf(row(l, 'eventTitle', eventTitle(p)), row(l, 'attendee', text(p, 'attendee'))),
+    ),
+
+  [NotificationType.ATTENDEE_DECLINED]: (l, p) =>
+    panel([t(l, 'emails.leads.ATTENDEE_DECLINED')], rowsOf(row(l, 'eventTitle', eventTitle(p)))),
+
+  [NotificationType.SHARE_CREATED]: (l, p) =>
+    panel(
+      [
+        t(l, 'emails.leads.SHARE_CREATED', {
+          permission: text(p, 'permission').toLowerCase() || 'view',
+        }),
+      ],
+      rowsOf(row(l, 'eventTitle', eventTitle(p))),
     ),
 
   [NotificationType.ORGANIZATION_REGISTERED]: (l, p) =>
@@ -459,14 +502,22 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
   [NotificationType.SETTLEMENT_RELEASED]: (l, p) =>
     panel(
       [t(l, 'emails.leads.SETTLEMENT_RELEASED')],
-      rowsOf(row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p))),
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p)),
+      ),
     ),
 
   [NotificationType.TRANSFER_FAILED]: (l, p) => {
     const known = transferFailureReason(l, p).trim();
     return panel(
       [t(l, 'emails.leads.TRANSFER_FAILED')],
-      rowsOf(row(l, 'why', known)),
+      rowsOf(
+        row(l, 'organizationName', text(p, 'organizationName')),
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'settlementAmount', text(p, 'currency') === '' ? '' : amount(l, p)),
+        row(l, 'why', known),
+      ),
       // A code we have no words for is shown as the investigator's reference, not as prose.
       rowsOf(
         row(l, 'settlement', text(p, 'settlementId')),
@@ -475,9 +526,44 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     );
   },
 
-  [NotificationType.PAYMENT_DISPUTE_OPENED]: (l, p) =>
-    panel([], [], rowsOf(row(l, 'dispute', text(p, 'disputeId')))),
+  /*
+    Staff only. Money, booking and event; the reason is the provider's own category. The payload
+    carries nothing about the cardholder and none is shown.
+  */
+  [NotificationType.PAYMENT_DISPUTE_OPENED]: (l, p) => {
+    const code = text(p, 'reason').toLowerCase();
+    const known = /^[a-z_]+$/.test(code) && DISPUTE_REASONS.includes(code);
+    return panel(
+      [t(l, 'emails.leads.PAYMENT_DISPUTE_OPENED')],
+      rowsOf(
+        row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p)),
+        row(l, 'reference', text(p, 'reference')),
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'reason', known ? t(l, `emails.disputeReason.${code}`) : ''),
+      ),
+      rowsOf(row(l, 'dispute', text(p, 'disputeId'))),
+    );
+  },
+
+  // The outcome, money, booking and event. Never anything about the cardholder.
+  [NotificationType.PAYMENT_DISPUTE_CLOSED]: (l, p) => {
+    const outcome = text(p, 'outcome');
+    const known = (DISPUTE_OUTCOMES as readonly string[]).includes(outcome);
+    return panel(
+      [t(l, 'emails.leads.PAYMENT_DISPUTE_CLOSED')],
+      rowsOf(
+        row(l, 'outcome', known ? t(l, `emails.disputeOutcome.${outcome}`) : ''),
+        row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p)),
+        row(l, 'reference', text(p, 'reference')),
+        row(l, 'eventTitle', eventTitle(p)),
+      ),
+      rowsOf(row(l, 'dispute', text(p, 'disputeId'))),
+    );
+  },
 };
+
+/** The dispute outcomes with wording; anything else shows no outcome row rather than a code. */
+const DISPUTE_OUTCOMES = ['WON', 'LOST', 'WARNING_CLOSED'] as const;
 
 /** The panel for a type, or null where the type shows its sentence. */
 export function emailPanel(type: NotificationType, locale: Locale, p: Payload): EmailPanel | null {

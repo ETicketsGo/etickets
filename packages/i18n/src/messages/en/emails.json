@@ -9,6 +9,16 @@
     "subject": "Payment failed",
     "body": "Your payment{amount}{forEvent}{when} did not go through. We did not issue any tickets.{reason}{retry} If your bank shows a charge for this attempt, it will be reversed automatically."
   },
+  "disputeReason": {
+    "fraudulent": "Fraud claimed",
+    "product_not_received": "Product not received",
+    "product_unacceptable": "Product not as described",
+    "duplicate": "Charged twice",
+    "credit_not_processed": "Credit not processed",
+    "unrecognized": "Charge not recognized",
+    "subscription_canceled": "Subscription cancelled",
+    "general": "General"
+  },
   "paymentFailureReason": {
     "INTERNATIONAL_CARD_NOT_ACCEPTED": " The card was issued outside India, and international cards are not accepted for this payment. Use a card issued in India or another payment method.",
     "CARD_DECLINED": " Your bank declined the card.",
@@ -306,7 +316,8 @@
     "payoutReference": " with bank reference {reference}",
     "payoutMethod": " by {method}",
     "externalPayoutReference": " (reference {reference})",
-    "days": "{count, plural, one {# day} other {# days}}"
+    "days": "{count, plural, one {# day} other {# days}}",
+    "anAdministrator": "An administrator"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -339,6 +350,8 @@
     "reason": "Reason",
     "attendee": "Attendee",
     "newTime": "New time",
+    "wasTime": "Was",
+    "nowTime": "Now",
     "refundAmount": "Refund amount",
     "refundReference": "Refund reference",
     "heldUntil": "Seats held until",
@@ -374,7 +387,9 @@
     "restoredVersion": "Restored from version",
     "settlement": "Settlement",
     "dispute": "Dispute",
-    "detail": "Detail"
+    "detail": "Detail",
+    "settlementAmount": "Settlement amount",
+    "outcome": "Outcome"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -401,8 +416,8 @@
     "technicalTitle": "Reference"
   },
   "leads": {
-    "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
-    "EVENT_REMINDER": "Your show is coming up.",
+    "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details. Show the QR code on your tickets at the door.",
+    "EVENT_REMINDER": "Your show is coming up. Have the QR code on your tickets ready at the door.",
     "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it.",
     "EVENT_SUBMITTED_CHANGES": "An approved event was changed and sent back for review. It stays off sale until you approve the changes.",
     "EVENT_SUBMITTED_RESUME": "A paused event is asking to go back on sale. Nothing a reviewer checks has changed since it was approved.",
@@ -422,14 +437,15 @@
       "cash": "We are sorry. This show has been cancelled and your booking is no longer valid. You paid in cash at the counter. The box office at the venue will give your money back in cash. Show your booking reference at the box office.",
       "organizerCash": "A show has been cancelled. This booking was paid in cash at the counter and the buyer gave no email, so this message comes to you. Give the money back in cash at the counter. Then open Counter and select Mark as given back."
     },
-    "SHOW_CHANGED": "The time of your show has changed. Your booking is still valid.",
+    "SHOW_CHANGED": "The time of your show has changed. Your booking is still valid and your tickets still work, so you do not need to do anything.",
     "REFUND_REQUESTED": {
       "main": "A refund was requested for your booking. Nothing has been decided yet and no money has moved. The organizer reviews the request and you will be told the outcome. If you did not ask for this, contact the organizer before it is approved: whoever has the link to your tickets was able to make this request.",
       "showCancelled": "Your show was cancelled, so a refund has been opened for your booking. You do not need to do anything. The organizer approves it, and you will be told when the money is on its way."
     },
     "REFUND_COMPLETED": {
       "completed": "Your refund has been completed. It usually reaches your account within a few working days.",
-      "processing": "We have sent your refund to your bank. Your bank is now processing it. It usually reaches your account within 5 to 7 working days."
+      "processing": "We have sent your refund to your bank. Your bank is now processing it. It usually reaches your account within 5 to 7 working days.",
+      "bookingEnded": "Your booking is now cancelled, and its tickets can no longer be used."
     },
     "LATE_PAYMENT_UPDATE": {
       "RECEIVED": "Your payment reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you as soon as the refund is on its way. You do not need to do anything.",
@@ -439,13 +455,15 @@
       "traceHint": "Give your bank the refund reference below.",
       "quoteHint": "Quote the refund reference below when you write to us."
     },
-    "TICKET_CHECKED_IN": "A ticket was checked in at the door.",
+    "TICKET_CHECKED_IN": "A ticket was checked in at the door. You do not need to do anything.",
     "ATTENDEE_INVITED": "You have been invited to claim a ticket. Open the invitation to accept it into your wallet.",
-    "ATTENDEE_ACCEPTED": "A ticket you shared has been claimed.",
+    "ATTENDEE_ACCEPTED": "A ticket you shared has been claimed. You do not need to do anything.",
+    "ATTENDEE_DECLINED": "An invitation for your ticket was declined. The ticket is still yours, and you can invite someone else from your account.",
+    "SHARE_CREATED": "You have been sent {permission} access to a ticket. Open the link to view it.",
     "ORGANIZATION_REGISTERED": "An organizer has registered and is waiting for review. We send at most one of these emails an hour, so others may be waiting too. An organizer cannot sell tickets until an admin approves them. Open the review queue to see everyone who is waiting.",
     "ORGANIZATION_APPROVED": "Your organization has been approved and can now sell tickets. Open the organizer console to add your venues and events.",
     "ORGANIZATION_REJECTED": "Your organization has not been approved. Contact support if you would like to discuss it.",
-    "EVENT_APPROVED": "Your event has been approved and is now published.",
+    "EVENT_APPROVED": "Your event has been approved and is now published. Open the organizer console to see it.",
     "EVENT_REJECTED": "Your event was not approved. Make the changes and submit it again.",
     "EVENT_NOT_SELLABLE": "Customers can find this event and are turned away at checkout. Open the event in your organizer console to fix it.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo paused this event, so tickets are not on sale. Tickets already sold stay valid. Fix what the reason names, then write to ETicketsGo support from Help & support in your organizer console and ask for sales to start again. Only ETicketsGo can lift this pause.",
@@ -485,7 +503,9 @@
     },
     "TEAM_INVITATION": "You have been invited to join a team on ETicketsGo. To accept, open the invitation and sign in with this email address. The link works once and only you can accept it. If you did not expect this, ignore this message - nothing changes.",
     "SETTLEMENT_RELEASED": "A payout for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers.",
-    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else."
+    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else.",
+    "PAYMENT_DISPUTE_OPENED": "A customer disputed a card payment with their bank. Open the dispute in the admin console and review it before the evidence deadline.",
+    "PAYMENT_DISPUTE_CLOSED": "A card payment dispute was decided. Check the outcome below; the dispute queue in the admin console has the full record."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -626,7 +646,8 @@
     "reasons": {
       "reversal-refused": " The payment provider refused to reverse the transfer.",
       "reversal-outcome-unknown": " We could not tell whether the payment provider reversed the transfer.",
-      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours."
+      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours.",
+      "provider-transfer-failed": " The payment provider reported that the transfer failed."
     }
   },
   "PAYMENT_DISPUTE_OPENED": {
@@ -641,5 +662,10 @@
     "INR": "Indian rupee",
     "USD": "US dollar",
     "CAD": "Canadian dollar"
+  },
+  "disputeOutcome": {
+    "WON": "Won - the payment stays with us",
+    "LOST": "Lost - the bank returned the amount to the cardholder",
+    "WARNING_CLOSED": "Closed without a chargeback"
   }
 }

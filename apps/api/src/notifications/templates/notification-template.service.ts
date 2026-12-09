@@ -59,9 +59,14 @@ export function reviewKindOf(p: Payload): 'NEW' | 'CHANGES' | 'RESUME' | 'RESUME
   return k === 'CHANGES' || k === 'RESUME' || k === 'RESUME_WITH_CHANGES' ? k : 'NEW';
 }
 
+/**
+ * A payload value as text, or the fallback when it is missing. Blank counts as missing:
+ * producers send `actor?.email ?? ''` when an account is gone, and an empty name left
+ * sentences like " submitted a change ... :  cannot." in real emails.
+ */
 function str(p: Payload, key: string, fallback = ''): string {
   const v = p[key];
-  return v === undefined || v === null ? fallback : String(v);
+  return v === undefined || v === null || String(v).trim() === '' ? fallback : String(v);
 }
 
 /**
@@ -253,6 +258,7 @@ const TRANSFER_FAILURE_CODES = [
   'reversal-refused',
   'reversal-outcome-unknown',
   'reversal-evidence-mismatch',
+  'provider-transfer-failed',
 ];
 
 /** Why a transfer failed, in words, for the codes we know. Provider prose is never printed here. */
@@ -813,7 +819,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     const values = {
       currency: str(p, 'currency'),
       target: str(p, 'target', t(l, 'emails.fragments.notProvided')),
-      actor: str(p, 'actorEmail', t(l, 'emails.fragments.notProvided')),
+      actor: str(p, 'actorEmail', t(l, 'emails.fragments.anAdministrator')),
       version: str(p, 'version', ''),
       restored: str(p, 'restoredVersion', ''),
       note: note ? t(l, 'emails.FEE_SCHEDULE_AWAITING_APPROVAL.note', { note }) : '',
@@ -843,7 +849,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     const values = {
       currency: str(p, 'currency'),
       target: str(p, 'target', t(l, 'emails.fragments.notProvided')),
-      decider: str(p, 'deciderEmail', t(l, 'emails.fragments.notProvided')),
+      decider: str(p, 'deciderEmail', t(l, 'emails.fragments.anAdministrator')),
       version: str(p, 'version', ''),
       note: note ? t(l, 'emails.FEE_SCHEDULE_DECIDED.note', { note }) : '',
     };

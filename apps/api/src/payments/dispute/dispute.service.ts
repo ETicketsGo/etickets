@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { DisputeStatus, NotificationType } from '@eticketsgo/shared-types';
+import { AdminPermission, DisputeStatus, NotificationType } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { NotificationService } from '../../notifications/notification.service';
+import { staffHolding } from '../../notifications/admin-audience.service';
 import { SettlementService } from '../settlement/settlement.service';
 
 /** Minimal shape of a Stripe dispute object (from charge.dispute.* webhooks). */
@@ -39,6 +40,8 @@ export function mapDisputeStatus(providerStatus: string): DisputeStatus {
 }
 
 const OPEN_STATUSES: DisputeStatus[] = ['NEEDS_RESPONSE', 'UNDER_REVIEW'];
+/** The closes that are a decision finance must hear about. Plain CLOSED is an unknown status. */
+const DECIDED_STATUSES: DisputeStatus[] = ['WON', 'LOST', 'WARNING_CLOSED'];
 
 /**
  * Synchronises Stripe disputes (the platform is merchant of record under Separate
@@ -46,6 +49,9 @@ const OPEN_STATUSES: DisputeStatus[] = ['NEEDS_RESPONSE', 'UNDER_REVIEW'];
  * dispute locally, flags booking/organizer/event/settlement, blocks unsettled proceeds
  * while open, records losses (with reversal via the settlement service), and notifies ops.
  */
+/** Who hears about a new dispute: the staff who can open the dispute queue. */
+export const DISPUTE_AUDIENCE = [AdminPermission.FINANCE_READ] as const;
+
 @Injectable()
 export class DisputeService {
   constructor(
@@ -147,7 +153,30 @@ export class DisputeService {
       metadata: { status, stripeStatus: dispute.status, amountMinor: dispute.amount },
     });
 
-    if (open) await this.notifyAdmins(dispute.id, booking?.organizationId ?? null);
+    const facts = {
+      disputeId: dispute.id,
+      organizationId: booking?.organizationId ?? null,
+      bookingId: booking?.id ?? null,
+      amountMinor: dispute.amount,
+      currency: currency.toUpperCase(),
+    };
+    if (open) {
+      await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_OPENED, {
+        ...facts,
+        reason: dispute.reason ?? '',
+      });
+    } else if (DECIDED_STATUSES.includes(status)) {
+      /*
+        Told once per outcome (the dedupe key is the dispute and the outcome), so the provider
+        repeating its "lost" webhook does not page finance again, while a later reversal does.
+        An unrecognised provider status maps to CLOSED and is NOT told: it would claim a
+        decision nobody made.
+      */
+      await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_CLOSED, {
+        ...facts,
+        outcome: status,
+      });
+    }
   }
 
   /**
@@ -228,21 +257,59 @@ export class DisputeService {
     };
   }
 
-  private async notifyAdmins(disputeId: string, organizationId: string | null) {
-    const admins = await this.prisma.user.findMany({
-      where: { roles: { has: 'ADMIN' } },
-      select: { id: true },
-      take: 50,
-    });
-    for (const a of admins) {
+  /**
+   * A new or decided dispute is told to the staff who can see the dispute queue (FINANCE_READ,
+   * as the dispute controller requires), not every admin. Before 2026-12 it went to every ADMIN
+   * with no address, so the email was never delivered and a CRM-only account would have been
+   * paged once it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a
+   * cardholder's complaint, and whether organizers hear of it is an open product decision
+   * (EMAIL-2 notes).
+   */
+  private async notifyAdmins(
+    type:
+      | typeof NotificationType.PAYMENT_DISPUTE_OPENED
+      | typeof NotificationType.PAYMENT_DISPUTE_CLOSED,
+    facts: {
+      disputeId: string;
+      organizationId: string | null;
+      bookingId: string | null;
+      amountMinor: number;
+      currency: string;
+      reason?: string;
+      outcome?: DisputeStatus;
+    },
+  ) {
+    const staff = await staffHolding(this.prisma, DISPUTE_AUDIENCE).catch(() => []);
+    const context = await this.disputeContext(facts.bookingId);
+    /*
+      Money, booking and event only. A dispute names a cardholder's complaint, and this notice
+      is read by staff: the cardholder's name, email, phone and card details never go in it.
+    */
+    const payload = { ...facts, ...context };
+    for (const a of staff) {
       await this.notifications
         .send({
-          type: NotificationType.PAYMENT_DISPUTE_OPENED,
+          type,
           userId: a.id,
-          payload: { disputeId, organizationId },
+          toEmail: a.email,
+          payload,
           channels: ['in_app', 'email'],
         })
         .catch(() => undefined);
+    }
+  }
+
+  /** The booking reference and event title for the notice. Empty when the booking is unknown. */
+  private async disputeContext(bookingId: string | null): Promise<Record<string, string>> {
+    if (!bookingId) return {};
+    try {
+      const b = await this.prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: { reference: true, event: { select: { title: true } } },
+      });
+      return { reference: b?.reference ?? '', eventTitle: b?.event?.title ?? '' };
+    } catch {
+      return {};
     }
   }
 }

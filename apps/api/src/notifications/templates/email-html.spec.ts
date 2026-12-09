@@ -96,7 +96,9 @@ describe('the email a customer receives', () => {
     // The first draft printed "2 tickets confirmed for X on 29 Sept ... Seats A1, A2 ..."
     // immediately above a panel saying the same four things.
     const out = html();
-    expect(out).toContain('Your booking is confirmed. Here are the details.');
+    expect(out).toContain(
+      'Your booking is confirmed. Here are the details. Show the QR code on your tickets at the door.',
+    );
     expect(out).not.toContain('2 tickets confirmed for');
   });
 

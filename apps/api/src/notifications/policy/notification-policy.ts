@@ -108,6 +108,18 @@ export interface EventPolicy {
  */
 export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
   /*
+    "Somebody opened the ticket link you shared" is activity, not something to act on. An email
+    for every first view is the noise that teaches people to ignore our mail, so it stays in the
+    inbox and on the phone (decision EMAIL-1, 2026-12). It never reached a mailbox before
+    either: the producer has no address to give it.
+  */
+  [NotificationType.SHARE_VIEWED]: {
+    channels: [A, P],
+    urgency: 'ROUTINE',
+    guaranteed: [A],
+  },
+
+  /*
     A confirmed booking is the ticket. WhatsApp is how an Indian buyer expects to receive it;
     push reaches the app where the ticket lives. No SMS: the message is long, carries a link,
     and the same information arrives free on three other channels.

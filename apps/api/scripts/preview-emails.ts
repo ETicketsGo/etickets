@@ -136,6 +136,11 @@ for (const locale of ['en', 'fr-CA'] as const) {
     );
     const name = `${locale}-${label}.html`;
     fs.writeFileSync(path.join(OUT, name), html);
+    // The text part, as the email channel sends it beside the HTML (send-sample-emails reads it).
+    fs.writeFileSync(
+      path.join(OUT, `${locale}-${label}.txt`),
+      `Subject: ${rendered.subject}\n\n${rendered.body}\n`,
+    );
     index.push(
       `<li><a href="${name}">${locale} &middot; ${label}</a><br /><span style="color:#6b7280">${escapeHtml(rendered.subject)}</span></li>`,
     );
@@ -153,10 +158,14 @@ const SAMPLE_EVENT = {
 };
 for (const locale of ['en', 'fr-CA'] as const) {
   for (const key of TEMPLATE_KEYS) {
-    const start = templateStart(key, {
-      event: CAMPAIGN_TEMPLATES[key].needsEvent ? SAMPLE_EVENT : null,
-      organizer: 'Vijayawada Live',
-    });
+    const start = templateStart(
+      key,
+      {
+        event: CAMPAIGN_TEMPLATES[key].needsEvent ? SAMPLE_EVENT : null,
+        organizer: 'Vijayawada Live',
+      },
+      locale,
+    );
     const { html } = renderCampaignEmail({
       locale,
       subject: start.subject,

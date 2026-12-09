@@ -138,8 +138,11 @@ describe('the four types that used to fall back to JSON', () => {
       NotificationType.SETTLEMENT_RELEASED,
       USA[NotificationType.SETTLEMENT_RELEASED],
     );
-    expect(withCurrency.view.rows).toEqual([{ label: 'Amount', value: '$3,125.00' }]);
-    // The producer today sends no currency; INR is not a safe guess for a US organizer.
+    expect(withCurrency.view.rows).toEqual([
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Amount', value: '$3,125.00' },
+    ]);
+    // A message queued before the producer sent a currency: INR is not a safe guess for a US organizer.
     const noCurrency = view(NotificationType.SETTLEMENT_RELEASED, {
       settlementId: 'cmsettlementexample',
       amountMinor: 312_500,
@@ -157,6 +160,20 @@ describe('the four types that used to fall back to JSON', () => {
     expect(known.view.rows).toEqual([
       { label: 'What happened', value: 'The payment provider refused to reverse the transfer.' },
     ]);
+    const full = view(NotificationType.TRANSFER_FAILED, USA[NotificationType.TRANSFER_FAILED]);
+    expect(full.view.rows).toEqual([
+      { label: 'Organizer', value: 'Treasure Valley Arts' },
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Settlement amount', value: '$3,125.00' },
+      { label: 'What happened', value: 'The payment provider refused to reverse the transfer.' },
+    ]);
+    const webhook = view(NotificationType.TRANSFER_FAILED, {
+      settlementId: 's1',
+      error: 'provider-transfer-failed',
+    });
+    expect(webhook.view.rows[0].value).toBe(
+      'The payment provider reported that the transfer failed.',
+    );
     const unknown = view(NotificationType.TRANSFER_FAILED, {
       settlementId: 's1',
       error: 'route balance low',
@@ -164,6 +181,32 @@ describe('the four types that used to fall back to JSON', () => {
     expect(unknown.view.rows).toEqual([]);
     expect(unknown.rendered.body).not.toContain('route balance low');
     expect(unknown.view.technical?.rows.map((r) => r.value)).toEqual(['s1', 'route balance low']);
+  });
+});
+
+describe('PAYMENT_DISPUTE_OPENED', () => {
+  it('shows the amount, booking, event and reason, with the dispute id only in the technical block', () => {
+    const v = view(
+      NotificationType.PAYMENT_DISPUTE_OPENED,
+      USA[NotificationType.PAYMENT_DISPUTE_OPENED],
+    ).view;
+    expect(v.rows).toEqual([
+      { label: 'Amount', value: '$85.00' },
+      { label: 'Booking reference', value: 'ETG-USA-2026-000031' },
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Reason', value: 'Fraud claimed' },
+    ]);
+    expect(v.rows.map((r) => r.value).join(' ')).not.toContain('cmdisputeexample');
+    expect(v.technical?.rows.map((r) => r.value)).toEqual(['cmdisputeexample']);
+    expect(v.paragraphs[0]).toContain('Open the dispute in the admin console');
+  });
+
+  it('shows no raw provider code for a reason it has no words for', () => {
+    const v = view(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'd1',
+      reason: 'some_new_code',
+    }).view;
+    expect(v.rows).toEqual([]);
   });
 });
 
@@ -203,9 +246,13 @@ describe('a panel replaces the sentence, and shows only what the producer sent',
     expect(empty.view.paragraphs).toEqual([empty.rendered.body]);
   });
 
-  it('SHOW_CHANGED shows the new time only, since the producer sends no old one', () => {
-    const v = view(NotificationType.SHOW_CHANGED, INDIA[NotificationType.SHOW_CHANGED]).view;
-    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'New time', 'Booking reference']);
+  it('SHOW_CHANGED shows the old and the new time, or the new time alone when there is no old one', () => {
+    const p = INDIA[NotificationType.SHOW_CHANGED];
+    const v = view(NotificationType.SHOW_CHANGED, p).view;
+    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'Was', 'Now', 'Booking reference']);
+    expect(v.rows[1].value).not.toBe(v.rows[2].value);
+    const old = view(NotificationType.SHOW_CHANGED, { ...p, previousStartsAt: '' }).view;
+    expect(old.rows.map((r) => r.label)).toEqual(['Event', 'New time', 'Booking reference']);
   });
 
   it('SHOW_CANCELLED has a panel for each of its four readers', () => {
@@ -234,18 +281,18 @@ describe('a panel replaces the sentence, and shows only what the producer sent',
     }
   });
 
-  it('LATE_PAYMENT_UPDATE leaves out the time it cannot give a zone for', () => {
-    const v = view(
-      NotificationType.LATE_PAYMENT_UPDATE,
-      INDIA[NotificationType.LATE_PAYMENT_UPDATE],
-    ).view;
-    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'Amount', 'Refund reference']);
+  it('LATE_PAYMENT_UPDATE shows the time in the show zone, and leaves it out without a zone', () => {
+    const p = INDIA[NotificationType.LATE_PAYMENT_UPDATE];
+    const v = view(NotificationType.LATE_PAYMENT_UPDATE, p).view;
+    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'When', 'Amount', 'Refund reference']);
+    const noZone = view(NotificationType.LATE_PAYMENT_UPDATE, { ...p, timeZone: '' }).view;
+    expect(noZone.rows.map((r) => r.label)).toEqual(['Event', 'Amount', 'Refund reference']);
     const received = view(NotificationType.LATE_PAYMENT_UPDATE, {
       ...INDIA[NotificationType.LATE_PAYMENT_UPDATE],
       stage: 'RECEIVED',
       refundId: '',
     }).view;
-    expect(received.rows.map((r) => r.label)).toEqual(['Event', 'Amount']);
+    expect(received.rows.map((r) => r.label)).toEqual(['Event', 'When', 'Amount']);
   });
 
   it('TICKET_CHECKED_IN shows the printed serial and never the ticket id', () => {
@@ -452,7 +499,9 @@ describe('links lifted out of a sentence leave a sentence behind', () => {
 
   it('a share link sentence ends with a full stop', () => {
     const { view: v } = view(NotificationType.SHARE_CREATED, INDIA[NotificationType.SHARE_CREATED]);
-    expect(v.paragraphs[0]).toBe("You've been sent view access. Open the link to view it.");
+    expect(v.paragraphs[0]).toBe(
+      'You have been sent view access to a ticket. Open the link to view it.',
+    );
   });
 
   it('password and guest-access messages carry no rows', () => {
@@ -485,4 +534,20 @@ describe('stage and kind variants all render', () => {
       }
     },
   );
+});
+
+describe('fee schedule notices whose staff account is no longer on record', () => {
+  it.each([
+    [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL, { currency: 'USD', actorEmail: '' }],
+    [
+      NotificationType.FEE_SCHEDULE_DECIDED,
+      { currency: 'USD', decision: 'APPROVED', deciderEmail: '', version: '3' },
+    ],
+  ] as const)('%s names "an administrator", never "not provided"', (type, payload) => {
+    const en = svc.render(type, 'en', payload as Payload).body;
+    const fr = svc.render(type, 'fr-CA', payload as Payload).body;
+    expect(en).toMatch(/^An administrator /);
+    expect(fr).toMatch(/^Un administrateur /);
+    expect(`${en} ${fr}`).not.toMatch(/not provided|non fourni/);
+  });
 });

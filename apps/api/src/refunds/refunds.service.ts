@@ -1311,6 +1311,13 @@ export class RefundsService {
           amountMinor: refund.amountMinor,
           // The wording follows the real stage: see the REFUND_COMPLETED template.
           stage: settledStatus === RefundStatus.COMPLETED ? 'completed' : 'processing',
+          eventTitle: booking.event?.title ?? '',
+          /*
+            Whether this refund ended the booking. The buyer's email is this one: the
+            BOOKING_CANCELLED written below is SMS only, so the email says the booking is now
+            cancelled here rather than in a second email about the same thing (EMAIL-3).
+          */
+          bookingEnded: remainingActive === 0,
         },
       });
 

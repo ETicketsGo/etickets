@@ -9,6 +9,16 @@
     "subject": "Échec du paiement",
     "body": "Votre paiement{amount}{forEvent}{when} n'a pas abouti. Nous n'avons émis aucun billet.{reason}{retry} Si votre banque affiche des frais pour cette tentative, ils seront annulés automatiquement."
   },
+  "disputeReason": {
+    "fraudulent": "Fraude alléguée",
+    "product_not_received": "Produit non reçu",
+    "product_unacceptable": "Produit non conforme",
+    "duplicate": "Débité deux fois",
+    "credit_not_processed": "Crédit non traité",
+    "unrecognized": "Transaction non reconnue",
+    "subscription_canceled": "Abonnement annulé",
+    "general": "Général"
+  },
   "paymentFailureReason": {
     "INTERNATIONAL_CARD_NOT_ACCEPTED": " La carte a été émise hors de l'Inde, et les cartes internationales ne sont pas acceptées pour ce paiement. Utilisez une carte émise en Inde ou un autre mode de paiement.",
     "CARD_DECLINED": " Votre banque a refusé la carte.",
@@ -306,7 +316,8 @@
     "payoutReference": " avec la référence bancaire {reference}",
     "payoutMethod": " par {method}",
     "externalPayoutReference": " (référence {reference})",
-    "days": "{count, plural, one {# jour} other {# jours}}"
+    "days": "{count, plural, one {# jour} other {# jours}}",
+    "anAdministrator": "Un administrateur"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -339,6 +350,8 @@
     "reason": "Motif",
     "attendee": "Participant",
     "newTime": "Nouvelle heure",
+    "wasTime": "Avant",
+    "nowTime": "Maintenant",
     "refundAmount": "Montant du remboursement",
     "refundReference": "Référence du remboursement",
     "heldUntil": "Sièges réservés jusqu'à",
@@ -374,7 +387,9 @@
     "restoredVersion": "Restaurée à partir de la version",
     "settlement": "Règlement",
     "dispute": "Contestation",
-    "detail": "Détail"
+    "detail": "Détail",
+    "settlementAmount": "Montant du règlement",
+    "outcome": "Résultat"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -401,8 +416,8 @@
     "technicalTitle": "Référence"
   },
   "leads": {
-    "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
-    "EVENT_REMINDER": "Votre représentation approche.",
+    "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails. Présentez le code QR de vos billets à l'entrée.",
+    "EVENT_REMINDER": "Votre représentation approche. Gardez le code QR de vos billets prêt à l'entrée.",
     "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve.",
     "EVENT_SUBMITTED_CHANGES": "Un événement approuvé a été modifié et renvoyé pour révision. Il reste hors vente tant que vous n'avez pas approuvé les modifications.",
     "EVENT_SUBMITTED_RESUME": "Un événement en pause demande à être remis en vente. Rien de ce qu'un réviseur vérifie n'a changé depuis l'approbation.",
@@ -422,14 +437,15 @@
       "cash": "Nous sommes désolés. Cette représentation a été annulée et votre réservation n'est plus valide. Vous avez payé comptant au comptoir. La billetterie du lieu vous rendra votre argent comptant. Présentez votre référence de réservation à la billetterie.",
       "organizerCash": "Une représentation a été annulée. Cette réservation a été payée comptant au comptoir et l'acheteur n'a donné aucun courriel : ce message vous est donc adressé. Rendez l'argent comptant au comptoir. Ouvrez ensuite Comptoir et choisissez Marquer comme rendu."
     },
-    "SHOW_CHANGED": "L'heure de votre représentation a changé. Votre réservation reste valide.",
+    "SHOW_CHANGED": "L'heure de votre représentation a changé. Votre réservation reste valide et vos billets fonctionnent toujours : vous n'avez rien à faire.",
     "REFUND_REQUESTED": {
       "main": "Un remboursement a été demandé pour votre réservation. Rien n'a encore été décidé et aucun argent n'a bougé. L'organisateur examine la demande et vous serez informé du résultat. Si vous n'avez rien demandé, communiquez avec l'organisateur avant l'approbation : toute personne qui a le lien vers vos billets pouvait faire cette demande.",
       "showCancelled": "Votre représentation a été annulée : un remboursement a donc été ouvert pour votre réservation. Vous n'avez rien à faire. L'organisateur l'approuve et vous serez informé quand l'argent sera en route."
     },
     "REFUND_COMPLETED": {
       "completed": "Votre remboursement est terminé. Il arrive habituellement dans votre compte en quelques jours ouvrables.",
-      "processing": "Nous avons envoyé votre remboursement à votre banque. Elle le traite maintenant. Il arrive habituellement dans votre compte en 5 à 7 jours ouvrables."
+      "processing": "Nous avons envoyé votre remboursement à votre banque. Elle le traite maintenant. Il arrive habituellement dans votre compte en 5 à 7 jours ouvrables.",
+      "bookingEnded": "Votre réservation est maintenant annulée et ses billets ne peuvent plus être utilisés."
     },
     "LATE_PAYMENT_UPDATE": {
       "RECEIVED": "Votre paiement nous est parvenu après la fin de votre réservation, donc aucun billet n'a été émis. Votre argent est en sécurité. Nous remboursons la totalité du montant, frais compris, et nous vous écrirons dès que le remboursement sera en route. Vous n'avez rien à faire.",
@@ -439,13 +455,15 @@
       "traceHint": "Donnez à votre banque la référence du remboursement ci-dessous.",
       "quoteHint": "Indiquez la référence du remboursement ci-dessous lorsque vous nous écrivez."
     },
-    "TICKET_CHECKED_IN": "Un billet a été validé à l'entrée.",
+    "TICKET_CHECKED_IN": "Un billet a été validé à l'entrée. Vous n'avez rien à faire.",
     "ATTENDEE_INVITED": "Vous avez été invité à récupérer un billet. Ouvrez l'invitation pour l'ajouter à votre portefeuille.",
-    "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré.",
+    "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré. Vous n'avez rien à faire.",
+    "ATTENDEE_DECLINED": "Une invitation pour votre billet a été refusée. Le billet est toujours à vous et vous pouvez inviter une autre personne depuis votre compte.",
+    "SHARE_CREATED": "Un accès {permission} à un billet vous a été transmis. Ouvrez le lien pour le consulter.",
     "ORGANIZATION_REGISTERED": "Un organisateur s'est inscrit et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Un organisateur ne peut pas vendre de billets avant qu'un administrateur l'approuve. Ouvrez la file d'examen pour voir tout le monde.",
     "ORGANIZATION_APPROVED": "Votre organisation a été approuvée et peut maintenant vendre des billets. Ouvrez la console d'organisateur pour ajouter vos lieux et vos événements.",
     "ORGANIZATION_REJECTED": "Votre organisation n'a pas été approuvée. Communiquez avec le soutien si vous souhaitez en discuter.",
-    "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié.",
+    "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié. Ouvrez la console organisateur pour le consulter.",
     "EVENT_REJECTED": "Votre événement n'a pas été approuvé. Apportez les modifications et soumettez-le de nouveau.",
     "EVENT_NOT_SELLABLE": "Les clients peuvent trouver cet événement, mais sont refusés au moment du paiement. Ouvrez l'événement dans votre console d'organisateur pour corriger le problème.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo a mis cet événement en pause : les billets ne sont donc pas en vente. Les billets déjà vendus restent valides. Corrigez ce que le motif indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console d'organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette pause.",
@@ -485,7 +503,9 @@
     },
     "TEAM_INVITATION": "Vous êtes invité à rejoindre une équipe sur ETicketsGo. Pour accepter, ouvrez l'invitation et connectez-vous avec cette adresse courriel. Le lien ne fonctionne qu'une fois et vous seul pouvez l'accepter. Si vous ne vous y attendiez pas, ignorez ce message - rien ne change.",
     "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
-    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre."
+    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
+    "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves.",
+    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -626,7 +646,8 @@
     "reasons": {
       "reversal-refused": " Le fournisseur de paiement a refusé d'annuler le virement.",
       "reversal-outcome-unknown": " Nous n'avons pas pu savoir si le fournisseur de paiement a annulé le virement.",
-      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre."
+      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre.",
+      "provider-transfer-failed": " Le fournisseur de paiement a signalé que le virement a échoué."
     }
   },
   "PAYMENT_DISPUTE_OPENED": {
@@ -641,5 +662,10 @@
     "INR": "roupie indienne",
     "USD": "dollar américain",
     "CAD": "dollar canadien"
+  },
+  "disputeOutcome": {
+    "WON": "Gagné - le paiement nous reste acquis",
+    "LOST": "Perdu - la banque a remboursé le montant au titulaire de la carte",
+    "WARNING_CLOSED": "Fermé sans rétrofacturation"
   }
 }

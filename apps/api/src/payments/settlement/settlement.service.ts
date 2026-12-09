@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type Settlement } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
+  AdminPermission,
   NotificationType,
   PaymentStatus,
   SettlementStatus,
@@ -14,6 +15,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { NotificationService } from '../../notifications/notification.service';
+import { staffHolding } from '../../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../../common/errors';
 import type { ReversalOutcome, TransferOutcome } from '../provider/payment-provider.interface';
 import { redactProviderError } from '../provider/reversal-outcome';
@@ -53,6 +55,9 @@ const CAPTURED_PAYMENT_STATUSES = [
  * deductions are applied by the refund/dispute flows (M6) which adjust refundsMinor/
  * disputesMinor and, when funds already moved, reverse the transfer.
  */
+/** Who hears about a failed organizer transfer: the payout desk (see `notifyAdmins`). */
+export const TRANSFER_FAILURE_AUDIENCE = [AdminPermission.PAYOUT_MANAGE] as const;
+
 @Injectable()
 export class SettlementService {
   private readonly logger = new Logger(SettlementService.name);
@@ -540,7 +545,11 @@ export class SettlementService {
    * idempotency key prevents a duplicate transfer even under a double call.
    */
   async release(actor: RequestUser, id: string, note?: string) {
-    const settlement = await this.prisma.settlement.findUnique({ where: { id } });
+    const settlement = await this.prisma.settlement.findUnique({
+      where: { id },
+      // The event's title is for the organizer's payout email only.
+      include: { event: { select: { title: true } } },
+    });
     if (!settlement)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
     if (settlement.status === 'TRANSFERRED') {
@@ -989,6 +998,8 @@ export class SettlementService {
           type: NotificationType.SETTLEMENT_RELEASED,
           settlementId: id,
           amountMinor: payable.payableMinor,
+          currency: settlement.currency.toUpperCase(),
+          eventTitle: settlement.event?.title ?? '',
         });
         return row;
       });
@@ -1391,6 +1402,7 @@ export class SettlementService {
     await this.notifyAdmins({
       type: NotificationType.TRANSFER_FAILED,
       settlementId: settlement.id,
+      error: 'provider-transfer-failed',
     });
   }
 
@@ -1587,27 +1599,68 @@ export class SettlementService {
   ) {
     const owners = await tx.organizationMember.findMany({
       where: { organizationId, role: 'ORGANIZER_OWNER', status: 'ACTIVE' },
-      select: { userId: true },
+      select: { userId: true, user: { select: { email: true } } },
     });
     for (const o of owners) {
       await this.notifications.sendCritical(tx, {
         type: payload.type,
         userId: o.userId,
+        // The address travels with the notice: without it the email leg has nobody to go to,
+        // and before 2026-12 this notice reached the inbox and never the mailbox (EMAIL-1).
+        toEmail: o.user.email,
         payload,
       });
     }
   }
 
+  /**
+   * A failed transfer is told to the staff who can work it: those who may open the settlement
+   * pages and act on a payout (PAYOUT_MANAGE, as the settlement controller requires), not every
+   * admin. Before 2026-12 it went to every ADMIN with no address, so the email leg was never
+   * delivered and a CRM-only account would have been paged once it was (EMAIL-1, EMAIL-2).
+   */
   private async notifyAdmins(payload: Record<string, unknown> & { type: NotificationType }) {
-    const admins = await this.prisma.user.findMany({
-      where: { roles: { has: 'ADMIN' } },
-      select: { id: true },
-      take: 50,
-    });
-    for (const a of admins) {
+    const staff = await staffHolding(this.prisma, TRANSFER_FAILURE_AUDIENCE).catch(() => []);
+    const facts = await this.settlementFacts(payload.settlementId);
+    for (const a of staff) {
       await this.notifications
-        .send({ type: payload.type, userId: a.id, payload, channels: ['in_app', 'email'] })
+        .send({
+          type: payload.type,
+          userId: a.id,
+          toEmail: a.email,
+          payload: { ...facts, ...payload },
+          channels: ['in_app', 'email'],
+        })
         .catch(() => undefined);
+    }
+  }
+
+  /**
+   * What the staff email names about a settlement: whose money, for which event, how much and in
+   * what currency. Read only to fill the notice; a failed read sends the notice without them,
+   * because the alert about a failed transfer must not itself fail.
+   */
+  private async settlementFacts(settlementId: unknown): Promise<Record<string, unknown>> {
+    if (typeof settlementId !== 'string') return {};
+    try {
+      const row = await this.prisma.settlement.findUnique({
+        where: { id: settlementId },
+        select: {
+          currency: true,
+          payableMinor: true,
+          event: { select: { title: true } },
+          organization: { select: { name: true } },
+        },
+      });
+      if (!row) return {};
+      return {
+        currency: row.currency.toUpperCase(),
+        amountMinor: row.payableMinor,
+        eventTitle: row.event?.title ?? '',
+        organizationName: row.organization?.name ?? '',
+      };
+    } catch {
+      return {};
     }
   }
 }
