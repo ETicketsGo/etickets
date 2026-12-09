@@ -8,6 +8,7 @@ import { NotificationService } from '../../notifications/notification.service';
 import { InventoryService } from '../../inventory/inventory.service';
 import { AppException, ErrorCodes } from '../../common/errors';
 import { OpsAlertService } from '../../ops/alerts/ops-alert.service';
+import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../../spaces/space-owner';
 import { lateCaptureAttentionAlert } from '../../ops/alerts/ops-alert-messages';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import type {
@@ -1235,8 +1236,8 @@ ${note}`
       select: {
         userId: true,
         buyerEmail: true,
-        event: { select: { title: true } },
-        eventSession: { select: { startsAt: true } },
+        event: { select: { title: true, venue: { select: { timezone: true, country: true } } } },
+        eventSession: { select: { startsAt: true, screen: { select: SHOW_ZONE_SCREEN_SELECT } } },
       },
     });
     if (!booking) return;
@@ -1251,6 +1252,8 @@ ${note}`
           kind: row.kind,
           eventTitle: booking.event?.title ?? 'your event',
           startsAt: booking.eventSession?.startsAt?.toISOString() ?? '',
+          // The show's own zone, so the email can print the time without guessing.
+          timeZone: showTimezone(booking.eventSession?.screen, booking.event?.venue) ?? '',
           amountMinor: row.amountMinor,
           currency: row.currency,
           ...(refundId ? { refundId } : {}),

@@ -2370,7 +2370,7 @@ export class ShowsService {
         where: { id: sessionId },
         data: { startsAt, endsAt },
       });
-      if (moved) await this.notifyTicketHolders(tx, sessionId, startsAt);
+      if (moved) await this.notifyTicketHolders(tx, sessionId, startsAt, session.startsAt);
       return row;
     });
 
@@ -2436,7 +2436,7 @@ export class ShowsService {
       });
       // EDIT_TIME refuses a date with paid bookings, so this normally reaches nobody. Kept so
       // the rule and the telling cannot drift apart if that policy ever loosens.
-      if (moved) await this.notifyTicketHolders(tx, sessionId, startsAt);
+      if (moved) await this.notifyTicketHolders(tx, sessionId, startsAt, session.startsAt);
       return row;
     });
 
@@ -2474,6 +2474,7 @@ export class ShowsService {
     tx: Prisma.TransactionClient,
     sessionId: string,
     startsAt: Date,
+    previousStartsAt: Date,
   ): Promise<void> {
     if (!this.notifications) return;
     /*
@@ -2513,6 +2514,9 @@ export class ShowsService {
           // Part of the dedupe subject as well as the message: a show rescheduled twice is
           // two pieces of news, and only the second one is still true.
           startsAt: startsAt.toISOString(),
+          // The time it replaced, read by the caller before the update. The screen does not
+          // change in a reschedule, so there is no previous location to send.
+          previousStartsAt: previousStartsAt.toISOString(),
           timeZone: showTimezone(zone?.screen, zone?.event?.venue) ?? '',
         },
       })),

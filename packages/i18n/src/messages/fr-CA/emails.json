@@ -339,6 +339,8 @@
     "reason": "Motif",
     "attendee": "Participant",
     "newTime": "Nouvelle heure",
+    "wasTime": "Avant",
+    "nowTime": "Maintenant",
     "refundAmount": "Montant du remboursement",
     "refundReference": "Référence du remboursement",
     "heldUntil": "Sièges réservés jusqu'à",
@@ -401,8 +403,8 @@
     "technicalTitle": "Référence"
   },
   "leads": {
-    "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
-    "EVENT_REMINDER": "Votre représentation approche.",
+    "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails. Présentez le code QR de vos billets à l'entrée.",
+    "EVENT_REMINDER": "Votre représentation approche. Gardez le code QR de vos billets prêt à l'entrée.",
     "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve.",
     "EVENT_SUBMITTED_CHANGES": "Un événement approuvé a été modifié et renvoyé pour révision. Il reste hors vente tant que vous n'avez pas approuvé les modifications.",
     "EVENT_SUBMITTED_RESUME": "Un événement en pause demande à être remis en vente. Rien de ce qu'un réviseur vérifie n'a changé depuis l'approbation.",
@@ -422,7 +424,7 @@
       "cash": "Nous sommes désolés. Cette représentation a été annulée et votre réservation n'est plus valide. Vous avez payé comptant au comptoir. La billetterie du lieu vous rendra votre argent comptant. Présentez votre référence de réservation à la billetterie.",
       "organizerCash": "Une représentation a été annulée. Cette réservation a été payée comptant au comptoir et l'acheteur n'a donné aucun courriel : ce message vous est donc adressé. Rendez l'argent comptant au comptoir. Ouvrez ensuite Comptoir et choisissez Marquer comme rendu."
     },
-    "SHOW_CHANGED": "L'heure de votre représentation a changé. Votre réservation reste valide.",
+    "SHOW_CHANGED": "L'heure de votre représentation a changé. Votre réservation reste valide et vos billets fonctionnent toujours : vous n'avez rien à faire.",
     "REFUND_REQUESTED": {
       "main": "Un remboursement a été demandé pour votre réservation. Rien n'a encore été décidé et aucun argent n'a bougé. L'organisateur examine la demande et vous serez informé du résultat. Si vous n'avez rien demandé, communiquez avec l'organisateur avant l'approbation : toute personne qui a le lien vers vos billets pouvait faire cette demande.",
       "showCancelled": "Votre représentation a été annulée : un remboursement a donc été ouvert pour votre réservation. Vous n'avez rien à faire. L'organisateur l'approuve et vous serez informé quand l'argent sera en route."
@@ -440,13 +442,15 @@
       "traceHint": "Donnez à votre banque la référence du remboursement ci-dessous.",
       "quoteHint": "Indiquez la référence du remboursement ci-dessous lorsque vous nous écrivez."
     },
-    "TICKET_CHECKED_IN": "Un billet a été validé à l'entrée.",
+    "TICKET_CHECKED_IN": "Un billet a été validé à l'entrée. Vous n'avez rien à faire.",
     "ATTENDEE_INVITED": "Vous avez été invité à récupérer un billet. Ouvrez l'invitation pour l'ajouter à votre portefeuille.",
-    "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré.",
+    "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré. Vous n'avez rien à faire.",
+    "ATTENDEE_DECLINED": "Une invitation pour votre billet a été refusée. Le billet est toujours à vous et vous pouvez inviter une autre personne depuis votre compte.",
+    "SHARE_CREATED": "Un accès {permission} à un billet vous a été transmis. Ouvrez le lien pour le consulter.",
     "ORGANIZATION_REGISTERED": "Un organisateur s'est inscrit et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Un organisateur ne peut pas vendre de billets avant qu'un administrateur l'approuve. Ouvrez la file d'examen pour voir tout le monde.",
     "ORGANIZATION_APPROVED": "Votre organisation a été approuvée et peut maintenant vendre des billets. Ouvrez la console d'organisateur pour ajouter vos lieux et vos événements.",
     "ORGANIZATION_REJECTED": "Votre organisation n'a pas été approuvée. Communiquez avec le soutien si vous souhaitez en discuter.",
-    "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié.",
+    "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié. Ouvrez la console organisateur pour le consulter.",
     "EVENT_REJECTED": "Votre événement n'a pas été approuvé. Apportez les modifications et soumettez-le de nouveau.",
     "EVENT_NOT_SELLABLE": "Les clients peuvent trouver cet événement, mais sont refusés au moment du paiement. Ouvrez l'événement dans votre console d'organisateur pour corriger le problème.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo a mis cet événement en pause : les billets ne sont donc pas en vente. Les billets déjà vendus restent valides. Corrigez ce que le motif indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console d'organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette pause.",

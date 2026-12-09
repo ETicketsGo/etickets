@@ -140,7 +140,7 @@ export class SharingService {
       await this.notifications.send({
         type: NotificationType.SHARE_CREATED,
         toEmail: dto.email,
-        payload: { permission, url: shareUrl },
+        payload: { permission, url: shareUrl, eventTitle: resource.toShareView().title },
       });
     }
     await this.audit.record({

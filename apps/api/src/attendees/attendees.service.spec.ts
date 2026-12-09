@@ -142,6 +142,16 @@ describe('AttendeesService', () => {
       ).not.toBe(res.token);
       expect(notifications.send).toHaveBeenCalled();
     });
+
+    it('names the event in the invitation', async () => {
+      const { svc, notifications } = setup({
+        ticket: ticketRow({ eventSession: { event: { title: 'Kalki' } } }),
+      });
+      await svc.invite(OWNER, 'tk1', { email: 'rec@e.test' });
+      expect((notifications.send as jest.Mock).mock.calls[0][0].payload).toMatchObject({
+        eventTitle: 'Kalki',
+      });
+    });
   });
 
   describe('accept', () => {
@@ -173,6 +183,21 @@ describe('AttendeesService', () => {
       // A fresh nonce (≠ old) is written — the previous QR is now invalid.
       expect(state.ticketUpdate!.nonce).toBeTruthy();
       expect(state.ticketUpdate!.nonce).not.toBe('old-nonce');
+    });
+
+    it('names the event when it tells the owner the ticket was claimed', async () => {
+      const { svc, prisma, notifications } = setup({ invite: pendingInvite() });
+      (prisma.ticketInvite.findUnique as jest.Mock).mockResolvedValue(pendingInvite());
+      (prisma.ticket.findUnique as jest.Mock).mockResolvedValue(ticketRow());
+      (prisma.booking.findFirst as jest.Mock).mockResolvedValue({
+        userId: 'owner-1',
+        buyerEmail: 'owner@e.test',
+        event: { title: 'Kalki' },
+      });
+      await svc.accept(RECIPIENT, 'raw-token');
+      expect((notifications.send as jest.Mock).mock.calls[0][0].payload).toMatchObject({
+        eventTitle: 'Kalki',
+      });
     });
 
     it('rejects an unknown / already-used token (replay)', async () => {

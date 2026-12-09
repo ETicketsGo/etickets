@@ -132,6 +132,17 @@ describe('who is told when a show moves', () => {
     expect(call.recipients[0]).toMatchObject({ userId: 'u-1', toEmail: 'buyer1@example.test' });
   });
 
+  it('sends the time it replaced next to the new one', async () => {
+    const { service, notifications } = setup({ bookings: [booking(1)] });
+    await service.rescheduleShow(USER, 's-1', { startsAt: NEW_START, padMinutes: 0 } as never);
+
+    expect(notifications.fanOutCritical.mock.calls[0][1].recipients[0].payload).toMatchObject({
+      startsAt: NEW_START.toISOString(),
+      previousStartsAt: OLD_START.toISOString(),
+      timeZone: 'Asia/Kolkata',
+    });
+  });
+
   it('tells everybody who booked, in one call', async () => {
     /*
       One call, not one per booking. This transaction holds a FOR UPDATE lock on the screen

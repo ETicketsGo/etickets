@@ -203,9 +203,13 @@ describe('a panel replaces the sentence, and shows only what the producer sent',
     expect(empty.view.paragraphs).toEqual([empty.rendered.body]);
   });
 
-  it('SHOW_CHANGED shows the new time only, since the producer sends no old one', () => {
-    const v = view(NotificationType.SHOW_CHANGED, INDIA[NotificationType.SHOW_CHANGED]).view;
-    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'New time', 'Booking reference']);
+  it('SHOW_CHANGED shows the old and the new time, or the new time alone when there is no old one', () => {
+    const p = INDIA[NotificationType.SHOW_CHANGED];
+    const v = view(NotificationType.SHOW_CHANGED, p).view;
+    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'Was', 'Now', 'Booking reference']);
+    expect(v.rows[1].value).not.toBe(v.rows[2].value);
+    const old = view(NotificationType.SHOW_CHANGED, { ...p, previousStartsAt: '' }).view;
+    expect(old.rows.map((r) => r.label)).toEqual(['Event', 'New time', 'Booking reference']);
   });
 
   it('SHOW_CANCELLED has a panel for each of its four readers', () => {
@@ -234,18 +238,18 @@ describe('a panel replaces the sentence, and shows only what the producer sent',
     }
   });
 
-  it('LATE_PAYMENT_UPDATE leaves out the time it cannot give a zone for', () => {
-    const v = view(
-      NotificationType.LATE_PAYMENT_UPDATE,
-      INDIA[NotificationType.LATE_PAYMENT_UPDATE],
-    ).view;
-    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'Amount', 'Refund reference']);
+  it('LATE_PAYMENT_UPDATE shows the time in the show zone, and leaves it out without a zone', () => {
+    const p = INDIA[NotificationType.LATE_PAYMENT_UPDATE];
+    const v = view(NotificationType.LATE_PAYMENT_UPDATE, p).view;
+    expect(v.rows.map((r) => r.label)).toEqual(['Event', 'When', 'Amount', 'Refund reference']);
+    const noZone = view(NotificationType.LATE_PAYMENT_UPDATE, { ...p, timeZone: '' }).view;
+    expect(noZone.rows.map((r) => r.label)).toEqual(['Event', 'Amount', 'Refund reference']);
     const received = view(NotificationType.LATE_PAYMENT_UPDATE, {
       ...INDIA[NotificationType.LATE_PAYMENT_UPDATE],
       stage: 'RECEIVED',
       refundId: '',
     }).view;
-    expect(received.rows.map((r) => r.label)).toEqual(['Event', 'Amount']);
+    expect(received.rows.map((r) => r.label)).toEqual(['Event', 'When', 'Amount']);
   });
 
   it('TICKET_CHECKED_IN shows the printed serial and never the ticket id', () => {
@@ -452,7 +456,9 @@ describe('links lifted out of a sentence leave a sentence behind', () => {
 
   it('a share link sentence ends with a full stop', () => {
     const { view: v } = view(NotificationType.SHARE_CREATED, INDIA[NotificationType.SHARE_CREATED]);
-    expect(v.paragraphs[0]).toBe("You've been sent view access. Open the link to view it.");
+    expect(v.paragraphs[0]).toBe(
+      'You have been sent view access to a ticket. Open the link to view it.',
+    );
   });
 
   it('password and guest-access messages carry no rows', () => {
