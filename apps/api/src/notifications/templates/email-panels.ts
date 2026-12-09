@@ -28,6 +28,18 @@ export interface EmailPanel {
   technical: EmailRow[];
 }
 
+/** Dispute reason codes the provider sends that have words in the catalogue. */
+const DISPUTE_REASONS = [
+  'fraudulent',
+  'product_not_received',
+  'product_unacceptable',
+  'duplicate',
+  'credit_not_processed',
+  'unrecognized',
+  'subscription_canceled',
+  'general',
+];
+
 type PanelBuilder = (locale: Locale, p: Payload) => EmailPanel;
 
 function text(p: Payload, key: string): string {
@@ -490,14 +502,22 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
   [NotificationType.SETTLEMENT_RELEASED]: (l, p) =>
     panel(
       [t(l, 'emails.leads.SETTLEMENT_RELEASED')],
-      rowsOf(row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p))),
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p)),
+      ),
     ),
 
   [NotificationType.TRANSFER_FAILED]: (l, p) => {
     const known = transferFailureReason(l, p).trim();
     return panel(
       [t(l, 'emails.leads.TRANSFER_FAILED')],
-      rowsOf(row(l, 'why', known)),
+      rowsOf(
+        row(l, 'organizationName', text(p, 'organizationName')),
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'settlementAmount', text(p, 'currency') === '' ? '' : amount(l, p)),
+        row(l, 'why', known),
+      ),
       // A code we have no words for is shown as the investigator's reference, not as prose.
       rowsOf(
         row(l, 'settlement', text(p, 'settlementId')),
@@ -506,8 +526,24 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     );
   },
 
-  [NotificationType.PAYMENT_DISPUTE_OPENED]: (l, p) =>
-    panel([], [], rowsOf(row(l, 'dispute', text(p, 'disputeId')))),
+  /*
+    Staff only. Money, booking and event; the reason is the provider's own category. The payload
+    carries nothing about the cardholder and none is shown.
+  */
+  [NotificationType.PAYMENT_DISPUTE_OPENED]: (l, p) => {
+    const code = text(p, 'reason').toLowerCase();
+    const known = /^[a-z_]+$/.test(code) && DISPUTE_REASONS.includes(code);
+    return panel(
+      [t(l, 'emails.leads.PAYMENT_DISPUTE_OPENED')],
+      rowsOf(
+        row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p)),
+        row(l, 'reference', text(p, 'reference')),
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'reason', known ? t(l, `emails.disputeReason.${code}`) : ''),
+      ),
+      rowsOf(row(l, 'dispute', text(p, 'disputeId'))),
+    );
+  },
 };
 
 /** The panel for a type, or null where the type shows its sentence. */

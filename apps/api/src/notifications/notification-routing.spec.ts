@@ -156,14 +156,22 @@ describe('PAYMENT_DISPUTE_OPENED (dispute service)', () => {
       notifications as never,
       {} as never,
     );
+    const facts = {
+      disputeId: 'd_1',
+      organizationId: 'org_1',
+      bookingId: null,
+      amountMinor: 5000,
+      currency: 'USD',
+      reason: 'fraudulent',
+    };
     await (
-      svc as unknown as { notifyAdmins(id: string, org: string | null): Promise<void> }
-    ).notifyAdmins('d_1', 'org_1');
+      svc as unknown as { notifyAdmins(facts: Record<string, unknown>): Promise<void> }
+    ).notifyAdmins(facts);
     expect(notifications.sent.map((n) => [n.userId, n.toEmail])).toEqual([
       ['u_owner', 'owner@etg.test'],
       ['u_finance', 'finance@etg.test'],
     ]);
-    expect(notifications.sent[0].payload).toEqual({ disputeId: 'd_1', organizationId: 'org_1' });
+    expect(notifications.sent[0].payload).toEqual(facts);
   });
 });
 

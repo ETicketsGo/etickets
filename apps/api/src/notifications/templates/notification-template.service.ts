@@ -253,6 +253,7 @@ const TRANSFER_FAILURE_CODES = [
   'reversal-refused',
   'reversal-outcome-unknown',
   'reversal-evidence-mismatch',
+  'provider-transfer-failed',
 ];
 
 /** Why a transfer failed, in words, for the codes we know. Provider prose is never printed here. */

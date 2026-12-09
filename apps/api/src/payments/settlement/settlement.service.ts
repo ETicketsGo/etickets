@@ -545,7 +545,11 @@ export class SettlementService {
    * idempotency key prevents a duplicate transfer even under a double call.
    */
   async release(actor: RequestUser, id: string, note?: string) {
-    const settlement = await this.prisma.settlement.findUnique({ where: { id } });
+    const settlement = await this.prisma.settlement.findUnique({
+      where: { id },
+      // The event's title is for the organizer's payout email only.
+      include: { event: { select: { title: true } } },
+    });
     if (!settlement)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
     if (settlement.status === 'TRANSFERRED') {
@@ -994,6 +998,8 @@ export class SettlementService {
           type: NotificationType.SETTLEMENT_RELEASED,
           settlementId: id,
           amountMinor: payable.payableMinor,
+          currency: settlement.currency.toUpperCase(),
+          eventTitle: settlement.event?.title ?? '',
         });
         return row;
       });
@@ -1396,6 +1402,7 @@ export class SettlementService {
     await this.notifyAdmins({
       type: NotificationType.TRANSFER_FAILED,
       settlementId: settlement.id,
+      error: 'provider-transfer-failed',
     });
   }
 
@@ -1614,16 +1621,46 @@ export class SettlementService {
    */
   private async notifyAdmins(payload: Record<string, unknown> & { type: NotificationType }) {
     const staff = await staffHolding(this.prisma, TRANSFER_FAILURE_AUDIENCE).catch(() => []);
+    const facts = await this.settlementFacts(payload.settlementId);
     for (const a of staff) {
       await this.notifications
         .send({
           type: payload.type,
           userId: a.id,
           toEmail: a.email,
-          payload,
+          payload: { ...facts, ...payload },
           channels: ['in_app', 'email'],
         })
         .catch(() => undefined);
+    }
+  }
+
+  /**
+   * What the staff email names about a settlement: whose money, for which event, how much and in
+   * what currency. Read only to fill the notice; a failed read sends the notice without them,
+   * because the alert about a failed transfer must not itself fail.
+   */
+  private async settlementFacts(settlementId: unknown): Promise<Record<string, unknown>> {
+    if (typeof settlementId !== 'string') return {};
+    try {
+      const row = await this.prisma.settlement.findUnique({
+        where: { id: settlementId },
+        select: {
+          currency: true,
+          payableMinor: true,
+          event: { select: { title: true } },
+          organization: { select: { name: true } },
+        },
+      });
+      if (!row) return {};
+      return {
+        currency: row.currency.toUpperCase(),
+        amountMinor: row.payableMinor,
+        eventTitle: row.event?.title ?? '',
+        organizationName: row.organization?.name ?? '',
+      };
+    } catch {
+      return {};
     }
   }
 }

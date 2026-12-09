@@ -138,8 +138,11 @@ describe('the four types that used to fall back to JSON', () => {
       NotificationType.SETTLEMENT_RELEASED,
       USA[NotificationType.SETTLEMENT_RELEASED],
     );
-    expect(withCurrency.view.rows).toEqual([{ label: 'Amount', value: '$3,125.00' }]);
-    // The producer today sends no currency; INR is not a safe guess for a US organizer.
+    expect(withCurrency.view.rows).toEqual([
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Amount', value: '$3,125.00' },
+    ]);
+    // A message queued before the producer sent a currency: INR is not a safe guess for a US organizer.
     const noCurrency = view(NotificationType.SETTLEMENT_RELEASED, {
       settlementId: 'cmsettlementexample',
       amountMinor: 312_500,
@@ -157,6 +160,20 @@ describe('the four types that used to fall back to JSON', () => {
     expect(known.view.rows).toEqual([
       { label: 'What happened', value: 'The payment provider refused to reverse the transfer.' },
     ]);
+    const full = view(NotificationType.TRANSFER_FAILED, USA[NotificationType.TRANSFER_FAILED]);
+    expect(full.view.rows).toEqual([
+      { label: 'Organizer', value: 'Treasure Valley Arts' },
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Settlement amount', value: '$3,125.00' },
+      { label: 'What happened', value: 'The payment provider refused to reverse the transfer.' },
+    ]);
+    const webhook = view(NotificationType.TRANSFER_FAILED, {
+      settlementId: 's1',
+      error: 'provider-transfer-failed',
+    });
+    expect(webhook.view.rows[0].value).toBe(
+      'The payment provider reported that the transfer failed.',
+    );
     const unknown = view(NotificationType.TRANSFER_FAILED, {
       settlementId: 's1',
       error: 'route balance low',
@@ -164,6 +181,32 @@ describe('the four types that used to fall back to JSON', () => {
     expect(unknown.view.rows).toEqual([]);
     expect(unknown.rendered.body).not.toContain('route balance low');
     expect(unknown.view.technical?.rows.map((r) => r.value)).toEqual(['s1', 'route balance low']);
+  });
+});
+
+describe('PAYMENT_DISPUTE_OPENED', () => {
+  it('shows the amount, booking, event and reason, with the dispute id only in the technical block', () => {
+    const v = view(
+      NotificationType.PAYMENT_DISPUTE_OPENED,
+      USA[NotificationType.PAYMENT_DISPUTE_OPENED],
+    ).view;
+    expect(v.rows).toEqual([
+      { label: 'Amount', value: '$85.00' },
+      { label: 'Booking reference', value: 'ETG-USA-2026-000031' },
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Reason', value: 'Fraud claimed' },
+    ]);
+    expect(v.rows.map((r) => r.value).join(' ')).not.toContain('cmdisputeexample');
+    expect(v.technical?.rows.map((r) => r.value)).toEqual(['cmdisputeexample']);
+    expect(v.paragraphs[0]).toContain('Open the dispute in the admin console');
+  });
+
+  it('shows no raw provider code for a reason it has no words for', () => {
+    const v = view(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'd1',
+      reason: 'some_new_code',
+    }).view;
+    expect(v.rows).toEqual([]);
   });
 });
 

@@ -151,7 +151,16 @@ export class DisputeService {
       metadata: { status, stripeStatus: dispute.status, amountMinor: dispute.amount },
     });
 
-    if (open) await this.notifyAdmins(dispute.id, booking?.organizationId ?? null);
+    if (open) {
+      await this.notifyAdmins({
+        disputeId: dispute.id,
+        organizationId: booking?.organizationId ?? null,
+        bookingId: booking?.id ?? null,
+        amountMinor: dispute.amount,
+        currency: currency.toUpperCase(),
+        reason: dispute.reason ?? '',
+      });
+    }
   }
 
   /**
@@ -239,18 +248,45 @@ export class DisputeService {
    * it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a cardholder's
    * complaint, and whether organizers hear of it is an open product decision (EMAIL-2 notes).
    */
-  private async notifyAdmins(disputeId: string, organizationId: string | null) {
+  private async notifyAdmins(facts: {
+    disputeId: string;
+    organizationId: string | null;
+    bookingId: string | null;
+    amountMinor: number;
+    currency: string;
+    reason: string;
+  }) {
     const staff = await staffHolding(this.prisma, DISPUTE_AUDIENCE).catch(() => []);
+    const context = await this.disputeContext(facts.bookingId);
+    /*
+      Money, booking and event only. A dispute names a cardholder's complaint, and this notice
+      is read by staff: the cardholder's name, email, phone and card details never go in it.
+    */
+    const payload = { ...facts, ...context };
     for (const a of staff) {
       await this.notifications
         .send({
           type: NotificationType.PAYMENT_DISPUTE_OPENED,
           userId: a.id,
           toEmail: a.email,
-          payload: { disputeId, organizationId },
+          payload,
           channels: ['in_app', 'email'],
         })
         .catch(() => undefined);
+    }
+  }
+
+  /** The booking reference and event title for the notice. Empty when the booking is unknown. */
+  private async disputeContext(bookingId: string | null): Promise<Record<string, string>> {
+    if (!bookingId) return {};
+    try {
+      const b = await this.prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: { reference: true, event: { select: { title: true } } },
+      });
+      return { reference: b?.reference ?? '', eventTitle: b?.event?.title ?? '' };
+    } catch {
+      return {};
     }
   }
 }

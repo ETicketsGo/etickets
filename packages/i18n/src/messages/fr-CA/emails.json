@@ -9,6 +9,16 @@
     "subject": "Échec du paiement",
     "body": "Votre paiement{amount}{forEvent}{when} n'a pas abouti. Nous n'avons émis aucun billet.{reason}{retry} Si votre banque affiche des frais pour cette tentative, ils seront annulés automatiquement."
   },
+  "disputeReason": {
+    "fraudulent": "Fraude alléguée",
+    "product_not_received": "Produit non reçu",
+    "product_unacceptable": "Produit non conforme",
+    "duplicate": "Débité deux fois",
+    "credit_not_processed": "Crédit non traité",
+    "unrecognized": "Transaction non reconnue",
+    "subscription_canceled": "Abonnement annulé",
+    "general": "Général"
+  },
   "paymentFailureReason": {
     "INTERNATIONAL_CARD_NOT_ACCEPTED": " La carte a été émise hors de l'Inde, et les cartes internationales ne sont pas acceptées pour ce paiement. Utilisez une carte émise en Inde ou un autre mode de paiement.",
     "CARD_DECLINED": " Votre banque a refusé la carte.",
@@ -376,7 +386,8 @@
     "restoredVersion": "Restaurée à partir de la version",
     "settlement": "Règlement",
     "dispute": "Contestation",
-    "detail": "Détail"
+    "detail": "Détail",
+    "settlementAmount": "Montant du règlement"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -490,7 +501,8 @@
     },
     "TEAM_INVITATION": "Vous êtes invité à rejoindre une équipe sur ETicketsGo. Pour accepter, ouvrez l'invitation et connectez-vous avec cette adresse courriel. Le lien ne fonctionne qu'une fois et vous seul pouvez l'accepter. Si vous ne vous y attendiez pas, ignorez ce message - rien ne change.",
     "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
-    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre."
+    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
+    "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -631,7 +643,8 @@
     "reasons": {
       "reversal-refused": " Le fournisseur de paiement a refusé d'annuler le virement.",
       "reversal-outcome-unknown": " Nous n'avons pas pu savoir si le fournisseur de paiement a annulé le virement.",
-      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre."
+      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre.",
+      "provider-transfer-failed": " Le fournisseur de paiement a signalé que le virement a échoué."
     }
   },
   "PAYMENT_DISPUTE_OPENED": {

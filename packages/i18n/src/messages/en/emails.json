@@ -9,6 +9,16 @@
     "subject": "Payment failed",
     "body": "Your payment{amount}{forEvent}{when} did not go through. We did not issue any tickets.{reason}{retry} If your bank shows a charge for this attempt, it will be reversed automatically."
   },
+  "disputeReason": {
+    "fraudulent": "Fraud claimed",
+    "product_not_received": "Product not received",
+    "product_unacceptable": "Product not as described",
+    "duplicate": "Charged twice",
+    "credit_not_processed": "Credit not processed",
+    "unrecognized": "Charge not recognized",
+    "subscription_canceled": "Subscription cancelled",
+    "general": "General"
+  },
   "paymentFailureReason": {
     "INTERNATIONAL_CARD_NOT_ACCEPTED": " The card was issued outside India, and international cards are not accepted for this payment. Use a card issued in India or another payment method.",
     "CARD_DECLINED": " Your bank declined the card.",
@@ -376,7 +386,8 @@
     "restoredVersion": "Restored from version",
     "settlement": "Settlement",
     "dispute": "Dispute",
-    "detail": "Detail"
+    "detail": "Detail",
+    "settlementAmount": "Settlement amount"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -490,7 +501,8 @@
     },
     "TEAM_INVITATION": "You have been invited to join a team on ETicketsGo. To accept, open the invitation and sign in with this email address. The link works once and only you can accept it. If you did not expect this, ignore this message - nothing changes.",
     "SETTLEMENT_RELEASED": "A payout for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers.",
-    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else."
+    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else.",
+    "PAYMENT_DISPUTE_OPENED": "A customer disputed a card payment with their bank. Open the dispute in the admin console and review it before the evidence deadline."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -631,7 +643,8 @@
     "reasons": {
       "reversal-refused": " The payment provider refused to reverse the transfer.",
       "reversal-outcome-unknown": " We could not tell whether the payment provider reversed the transfer.",
-      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours."
+      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours.",
+      "provider-transfer-failed": " The payment provider reported that the transfer failed."
     }
   },
   "PAYMENT_DISPUTE_OPENED": {

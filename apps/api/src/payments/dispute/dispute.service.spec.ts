@@ -33,8 +33,20 @@ function makeService() {
         return create;
       }),
     },
-    booking: { update: jest.fn().mockResolvedValue({}) },
-    user: { findMany: jest.fn().mockResolvedValue([]) },
+    booking: {
+      update: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue({
+        reference: 'ETG-USA-2026-000031',
+        event: { title: 'Boise Jazz Night' },
+      }),
+    },
+    user: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([
+          { id: 'a1', email: 'ops@example.test', roles: ['SUPER_ADMIN'], adminGrants: [] },
+        ]),
+    },
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const notifications = { send: jest.fn().mockResolvedValue(undefined) };
@@ -45,10 +57,41 @@ function makeService() {
     notifications as never,
     settlements as never,
   );
-  return { service, prisma, settlements, disputes };
+  return { service, prisma, settlements, disputes, notifications };
 }
 
 describe('DisputeService.syncFromWebhook', () => {
+  it('tells staff the amount, booking, event and reason, and nothing about the cardholder', async () => {
+    const { service, notifications } = makeService();
+    await service.syncFromWebhook({
+      id: 'dp_9',
+      payment_intent: 'pi_1',
+      amount: 5000,
+      currency: 'usd',
+      reason: 'fraudulent',
+      status: 'needs_response',
+    } as never);
+    const payload = notifications.send.mock.calls[0][0].payload;
+    expect(payload).toMatchObject({
+      disputeId: 'dp_9',
+      amountMinor: 5000,
+      currency: 'USD',
+      reference: 'ETG-USA-2026-000031',
+      eventTitle: 'Boise Jazz Night',
+      reason: 'fraudulent',
+    });
+    expect(Object.keys(payload).sort()).toEqual([
+      'amountMinor',
+      'bookingId',
+      'currency',
+      'disputeId',
+      'eventTitle',
+      'organizationId',
+      'reason',
+      'reference',
+    ]);
+  });
+
   it('mirrors an open dispute, flags the booking, and blocks the settlement', async () => {
     const { service, prisma, settlements, disputes } = makeService();
     await service.syncFromWebhook({
