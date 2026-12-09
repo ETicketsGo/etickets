@@ -162,17 +162,21 @@ describe('what an alert may not show', () => {
     expect(`${body}${html}`).not.toMatch(/@eticketsgo\.test/);
   });
 
-  it('redacts an address typed into the reason', () => {
+  it('redacts an address or phone number typed into the reason', () => {
     const alert = securityAlertForAudit({
       actorUserId: 'owner_1',
       action: 'ADMIN_PERMISSIONS_CHANGED',
       entityType: 'User',
       entityId: 'staff_1',
-      metadata: { before: [], after: ['BOOKING_READ'], note: 'asked by ada@example.com' },
+      metadata: {
+        before: [],
+        after: ['BOOKING_READ'],
+        note: 'asked by ada@example.com, call 9876543210',
+      },
     }) as OpsAlert;
     const { body, html } = render(alert, { subject: asha, actor: owner });
-    expect(`${body}${html}`).not.toMatch(/ada@example\.com/);
-    expect(body).toContain('- Reason given: asked by [redacted email]');
+    expect(`${body}${html}`).not.toMatch(/ada@example\.com|9876543210/);
+    expect(body).toContain('- Reason given: asked by [redacted email], call [redacted phone]');
   });
 
   it('escapes a name that carries markup', () => {
@@ -354,6 +358,19 @@ describe('OpsAlertService names staff, and only staff', () => {
     expect(sent[0].html).toContain('Asha Rao');
     expect(logged.join('[ETicketsGo PRODUCTION]')).toContain('Staff Access Granted');
     expect(logged.join('[ETicketsGo PRODUCTION]')).not.toMatch(/Asha Rao|@eticketsgo\.test/);
+  });
+
+  it('mails the reason staff typed, and keeps it out of the log line, names found or not', async () => {
+    for (const found of [true, false]) {
+      logged = [];
+      const { service, sent } = make(
+        found ? { staff_1: staffRow(), owner_1: staffRow({ roles: ['SUPER_ADMIN'] }) } : {},
+      );
+      await service.notify(granted());
+      expect(sent[0].body).toContain('- Reason given: Covering refunds over the holidays');
+      expect(logged.join(' ')).toContain('Staff Access Granted');
+      expect(logged.join(' ')).not.toMatch(/Covering refunds|Reason given/);
+    }
   });
 
   it('reads again for the duties granted in the same step', async () => {

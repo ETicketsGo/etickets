@@ -468,4 +468,29 @@ describe('helpers', () => {
     expect(redactForOps('a\nb')).toBe('a b');
     expect(redactForOps('x'.repeat(400))).toHaveLength(303);
   });
+
+  it('removes phone numbers written without a + prefix, and leaves ids and amounts alone', () => {
+    for (const phone of [
+      '9876543210',
+      '98765 43210',
+      '98765-43210',
+      '(415) 555-0134',
+      '415-555-0134',
+      '415.555.0134',
+    ]) {
+      expect(redactForOps(`customer ${phone} complained`)).toBe(
+        'customer [redacted phone] complained',
+      );
+    }
+    for (const kept of [
+      'amount 125000 paise',
+      'booking bkg_9876543210',
+      'at 1765202700000 ms',
+      'pay_Qx819876543210',
+      'version 1.2.3',
+      'totals 9876543210123 differ',
+    ]) {
+      expect(redactForOps(kept)).toBe(kept);
+    }
+  });
 });

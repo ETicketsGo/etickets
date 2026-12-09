@@ -256,8 +256,9 @@ export class OpsAlertService implements OnModuleInit {
       const people = await this.lookupPeople(alert);
       const { subject, body, html } = this.render(alert, gate.count, at, people);
       // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
-      // The log copy never names anybody: it ships to a log service, the email to one inbox.
-      const forLog = people ? this.render(alert, gate.count, at, null).body : body;
+      // The log copy never names anybody and never carries the note staff typed: it ships to a
+      // log service, the email to one inbox. The audit log keeps the reason.
+      const forLog = this.render(withoutTypedNote(alert), gate.count, at, null).body;
       this.logger.error(`${subject} | ${forLog.replace(/\n+/g, ' | ')}`);
       const { delivered, messageIds } = await this.send(alert.kind, subject, body, html);
       await this.markLast(at, alert.kind);
@@ -536,4 +537,9 @@ export class OpsAlertService implements OnModuleInit {
       // Status falls back to the in-process value.
     }
   }
+}
+
+/** The alert as the log may hold it: without the free text staff typed with an access change. */
+function withoutTypedNote(alert: OpsAlert): OpsAlert {
+  return alert.access?.reason ? { ...alert, access: { ...alert.access, reason: null } } : alert;
 }

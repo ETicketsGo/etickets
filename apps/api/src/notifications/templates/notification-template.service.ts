@@ -885,10 +885,13 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   */
   [NotificationType.BILLING_PAYMENT_FAILED]: (l, p) => {
     const raw = str(p, 'stage', 'PAST_DUE');
-    const stage = raw === 'GRACE' || raw === 'GRACE_ENDING' ? raw : 'PAST_DUE';
+    const deadline = dateValue(l, str(p, 'deadline'));
+    // The grace wording names the day the plan ends. Without that day it would read "ends on -",
+    // so it says what the past-due wording says instead, which names no date.
+    const stage = (raw === 'GRACE' || raw === 'GRACE_ENDING') && deadline ? raw : 'PAST_DUE';
     const values = {
       plan: str(p, 'planName', t(l, 'emails.BILLING_PAYMENT_FAILED.yourPlan')),
-      deadline: dateValue(l, str(p, 'deadline')) || '-',
+      deadline,
     };
     return {
       subject: t(l, `emails.BILLING_PAYMENT_FAILED.${stage}.subject`, values),

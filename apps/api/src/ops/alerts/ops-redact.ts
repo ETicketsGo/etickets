@@ -10,6 +10,10 @@ const EMAIL_PATTERN = /[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+/g;
 const PHONE_ONLY = /^\+?[\d\s().-]{8,}$/;
 /** A phone number inside prose: an international prefix and at least eight more digits. */
 const PHONE_IN_TEXT = /\+\d[\d\s().-]{7,}\d/g;
+/** An Indian mobile written without its +91: ten digits from 6-9, "9876543210" or "98765 43210". */
+const INDIAN_MOBILE = /(?<![\w.])[6-9]\d{4}[\s-]?\d{5}(?![\w.])/g;
+/** A US number written the usual ways: "(415) 555-0134", "415-555-0134", "415.555.0134". */
+const US_PHONE = /(?<![\w.])\(?[2-9]\d{2}\)?[\s.-]\d{3}[\s.-]\d{4}(?![\w.])/g;
 
 /**
  * Strips anything that could identify a customer before it goes into a log line or an email.
@@ -32,5 +36,7 @@ export function redactProse(value: string): string {
   if (PHONE_ONLY.test(oneLine) && (oneLine.match(/\d/g)?.length ?? 0) >= 8) return '[redacted]';
   return oneLine
     .replace(EMAIL_PATTERN, '[redacted email]')
-    .replace(PHONE_IN_TEXT, '[redacted phone]');
+    .replace(PHONE_IN_TEXT, '[redacted phone]')
+    .replace(INDIAN_MOBILE, '[redacted phone]')
+    .replace(US_PHONE, '[redacted phone]');
 }
