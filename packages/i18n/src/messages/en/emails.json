@@ -53,7 +53,8 @@
   },
   "TICKET_CHECKED_IN": {
     "subject": "Ticket checked in",
-    "body": "Ticket {serial} has been checked in."
+    "body": "Ticket {serial} has been checked in.",
+    "bodyNoSerial": "Your ticket has been checked in."
   },
   "ATTENDEE_INVITED": {
     "subject": "You've been given a ticket",
@@ -65,11 +66,11 @@
   },
   "ATTENDEE_DECLINED": {
     "subject": "A ticket invitation was declined",
-    "body": "An invitation for ticket {ticketId} was declined; the ticket is yours to reassign."
+    "body": "An invitation for your ticket was declined. The ticket is yours to reassign."
   },
   "TICKET_TRANSFERRED": {
     "subject": "Ticket transferred",
-    "body": "Ticket {ticketId} has been transferred to a new holder."
+    "body": "Your ticket has been transferred to a new holder."
   },
   "SHARE_CREATED": {
     "subject": "Someone shared an experience with you",
@@ -77,11 +78,11 @@
   },
   "SHARE_VIEWED": {
     "subject": "Your shared link was opened",
-    "body": "A share link for ticket {ticketId} was just opened."
+    "body": "A share link for your ticket was just opened."
   },
   "SHARE_REVOKED": {
     "subject": "Share access revoked",
-    "body": "Access to ticket {ticketId} has been revoked."
+    "body": "Access to your ticket has been revoked."
   },
   "ORGANIZATION_REGISTERED": {
     "subject": "New organizers awaiting approval",
@@ -194,7 +195,7 @@
   },
   "PAYOUT_ACCOUNT_AWAITING_VERIFICATION": {
     "subject": "Bank account waiting for verification: {organization}",
-    "body": "{organization} saved a {currency} payout bank account at {bank}, ending {last4} (version {version}). Changed: {changes}. Entered by {savedBy}. No payout can go to it until it is verified. A staff member other than the person who entered these details must verify them: {savedBy} cannot, and nor can anyone who belongs to {organization}. Open Payouts > Bank accounts in the admin console to check it."
+    "body": "{organization} saved a {currency} payout bank account at {bank}, ending {last4}. Changed: {changes}. Entered by {savedBy}. No payout can go to it until it is verified. A staff member other than the person who entered these details must verify them: {savedBy} cannot, and nor can anyone who belongs to {organization}. Open Payouts > Bank accounts in the admin console to check it."
   },
   "FEE_SCHEDULE_AWAITING_APPROVAL": {
     "submitted": {
@@ -248,24 +249,24 @@
   },
   "PAYOUT_ACCOUNT_UPDATED": {
     "saved": {
-      "subject": "Your {currency} payout bank account was changed",
-      "body": "The {currency} payout bank account was saved as {bank}, ending {last4} (version {version}). Changed: {changes}. It shows as waiting for verification until ETicketsGo staff check it. If this was not you, contact support now and change your password."
+      "subject": "Your payout bank account was changed",
+      "body": "The {currency} payout bank account was saved as {bank}, ending {last4}. Changed: {changes}. It shows as waiting for verification until ETicketsGo staff check it. If this was not you, contact support now and change your password."
     },
     "verified": {
-      "subject": "Your {currency} payout bank account was verified",
-      "body": "ETicketsGo staff verified the {currency} payout bank account at {bank}, ending {last4} (version {version}). Sign in and open Payouts to confirm this account is yours: settlements may wait for your confirmation. If it is not your account, choose Report a problem there, which stops every payout to it at once."
+      "subject": "Your payout bank account was verified",
+      "body": "ETicketsGo staff verified the {currency} payout bank account at {bank}, ending {last4}. Sign in and open Payouts to confirm this account is yours: settlements may wait for your confirmation. If it is not your account, choose Report a problem there, which stops every payout to it at once."
     },
     "rejected": {
-      "subject": "Your {currency} payout bank account was not accepted",
-      "body": "ETicketsGo staff could not verify the {currency} payout bank account at {bank}, ending {last4} (version {version}).{reason} Check the details and save the account again."
+      "subject": "Your payout bank account was not accepted",
+      "body": "ETicketsGo staff could not verify the {currency} payout bank account at {bank}, ending {last4}.{reason} Check the details and save the account again."
     },
     "confirmed": {
-      "subject": "Your {currency} payout bank account was confirmed",
-      "body": "An owner of your organization confirmed the {currency} payout bank account at {bank}, ending {last4} (version {version}). If this was not you, sign in and report it under Payouts now."
+      "subject": "Your payout bank account was confirmed",
+      "body": "An owner of your organization confirmed the {currency} payout bank account at {bank}, ending {last4}. If this was not you, sign in and report it under Payouts now."
     },
     "disputed": {
-      "subject": "Payouts to your {currency} bank account are on hold",
-      "body": "An owner of your organization reported that the {currency} payout bank account at {bank}, ending {last4} (version {version}), is not theirs or is wrong.{reason} Nothing will be paid into it. Save the correct bank details under Payouts to start a new check."
+      "subject": "Payouts to your bank account are on hold",
+      "body": "An owner of your organization reported that the {currency} payout bank account at {bank}, ending {last4}, is not theirs or is wrong.{reason} Nothing will be paid into it. Save the correct bank details under Payouts to start a new check."
     },
     "fields": {
       "initial": "a new account",
@@ -276,8 +277,8 @@
     }
   },
   "generic": {
-    "subject": "Notification: {type}",
-    "body": "You have a new notification ({type})."
+    "subject": "You have a new notification",
+    "body": "Open ETicketsGo to see the details."
   },
   "fragments": {
     "ticketCount": "{count, plural, one {# ticket} other {# tickets}}",
@@ -304,7 +305,8 @@
     "accountTicketsLink": " See your tickets in your account: {link}",
     "payoutReference": " with bank reference {reference}",
     "payoutMethod": " by {method}",
-    "externalPayoutReference": " (reference {reference})"
+    "externalPayoutReference": " (reference {reference})",
+    "days": "{count, plural, one {# day} other {# days}}"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -335,7 +337,44 @@
     "amount": "Amount",
     "organizationName": "Organizer",
     "reason": "Reason",
-    "attendee": "Attendee"
+    "attendee": "Attendee",
+    "newTime": "New time",
+    "refundAmount": "Refund amount",
+    "refundReference": "Refund reference",
+    "heldUntil": "Seats held until",
+    "buyer": "Buyer",
+    "amountPaidInCash": "Paid in cash",
+    "amountToGiveBack": "Amount to give back",
+    "ticketNumber": "Ticket number",
+    "contact": "Contact",
+    "problem": "Problem",
+    "why": "What happened",
+    "bank": "Bank",
+    "accountEnding": "Account ending in",
+    "payoutCurrency": "Payout currency",
+    "changed": "Changed",
+    "enteredBy": "Entered by",
+    "submittedBy": "Submitted by",
+    "decidedBy": "Decided by",
+    "appliesTo": "Applies to",
+    "currency": "Currency",
+    "note": "Note",
+    "plan": "Plan",
+    "planEnds": "Plan works until",
+    "bookings": "Bookings",
+    "events": "Events",
+    "method": "Method",
+    "bankReference": "Bank reference",
+    "paymentReference": "Payment reference",
+    "invitedBy": "Invited by",
+    "organization": "Organization",
+    "role": "Role",
+    "expires": "Link works for",
+    "version": "Version",
+    "restoredVersion": "Restored from version",
+    "settlement": "Settlement",
+    "dispute": "Dispute",
+    "detail": "Detail"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -358,7 +397,8 @@
     "helpLabel": "Visit the help centre",
     "legal": "ETicketsGo {year}",
     "termsLabel": "Terms",
-    "privacyLabel": "Privacy"
+    "privacyLabel": "Privacy",
+    "technicalTitle": "Reference"
   },
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
@@ -366,7 +406,86 @@
     "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it.",
     "EVENT_SUBMITTED_CHANGES": "An approved event was changed and sent back for review. It stays off sale until you approve the changes.",
     "EVENT_SUBMITTED_RESUME": "A paused event is asking to go back on sale. Nothing a reviewer checks has changed since it was approved.",
-    "EVENT_SUBMITTED_RESUME_WITH_CHANGES": "A paused event was changed and is asking to go back on sale. It stays paused until you approve the changes."
+    "EVENT_SUBMITTED_RESUME_WITH_CHANGES": "A paused event was changed and is asking to go back on sale. It stays paused until you approve the changes.",
+    "PAYMENT_FAILED": {
+      "main": "Your payment did not go through, so no tickets were issued. If your bank shows a charge for this attempt, it will be reversed automatically.",
+      "retryHeld": "Go back to the payment page before your seats are released to try again with another card or payment method.",
+      "retryLater": "You can start a new booking at any time."
+    },
+    "BOOKING_CANCELLED": {
+      "main": "Your booking was cancelled and its tickets no longer work.",
+      "free": "Your booking was cancelled and its tickets no longer work. The booking was free, so no money was taken and there is nothing to refund."
+    },
+    "SHOW_CANCELLED": {
+      "standard": "We are sorry. This show has been cancelled and your booking is no longer valid. A refund will follow.",
+      "free": "We are sorry. This show has been cancelled and your booking is no longer valid. The booking was free, so no money was taken and there is nothing to refund.",
+      "cash": "We are sorry. This show has been cancelled and your booking is no longer valid. You paid in cash at the counter. The box office at the venue will give your money back in cash. Show your booking reference at the box office.",
+      "organizerCash": "A show has been cancelled. This booking was paid in cash at the counter and the buyer gave no email, so this message comes to you. Give the money back in cash at the counter. Then open Counter and select Mark as given back."
+    },
+    "SHOW_CHANGED": "The time of your show has changed. Your booking is still valid.",
+    "REFUND_REQUESTED": {
+      "main": "A refund was requested for your booking. Nothing has been decided yet and no money has moved. The organizer reviews the request and you will be told the outcome. If you did not ask for this, contact the organizer before it is approved: whoever has the link to your tickets was able to make this request.",
+      "showCancelled": "Your show was cancelled, so a refund has been opened for your booking. You do not need to do anything. The organizer approves it, and you will be told when the money is on its way."
+    },
+    "REFUND_COMPLETED": {
+      "completed": "Your refund has been completed. It usually reaches your account within a few working days.",
+      "processing": "We have sent your refund to your bank. Your bank is now processing it. It usually reaches your account within 5 to 7 working days."
+    },
+    "LATE_PAYMENT_UPDATE": {
+      "RECEIVED": "Your payment reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you as soon as the refund is on its way. You do not need to do anything.",
+      "REFUND_INITIATED": "Your payment reached us after your booking had ended, so no tickets were issued. We have refunded the full amount, including all fees. Refunds to UPI usually arrive within 5 to 7 working days, and to cards within 5 to 10 working days.",
+      "REFUND_COMPLETED": "Your refund has been processed by our payment provider. If you do not see it within a few working days, ask your bank to trace it.",
+      "REFUND_DELAYED": "Your refund is taking longer than it should. Our team has been told and is sorting it out. Reply to this email or contact support if you have any questions.",
+      "traceHint": "Give your bank the refund reference below.",
+      "quoteHint": "Quote the refund reference below when you write to us."
+    },
+    "TICKET_CHECKED_IN": "A ticket was checked in at the door.",
+    "ATTENDEE_INVITED": "You have been invited to claim a ticket. Open the invitation to accept it into your wallet.",
+    "ATTENDEE_ACCEPTED": "A ticket you shared has been claimed.",
+    "ORGANIZATION_REGISTERED": "An organizer has registered and is waiting for review. We send at most one of these emails an hour, so others may be waiting too. An organizer cannot sell tickets until an admin approves them. Open the review queue to see everyone who is waiting.",
+    "ORGANIZATION_APPROVED": "Your organization has been approved and can now sell tickets. Open the organizer console to add your venues and events.",
+    "ORGANIZATION_REJECTED": "Your organization has not been approved. Contact support if you would like to discuss it.",
+    "EVENT_APPROVED": "Your event has been approved and is now published.",
+    "EVENT_REJECTED": "Your event was not approved. Make the changes and submit it again.",
+    "EVENT_NOT_SELLABLE": "Customers can find this event and are turned away at checkout. Open the event in your organizer console to fix it.",
+    "EVENT_PAUSED_BY_ADMIN": "ETicketsGo paused this event, so tickets are not on sale. Tickets already sold stay valid. Fix what the reason names, then write to ETicketsGo support from Help & support in your organizer console and ask for sales to start again. Only ETicketsGo can lift this pause.",
+    "EVENT_RESUMED_BY_ADMIN": "ETicketsGo lifted the pause. Tickets are on sale again.",
+    "PAYOUT_ACCOUNT_UPDATED": {
+      "saved": "Your payout bank account was saved. It shows as waiting for verification until ETicketsGo staff check it. If this was not you, contact support now and change your password.",
+      "verified": "ETicketsGo staff verified your payout bank account. Sign in and open Payouts to confirm this account is yours: settlements may wait for your confirmation. If it is not your account, choose Report a problem there, which stops every payout to it at once.",
+      "rejected": "ETicketsGo staff could not verify your payout bank account. Check the details and save the account again.",
+      "confirmed": "An owner of your organization confirmed your payout bank account. If this was not you, sign in and report it under Payouts now.",
+      "disputed": "An owner of your organization reported that this payout bank account is not theirs or is wrong. Nothing will be paid into it. Save the correct bank details under Payouts to start a new check."
+    },
+    "PAYOUT_ACCOUNT_AWAITING_VERIFICATION": "A payout bank account is waiting for verification. No payout can go to it until it is verified. A staff member other than the person who entered these details must verify them. That person cannot, and nor can anyone who belongs to the organization. Open Payouts > Bank accounts in the admin console to check it.",
+    "FEE_SCHEDULE_AWAITING_APPROVAL": {
+      "submitted": "A change to a booking-fee schedule was submitted. It is not live. Buyers pay the current fees until another administrator approves it. You can approve it only if you did not work on this draft. Open Settings > Booking fees in the admin console to compare the old and new fees and decide.",
+      "rollback": "A booking-fee schedule was rolled back with the emergency rollback. This was done by one person, without a second approval. Open Settings > Booking fees in the admin console to review it.",
+      "policySubmitted": "A booking-fee override was created. It is not live. Buyers pay the current fees until another administrator approves it. You can approve it only if you did not create it. Open Fee policies in the admin console to see the terms and the estimated effect, and decide.",
+      "policyDeactivation": "A request was made to switch off a booking-fee override. It is still live. When it is switched off, buyers pay the normal booking-fee schedule again. You can approve this only if you did not ask for it. Open Fee policies in the admin console to decide.",
+      "policyEmergency": "A booking-fee override was switched off with the emergency switch-off. Buyers now pay the normal booking-fee schedule. This was done by one person, without a second approval. Open Fee policies in the admin console to review it."
+    },
+    "FEE_SCHEDULE_DECIDED": {
+      "approved": "Your booking-fee schedule was approved. It is live now. Bookings already made keep the fees they were charged.",
+      "rejected": "Your booking-fee schedule was not approved. Nothing changed for buyers. The draft is open again so you can fix it and submit it again.",
+      "policyApproved": "Your booking-fee override was approved. It is live from its start time. Bookings already made keep the fees they were charged.",
+      "policyRejected": "Your booking-fee override was not approved. Nothing changed for buyers. To try again, create a new override.",
+      "deactivationApproved": "Your request to switch off a booking-fee override was approved. Buyers now pay the normal booking-fee schedule. Bookings already made keep the fees they were charged.",
+      "deactivationRejected": "Your request to switch off a booking-fee override was not approved. It is still live and nothing changed for buyers."
+    },
+    "PAYOUT_READY": "A settlement is ready for your ticket sales. Fees your buyers paid on top of the ticket price are not deducted from it. We pay it by bank transfer to your verified bank account and will tell you the bank reference when we do. Open Payouts to see every booking it covers.",
+    "PAYOUT_PAID": {
+      "bank": "We have paid this settlement to your bank account. It can take up to one working day to appear in your account. Open Payouts to see the settlement and every booking it covers.",
+      "external": "We have recorded a payment made to you directly. It has already been made, so no further transfer will follow for the bookings it covers. Open Payouts to see every booking it covers."
+    },
+    "BILLING_PAYMENT_FAILED": {
+      "PAST_DUE": "We could not take the payment for your plan. Your plan still works while the payment is tried again. To keep it, check your payment method in Billing & plans in your organizer console.",
+      "GRACE": "We could not take the payment for your plan after several tries. After the date below, your organization moves to the Free plan. To keep your plan, update your payment method in Billing & plans in your organizer console.",
+      "GRACE_ENDING": "The payment for your plan is still not complete. After the date below, your organization moves to the Free plan. To keep your plan, update your payment method in Billing & plans in your organizer console."
+    },
+    "TEAM_INVITATION": "You have been invited to join a team on ETicketsGo. To accept, open the invitation and sign in with this email address. The link works once and only you can accept it. If you did not expect this, ignore this message - nothing changes.",
+    "SETTLEMENT_RELEASED": "A payout for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers.",
+    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -496,5 +615,31 @@
       "image": "Image",
       "image_order": "Image order"
     }
+  },
+  "SETTLEMENT_RELEASED": {
+    "subject": "Your payout was released",
+    "body": "A payout{amount} for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers."
+  },
+  "TRANSFER_FAILED": {
+    "subject": "A settlement transfer did not complete",
+    "body": "A settlement transfer to an organizer did not complete.{reason} Open the admin console and check the settlement before doing anything else.",
+    "reasons": {
+      "reversal-refused": " The payment provider refused to reverse the transfer.",
+      "reversal-outcome-unknown": " We could not tell whether the payment provider reversed the transfer.",
+      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours."
+    }
+  },
+  "PAYMENT_DISPUTE_OPENED": {
+    "subject": "A customer disputed a card payment",
+    "body": "A customer disputed a card payment. Open the admin console to see the dispute."
+  },
+  "PAYMENT_DISPUTE_CLOSED": {
+    "subject": "A card payment dispute was decided",
+    "body": "A card payment dispute was decided. Open the admin console to see the outcome."
+  },
+  "currency": {
+    "INR": "Indian rupee",
+    "USD": "US dollar",
+    "CAD": "Canadian dollar"
   }
 }

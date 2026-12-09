@@ -53,7 +53,8 @@
   },
   "TICKET_CHECKED_IN": {
     "subject": "Billet validé à l'entrée",
-    "body": "Le billet {serial} a été validé à l'entrée."
+    "body": "Le billet {serial} a été validé à l'entrée.",
+    "bodyNoSerial": "Votre billet a été validé à l'entrée."
   },
   "ATTENDEE_INVITED": {
     "subject": "Un billet vous a été offert",
@@ -65,11 +66,11 @@
   },
   "ATTENDEE_DECLINED": {
     "subject": "Une invitation à un billet a été refusée",
-    "body": "Une invitation pour le billet {ticketId} a été refusée; le billet vous revient et vous pouvez le réattribuer."
+    "body": "Une invitation pour votre billet a été refusée. Le billet vous revient et vous pouvez le réattribuer."
   },
   "TICKET_TRANSFERRED": {
     "subject": "Billet transféré",
-    "body": "Le billet {ticketId} a été transféré à un nouveau titulaire."
+    "body": "Votre billet a été transféré à un nouveau titulaire."
   },
   "SHARE_CREATED": {
     "subject": "Quelqu'un a partagé une expérience avec vous",
@@ -77,11 +78,11 @@
   },
   "SHARE_VIEWED": {
     "subject": "Votre lien partagé a été ouvert",
-    "body": "Un lien de partage pour le billet {ticketId} vient d'être ouvert."
+    "body": "Un lien de partage pour votre billet vient d'être ouvert."
   },
   "SHARE_REVOKED": {
     "subject": "Accès partagé révoqué",
-    "body": "L'accès au billet {ticketId} a été révoqué."
+    "body": "L'accès à votre billet a été révoqué."
   },
   "ORGANIZATION_REGISTERED": {
     "subject": "Nouveaux organisateurs en attente d'approbation",
@@ -194,7 +195,7 @@
   },
   "PAYOUT_ACCOUNT_AWAITING_VERIFICATION": {
     "subject": "Compte bancaire en attente de vérification : {organization}",
-    "body": "{organization} a enregistré un compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Modifié : {changes}. Saisi par {savedBy}. Aucun versement ne peut y être envoyé avant sa vérification. Un membre du personnel autre que la personne qui a saisi ces coordonnées doit les vérifier : {savedBy} ne le peut pas, ni personne qui fait partie de {organization}. Ouvrez Versements > Comptes bancaires dans la console d'administration pour le vérifier."
+    "body": "{organization} a enregistré un compte bancaire de versement en {currency} chez {bank}, se terminant par {last4}. Modifié : {changes}. Saisi par {savedBy}. Aucun versement ne peut y être envoyé avant sa vérification. Un membre du personnel autre que la personne qui a saisi ces coordonnées doit les vérifier : {savedBy} ne le peut pas, ni personne qui fait partie de {organization}. Ouvrez Versements > Comptes bancaires dans la console d'administration pour le vérifier."
   },
   "FEE_SCHEDULE_AWAITING_APPROVAL": {
     "submitted": {
@@ -248,24 +249,24 @@
   },
   "PAYOUT_ACCOUNT_UPDATED": {
     "saved": {
-      "subject": "Votre compte bancaire de versement en {currency} a été modifié",
-      "body": "Le compte bancaire de versement en {currency} a été enregistré : {bank}, se terminant par {last4} (version {version}). Modifié : {changes}. Il reste en attente de vérification jusqu'à ce que l'équipe ETicketsGo le vérifie. Si ce n'était pas vous, communiquez avec le soutien maintenant et changez votre mot de passe."
+      "subject": "Votre compte bancaire de versement a été modifié",
+      "body": "Le compte bancaire de versement en {currency} a été enregistré : {bank}, se terminant par {last4}. Modifié : {changes}. Il reste en attente de vérification jusqu'à ce que l'équipe ETicketsGo le vérifie. Si ce n'était pas vous, communiquez avec le soutien maintenant et changez votre mot de passe."
     },
     "verified": {
-      "subject": "Votre compte bancaire de versement en {currency} a été vérifié",
-      "body": "L'équipe ETicketsGo a vérifié le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte."
+      "subject": "Votre compte bancaire de versement a été vérifié",
+      "body": "L'équipe ETicketsGo a vérifié le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4}. Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte."
     },
     "rejected": {
-      "subject": "Votre compte bancaire de versement en {currency} n'a pas été accepté",
-      "body": "L'équipe ETicketsGo n'a pas pu vérifier le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}).{reason} Vérifiez les renseignements et enregistrez de nouveau le compte."
+      "subject": "Votre compte bancaire de versement n'a pas été accepté",
+      "body": "L'équipe ETicketsGo n'a pas pu vérifier le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4}.{reason} Vérifiez les renseignements et enregistrez de nouveau le compte."
     },
     "confirmed": {
-      "subject": "Votre compte bancaire de versement en {currency} a été confirmé",
-      "body": "Un propriétaire de votre organisation a confirmé le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}). Si ce n'était pas vous, connectez-vous et signalez-le sous Versements maintenant."
+      "subject": "Votre compte bancaire de versement a été confirmé",
+      "body": "Un propriétaire de votre organisation a confirmé le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4}. Si ce n'était pas vous, connectez-vous et signalez-le sous Versements maintenant."
     },
     "disputed": {
-      "subject": "Les versements vers votre compte bancaire en {currency} sont suspendus",
-      "body": "Un propriétaire de votre organisation a signalé que le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4} (version {version}), n'est pas le sien ou est erroné.{reason} Aucun versement n'y sera fait. Enregistrez les bons renseignements bancaires sous Versements pour lancer une nouvelle vérification."
+      "subject": "Les versements vers votre compte bancaire sont suspendus",
+      "body": "Un propriétaire de votre organisation a signalé que le compte bancaire de versement en {currency} chez {bank}, se terminant par {last4}, n'est pas le sien ou est erroné.{reason} Aucun versement n'y sera fait. Enregistrez les bons renseignements bancaires sous Versements pour lancer une nouvelle vérification."
     },
     "fields": {
       "initial": "un nouveau compte",
@@ -276,8 +277,8 @@
     }
   },
   "generic": {
-    "subject": "Notification : {type}",
-    "body": "Vous avez une nouvelle notification ({type})."
+    "subject": "Vous avez une nouvelle notification",
+    "body": "Ouvrez ETicketsGo pour voir les détails."
   },
   "fragments": {
     "ticketCount": "{count, plural, one {# billet} other {# billets}}",
@@ -304,7 +305,8 @@
     "accountTicketsLink": " Consultez vos billets dans votre compte : {link}",
     "payoutReference": " avec la référence bancaire {reference}",
     "payoutMethod": " par {method}",
-    "externalPayoutReference": " (référence {reference})"
+    "externalPayoutReference": " (référence {reference})",
+    "days": "{count, plural, one {# jour} other {# jours}}"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -335,7 +337,44 @@
     "amount": "Montant",
     "organizationName": "Organisateur",
     "reason": "Motif",
-    "attendee": "Participant"
+    "attendee": "Participant",
+    "newTime": "Nouvelle heure",
+    "refundAmount": "Montant du remboursement",
+    "refundReference": "Référence du remboursement",
+    "heldUntil": "Sièges réservés jusqu'à",
+    "buyer": "Acheteur",
+    "amountPaidInCash": "Payé comptant",
+    "amountToGiveBack": "Montant à rendre",
+    "ticketNumber": "Numéro du billet",
+    "contact": "Contact",
+    "problem": "Problème",
+    "why": "Ce qui s'est passé",
+    "bank": "Banque",
+    "accountEnding": "Compte se terminant par",
+    "payoutCurrency": "Devise du versement",
+    "changed": "Modifié",
+    "enteredBy": "Saisi par",
+    "submittedBy": "Soumis par",
+    "decidedBy": "Décidé par",
+    "appliesTo": "S'applique à",
+    "currency": "Devise",
+    "note": "Note",
+    "plan": "Forfait",
+    "planEnds": "Forfait actif jusqu'au",
+    "bookings": "Réservations",
+    "events": "Événements",
+    "method": "Mode",
+    "bankReference": "Référence bancaire",
+    "paymentReference": "Référence du paiement",
+    "invitedBy": "Invité par",
+    "organization": "Organisation",
+    "role": "Rôle",
+    "expires": "Le lien est valide pendant",
+    "version": "Version",
+    "restoredVersion": "Restaurée à partir de la version",
+    "settlement": "Règlement",
+    "dispute": "Contestation",
+    "detail": "Détail"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -358,7 +397,8 @@
     "helpLabel": "Consulter le centre d'aide",
     "legal": "ETicketsGo {year}",
     "termsLabel": "Conditions",
-    "privacyLabel": "Confidentialité"
+    "privacyLabel": "Confidentialité",
+    "technicalTitle": "Référence"
   },
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails.",
@@ -366,7 +406,86 @@
     "EVENT_SUBMITTED": "Un événement attend votre examen. Il ne peut pas être mis en vente avant qu'un administrateur l'approuve.",
     "EVENT_SUBMITTED_CHANGES": "Un événement approuvé a été modifié et renvoyé pour révision. Il reste hors vente tant que vous n'avez pas approuvé les modifications.",
     "EVENT_SUBMITTED_RESUME": "Un événement en pause demande à être remis en vente. Rien de ce qu'un réviseur vérifie n'a changé depuis l'approbation.",
-    "EVENT_SUBMITTED_RESUME_WITH_CHANGES": "Un événement en pause a été modifié et demande à être remis en vente. Il reste en pause tant que vous n'avez pas approuvé les modifications."
+    "EVENT_SUBMITTED_RESUME_WITH_CHANGES": "Un événement en pause a été modifié et demande à être remis en vente. Il reste en pause tant que vous n'avez pas approuvé les modifications.",
+    "PAYMENT_FAILED": {
+      "main": "Votre paiement n'a pas abouti, donc aucun billet n'a été émis. Si votre banque affiche des frais pour cette tentative, ils seront annulés automatiquement.",
+      "retryHeld": "Retournez à la page de paiement avant que vos sièges soient libérés pour réessayer avec une autre carte ou un autre mode de paiement.",
+      "retryLater": "Vous pouvez commencer une nouvelle réservation à tout moment."
+    },
+    "BOOKING_CANCELLED": {
+      "main": "Votre réservation a été annulée et ses billets ne sont plus valides.",
+      "free": "Votre réservation a été annulée et ses billets ne sont plus valides. La réservation était gratuite : aucun montant n'a été prélevé et il n'y a rien à rembourser."
+    },
+    "SHOW_CANCELLED": {
+      "standard": "Nous sommes désolés. Cette représentation a été annulée et votre réservation n'est plus valide. Un remboursement suivra.",
+      "free": "Nous sommes désolés. Cette représentation a été annulée et votre réservation n'est plus valide. La réservation était gratuite : aucun montant n'a été prélevé et il n'y a rien à rembourser.",
+      "cash": "Nous sommes désolés. Cette représentation a été annulée et votre réservation n'est plus valide. Vous avez payé comptant au comptoir. La billetterie du lieu vous rendra votre argent comptant. Présentez votre référence de réservation à la billetterie.",
+      "organizerCash": "Une représentation a été annulée. Cette réservation a été payée comptant au comptoir et l'acheteur n'a donné aucun courriel : ce message vous est donc adressé. Rendez l'argent comptant au comptoir. Ouvrez ensuite Comptoir et choisissez Marquer comme rendu."
+    },
+    "SHOW_CHANGED": "L'heure de votre représentation a changé. Votre réservation reste valide.",
+    "REFUND_REQUESTED": {
+      "main": "Un remboursement a été demandé pour votre réservation. Rien n'a encore été décidé et aucun argent n'a bougé. L'organisateur examine la demande et vous serez informé du résultat. Si vous n'avez rien demandé, communiquez avec l'organisateur avant l'approbation : toute personne qui a le lien vers vos billets pouvait faire cette demande.",
+      "showCancelled": "Votre représentation a été annulée : un remboursement a donc été ouvert pour votre réservation. Vous n'avez rien à faire. L'organisateur l'approuve et vous serez informé quand l'argent sera en route."
+    },
+    "REFUND_COMPLETED": {
+      "completed": "Votre remboursement est terminé. Il arrive habituellement dans votre compte en quelques jours ouvrables.",
+      "processing": "Nous avons envoyé votre remboursement à votre banque. Elle le traite maintenant. Il arrive habituellement dans votre compte en 5 à 7 jours ouvrables."
+    },
+    "LATE_PAYMENT_UPDATE": {
+      "RECEIVED": "Votre paiement nous est parvenu après la fin de votre réservation, donc aucun billet n'a été émis. Votre argent est en sécurité. Nous remboursons la totalité du montant, frais compris, et nous vous écrirons dès que le remboursement sera en route. Vous n'avez rien à faire.",
+      "REFUND_INITIATED": "Votre paiement nous est parvenu après la fin de votre réservation, donc aucun billet n'a été émis. Nous avons remboursé la totalité du montant, frais compris. Les remboursements par UPI arrivent habituellement en 5 à 7 jours ouvrables, et ceux sur carte en 5 à 10 jours ouvrables.",
+      "REFUND_COMPLETED": "Votre remboursement a été traité par notre fournisseur de paiement. Si vous ne le voyez pas dans quelques jours ouvrables, demandez à votre banque de le retracer.",
+      "REFUND_DELAYED": "Votre remboursement prend plus de temps que prévu. Notre équipe en a été informée et s'en occupe. Répondez à ce courriel ou communiquez avec le soutien si vous avez des questions.",
+      "traceHint": "Donnez à votre banque la référence du remboursement ci-dessous.",
+      "quoteHint": "Indiquez la référence du remboursement ci-dessous lorsque vous nous écrivez."
+    },
+    "TICKET_CHECKED_IN": "Un billet a été validé à l'entrée.",
+    "ATTENDEE_INVITED": "Vous avez été invité à récupérer un billet. Ouvrez l'invitation pour l'ajouter à votre portefeuille.",
+    "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré.",
+    "ORGANIZATION_REGISTERED": "Un organisateur s'est inscrit et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Un organisateur ne peut pas vendre de billets avant qu'un administrateur l'approuve. Ouvrez la file d'examen pour voir tout le monde.",
+    "ORGANIZATION_APPROVED": "Votre organisation a été approuvée et peut maintenant vendre des billets. Ouvrez la console d'organisateur pour ajouter vos lieux et vos événements.",
+    "ORGANIZATION_REJECTED": "Votre organisation n'a pas été approuvée. Communiquez avec le soutien si vous souhaitez en discuter.",
+    "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié.",
+    "EVENT_REJECTED": "Votre événement n'a pas été approuvé. Apportez les modifications et soumettez-le de nouveau.",
+    "EVENT_NOT_SELLABLE": "Les clients peuvent trouver cet événement, mais sont refusés au moment du paiement. Ouvrez l'événement dans votre console d'organisateur pour corriger le problème.",
+    "EVENT_PAUSED_BY_ADMIN": "ETicketsGo a mis cet événement en pause : les billets ne sont donc pas en vente. Les billets déjà vendus restent valides. Corrigez ce que le motif indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console d'organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette pause.",
+    "EVENT_RESUMED_BY_ADMIN": "ETicketsGo a levé la pause. Les billets sont de nouveau en vente.",
+    "PAYOUT_ACCOUNT_UPDATED": {
+      "saved": "Votre compte bancaire de versement a été enregistré. Il reste en attente de vérification jusqu'à ce que l'équipe ETicketsGo le vérifie. Si ce n'était pas vous, communiquez avec le soutien maintenant et changez votre mot de passe.",
+      "verified": "L'équipe ETicketsGo a vérifié votre compte bancaire de versement. Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte.",
+      "rejected": "L'équipe ETicketsGo n'a pas pu vérifier votre compte bancaire de versement. Vérifiez les renseignements et enregistrez de nouveau le compte.",
+      "confirmed": "Un propriétaire de votre organisation a confirmé votre compte bancaire de versement. Si ce n'était pas vous, connectez-vous et signalez-le sous Versements maintenant.",
+      "disputed": "Un propriétaire de votre organisation a signalé que ce compte bancaire de versement n'est pas le sien ou est erroné. Aucun versement n'y sera fait. Enregistrez les bons renseignements bancaires sous Versements pour lancer une nouvelle vérification."
+    },
+    "PAYOUT_ACCOUNT_AWAITING_VERIFICATION": "Un compte bancaire de versement attend sa vérification. Aucun versement ne peut y être envoyé avant. Un membre du personnel autre que la personne qui a saisi ces coordonnées doit les vérifier. Cette personne ne le peut pas, ni personne qui fait partie de l'organisation. Ouvrez Versements > Comptes bancaires dans la console d'administration pour le vérifier.",
+    "FEE_SCHEDULE_AWAITING_APPROVAL": {
+      "submitted": "Une modification d'une grille de frais de réservation a été soumise. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve. Vous ne pouvez l'approuver que si vous n'avez pas travaillé sur ce brouillon. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour comparer les anciens et les nouveaux frais et décider.",
+      "rollback": "Une grille de frais de réservation a été rétablie avec le retour arrière d'urgence. Cela a été fait par une seule personne, sans seconde approbation. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour l'examiner.",
+      "policySubmitted": "Une dérogation aux frais de réservation a été créée. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve. Vous ne pouvez l'approuver que si vous ne l'avez pas créée. Ouvrez Politiques de frais dans la console d'administration pour voir les conditions et l'effet estimé, et décider.",
+      "policyDeactivation": "Une demande a été faite pour désactiver une dérogation aux frais de réservation. Elle est toujours en vigueur. Une fois désactivée, les acheteurs paient de nouveau la grille normale des frais de réservation. Vous ne pouvez l'approuver que si vous ne l'avez pas demandée. Ouvrez Politiques de frais dans la console d'administration pour décider.",
+      "policyEmergency": "Une dérogation aux frais de réservation a été désactivée avec la désactivation d'urgence. Les acheteurs paient maintenant la grille normale des frais de réservation. Cela a été fait par une seule personne, sans seconde approbation. Ouvrez Politiques de frais dans la console d'administration pour l'examiner."
+    },
+    "FEE_SCHEDULE_DECIDED": {
+      "approved": "Votre grille de frais de réservation a été approuvée. Elle est en vigueur maintenant. Les réservations déjà faites gardent les frais qui leur ont été facturés.",
+      "rejected": "Votre grille de frais de réservation n'a pas été approuvée. Rien n'a changé pour les acheteurs. Le brouillon est de nouveau ouvert : vous pouvez le corriger et le soumettre de nouveau.",
+      "policyApproved": "Votre dérogation aux frais de réservation a été approuvée. Elle est en vigueur à partir de son heure de début. Les réservations déjà faites gardent les frais qui leur ont été facturés.",
+      "policyRejected": "Votre dérogation aux frais de réservation n'a pas été approuvée. Rien n'a changé pour les acheteurs. Pour réessayer, créez une nouvelle dérogation.",
+      "deactivationApproved": "Votre demande de désactiver une dérogation aux frais de réservation a été approuvée. Les acheteurs paient maintenant la grille normale des frais de réservation. Les réservations déjà faites gardent les frais qui leur ont été facturés.",
+      "deactivationRejected": "Votre demande de désactiver une dérogation aux frais de réservation n'a pas été approuvée. Elle est toujours en vigueur et rien n'a changé pour les acheteurs."
+    },
+    "PAYOUT_READY": "Un règlement est prêt pour vos ventes de billets. Les frais payés par vos acheteurs en plus du prix du billet n'en sont pas déduits. Nous le versons par virement bancaire à votre compte bancaire vérifié et vous indiquerons la référence bancaire à ce moment. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
+    "PAYOUT_PAID": {
+      "bank": "Nous avons versé ce règlement à votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir le règlement et chaque réservation qu'il couvre.",
+      "external": "Nous avons enregistré un paiement qui vous a été fait directement. Il a déjà été effectué : aucun autre virement ne suivra pour les réservations qu'il couvre. Ouvrez Versements pour voir chaque réservation qu'il couvre."
+    },
+    "BILLING_PAYMENT_FAILED": {
+      "PAST_DUE": "Nous n'avons pas pu prélever le paiement de votre forfait. Votre forfait reste actif pendant que le paiement est tenté de nouveau. Pour le conserver, vérifiez votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur.",
+      "GRACE": "Nous n'avons pas pu prélever le paiement de votre forfait après plusieurs tentatives. Après la date ci-dessous, votre organisation passe au forfait gratuit. Pour conserver votre forfait, mettez à jour votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur.",
+      "GRACE_ENDING": "Le paiement de votre forfait n'est toujours pas complété. Après la date ci-dessous, votre organisation passe au forfait gratuit. Pour conserver votre forfait, mettez à jour votre moyen de paiement dans Facturation et forfaits de votre console d'organisateur."
+    },
+    "TEAM_INVITATION": "Vous êtes invité à rejoindre une équipe sur ETicketsGo. Pour accepter, ouvrez l'invitation et connectez-vous avec cette adresse courriel. Le lien ne fonctionne qu'une fois et vous seul pouvez l'accepter. Si vous ne vous y attendiez pas, ignorez ce message - rien ne change.",
+    "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
+    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -496,5 +615,31 @@
       "image": "Image",
       "image_order": "Ordre des images"
     }
+  },
+  "SETTLEMENT_RELEASED": {
+    "subject": "Votre versement a été libéré",
+    "body": "Un versement{amount} pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre."
+  },
+  "TRANSFER_FAILED": {
+    "subject": "Un virement de règlement n'a pas abouti",
+    "body": "Un virement de règlement vers un organisateur n'a pas abouti.{reason} Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
+    "reasons": {
+      "reversal-refused": " Le fournisseur de paiement a refusé d'annuler le virement.",
+      "reversal-outcome-unknown": " Nous n'avons pas pu savoir si le fournisseur de paiement a annulé le virement.",
+      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre."
+    }
+  },
+  "PAYMENT_DISPUTE_OPENED": {
+    "subject": "Un client a contesté un paiement par carte",
+    "body": "Un client a contesté un paiement par carte. Ouvrez la console d'administration pour voir la contestation."
+  },
+  "PAYMENT_DISPUTE_CLOSED": {
+    "subject": "Une contestation de paiement par carte a été tranchée",
+    "body": "Une contestation de paiement par carte a été tranchée. Ouvrez la console d'administration pour voir le résultat."
+  },
+  "currency": {
+    "INR": "roupie indienne",
+    "USD": "dollar américain",
+    "CAD": "dollar canadien"
   }
 }

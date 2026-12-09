@@ -22,7 +22,10 @@ describe('PAYOUT_ACCOUNT_UPDATED template', () => {
       change: 'SAVED',
       changedFields: ['accountNumber', 'bankName'],
     });
-    expect(out.subject).toContain('INR');
+    // The currency is a row in the email, not part of the subject.
+    expect(out.subject).toBe('Your payout bank account was changed');
+    expect(out.body).toContain('Indian rupee payout bank account');
+    expect(out.body).not.toContain('version');
     expect(out.body).toContain('HDFC Bank');
     expect(out.body).toContain('4567');
     expect(out.body).toContain('account number, bank name');

@@ -62,6 +62,11 @@ const NOT_PRODUCERS = new Set(
     // The email layout: it names types to decide which facts each one shows and what its
     // button says. It is handed a message that has already been composed and sent.
     'notifications/templates/email-view.ts',
+    // The email panels: they name types to decide which facts each one shows. Like the layout
+    // above, they are handed a message that is already composed and sent.
+    'notifications/templates/email-panels.ts',
+    // Made-up payloads for the preview script and the content specs. Nothing is sent from it.
+    'notifications/templates/email-fixtures.ts',
     // The India DLT SMS wording: it names types to say which registered text each one uses.
     // It is handed a message that is already being sent; it has no way to send one.
     'notifications/templates/dlt-sms-templates.ts',

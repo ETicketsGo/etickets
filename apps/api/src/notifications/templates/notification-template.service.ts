@@ -75,6 +75,34 @@ function str(p: Payload, key: string, fallback = ''): string {
  * come through here — that is how "booking cmtwoqn9g000aediehsf66ngg" reached a customer whose
  * payment had failed. PAYMENT_FAILED names the event, time and amount instead.
  */
+/**
+ * A reason somebody typed, ready to sit inside a sentence that ends it with its own full stop.
+ * "The poster is not licensed." printed as "Reason: The poster is not licensed.." before.
+ */
+export function cleanReason(raw: string): string {
+  return raw.trim().replace(/[.!?\s]+$/, '');
+}
+
+/** A sentence that is certain to end in a full stop, for text a person wrote and a template continues. */
+export function endSentence(raw: string): string {
+  const text = raw.trim();
+  return text === '' || /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** A currency in words: "Indian rupee", or the bare code for one the catalogue has no name for. */
+export function currencyName(locale: Locale, code: string): string {
+  const upper = code.trim().toUpperCase();
+  return ['INR', 'USD', 'CAD'].includes(upper) ? t(locale, `emails.currency.${upper}`) : upper;
+}
+
+/** "Indian rupee (INR)": the name for people and the code for anybody reconciling. */
+export function currencyLabel(locale: Locale, code: string): string {
+  const upper = code.trim().toUpperCase();
+  if (!upper) return '';
+  const name = currencyName(locale, upper);
+  return name === upper ? upper : `${name} (${upper})`;
+}
+
 function bookingName(locale: Locale, p: Payload): string {
   const reference = str(p, 'reference').trim();
   return reference || str(p, 'bookingId', t(locale, 'emails.fragments.yourBooking'));
@@ -200,12 +228,39 @@ export function whenValue(locale: Locale, p: Payload): string {
   return `${when} (${zone})`;
 }
 
+/** A calendar date with no time: "20 Dec 2026". For a deadline that is a day, not a moment. */
+export function dateValue(locale: Locale, raw: string): string {
+  const value = raw.trim();
+  const at = new Date(value);
+  if (!value || Number.isNaN(at.getTime())) return value;
+  return at.toLocaleDateString(FORMAT_LOCALE[locale], {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 /** A fragment, or nothing at all when the payload has no value for it. */
 function optional(locale: Locale, key: string, values: Record<string, unknown>): string {
   const only = Object.values(values)[0];
   return only === undefined || only === null || String(only).trim() === ''
     ? ''
     : t(locale, `emails.fragments.${key}`, values);
+}
+
+const TRANSFER_FAILURE_CODES = [
+  'reversal-refused',
+  'reversal-outcome-unknown',
+  'reversal-evidence-mismatch',
+];
+
+/** Why a transfer failed, in words, for the codes we know. Provider prose is never printed here. */
+export function transferFailureReason(locale: Locale, p: Payload): string {
+  const code = str(p, 'error').trim();
+  return TRANSFER_FAILURE_CODES.includes(code)
+    ? t(locale, `emails.TRANSFER_FAILED.reasons.${code}`)
+    : '';
 }
 
 type Builder = (locale: Locale, p: Payload) => RenderedTemplate;
@@ -502,9 +557,10 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
 
   [NotificationType.TICKET_CHECKED_IN]: (l, p) => ({
     subject: t(l, 'emails.TICKET_CHECKED_IN.subject'),
-    body: t(l, 'emails.TICKET_CHECKED_IN.body', {
-      serial: str(p, 'serial', str(p, 'ticketId', '')),
-    }),
+    // The serial is the number printed on the ticket. Without one, no database id stands in.
+    body: str(p, 'serial').trim()
+      ? t(l, 'emails.TICKET_CHECKED_IN.body', { serial: str(p, 'serial').trim() })
+      : t(l, 'emails.TICKET_CHECKED_IN.bodyNoSerial'),
   }),
 
   [NotificationType.ATTENDEE_INVITED]: (l, p) => ({
@@ -521,14 +577,14 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     }),
   }),
 
-  [NotificationType.ATTENDEE_DECLINED]: (l, p) => ({
+  [NotificationType.ATTENDEE_DECLINED]: (l) => ({
     subject: t(l, 'emails.ATTENDEE_DECLINED.subject'),
-    body: t(l, 'emails.ATTENDEE_DECLINED.body', { ticketId: str(p, 'ticketId', '') }),
+    body: t(l, 'emails.ATTENDEE_DECLINED.body'),
   }),
 
-  [NotificationType.TICKET_TRANSFERRED]: (l, p) => ({
+  [NotificationType.TICKET_TRANSFERRED]: (l) => ({
     subject: t(l, 'emails.TICKET_TRANSFERRED.subject'),
-    body: t(l, 'emails.TICKET_TRANSFERRED.body', { ticketId: str(p, 'ticketId', '') }),
+    body: t(l, 'emails.TICKET_TRANSFERRED.body'),
   }),
 
   [NotificationType.SHARE_CREATED]: (l, p) => ({
@@ -539,14 +595,14 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     }),
   }),
 
-  [NotificationType.SHARE_VIEWED]: (l, p) => ({
+  [NotificationType.SHARE_VIEWED]: (l) => ({
     subject: t(l, 'emails.SHARE_VIEWED.subject'),
-    body: t(l, 'emails.SHARE_VIEWED.body', { ticketId: str(p, 'ticketId', '') }),
+    body: t(l, 'emails.SHARE_VIEWED.body'),
   }),
 
-  [NotificationType.SHARE_REVOKED]: (l, p) => ({
+  [NotificationType.SHARE_REVOKED]: (l) => ({
     subject: t(l, 'emails.SHARE_REVOKED.subject'),
-    body: t(l, 'emails.SHARE_REVOKED.body', { ticketId: str(p, 'ticketId', '') }),
+    body: t(l, 'emails.SHARE_REVOKED.body'),
   }),
 
   /*
@@ -583,7 +639,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
         organization,
         // The reason is the whole value of this message: "rejected" with no cause leaves
         // somebody unable to act, and support answering the same question every time.
-        reason: optional(l, 'reason', { reason: str(p, 'reason') }),
+        reason: optional(l, 'reason', { reason: cleanReason(str(p, 'reason')) }),
       }),
     };
   },
@@ -620,7 +676,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     const reason = str(p, 'reason').trim();
     return {
       subject: t(l, 'emails.EVENT_NOT_SELLABLE.subject', { event }),
-      body: t(l, 'emails.EVENT_NOT_SELLABLE.body', { event, reason }),
+      body: t(l, 'emails.EVENT_NOT_SELLABLE.body', { event, reason: endSentence(reason) }),
     };
   },
 
@@ -703,12 +759,11 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     const names = Array.isArray(raw) ? raw.map(String) : [];
     const changes = names.map((n) => t(l, `emails.PAYOUT_ACCOUNT_UPDATED.fields.${n}`)).join(', ');
     const values = {
-      currency: str(p, 'currency'),
+      currency: currencyName(l, str(p, 'currency')),
       bank: str(p, 'bankName'),
       last4: str(p, 'accountLast4'),
-      version: str(p, 'version', '1'),
       changes,
-      reason: optional(l, 'reason', { reason: str(p, 'reason') }),
+      reason: optional(l, 'reason', { reason: cleanReason(str(p, 'reason')) }),
     };
     return {
       subject: t(l, `emails.PAYOUT_ACCOUNT_UPDATED.${kind}.subject`, values),
@@ -727,10 +782,9 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     const changes = names.map((n) => t(l, `emails.PAYOUT_ACCOUNT_UPDATED.fields.${n}`)).join(', ');
     const values = {
       organization: str(p, 'organizationName', t(l, 'emails.fragments.anOrganization')),
-      currency: str(p, 'currency'),
+      currency: currencyName(l, str(p, 'currency')),
       bank: str(p, 'bankName'),
       last4: str(p, 'accountLast4'),
-      version: str(p, 'version', '1'),
       changes: changes || t(l, 'emails.PAYOUT_ACCOUNT_UPDATED.fields.initial'),
       savedBy: str(p, 'savedByEmail', t(l, 'emails.fragments.notProvided')),
     };
@@ -811,7 +865,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
       body: t(l, 'emails.EVENT_PAUSED_BY_ADMIN.body', {
         event,
         // The fragment ends the sentence itself; a reason typed with a full stop read "us..".
-        reason: optional(l, 'reason', { reason: str(p, 'reason').replace(/[.!?\s]+$/, '') }),
+        reason: optional(l, 'reason', { reason: cleanReason(str(p, 'reason')) }),
       }),
     };
   },
@@ -834,7 +888,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     const stage = raw === 'GRACE' || raw === 'GRACE_ENDING' ? raw : 'PAST_DUE';
     const values = {
       plan: str(p, 'planName', t(l, 'emails.BILLING_PAYMENT_FAILED.yourPlan')),
-      deadline: str(p, 'deadline', '-'),
+      deadline: dateValue(l, str(p, 'deadline')) || '-',
     };
     return {
       subject: t(l, `emails.BILLING_PAYMENT_FAILED.${stage}.subject`, values),
@@ -865,6 +919,36 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   },
 
   /*
+    A payout released to the organizer's bank. The producer sends no currency, so the amount
+    is only named when one is there: INR is not a safe guess for a US organizer.
+  */
+  [NotificationType.SETTLEMENT_RELEASED]: (l, p) => ({
+    subject: t(l, 'emails.SETTLEMENT_RELEASED.subject'),
+    body: t(l, 'emails.SETTLEMENT_RELEASED.body', {
+      amount:
+        str(p, 'amountMinor').trim() !== '' && str(p, 'currency').trim() !== ''
+          ? t(l, 'emails.fragments.amountOf', { amount: moneyValue(l, p, 'amountMinor') })
+          : '',
+    }),
+  }),
+
+  /* A settlement transfer that did not complete. Goes to admins, who need the cause in words. */
+  [NotificationType.TRANSFER_FAILED]: (l, p) => ({
+    subject: t(l, 'emails.TRANSFER_FAILED.subject'),
+    body: t(l, 'emails.TRANSFER_FAILED.body', { reason: transferFailureReason(l, p) }),
+  }),
+
+  [NotificationType.PAYMENT_DISPUTE_OPENED]: (l) => ({
+    subject: t(l, 'emails.PAYMENT_DISPUTE_OPENED.subject'),
+    body: t(l, 'emails.PAYMENT_DISPUTE_OPENED.body'),
+  }),
+
+  [NotificationType.PAYMENT_DISPUTE_CLOSED]: (l) => ({
+    subject: t(l, 'emails.PAYMENT_DISPUTE_CLOSED.subject'),
+    body: t(l, 'emails.PAYMENT_DISPUTE_CLOSED.body'),
+  }),
+
+  /*
     The support mailbox's copy of a form message. Composed in support-request.ts, which the
     email view also reads, so the text part and the HTML part name the same facts.
   */
@@ -891,7 +975,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
       subject: t(l, 'emails.EVENT_REJECTED.subject', { event }),
       body: t(l, 'emails.EVENT_REJECTED.body', {
         event,
-        reason: optional(l, 'reason', { reason: str(p, 'reason') }),
+        reason: optional(l, 'reason', { reason: cleanReason(str(p, 'reason')) }),
       }),
     };
   },
@@ -919,16 +1003,17 @@ export class NotificationTemplateService {
     const build = BUILDERS[type];
     if (build) return build(target, payload);
     /*
-      An unmapped type still delivers its data rather than an empty sentence.
+      An unmapped type still says a notification arrived, in plain words.
 
       This fires only when a NotificationType has no builder, which is a developer error, not
-      a customer situation — and a notification that says "you have a notification" and
-      nothing else makes that error invisible in production. The payload is appended so
-      whoever receives it, or reads it in the in-app list, can see what it was about.
+      a customer situation. It used to print the payload as JSON so the error was visible, and
+      that put internal ids and raw fields in front of a customer. The error is still visible
+      where it belongs: `hasTemplate` is false, and the preview script and the spec that walks
+      every type fail the build for a type with no builder.
     */
     return {
-      subject: t(target, 'emails.generic.subject', { type }),
-      body: `${t(target, 'emails.generic.body', { type })} ${JSON.stringify(payload)}`,
+      subject: t(target, 'emails.generic.subject'),
+      body: t(target, 'emails.generic.body'),
     };
   }
 }

@@ -6,6 +6,7 @@ import { safeHref, type EmailRow, type EmailView } from './email-html';
 import { supportMessage, supportReplyLine, supportRequestRows } from './support-request';
 import { entityForPayload, operatorLine } from '../../common/operator-line';
 import { isReviewEmail, reviewCta, reviewLead, reviewRows } from './review-email';
+import { emailPanel } from './email-panels';
 
 /**
  * What each email SHOWS, as opposed to what it says.
@@ -108,6 +109,7 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: 'openConsole',
   [NotificationType.BILLING_PAYMENT_FAILED]: 'openConsole',
   [NotificationType.ATTENDEE_INVITED]: 'openInvitation',
+  [NotificationType.TEAM_INVITATION]: 'openInvitation',
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'openSupportItem',
 };
 
@@ -141,7 +143,7 @@ function legalLinks(
 }
 
 /** Any http(s) URL in the sentence. The first is the one the message is about. */
-const URL_PATTERN = /https?:\/\/[^\s<>"')]+/g;
+const URL_PATTERN = /https?:\/\/[^\s<>"')]*[^\s<>"').,;:!?]/g;
 
 /**
  * The sentence with its URLs taken out, tidied back into something that reads.
@@ -151,12 +153,16 @@ const URL_PATTERN = /https?:\/\/[^\s<>"')]+/g;
  * to a reader, which is exactly the impression a transactional mail cannot afford.
  */
 function withoutUrls(body: string): string {
-  return body
-    .replace(URL_PATTERN, '')
-    .replace(/[ \t]*[:\-–—][ \t]*(?=(\.|$|\n))/g, '')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\s+([.,!?])/g, '$1')
-    .trim();
+  return (
+    body
+      .replace(URL_PATTERN, '')
+      // "Open the link to view it: <url>" ends in a colon once the URL is gone. Close the sentence.
+      .replace(/[ 	]*:[ 	]*$/, '.')
+      .replace(/[ \t]*[:\-–—][ \t]*(?=(\.|$|\n))/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\s+([.,!?])/g, '$1')
+      .trim()
+  );
 }
 
 /** The row values a payload can actually supply, already formatted for the reader. */
@@ -228,13 +234,29 @@ export function buildEmailView(input: {
   // A reviewer's email adds what kind of review it is and what changed, after who and what.
   if (isReviewEmail(input.type)) rows = [...rows, ...reviewRows(locale, payload)];
   let paragraphs = lead ? [lead] : text ? [text] : [];
+  let technical: EmailView['technical'] = null;
+  /*
+    A panel type shows its facts as rows under a short lead, and its ids as a "Reference" block
+    at the end. With no facts in the payload there is nothing to put in a panel, and the
+    sentence - which says what happened - is kept instead of a lead with no facts under it.
+  */
+  const panel = emailPanel(input.type, locale, payload);
+  if (panel) {
+    if (panel.rows.length > 0) {
+      rows = panel.rows;
+      paragraphs = panel.paragraphs;
+    }
+    if (panel.technical.length > 0) {
+      technical = { title: t(locale, 'emails.layout.technicalTitle'), rows: panel.technical };
+    }
+  }
   /*
     The inbox preview: the one line somebody reads before deciding whether to open anything.
     Never the subject again - the subject is already on the line above it. For a panel
     message it is the lead plus the facts that identify the booking, which is how somebody
     finds the right mail in a list of five confirmations.
   */
-  let preheader = [lead ?? text, ...rows.slice(0, 2).map((row) => row.value)]
+  let preheader = [paragraphs[0] ?? lead ?? text, ...rows.slice(0, 2).map((row) => row.value)]
     .filter(Boolean)
     .join(' - ');
   let quoted: string[] | undefined;
@@ -268,6 +290,7 @@ export function buildEmailView(input: {
     paragraphs,
     rows,
     ...(quoted ? { quoted } : {}),
+    ...(technical ? { technical } : {}),
     cta: href ? { label: t(locale, `emails.cta.${ctaKey}`), url: href } : null,
     footerNote: t(
       locale,

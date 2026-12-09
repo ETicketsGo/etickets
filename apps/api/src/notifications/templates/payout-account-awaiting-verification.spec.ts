@@ -45,7 +45,7 @@ describe('PAYOUT_ACCOUNT_AWAITING_VERIFICATION template', () => {
       changedFields: ['accountNumber', 'bankCode'],
     });
     expect(out.body).toContain('Changed: account number, bank code.');
-    expect(out.body).toContain('(version 3)');
+    expect(out.body).not.toContain('version');
   });
 
   it('has a French version with no missing placeholder', () => {

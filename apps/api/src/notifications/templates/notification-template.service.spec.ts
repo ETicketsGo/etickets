@@ -265,8 +265,11 @@ describe('NotificationTemplateService', () => {
 
   it('falls back to a generic template for an unknown type', () => {
     const out = svc.render('MYSTERY_TYPE' as NotificationType, 'en', { foo: 'bar' });
-    expect(out.subject).toContain('MYSTERY_TYPE');
-    expect(out.body).toContain('bar');
+    // Plain words, and never the payload: it can hold ids and fields nobody should be shown.
+    expect(out.subject).toBe('You have a new notification');
+    expect(out.body).toBe('Open ETicketsGo to see the details.');
+    expect(out.body).not.toContain('bar');
+    expect(out.body).not.toContain('MYSTERY_TYPE');
   });
 
   it('tells the organizer why the platform paused their event, and that it is back on sale', () => {
