@@ -242,6 +242,8 @@ describe('AuditService raises security alerts', () => {
     expect(sent).toHaveLength(21);
     expect(sent[19].body).not.toContain('Email limit reached');
     expect(sent[20].body).toContain('Email limit reached');
+    expect(sent[20].body).toContain('is not normal. Open the audit log now');
+    expect(sent[19].body).not.toContain('is not normal');
     now += 10 * 60_000;
     await change(99);
     await flush();
