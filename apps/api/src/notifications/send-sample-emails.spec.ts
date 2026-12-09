@@ -1,6 +1,7 @@
 import { NotificationType } from '@eticketsgo/shared-types';
 import { STAGE_VARIANTS } from './templates/email-fixtures';
 import { SAMPLE_SET, parseArgs, refusal } from '../../scripts/send-sample-emails';
+import { TEMPLATE_KEYS } from '../campaigns/campaign-content';
 
 /*
   EMAIL-7 sample sender: it may only ever reach inboxes somebody listed on purpose, and never
@@ -61,8 +62,9 @@ describe('send-sample-emails safety', () => {
       const rest = name.replace(/^(en|fr-CA)-/, '');
       const known =
         variants.has(rest) ||
+        (TEMPLATE_KEYS as readonly string[]).some((k) => rest === `CAMPAIGN-${k}`) ||
         types.some((t) =>
-          ['india', 'usa', 'guest', 'long-names', 'special-chars'].some(
+          ['india', 'usa', 'guest', 'long-names', 'special-chars', 'sparse'].some(
             (v) => rest === `${t}-${v}`,
           ),
         );

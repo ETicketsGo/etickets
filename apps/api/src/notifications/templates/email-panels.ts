@@ -564,7 +564,7 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
 };
 
 /** The dispute outcomes with wording; anything else shows no outcome row rather than a code. */
-const DISPUTE_OUTCOMES = ['WON', 'LOST', 'WARNING_CLOSED'] as const;
+const DISPUTE_OUTCOMES = ['WON', 'LOST', 'WARNING_CLOSED', 'CLOSED'] as const;
 
 /** The panel for a type, or null where the type shows its sentence. */
 export function emailPanel(type: NotificationType, locale: Locale, p: Payload): EmailPanel | null {

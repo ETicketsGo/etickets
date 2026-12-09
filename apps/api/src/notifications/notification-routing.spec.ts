@@ -249,14 +249,16 @@ describe('dispute notices are sent once per dispute (the provider repeats its we
     expect(other).not.toBe(a);
   });
 
-  it('a close is keyed on the outcome, so a later reversal is still told', () => {
-    const lost = key(NotificationType.PAYMENT_DISPUTE_CLOSED, {
-      disputeId: 'dp_1',
-      outcome: 'LOST',
-    });
-    const won = key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome: 'WON' });
+  it('a close is keyed on the outcome and where it came from, so a reversal is still told', () => {
+    const close = (outcome: string, previousStatus: string) =>
+      key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome, previousStatus });
+    const lost = close('LOST', 'UNDER_REVIEW');
     expect(lost).not.toBeNull();
-    expect(won).not.toBe(lost);
-    expect(key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1' })).toBeNull();
+    expect(close('LOST', 'UNDER_REVIEW')).toBe(lost); // a racing redelivery
+    expect(close('WON', 'LOST')).not.toBe(lost);
+    expect(close('LOST', 'WON')).not.toBe(lost); // lost again on appeal
+    expect(
+      key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome: 'LOST' }),
+    ).toBeNull();
   });
 });

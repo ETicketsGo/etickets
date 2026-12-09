@@ -190,6 +190,8 @@ describe('DisputeService - a decided dispute is told to finance (PAYMENT_DISPUTE
     ['lost', 'LOST'],
     ['won', 'WON'],
     ['warning_closed', 'WARNING_CLOSED'],
+    // Razorpay's own terminal outcome (payment.dispute.closed): a fraud dispute closed.
+    ['closed', 'CLOSED'],
   ])(
     'provider status %s sends the outcome %s, with money, booking and event only',
     async (raw, outcome) => {
@@ -216,6 +218,7 @@ describe('DisputeService - a decided dispute is told to finance (PAYMENT_DISPUTE
         amountMinor: 5000,
         currency: 'USD',
         outcome,
+        previousStatus: 'NONE',
         reference: 'ETG-USA-2026-000031',
         eventTitle: 'Boise Jazz Night',
       });
@@ -237,6 +240,35 @@ describe('DisputeService - a decided dispute is told to finance (PAYMENT_DISPUTE
       status: 'charge_refunded',
     });
     expect(notifications.send).not.toHaveBeenCalled();
+  });
+
+  it('a redelivered webhook for an outcome already stored is not told again', async () => {
+    const { service, prisma, notifications } = makeService();
+    prisma.dispute.findUnique.mockResolvedValue({ id: 'd1', status: 'LOST' });
+    prisma.dispute.updateMany.mockResolvedValue({ count: 0 });
+    await service.syncFromWebhook({
+      id: 'dp_7',
+      payment_intent: 'pi_1',
+      amount: 5000,
+      currency: 'usd',
+      status: 'lost',
+    });
+    expect(closedSends(notifications.send)).toHaveLength(0);
+  });
+
+  it('a real reversal is told, naming the status it came from (part of the dedupe key)', async () => {
+    const { service, prisma, notifications } = makeService();
+    prisma.dispute.findUnique.mockResolvedValue({ id: 'd1', status: 'LOST' });
+    await service.syncFromWebhook({
+      id: 'dp_7',
+      payment_intent: 'pi_1',
+      amount: 5000,
+      currency: 'usd',
+      status: 'won',
+    });
+    const sent = closedSends(notifications.send);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].payload).toMatchObject({ outcome: 'WON', previousStatus: 'LOST' });
   });
 
   it('only finance staff hear of it: an admin without FINANCE_READ is not told', async () => {
