@@ -1,4 +1,11 @@
-import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NotificationType } from '@eticketsgo/shared-types';
 import { RedisService } from '../../redis/redis.service';
@@ -12,6 +19,8 @@ import {
   EVERY_OCCURRENCE_CAP,
   EVERY_OCCURRENCE_KINDS,
   EVERY_OCCURRENCE_WINDOW_MS,
+  grantsPower,
+  heldBackSummaryAlert,
   incidentReference,
   OPS_ALERT_COPY,
   renderOpsAlert,
@@ -112,6 +121,11 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
 export type OpsAlertListener = (alert: OpsAlert) => unknown;
 
 const REDIS_PREFIX = 'ops-alert';
+/** Held-back counts live a day at most: long enough for the summary, never forever. */
+const HELD_TTL_MS = 24 * 60 * 60_000;
+
+/** Where a staff-access flood stands for one email (ops-alert-render.ts). */
+type FloodState = { ceilingReached?: boolean; pastCeiling?: boolean; heldBack?: number };
 const LAST_KEY = `${REDIS_PREFIX}:last`;
 /** How long an alert may wait for the staff names before it goes with ids only. */
 const PEOPLE_LOOKUP_MS = 4000;
@@ -197,7 +211,7 @@ export function readOpsAlertEmails(raw: string | undefined | null): {
  * failing, and an ops address is not a customer with preferences, consent or a locale.
  */
 @Injectable()
-export class OpsAlertService implements OnModuleInit {
+export class OpsAlertService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('OpsAlert');
   private readonly recipients: string[];
   private readonly ignoredRecipients: { invalid: number; duplicates: number };
@@ -206,6 +220,8 @@ export class OpsAlertService implements OnModuleInit {
   private readonly memory = new Map<string, { gateUntil: number; count: number }>();
   private memoryLast: { at: string; kind: OpsAlertKind } | null = null;
   private readonly listeners: OpsAlertListener[] = [];
+  /** The pending end-of-window summary of held-back staff access changes, if any. */
+  private heldTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     @Optional() private readonly config?: ConfigService,
@@ -255,44 +271,34 @@ export class OpsAlertService implements OnModuleInit {
   async notify(alert: OpsAlert): Promise<OpsAlertResult> {
     this.fanOut(alert);
     try {
-      const gate = await this.claim(alert.kind, alert.key);
+      const gate = await this.claim(alert);
       if (!gate.won) {
-        // A staff access change past the flood ceiling is not emailed, but it still gets its own
-        // log line: every change stays individually on record outside the database too.
+        // A staff access change held back at the flood ceiling is not emailed, but it still gets
+        // its own log line (every change stays individually on record outside the database too)
+        // and is counted, so the next email or the end-of-window summary says how many.
         if (EVERY_OCCURRENCE_KINDS.has(alert.kind)) {
           const at = new Date(this.now()).toISOString();
           const ref = incidentReference(this.appEnv, alert);
           this.logger.error(
-            renderOpsAlertLog({ alert, count: gate.count, at, appEnv: this.appEnv, ref }),
+            renderOpsAlertLog({
+              alert,
+              count: gate.count,
+              at,
+              appEnv: this.appEnv,
+              ref,
+              notEmailed: true,
+            }),
           );
+          if ((await this.holdBack(alert.kind)) === 1) this.scheduleHeldSummary(alert.kind);
         }
         return { raised: false, count: gate.count, delivered: 0 };
       }
-      const at = new Date(this.now()).toISOString();
-      const people = await this.lookupPeople(alert);
-      const ref = incidentReference(this.appEnv, alert);
-      const { subject, body, html } = this.render(
-        alert,
-        gate.count,
-        at,
-        people,
-        ref,
-        gate.ceilingReached === true,
-      );
-      // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
-      // The log ships to a log service, so it gets a structured, allowlisted record (ids,
-      // codes, counts), never the email body: no names, no addresses, no free text.
-      this.logger.error(
-        renderOpsAlertLog({ alert, count: gate.count, at, appEnv: this.appEnv, ref }),
-      );
-      const { delivered, messageIds } = await this.send(alert.kind, subject, body, html);
-      await this.markLast(at, alert.kind);
-      return {
-        raised: true,
-        count: gate.count,
-        delivered,
-        ...(messageIds.length ? { messageIds } : {}),
-      };
+      const heldBack = EVERY_OCCURRENCE_KINDS.has(alert.kind) ? await this.takeHeld(alert.kind) : 0;
+      return await this.deliver(alert, gate.count, {
+        ceilingReached: gate.ceilingReached === true,
+        pastCeiling: gate.pastCeiling === true,
+        heldBack,
+      });
     } catch (err) {
       // An alert that cannot be raised must never become the caller's failure.
       this.logger.error(
@@ -300,6 +306,108 @@ export class OpsAlertService implements OnModuleInit {
       );
       return { raised: false, count: 0, delivered: 0 };
     }
+  }
+
+  /** Log, then email: the one path every raised alert takes. */
+  private async deliver(
+    alert: OpsAlert,
+    count: number,
+    flood: FloodState,
+  ): Promise<OpsAlertResult> {
+    const at = new Date(this.now()).toISOString();
+    const people = await this.lookupPeople(alert);
+    const ref = incidentReference(this.appEnv, alert);
+    const { subject, body, html } = this.render(alert, count, at, people, ref, flood);
+    // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
+    // The log ships to a log service, so it gets a structured, allowlisted record (ids,
+    // codes, counts), never the email body: no names, no addresses, no free text.
+    this.logger.error(renderOpsAlertLog({ alert, count, at, appEnv: this.appEnv, ref, ...flood }));
+    const { delivered, messageIds } = await this.send(alert.kind, subject, body, html);
+    await this.markLast(at, alert.kind);
+    return {
+      raised: true,
+      count,
+      delivered,
+      ...(messageIds.length ? { messageIds } : {}),
+    };
+  }
+
+  /**
+   * Email how many staff access changes were held back at the ceiling, if any are still unreported.
+   * Runs on a timer just after the window in which the first one was held, so a flood that stops
+   * at the ceiling is still summed up; the next change's email reports them otherwise. Taking the
+   * count is atomic, so of several replicas or a timer and an email, exactly one reports it.
+   */
+  async flushHeldBack(kind: OpsAlertKind = 'ADMIN_ACCESS_CHANGED'): Promise<OpsAlertResult | null> {
+    try {
+      const heldBack = await this.takeHeld(kind);
+      if (heldBack < 1) return null;
+      const summary = heldBackSummaryAlert(kind, heldBack);
+      this.fanOut(summary);
+      return await this.deliver(summary, 1, { heldBack });
+    } catch (err) {
+      this.logger.error(
+        `Ops alert held-back summary could not be raised: ${err instanceof Error ? err.message : err}`,
+      );
+      return null;
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.heldTimer) clearTimeout(this.heldTimer);
+    this.heldTimer = null;
+  }
+
+  private scheduleHeldSummary(kind: OpsAlertKind): void {
+    if (this.heldTimer) return;
+    const now = this.now();
+    const windowEnd =
+      (Math.floor(now / EVERY_OCCURRENCE_WINDOW_MS) + 1) * EVERY_OCCURRENCE_WINDOW_MS;
+    const delay = Math.min(Math.max(windowEnd - now, 0), EVERY_OCCURRENCE_WINDOW_MS) + 1_000;
+    const timer = setTimeout(() => {
+      this.heldTimer = null;
+      void this.flushHeldBack(kind);
+    }, delay);
+    timer.unref?.();
+    this.heldTimer = timer;
+  }
+
+  /** Count one change held back at the ceiling; returns the unreported total. */
+  private async holdBack(kind: OpsAlertKind): Promise<number> {
+    const id = `held:${kind}`;
+    if (this.redis) {
+      try {
+        const c = this.redis.client;
+        const n = await c.incr(`${REDIS_PREFIX}:${id}`);
+        await c.pexpire(`${REDIS_PREFIX}:${id}`, HELD_TTL_MS);
+        return n;
+      } catch {
+        // Fall through to the in-process count.
+      }
+    }
+    const entry = this.memory.get(id) ?? { gateUntil: Number.MAX_SAFE_INTEGER, count: 0 };
+    entry.count += 1;
+    this.memory.set(id, entry);
+    return entry.count;
+  }
+
+  /** Read and reset the unreported held-back count, atomically. */
+  private async takeHeld(kind: OpsAlertKind): Promise<number> {
+    const id = `held:${kind}`;
+    if (this.redis) {
+      try {
+        const c = this.redis.client;
+        const n = await c.getset(`${REDIS_PREFIX}:${id}`, '0');
+        await c.pexpire(`${REDIS_PREFIX}:${id}`, HELD_TTL_MS);
+        return Number(n ?? 0) || 0;
+      } catch {
+        // Fall through to the in-process count.
+      }
+    }
+    const entry = this.memory.get(id);
+    if (!entry) return 0;
+    this.memory.delete(id);
+    return entry.count;
   }
 
   /**
@@ -362,14 +470,16 @@ export class OpsAlertService implements OnModuleInit {
    * the counter is read and reset by whoever wins it, so the email says how many happened.
    */
   private async claim(
-    kind: OpsAlertKind,
-    key: string,
-  ): Promise<{ won: boolean; count: number; ceilingReached?: boolean }> {
+    alert: OpsAlert,
+  ): Promise<{ won: boolean; count: number; ceilingReached?: boolean; pastCeiling?: boolean }> {
+    const { kind, key } = alert;
     // Never grouped: every change to back-office power is mailed on its own, up to a ceiling.
+    // Past it only changes that take power away are held back; one that gives power never is.
     if (EVERY_OCCURRENCE_KINDS.has(kind)) {
       const n = await this.countInWindow(kind);
       if (n <= EVERY_OCCURRENCE_CAP) return { won: true, count: 1 };
       if (n === EVERY_OCCURRENCE_CAP + 1) return { won: true, count: 1, ceilingReached: true };
+      if (grantsPower(alert)) return { won: true, count: 1, pastCeiling: true };
       return { won: false, count: n };
     }
     const windowMs = THROTTLE_MS[kind] ?? DEFAULT_THROTTLE_MS;
@@ -437,7 +547,7 @@ export class OpsAlertService implements OnModuleInit {
     at: string,
     people: OpsAlertPeople | null,
     ref: string,
-    ceilingReached = false,
+    flood: FloodState = {},
   ): { subject: string; body: string; html: string } {
     const consoleUrl = this.config
       ? adminConsoleLink(this.config, OPS_ALERT_COPY[alert.kind].consolePath)
@@ -451,7 +561,7 @@ export class OpsAlertService implements OnModuleInit {
       consoleUrl,
       redact: redactForOps,
       ref,
-      ceilingReached,
+      ...flood,
     });
   }
 

@@ -7,6 +7,7 @@ import { LoginBackoff } from '../../auth/login-backoff';
 import type { RedisService } from '../../redis/redis.service';
 import { OpsAlertService, type OpsAlert } from './ops-alert.service';
 import { securityAlertForAudit } from './security-audit-alerts';
+import { grantsPower } from './ops-alert-render';
 
 /**
  * Security signals that now reach a person: a replayed session token, a locked back-office
@@ -246,6 +247,98 @@ describe('AuditService raises security alerts', () => {
     await flush();
     expect(sent).toHaveLength(22);
     expect(sent[21].body).not.toContain('Email limit reached');
+  });
+
+  it('past the ceiling a change that gives power is still emailed, critical, with the held count', async () => {
+    let now = Date.UTC(2026, 9, 22, 12);
+    const { service, sent } = realAlerts(() => now);
+    const audit = new AuditService(prisma() as never, service);
+    for (let i = 0; i < 25; i++) {
+      await audit.record({
+        actorUserId: 'boss_1',
+        action: 'ADMIN_ROLE_REVOKED',
+        entityType: 'User',
+        entityId: `staff_${i}`,
+      });
+      now += 1_000;
+    }
+    await flush();
+    expect(sent).toHaveLength(21);
+    expect(sent[20].body).toContain('Critical severity. Action required now.');
+    // The grant an intruder would hide behind the flood: emailed anyway.
+    await audit.record({
+      actorUserId: 'boss_1',
+      action: 'ADMIN_ROLE_GRANTED',
+      entityType: 'User',
+      entityId: 'intruder_1',
+    });
+    await flush();
+    expect(sent).toHaveLength(22);
+    expect(sent[21].subject).toContain('Staff Access Granted');
+    expect(sent[21].body).toContain('Critical severity. Action required now.');
+    expect(sent[21].body).toContain('so it is emailed anyway');
+    expect(sent[21].body).toContain(
+      '4 staff access changes that removed or suspended access were not emailed',
+    );
+    // Added duties also give power, even with some removed in the same step.
+    await audit.record({
+      actorUserId: 'boss_1',
+      action: 'ADMIN_PERMISSIONS_CHANGED',
+      entityType: 'User',
+      entityId: 'intruder_1',
+      metadata: { before: ['FINANCE_READ'], after: ['PAYOUT_EXECUTE'] },
+    });
+    await flush();
+    expect(sent).toHaveLength(23);
+    expect(sent[22].body).not.toContain('Changes not emailed');
+  });
+
+  it('a flood that stops at the ceiling is summed up once at the end of the window', async () => {
+    let now = Date.UTC(2026, 9, 22, 12);
+    const { service, sent } = realAlerts(() => now);
+    const audit = new AuditService(prisma() as never, service);
+    for (let i = 0; i < 24; i++) {
+      await audit.record({
+        actorUserId: 'boss_1',
+        action: 'USER_SUSPENDED',
+        entityType: 'User',
+        entityId: `staff_${i}`,
+        metadata: { backOffice: true },
+      });
+    }
+    await flush();
+    expect(sent).toHaveLength(21);
+    now += 10 * 60_000;
+    const summary = await service.flushHeldBack();
+    expect(summary?.raised).toBe(true);
+    expect(sent).toHaveLength(22);
+    expect(sent[21].subject).toContain('Staff Access Changes Not Emailed');
+    expect(sent[21].body).toContain('Critical severity. Action required now.');
+    expect(sent[21].body).toContain('3 staff access changes were not emailed');
+    // Reported once: a second flush (another replica, a late timer) finds nothing.
+    expect(await service.flushHeldBack()).toBeNull();
+    expect(sent).toHaveLength(22);
+    service.onModuleDestroy();
+  });
+
+  it('only removals and suspensions can be held back; unknown actions count as giving power', () => {
+    const access = (action: string, added?: string[], removed?: string[]) =>
+      ({
+        kind: 'ADMIN_ACCESS_CHANGED',
+        key: 'k',
+        summary: '',
+        facts: {},
+        access: { action, actorUserId: null, subjectUserId: null, added, removed },
+      }) as never;
+    expect(grantsPower(access('ADMIN_ROLE_GRANTED'))).toBe(true);
+    expect(grantsPower(access('USER_REINSTATED'))).toBe(true);
+    expect(grantsPower(access('SOMETHING_NEW'))).toBe(true);
+    expect(
+      grantsPower(access('ADMIN_PERMISSIONS_CHANGED', ['PAYOUT_EXECUTE'], ['FINANCE_READ'])),
+    ).toBe(true);
+    expect(grantsPower(access('ADMIN_PERMISSIONS_CHANGED', [], ['FINANCE_READ']))).toBe(false);
+    expect(grantsPower(access('ADMIN_ROLE_REVOKED'))).toBe(false);
+    expect(grantsPower(access('USER_SUSPENDED'))).toBe(false);
   });
 
   it('a replay storm is one email per window, carrying the count', async () => {

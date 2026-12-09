@@ -334,6 +334,17 @@ export interface OpsAlertRenderInput {
   ref?: string;
   /** Set on the email that reaches the flood ceiling (EVERY_OCCURRENCE_CAP). */
   ceilingReached?: boolean;
+  /** Set on an email past the ceiling: one that gives power, which is never held back. */
+  pastCeiling?: boolean;
+  /** Changes held back at the ceiling since the last email of this kind; reported here. */
+  heldBack?: number;
+}
+
+/** Whether a flood around the ceiling raises this email to critical, act now. */
+function escalated(
+  input: Pick<OpsAlertRenderInput, 'ceilingReached' | 'pastCeiling' | 'heldBack'>,
+) {
+  return input.ceilingReached === true || input.pastCeiling === true || (input.heldBack ?? 0) > 0;
 }
 
 /** Fact keys that are references, not something a person reads: they go to the technical block. */
@@ -460,11 +471,51 @@ export const EVERY_OCCURRENCE_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAler
 /**
  * The flood ceiling for those kinds: up to this many emails per window, each its own. A
  * scripted or compromised admin could otherwise bury the inbox and spend the email quota the
- * payment alerts need. The email that reaches the ceiling says so; the changes after it are not
- * emailed but each still writes its own log line, and the audit log records every one.
+ * payment alerts need. The email that reaches the ceiling says so and is raised to critical.
+ * Past it, only changes that take power away (a removal, a suspension, duties only removed) are
+ * held back: each still writes its own log line, the audit log records every one, and the next
+ * email (or a summary at the end of the window) says how many were held. A change that gives
+ * power is never held back (grantsPower), so a flood of removals cannot hide the grant after it.
  */
 export const EVERY_OCCURRENCE_CAP = 20;
 export const EVERY_OCCURRENCE_WINDOW_MS = 10 * 60_000;
+
+/** Audit actions that only take power away. Anything else, unknown actions included, gives it. */
+const POWER_REMOVING_ACTIONS: ReadonlySet<string> = new Set([
+  'ADMIN_ROLE_REVOKED',
+  'USER_SUSPENDED',
+]);
+
+/**
+ * Whether an alert is about giving back-office power: a grant, a reinstatement, an added duty.
+ * Fails safe: an access alert whose action is not known to only remove power counts as giving it.
+ */
+export function grantsPower(alert: OpsAlert): boolean {
+  const access = alert.access;
+  if (!access) return false;
+  if (access.added?.length) return true;
+  if (access.action === 'ADMIN_PERMISSIONS_CHANGED') return !access.removed?.length;
+  return !POWER_REMOVING_ACTIONS.has(access.action);
+}
+
+/**
+ * The end-of-window summary of staff access changes held back at the ceiling. Constant text and a
+ * count: the changes themselves are in the audit log and in one log line each.
+ */
+export function heldBackSummaryAlert(kind: OpsAlertKind, heldBack: number): OpsAlert {
+  return {
+    kind,
+    key: 'held-back',
+    title: 'Staff Access Changes Not Emailed',
+    summary: `${heldBack} staff access ${heldBack === 1 ? 'change was' : 'changes were'} not emailed after the email limit was reached`,
+    facts: {},
+    where:
+      'Audit log actions ADMIN_ROLE_REVOKED, USER_SUSPENDED and ADMIN_PERMISSIONS_CHANGED ' +
+      'from the last few minutes. A flood of access changes is not ' +
+      'normal: if nobody planned it, find who made them and revoke that account in Admin ' +
+      'console > Staff.',
+  };
+}
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
@@ -575,8 +626,43 @@ export function renderOpsAlertLog(input: {
   at: string;
   appEnv: string;
   ref: string;
+  ceilingReached?: boolean;
+  pastCeiling?: boolean;
+  heldBack?: number;
+  /** True on the log line of a change held back at the ceiling: not emailed. */
+  notEmailed?: boolean;
 }): string {
   const { alert } = input;
+  const base = opsAlertRecord(alert);
+  const record = {
+    event: 'ops_alert',
+    kind: base.kind,
+    ref: input.ref,
+    severity: escalated(input) ? 'critical' : base.severity,
+    env: input.appEnv,
+    at: input.at,
+    count: input.count,
+    ...(input.ceilingReached ? { ceilingReached: true } : {}),
+    ...(input.pastCeiling ? { pastCeiling: true } : {}),
+    ...(input.heldBack ? { heldBack: input.heldBack } : {}),
+    ...(input.notEmailed ? { emailed: false } : {}),
+    ...base.detail,
+  };
+  const title = alert.title ?? OPS_ALERT_COPY[alert.kind].title;
+  return `[ETicketsGo ${input.appEnv}] ${title} - ${input.ref} | ${JSON.stringify(record)}`;
+}
+
+/**
+ * The allowlisted record of an alert, for anything that leaves the platform but the email: the
+ * log line above and the Sentry event (ops-alert-sentry.bridge.ts). Kind, severity, the access
+ * change's ids and codes, and the facts that pass LOG_FACT_KEYS with id-shaped values. Never the
+ * summary, the title an emitter wrote, the "where" prose, a name or an address.
+ */
+export function opsAlertRecord(alert: OpsAlert): {
+  kind: OpsAlertKind;
+  severity: OpsAlertSeverity;
+  detail: Record<string, unknown>;
+} {
   const facts: Record<string, string | number | boolean> = {};
   let omitted = 0;
   for (const [k, v] of Object.entries(alert.facts)) {
@@ -589,35 +675,32 @@ export function renderOpsAlertLog(input: {
     if (ok) facts[k] = v;
     else omitted++;
   }
-  const record = {
-    event: 'ops_alert',
+  return {
     kind: alert.kind,
-    ref: input.ref,
     severity: OPS_ALERT_COPY[alert.kind].severity,
-    env: input.appEnv,
-    at: input.at,
-    count: input.count,
-    ...(alert.access
-      ? {
-          action: alert.access.action,
-          actorUserId: alert.access.actorUserId,
-          subjectUserId: alert.access.subjectUserId,
-          ...(alert.access.added?.length ? { added: alert.access.added } : {}),
-          ...(alert.access.removed?.length ? { removed: alert.access.removed } : {}),
-          reasonRecorded: alert.access.reasonRecorded ?? false,
-        }
-      : {}),
-    ...(alert.staffUserId ? { staffUserId: alert.staffUserId } : {}),
-    facts,
-    ...(omitted ? { factsOmitted: omitted } : {}),
+    detail: {
+      ...(alert.access
+        ? {
+            action: alert.access.action,
+            actorUserId: alert.access.actorUserId,
+            subjectUserId: alert.access.subjectUserId,
+            ...(alert.access.added?.length ? { added: alert.access.added } : {}),
+            ...(alert.access.removed?.length ? { removed: alert.access.removed } : {}),
+            reasonRecorded: alert.access.reasonRecorded ?? false,
+          }
+        : {}),
+      ...(alert.staffUserId ? { staffUserId: alert.staffUserId } : {}),
+      facts,
+      ...(omitted ? { factsOmitted: omitted } : {}),
+    },
   };
-  const title = alert.title ?? OPS_ALERT_COPY[alert.kind].title;
-  return `[ETicketsGo ${input.appEnv}] ${title} - ${input.ref} | ${JSON.stringify(record)}`;
 }
 
 export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
   const { alert, count, at, people, redact } = input;
-  const copy = OPS_ALERT_COPY[alert.kind];
+  const copy = escalated(input)
+    ? { ...OPS_ALERT_COPY[alert.kind], severity: 'critical' as const, action: 'now' as const }
+    : OPS_ALERT_COPY[alert.kind];
   const title = redact(alert.title ?? copy.title);
   const env = environmentName(redact(input.appEnv));
   const severity = SEVERITY_WORDS[copy.severity];
@@ -657,7 +740,29 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
             label: 'Email limit reached',
             value: `This is email ${EVERY_OCCURRENCE_CAP + 1} of this kind in ${
               EVERY_OCCURRENCE_WINDOW_MS / 60_000
-            } minutes, the last one sent. Further changes in that time are not emailed: each one is in the audit log (sign-in required) and the server log. Check the audit log now.`,
+            } minutes. Until that time is up, changes that remove or suspend access are not emailed: each one is in the audit log (sign-in required) and the server log, and the next email says how many. A change that gives access or duties is always emailed. Check the audit log now.`,
+          },
+        ]
+      : []),
+    ...(input.pastCeiling
+      ? [
+          {
+            label: 'Email limit reached',
+            value: `More than ${EVERY_OCCURRENCE_CAP} staff access changes in ${
+              EVERY_OCCURRENCE_WINDOW_MS / 60_000
+            } minutes. This one gives access or duties, so it is emailed anyway. Check the audit log now.`,
+          },
+        ]
+      : []),
+    ...(input.heldBack
+      ? [
+          {
+            label: 'Changes not emailed',
+            value: `${input.heldBack} staff access ${
+              input.heldBack === 1 ? 'change that removed' : 'changes that removed'
+            } or suspended access ${
+              input.heldBack === 1 ? 'was' : 'were'
+            } not emailed after the email limit was reached. Each one is in the audit log (sign-in required) and the server log.`,
           },
         ]
       : []),
