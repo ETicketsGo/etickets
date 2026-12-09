@@ -316,7 +316,8 @@
     "payoutReference": " avec la référence bancaire {reference}",
     "payoutMethod": " par {method}",
     "externalPayoutReference": " (référence {reference})",
-    "days": "{count, plural, one {# jour} other {# jours}}"
+    "days": "{count, plural, one {# jour} other {# jours}}",
+    "anAdministrator": "Un administrateur"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",

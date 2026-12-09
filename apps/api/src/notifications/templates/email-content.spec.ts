@@ -518,3 +518,19 @@ describe('stage and kind variants all render', () => {
     },
   );
 });
+
+describe('fee schedule notices whose staff account is no longer on record', () => {
+  it.each([
+    [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL, { currency: 'USD', actorEmail: '' }],
+    [
+      NotificationType.FEE_SCHEDULE_DECIDED,
+      { currency: 'USD', decision: 'APPROVED', deciderEmail: '', version: '3' },
+    ],
+  ] as const)('%s names "an administrator", never "not provided"', (type, payload) => {
+    const en = svc.render(type, 'en', payload as Payload).body;
+    const fr = svc.render(type, 'fr-CA', payload as Payload).body;
+    expect(en).toMatch(/^An administrator /);
+    expect(fr).toMatch(/^Un administrateur /);
+    expect(`${en} ${fr}`).not.toMatch(/not provided|non fourni/);
+  });
+});
