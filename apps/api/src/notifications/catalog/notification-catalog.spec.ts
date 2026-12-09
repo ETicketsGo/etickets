@@ -30,7 +30,42 @@ function literalAt(text: string, open: number): string {
   return text.slice(open);
 }
 
+/**
+ * The literal hands `toEmail` over as a property ("toEmail: x" or shorthand "toEmail,"), not
+ * just mentions the word: "toEmailX: source.toEmail" names it and still sends no address.
+ */
+function passesToEmail(literal: string): boolean {
+  return /(?:^|[{,\s])toEmail\s*(?::|,|\})/m.test(literal);
+}
+
 type SendSite = { file: string; line: number; type: NotificationType; literal: string };
+type DynamicSite = { file: string; line: number; literal: string };
+
+/**
+ * Sends whose type is a variable (a fan-out helper, a fallback, a policy table). The scan
+ * cannot tell which types go through them, so each must pass toEmail itself: otherwise a type
+ * routed through a helper would escape the guard below without anybody noticing.
+ */
+const NOT_NOTIFICATION_SENDS: Record<string, string> = {
+  // The SES transport call inside the email channel: it IS the delivery, addressed already.
+  'notifications/channels/email.channel.ts': 'transport delivery, not a notification send',
+};
+
+function dynamicSites(): DynamicSite[] {
+  const sites: DynamicSite[] = [];
+  const call = /\.(?:send|sendCritical)\(\s*(?:[A-Za-z_]+\s*,\s*)?\{/g;
+  for (const file of sourceFiles(SRC)) {
+    if (file.endsWith('.spec.ts') || file.startsWith('notifications/catalog/')) continue;
+    const text = readFileSync(join(SRC, file), 'utf8');
+    for (const m of text.matchAll(call)) {
+      const literal = literalAt(text, m.index! + m[0].length - 1);
+      if (/\btype:\s*NotificationType\./.test(literal)) continue;
+      if (!/\btype\b\s*[:,}]/.test(literal)) continue;
+      sites.push({ file, line: text.slice(0, m.index).split('\n').length, literal });
+    }
+  }
+  return sites;
+}
 
 /** Every direct `.send({...})` / `.sendCritical(tx, {...})` naming a NotificationType. */
 function sendSites(): SendSite[] {
@@ -116,9 +151,18 @@ describe('every send of a type that may email carries an address (EMAIL-1)', () 
       if (!emails(s.type)) return false;
       const asked = /\bchannels:\s*\[([^\]]*)\]/.exec(s.literal)?.[1];
       if (asked !== undefined && !asked.includes('email')) return false;
-      return !/\btoEmail\b/.test(s.literal);
+      return !passesToEmail(s.literal);
     });
     expect(missing.map((s) => `${s.file}:${s.line} ${s.type}`)).toEqual([]);
+  });
+
+  it('each send whose type is a variable passes toEmail (helpers cannot hide a type)', () => {
+    const dynamic = dynamicSites();
+    expect(dynamic.length).toBeGreaterThan(3);
+    const missing = dynamic.filter(
+      (s) => !NOT_NOTIFICATION_SENDS[s.file] && !passesToEmail(s.literal),
+    );
+    expect(missing.map((s) => `${s.file}:${s.line}`)).toEqual([]);
   });
 });
 

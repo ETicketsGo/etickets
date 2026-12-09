@@ -34,10 +34,19 @@ describe('send-sample-emails safety', () => {
     );
   });
 
-  it.each(['PRODUCTION', 'production', 'PROD'])('refuses to run with APP_ENV %s', (appEnv) => {
+  it.each(['PRODUCTION', 'production', 'PROD', 'STAGING', 'PRD', 'live', '', undefined])(
+    'refuses to run with APP_ENV %s (an allowlist, not a blocklist)',
+    (appEnv) => {
+      expect(
+        refusal(parseArgs(['out', '--to', 'qa-inbox@example.com']), { ...ok, APP_ENV: appEnv }),
+      ).toMatch(/Refusing: APP_ENV/);
+    },
+  );
+
+  it.each(['LOCAL', 'dev', 'QA', 'UAT'])('runs with APP_ENV %s', (appEnv) => {
     expect(
       refusal(parseArgs(['out', '--to', 'qa-inbox@example.com']), { ...ok, APP_ENV: appEnv }),
-    ).toMatch(/production/);
+    ).toBeNull();
   });
 
   it('needs a directory and a recipient', () => {
