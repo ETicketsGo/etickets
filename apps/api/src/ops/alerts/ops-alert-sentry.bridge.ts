@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit, Optional } from '@nestjs/common';
 import { captureOperationalEvent } from '../../observability/sentry';
 import { OpsAlertService, type OpsAlert, type OpsAlertKind } from './ops-alert.service';
+import { OPS_ALERT_COPY, opsAlertRecord } from './ops-alert-render';
 
 /**
  * Every operations alert also goes to Sentry, as one issue per kind and key.
@@ -12,8 +13,11 @@ import { OpsAlertService, type OpsAlert, type OpsAlertKind } from './ops-alert.s
  * The email is throttled; Sentry gets every occurrence and groups them itself
  * (fingerprint = kind + key), so its alert rules can count and page.
  *
- * Alert facts are ids, amounts, codes and statuses by contract (OpsAlertFact), never a person,
- * and they pass through the same scrub as every other event anyway. A no-op without a DSN.
+ * Sentry is a third party, so it gets the same allowlisted record as the log line
+ * (opsAlertRecord): the kind, its fixed title and severity, and the ids and codes that pass the
+ * log allowlist. Never the summary or "where" prose an emitter wrote, a name, an address or a
+ * fact outside the allowlist; the email to the operations inbox carries those. The event still
+ * passes through the same scrub as every other. A no-op without a DSN.
  */
 const ERROR_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAlertKind>([
   'WEBHOOK_SIGNATURE_REJECTED',
@@ -28,12 +32,13 @@ const ERROR_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAlertKind>([
 ]);
 
 export function opsAlertToSentry(alert: OpsAlert) {
+  const record = opsAlertRecord(alert);
   return {
-    message: `[ops] ${alert.kind}: ${alert.summary}`,
+    message: `[ops] ${alert.kind}: ${OPS_ALERT_COPY[alert.kind].title}`,
     level: ERROR_KINDS.has(alert.kind) ? ('error' as const) : ('warning' as const),
     fingerprint: ['ops-alert', alert.kind, alert.key],
     tags: { alert_kind: alert.kind, area: areaOf(alert.kind) },
-    extra: { ...alert.facts, where: alert.where },
+    extra: { severity: record.severity, ...record.detail },
   };
 }
 
