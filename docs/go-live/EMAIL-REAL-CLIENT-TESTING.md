@@ -1,8 +1,8 @@
 # Email: operational mailboxes and real-client testing (EMAIL-7)
 
-Status 2026-12-09: **prepared, not done.** Nothing here has been sent to a real mail client yet.
-Every email passes the simulated checks below; no email has been certified in Gmail, Outlook or
-Apple Mail.
+Status 2026-12-09 (late): **delivered on QA, not certified in any real client.** The 26 samples
+reached the `email-test@` mailbox (SES Delivery for each), but no one has opened them in Gmail,
+Outlook or Apple Mail. See section 4.
 
 ## 1. What is verified today (simulated, automated, in CI)
 
@@ -21,22 +21,27 @@ missing French key, an extra fact in Sentry) and seeing it fail.
 views and rewrites dark mode, Outlook desktop renders with Word, Apple Mail has its own dark mode.
 Only sending to those clients and looking at the result certifies them.
 
-## 2. Operational mailboxes (proposed, not verified)
+## 2. Operational mailboxes
 
-Mail for `eticketsgo.com` is hosted on Microsoft 365 (MX `eticketsgo-com.mail.protection.outlook.com`,
-SPF `include:spf.protection.outlook.com -all`, DMARC `p=quarantine`). Checked by public DNS lookup
-only. Whether these addresses already exist, and who owns them, needs the Microsoft 365 admin
-center: **not verified.**
+The owner created all three as Microsoft 365 shared mailboxes on 2026-12-09.
 
-| Proposed address            | Use                            | Suggested type |
-| --------------------------- | ------------------------------ | -------------- |
-| `alerts@eticketsgo.com`     | Production `OPS_ALERT_EMAILS`  | Shared mailbox |
-| `qa-alerts@eticketsgo.com`  | QA `OPS_ALERT_EMAILS`          | Shared mailbox |
-| `email-test@eticketsgo.com` | EMAIL-7 sample sends (Outlook) | Shared mailbox |
+| Address                     | Use                           | Reachable (evidence)                                                                            | Configured                                      |
+| --------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `email-test@eticketsgo.com` | EMAIL-7 sample sends          | Yes: 26 SES Delivery events, 0 bounces, 2026-12-09 23:30 UTC                                    | QA `EMAIL_SAMPLE_ALLOWLIST` (api, worker)       |
+| `qa-alerts@eticketsgo.com`  | QA `OPS_ALERT_EMAILS`         | Yes: real QA alert `[ETicketsGo QA] Payment Webhook Rejected (Razorpay) - OPS-JJMN39` delivered | QA `OPS_ALERT_EMAILS` (api, worker)             |
+| `alerts@eticketsgo.com`     | Production `OPS_ALERT_EMAILS` | **Not verified**: nothing is sent there from QA (environment isolation)                         | Prepared only; production unchanged (gmail.com) |
 
-Microsoft 365 shared mailboxes need no licence up to 50 GB, so these cost nothing extra. Today QA and
-production send ops alerts to the same single personal mailbox; nothing is changed until the new
-mailboxes exist and receive a test message. Production recipient configuration is unchanged.
+"Reachable" means Microsoft 365 accepted the message for that mailbox. Whether it landed in Inbox
+or Junk, and whether anyone can open the mailbox, is **not verified**: the agent has no access to
+read these mailboxes (see section 4).
+
+**Production change, prepared, not applied:** in the release window, before deploying api and
+worker, run from `C:/etg-wt/prod-deploy-kit` with the PROD token:
+`CONFIRM_OPS_RECIPIENT=PROD:alerts@eticketsgo.com node set-ops-alert-recipient.mjs PROD alerts@eticketsgo.com --apply`
+(skipDeploys, so it redeploys nothing by itself). The dry run on 2026-12-09 showed api and worker
+each on 1 gmail.com address. After the release, the first production alert's SES Delivery event
+proves `alerts@` is reachable. Rollback: the api/worker deployment rollback restores the previous
+variable snapshot.
 
 ## 3. Real-client test plan
 
@@ -69,3 +74,21 @@ bought and no account is created without approval.
 **Pass rule per client:** all 26 messages in light and dark mode, with text readable, buttons
 visible and tappable, no broken layout, and correct French. Record the screenshots in the launch
 tracker. A client with no run stays **not verified**.
+
+## 4. QA run, 2026-12-09
+
+- QA api, worker and admin-web deployed at `a638b66a` (each deployment commit matches; `/api/health`
+  build sha a638b66a; smoke test 14 passed, 0 failed). customer-web and organizer-web unchanged
+  (0dc5946c): nothing in a638b66a changes them.
+- The 26-message set sent to `email-test@` via QA SES: 26 accepted, 26 Delivery events, 0 bounces.
+  The run first found only 24 samples: campaign previews had no `.txt`. Fixed in #757 (the set now
+  refuses to run partial; CI dry-runs it).
+- The three ops samples carry `[ETicketsGo PRODUCTION]` because previews render the production
+  prefix; they went only to `email-test@`. The live QA alert carried `[ETicketsGo QA]`.
+- Simulated rendering (Chromium, 320 and 600 px, light and dark): 407 messages, 0 problems.
+
+| Client     | Result           | Blocker                                                                                                                                                                                                                                         |
+| ---------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Outlook    | **Not verified** | The agent cannot open `email-test@`: no browser automation or computer use in its session, classic Outlook has no profile on this machine, no Graph or Exchange access. Needs one of those with an account that has Full Access to the mailbox. |
+| Gmail      | **Not verified** | No company Gmail inbox exists. The only Gmail address in use is a personal one, not authorized for testing.                                                                                                                                     |
+| Apple Mail | **Not verified** | No Apple device or iCloud account available; no paid preview service approved.                                                                                                                                                                  |
