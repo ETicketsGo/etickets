@@ -544,7 +544,26 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       rowsOf(row(l, 'dispute', text(p, 'disputeId'))),
     );
   },
+
+  // The outcome, money, booking and event. Never anything about the cardholder.
+  [NotificationType.PAYMENT_DISPUTE_CLOSED]: (l, p) => {
+    const outcome = text(p, 'outcome');
+    const known = (DISPUTE_OUTCOMES as readonly string[]).includes(outcome);
+    return panel(
+      [t(l, 'emails.leads.PAYMENT_DISPUTE_CLOSED')],
+      rowsOf(
+        row(l, 'outcome', known ? t(l, `emails.disputeOutcome.${outcome}`) : ''),
+        row(l, 'amount', text(p, 'currency') === '' ? '' : amount(l, p)),
+        row(l, 'reference', text(p, 'reference')),
+        row(l, 'eventTitle', eventTitle(p)),
+      ),
+      rowsOf(row(l, 'dispute', text(p, 'disputeId'))),
+    );
+  },
 };
+
+/** The dispute outcomes with wording; anything else shows no outcome row rather than a code. */
+const DISPUTE_OUTCOMES = ['WON', 'LOST', 'WARNING_CLOSED'] as const;
 
 /** The panel for a type, or null where the type shows its sentence. */
 export function emailPanel(type: NotificationType, locale: Locale, p: Payload): EmailPanel | null {

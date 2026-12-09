@@ -251,11 +251,11 @@ Raw JSON can no longer reach an email: the generic fallback prints no payload, a
 
 **Never-sent types (EMAIL-5), decided, not removed:**
 
-| Type                   | Finding                                                                        | Proposed decision                                                            |
-| ---------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| PAYMENT_DISPUTE_CLOSED | Missing business notice: a lost dispute reverses money and nobody is told      | Turn on for FINANCE_READ staff with outcome and amount, after EMAIL-4. Owner |
-| TICKET_TRANSFERRED     | Obsolete: an accepted transfer already sends ATTENDEE_ACCEPTED; audit action   | Remove in a later clean-up (enum shared with stored rows)                    |
-| SHARE_REVOKED          | Reserved: the sharer revoked it; the viewer needs nothing (link stops working) | Keep reserved; remove with TICKET_TRANSFERRED                                |
+| Type                   | Finding                                                                        | Proposed decision                                                       |
+| ---------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| PAYMENT_DISPUTE_CLOSED | Missing business notice: a lost dispute reverses money and nobody is told      | LIVE on feat/email-payloads-money: FINANCE_READ staff, once per outcome |
+| TICKET_TRANSFERRED     | Obsolete: an accepted transfer already sends ATTENDEE_ACCEPTED; audit action   | Remove in a later clean-up (enum shared with stored rows)               |
+| SHARE_REVOKED          | Reserved: the sharer revoked it; the viewer needs nothing (link stops working) | Keep reserved; remove with TICKET_TRANSFERRED                           |
 
 ## 11. Privacy and security verification (2026-12-08)
 
@@ -293,6 +293,6 @@ service account such as Litmus or Email on Acid) to look at the results in each 
 
 ## 13. Open items (also in the launch tracker)
 
-EMAIL-4 (fields the producers do not send; two PRs in review), EMAIL-5 (owner decision on
-PAYMENT_DISPUTE_CLOSED), EMAIL-7 (real-client check; needs approved inboxes and a reviewer).
+EMAIL-4 (fields the producers do not send; two PRs in review), EMAIL-5 (PAYMENT_DISPUTE_CLOSED
+now sent on WON, LOST or WARNING_CLOSED, approved in principle 2026-12-08; in review), EMAIL-7 (real-client check; needs approved inboxes and a reviewer).
 EMAIL-1, EMAIL-2 and EMAIL-3 are fixed on feat/email-routing.

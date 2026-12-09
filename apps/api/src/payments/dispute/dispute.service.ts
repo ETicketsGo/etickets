@@ -40,6 +40,8 @@ export function mapDisputeStatus(providerStatus: string): DisputeStatus {
 }
 
 const OPEN_STATUSES: DisputeStatus[] = ['NEEDS_RESPONSE', 'UNDER_REVIEW'];
+/** The closes that are a decision finance must hear about. Plain CLOSED is an unknown status. */
+const DECIDED_STATUSES: DisputeStatus[] = ['WON', 'LOST', 'WARNING_CLOSED'];
 
 /**
  * Synchronises Stripe disputes (the platform is merchant of record under Separate
@@ -151,14 +153,28 @@ export class DisputeService {
       metadata: { status, stripeStatus: dispute.status, amountMinor: dispute.amount },
     });
 
+    const facts = {
+      disputeId: dispute.id,
+      organizationId: booking?.organizationId ?? null,
+      bookingId: booking?.id ?? null,
+      amountMinor: dispute.amount,
+      currency: currency.toUpperCase(),
+    };
     if (open) {
-      await this.notifyAdmins({
-        disputeId: dispute.id,
-        organizationId: booking?.organizationId ?? null,
-        bookingId: booking?.id ?? null,
-        amountMinor: dispute.amount,
-        currency: currency.toUpperCase(),
+      await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_OPENED, {
+        ...facts,
         reason: dispute.reason ?? '',
+      });
+    } else if (DECIDED_STATUSES.includes(status)) {
+      /*
+        Told once per outcome (the dedupe key is the dispute and the outcome), so the provider
+        repeating its "lost" webhook does not page finance again, while a later reversal does.
+        An unrecognised provider status maps to CLOSED and is NOT told: it would claim a
+        decision nobody made.
+      */
+      await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_CLOSED, {
+        ...facts,
+        outcome: status,
       });
     }
   }
@@ -242,20 +258,27 @@ export class DisputeService {
   }
 
   /**
-   * A new dispute is told to the staff who can see the dispute queue (FINANCE_READ, as the
-   * dispute controller requires), not every admin. Before 2026-12 it went to every ADMIN with no
-   * address, so the email was never delivered and a CRM-only account would have been paged once
-   * it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a cardholder's
-   * complaint, and whether organizers hear of it is an open product decision (EMAIL-2 notes).
+   * A new or decided dispute is told to the staff who can see the dispute queue (FINANCE_READ,
+   * as the dispute controller requires), not every admin. Before 2026-12 it went to every ADMIN
+   * with no address, so the email was never delivered and a CRM-only account would have been
+   * paged once it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a
+   * cardholder's complaint, and whether organizers hear of it is an open product decision
+   * (EMAIL-2 notes).
    */
-  private async notifyAdmins(facts: {
-    disputeId: string;
-    organizationId: string | null;
-    bookingId: string | null;
-    amountMinor: number;
-    currency: string;
-    reason: string;
-  }) {
+  private async notifyAdmins(
+    type:
+      | typeof NotificationType.PAYMENT_DISPUTE_OPENED
+      | typeof NotificationType.PAYMENT_DISPUTE_CLOSED,
+    facts: {
+      disputeId: string;
+      organizationId: string | null;
+      bookingId: string | null;
+      amountMinor: number;
+      currency: string;
+      reason?: string;
+      outcome?: DisputeStatus;
+    },
+  ) {
     const staff = await staffHolding(this.prisma, DISPUTE_AUDIENCE).catch(() => []);
     const context = await this.disputeContext(facts.bookingId);
     /*
@@ -266,7 +289,7 @@ export class DisputeService {
     for (const a of staff) {
       await this.notifications
         .send({
-          type: NotificationType.PAYMENT_DISPUTE_OPENED,
+          type,
           userId: a.id,
           toEmail: a.email,
           payload,

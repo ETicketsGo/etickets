@@ -387,7 +387,8 @@
     "settlement": "Règlement",
     "dispute": "Contestation",
     "detail": "Détail",
-    "settlementAmount": "Montant du règlement"
+    "settlementAmount": "Montant du règlement",
+    "outcome": "Résultat"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -502,7 +503,8 @@
     "TEAM_INVITATION": "Vous êtes invité à rejoindre une équipe sur ETicketsGo. Pour accepter, ouvrez l'invitation et connectez-vous avec cette adresse courriel. Le lien ne fonctionne qu'une fois et vous seul pouvez l'accepter. Si vous ne vous y attendiez pas, ignorez ce message - rien ne change.",
     "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
     "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
-    "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves."
+    "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves.",
+    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -659,5 +661,10 @@
     "INR": "roupie indienne",
     "USD": "dollar américain",
     "CAD": "dollar canadien"
+  },
+  "disputeOutcome": {
+    "WON": "Gagné - le paiement nous reste acquis",
+    "LOST": "Perdu - la banque a remboursé le montant au titulaire de la carte",
+    "WARNING_CLOSED": "Fermé sans rétrofacturation"
   }
 }

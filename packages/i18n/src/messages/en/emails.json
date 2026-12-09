@@ -387,7 +387,8 @@
     "settlement": "Settlement",
     "dispute": "Dispute",
     "detail": "Detail",
-    "settlementAmount": "Settlement amount"
+    "settlementAmount": "Settlement amount",
+    "outcome": "Outcome"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -502,7 +503,8 @@
     "TEAM_INVITATION": "You have been invited to join a team on ETicketsGo. To accept, open the invitation and sign in with this email address. The link works once and only you can accept it. If you did not expect this, ignore this message - nothing changes.",
     "SETTLEMENT_RELEASED": "A payout for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers.",
     "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else.",
-    "PAYMENT_DISPUTE_OPENED": "A customer disputed a card payment with their bank. Open the dispute in the admin console and review it before the evidence deadline."
+    "PAYMENT_DISPUTE_OPENED": "A customer disputed a card payment with their bank. Open the dispute in the admin console and review it before the evidence deadline.",
+    "PAYMENT_DISPUTE_CLOSED": "A card payment dispute was decided. Check the outcome below; the dispute queue in the admin console has the full record."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -659,5 +661,10 @@
     "INR": "Indian rupee",
     "USD": "US dollar",
     "CAD": "Canadian dollar"
+  },
+  "disputeOutcome": {
+    "WON": "Won - the payment stays with us",
+    "LOST": "Lost - the bank returned the amount to the cardholder",
+    "WARNING_CLOSED": "Closed without a chargeback"
   }
 }

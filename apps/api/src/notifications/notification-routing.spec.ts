@@ -166,8 +166,10 @@ describe('PAYMENT_DISPUTE_OPENED (dispute service)', () => {
       reason: 'fraudulent',
     };
     await (
-      svc as unknown as { notifyAdmins(facts: Record<string, unknown>): Promise<void> }
-    ).notifyAdmins(facts);
+      svc as unknown as {
+        notifyAdmins(type: NotificationType, facts: Record<string, unknown>): Promise<void>;
+      }
+    ).notifyAdmins(NotificationType.PAYMENT_DISPUTE_OPENED, facts);
     expect(notifications.sent.map((n) => [n.userId, n.toEmail])).toEqual([
       ['u_owner', 'owner@etg.test'],
       ['u_finance', 'finance@etg.test'],

@@ -315,6 +315,12 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
     [NotificationType.PAYMENT_DISPUTE_CLOSED]: {
       disputeId: 'cmdisputeexample',
       organizationId: 'cmorgexample',
+      bookingId: 'cmbookingexample',
+      amountMinor: m.amountMinor,
+      currency: m.currency,
+      reference: m.reference,
+      eventTitle: m.eventTitle,
+      outcome: 'LOST',
     },
   };
   return entries;

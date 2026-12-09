@@ -1,3 +1,4 @@
+import { NotificationType } from '@eticketsgo/shared-types';
 import { DisputeService, mapDisputeStatus } from './dispute.service';
 
 describe('mapDisputeStatus', () => {
@@ -174,5 +175,91 @@ describe('DisputeService.syncFromWebhook', () => {
       'usd',
       expect.objectContaining({ lost: true }),
     );
+  });
+});
+
+describe('DisputeService - a decided dispute is told to finance (PAYMENT_DISPUTE_CLOSED)', () => {
+  const closedSends = (send: jest.Mock) =>
+    send.mock.calls
+      .map((c) => c[0])
+      .filter((n) => n.type === NotificationType.PAYMENT_DISPUTE_CLOSED);
+
+  it.each([
+    ['lost', 'LOST'],
+    ['won', 'WON'],
+    ['warning_closed', 'WARNING_CLOSED'],
+  ])(
+    'provider status %s sends the outcome %s, with money, booking and event only',
+    async (raw, outcome) => {
+      const { service, notifications } = makeService();
+      await service.syncFromWebhook({
+        id: 'dp_7',
+        payment_intent: 'pi_1',
+        amount: 5000,
+        currency: 'usd',
+        reason: 'fraudulent',
+        status: raw,
+      });
+      const sent = closedSends(notifications.send);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({
+        userId: 'a1',
+        toEmail: 'ops@example.test',
+        channels: ['in_app', 'email'],
+      });
+      expect(sent[0].payload).toEqual({
+        disputeId: 'dp_7',
+        organizationId: 'org1',
+        bookingId: 'b1',
+        amountMinor: 5000,
+        currency: 'USD',
+        outcome,
+        reference: 'ETG-USA-2026-000031',
+        eventTitle: 'Boise Jazz Night',
+      });
+      expect(
+        notifications.send.mock.calls.some(
+          (c) => c[0].type === NotificationType.PAYMENT_DISPUTE_OPENED,
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it('an unknown provider status (mapped to CLOSED) claims no decision and sends nothing', async () => {
+    const { service, notifications } = makeService();
+    await service.syncFromWebhook({
+      id: 'dp_8',
+      payment_intent: 'pi_1',
+      amount: 5000,
+      currency: 'usd',
+      status: 'charge_refunded',
+    });
+    expect(notifications.send).not.toHaveBeenCalled();
+  });
+
+  it('only finance staff hear of it: an admin without FINANCE_READ is not told', async () => {
+    const { service, prisma, notifications } = makeService();
+    prisma.user.findMany.mockResolvedValue([
+      {
+        id: 'crm',
+        email: 'crm@example.test',
+        roles: ['ADMIN'],
+        adminGrants: [{ permission: 'BOOKING_READ' }],
+      },
+      {
+        id: 'fin',
+        email: 'fin@example.test',
+        roles: ['ADMIN'],
+        adminGrants: [{ permission: 'FINANCE_READ' }],
+      },
+    ]);
+    await service.syncFromWebhook({
+      id: 'dp_9',
+      payment_intent: 'pi_1',
+      amount: 5000,
+      currency: 'usd',
+      status: 'lost',
+    });
+    expect(closedSends(notifications.send).map((n) => n.userId)).toEqual(['fin']);
   });
 });

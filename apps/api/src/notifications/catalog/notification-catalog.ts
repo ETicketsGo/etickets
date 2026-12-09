@@ -554,17 +554,18 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
   },
   [NotificationType.PAYMENT_DISPUTE_CLOSED]: {
     audience: 'staff',
-    purpose: 'A dispute was won or lost.',
-    trigger: 'None today (the close is audited as PAYMENT_DISPUTE_UPDATED).',
-    producer: 'payments/dispute/dispute.service.ts (not sent)',
-    recipients: 'Proposed: staff holding FINANCE_READ.',
-    emailAddress: null,
-    required: ['disputeId'],
+    purpose: 'A dispute was decided: won, lost, or closed without a chargeback.',
+    trigger:
+      'Provider dispute webhook reaching WON, LOST or WARNING_CLOSED; once per dispute and outcome. An unknown status (CLOSED) is not told.',
+    producer: 'payments/dispute/dispute.service.ts',
+    recipients: 'Active staff holding FINANCE_READ (the dispute queue). Never the cardholder.',
+    emailAddress: 'staff user.email',
+    required: ['disputeId', 'outcome'],
     importance: 'normal',
     privacy: 'financial',
-    status: 'reserved',
+    status: 'live',
     decision:
-      'A real gap: a lost dispute reverses money and nobody is told. Proposed: send on WON/LOST to the same FINANCE_READ staff with the outcome and amount, once the dispute payload carries them (EMAIL-4). Needs the owner to approve turning it on.',
+      'Owner approved in principle 2026-12-08 for authorized finance staff, subject to routing, privacy and dedupe. Carries outcome, amount, booking reference and event; no cardholder data.',
   },
   [NotificationType.TRANSFER_FAILED]: {
     audience: 'staff',
