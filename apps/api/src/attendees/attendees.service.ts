@@ -68,6 +68,8 @@ export class AttendeesService {
       where: { id: ticketId },
       include: {
         booking: { select: { userId: true, reference: true } },
+        // For the invitation email, which names the event.
+        eventSession: { select: { event: { select: { title: true } } } },
         invites: ACCEPTED_TRANSFERS,
       },
     });
@@ -84,6 +86,15 @@ export class AttendeesService {
       );
     }
     return ticket;
+  }
+
+  /** The event a ticket is for, for the email that tells somebody about it. '' when unknown. */
+  private async eventTitleOf(ticketId: string): Promise<string> {
+    const row = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      select: { eventSession: { select: { event: { select: { title: true } } } } },
+    });
+    return row?.eventSession?.event?.title ?? '';
   }
 
   private assertAssignable(status: string) {
@@ -187,7 +198,13 @@ export class AttendeesService {
     await this.notifications.send({
       type: NotificationType.ATTENDEE_INVITED,
       toEmail: dto.email,
-      payload: { ticketId, kind, token: raw, ref: ticket.booking.reference ?? ticketId },
+      payload: {
+        ticketId,
+        kind,
+        token: raw,
+        ref: ticket.booking.reference ?? ticketId,
+        eventTitle: ticket.eventSession?.event?.title ?? '',
+      },
     });
     await this.audit.record({
       actorUserId: user.id,
@@ -221,7 +238,12 @@ export class AttendeesService {
     await this.notifications.send({
       type: NotificationType.ATTENDEE_INVITED,
       toEmail: invite.email,
-      payload: { ticketId: invite.ticketId, kind: invite.kind, token: raw },
+      payload: {
+        ticketId: invite.ticketId,
+        kind: invite.kind,
+        token: raw,
+        eventTitle: await this.eventTitleOf(invite.ticketId),
+      },
     });
     await this.audit.record({
       actorUserId: user.id,
@@ -330,14 +352,18 @@ export class AttendeesService {
     // Notify the original owner.
     const owner = await this.prisma.booking.findFirst({
       where: { tickets: { some: { id: ticket.id } } },
-      select: { userId: true, buyerEmail: true },
+      select: { userId: true, buyerEmail: true, event: { select: { title: true } } },
     });
     if (owner) {
       await this.notifications.send({
         type: NotificationType.ATTENDEE_ACCEPTED,
         userId: owner.userId,
         toEmail: owner.buyerEmail,
-        payload: { ticketId: ticket.id, attendee: user.email },
+        payload: {
+          ticketId: ticket.id,
+          attendee: user.email,
+          eventTitle: owner.event?.title ?? '',
+        },
       });
     }
     return this.publicTicket(updated);
@@ -370,14 +396,14 @@ export class AttendeesService {
     });
     const owner = await this.prisma.booking.findFirst({
       where: { tickets: { some: { id: invite.ticketId } } },
-      select: { userId: true, buyerEmail: true },
+      select: { userId: true, buyerEmail: true, event: { select: { title: true } } },
     });
     if (owner) {
       await this.notifications.send({
         type: NotificationType.ATTENDEE_DECLINED,
         userId: owner.userId,
         toEmail: owner.buyerEmail,
-        payload: { ticketId: invite.ticketId },
+        payload: { ticketId: invite.ticketId, eventTitle: owner.event?.title ?? '' },
       });
     }
     return { ticketId: invite.ticketId, status: 'DECLINED' };

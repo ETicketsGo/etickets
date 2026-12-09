@@ -339,6 +339,8 @@
     "reason": "Reason",
     "attendee": "Attendee",
     "newTime": "New time",
+    "wasTime": "Was",
+    "nowTime": "Now",
     "refundAmount": "Refund amount",
     "refundReference": "Refund reference",
     "heldUntil": "Seats held until",
@@ -401,8 +403,8 @@
     "technicalTitle": "Reference"
   },
   "leads": {
-    "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details.",
-    "EVENT_REMINDER": "Your show is coming up.",
+    "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details. Show the QR code on your tickets at the door.",
+    "EVENT_REMINDER": "Your show is coming up. Have the QR code on your tickets ready at the door.",
     "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it.",
     "EVENT_SUBMITTED_CHANGES": "An approved event was changed and sent back for review. It stays off sale until you approve the changes.",
     "EVENT_SUBMITTED_RESUME": "A paused event is asking to go back on sale. Nothing a reviewer checks has changed since it was approved.",
@@ -422,7 +424,7 @@
       "cash": "We are sorry. This show has been cancelled and your booking is no longer valid. You paid in cash at the counter. The box office at the venue will give your money back in cash. Show your booking reference at the box office.",
       "organizerCash": "A show has been cancelled. This booking was paid in cash at the counter and the buyer gave no email, so this message comes to you. Give the money back in cash at the counter. Then open Counter and select Mark as given back."
     },
-    "SHOW_CHANGED": "The time of your show has changed. Your booking is still valid.",
+    "SHOW_CHANGED": "The time of your show has changed. Your booking is still valid and your tickets still work, so you do not need to do anything.",
     "REFUND_REQUESTED": {
       "main": "A refund was requested for your booking. Nothing has been decided yet and no money has moved. The organizer reviews the request and you will be told the outcome. If you did not ask for this, contact the organizer before it is approved: whoever has the link to your tickets was able to make this request.",
       "showCancelled": "Your show was cancelled, so a refund has been opened for your booking. You do not need to do anything. The organizer approves it, and you will be told when the money is on its way."
@@ -440,13 +442,15 @@
       "traceHint": "Give your bank the refund reference below.",
       "quoteHint": "Quote the refund reference below when you write to us."
     },
-    "TICKET_CHECKED_IN": "A ticket was checked in at the door.",
+    "TICKET_CHECKED_IN": "A ticket was checked in at the door. You do not need to do anything.",
     "ATTENDEE_INVITED": "You have been invited to claim a ticket. Open the invitation to accept it into your wallet.",
-    "ATTENDEE_ACCEPTED": "A ticket you shared has been claimed.",
+    "ATTENDEE_ACCEPTED": "A ticket you shared has been claimed. You do not need to do anything.",
+    "ATTENDEE_DECLINED": "An invitation for your ticket was declined. The ticket is still yours, and you can invite someone else from your account.",
+    "SHARE_CREATED": "You have been sent {permission} access to a ticket. Open the link to view it.",
     "ORGANIZATION_REGISTERED": "An organizer has registered and is waiting for review. We send at most one of these emails an hour, so others may be waiting too. An organizer cannot sell tickets until an admin approves them. Open the review queue to see everyone who is waiting.",
     "ORGANIZATION_APPROVED": "Your organization has been approved and can now sell tickets. Open the organizer console to add your venues and events.",
     "ORGANIZATION_REJECTED": "Your organization has not been approved. Contact support if you would like to discuss it.",
-    "EVENT_APPROVED": "Your event has been approved and is now published.",
+    "EVENT_APPROVED": "Your event has been approved and is now published. Open the organizer console to see it.",
     "EVENT_REJECTED": "Your event was not approved. Make the changes and submit it again.",
     "EVENT_NOT_SELLABLE": "Customers can find this event and are turned away at checkout. Open the event in your organizer console to fix it.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo paused this event, so tickets are not on sale. Tickets already sold stay valid. Fix what the reason names, then write to ETicketsGo support from Help & support in your organizer console and ask for sales to start again. Only ETicketsGo can lift this pause.",

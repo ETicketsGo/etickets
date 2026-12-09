@@ -152,18 +152,25 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
   },
 
   /*
-    The producer sends the NEW time only (`startsAt`); it does not carry the time it replaced,
-    so there is no "was" row. The row says "New time" so nobody reads it as the whole story.
+    The producer sends the new time (`startsAt`) and the time it replaced (`previousStartsAt`),
+    both in the show's zone. A message queued before the producer sent the old time has no
+    "was" row and keeps the single "New time" row.
   */
-  [NotificationType.SHOW_CHANGED]: (l, p) =>
-    panel(
+  [NotificationType.SHOW_CHANGED]: (l, p) => {
+    const was = text(p, 'previousStartsAt')
+      ? whenValue(l, { ...p, startsAt: p.previousStartsAt })
+      : '';
+    return panel(
       [t(l, 'emails.leads.SHOW_CHANGED')],
       rowsOf(
         row(l, 'eventTitle', eventTitle(p)),
-        row(l, 'newTime', when(l, p)),
+        ...(was
+          ? [row(l, 'wasTime', was), row(l, 'nowTime', when(l, p))]
+          : [row(l, 'newTime', when(l, p))]),
         row(l, 'reference', text(p, 'reference')),
       ),
-    ),
+    );
+  },
 
   [NotificationType.REFUND_REQUESTED]: (l, p) =>
     panel(
@@ -200,8 +207,9 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     ),
 
   /*
-    No "when": this producer sends a start time and no time zone, and a time with no zone is
-    exactly the ambiguity the other messages were built to avoid.
+    The "when" row needs the venue's time zone, which this producer now sends. A message queued
+    without one leaves the row out: a time with no zone is exactly the ambiguity the other
+    messages were built to avoid.
   */
   [NotificationType.LATE_PAYMENT_UPDATE]: (l, p) => {
     const raw = text(p, 'stage');
@@ -223,6 +231,7 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       ],
       rowsOf(
         row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'when', text(p, 'timeZone') ? when(l, p) : ''),
         row(l, 'amount', amount(l, p)),
         row(l, 'refundReference', refundId),
       ),
@@ -247,14 +256,30 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     const ref = text(p, 'ref');
     return panel(
       [t(l, 'emails.leads.ATTENDEE_INVITED')],
-      rowsOf(row(l, 'reference', ref && ref !== text(p, 'ticketId') ? ref : '')),
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'reference', ref && ref !== text(p, 'ticketId') ? ref : ''),
+      ),
     );
   },
 
   [NotificationType.ATTENDEE_ACCEPTED]: (l, p) =>
     panel(
       [t(l, 'emails.leads.ATTENDEE_ACCEPTED')],
-      rowsOf(row(l, 'attendee', text(p, 'attendee'))),
+      rowsOf(row(l, 'eventTitle', eventTitle(p)), row(l, 'attendee', text(p, 'attendee'))),
+    ),
+
+  [NotificationType.ATTENDEE_DECLINED]: (l, p) =>
+    panel([t(l, 'emails.leads.ATTENDEE_DECLINED')], rowsOf(row(l, 'eventTitle', eventTitle(p)))),
+
+  [NotificationType.SHARE_CREATED]: (l, p) =>
+    panel(
+      [
+        t(l, 'emails.leads.SHARE_CREATED', {
+          permission: text(p, 'permission').toLowerCase() || 'view',
+        }),
+      ],
+      rowsOf(row(l, 'eventTitle', eventTitle(p))),
     ),
 
   [NotificationType.ORGANIZATION_REGISTERED]: (l, p) =>
