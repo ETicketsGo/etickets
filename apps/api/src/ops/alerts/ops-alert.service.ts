@@ -9,8 +9,11 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { adminConsoleLink } from '../../common/console-urls';
 import {
+  EVERY_OCCURRENCE_KINDS,
+  incidentReference,
   OPS_ALERT_COPY,
   renderOpsAlert,
+  renderOpsAlertLog,
   type OpsAlertPeople,
   type StaffPerson,
 } from './ops-alert-render';
@@ -80,7 +83,7 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   AUTH_REFRESH_TOKEN_REUSE: DEFAULT_THROTTLE_MS,
   // Keyed by account: each locked account is named at once, then counted.
   ADMIN_MFA_LOCKOUT: DEFAULT_THROTTLE_MS,
-  // Keyed by the account changed: role, duties and suspension of one person in one email.
+  // Not used: every staff access change is mailed on its own (EVERY_OCCURRENCE_KINDS).
   ADMIN_ACCESS_CHANGED: DEFAULT_THROTTLE_MS,
   // Keyed by window, and raised once per window by the counter itself (login-backoff.ts).
   LOGIN_BACKOFF_BURST: DEFAULT_THROTTLE_MS,
@@ -254,12 +257,14 @@ export class OpsAlertService implements OnModuleInit {
       if (!gate.won) return { raised: false, count: gate.count, delivered: 0 };
       const at = new Date(this.now()).toISOString();
       const people = await this.lookupPeople(alert);
-      const { subject, body, html } = this.render(alert, gate.count, at, people);
+      const ref = incidentReference(this.appEnv, alert);
+      const { subject, body, html } = this.render(alert, gate.count, at, people, ref);
       // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
-      // The log copy never names anybody and never carries the note staff typed: it ships to a
-      // log service, the email to one inbox. The audit log keeps the reason.
-      const forLog = this.render(withoutTypedNote(alert), gate.count, at, null).body;
-      this.logger.error(`${subject} | ${forLog.replace(/\n+/g, ' | ')}`);
+      // The log ships to a log service, so it gets a structured, allowlisted record (ids,
+      // codes, counts), never the email body: no names, no addresses, no free text.
+      this.logger.error(
+        renderOpsAlertLog({ alert, count: gate.count, at, appEnv: this.appEnv, ref }),
+      );
       const { delivered, messageIds } = await this.send(alert.kind, subject, body, html);
       await this.markLast(at, alert.kind);
       return {
@@ -337,6 +342,8 @@ export class OpsAlertService implements OnModuleInit {
    * the counter is read and reset by whoever wins it, so the email says how many happened.
    */
   private async claim(kind: OpsAlertKind, key: string): Promise<{ won: boolean; count: number }> {
+    // Never grouped: every change to back-office power is mailed on its own.
+    if (EVERY_OCCURRENCE_KINDS.has(kind)) return { won: true, count: 1 };
     const windowMs = THROTTLE_MS[kind] ?? DEFAULT_THROTTLE_MS;
     const id = `${kind}:${redactForOps(key).slice(0, 120)}`;
     if (this.redis) {
@@ -380,6 +387,7 @@ export class OpsAlertService implements OnModuleInit {
     count: number,
     at: string,
     people: OpsAlertPeople | null,
+    ref: string,
   ): { subject: string; body: string; html: string } {
     const consoleUrl = this.config
       ? adminConsoleLink(this.config, OPS_ALERT_COPY[alert.kind].consolePath)
@@ -392,6 +400,7 @@ export class OpsAlertService implements OnModuleInit {
       people,
       consoleUrl,
       redact: redactForOps,
+      ref,
     });
   }
 
@@ -537,9 +546,4 @@ export class OpsAlertService implements OnModuleInit {
       // Status falls back to the in-process value.
     }
   }
-}
-
-/** The alert as the log may hold it: without the free text staff typed with an access change. */
-function withoutTypedNote(alert: OpsAlert): OpsAlert {
-  return alert.access?.reason ? { ...alert, access: { ...alert.access, reason: null } } : alert;
 }

@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'crypto';
 import { dutyLabel } from '@eticketsgo/shared-types';
 import {
   renderEmailHtml,
@@ -329,6 +330,8 @@ export interface OpsAlertRenderInput {
   consoleUrl: string | null;
   /** Applied to every free-form value before it is shown (redactForOps). */
   redact: (value: string) => string;
+  /** The incident reference; computed from the alert when absent. */
+  ref?: string;
 }
 
 /** Fact keys that are references, not something a person reads: they go to the technical block. */
@@ -443,6 +446,164 @@ function guidance(alert: OpsAlert, copy: OpsAlertCopy): string[] {
   return lines;
 }
 
+/**
+ * Kinds mailed on every occurrence, never grouped. A change to who holds back-office power is
+ * each its own event: grouping two grants to one account inside a window would hide the
+ * second from the inbox, which is exactly the change an intruder would make next.
+ */
+export const EVERY_OCCURRENCE_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAlertKind>([
+  'ADMIN_ACCESS_CHANGED',
+]);
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/**
+ * A short reference for one incident, "OPS-7K3Q2M", for the subject, the body and the log.
+ *
+ * One-way: a hash of the environment, the kind and the grouping key, so it names no booking,
+ * payment or account, and cannot be turned back into one. The same incident repeating keeps
+ * its reference (the mail client threads the repeats together); a different incident gets
+ * another. A kind mailed on every occurrence adds a random part, so each change is its own
+ * thread, even two identical changes in the same millisecond. The log line carries the reference beside the ids, which is how to look one up.
+ */
+export function incidentReference(appEnv: string, alert: OpsAlert): string {
+  const parts = [appEnv, alert.kind, alert.key];
+  if (EVERY_OCCURRENCE_KINDS.has(alert.kind)) parts.push(randomUUID());
+  const digest = createHash('sha256').update(parts.join('\u0000')).digest();
+  let out = '';
+  for (let i = 0; i < 6; i++) out += CROCKFORD[digest[i] % 32];
+  return `OPS-${out}`;
+}
+
+/** Facts the log line may carry: ids, codes, counts, amounts, times. Anything else is left out. */
+const LOG_FACT_KEYS: ReadonlySet<string> = new Set([
+  'account',
+  'accountId',
+  'accountVersion',
+  'accounts',
+  'added',
+  'amountMinor',
+  'attempts',
+  'bookingId',
+  'bookingStatus',
+  'budget',
+  'changedBy',
+  'channel',
+  'checkedAt',
+  'currency',
+  'dailyLimit',
+  'dayUtc',
+  'discrepancyId',
+  'entityRef',
+  'environment',
+  'errorCode',
+  'eventType',
+  'failureClass',
+  'firstAlertedAt',
+  'foreignNamespaces',
+  'fundingSource',
+  'lateCaptureId',
+  'lockedMinutes',
+  'method',
+  'mode',
+  'netMinor',
+  'newestLocalBackup',
+  'newestOffsiteBackup',
+  'notificationId',
+  'notificationType',
+  'organizationId',
+  'ownNamespace',
+  'ownerConfirmedAt',
+  'pausedEventIds',
+  'paymentEnv',
+  'paymentId',
+  'payoutId',
+  'permanent',
+  'phase',
+  'provider',
+  'providerEventId',
+  'providerOrderId',
+  'providerPaymentId',
+  'providerPendingMinor',
+  'providerRef',
+  'removed',
+  'resolvedProblems',
+  'scanComplete',
+  'scannedKeys',
+  'sentToday',
+  'sourceAlert',
+  'state',
+  'threshold',
+  'trigger',
+  'type',
+  'userId',
+  'verificationMethod',
+  'verifiedAt',
+  'version',
+  'wasVerified',
+  'webhookEventId',
+  'windowMinutes',
+  'windowStartUtc',
+]);
+/** Numbered lines built from codes and ids: payment1..payment10 of the daily reconciliation. */
+const LOG_FACT_PATTERN = /^payment\d{1,2}$/;
+/** A count under a finding code (CAPTURED_NOT_RECORDED: 2), or how many were examined. */
+const LOG_COUNT_KEY = /^(?:[A-Z][A-Z0-9_]{2,40}|examined)$/;
+/** A value shaped like an id, code, number or time. Prose, addresses and long text are not. */
+const LOG_SAFE_VALUE = /^[A-Za-z0-9_.:+\-/, ]{1,160}$/;
+
+/**
+ * The line written to the log for an alert: structured, and allowlisted rather than redacted.
+ * The log ships to a log service, so it carries no names, no addresses, no free text and no
+ * prose fact (a discrepancy's detail, an exception message): only the facts in LOG_FACT_KEYS
+ * whose values look like ids or codes. The email to the operations inbox is where the rest is.
+ */
+export function renderOpsAlertLog(input: {
+  alert: OpsAlert;
+  count: number;
+  at: string;
+  appEnv: string;
+  ref: string;
+}): string {
+  const { alert } = input;
+  const facts: Record<string, string | number | boolean> = {};
+  let omitted = 0;
+  for (const [k, v] of Object.entries(alert.facts)) {
+    if (v === null || v === undefined || v === '') continue;
+    const listed =
+      LOG_FACT_KEYS.has(k) ||
+      LOG_FACT_PATTERN.test(k) ||
+      (typeof v === 'number' && LOG_COUNT_KEY.test(k));
+    const ok = listed && (typeof v !== 'string' || (LOG_SAFE_VALUE.test(v) && !v.includes('@')));
+    if (ok) facts[k] = v;
+    else omitted++;
+  }
+  const record = {
+    event: 'ops_alert',
+    kind: alert.kind,
+    ref: input.ref,
+    severity: OPS_ALERT_COPY[alert.kind].severity,
+    env: input.appEnv,
+    at: input.at,
+    count: input.count,
+    ...(alert.access
+      ? {
+          action: alert.access.action,
+          actorUserId: alert.access.actorUserId,
+          subjectUserId: alert.access.subjectUserId,
+          ...(alert.access.added?.length ? { added: alert.access.added } : {}),
+          ...(alert.access.removed?.length ? { removed: alert.access.removed } : {}),
+          reasonRecorded: alert.access.reasonRecorded ?? false,
+        }
+      : {}),
+    ...(alert.staffUserId ? { staffUserId: alert.staffUserId } : {}),
+    facts,
+    ...(omitted ? { factsOmitted: omitted } : {}),
+  };
+  const title = alert.title ?? OPS_ALERT_COPY[alert.kind].title;
+  return `[ETicketsGo ${input.appEnv}] ${title} - ${input.ref} | ${JSON.stringify(record)}`;
+}
+
 export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
   const { alert, count, at, people, redact } = input;
   const copy = OPS_ALERT_COPY[alert.kind];
@@ -450,8 +611,10 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
   const env = environmentName(redact(input.appEnv));
   const severity = SEVERITY_WORDS[copy.severity];
   // The subject keeps APP_ENV exactly as configured ("[ETicketsGo PRODUCTION]"), as it always
-  // has: inbox filters match on it. The body says the environment the way a person does.
-  const subject = `[ETicketsGo ${redact(input.appEnv)}] ${title}`;
+  // has: inbox filters match on it. The incident reference after the title keeps two
+  // incidents of one kind in two threads, without an id in the subject.
+  const ref = input.ref ?? incidentReference(input.appEnv, alert);
+  const subject = `[ETicketsGo ${redact(input.appEnv)}] ${title} - ${ref}`;
   const summary = redact(alert.summary);
   const when = alertTimeLine(at);
 
@@ -462,16 +625,20 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
 
   const details: EmailRow[] = [
     ...(alert.access ? accessRows(alert, people) : staffRows(people)),
-    ...(alert.access?.reason
-      ? [{ label: 'Reason given', value: redact(alert.access.reason) }]
+    ...(alert.access?.reasonRecorded
+      ? [{ label: 'Reason given', value: 'Yes. Read it in the audit log (sign-in required).' }]
       : []),
     ...(amount ? [{ label: 'Amount', value: amount }] : []),
     ...readable.map(([k, v]) => ({ label: factLabel(k), value: redact(v) })),
     { label: 'Date and time', value: when },
     { label: 'Environment', value: env },
+    { label: 'Incident reference', value: ref },
     {
       label: 'Occurrences',
-      value: count > 1 ? `${count} since the last alert of this type (repeats are grouped)` : '1',
+      value:
+        count > 1
+          ? `${count} of this same incident since its last email (repeats of ${ref} are grouped)`
+          : '1',
     },
   ];
   const technical: EmailRow[] = [

@@ -163,7 +163,7 @@ describe('AuditService raises security alerts', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('no address, no client IP, and a phone typed into the reason is redacted', async () => {
+  it('no address, no client IP, and never the text of a typed reason', async () => {
     const { service, sent } = realAlerts();
     const audit = new AuditService(prisma() as never, service);
     audit.afterCommit({
@@ -185,9 +185,41 @@ describe('AuditService raises security alerts', () => {
     expect(text).toContain('boss_1');
     expect(text).not.toContain('example.com');
     expect(text).not.toContain('98765');
-    expect(text).toContain('[redacted phone]');
+    expect(text).not.toContain('Ravi');
+    expect(text).toContain('Reason given: Yes. Read it in the audit log');
     expect(`${sent[0].html ?? ''}`).not.toMatch(/98765|example\.com|203\.0\.113/);
     expect(text).not.toContain('203.0.113.7');
+  });
+
+  it('every staff access change is its own email, even two to one account a minute apart', async () => {
+    let now = Date.UTC(2026, 9, 22, 12);
+    const { service, sent } = realAlerts(() => now);
+    const audit = new AuditService(prisma() as never, service);
+    const change = (after: string[]) =>
+      audit.record({
+        actorUserId: 'boss_1',
+        action: 'ADMIN_PERMISSIONS_CHANGED',
+        entityType: 'User',
+        entityId: 'staff_1',
+        metadata: { before: ['BOOKING_READ'], after },
+      });
+    await change(['BOOKING_READ', 'REFUND_REVIEW']);
+    now += 60_000;
+    await change(['BOOKING_READ', 'REFUND_REVIEW', 'PAYOUT_EXECUTE']);
+    now += 1_000;
+    await audit.record({
+      actorUserId: 'boss_1',
+      action: 'ADMIN_ROLE_REVOKED',
+      entityType: 'User',
+      entityId: 'staff_1',
+    });
+    await flush();
+    expect(sent).toHaveLength(3);
+    expect(sent[1].body).toContain('PAYOUT_EXECUTE');
+    expect(sent[2].subject).toContain('Staff Access Removed');
+    // Three incidents, three threads.
+    expect(new Set(sent.map((m) => m.subject)).size).toBe(3);
+    for (const m of sent) expect(m.body).toContain('- Occurrences: 1');
   });
 
   it('a replay storm is one email per window, carrying the count', async () => {
@@ -211,7 +243,7 @@ describe('AuditService raises security alerts', () => {
     });
     await flush();
     expect(sent).toHaveLength(2);
-    expect(sent[1].body).toContain('Occurrences: 5 since the last alert');
+    expect(sent[1].body).toContain('Occurrences: 5 of this same incident since its last email');
   });
 });
 

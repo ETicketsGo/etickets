@@ -22,6 +22,9 @@ import { OpsAlertService } from './alerts/ops-alert.service';
 import { classifyBackupFailure, recordBackupFailure } from '../../prisma/backup';
 import type { PrismaService } from '../prisma/prisma.service';
 
+/** The subject without its incident reference (" - OPS-7K3Q2M"), which a hash makes vary. */
+const stripRef = (subject: string) => subject.replace(/ - OPS-[0-9A-Z]{6}$/, '');
+
 /**
  * The backup alert monitor: when it mails, when it stays quiet, and what a mail may contain.
  *
@@ -297,7 +300,9 @@ describe('BackupAlertService.check - the whole cycle', () => {
     expect((await t.check()).action).toBe('alerted');
     expect(t.sent).toHaveLength(1);
     expect(t.sent[0].toEmail).toBe('ops@example.com');
-    expect(t.sent[0].subject).toBe('[ETicketsGo PRODUCTION] Off-site (R2) backup upload failed');
+    expect(stripRef(t.sent[0].subject)).toBe(
+      '[ETicketsGo PRODUCTION] Off-site (R2) backup upload failed',
+    );
     expect(t.sent[0].body).toContain('ACCESS_DENIED');
     expect(stateRows(t.rows).map((r) => r.action)).toEqual([BACKUP_ALERT_RAISED_ACTION]);
 
@@ -306,7 +311,7 @@ describe('BackupAlertService.check - the whole cycle', () => {
     // ...then it passes 26 h: the problem set grew, so one escalation, at 04:15.
     await every15(0.25, 'alerted');
     expect(t.sent).toHaveLength(2);
-    expect(t.sent[1].subject).toBe('[ETicketsGo PRODUCTION] 2 database backup problems');
+    expect(stripRef(t.sent[1].subject)).toBe('[ETicketsGo PRODUCTION] 2 database backup problems');
 
     // Silence for the rest of the day, through night 2 failing the same way...
     await every15(21.75, 'suppressed'); // to night 2, 02:00
@@ -323,7 +328,9 @@ describe('BackupAlertService.check - the whole cycle', () => {
     clock.now += 15 * 60_000;
     expect((await t.check()).action).toBe('recovered');
     expect(t.sent).toHaveLength(4);
-    expect(t.sent[3].subject).toBe('[ETicketsGo PRODUCTION] Database backups are healthy again');
+    expect(stripRef(t.sent[3].subject)).toBe(
+      '[ETicketsGo PRODUCTION] Database backups are healthy again',
+    );
     expect(t.sent[3].body).toContain('OFFSITE_FAILED, OFFSITE_STALE');
     expect(stateRows(t.rows).at(-1)!.action).toBe(BACKUP_ALERT_RESOLVED_ACTION);
 
@@ -347,7 +354,7 @@ describe('BackupAlertService.check - the whole cycle', () => {
     const r = await t.check();
     expect(r.action).toBe('alerted');
     expect(r.problems).toEqual(['LOCAL_STALE', 'OFFSITE_STALE']);
-    expect(t.sent[0].subject).toBe('[ETicketsGo PRODUCTION] 2 database backup problems');
+    expect(stripRef(t.sent[0].subject)).toBe('[ETicketsGo PRODUCTION] 2 database backup problems');
   });
 
   it('a second problem joining the first is a new alert (the set changed)', async () => {
