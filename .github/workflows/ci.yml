@@ -293,6 +293,9 @@ jobs:
         run: |
           npm run email:preview -- "$RUNNER_TEMP/email-preview"
           npm run email:layout -- "$RUNNER_TEMP/email-preview"
+          # The EMAIL-7 real-client set: a dry run (log transport, sends nothing) that fails when any
+          # of the 26 samples is missing from the previews.
+          APP_ENV=QA EMAIL_PROVIDER=log EMAIL_SAMPLE_ALLOWLIST=ci@example.com npm run email:send-samples -- "$RUNNER_TEMP/email-preview" --to ci@example.com
 
       - name: Start services
         # The e2e suite runs many login-heavy specs within a minute; raise the auth

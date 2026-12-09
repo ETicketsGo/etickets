@@ -167,7 +167,7 @@ for (const locale of ['en', 'fr-CA'] as const) {
       },
       locale,
     );
-    const { html } = renderCampaignEmail({
+    const { html, text } = renderCampaignEmail({
       locale,
       subject: start.subject,
       previewText: start.previewText,
@@ -195,6 +195,11 @@ for (const locale of ['en', 'fr-CA'] as const) {
     });
     const name = `${locale}-CAMPAIGN-${key}.html`;
     fs.writeFileSync(path.join(OUT, name), html);
+    // The text part, headed by its subject like every other preview: send-sample-emails reads it.
+    fs.writeFileSync(
+      path.join(OUT, name.replace(/\.html$/, '.txt')),
+      `Subject: ${start.subject}\n\n${text}`,
+    );
     index.push(
       `<li><a href="${name}">${locale} &middot; campaign &middot; ${key}</a><br /><span style="color:#6b7280">${start.subject}</span></li>`,
     );

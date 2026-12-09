@@ -1,6 +1,9 @@
 import { NotificationType } from '@eticketsgo/shared-types';
 import { STAGE_VARIANTS } from './templates/email-fixtures';
-import { SAMPLE_SET, parseArgs, refusal } from '../../scripts/send-sample-emails';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { SAMPLE_SET, missingSamples, parseArgs, refusal } from '../../scripts/send-sample-emails';
 import { TEMPLATE_KEYS } from '../campaigns/campaign-content';
 
 /*
@@ -69,6 +72,20 @@ describe('send-sample-emails safety', () => {
           ),
         );
       expect({ name, known }).toEqual({ name, known: true });
+    }
+  });
+
+  it('refuses a partial set: any sample without both its .html and .txt is missing', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'samples-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'a.html'), '');
+      fs.writeFileSync(path.join(dir, 'a.txt'), '');
+      fs.writeFileSync(path.join(dir, 'b.html'), '');
+      expect(missingSamples(dir, ['a', 'b', 'c'])).toEqual(['b', 'c']);
+      expect(missingSamples(dir, ['a'])).toEqual([]);
+      expect(missingSamples(dir)).toHaveLength(SAMPLE_SET.length);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
