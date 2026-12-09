@@ -667,7 +667,8 @@
   "disputeOutcome": {
     "WON": "Won - the payment stays with us",
     "LOST": "Lost - the bank returned the amount to the cardholder",
-    "WARNING_CLOSED": "Closed without a chargeback"
+    "WARNING_CLOSED": "Closed without a chargeback",
+    "CLOSED": "Closed by the payment provider, with no won or lost decision"
   },
   "sharePermission": {
     "VIEW": "view-only",

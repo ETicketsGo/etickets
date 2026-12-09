@@ -42,6 +42,12 @@ export function mapDisputeStatus(providerStatus: string): DisputeStatus {
 const OPEN_STATUSES: DisputeStatus[] = ['NEEDS_RESPONSE', 'UNDER_REVIEW'];
 /** The closes that are a decision finance must hear about. Plain CLOSED is an unknown status. */
 const DECIDED_STATUSES: DisputeStatus[] = ['WON', 'LOST', 'WARNING_CLOSED'];
+/**
+ * Provider statuses that are a real outcome although they map to CLOSED: Razorpay's "closed"
+ * (a fraud dispute closed after the merchant gave transaction details or refunded; it has its
+ * own payment.dispute.closed webhook). Any other status that maps to CLOSED stays silent.
+ */
+const TOLD_CLOSED_PROVIDER_STATUSES: ReadonlySet<string> = new Set(['closed']);
 
 /**
  * Synchronises Stripe disputes (the platform is merchant of record under Separate
@@ -86,6 +92,16 @@ export class DisputeService {
       dispute first seen already lost has no row yet, and the unique key on the upsert below
       stops a second one being created alongside it.
     */
+    /*
+      The status before this delivery, read only to decide whether finance is told: a closed
+      dispute is told when its outcome changes, never again for a redelivered webhook.
+    */
+    const before = await this.prisma.dispute.findUnique({
+      where: { provider_providerDisputeId: { provider, providerDisputeId: dispute.id } },
+      select: { status: true },
+    });
+    const previousStatus = (before?.status as DisputeStatus | undefined) ?? null;
+
     let firstLoss = false;
     if (lost) {
       const prior = await this.prisma.dispute.findUnique({
@@ -171,16 +187,22 @@ export class DisputeService {
         reason: dispute.reason ?? '',
         stage: dispute.status.startsWith('warning_') ? 'INQUIRY' : 'CHARGEBACK',
       });
-    } else if (DECIDED_STATUSES.includes(status)) {
+    } else if (
+      (DECIDED_STATUSES.includes(status) ||
+        (status === 'CLOSED' && TOLD_CLOSED_PROVIDER_STATUSES.has(dispute.status))) &&
+      previousStatus !== status
+    ) {
       /*
-        Told once per outcome (the dedupe key is the dispute and the outcome), so the provider
-        repeating its "lost" webhook does not page finance again, while a later reversal does.
-        An unrecognised provider status maps to CLOSED and is NOT told: it would claim a
-        decision nobody made.
+        Told when the outcome changes: a redelivered webhook finds the status already stored and
+        is silent. The dedupe key is the dispute, the outcome and the status it came from, so two
+        deliveries racing each other are told once, while a real reversal (LOST, then WON, then
+        LOST again on appeal) is told each time. An unrecognised provider status maps to CLOSED
+        and is NOT told: it would claim a decision nobody made.
       */
       await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_CLOSED, {
         ...facts,
         outcome: status,
+        previousStatus: previousStatus ?? 'NONE',
       });
     }
   }
@@ -283,6 +305,7 @@ export class DisputeService {
       currency: string;
       reason?: string;
       outcome?: DisputeStatus;
+      previousStatus?: DisputeStatus | 'NONE';
       stage?: 'INQUIRY' | 'CHARGEBACK';
     },
   ) {

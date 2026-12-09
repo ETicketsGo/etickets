@@ -667,7 +667,8 @@
   "disputeOutcome": {
     "WON": "Gagné - le paiement nous reste acquis",
     "LOST": "Perdu - la banque a remboursé le montant au titulaire de la carte",
-    "WARNING_CLOSED": "Fermé sans rétrofacturation"
+    "WARNING_CLOSED": "Fermé sans rétrofacturation",
+    "CLOSED": "Fermé par le prestataire de paiement, sans décision gagnée ni perdue"
   },
   "sharePermission": {
     "VIEW": "en lecture seule",
