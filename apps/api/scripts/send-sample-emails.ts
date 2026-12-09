@@ -10,7 +10,9 @@
  *   ... --send                                              # actually send
  *
  * Safety, in order:
- *  - Refuses to run with APP_ENV PRODUCTION (or PROD): samples are a QA activity.
+ *  - Runs only with APP_ENV set to LOCAL, DEV, QA or UAT. Anything else (PRODUCTION, STAGING,
+ *    a typo, or nothing at all) refuses: samples are a QA activity, and an allowlist cannot be
+ *    defeated by an environment name nobody thought to block.
  *  - Every --to must be listed, exactly, in EMAIL_SAMPLE_ALLOWLIST. There is no default list:
  *    whoever runs it names the inboxes on purpose, twice.
  *  - Without --send it only prints what it would send.
@@ -73,11 +75,14 @@ export function parseArgs(argv: string[]): SampleArgs {
   return { dir, to, send };
 }
 
+/** The only environments a sample may be sent from. */
+const SAMPLE_ENVS = new Set(['LOCAL', 'DEV', 'QA', 'UAT']);
+
 /** Why these arguments may not send, or null when they may. */
 export function refusal(args: SampleArgs, env: NodeJS.ProcessEnv): string | null {
   const appEnv = (env.APP_ENV ?? '').trim().toUpperCase();
-  if (appEnv === 'PRODUCTION' || appEnv === 'PROD') {
-    return 'Refusing: APP_ENV is production. Send samples from QA or a local machine.';
+  if (!SAMPLE_ENVS.has(appEnv)) {
+    return `Refusing: APP_ENV is "${appEnv || 'unset'}"; samples go only from ${[...SAMPLE_ENVS].join(', ')}. Not production.`;
   }
   if (!args.dir) return 'Give the preview directory (from npm run email:preview).';
   if (args.to.length === 0) return 'Give at least one --to address.';

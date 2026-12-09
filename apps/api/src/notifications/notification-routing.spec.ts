@@ -1,6 +1,7 @@
 import { AdminPermission, NotificationType } from '@eticketsgo/shared-types';
 import { staffHolding } from './admin-audience.service';
 import { channelsFor } from './policy/notification-policy';
+import { dedupeKeyFor } from './policy/dedupe-key';
 import { emailPanel } from './templates/email-panels';
 import { SettlementService } from '../payments/settlement/settlement.service';
 import { DisputeService } from '../payments/dispute/dispute.service';
@@ -197,5 +198,33 @@ describe('REFUND_COMPLETED when the refund ended the booking (EMAIL-3)', () => {
       bookingEnded: false,
     })!;
     expect(panel.paragraphs.join(' ')).not.toContain('cancelled');
+  });
+});
+
+describe('dispute notices are sent once per dispute (the provider repeats its webhooks)', () => {
+  const key = (type: NotificationType, payload: Record<string, unknown>) =>
+    dedupeKeyFor({ type, channel: 'email', recipientRef: 'usr_fin', payload });
+
+  it('a repeated "open" for one dispute has the same key, another dispute does not', () => {
+    const a = key(NotificationType.PAYMENT_DISPUTE_OPENED, { disputeId: 'dp_1', amountMinor: 1 });
+    const again = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_1',
+      amountMinor: 2,
+    });
+    const other = key(NotificationType.PAYMENT_DISPUTE_OPENED, { disputeId: 'dp_2' });
+    expect(a).not.toBeNull();
+    expect(again).toBe(a);
+    expect(other).not.toBe(a);
+  });
+
+  it('a close is keyed on the outcome, so a later reversal is still told', () => {
+    const lost = key(NotificationType.PAYMENT_DISPUTE_CLOSED, {
+      disputeId: 'dp_1',
+      outcome: 'LOST',
+    });
+    const won = key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome: 'WON' });
+    expect(lost).not.toBeNull();
+    expect(won).not.toBe(lost);
+    expect(key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1' })).toBeNull();
   });
 });
