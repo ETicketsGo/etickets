@@ -81,8 +81,8 @@ function p(text: string, style = ''): string {
 
 function button(label: string, href: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px;">
-            <tr><td align="center" bgcolor="${BRAND}" style="border-radius:8px;">
-              <a href="${escapeHtml(href)}" style="font-family:${FONT};display:inline-block;padding:13px 26px;font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;">${escapeHtml(
+            <tr><td class="etg-btn" align="center" bgcolor="${BRAND}" style="border-radius:8px;">
+              <a class="etg-btn-a" href="${escapeHtml(href)}" style="font-family:${FONT};display:inline-block;padding:13px 26px;font-size:15px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;">${escapeHtml(
                 label,
               )}</a>
             </td></tr>
@@ -237,6 +237,14 @@ export function renderCampaignEmail(input: CampaignRenderInput): RenderedCampaig
         .etg-card { background: #151A24 !important; border-color: #2A313D !important; }
         .etg-ink, .etg-ink * { color: #F3F4F6 !important; }
         .etg-rows { background: #1B212C !important; border-color: #2A313D !important; }
+        /* The footer holds the unsubscribe links: they must stay readable on the dark card. */
+        .etg-foot p { color: #B6BCC8 !important; }
+        .etg-foot a { color: #F3F4F6 !important; }
+        .etg-foot .etg-wordmark { color: #F6F2EA !important; }
+        .etg-foot .etg-dot { background: #E3CFA5 !important; }
+        /* The ink button would vanish into the dark card: it turns gold, as in every other email. */
+        .etg-card .etg-btn { background: #E3CFA5 !important; }
+        .etg-card .etg-btn-a { color: #16130F !important; }
       }
       @media (max-width: 620px) {
         .etg-card { border-radius: 0 !important; }
@@ -271,7 +279,7 @@ export function renderCampaignEmail(input: CampaignRenderInput): RenderedCampaig
               </td>
             </tr>
             <tr>
-              <td class="etg-pad" style="padding:6px 32px 26px;border-top:1px solid ${BORDER};">
+              <td class="etg-pad etg-foot" style="padding:6px 32px 26px;border-top:1px solid ${BORDER};">
                 <p style="font-family:${FONT};margin:16px 0 6px;color:${MUTED};font-size:12px;line-height:1.6;">${escapeHtml(
                   why,
                 )}</p>
