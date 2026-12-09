@@ -10,6 +10,7 @@ import {
   specialCharacters,
   type Payload,
 } from './email-fixtures';
+import { NOTIFICATION_CATALOG } from '../catalog/notification-catalog';
 import { CAMPAIGN_TEMPLATES, TEMPLATE_KEYS, templateStart } from '../../campaigns/campaign-content';
 import { renderCampaignEmail } from '../../campaigns/campaign-email';
 
@@ -55,18 +56,46 @@ function problems(m: Rendered): string[] {
   if (/\{[a-zA-Z]+\}/.test(text)) out.push('unfilled {placeholder}');
   if (/\bemails\.[a-zA-Z]/.test(text)) out.push('raw translation key');
   if (/\{"[a-zA-Z]+"\s*:/.test(text)) out.push('raw JSON');
+  // An empty value leaves its punctuation behind: "as version ." or "Fee schedule approved:  version".
+  if (/\bnull\b/.test(text)) out.push('"null" shown');
+  if (/\s[.,](?=\s|$)/.test(text)) out.push('empty slot before punctuation');
+  if (/\(\s*\)/.test(text)) out.push('empty brackets');
+  if (/\S\s{2,}\S/.test(m.subject) || /[:(-]\s*$/.test(m.subject))
+    out.push('empty slot in subject');
   if (!m.subject.trim()) out.push('empty subject');
   if (/[\r\n]/.test(m.subject)) out.push('line break in subject');
   if (/\{[a-zA-Z]+\}|undefined|NaN/.test(m.subject)) out.push('broken subject');
   return out;
 }
 
+/**
+ * Fields a producer always sends beyond the catalog's `required`, so the sparse shape keeps them.
+ * Each entry names where that is guaranteed.
+ */
+const ALWAYS_SENT: Partial<Record<NotificationType, string[]>> = {
+  // An approval always carries the version it published (fee-schedules.service, result.version).
+  [NotificationType.FEE_SCHEDULE_DECIDED]: ['version'],
+};
+
+/**
+ * Every optional field removed, as `sparse` does, but never a field the producer always sends:
+ * a message missing one of those is a state that cannot happen, and judging it would hide the
+ * empty slots that can.
+ */
+function realisticSparse(payload: Payload, type: NotificationType): Payload {
+  const out = sparse(payload);
+  for (const key of [...NOTIFICATION_CATALOG[type].required, ...(ALWAYS_SENT[type] ?? [])]) {
+    if (key in payload) out[key] = payload[key];
+  }
+  return out;
+}
+
 function notifications(): Rendered[] {
   const svc = new NotificationTemplateService();
   const out: Rendered[] = [];
-  const shapes: [string, (p: Payload) => Payload][] = [
+  const shapes: [string, (p: Payload, type: NotificationType) => Payload][] = [
     ['', (p) => p],
-    ['-sparse', sparse],
+    ['-sparse', realisticSparse],
     ['-long-names', longNames],
     ['-special-chars', specialCharacters],
   ];
@@ -75,7 +104,7 @@ function notifications(): Rendered[] {
     const payloads = payloadsFor(market);
     for (const type of Object.values(NotificationType)) {
       for (const [suffix, shape] of shapes) {
-        cases.push([type, shape(payloads[type]), `${type}-${market}${suffix}`]);
+        cases.push([type, shape(payloads[type], type), `${type}-${market}${suffix}`]);
       }
     }
   }

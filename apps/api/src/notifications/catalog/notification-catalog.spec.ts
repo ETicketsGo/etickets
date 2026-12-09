@@ -35,7 +35,28 @@ function literalAt(text: string, open: number): string {
  * just mentions the word: "toEmailX: source.toEmail" names it and still sends no address.
  */
 function passesToEmail(literal: string): boolean {
+  if (/(?:^|[{,\s])toEmail\s*:\s*(?:undefined|null|'')\s*[,}\n]/m.test(literal)) return false;
   return /(?:^|[{,\s])toEmail\s*(?::|,|\})/m.test(literal);
+}
+
+/**
+ * A notification send whose argument is not an object literal (`send(msg)`) cannot be checked
+ * by the scans below, so it is not allowed: build the object inline at the call.
+ */
+function sendsOfAVariable(): string[] {
+  const found: string[] = [];
+  const call = /notifications?\.(?:send|sendCritical)\(\s*/g;
+  for (const file of sourceFiles(SRC)) {
+    if (file.endsWith('.spec.ts') || file.startsWith('notifications/catalog/')) continue;
+    const text = readFileSync(join(SRC, file), 'utf8');
+    for (const m of text.matchAll(call)) {
+      const rest = text.slice(m.index! + m[0].length, m.index! + m[0].length + 200);
+      // `send({` or `sendCritical(tx, {` are readable; anything else hides the payload.
+      if (rest.startsWith('{') || /^[A-Za-z_.]+\s*,\s*\{/.test(rest)) continue;
+      found.push(`${file}:${text.slice(0, m.index).split('\n').length}`);
+    }
+  }
+  return found;
 }
 
 type SendSite = { file: string; line: number; type: NotificationType; literal: string };
@@ -51,9 +72,12 @@ const NOT_NOTIFICATION_SENDS: Record<string, string> = {
   'notifications/channels/email.channel.ts': 'transport delivery, not a notification send',
 };
 
+/** `.send({` or `.sendCritical(tx, {` - the tx may be a member (`this.tx`). */
+const SEND_CALL = /\.(?:send|sendCritical)\(\s*(?:[A-Za-z_.]+\s*,\s*)?\{/g;
+
 function dynamicSites(): DynamicSite[] {
   const sites: DynamicSite[] = [];
-  const call = /\.(?:send|sendCritical)\(\s*(?:[A-Za-z_]+\s*,\s*)?\{/g;
+  const call = SEND_CALL;
   for (const file of sourceFiles(SRC)) {
     if (file.endsWith('.spec.ts') || file.startsWith('notifications/catalog/')) continue;
     const text = readFileSync(join(SRC, file), 'utf8');
@@ -70,7 +94,7 @@ function dynamicSites(): DynamicSite[] {
 /** Every direct `.send({...})` / `.sendCritical(tx, {...})` naming a NotificationType. */
 function sendSites(): SendSite[] {
   const sites: SendSite[] = [];
-  const call = /\.(?:send|sendCritical)\(\s*(?:[A-Za-z_]+\s*,\s*)?\{/g;
+  const call = SEND_CALL;
   for (const file of sourceFiles(SRC)) {
     if (file.endsWith('.spec.ts') || file.startsWith('notifications/catalog/')) continue;
     const text = readFileSync(join(SRC, file), 'utf8');
@@ -154,6 +178,10 @@ describe('every send of a type that may email carries an address (EMAIL-1)', () 
       return !passesToEmail(s.literal);
     });
     expect(missing.map((s) => `${s.file}:${s.line} ${s.type}`)).toEqual([]);
+  });
+
+  it('every notification send passes an object literal the scans can read', () => {
+    expect(sendsOfAVariable()).toEqual([]);
   });
 
   it('each send whose type is a variable passes toEmail (helpers cannot hide a type)', () => {

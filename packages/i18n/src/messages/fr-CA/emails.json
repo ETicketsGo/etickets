@@ -210,7 +210,7 @@
   "FEE_SCHEDULE_AWAITING_APPROVAL": {
     "submitted": {
       "subject": "Grille de frais en attente d'approbation : {currency}",
-      "body": "{actor} a soumis une modification de la grille des frais de réservation en {currency}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous n'avez pas travaillé sur ce brouillon : {actor} ne le peut pas. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour comparer les anciens et les nouveaux frais et décider."
+      "body": "{actor} a soumis une modification de la grille des frais de réservation en {currency}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous n'avez pas travaillé sur ce brouillon : {actorInline} ne le peut pas. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour comparer les anciens et les nouveaux frais et décider."
     },
     "rollback": {
       "subject": "Retour d'urgence de la grille de frais à vérifier : {currency}",
@@ -219,11 +219,11 @@
     "note": " Note : « {note} »",
     "policySubmitted": {
       "subject": "Dérogation de frais en attente d'approbation : {target}",
-      "body": "{actor} a créé une dérogation aux frais de réservation pour {target}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas créée : {actor} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour voir les conditions et l'effet estimé, et décider."
+      "body": "{actor} a créé une dérogation aux frais de réservation pour {target}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas créée : {actorInline} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour voir les conditions et l'effet estimé, et décider."
     },
     "policyDeactivation": {
       "subject": "Désactivation d'une dérogation de frais en attente d'approbation : {target}",
-      "body": "{actor} a demandé de désactiver la dérogation aux frais de réservation pour {target}. Elle est toujours en vigueur. Une fois désactivée, les acheteurs paient de nouveau la grille normale des frais de réservation.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas demandée : {actor} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour décider."
+      "body": "{actor} a demandé de désactiver la dérogation aux frais de réservation pour {target}. Elle est toujours en vigueur. Une fois désactivée, les acheteurs paient de nouveau la grille normale des frais de réservation.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas demandée : {actorInline} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour décider."
     },
     "policyEmergency": {
       "subject": "Désactivation d'urgence d'une dérogation de frais à vérifier : {target}",
@@ -317,7 +317,8 @@
     "payoutMethod": " par {method}",
     "externalPayoutReference": " (référence {reference})",
     "days": "{count, plural, one {# jour} other {# jours}}",
-    "anAdministrator": "Un administrateur"
+    "anAdministrator": "Un administrateur",
+    "theSubmitter": "la personne à l'origine de la demande"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",

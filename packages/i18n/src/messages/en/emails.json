@@ -210,7 +210,7 @@
   "FEE_SCHEDULE_AWAITING_APPROVAL": {
     "submitted": {
       "subject": "Fee schedule waiting for approval: {currency}",
-      "body": "{actor} submitted a change to the {currency} booking-fee schedule. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not work on this draft: {actor} cannot. Open Settings > Booking fees in the admin console to compare the old and new fees and decide."
+      "body": "{actor} submitted a change to the {currency} booking-fee schedule. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not work on this draft: {actorInline} cannot. Open Settings > Booking fees in the admin console to compare the old and new fees and decide."
     },
     "rollback": {
       "subject": "Emergency fee rollback to review: {currency}",
@@ -219,11 +219,11 @@
     "note": " Note: \"{note}\"",
     "policySubmitted": {
       "subject": "Fee override waiting for approval: {target}",
-      "body": "{actor} created a booking-fee override for {target}. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not create it: {actor} cannot. Open Fee policies in the admin console to see the terms and the estimated effect, and decide."
+      "body": "{actor} created a booking-fee override for {target}. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not create it: {actorInline} cannot. Open Fee policies in the admin console to see the terms and the estimated effect, and decide."
     },
     "policyDeactivation": {
       "subject": "Fee override switch-off waiting for approval: {target}",
-      "body": "{actor} asked to switch off the booking-fee override for {target}. It is still live. When it is switched off, buyers pay the normal booking-fee schedule again.{note} You can approve this only if you did not ask for it: {actor} cannot. Open Fee policies in the admin console to decide."
+      "body": "{actor} asked to switch off the booking-fee override for {target}. It is still live. When it is switched off, buyers pay the normal booking-fee schedule again.{note} You can approve this only if you did not ask for it: {actorInline} cannot. Open Fee policies in the admin console to decide."
     },
     "policyEmergency": {
       "subject": "Emergency fee override switch-off to review: {target}",
@@ -317,7 +317,8 @@
     "payoutMethod": " by {method}",
     "externalPayoutReference": " (reference {reference})",
     "days": "{count, plural, one {# day} other {# days}}",
-    "anAdministrator": "An administrator"
+    "anAdministrator": "An administrator",
+    "theSubmitter": "the person who submitted it"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",

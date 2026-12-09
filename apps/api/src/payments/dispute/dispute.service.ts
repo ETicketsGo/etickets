@@ -161,9 +161,15 @@ export class DisputeService {
       currency: currency.toUpperCase(),
     };
     if (open) {
+      /*
+        Stage is part of the dedupe key: a Stripe inquiry ("warning_*") that later becomes a real
+        chargeback keeps its dispute id, and without the stage that second, more serious notice
+        was swallowed as a repeat.
+      */
       await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_OPENED, {
         ...facts,
         reason: dispute.reason ?? '',
+        stage: dispute.status.startsWith('warning_') ? 'INQUIRY' : 'CHARGEBACK',
       });
     } else if (DECIDED_STATUSES.includes(status)) {
       /*
@@ -277,6 +283,7 @@ export class DisputeService {
       currency: string;
       reason?: string;
       outcome?: DisputeStatus;
+      stage?: 'INQUIRY' | 'CHARGEBACK';
     },
   ) {
     const staff = await staffHolding(this.prisma, DISPUTE_AUDIENCE).catch(() => []);

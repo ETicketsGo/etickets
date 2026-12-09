@@ -91,8 +91,15 @@ describe('TRANSFER_FAILED and SETTLEMENT_RELEASED (settlement service)', () => {
     return { svc, prisma, notifications };
   }
 
-  it('tells the payout desk, by address, and nobody else', async () => {
-    const { svc, notifications } = service(STAFF);
+  it('tells the staff who can approve and release it, by address, and nobody else', async () => {
+    // A PAYOUT_MANAGE-only account cannot approve or release (both permissions are required).
+    const manageOnly = {
+      id: 'u_manage',
+      email: 'manage@etg.test',
+      roles: ['ADMIN'],
+      adminGrants: [{ permission: 'PAYOUT_MANAGE' }],
+    };
+    const { svc, notifications } = service([...STAFF, manageOnly]);
     await (svc as unknown as { notifyAdmins(p: object): Promise<void> }).notifyAdmins({
       type: NotificationType.TRANSFER_FAILED,
       settlementId: 's_1',
@@ -216,12 +223,27 @@ describe('dispute notices are sent once per dispute (the provider repeats its we
     dedupeKeyFor({ type, channel: 'email', recipientRef: 'usr_fin', payload });
 
   it('a repeated "open" for one dispute has the same key, another dispute does not', () => {
-    const a = key(NotificationType.PAYMENT_DISPUTE_OPENED, { disputeId: 'dp_1', amountMinor: 1 });
+    const a = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_1',
+      stage: 'CHARGEBACK',
+      amountMinor: 1,
+    });
+    const inquiry = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_1',
+      stage: 'INQUIRY',
+    });
+    // An inquiry that escalates to a chargeback is a new notice, not a repeat.
+    expect(inquiry).not.toBeNull();
+    expect(inquiry).not.toBe(a);
     const again = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
       disputeId: 'dp_1',
+      stage: 'CHARGEBACK',
       amountMinor: 2,
     });
-    const other = key(NotificationType.PAYMENT_DISPUTE_OPENED, { disputeId: 'dp_2' });
+    const other = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_2',
+      stage: 'CHARGEBACK',
+    });
     expect(a).not.toBeNull();
     expect(again).toBe(a);
     expect(other).not.toBe(a);
