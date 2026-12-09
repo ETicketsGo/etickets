@@ -311,6 +311,7 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       reference: m.reference,
       eventTitle: m.eventTitle,
       reason: 'fraudulent',
+      stage: 'CHARGEBACK',
     },
     [NotificationType.PAYMENT_DISPUTE_CLOSED]: {
       disputeId: 'cmdisputeexample',

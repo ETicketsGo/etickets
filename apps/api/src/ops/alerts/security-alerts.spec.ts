@@ -222,6 +222,32 @@ describe('AuditService raises security alerts', () => {
     for (const m of sent) expect(m.body).toContain('- Occurrences: 1');
   });
 
+  it('a flood of staff changes stops at a ceiling the last email names, then resumes', async () => {
+    let now = Date.UTC(2026, 9, 22, 12);
+    const { service, sent } = realAlerts(() => now);
+    const audit = new AuditService(prisma() as never, service);
+    const change = (i: number) =>
+      audit.record({
+        actorUserId: 'boss_1',
+        action: 'ADMIN_ROLE_REVOKED',
+        entityType: 'User',
+        entityId: `staff_${i}`,
+      });
+    for (let i = 0; i < 25; i++) {
+      await change(i);
+      now += 1_000;
+    }
+    await flush();
+    expect(sent).toHaveLength(21);
+    expect(sent[19].body).not.toContain('Email limit reached');
+    expect(sent[20].body).toContain('Email limit reached');
+    now += 10 * 60_000;
+    await change(99);
+    await flush();
+    expect(sent).toHaveLength(22);
+    expect(sent[21].body).not.toContain('Email limit reached');
+  });
+
   it('a replay storm is one email per window, carrying the count', async () => {
     let now = Date.UTC(2026, 9, 22, 12);
     const { service, sent } = realAlerts(() => now);

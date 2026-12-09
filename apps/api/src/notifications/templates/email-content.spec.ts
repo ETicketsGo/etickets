@@ -549,6 +549,12 @@ describe('fee schedule notices whose staff account is no longer on record', () =
     expect(en).toMatch(/^An administrator /);
     expect(fr).toMatch(/^Un administrateur /);
     expect(`${en} ${fr}`).not.toMatch(/not provided|non fourni/);
+    // Mid-sentence it is lower case and says who is meant.
+    expect(`${en} ${fr}`).not.toMatch(/: An administrator|: Un administrateur/);
+    if (type === NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL) {
+      expect(en).toContain(': the person who submitted it cannot.');
+      expect(fr).toContain(": la personne à l'origine de la demande ne le peut pas");
+    }
   });
 });
 

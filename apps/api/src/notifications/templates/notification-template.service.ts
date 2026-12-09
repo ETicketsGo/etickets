@@ -821,6 +821,8 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
       currency: str(p, 'currency'),
       target: str(p, 'target', t(l, 'emails.fragments.notProvided')),
       actor: str(p, 'actorEmail', t(l, 'emails.fragments.anAdministrator')),
+      // Mid-sentence ("...: {actorInline} cannot"): lower case, and says who is meant.
+      actorInline: str(p, 'actorEmail', t(l, 'emails.fragments.theSubmitter')),
       version: str(p, 'version', ''),
       restored: str(p, 'restoredVersion', ''),
       note: note ? t(l, 'emails.FEE_SCHEDULE_AWAITING_APPROVAL.note', { note }) : '',

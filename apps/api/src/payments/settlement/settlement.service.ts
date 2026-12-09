@@ -55,8 +55,15 @@ const CAPTURED_PAYMENT_STATUSES = [
  * deductions are applied by the refund/dispute flows (M6) which adjust refundsMinor/
  * disputesMinor and, when funds already moved, reverse the transfer.
  */
-/** Who hears about a failed organizer transfer: the payout desk (see `notifyAdmins`). */
-export const TRANSFER_FAILURE_AUDIENCE = [AdminPermission.PAYOUT_MANAGE] as const;
+/**
+ * Who hears about a failed organizer transfer: the staff who can approve and release it again,
+ * which the settlement routes require together (settlement.controller.ts). A PAYOUT_MANAGE-only
+ * holder would be paged about something their account cannot fix.
+ */
+export const TRANSFER_FAILURE_AUDIENCE = [
+  AdminPermission.PAYOUT_MANAGE,
+  AdminPermission.PAYOUT_EXECUTE,
+] as const;
 
 @Injectable()
 export class SettlementService {

@@ -80,6 +80,7 @@ describe('DisputeService.syncFromWebhook', () => {
       reference: 'ETG-USA-2026-000031',
       eventTitle: 'Boise Jazz Night',
       reason: 'fraudulent',
+      stage: 'CHARGEBACK',
     });
     expect(Object.keys(payload).sort()).toEqual([
       'amountMinor',
@@ -90,6 +91,7 @@ describe('DisputeService.syncFromWebhook', () => {
       'organizationId',
       'reason',
       'reference',
+      'stage',
     ]);
   });
 
@@ -261,5 +263,19 @@ describe('DisputeService - a decided dispute is told to finance (PAYMENT_DISPUTE
       status: 'lost',
     });
     expect(closedSends(notifications.send).map((n) => n.userId)).toEqual(['fin']);
+  });
+});
+
+describe('DisputeService - an inquiry that becomes a chargeback is told again', () => {
+  it('marks a Stripe warning_* status as INQUIRY and a real dispute as CHARGEBACK', async () => {
+    const { service, notifications } = makeService();
+    const base = { id: 'dp_5', payment_intent: 'pi_1', amount: 5000, currency: 'usd' };
+    await service.syncFromWebhook({ ...base, status: 'warning_needs_response' });
+    await service.syncFromWebhook({ ...base, status: 'needs_response' });
+    const stages = notifications.send.mock.calls
+      .map((c) => c[0])
+      .filter((n) => n.type === NotificationType.PAYMENT_DISPUTE_OPENED)
+      .map((n) => n.payload.stage);
+    expect(stages).toEqual(['INQUIRY', 'CHARGEBACK']);
   });
 });
