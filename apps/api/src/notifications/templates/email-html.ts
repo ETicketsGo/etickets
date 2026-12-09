@@ -397,7 +397,7 @@ export function renderEmailHtml(view: EmailView): string {
               </td>
             </tr>
             <tr>
-              <td class="etg-pad etg-ink" style="padding:28px 32px 8px;">
+              <td class="etg-pad etg-ink" style="padding:28px 32px 8px;word-break:break-word;overflow-wrap:anywhere;">
                 ${
                   view.eyebrow
                     ? `<p style="font-family:${FONT};margin:0 0 8px;color:${LINK};font-size:12px;line-height:1.4;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;">${escapeHtml(view.eyebrow)}</p>`

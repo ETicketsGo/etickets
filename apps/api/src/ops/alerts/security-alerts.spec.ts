@@ -31,10 +31,10 @@ function spyAlerts() {
 }
 
 function realAlerts(clock: () => number = () => Date.UTC(2026, 9, 22, 12)) {
-  const sent: Array<{ subject: string; body: string }> = [];
+  const sent: Array<{ subject: string; body: string; html?: string }> = [];
   const transport = {
     name: 'ses',
-    send: jest.fn(async (m: { subject: string; body: string }) => {
+    send: jest.fn(async (m: { subject: string; body: string; html?: string }) => {
       sent.push(m);
       return { provider: 'ses' };
     }),
@@ -163,7 +163,7 @@ describe('AuditService raises security alerts', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('the email carries ids only: no address, no client IP, no typed reason', async () => {
+  it('no address, no client IP, and a phone typed into the reason is redacted', async () => {
     const { service, sent } = realAlerts();
     const audit = new AuditService(prisma() as never, service);
     audit.afterCommit({
@@ -173,7 +173,7 @@ describe('AuditService raises security alerts', () => {
       entityId: 'staff_1',
       metadata: {
         email: 'staff.member@example.com',
-        reason: 'call +91 98765 43210',
+        reason: 'customer Ravi called from 9876543210',
         backOffice: true,
       },
       ip: '203.0.113.7',
@@ -185,6 +185,8 @@ describe('AuditService raises security alerts', () => {
     expect(text).toContain('boss_1');
     expect(text).not.toContain('example.com');
     expect(text).not.toContain('98765');
+    expect(text).toContain('[redacted phone]');
+    expect(`${sent[0].html ?? ''}`).not.toMatch(/98765|example\.com|203\.0\.113/);
     expect(text).not.toContain('203.0.113.7');
   });
 
