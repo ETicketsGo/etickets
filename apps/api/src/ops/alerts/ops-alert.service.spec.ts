@@ -196,7 +196,7 @@ describe('OpsAlertService - several recipients, configured without code', () => 
 });
 
 describe('OpsAlertService - configured', () => {
-  it('emails every recipient a plain-text message with env, kind, ids, time and where to look', async () => {
+  it('emails every recipient a titled message with severity, env, time, ids and what to do', async () => {
     const { transport, sent } = fakeTransport('ses');
     const { service } = make({
       emails: 'ops@eticketsgo.test, oncall@eticketsgo.test',
@@ -210,15 +210,20 @@ describe('OpsAlertService - configured', () => {
     expect(result).toEqual({ raised: true, count: 1, delivered: 2, messageIds: [null, null] });
     expect(sent.map((s) => s.toEmail)).toEqual(['ops@eticketsgo.test', 'oncall@eticketsgo.test']);
     const [msg] = sent;
-    expect(msg.html).toBeNull();
-    expect(msg.subject).toBe(
-      '[ETicketsGo PRODUCTION] razorpay webhook rejected: signature did not verify',
+    expect(msg.subject).toBe('[ETicketsGo PRODUCTION] Payment Webhook Rejected (Razorpay)');
+    expect(msg.body).toContain('Critical severity. Action required now.');
+    expect(msg.body).toContain(
+      'What happened: razorpay webhook rejected: signature did not verify',
     );
-    expect(msg.body).toContain('Alert type: WEBHOOK_SIGNATURE_REJECTED');
-    expect(msg.body).toContain('Environment: PRODUCTION');
-    expect(msg.body).toContain('Time (UTC): 2026-10-14T09:00:00.000Z');
-    expect(msg.body).toContain('- providerEventId: evt_1');
-    expect(msg.body).toContain('Where to look:');
+    expect(msg.body).toContain('- Environment: Production');
+    expect(msg.body).toContain('- Date and time: 14 Oct 2026 09:00 UTC - 14:30 IST India');
+    expect(msg.body).toContain('- Alert type: WEBHOOK_SIGNATURE_REJECTED');
+    expect(msg.body).toContain('- Time (UTC, ISO 8601): 2026-10-14T09:00:00.000Z');
+    expect(msg.body).toContain('- Provider event id: evt_1');
+    expect(msg.body).toContain('What to do:');
+    // The same message laid out, with the text kept as the fallback.
+    expect(String(msg.html)).toContain('Payment Webhook Rejected');
+    expect(String(msg.html)).toContain('Technical reference');
     expect((await service.status()).configured).toBe(true);
   });
 
@@ -250,7 +255,9 @@ describe('OpsAlertService - throttle', () => {
     const next = await service.notify(signatureAlert);
     expect(next).toMatchObject({ raised: true, count: 3 });
     expect(sent).toHaveLength(2);
-    expect(sent[1].body).toContain('Occurrences: 3 since the last alert of this type (throttled).');
+    expect(sent[1].body).toContain(
+      '- Occurrences: 3 since the last alert of this type (repeats are grouped)',
+    );
   });
 
   it('throttles per provider: Stripe is not silenced by Razorpay', async () => {
@@ -259,8 +266,8 @@ describe('OpsAlertService - throttle', () => {
     await service.notify(signatureAlert);
     await service.notify(webhookSignatureAlert('stripe', undefined, 10));
     expect(sent.map((s) => s.subject)).toEqual([
-      expect.stringContaining('razorpay'),
-      expect.stringContaining('stripe'),
+      expect.stringContaining('(Razorpay)'),
+      expect.stringContaining('(Stripe)'),
     ]);
   });
 
@@ -383,10 +390,11 @@ describe('OpsAlertService - no PII, no secrets', () => {
     expect(all).not.toMatch(/98765/);
     expect(all).not.toMatch(/9876543210/);
     expect(all).toContain('[redacted email]');
-    expect(all).toContain('- phone: [redacted]');
+    expect(all).toContain('- Phone: [redacted]');
+    expect(String(sent[0].html)).not.toMatch(/ada@example\.com|98765/);
     // Ids, amounts and dates are not mistaken for phone numbers.
-    expect(all).toContain('- bookingId: cmabc123');
-    expect(all).toContain('- amountMinor: 51918');
+    expect(all).toContain('- Booking id: cmabc123');
+    expect(all).toContain('- Amount minor: 51918'); // no currency given, so not shown as money
     expect(all).toContain('2026-10-14T09:00:00.000Z');
   });
 

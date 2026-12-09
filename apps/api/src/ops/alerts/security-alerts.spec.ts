@@ -113,7 +113,7 @@ describe('securityAlertForAudit', () => {
     expect(securityAlertForAudit(base)).toBeNull();
     expect(
       securityAlertForAudit({ ...base, metadata: { ...base.metadata, backOffice: true } }),
-    ).toMatchObject({ kind: 'ADMIN_ACCESS_CHANGED', facts: { action: 'USER_SUSPENDED' } });
+    ).toMatchObject({ kind: 'ADMIN_ACCESS_CHANGED', access: { action: 'USER_SUSPENDED' } });
   });
 
   it('ignores every ordinary action', () => {
@@ -279,7 +279,7 @@ describe('staff changes alert only after they commit', () => {
       status: UserStatus.SUSPENDED,
       sessionsRevoked: 2,
     });
-    expect(alerts.seen.map((a) => a.facts.action)).toEqual(['USER_SUSPENDED']);
+    expect(alerts.seen.map((a) => a.access?.action)).toEqual(['USER_SUSPENDED']);
   });
 
   it('suspending a customer is not mailed', async () => {

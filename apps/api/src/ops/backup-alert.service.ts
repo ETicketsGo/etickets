@@ -328,10 +328,13 @@ function unhealthyAlert(
     problems.length === 1
       ? problemTitle(problems[0].code)
       : `${problems.length} database backup problems`;
+  const summary = reminder ? `Still failing: ${head}` : head;
   return {
     kind: 'BACKUP_UNHEALTHY',
     key: signatureOf(problems),
-    summary: reminder ? `Still failing: ${head}` : head,
+    // The problem itself is the headline: "Still failing" and the count are what the reader needs.
+    title: summary,
+    summary,
     facts,
     where: WHERE,
   };
@@ -341,6 +344,7 @@ function recoveredAlert(last: BackupAlertState, e: BackupEvidence, now: Date): O
   return {
     kind: 'BACKUP_RECOVERED',
     key: last.signature,
+    title: 'Database backups are healthy again',
     summary: 'Database backups are healthy again',
     facts: {
       resolvedProblems: last.signature.split('+').join(', '),

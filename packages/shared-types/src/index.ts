@@ -38,6 +38,7 @@ export * from './growth-recommendations';
 export * from './risk-signals';
 export * from './search-intent';
 export * from './admin-permissions';
+export * from './duty-words';
 export * from './crm';
 export * from './venue-templates';
 export * from './space-kind';

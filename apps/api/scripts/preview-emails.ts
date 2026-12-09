@@ -11,6 +11,26 @@ import {
 } from '../src/campaigns/campaign-content';
 import { renderCampaignEmail } from '../src/campaigns/campaign-email';
 import {
+  OPS_ALERT_COPY,
+  renderOpsAlert,
+  type OpsAlertPeople,
+  type StaffPerson,
+} from '../src/ops/alerts/ops-alert-render';
+import {
+  redactForOps,
+  type OpsAlert,
+  type OpsAlertKind,
+} from '../src/ops/alerts/ops-alert.service';
+import {
+  adminAccessChangedAlert,
+  adminMfaLockoutAlert,
+  captureNotAppliedAlert,
+  confirmationFailedAlert,
+  loginBackoffBurstAlert,
+  refreshTokenReuseAlert,
+  webhookSignatureAlert,
+} from '../src/ops/alerts/ops-alert-messages';
+import {
   MONEY_OR_TIME_TYPES,
   STAGE_VARIANTS,
   longNames,
@@ -156,6 +176,188 @@ for (const locale of ['en', 'fr-CA'] as const) {
       `<li><a href="${name}">${locale} &middot; campaign &middot; ${key}</a><br /><span style="color:#6b7280">${start.subject}</span></li>`,
     );
   }
+}
+
+/*
+  Ops and security alerts (ops-alert-render.ts): every kind, plus the staff-access variants the
+  owner asked for. Synthetic people and ids; the .txt beside each is the plain-text part.
+*/
+const STAFF: StaffPerson = {
+  name: 'Asha Rao',
+  email: 'asha.rao@eticketsgo.test',
+  superAdmin: false,
+  staff: true,
+  suspended: false,
+  duties: ['BOOKING_READ', 'REFUND_REVIEW', 'SUPPORT_MANAGE'],
+};
+const OWNER: StaffPerson = {
+  name: 'Srinivas Owner',
+  email: 'owner@eticketsgo.test',
+  superAdmin: true,
+  staff: true,
+  suspended: false,
+  duties: [],
+};
+const LONG: StaffPerson = {
+  ...STAFF,
+  name: "Venkata Lakshmi Narasimha Subrahmanya O'Brien-Chakravarthy <Ops & Finance>",
+  email: 'venkata.lakshmi.narasimha.subrahmanya.chakravarthy@eticketsgo-operations.test',
+  duties: [
+    'BOOKING_READ',
+    'FINANCE_READ',
+    'PAYOUT_MANAGE',
+    'BANK_VERIFY',
+    'REFUND_APPROVE',
+    'ADMIN_MANAGE',
+    'CRM_MANAGER',
+  ],
+};
+const ALERTS: [string, OpsAlert, OpsAlertPeople | null, string][] = [
+  [
+    'STAFF-ACCESS-GRANTED',
+    {
+      ...adminAccessChangedAlert({
+        action: 'ADMIN_ROLE_GRANTED',
+        actorUserId: 'usr_owner01',
+        targetUserId: 'usr_staff01',
+        reason: 'Covering refunds over the holidays',
+      }),
+    },
+    { subject: STAFF, actor: OWNER },
+    'PRODUCTION',
+  ],
+  [
+    'STAFF-ACCESS-GRANTED-no-lookup',
+    adminAccessChangedAlert({
+      action: 'ADMIN_ROLE_GRANTED',
+      actorUserId: 'usr_owner01',
+      targetUserId: 'usr_staff01',
+    }),
+    null,
+    'QA',
+  ],
+  [
+    'STAFF-ACCESS-REMOVED',
+    adminAccessChangedAlert({
+      action: 'ADMIN_ROLE_REVOKED',
+      actorUserId: 'usr_owner01',
+      targetUserId: 'usr_staff01',
+    }),
+    { subject: { ...STAFF, staff: false, duties: [] }, actor: OWNER },
+    'PRODUCTION',
+  ],
+  [
+    'STAFF-DUTIES-CHANGED-long-names',
+    adminAccessChangedAlert({
+      action: 'ADMIN_PERMISSIONS_CHANGED',
+      actorUserId: 'usr_owner01',
+      targetUserId: 'usr_staff02',
+      added: ['ADMIN_MANAGE', 'REFUND_APPROVE'],
+      removed: ['REFUND_REVIEW'],
+      reason: 'Finance lead from 1 Jan; see ticket "OPS-41" <urgent>',
+    }),
+    { subject: LONG, actor: OWNER },
+    'PRODUCTION',
+  ],
+  [
+    'STAFF-ACCOUNT-SUSPENDED',
+    adminAccessChangedAlert({
+      action: 'USER_SUSPENDED',
+      actorUserId: 'usr_owner01',
+      targetUserId: 'usr_staff01',
+      reason: 'Laptop reported stolen',
+    }),
+    { subject: { ...STAFF, suspended: true }, actor: OWNER },
+    'PRODUCTION',
+  ],
+  [
+    'STAFF-ACCOUNT-REINSTATED',
+    adminAccessChangedAlert({
+      action: 'USER_REINSTATED',
+      actorUserId: 'usr_owner01',
+      targetUserId: 'usr_staff01',
+    }),
+    { subject: STAFF, actor: OWNER },
+    'PRODUCTION',
+  ],
+  [
+    'STAFF-ACCOUNT-LOCKED',
+    adminMfaLockoutAlert({ userId: 'usr_staff01', minutes: 15 }),
+    { subject: STAFF },
+    'PRODUCTION',
+  ],
+  ['POSSIBLE-STOLEN-SESSION', refreshTokenReuseAlert({ userId: 'usr_cust77' }), null, 'PRODUCTION'],
+  [
+    'PASSWORD-GUESSING',
+    loginBackoffBurstAlert({
+      accounts: 37,
+      threshold: 20,
+      windowMinutes: 10,
+      windowStartUtc: '2026-12-08T14:00:00Z',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  ['WEBHOOK-REJECTED', webhookSignatureAlert('razorpay', 'evt_Qx81', 812), null, 'PRODUCTION'],
+  [
+    'CAPTURE-NOT-APPLIED',
+    captureNotAppliedAlert({
+      bookingId: 'bkg_9f2',
+      paymentId: 'pmt_51',
+      provider: 'razorpay',
+      providerRef: 'pay_Qx81',
+      amountMinor: 51918,
+      currency: 'INR',
+      bookingStatus: 'EXPIRED',
+      duplicate: false,
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'CONFIRMATION-FAILED',
+    confirmationFailedAlert({
+      bookingId: 'bkg_9f2',
+      providerRef: 'cs_test_a1',
+      amountMinor: 4500,
+      error: new Error('seat lock lost'),
+    }),
+    null,
+    'PRODUCTION',
+  ],
+];
+const covered = new Set(ALERTS.map(([, a]) => a.kind));
+for (const kind of Object.keys(OPS_ALERT_COPY) as OpsAlertKind[]) {
+  if (covered.has(kind)) continue;
+  ALERTS.push([
+    kind,
+    {
+      kind,
+      key: 'sample',
+      summary: `Sample: ${OPS_ALERT_COPY[kind].title.toLowerCase()}`,
+      facts: { bookingId: 'bkg_9f2', amountMinor: 250000, currency: 'USD', state: 'NEEDS_REVIEW' },
+      where: 'Synthetic preview. The real alert says here exactly where to look first.',
+    },
+    null,
+    'PRODUCTION',
+  ]);
+}
+for (const [label, alert, people, env] of ALERTS) {
+  const out = renderOpsAlert({
+    alert,
+    count: label === 'PASSWORD-GUESSING' ? 4 : 1,
+    at: '2026-12-08T14:05:00.000Z',
+    appEnv: env,
+    people,
+    consoleUrl: `https://admin.qa.eticketsgo.com${OPS_ALERT_COPY[alert.kind].consolePath}`,
+    redact: redactForOps,
+  });
+  const name = `ops-${label}.html`;
+  fs.writeFileSync(path.join(OUT, name), out.html);
+  fs.writeFileSync(path.join(OUT, `ops-${label}.txt`), `Subject: ${out.subject}\n\n${out.body}\n`);
+  index.push(
+    `<li><a href="${name}">ops &middot; ${label}</a> (<a href="ops-${label}.txt">text</a>)<br /><span style="color:#6b7280">${out.subject.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span></li>`,
+  );
 }
 
 fs.writeFileSync(
