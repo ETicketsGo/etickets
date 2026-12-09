@@ -188,8 +188,14 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
             ? 'emails.leads.REFUND_COMPLETED.processing'
             : 'emails.leads.REFUND_COMPLETED.completed',
         ),
+        // The refund that ended the booking says so: this is the buyer's one email about it.
+        ...(p.bookingEnded === true ? [t(l, 'emails.leads.REFUND_COMPLETED.bookingEnded')] : []),
       ],
-      rowsOf(row(l, 'reference', text(p, 'reference')), row(l, 'refundAmount', amount(l, p))),
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'reference', text(p, 'reference')),
+        row(l, 'refundAmount', amount(l, p)),
+      ),
       rowsOf(row(l, 'refundReference', text(p, 'refundId'))),
     ),
 

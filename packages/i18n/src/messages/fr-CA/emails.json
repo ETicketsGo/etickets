@@ -429,7 +429,8 @@
     },
     "REFUND_COMPLETED": {
       "completed": "Votre remboursement est terminé. Il arrive habituellement dans votre compte en quelques jours ouvrables.",
-      "processing": "Nous avons envoyé votre remboursement à votre banque. Elle le traite maintenant. Il arrive habituellement dans votre compte en 5 à 7 jours ouvrables."
+      "processing": "Nous avons envoyé votre remboursement à votre banque. Elle le traite maintenant. Il arrive habituellement dans votre compte en 5 à 7 jours ouvrables.",
+      "bookingEnded": "Votre réservation est maintenant annulée et ses billets ne peuvent plus être utilisés."
     },
     "LATE_PAYMENT_UPDATE": {
       "RECEIVED": "Votre paiement nous est parvenu après la fin de votre réservation, donc aucun billet n'a été émis. Votre argent est en sécurité. Nous remboursons la totalité du montant, frais compris, et nous vous écrirons dès que le remboursement sera en route. Vous n'avez rien à faire.",

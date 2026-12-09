@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { DisputeStatus, NotificationType } from '@eticketsgo/shared-types';
+import { AdminPermission, DisputeStatus, NotificationType } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { NotificationService } from '../../notifications/notification.service';
+import { staffHolding } from '../../notifications/admin-audience.service';
 import { SettlementService } from '../settlement/settlement.service';
 
 /** Minimal shape of a Stripe dispute object (from charge.dispute.* webhooks). */
@@ -46,6 +47,9 @@ const OPEN_STATUSES: DisputeStatus[] = ['NEEDS_RESPONSE', 'UNDER_REVIEW'];
  * dispute locally, flags booking/organizer/event/settlement, blocks unsettled proceeds
  * while open, records losses (with reversal via the settlement service), and notifies ops.
  */
+/** Who hears about a new dispute: the staff who can open the dispute queue. */
+export const DISPUTE_AUDIENCE = [AdminPermission.FINANCE_READ] as const;
+
 @Injectable()
 export class DisputeService {
   constructor(
@@ -228,17 +232,21 @@ export class DisputeService {
     };
   }
 
+  /**
+   * A new dispute is told to the staff who can see the dispute queue (FINANCE_READ, as the
+   * dispute controller requires), not every admin. Before 2026-12 it went to every ADMIN with no
+   * address, so the email was never delivered and a CRM-only account would have been paged once
+   * it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a cardholder's
+   * complaint, and whether organizers hear of it is an open product decision (EMAIL-2 notes).
+   */
   private async notifyAdmins(disputeId: string, organizationId: string | null) {
-    const admins = await this.prisma.user.findMany({
-      where: { roles: { has: 'ADMIN' } },
-      select: { id: true },
-      take: 50,
-    });
-    for (const a of admins) {
+    const staff = await staffHolding(this.prisma, DISPUTE_AUDIENCE).catch(() => []);
+    for (const a of staff) {
       await this.notifications
         .send({
           type: NotificationType.PAYMENT_DISPUTE_OPENED,
           userId: a.id,
+          toEmail: a.email,
           payload: { disputeId, organizationId },
           channels: ['in_app', 'email'],
         })

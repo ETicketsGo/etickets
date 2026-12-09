@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type Settlement } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
+  AdminPermission,
   NotificationType,
   PaymentStatus,
   SettlementStatus,
@@ -14,6 +15,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { NotificationService } from '../../notifications/notification.service';
+import { staffHolding } from '../../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../../common/errors';
 import type { ReversalOutcome, TransferOutcome } from '../provider/payment-provider.interface';
 import { redactProviderError } from '../provider/reversal-outcome';
@@ -53,6 +55,9 @@ const CAPTURED_PAYMENT_STATUSES = [
  * deductions are applied by the refund/dispute flows (M6) which adjust refundsMinor/
  * disputesMinor and, when funds already moved, reverse the transfer.
  */
+/** Who hears about a failed organizer transfer: the payout desk (see `notifyAdmins`). */
+export const TRANSFER_FAILURE_AUDIENCE = [AdminPermission.PAYOUT_MANAGE] as const;
+
 @Injectable()
 export class SettlementService {
   private readonly logger = new Logger(SettlementService.name);
@@ -1587,26 +1592,37 @@ export class SettlementService {
   ) {
     const owners = await tx.organizationMember.findMany({
       where: { organizationId, role: 'ORGANIZER_OWNER', status: 'ACTIVE' },
-      select: { userId: true },
+      select: { userId: true, user: { select: { email: true } } },
     });
     for (const o of owners) {
       await this.notifications.sendCritical(tx, {
         type: payload.type,
         userId: o.userId,
+        // The address travels with the notice: without it the email leg has nobody to go to,
+        // and before 2026-12 this notice reached the inbox and never the mailbox (EMAIL-1).
+        toEmail: o.user.email,
         payload,
       });
     }
   }
 
+  /**
+   * A failed transfer is told to the staff who can work it: those who may open the settlement
+   * pages and act on a payout (PAYOUT_MANAGE, as the settlement controller requires), not every
+   * admin. Before 2026-12 it went to every ADMIN with no address, so the email leg was never
+   * delivered and a CRM-only account would have been paged once it was (EMAIL-1, EMAIL-2).
+   */
   private async notifyAdmins(payload: Record<string, unknown> & { type: NotificationType }) {
-    const admins = await this.prisma.user.findMany({
-      where: { roles: { has: 'ADMIN' } },
-      select: { id: true },
-      take: 50,
-    });
-    for (const a of admins) {
+    const staff = await staffHolding(this.prisma, TRANSFER_FAILURE_AUDIENCE).catch(() => []);
+    for (const a of staff) {
       await this.notifications
-        .send({ type: payload.type, userId: a.id, payload, channels: ['in_app', 'email'] })
+        .send({
+          type: payload.type,
+          userId: a.id,
+          toEmail: a.email,
+          payload,
+          channels: ['in_app', 'email'],
+        })
         .catch(() => undefined);
     }
   }
