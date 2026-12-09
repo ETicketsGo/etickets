@@ -9,6 +9,16 @@
     "subject": "Échec du paiement",
     "body": "Votre paiement{amount}{forEvent}{when} n'a pas abouti. Nous n'avons émis aucun billet.{reason}{retry} Si votre banque affiche des frais pour cette tentative, ils seront annulés automatiquement."
   },
+  "disputeReason": {
+    "fraudulent": "Fraude alléguée",
+    "product_not_received": "Produit non reçu",
+    "product_unacceptable": "Produit non conforme",
+    "duplicate": "Débité deux fois",
+    "credit_not_processed": "Crédit non traité",
+    "unrecognized": "Transaction non reconnue",
+    "subscription_canceled": "Abonnement annulé",
+    "general": "Général"
+  },
   "paymentFailureReason": {
     "INTERNATIONAL_CARD_NOT_ACCEPTED": " La carte a été émise hors de l'Inde, et les cartes internationales ne sont pas acceptées pour ce paiement. Utilisez une carte émise en Inde ou un autre mode de paiement.",
     "CARD_DECLINED": " Votre banque a refusé la carte.",
@@ -200,7 +210,7 @@
   "FEE_SCHEDULE_AWAITING_APPROVAL": {
     "submitted": {
       "subject": "Grille de frais en attente d'approbation : {currency}",
-      "body": "{actor} a soumis une modification de la grille des frais de réservation en {currency}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous n'avez pas travaillé sur ce brouillon : {actor} ne le peut pas. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour comparer les anciens et les nouveaux frais et décider."
+      "body": "{actor} a soumis une modification de la grille des frais de réservation en {currency}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous n'avez pas travaillé sur ce brouillon : {actorInline} ne le peut pas. Ouvrez Paramètres > Frais de réservation dans la console d'administration pour comparer les anciens et les nouveaux frais et décider."
     },
     "rollback": {
       "subject": "Retour d'urgence de la grille de frais à vérifier : {currency}",
@@ -209,11 +219,11 @@
     "note": " Note : « {note} »",
     "policySubmitted": {
       "subject": "Dérogation de frais en attente d'approbation : {target}",
-      "body": "{actor} a créé une dérogation aux frais de réservation pour {target}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas créée : {actor} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour voir les conditions et l'effet estimé, et décider."
+      "body": "{actor} a créé une dérogation aux frais de réservation pour {target}. Elle n'est pas en vigueur. Les acheteurs paient les frais actuels jusqu'à ce qu'un autre administrateur l'approuve.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas créée : {actorInline} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour voir les conditions et l'effet estimé, et décider."
     },
     "policyDeactivation": {
       "subject": "Désactivation d'une dérogation de frais en attente d'approbation : {target}",
-      "body": "{actor} a demandé de désactiver la dérogation aux frais de réservation pour {target}. Elle est toujours en vigueur. Une fois désactivée, les acheteurs paient de nouveau la grille normale des frais de réservation.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas demandée : {actor} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour décider."
+      "body": "{actor} a demandé de désactiver la dérogation aux frais de réservation pour {target}. Elle est toujours en vigueur. Une fois désactivée, les acheteurs paient de nouveau la grille normale des frais de réservation.{note} Vous pouvez l'approuver seulement si vous ne l'avez pas demandée : {actorInline} ne le peut pas. Ouvrez Politiques de frais dans la console d'administration pour décider."
     },
     "policyEmergency": {
       "subject": "Désactivation d'urgence d'une dérogation de frais à vérifier : {target}",
@@ -306,7 +316,9 @@
     "payoutReference": " avec la référence bancaire {reference}",
     "payoutMethod": " par {method}",
     "externalPayoutReference": " (référence {reference})",
-    "days": "{count, plural, one {# jour} other {# jours}}"
+    "days": "{count, plural, one {# jour} other {# jours}}",
+    "anAdministrator": "Un administrateur",
+    "theSubmitter": "la personne à l'origine de la demande"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Vos billets ETicketsGo",
@@ -376,7 +388,9 @@
     "restoredVersion": "Restaurée à partir de la version",
     "settlement": "Règlement",
     "dispute": "Contestation",
-    "detail": "Détail"
+    "detail": "Détail",
+    "settlementAmount": "Montant du règlement",
+    "outcome": "Résultat"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -490,7 +504,9 @@
     },
     "TEAM_INVITATION": "Vous êtes invité à rejoindre une équipe sur ETicketsGo. Pour accepter, ouvrez l'invitation et connectez-vous avec cette adresse courriel. Le lien ne fonctionne qu'une fois et vous seul pouvez l'accepter. Si vous ne vous y attendiez pas, ignorez ce message - rien ne change.",
     "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
-    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre."
+    "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
+    "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves.",
+    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet."
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",
@@ -631,7 +647,8 @@
     "reasons": {
       "reversal-refused": " Le fournisseur de paiement a refusé d'annuler le virement.",
       "reversal-outcome-unknown": " Nous n'avons pas pu savoir si le fournisseur de paiement a annulé le virement.",
-      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre."
+      "reversal-evidence-mismatch": " Le relevé d'annulation du fournisseur de paiement ne correspond pas au nôtre.",
+      "provider-transfer-failed": " Le fournisseur de paiement a signalé que le virement a échoué."
     }
   },
   "PAYMENT_DISPUTE_OPENED": {
@@ -646,5 +663,16 @@
     "INR": "roupie indienne",
     "USD": "dollar américain",
     "CAD": "dollar canadien"
+  },
+  "disputeOutcome": {
+    "WON": "Gagné - le paiement nous reste acquis",
+    "LOST": "Perdu - la banque a remboursé le montant au titulaire de la carte",
+    "WARNING_CLOSED": "Fermé sans rétrofacturation",
+    "CLOSED": "Fermé par le prestataire de paiement, sans décision gagnée ni perdue"
+  },
+  "sharePermission": {
+    "VIEW": "en lecture seule",
+    "GUEST": "invité",
+    "TRANSFER": "de transfert"
   }
 }

@@ -40,6 +40,14 @@ export function mapDisputeStatus(providerStatus: string): DisputeStatus {
 }
 
 const OPEN_STATUSES: DisputeStatus[] = ['NEEDS_RESPONSE', 'UNDER_REVIEW'];
+/** The closes that are a decision finance must hear about. Plain CLOSED is an unknown status. */
+const DECIDED_STATUSES: DisputeStatus[] = ['WON', 'LOST', 'WARNING_CLOSED'];
+/**
+ * Provider statuses that are a real outcome although they map to CLOSED: Razorpay's "closed"
+ * (a fraud dispute closed after the merchant gave transaction details or refunded; it has its
+ * own payment.dispute.closed webhook). Any other status that maps to CLOSED stays silent.
+ */
+const TOLD_CLOSED_PROVIDER_STATUSES: ReadonlySet<string> = new Set(['closed']);
 
 /**
  * Synchronises Stripe disputes (the platform is merchant of record under Separate
@@ -84,6 +92,16 @@ export class DisputeService {
       dispute first seen already lost has no row yet, and the unique key on the upsert below
       stops a second one being created alongside it.
     */
+    /*
+      The status before this delivery, read only to decide whether finance is told: a closed
+      dispute is told when its outcome changes, never again for a redelivered webhook.
+    */
+    const before = await this.prisma.dispute.findUnique({
+      where: { provider_providerDisputeId: { provider, providerDisputeId: dispute.id } },
+      select: { status: true },
+    });
+    const previousStatus = (before?.status as DisputeStatus | undefined) ?? null;
+
     let firstLoss = false;
     if (lost) {
       const prior = await this.prisma.dispute.findUnique({
@@ -151,7 +169,42 @@ export class DisputeService {
       metadata: { status, stripeStatus: dispute.status, amountMinor: dispute.amount },
     });
 
-    if (open) await this.notifyAdmins(dispute.id, booking?.organizationId ?? null);
+    const facts = {
+      disputeId: dispute.id,
+      organizationId: booking?.organizationId ?? null,
+      bookingId: booking?.id ?? null,
+      amountMinor: dispute.amount,
+      currency: currency.toUpperCase(),
+    };
+    if (open) {
+      /*
+        Stage is part of the dedupe key: a Stripe inquiry ("warning_*") that later becomes a real
+        chargeback keeps its dispute id, and without the stage that second, more serious notice
+        was swallowed as a repeat.
+      */
+      await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_OPENED, {
+        ...facts,
+        reason: dispute.reason ?? '',
+        stage: dispute.status.startsWith('warning_') ? 'INQUIRY' : 'CHARGEBACK',
+      });
+    } else if (
+      (DECIDED_STATUSES.includes(status) ||
+        (status === 'CLOSED' && TOLD_CLOSED_PROVIDER_STATUSES.has(dispute.status))) &&
+      previousStatus !== status
+    ) {
+      /*
+        Told when the outcome changes: a redelivered webhook finds the status already stored and
+        is silent. The dedupe key is the dispute, the outcome and the status it came from, so two
+        deliveries racing each other are told once, while a real reversal (LOST, then WON, then
+        LOST again on appeal) is told each time. An unrecognised provider status maps to CLOSED
+        and is NOT told: it would claim a decision nobody made.
+      */
+      await this.notifyAdmins(NotificationType.PAYMENT_DISPUTE_CLOSED, {
+        ...facts,
+        outcome: status,
+        previousStatus: previousStatus ?? 'NONE',
+      });
+    }
   }
 
   /**
@@ -233,24 +286,60 @@ export class DisputeService {
   }
 
   /**
-   * A new dispute is told to the staff who can see the dispute queue (FINANCE_READ, as the
-   * dispute controller requires), not every admin. Before 2026-12 it went to every ADMIN with no
-   * address, so the email was never delivered and a CRM-only account would have been paged once
-   * it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a cardholder's
-   * complaint, and whether organizers hear of it is an open product decision (EMAIL-2 notes).
+   * A new or decided dispute is told to the staff who can see the dispute queue (FINANCE_READ,
+   * as the dispute controller requires), not every admin. Before 2026-12 it went to every ADMIN
+   * with no address, so the email was never delivered and a CRM-only account would have been
+   * paged once it was (EMAIL-1, EMAIL-2). The organizer is not told here: a chargeback names a
+   * cardholder's complaint, and whether organizers hear of it is an open product decision
+   * (EMAIL-2 notes).
    */
-  private async notifyAdmins(disputeId: string, organizationId: string | null) {
+  private async notifyAdmins(
+    type:
+      | typeof NotificationType.PAYMENT_DISPUTE_OPENED
+      | typeof NotificationType.PAYMENT_DISPUTE_CLOSED,
+    facts: {
+      disputeId: string;
+      organizationId: string | null;
+      bookingId: string | null;
+      amountMinor: number;
+      currency: string;
+      reason?: string;
+      outcome?: DisputeStatus;
+      previousStatus?: DisputeStatus | 'NONE';
+      stage?: 'INQUIRY' | 'CHARGEBACK';
+    },
+  ) {
     const staff = await staffHolding(this.prisma, DISPUTE_AUDIENCE).catch(() => []);
+    const context = await this.disputeContext(facts.bookingId);
+    /*
+      Money, booking and event only. A dispute names a cardholder's complaint, and this notice
+      is read by staff: the cardholder's name, email, phone and card details never go in it.
+    */
+    const payload = { ...facts, ...context };
     for (const a of staff) {
       await this.notifications
         .send({
-          type: NotificationType.PAYMENT_DISPUTE_OPENED,
+          type,
           userId: a.id,
           toEmail: a.email,
-          payload: { disputeId, organizationId },
+          payload,
           channels: ['in_app', 'email'],
         })
         .catch(() => undefined);
+    }
+  }
+
+  /** The booking reference and event title for the notice. Empty when the booking is unknown. */
+  private async disputeContext(bookingId: string | null): Promise<Record<string, string>> {
+    if (!bookingId) return {};
+    try {
+      const b = await this.prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: { reference: true, event: { select: { title: true } } },
+      });
+      return { reference: b?.reference ?? '', eventTitle: b?.event?.title ?? '' };
+    } catch {
+      return {};
     }
   }
 }

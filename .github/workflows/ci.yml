@@ -281,6 +281,19 @@ jobs:
           fi
         working-directory: apps/e2e
 
+      # Email certification, part 2 (part 1 is email-certification.spec.ts in the unit tests):
+      # renders every notification, ops alert and campaign email, then opens each in Chromium at
+      # 320 px and 600 px, light and dark, and fails on sideways scroll, text under 12 px, text
+      # below WCAG AA contrast or a button under 40 px. Runs on every code change, not only email
+      # paths: a shared component or token change can break an email without touching one.
+      # Simulated rendering only; real mail clients are EMAIL-7.
+      - name: Email layout and contrast
+        timeout-minutes: 8
+        working-directory: apps/api
+        run: |
+          npm run email:preview -- "$RUNNER_TEMP/email-preview"
+          npm run email:layout -- "$RUNNER_TEMP/email-preview"
+
       - name: Start services
         # The e2e suite runs many login-heavy specs within a minute; raise the auth
         # throttle for this test run only (production leaves it unset → 10/min per IP).

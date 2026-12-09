@@ -91,8 +91,15 @@ describe('TRANSFER_FAILED and SETTLEMENT_RELEASED (settlement service)', () => {
     return { svc, prisma, notifications };
   }
 
-  it('tells the payout desk, by address, and nobody else', async () => {
-    const { svc, notifications } = service(STAFF);
+  it('tells the staff who can approve and release it, by address, and nobody else', async () => {
+    // A PAYOUT_MANAGE-only account cannot approve or release (both permissions are required).
+    const manageOnly = {
+      id: 'u_manage',
+      email: 'manage@etg.test',
+      roles: ['ADMIN'],
+      adminGrants: [{ permission: 'PAYOUT_MANAGE' }],
+    };
+    const { svc, notifications } = service([...STAFF, manageOnly]);
     await (svc as unknown as { notifyAdmins(p: object): Promise<void> }).notifyAdmins({
       type: NotificationType.TRANSFER_FAILED,
       settlementId: 's_1',
@@ -157,14 +164,24 @@ describe('PAYMENT_DISPUTE_OPENED (dispute service)', () => {
       notifications as never,
       {} as never,
     );
+    const facts = {
+      disputeId: 'd_1',
+      organizationId: 'org_1',
+      bookingId: null,
+      amountMinor: 5000,
+      currency: 'USD',
+      reason: 'fraudulent',
+    };
     await (
-      svc as unknown as { notifyAdmins(id: string, org: string | null): Promise<void> }
-    ).notifyAdmins('d_1', 'org_1');
+      svc as unknown as {
+        notifyAdmins(type: NotificationType, facts: Record<string, unknown>): Promise<void>;
+      }
+    ).notifyAdmins(NotificationType.PAYMENT_DISPUTE_OPENED, facts);
     expect(notifications.sent.map((n) => [n.userId, n.toEmail])).toEqual([
       ['u_owner', 'owner@etg.test'],
       ['u_finance', 'finance@etg.test'],
     ]);
-    expect(notifications.sent[0].payload).toEqual({ disputeId: 'd_1', organizationId: 'org_1' });
+    expect(notifications.sent[0].payload).toEqual(facts);
   });
 });
 
@@ -206,25 +223,42 @@ describe('dispute notices are sent once per dispute (the provider repeats its we
     dedupeKeyFor({ type, channel: 'email', recipientRef: 'usr_fin', payload });
 
   it('a repeated "open" for one dispute has the same key, another dispute does not', () => {
-    const a = key(NotificationType.PAYMENT_DISPUTE_OPENED, { disputeId: 'dp_1', amountMinor: 1 });
+    const a = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_1',
+      stage: 'CHARGEBACK',
+      amountMinor: 1,
+    });
+    const inquiry = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_1',
+      stage: 'INQUIRY',
+    });
+    // An inquiry that escalates to a chargeback is a new notice, not a repeat.
+    expect(inquiry).not.toBeNull();
+    expect(inquiry).not.toBe(a);
     const again = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
       disputeId: 'dp_1',
+      stage: 'CHARGEBACK',
       amountMinor: 2,
     });
-    const other = key(NotificationType.PAYMENT_DISPUTE_OPENED, { disputeId: 'dp_2' });
+    const other = key(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'dp_2',
+      stage: 'CHARGEBACK',
+    });
     expect(a).not.toBeNull();
     expect(again).toBe(a);
     expect(other).not.toBe(a);
   });
 
-  it('a close is keyed on the outcome, so a later reversal is still told', () => {
-    const lost = key(NotificationType.PAYMENT_DISPUTE_CLOSED, {
-      disputeId: 'dp_1',
-      outcome: 'LOST',
-    });
-    const won = key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome: 'WON' });
+  it('a close is keyed on the outcome and where it came from, so a reversal is still told', () => {
+    const close = (outcome: string, previousStatus: string) =>
+      key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome, previousStatus });
+    const lost = close('LOST', 'UNDER_REVIEW');
     expect(lost).not.toBeNull();
-    expect(won).not.toBe(lost);
-    expect(key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1' })).toBeNull();
+    expect(close('LOST', 'UNDER_REVIEW')).toBe(lost); // a racing redelivery
+    expect(close('WON', 'LOST')).not.toBe(lost);
+    expect(close('LOST', 'WON')).not.toBe(lost); // lost again on appeal
+    expect(
+      key(NotificationType.PAYMENT_DISPUTE_CLOSED, { disputeId: 'dp_1', outcome: 'LOST' }),
+    ).toBeNull();
   });
 });

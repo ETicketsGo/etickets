@@ -138,8 +138,11 @@ describe('the four types that used to fall back to JSON', () => {
       NotificationType.SETTLEMENT_RELEASED,
       USA[NotificationType.SETTLEMENT_RELEASED],
     );
-    expect(withCurrency.view.rows).toEqual([{ label: 'Amount', value: '$3,125.00' }]);
-    // The producer today sends no currency; INR is not a safe guess for a US organizer.
+    expect(withCurrency.view.rows).toEqual([
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Amount', value: '$3,125.00' },
+    ]);
+    // A message queued before the producer sent a currency: INR is not a safe guess for a US organizer.
     const noCurrency = view(NotificationType.SETTLEMENT_RELEASED, {
       settlementId: 'cmsettlementexample',
       amountMinor: 312_500,
@@ -157,6 +160,20 @@ describe('the four types that used to fall back to JSON', () => {
     expect(known.view.rows).toEqual([
       { label: 'What happened', value: 'The payment provider refused to reverse the transfer.' },
     ]);
+    const full = view(NotificationType.TRANSFER_FAILED, USA[NotificationType.TRANSFER_FAILED]);
+    expect(full.view.rows).toEqual([
+      { label: 'Organizer', value: 'Treasure Valley Arts' },
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Settlement amount', value: '$3,125.00' },
+      { label: 'What happened', value: 'The payment provider refused to reverse the transfer.' },
+    ]);
+    const webhook = view(NotificationType.TRANSFER_FAILED, {
+      settlementId: 's1',
+      error: 'provider-transfer-failed',
+    });
+    expect(webhook.view.rows[0].value).toBe(
+      'The payment provider reported that the transfer failed.',
+    );
     const unknown = view(NotificationType.TRANSFER_FAILED, {
       settlementId: 's1',
       error: 'route balance low',
@@ -164,6 +181,32 @@ describe('the four types that used to fall back to JSON', () => {
     expect(unknown.view.rows).toEqual([]);
     expect(unknown.rendered.body).not.toContain('route balance low');
     expect(unknown.view.technical?.rows.map((r) => r.value)).toEqual(['s1', 'route balance low']);
+  });
+});
+
+describe('PAYMENT_DISPUTE_OPENED', () => {
+  it('shows the amount, booking, event and reason, with the dispute id only in the technical block', () => {
+    const v = view(
+      NotificationType.PAYMENT_DISPUTE_OPENED,
+      USA[NotificationType.PAYMENT_DISPUTE_OPENED],
+    ).view;
+    expect(v.rows).toEqual([
+      { label: 'Amount', value: '$85.00' },
+      { label: 'Booking reference', value: 'ETG-USA-2026-000031' },
+      { label: 'Event', value: 'Boise Jazz Night' },
+      { label: 'Reason', value: 'Fraud claimed' },
+    ]);
+    expect(v.rows.map((r) => r.value).join(' ')).not.toContain('cmdisputeexample');
+    expect(v.technical?.rows.map((r) => r.value)).toEqual(['cmdisputeexample']);
+    expect(v.paragraphs[0]).toContain('Open the dispute in the admin console');
+  });
+
+  it('shows no raw provider code for a reason it has no words for', () => {
+    const v = view(NotificationType.PAYMENT_DISPUTE_OPENED, {
+      disputeId: 'd1',
+      reason: 'some_new_code',
+    }).view;
+    expect(v.rows).toEqual([]);
   });
 });
 
@@ -457,7 +500,7 @@ describe('links lifted out of a sentence leave a sentence behind', () => {
   it('a share link sentence ends with a full stop', () => {
     const { view: v } = view(NotificationType.SHARE_CREATED, INDIA[NotificationType.SHARE_CREATED]);
     expect(v.paragraphs[0]).toBe(
-      'You have been sent view access to a ticket. Open the link to view it.',
+      'You have been sent view-only access to a ticket. Open the link to view it.',
     );
   });
 
@@ -491,4 +534,42 @@ describe('stage and kind variants all render', () => {
       }
     },
   );
+});
+
+describe('fee schedule notices whose staff account is no longer on record', () => {
+  it.each([
+    [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL, { currency: 'USD', actorEmail: '' }],
+    [
+      NotificationType.FEE_SCHEDULE_DECIDED,
+      { currency: 'USD', decision: 'APPROVED', deciderEmail: '', version: '3' },
+    ],
+  ] as const)('%s names "an administrator", never "not provided"', (type, payload) => {
+    const en = svc.render(type, 'en', payload as Payload).body;
+    const fr = svc.render(type, 'fr-CA', payload as Payload).body;
+    expect(en).toMatch(/^An administrator /);
+    expect(fr).toMatch(/^Un administrateur /);
+    expect(`${en} ${fr}`).not.toMatch(/not provided|non fourni/);
+    // Mid-sentence it is lower case and says who is meant.
+    expect(`${en} ${fr}`).not.toMatch(/: An administrator|: Un administrateur/);
+    if (type === NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL) {
+      expect(en).toContain(': the person who submitted it cannot.');
+      expect(fr).toContain(": la personne à l'origine de la demande ne le peut pas");
+    }
+  });
+});
+
+describe('a share names its access in words, in the reader language', () => {
+  it.each([
+    ['VIEW', 'en', 'view-only access'],
+    ['view', 'fr-CA', 'Un accès en lecture seule'],
+    ['GUEST', 'fr-CA', 'Un accès invité'],
+    ['TRANSFER', 'en', 'transfer access'],
+    ['SOMETHING_NEW', 'en', 'view-only access'],
+  ] as const)('%s in %s reads "%s", never the raw code', (permission, locale, words) => {
+    const payload = { permission, url: 'https://qa.eticketsgo.com/share/x', eventTitle: 'Gig' };
+    const rendered = svc.render(NotificationType.SHARE_CREATED, locale, payload);
+    const html = renderEmailHtml(view(NotificationType.SHARE_CREATED, payload, locale).view);
+    expect(`${rendered.body} ${html}`).toContain(words);
+    expect(`${rendered.body} ${html}`).not.toMatch(/accès view|sent view access|SOMETHING_NEW/);
+  });
 });

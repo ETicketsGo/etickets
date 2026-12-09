@@ -9,6 +9,16 @@
     "subject": "Payment failed",
     "body": "Your payment{amount}{forEvent}{when} did not go through. We did not issue any tickets.{reason}{retry} If your bank shows a charge for this attempt, it will be reversed automatically."
   },
+  "disputeReason": {
+    "fraudulent": "Fraud claimed",
+    "product_not_received": "Product not received",
+    "product_unacceptable": "Product not as described",
+    "duplicate": "Charged twice",
+    "credit_not_processed": "Credit not processed",
+    "unrecognized": "Charge not recognized",
+    "subscription_canceled": "Subscription cancelled",
+    "general": "General"
+  },
   "paymentFailureReason": {
     "INTERNATIONAL_CARD_NOT_ACCEPTED": " The card was issued outside India, and international cards are not accepted for this payment. Use a card issued in India or another payment method.",
     "CARD_DECLINED": " Your bank declined the card.",
@@ -200,7 +210,7 @@
   "FEE_SCHEDULE_AWAITING_APPROVAL": {
     "submitted": {
       "subject": "Fee schedule waiting for approval: {currency}",
-      "body": "{actor} submitted a change to the {currency} booking-fee schedule. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not work on this draft: {actor} cannot. Open Settings > Booking fees in the admin console to compare the old and new fees and decide."
+      "body": "{actor} submitted a change to the {currency} booking-fee schedule. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not work on this draft: {actorInline} cannot. Open Settings > Booking fees in the admin console to compare the old and new fees and decide."
     },
     "rollback": {
       "subject": "Emergency fee rollback to review: {currency}",
@@ -209,11 +219,11 @@
     "note": " Note: \"{note}\"",
     "policySubmitted": {
       "subject": "Fee override waiting for approval: {target}",
-      "body": "{actor} created a booking-fee override for {target}. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not create it: {actor} cannot. Open Fee policies in the admin console to see the terms and the estimated effect, and decide."
+      "body": "{actor} created a booking-fee override for {target}. It is not live. Buyers pay the current fees until another administrator approves it.{note} You can approve it only if you did not create it: {actorInline} cannot. Open Fee policies in the admin console to see the terms and the estimated effect, and decide."
     },
     "policyDeactivation": {
       "subject": "Fee override switch-off waiting for approval: {target}",
-      "body": "{actor} asked to switch off the booking-fee override for {target}. It is still live. When it is switched off, buyers pay the normal booking-fee schedule again.{note} You can approve this only if you did not ask for it: {actor} cannot. Open Fee policies in the admin console to decide."
+      "body": "{actor} asked to switch off the booking-fee override for {target}. It is still live. When it is switched off, buyers pay the normal booking-fee schedule again.{note} You can approve this only if you did not ask for it: {actorInline} cannot. Open Fee policies in the admin console to decide."
     },
     "policyEmergency": {
       "subject": "Emergency fee override switch-off to review: {target}",
@@ -306,7 +316,9 @@
     "payoutReference": " with bank reference {reference}",
     "payoutMethod": " by {method}",
     "externalPayoutReference": " (reference {reference})",
-    "days": "{count, plural, one {# day} other {# days}}"
+    "days": "{count, plural, one {# day} other {# days}}",
+    "anAdministrator": "An administrator",
+    "theSubmitter": "the person who submitted it"
   },
   "GUEST_BOOKING_ACCESS": {
     "subject": "Your ETicketsGo tickets",
@@ -376,7 +388,9 @@
     "restoredVersion": "Restored from version",
     "settlement": "Settlement",
     "dispute": "Dispute",
-    "detail": "Detail"
+    "detail": "Detail",
+    "settlementAmount": "Settlement amount",
+    "outcome": "Outcome"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -490,7 +504,9 @@
     },
     "TEAM_INVITATION": "You have been invited to join a team on ETicketsGo. To accept, open the invitation and sign in with this email address. The link works once and only you can accept it. If you did not expect this, ignore this message - nothing changes.",
     "SETTLEMENT_RELEASED": "A payout for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers.",
-    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else."
+    "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else.",
+    "PAYMENT_DISPUTE_OPENED": "A customer disputed a card payment with their bank. Open the dispute in the admin console and review it before the evidence deadline.",
+    "PAYMENT_DISPUTE_CLOSED": "A card payment dispute was decided. Check the outcome below; the dispute queue in the admin console has the full record."
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",
@@ -631,7 +647,8 @@
     "reasons": {
       "reversal-refused": " The payment provider refused to reverse the transfer.",
       "reversal-outcome-unknown": " We could not tell whether the payment provider reversed the transfer.",
-      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours."
+      "reversal-evidence-mismatch": " The payment provider's record of the reversal does not match ours.",
+      "provider-transfer-failed": " The payment provider reported that the transfer failed."
     }
   },
   "PAYMENT_DISPUTE_OPENED": {
@@ -646,5 +663,16 @@
     "INR": "Indian rupee",
     "USD": "US dollar",
     "CAD": "Canadian dollar"
+  },
+  "disputeOutcome": {
+    "WON": "Won - the payment stays with us",
+    "LOST": "Lost - the bank returned the amount to the cardholder",
+    "WARNING_CLOSED": "Closed without a chargeback",
+    "CLOSED": "Closed by the payment provider, with no won or lost decision"
+  },
+  "sharePermission": {
+    "VIEW": "view-only",
+    "GUEST": "guest",
+    "TRANSFER": "transfer"
   }
 }

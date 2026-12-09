@@ -183,15 +183,54 @@ export const CAMPAIGN_TEMPLATES: Record<CampaignTemplateKey, CampaignTemplate> =
   },
 };
 
-/** The template's starting content, with the names filled in. */
+/**
+ * The starter text in Canadian French, keyed by the English. A campaign written in French used
+ * to open with an English draft (the starter ignored the campaign's language). A spec checks
+ * that every English starter string has an entry here.
+ */
+export const CAMPAIGN_STARTER_FR: Readonly<Record<string, string>> = {
+  'New event: {event}': 'Nouvel événement : {event}',
+  'Tickets are on sale now.': 'Les billets sont en vente maintenant.',
+  'We have a new event, and you are among the first to hear. Tickets are on sale now.':
+    "Nous avons un nouvel événement, et vous êtes parmi les premiers à l'apprendre. Les billets sont en vente maintenant.",
+  'Early access: {event}': 'Accès anticipé : {event}',
+  'Book before tickets go on general sale.':
+    'Réservez avant la mise en vente générale des billets.',
+  'Early access for you': 'Un accès anticipé pour vous',
+  'You asked to hear first. Book {event} now, before tickets go on general sale.':
+    'Vous avez demandé à être informé en premier. Réservez {event} maintenant, avant la mise en vente générale des billets.',
+  'Coming up from {organizer}': 'À venir chez {organizer}',
+  'Our next events, and how to book.': 'Nos prochains événements, et comment réserver.',
+  'Coming up next': 'Prochainement',
+  'Here is what we have planned. We hope to see you there.':
+    'Voici ce que nous avons prévu. Nous espérons vous y voir.',
+  'An offer for {event}': 'Une offre pour {event}',
+  'Use your code when you book.': 'Utilisez votre code au moment de réserver.',
+  'An offer for you': 'Une offre pour vous',
+  'Use this code when you book.': 'Utilisez ce code au moment de réserver.',
+  'Thank you from {organizer}': 'Merci de la part de {organizer}',
+  'Thank you for coming.': 'Merci de votre présence.',
+  'Thank you for coming': 'Merci de votre présence',
+  'Thank you for being part of it. We hope you had a great time, and we hope to see you again soon.':
+    "Merci d'avoir été des nôtres. Nous espérons que vous avez passé un excellent moment, et au plaisir de vous revoir bientôt.",
+  '{event}': '{event}',
+  '{organizer}': '{organizer}',
+};
+
+/** The template's starting content, with the names filled in, in the campaign's language. */
 export function templateStart(
   key: CampaignTemplateKey,
   names: { event?: { id: string; title: string } | null; organizer: string },
+  locale = 'en',
 ): { subject: string; previewText: string; purpose: OrganizerPurpose; content: CampaignContent } {
   const t = CAMPAIGN_TEMPLATES[key];
-  const fill = (s: string) =>
-    s
-      .replace(/\{event\}/g, names.event?.title ?? 'our next event')
+  const french = locale === 'fr-CA';
+  const fill = (english: string) =>
+    (french ? (CAMPAIGN_STARTER_FR[english] ?? english) : english)
+      .replace(
+        /\{event\}/g,
+        names.event?.title ?? (french ? 'notre prochain événement' : 'our next event'),
+      )
       .replace(/\{organizer\}/g, names.organizer);
   const blocks = t.blocks
     .filter((b) =>

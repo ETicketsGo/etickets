@@ -131,7 +131,7 @@ function makeDeps(overrides: {
     config as never,
     resolver as never,
   );
-  return { service, prisma, provider, audit, updated, attempts, transferAttempts };
+  return { service, prisma, provider, audit, notifications, updated, attempts, transferAttempts };
 }
 
 const approved = (over: Record<string, unknown> = {}) => ({
@@ -206,6 +206,49 @@ describe('SettlementService.release', () => {
       transferredMinor: { increment: 90000 },
       releasedMinor: { increment: 90000 },
       reserveMinor: 10000,
+    });
+  });
+
+  it('tells the organizer the currency and the event with the amount released', async () => {
+    const createTransfer = jest.fn().mockResolvedValue({ transferId: 'tr_1', status: 'COMPLETED' });
+    const { service, prisma, notifications } = makeDeps({
+      settlement: approved({ event: { title: 'Boise Jazz Night' } }),
+      createTransfer,
+    });
+    (prisma.organizationMember.findMany as jest.Mock).mockResolvedValue([
+      { userId: 'u-owner', user: { email: 'owner@example.test' } },
+    ]);
+    await service.release(actor, 's1');
+    expect(notifications.sendCritical.mock.calls[0][1].payload).toMatchObject({
+      type: 'SETTLEMENT_RELEASED',
+      amountMinor: 100000,
+      currency: 'USD',
+      eventTitle: 'Boise Jazz Night',
+    });
+  });
+
+  it('names the organizer, event, amount, currency and a plain reason when a transfer fails', async () => {
+    const { service, prisma, notifications } = makeDeps({
+      settlement: {
+        ...approved({ status: 'TRANSFERRED', payableMinor: 90000 }),
+        event: { title: 'Boise Jazz Night' },
+        organization: { name: 'Treasure Valley Arts' },
+      },
+    });
+    (prisma.settlement as unknown as { findFirst: jest.Mock }).findFirst.mockResolvedValue(
+      approved({ status: 'TRANSFERRED', organizationId: 'org1' }),
+    );
+    (prisma.user.findMany as jest.Mock).mockResolvedValue([
+      { id: 'a1', email: 'ops@example.test', roles: ['SUPER_ADMIN'], adminGrants: [] },
+    ]);
+    await service.onTransferFailed('tr_1');
+    expect(notifications.send.mock.calls[0][0].payload).toMatchObject({
+      type: 'TRANSFER_FAILED',
+      error: 'provider-transfer-failed',
+      amountMinor: 90000,
+      currency: 'USD',
+      eventTitle: 'Boise Jazz Night',
+      organizationName: 'Treasure Valley Arts',
     });
   });
 

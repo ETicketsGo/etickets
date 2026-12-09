@@ -159,10 +159,14 @@ const SAMPLE_EVENT = {
 };
 for (const locale of ['en', 'fr-CA'] as const) {
   for (const key of TEMPLATE_KEYS) {
-    const start = templateStart(key, {
-      event: CAMPAIGN_TEMPLATES[key].needsEvent ? SAMPLE_EVENT : null,
-      organizer: 'Vijayawada Live',
-    });
+    const start = templateStart(
+      key,
+      {
+        event: CAMPAIGN_TEMPLATES[key].needsEvent ? SAMPLE_EVENT : null,
+        organizer: 'Vijayawada Live',
+      },
+      locale,
+    );
     const { html } = renderCampaignEmail({
       locale,
       subject: start.subject,
