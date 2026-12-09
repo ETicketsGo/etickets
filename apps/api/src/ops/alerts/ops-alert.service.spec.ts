@@ -14,6 +14,9 @@ import {
 } from './ops-alert-messages';
 import { AppException } from '../../common/errors';
 
+/** The subject without its incident reference (" - OPS-7K3Q2M"), which a hash makes vary. */
+const stripRef = (subject: string) => subject.replace(/ - OPS-[0-9A-Z]{6}$/, '');
+
 /**
  * The alert service on its own: who is told, how often, and what the message may contain.
  *
@@ -123,7 +126,9 @@ describe('OpsAlertService - not configured', () => {
 
     expect(result).toEqual({ raised: true, count: 1, delivered: 0 });
     expect(transport.send).not.toHaveBeenCalled();
-    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('razorpay webhook rejected'));
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.stringContaining('"kind":"WEBHOOK_SIGNATURE_REJECTED"'),
+    );
     const status = await service.status();
     expect(status).toMatchObject({
       configured: false,
@@ -210,7 +215,9 @@ describe('OpsAlertService - configured', () => {
     expect(result).toEqual({ raised: true, count: 1, delivered: 2, messageIds: [null, null] });
     expect(sent.map((s) => s.toEmail)).toEqual(['ops@eticketsgo.test', 'oncall@eticketsgo.test']);
     const [msg] = sent;
-    expect(msg.subject).toBe('[ETicketsGo PRODUCTION] Payment Webhook Rejected (Razorpay)');
+    expect(stripRef(msg.subject)).toBe(
+      '[ETicketsGo PRODUCTION] Payment Webhook Rejected (Razorpay)',
+    );
     expect(msg.body).toContain('Critical severity. Action required now.');
     expect(msg.body).toContain(
       'What happened: razorpay webhook rejected: signature did not verify',
@@ -255,8 +262,8 @@ describe('OpsAlertService - throttle', () => {
     const next = await service.notify(signatureAlert);
     expect(next).toMatchObject({ raised: true, count: 3 });
     expect(sent).toHaveLength(2);
-    expect(sent[1].body).toContain(
-      '- Occurrences: 3 since the last alert of this type (repeats are grouped)',
+    expect(sent[1].body).toMatch(
+      /- Occurrences: 3 of this same incident since its last email \(repeats of OPS-[0-9A-Z]{6} are grouped\)/,
     );
   });
 
@@ -489,8 +496,11 @@ describe('helpers', () => {
       'pay_Qx819876543210',
       'version 1.2.3',
       'totals 9876543210123 differ',
+      '2026-12-08',
     ]) {
       expect(redactForOps(kept)).toBe(kept);
     }
+    expect(redactForOps('9876543210')).toBe('[redacted]');
+    expect(redactForOps('+1 415 555 0134')).toBe('[redacted]');
   });
 });

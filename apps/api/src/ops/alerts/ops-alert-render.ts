@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'crypto';
 import { dutyLabel } from '@eticketsgo/shared-types';
 import {
   renderEmailHtml,
@@ -329,6 +330,21 @@ export interface OpsAlertRenderInput {
   consoleUrl: string | null;
   /** Applied to every free-form value before it is shown (redactForOps). */
   redact: (value: string) => string;
+  /** The incident reference; computed from the alert when absent. */
+  ref?: string;
+  /** Set on the email that reaches the flood ceiling (EVERY_OCCURRENCE_CAP). */
+  ceilingReached?: boolean;
+  /** Set on an email past the ceiling: one that gives power, which is never held back. */
+  pastCeiling?: boolean;
+  /** Changes held back at the ceiling since the last email of this kind; reported here. */
+  heldBack?: number;
+}
+
+/** Whether a flood around the ceiling raises this email to critical, act now. */
+function escalated(
+  input: Pick<OpsAlertRenderInput, 'ceilingReached' | 'pastCeiling' | 'heldBack'>,
+) {
+  return input.ceilingReached === true || input.pastCeiling === true || (input.heldBack ?? 0) > 0;
 }
 
 /** Fact keys that are references, not something a person reads: they go to the technical block. */
@@ -427,7 +443,17 @@ function staffRows(people: OpsAlertPeople | null): EmailRow[] {
 }
 
 /** What the reader does, by kind. Staff access gets the expected / not expected split. */
-function guidance(alert: OpsAlert, copy: OpsAlertCopy): string[] {
+function guidance(alert: OpsAlert, copy: OpsAlertCopy, flood = false): string[] {
+  if (alert.kind === 'ADMIN_ACCESS_CHANGED' && flood) {
+    return [
+      `More than ${EVERY_OCCURRENCE_CAP} staff access changes in ${
+        EVERY_OCCURRENCE_WINDOW_MS / 60_000
+      } minutes is not normal. Open the audit log now and find who made them.`,
+      'If nobody planned them: suspend the account that made them in Admin console > Staff, ' +
+        'undo what it changed (any access it granted first), and have its password and second ' +
+        'factor reset.',
+    ];
+  }
   if (alert.kind === 'ADMIN_ACCESS_CHANGED') {
     return [
       'If you or a colleague made this change on purpose, no action is needed. This email is ' +
@@ -443,15 +469,256 @@ function guidance(alert: OpsAlert, copy: OpsAlertCopy): string[] {
   return lines;
 }
 
+/**
+ * Kinds mailed on every occurrence, never grouped. A change to who holds back-office power is
+ * each its own event: grouping two grants to one account inside a window would hide the
+ * second from the inbox, which is exactly the change an intruder would make next.
+ */
+export const EVERY_OCCURRENCE_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAlertKind>([
+  'ADMIN_ACCESS_CHANGED',
+]);
+
+/**
+ * The flood ceiling for those kinds: up to this many emails per window, each its own. A
+ * scripted or compromised admin could otherwise bury the inbox and spend the email quota the
+ * payment alerts need. The email that reaches the ceiling says so and is raised to critical.
+ * Past it, only changes that take power away (a removal, a suspension, duties only removed) are
+ * held back: each still writes its own log line, the audit log records every one, and the next
+ * email (or a summary at the end of the window) says how many were held. A change that gives
+ * power is never held back (grantsPower), so a flood of removals cannot hide the grant after it.
+ */
+export const EVERY_OCCURRENCE_CAP = 20;
+export const EVERY_OCCURRENCE_WINDOW_MS = 10 * 60_000;
+
+/** Audit actions that only take power away. Anything else, unknown actions included, gives it. */
+const POWER_REMOVING_ACTIONS: ReadonlySet<string> = new Set([
+  'ADMIN_ROLE_REVOKED',
+  'USER_SUSPENDED',
+]);
+
+/**
+ * Whether an alert is about giving back-office power: a grant, a reinstatement, an added duty.
+ * Fails safe: an access alert whose action is not known to only remove power counts as giving it.
+ */
+export function grantsPower(alert: OpsAlert): boolean {
+  const access = alert.access;
+  if (!access) return false;
+  if (access.added?.length) return true;
+  if (access.action === 'ADMIN_PERMISSIONS_CHANGED') return !access.removed?.length;
+  return !POWER_REMOVING_ACTIONS.has(access.action);
+}
+
+/**
+ * The end-of-window summary of staff access changes held back at the ceiling. Constant text and a
+ * count: the changes themselves are in the audit log and in one log line each.
+ */
+export function heldBackSummaryAlert(kind: OpsAlertKind, heldBack: number): OpsAlert {
+  return {
+    kind,
+    key: 'held-back',
+    title: 'Staff Access Changes Not Emailed',
+    summary: `${heldBack} staff access ${heldBack === 1 ? 'change was' : 'changes were'} not emailed after the email limit was reached`,
+    facts: {},
+    where:
+      'Audit log actions ADMIN_ROLE_REVOKED, USER_SUSPENDED and ADMIN_PERMISSIONS_CHANGED ' +
+      'from the last few minutes. A flood of access changes is not ' +
+      'normal: if nobody planned it, find who made them and revoke that account in Admin ' +
+      'console > Staff.',
+  };
+}
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/**
+ * A short reference for one incident, "OPS-7K3Q2M", for the subject, the body and the log.
+ *
+ * One-way: a hash of the environment, the kind and the grouping key, so it names no booking,
+ * payment or account, and cannot be turned back into one. The same incident repeating keeps
+ * its reference (the mail client threads the repeats together); a different incident gets
+ * another. A kind mailed on every occurrence adds a random part, so each change is its own
+ * thread, even two identical changes in the same millisecond. The log line carries the reference beside the ids, which is how to look one up.
+ */
+export function incidentReference(appEnv: string, alert: OpsAlert): string {
+  const parts = [appEnv, alert.kind, alert.key];
+  if (EVERY_OCCURRENCE_KINDS.has(alert.kind)) parts.push(randomUUID());
+  const digest = createHash('sha256').update(parts.join('\u0000')).digest();
+  let out = '';
+  for (let i = 0; i < 6; i++) out += CROCKFORD[digest[i] % 32];
+  return `OPS-${out}`;
+}
+
+/** Facts the log line may carry: ids, codes, counts, amounts, times. Anything else is left out. */
+const LOG_FACT_KEYS: ReadonlySet<string> = new Set([
+  'account',
+  'accountId',
+  'accountVersion',
+  'accounts',
+  'added',
+  'amountMinor',
+  'attempts',
+  'bookingId',
+  'bookingStatus',
+  'budget',
+  'changedBy',
+  'channel',
+  'checkedAt',
+  'currency',
+  'dailyLimit',
+  'dayUtc',
+  'discrepancyId',
+  'entityRef',
+  'environment',
+  'errorCode',
+  'eventType',
+  'failureClass',
+  'firstAlertedAt',
+  'foreignNamespaces',
+  'fundingSource',
+  'lateCaptureId',
+  'lockedMinutes',
+  'method',
+  'mode',
+  'netMinor',
+  'newestLocalBackup',
+  'newestOffsiteBackup',
+  'notificationId',
+  'notificationType',
+  'organizationId',
+  'ownNamespace',
+  'ownerConfirmedAt',
+  'pausedEventIds',
+  'paymentEnv',
+  'paymentId',
+  'payoutId',
+  'permanent',
+  'phase',
+  'provider',
+  'providerEventId',
+  'providerOrderId',
+  'providerPaymentId',
+  'providerPendingMinor',
+  'providerRef',
+  'removed',
+  'resolvedProblems',
+  'scanComplete',
+  'scannedKeys',
+  'sentToday',
+  'sourceAlert',
+  'state',
+  'threshold',
+  'trigger',
+  'type',
+  'userId',
+  'verificationMethod',
+  'verifiedAt',
+  'version',
+  'wasVerified',
+  'webhookEventId',
+  'windowMinutes',
+  'windowStartUtc',
+]);
+/** Numbered lines built from codes and ids: payment1..payment10 of the daily reconciliation. */
+const LOG_FACT_PATTERN = /^payment\d{1,2}$/;
+/** A count under a finding code (CAPTURED_NOT_RECORDED: 2), or how many were examined. */
+const LOG_COUNT_KEY = /^(?:[A-Z][A-Z0-9_]{2,40}|examined)$/;
+/** A value shaped like an id, code, number or time. Prose, addresses and long text are not. */
+const LOG_SAFE_VALUE = /^[A-Za-z0-9_.:+\-/, ]{1,160}$/;
+
+/**
+ * The line written to the log for an alert: structured, and allowlisted rather than redacted.
+ * The log ships to a log service, so it carries no names, no addresses, no free text and no
+ * prose fact (a discrepancy's detail, an exception message): only the facts in LOG_FACT_KEYS
+ * whose values look like ids or codes. The email to the operations inbox is where the rest is.
+ */
+export function renderOpsAlertLog(input: {
+  alert: OpsAlert;
+  count: number;
+  at: string;
+  appEnv: string;
+  ref: string;
+  ceilingReached?: boolean;
+  pastCeiling?: boolean;
+  heldBack?: number;
+  /** True on the log line of a change held back at the ceiling: not emailed. */
+  notEmailed?: boolean;
+}): string {
+  const { alert } = input;
+  const base = opsAlertRecord(alert);
+  const record = {
+    event: 'ops_alert',
+    kind: base.kind,
+    ref: input.ref,
+    severity: escalated(input) ? 'critical' : base.severity,
+    env: input.appEnv,
+    at: input.at,
+    count: input.count,
+    ...(input.ceilingReached ? { ceilingReached: true } : {}),
+    ...(input.pastCeiling ? { pastCeiling: true } : {}),
+    ...(input.heldBack ? { heldBack: input.heldBack } : {}),
+    ...(input.notEmailed ? { emailed: false } : {}),
+    ...base.detail,
+  };
+  const title = alert.title ?? OPS_ALERT_COPY[alert.kind].title;
+  return `[ETicketsGo ${input.appEnv}] ${title} - ${input.ref} | ${JSON.stringify(record)}`;
+}
+
+/**
+ * The allowlisted record of an alert, for anything that leaves the platform but the email: the
+ * log line above and the Sentry event (ops-alert-sentry.bridge.ts). Kind, severity, the access
+ * change's ids and codes, and the facts that pass LOG_FACT_KEYS with id-shaped values. Never the
+ * summary, the title an emitter wrote, the "where" prose, a name or an address.
+ */
+export function opsAlertRecord(alert: OpsAlert): {
+  kind: OpsAlertKind;
+  severity: OpsAlertSeverity;
+  detail: Record<string, unknown>;
+} {
+  const facts: Record<string, string | number | boolean> = {};
+  let omitted = 0;
+  for (const [k, v] of Object.entries(alert.facts)) {
+    if (v === null || v === undefined || v === '') continue;
+    const listed =
+      LOG_FACT_KEYS.has(k) ||
+      LOG_FACT_PATTERN.test(k) ||
+      (typeof v === 'number' && LOG_COUNT_KEY.test(k));
+    const ok = listed && (typeof v !== 'string' || (LOG_SAFE_VALUE.test(v) && !v.includes('@')));
+    if (ok) facts[k] = v;
+    else omitted++;
+  }
+  return {
+    kind: alert.kind,
+    severity: OPS_ALERT_COPY[alert.kind].severity,
+    detail: {
+      ...(alert.access
+        ? {
+            action: alert.access.action,
+            actorUserId: alert.access.actorUserId,
+            subjectUserId: alert.access.subjectUserId,
+            ...(alert.access.added?.length ? { added: alert.access.added } : {}),
+            ...(alert.access.removed?.length ? { removed: alert.access.removed } : {}),
+            reasonRecorded: alert.access.reasonRecorded ?? false,
+          }
+        : {}),
+      ...(alert.staffUserId ? { staffUserId: alert.staffUserId } : {}),
+      facts,
+      ...(omitted ? { factsOmitted: omitted } : {}),
+    },
+  };
+}
+
 export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
   const { alert, count, at, people, redact } = input;
-  const copy = OPS_ALERT_COPY[alert.kind];
+  const copy = escalated(input)
+    ? { ...OPS_ALERT_COPY[alert.kind], severity: 'critical' as const, action: 'now' as const }
+    : OPS_ALERT_COPY[alert.kind];
   const title = redact(alert.title ?? copy.title);
   const env = environmentName(redact(input.appEnv));
   const severity = SEVERITY_WORDS[copy.severity];
   // The subject keeps APP_ENV exactly as configured ("[ETicketsGo PRODUCTION]"), as it always
-  // has: inbox filters match on it. The body says the environment the way a person does.
-  const subject = `[ETicketsGo ${redact(input.appEnv)}] ${title}`;
+  // has: inbox filters match on it. The incident reference after the title keeps two
+  // incidents of one kind in two threads, without an id in the subject.
+  const ref = input.ref ?? incidentReference(input.appEnv, alert);
+  const subject = `[ETicketsGo ${redact(input.appEnv)}] ${title} - ${ref}`;
   const summary = redact(alert.summary);
   const when = alertTimeLine(at);
 
@@ -462,17 +729,53 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
 
   const details: EmailRow[] = [
     ...(alert.access ? accessRows(alert, people) : staffRows(people)),
-    ...(alert.access?.reason
-      ? [{ label: 'Reason given', value: redact(alert.access.reason) }]
+    ...(alert.access?.reasonRecorded
+      ? [{ label: 'Reason given', value: 'Yes. Read it in the audit log (sign-in required).' }]
       : []),
     ...(amount ? [{ label: 'Amount', value: amount }] : []),
     ...readable.map(([k, v]) => ({ label: factLabel(k), value: redact(v) })),
     { label: 'Date and time', value: when },
     { label: 'Environment', value: env },
+    { label: 'Incident reference', value: ref },
     {
       label: 'Occurrences',
-      value: count > 1 ? `${count} since the last alert of this type (repeats are grouped)` : '1',
+      value:
+        count > 1
+          ? `${count} of this same incident since its last email (repeats of ${ref} are grouped)`
+          : '1',
     },
+    ...(input.ceilingReached
+      ? [
+          {
+            label: 'Email limit reached',
+            value: `This is email ${EVERY_OCCURRENCE_CAP + 1} of this kind in ${
+              EVERY_OCCURRENCE_WINDOW_MS / 60_000
+            } minutes. Until that time is up, changes that remove or suspend access are not emailed: each one is in the audit log (sign-in required) and the server log, and the next email says how many. A change that gives access or duties is always emailed. Check the audit log now.`,
+          },
+        ]
+      : []),
+    ...(input.pastCeiling
+      ? [
+          {
+            label: 'Email limit reached',
+            value: `More than ${EVERY_OCCURRENCE_CAP} staff access changes in ${
+              EVERY_OCCURRENCE_WINDOW_MS / 60_000
+            } minutes. This one gives access or duties, so it is emailed anyway. Check the audit log now.`,
+          },
+        ]
+      : []),
+    ...(input.heldBack
+      ? [
+          {
+            label: 'Changes not emailed',
+            value: `${input.heldBack} staff access ${
+              input.heldBack === 1 ? 'change that removed' : 'changes that removed'
+            } or suspended access ${
+              input.heldBack === 1 ? 'was' : 'were'
+            } not emailed after the email limit was reached. Each one is in the audit log (sign-in required) and the server log.`,
+          },
+        ]
+      : []),
   ];
   const technical: EmailRow[] = [
     { label: 'Alert type', value: alert.kind },
@@ -481,7 +784,7 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
     { label: 'Time (UTC, ISO 8601)', value: at },
     ...references.map(([k, v]) => ({ label: factLabel(k), value: redact(v) })),
   ];
-  const todo = guidance(alert, copy);
+  const todo = guidance(alert, copy, escalated(input));
   const noticeTitle = `${severity.label} severity. ${ACTION_WORDS[copy.action]}`;
   const consoleUrl = input.consoleUrl;
 

@@ -316,7 +316,7 @@ const WHERE =
   'and docs/deployment/RAILWAY_BACKUP_RECOVERY.md. Ticket sales and customer payments are not ' +
   'affected by this alert.';
 
-function unhealthyAlert(
+export function unhealthyAlert(
   problems: BackupProblem[],
   reminder: boolean,
   last: BackupAlertState | null,
@@ -340,7 +340,7 @@ function unhealthyAlert(
   };
 }
 
-function recoveredAlert(last: BackupAlertState, e: BackupEvidence, now: Date): OpsAlert {
+export function recoveredAlert(last: BackupAlertState, e: BackupEvidence, now: Date): OpsAlert {
   return {
     kind: 'BACKUP_RECOVERED',
     key: last.signature,

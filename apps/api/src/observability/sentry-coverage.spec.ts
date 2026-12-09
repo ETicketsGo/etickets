@@ -8,6 +8,7 @@ import {
 } from './sentry';
 import { requestArea } from '../common/all-exceptions.filter';
 import { opsAlertToSentry } from '../ops/alerts/ops-alert-sentry.bridge';
+import { OPS_ALERT_COPY } from '../ops/alerts/ops-alert-render';
 import { webhookDeadLetteredAlert } from '../ops/alerts/ops-alert-messages';
 
 /**
@@ -125,6 +126,27 @@ describe('ops alerts become Sentry issues', () => {
     expect(event.level).toBe('error');
     expect(event.fingerprint).toEqual(['ops-alert', 'WEBHOOK_DEAD_LETTERED', alert.key]);
     expect(event.tags).toEqual({ alert_kind: 'WEBHOOK_DEAD_LETTERED', area: 'payments.webhook' });
-    expect(event.extra).toMatchObject({ provider: 'razorpay' });
+    expect(event.extra).toMatchObject({ facts: { provider: 'razorpay', webhookEventId: 'we_1' } });
+  });
+
+  it('sends only the allowlisted record: no summary, no prose, no address, no unlisted fact', () => {
+    const alert = webhookDeadLetteredAlert({
+      provider: 'razorpay',
+      webhookEventId: 'we_1',
+      providerEventId: 'evt_1',
+      eventType: 'payment.captured',
+      attempts: 8,
+    });
+    alert.summary = 'Refund for jane.doe@example.com failed';
+    alert.facts = { ...alert.facts, customerEmail: 'jane.doe@example.com', note: 'free text here' };
+    const event = opsAlertToSentry(alert);
+    const sent = JSON.stringify(event);
+    expect(sent).not.toContain('jane.doe');
+    expect(sent).not.toContain('free text');
+    expect(sent).not.toContain(alert.where);
+    expect(event.message).toBe(
+      '[ops] WEBHOOK_DEAD_LETTERED: ' + OPS_ALERT_COPY.WEBHOOK_DEAD_LETTERED.title,
+    );
+    expect(event.extra).toMatchObject({ factsOmitted: 2 });
   });
 });
