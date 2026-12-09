@@ -9,7 +9,9 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { adminConsoleLink } from '../../common/console-urls';
 import {
+  EVERY_OCCURRENCE_CAP,
   EVERY_OCCURRENCE_KINDS,
+  EVERY_OCCURRENCE_WINDOW_MS,
   incidentReference,
   OPS_ALERT_COPY,
   renderOpsAlert,
@@ -254,11 +256,29 @@ export class OpsAlertService implements OnModuleInit {
     this.fanOut(alert);
     try {
       const gate = await this.claim(alert.kind, alert.key);
-      if (!gate.won) return { raised: false, count: gate.count, delivered: 0 };
+      if (!gate.won) {
+        // A staff access change past the flood ceiling is not emailed, but it still gets its own
+        // log line: every change stays individually on record outside the database too.
+        if (EVERY_OCCURRENCE_KINDS.has(alert.kind)) {
+          const at = new Date(this.now()).toISOString();
+          const ref = incidentReference(this.appEnv, alert);
+          this.logger.error(
+            renderOpsAlertLog({ alert, count: gate.count, at, appEnv: this.appEnv, ref }),
+          );
+        }
+        return { raised: false, count: gate.count, delivered: 0 };
+      }
       const at = new Date(this.now()).toISOString();
       const people = await this.lookupPeople(alert);
       const ref = incidentReference(this.appEnv, alert);
-      const { subject, body, html } = this.render(alert, gate.count, at, people, ref);
+      const { subject, body, html } = this.render(
+        alert,
+        gate.count,
+        at,
+        people,
+        ref,
+        gate.ceilingReached === true,
+      );
       // Always logged at ERROR, configured or not: the log is the one place it cannot be lost.
       // The log ships to a log service, so it gets a structured, allowlisted record (ids,
       // codes, counts), never the email body: no names, no addresses, no free text.
@@ -341,9 +361,17 @@ export class OpsAlertService implements OnModuleInit {
    * hits every API replica: only a shared gate keeps it to one email. SET NX PX is the gate;
    * the counter is read and reset by whoever wins it, so the email says how many happened.
    */
-  private async claim(kind: OpsAlertKind, key: string): Promise<{ won: boolean; count: number }> {
-    // Never grouped: every change to back-office power is mailed on its own.
-    if (EVERY_OCCURRENCE_KINDS.has(kind)) return { won: true, count: 1 };
+  private async claim(
+    kind: OpsAlertKind,
+    key: string,
+  ): Promise<{ won: boolean; count: number; ceilingReached?: boolean }> {
+    // Never grouped: every change to back-office power is mailed on its own, up to a ceiling.
+    if (EVERY_OCCURRENCE_KINDS.has(kind)) {
+      const n = await this.countInWindow(kind);
+      if (n <= EVERY_OCCURRENCE_CAP) return { won: true, count: 1 };
+      if (n === EVERY_OCCURRENCE_CAP + 1) return { won: true, count: 1, ceilingReached: true };
+      return { won: false, count: n };
+    }
     const windowMs = THROTTLE_MS[kind] ?? DEFAULT_THROTTLE_MS;
     const id = `${kind}:${redactForOps(key).slice(0, 120)}`;
     if (this.redis) {
@@ -377,6 +405,27 @@ export class OpsAlertService implements OnModuleInit {
     return { won: true, count };
   }
 
+  /** How many of this kind in the current ceiling window, this one included. */
+  private async countInWindow(kind: OpsAlertKind): Promise<number> {
+    const window = Math.floor(this.now() / EVERY_OCCURRENCE_WINDOW_MS);
+    const id = `every:${kind}:${window}`;
+    if (this.redis) {
+      try {
+        const c = this.redis.client;
+        const n = await c.incr(`${REDIS_PREFIX}:${id}`);
+        await c.pexpire(`${REDIS_PREFIX}:${id}`, EVERY_OCCURRENCE_WINDOW_MS * 2);
+        return n;
+      } catch {
+        // Fall through to the in-process count.
+      }
+    }
+    const entry = this.memory.get(id) ?? { gateUntil: 0, count: 0 };
+    entry.count += 1;
+    entry.gateUntil = (window + 1) * EVERY_OCCURRENCE_WINDOW_MS;
+    this.memory.set(id, entry);
+    return entry.count;
+  }
+
   /**
    * The email: a title, severity and "what to do" for a person, the codes and ids in a
    * technical block for whoever investigates (ops-alert-render.ts). Every free-form value goes
@@ -388,6 +437,7 @@ export class OpsAlertService implements OnModuleInit {
     at: string,
     people: OpsAlertPeople | null,
     ref: string,
+    ceilingReached = false,
   ): { subject: string; body: string; html: string } {
     const consoleUrl = this.config
       ? adminConsoleLink(this.config, OPS_ALERT_COPY[alert.kind].consolePath)
@@ -401,6 +451,7 @@ export class OpsAlertService implements OnModuleInit {
       consoleUrl,
       redact: redactForOps,
       ref,
+      ceilingReached,
     });
   }
 

@@ -332,6 +332,8 @@ export interface OpsAlertRenderInput {
   redact: (value: string) => string;
   /** The incident reference; computed from the alert when absent. */
   ref?: string;
+  /** Set on the email that reaches the flood ceiling (EVERY_OCCURRENCE_CAP). */
+  ceilingReached?: boolean;
 }
 
 /** Fact keys that are references, not something a person reads: they go to the technical block. */
@@ -454,6 +456,15 @@ function guidance(alert: OpsAlert, copy: OpsAlertCopy): string[] {
 export const EVERY_OCCURRENCE_KINDS: ReadonlySet<OpsAlertKind> = new Set<OpsAlertKind>([
   'ADMIN_ACCESS_CHANGED',
 ]);
+
+/**
+ * The flood ceiling for those kinds: up to this many emails per window, each its own. A
+ * scripted or compromised admin could otherwise bury the inbox and spend the email quota the
+ * payment alerts need. The email that reaches the ceiling says so; the changes after it are not
+ * emailed but each still writes its own log line, and the audit log records every one.
+ */
+export const EVERY_OCCURRENCE_CAP = 20;
+export const EVERY_OCCURRENCE_WINDOW_MS = 10 * 60_000;
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
@@ -640,6 +651,16 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
           ? `${count} of this same incident since its last email (repeats of ${ref} are grouped)`
           : '1',
     },
+    ...(input.ceilingReached
+      ? [
+          {
+            label: 'Email limit reached',
+            value: `This is email ${EVERY_OCCURRENCE_CAP + 1} of this kind in ${
+              EVERY_OCCURRENCE_WINDOW_MS / 60_000
+            } minutes, the last one sent. Further changes in that time are not emailed: each one is in the audit log (sign-in required) and the server log. Check the audit log now.`,
+          },
+        ]
+      : []),
   ];
   const technical: EmailRow[] = [
     { label: 'Alert type', value: alert.kind },
