@@ -391,8 +391,8 @@ export function adminAccessChangedAlert(input: {
   targetUserId: string | null;
   added?: string[];
   removed?: string[];
-  /** The note typed by the staff member who made the change, when there was one. */
-  reason?: string | null;
+  /** Whether a reason was typed with the change. Never the text: see OpsAlert.access. */
+  reasonRecorded?: boolean;
   /** Made by the platform (first-administrator bootstrap), not by a person. */
   system?: boolean;
 }): OpsAlert {
@@ -413,7 +413,7 @@ export function adminAccessChangedAlert(input: {
       subjectUserId: input.targetUserId,
       added: input.added,
       removed: input.removed,
-      reason: input.reason ?? null,
+      reasonRecorded: input.reasonRecorded ?? false,
       system: input.system ?? false,
     },
     where:

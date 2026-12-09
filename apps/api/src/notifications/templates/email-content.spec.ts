@@ -344,6 +344,23 @@ describe('a panel replaces the sentence, and shows only what the producer sent',
     expect(v.rendered.subject).not.toContain('2026-12-20');
   });
 
+  it('a grace-period notice without its end date reads as past due, never "ends on -"', () => {
+    for (const stage of ['GRACE', 'GRACE_ENDING']) {
+      const v = view(NotificationType.BILLING_PAYMENT_FAILED, {
+        stage,
+        planName: 'Pro',
+        deadline: '',
+      });
+      const text = `${v.rendered.subject}
+${v.rendered.body}`;
+      expect(text).not.toMatch(/ on -|until\.| - $/m);
+      expect(v.rendered.subject).toBe(
+        view(NotificationType.BILLING_PAYMENT_FAILED, { stage: 'PAST_DUE', planName: 'Pro' })
+          .rendered.subject,
+      );
+    }
+  });
+
   it('fee schedule messages put version numbers in the Reference block', () => {
     const awaiting = view(NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL, {
       kind: 'EMERGENCY_ROLLBACK',

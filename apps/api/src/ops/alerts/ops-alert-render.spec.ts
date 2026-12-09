@@ -8,16 +8,23 @@ import {
 import {
   alertTimeLine,
   environmentName,
+  incidentReference,
   OPS_ALERT_COPY,
   renderOpsAlert,
+  renderOpsAlertLog,
   type StaffPerson,
 } from './ops-alert-render';
 import {
   adminAccessChangedAlert,
   adminMfaLockoutAlert,
+  confirmationFailedAlert,
+  discrepancyOpenedAlert,
   refreshTokenReuseAlert,
 } from './ops-alert-messages';
 import { securityAlertForAudit } from './security-audit-alerts';
+
+/** The subject without its incident reference (" - OPS-7K3Q2M"), which a hash makes vary. */
+const stripRef = (subject: string) => subject.replace(/ - OPS-[0-9A-Z]{6}$/, '');
 
 /**
  * The alert email as a person reads it (owner review, 2026-12-08): a title instead of a code,
@@ -69,7 +76,7 @@ describe('Staff Access Granted', () => {
   const out = render(granted(), { subject: asha, actor: owner });
 
   it('has the subject and title the owner asked for', () => {
-    expect(out.subject).toBe('[ETicketsGo PRODUCTION] Staff Access Granted');
+    expect(stripRef(out.subject)).toBe('[ETicketsGo PRODUCTION] Staff Access Granted');
     expect(out.body.split('\n')[0]).toBe('Staff Access Granted');
     expect(out.html).toContain('Staff Access Granted');
     expect(out.html).toContain('Security alert - Production');
@@ -82,7 +89,7 @@ describe('Staff Access Granted', () => {
       '- Role now: Staff',
       '- Duties now: See bookings, Review refunds',
       '- Changed by: Srini Owner (owner@eticketsgo.test)',
-      '- Reason given: Covering refunds over the holidays',
+      '- Reason given: Yes. Read it in the audit log (sign-in required).',
       '- Environment: Production',
     ])
       expect(out.body).toContain(line);
@@ -126,7 +133,7 @@ describe('every staff-access change has its own title', () => {
     ['USER_REINSTATED', 'Staff Account Reinstated'],
   ])('%s -> %s', (action, title) => {
     const alert = adminAccessChangedAlert({ action, actorUserId: 'a', targetUserId: 'b' });
-    expect(render(alert).subject).toBe(`[ETicketsGo PRODUCTION] ${title}`);
+    expect(stripRef(render(alert).subject)).toBe(`[ETicketsGo PRODUCTION] ${title}`);
   });
 
   it('shows the duties added and removed by name', () => {
@@ -162,17 +169,23 @@ describe('what an alert may not show', () => {
     expect(`${body}${html}`).not.toMatch(/@eticketsgo\.test/);
   });
 
-  it('redacts an address typed into the reason', () => {
+  it('never carries the text of a typed reason, only that one exists', () => {
     const alert = securityAlertForAudit({
       actorUserId: 'owner_1',
       action: 'ADMIN_PERMISSIONS_CHANGED',
       entityType: 'User',
       entityId: 'staff_1',
-      metadata: { before: [], after: ['BOOKING_READ'], note: 'asked by ada@example.com' },
+      metadata: {
+        before: [],
+        after: ['BOOKING_READ'],
+        note: 'asked by Ada Customer, ada@example.com, card 4111 1111 1111 1111, pw hunter2',
+      },
     }) as OpsAlert;
-    const { body, html } = render(alert, { subject: asha, actor: owner });
-    expect(`${body}${html}`).not.toMatch(/ada@example\.com/);
-    expect(body).toContain('- Reason given: asked by [redacted email]');
+    // Listeners and the Sentry bridge get the alert object itself: the text is not in it.
+    expect(JSON.stringify(alert)).not.toMatch(/Ada|ada@|4111|hunter2|asked by/);
+    const { subject, body, html } = render(alert, { subject: asha, actor: owner });
+    expect(`${subject}${body}${html}`).not.toMatch(/Ada Customer|ada@|4111|hunter2|asked by/);
+    expect(body).toContain('- Reason given: Yes. Read it in the audit log (sign-in required).');
   });
 
   it('escapes a name that carries markup', () => {
@@ -356,6 +369,21 @@ describe('OpsAlertService names staff, and only staff', () => {
     expect(logged.join('[ETicketsGo PRODUCTION]')).not.toMatch(/Asha Rao|@eticketsgo\.test/);
   });
 
+  it('says a reason exists, never its text, in the email or the log, names found or not', async () => {
+    for (const found of [true, false]) {
+      logged = [];
+      const { service, sent } = make(
+        found ? { staff_1: staffRow(), owner_1: staffRow({ roles: ['SUPER_ADMIN'] }) } : {},
+      );
+      await service.notify(granted());
+      expect(sent[0].body).toContain('- Reason given: Yes. Read it in the audit log');
+      expect(`${sent[0].body}${sent[0].html}`).not.toMatch(/Covering refunds/);
+      expect(logged.join(' ')).toContain('Staff Access Granted');
+      expect(logged.join(' ')).toContain('"reasonRecorded":true');
+      expect(logged.join(' ')).not.toMatch(/Covering refunds|Asha Rao|@eticketsgo\.test/);
+    }
+  });
+
   it('reads again for the duties granted in the same step', async () => {
     const { service, sent } = make({
       staff_1: [
@@ -393,13 +421,13 @@ describe('OpsAlertService names staff, and only staff', () => {
     const { service, sent, calls } = make({ cust_1: staffRow({ roles: ['CUSTOMER'] }) });
     await service.notify(refreshTokenReuseAlert({ userId: 'cust_1' }));
     expect(calls).toEqual([]);
-    expect(sent[0].subject).toBe('[ETicketsGo PRODUCTION] Possible Stolen Session');
+    expect(stripRef(sent[0].subject)).toBe('[ETicketsGo PRODUCTION] Possible Stolen Session');
   });
 
   it('names the locked staff account in an MFA lockout', async () => {
     const { service, sent } = make({ staff_1: staffRow() });
     await service.notify(adminMfaLockoutAlert({ userId: 'staff_1', minutes: 15 }));
-    expect(sent[0].subject).toBe('[ETicketsGo PRODUCTION] Staff Account Locked');
+    expect(stripRef(sent[0].subject)).toBe('[ETicketsGo PRODUCTION] Staff Account Locked');
     expect(sent[0].body).toContain('- Staff member: Asha Rao');
     expect(sent[0].body).toContain('- Locked minutes: 15');
   });
@@ -410,5 +438,108 @@ describe('OpsAlertService names staff, and only staff', () => {
     expect(result.delivered).toBe(1);
     expect(sent[0].body).toContain('- Staff member: See the account reference below');
     expect(sent[0].body).toContain('- Account: staff_1');
+  });
+});
+
+describe('incident reference', () => {
+  const booking = (id: string) =>
+    confirmationFailedAlert({ bookingId: id, providerRef: 'cs_1', amountMinor: 4500, error: 'E' });
+
+  it('is the same for repeats of one incident and different for another, and names no id', () => {
+    const a = incidentReference('PRODUCTION', booking('bkg_9f2'));
+    expect(a).toMatch(/^OPS-[0-9A-HJKMNP-TV-Z]{6}$/);
+    expect(incidentReference('PRODUCTION', booking('bkg_9f2'))).toBe(a);
+    expect(incidentReference('PRODUCTION', booking('bkg_other'))).not.toBe(a);
+    expect(incidentReference('QA', booking('bkg_9f2'))).not.toBe(a);
+    expect(a).not.toMatch(/9F2|bkg/i);
+  });
+
+  it('is new for every staff access change, even an identical one', () => {
+    const change = () =>
+      adminAccessChangedAlert({
+        action: 'ADMIN_ROLE_GRANTED',
+        actorUserId: 'o',
+        targetUserId: 's',
+      });
+    expect(incidentReference('PRODUCTION', change())).not.toBe(
+      incidentReference('PRODUCTION', change()),
+    );
+  });
+
+  it('goes in the subject after the unchanged prefix, and in the body', () => {
+    const out = renderOpsAlert({
+      alert: booking('bkg_9f2'),
+      count: 1,
+      at: AT,
+      appEnv: 'PRODUCTION',
+      people: null,
+      consoleUrl: null,
+      redact: redactForOps,
+    });
+    const ref = incidentReference('PRODUCTION', booking('bkg_9f2'));
+    expect(out.subject).toBe(`[ETicketsGo PRODUCTION] Paid Booking Not Confirmed - ${ref}`);
+    expect(out.subject).not.toMatch(/bkg_/);
+    expect(out.body).toContain(`- Incident reference: ${ref}`);
+  });
+});
+
+describe('the log line', () => {
+  it('is structured and allowlisted: ids and codes in, prose, addresses and names out', () => {
+    const alert = discrepancyOpenedAlert({
+      discrepancyId: 'disc_1',
+      type: 'AMOUNT_MISMATCH',
+      provider: 'razorpay',
+      entityRef: 'bkg_9f2',
+      amountMinor: 4500,
+      currency: 'INR',
+      env: 'live',
+      detail: 'Customer Ada Lovelace (ada@example.com) paid 4500 twice',
+    });
+    alert.facts.providerRef = 'ada@example.com';
+    const line = renderOpsAlertLog({
+      alert,
+      count: 2,
+      at: AT,
+      appEnv: 'PRODUCTION',
+      ref: 'OPS-ABC123',
+    });
+    const json = JSON.parse(line.slice(line.indexOf('| ') + 2));
+    expect(json).toMatchObject({
+      event: 'ops_alert',
+      kind: 'FINANCE_DISCREPANCY_OPENED',
+      ref: 'OPS-ABC123',
+      env: 'PRODUCTION',
+      count: 2,
+    });
+    expect(json.facts.discrepancyId).toBe('disc_1');
+    expect(json.facts.entityRef).toBe('bkg_9f2');
+    expect(line).not.toMatch(/Ada|ada@|paid 4500 twice/);
+    expect(json.factsOmitted).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a fact key nobody listed is left out by default', () => {
+    const alert = confirmationFailedAlert({
+      bookingId: 'b1',
+      providerRef: 'cs_1',
+      amountMinor: 1,
+      error: 'E',
+    });
+    alert.facts.someNewFact = 'abc';
+    const line = renderOpsAlertLog({ alert, count: 1, at: AT, appEnv: 'QA', ref: 'OPS-ABC123' });
+    expect(line).not.toContain('someNewFact');
+  });
+
+  it('a staff access change logs codes and ids, and only whether a reason was typed', () => {
+    const alert = securityAlertForAudit({
+      actorUserId: 'owner_1',
+      action: 'ADMIN_PERMISSIONS_CHANGED',
+      entityType: 'User',
+      entityId: 'staff_1',
+      metadata: { before: [], after: ['REFUND_REVIEW'], note: 'for Ravi 9876543210' },
+    }) as OpsAlert;
+    const line = renderOpsAlertLog({ alert, count: 1, at: AT, appEnv: 'QA', ref: 'OPS-ABC123' });
+    expect(line).toContain('"added":["REFUND_REVIEW"]');
+    expect(line).toContain('"reasonRecorded":true');
+    expect(line).not.toMatch(/Ravi|9876543210/);
   });
 });
