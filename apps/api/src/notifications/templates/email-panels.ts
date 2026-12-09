@@ -1,4 +1,5 @@
 import { t, type Locale } from '@eticketsgo/i18n';
+import { sharePermission } from './share-permission';
 import { NotificationType, isPaymentFailureReason } from '@eticketsgo/shared-types';
 import type { EmailRow } from './email-html';
 import {
@@ -288,7 +289,7 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
     panel(
       [
         t(l, 'emails.leads.SHARE_CREATED', {
-          permission: text(p, 'permission').toLowerCase() || 'view',
+          permission: sharePermission(l, text(p, 'permission')),
         }),
       ],
       rowsOf(row(l, 'eventTitle', eventTitle(p))),

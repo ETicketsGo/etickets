@@ -667,5 +667,10 @@
     "WON": "Won - the payment stays with us",
     "LOST": "Lost - the bank returned the amount to the cardholder",
     "WARNING_CLOSED": "Closed without a chargeback"
+  },
+  "sharePermission": {
+    "VIEW": "view-only",
+    "GUEST": "guest",
+    "TRANSFER": "transfer"
   }
 }
