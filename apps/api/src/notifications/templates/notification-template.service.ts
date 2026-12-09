@@ -6,6 +6,7 @@ import {
   zoneAbbrev,
 } from '@eticketsgo/shared-types';
 import { DEFAULT_LOCALE, isLocale, t, type Locale } from '@eticketsgo/i18n';
+import { sharePermission } from './share-permission';
 import { supportRequestText } from './support-request';
 
 /** The rendered pieces of a notification message. */
@@ -596,7 +597,7 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
   [NotificationType.SHARE_CREATED]: (l, p) => ({
     subject: t(l, 'emails.SHARE_CREATED.subject'),
     body: t(l, 'emails.SHARE_CREATED.body', {
-      permission: str(p, 'permission', 'view'),
+      permission: sharePermission(l, str(p, 'permission')),
       url: str(p, 'url', ''),
     }),
   }),

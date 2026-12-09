@@ -483,7 +483,7 @@ describe('links lifted out of a sentence leave a sentence behind', () => {
   it('a share link sentence ends with a full stop', () => {
     const { view: v } = view(NotificationType.SHARE_CREATED, INDIA[NotificationType.SHARE_CREATED]);
     expect(v.paragraphs[0]).toBe(
-      'You have been sent view access to a ticket. Open the link to view it.',
+      'You have been sent view-only access to a ticket. Open the link to view it.',
     );
   });
 
@@ -532,5 +532,21 @@ describe('fee schedule notices whose staff account is no longer on record', () =
     expect(en).toMatch(/^An administrator /);
     expect(fr).toMatch(/^Un administrateur /);
     expect(`${en} ${fr}`).not.toMatch(/not provided|non fourni/);
+  });
+});
+
+describe('a share names its access in words, in the reader language', () => {
+  it.each([
+    ['VIEW', 'en', 'view-only access'],
+    ['view', 'fr-CA', 'Un accès en lecture seule'],
+    ['GUEST', 'fr-CA', 'Un accès invité'],
+    ['TRANSFER', 'en', 'transfer access'],
+    ['SOMETHING_NEW', 'en', 'view-only access'],
+  ] as const)('%s in %s reads "%s", never the raw code', (permission, locale, words) => {
+    const payload = { permission, url: 'https://qa.eticketsgo.com/share/x', eventTitle: 'Gig' };
+    const rendered = svc.render(NotificationType.SHARE_CREATED, locale, payload);
+    const html = renderEmailHtml(view(NotificationType.SHARE_CREATED, payload, locale).view);
+    expect(`${rendered.body} ${html}`).toContain(words);
+    expect(`${rendered.body} ${html}`).not.toMatch(/accès view|sent view access|SOMETHING_NEW/);
   });
 });

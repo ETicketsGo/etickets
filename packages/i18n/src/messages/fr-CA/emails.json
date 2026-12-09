@@ -667,5 +667,10 @@
     "WON": "Gagné - le paiement nous reste acquis",
     "LOST": "Perdu - la banque a remboursé le montant au titulaire de la carte",
     "WARNING_CLOSED": "Fermé sans rétrofacturation"
+  },
+  "sharePermission": {
+    "VIEW": "en lecture seule",
+    "GUEST": "invité",
+    "TRANSFER": "de transfert"
   }
 }
