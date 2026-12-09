@@ -200,7 +200,9 @@ config check → unit tests → build. If that is green, CI usually is too.
 Every deployment runs the full CI gate first, so what reaches an environment is exactly what
 passed. Each environment has its own Postgres and Redis; Redis keys are namespaced per
 environment. A green deploy proves nothing on its own — we verify the deployed commit and
-then probe real behaviour.
+then probe real behaviour. Before anything is recommended for merge or released, an
+independent, evidence-based review is required: see the
+[release policy](go-live/RELEASE-POLICY.md).
 
 ---
 
