@@ -12,6 +12,7 @@ import {
 import { renderCampaignEmail } from '../src/campaigns/campaign-email';
 import {
   OPS_ALERT_COPY,
+  heldBackSummaryAlert,
   renderOpsAlert,
   type OpsAlertPeople,
   type StaffPerson,
@@ -636,6 +637,57 @@ for (const [label, alert, people, env] of ALERTS) {
     consoleUrl: `https://admin.qa.eticketsgo.com${OPS_ALERT_COPY[alert.kind].consolePath}`,
     redact: redactForOps,
   });
+  writeOps(label, out);
+}
+
+/*
+  A flood of staff access changes (ops-alert-render.ts, EVERY_OCCURRENCE_CAP): the email that
+  reaches the ceiling, a grant past it (always sent, with the held-back count) and the
+  end-of-window summary. Rendered so the layout check covers the escalated states too.
+*/
+const FLOOD: [string, Partial<Parameters<typeof renderOpsAlert>[0]> & { alert: OpsAlert }][] = [
+  [
+    'STAFF-ACCESS-CEILING',
+    {
+      alert: adminAccessChangedAlert({
+        action: 'ADMIN_ROLE_REVOKED',
+        actorUserId: 'usr_owner01',
+        targetUserId: 'usr_staff01',
+      }),
+      ceilingReached: true,
+    },
+  ],
+  [
+    'STAFF-ACCESS-GRANTED-past-ceiling',
+    {
+      alert: adminAccessChangedAlert({
+        action: 'ADMIN_ROLE_GRANTED',
+        actorUserId: 'usr_owner01',
+        targetUserId: 'usr_staff01',
+      }),
+      pastCeiling: true,
+      heldBack: 4,
+    },
+  ],
+  [
+    'STAFF-ACCESS-HELD-BACK-SUMMARY',
+    { alert: heldBackSummaryAlert('ADMIN_ACCESS_CHANGED', 3), heldBack: 3 },
+  ],
+];
+for (const [label, input] of FLOOD) {
+  const out = renderOpsAlert({
+    count: 1,
+    at: '2026-12-08T14:05:00.000Z',
+    appEnv: 'PRODUCTION',
+    people: null,
+    consoleUrl: `https://admin.qa.eticketsgo.com${OPS_ALERT_COPY[input.alert.kind].consolePath}`,
+    redact: redactForOps,
+    ...input,
+  });
+  writeOps(label, out);
+}
+
+function writeOps(label: string, out: { subject: string; body: string; html: string }) {
   const name = `ops-${label}.html`;
   fs.writeFileSync(path.join(OUT, name), out.html);
   fs.writeFileSync(path.join(OUT, `ops-${label}.txt`), `Subject: ${out.subject}\n\n${out.body}\n`);

@@ -443,7 +443,17 @@ function staffRows(people: OpsAlertPeople | null): EmailRow[] {
 }
 
 /** What the reader does, by kind. Staff access gets the expected / not expected split. */
-function guidance(alert: OpsAlert, copy: OpsAlertCopy): string[] {
+function guidance(alert: OpsAlert, copy: OpsAlertCopy, flood = false): string[] {
+  if (alert.kind === 'ADMIN_ACCESS_CHANGED' && flood) {
+    return [
+      `More than ${EVERY_OCCURRENCE_CAP} staff access changes in ${
+        EVERY_OCCURRENCE_WINDOW_MS / 60_000
+      } minutes is not normal. Open the audit log now and find who made them.`,
+      'If nobody planned them: suspend the account that made them in Admin console > Staff, ' +
+        'undo what it changed (any access it granted first), and have its password and second ' +
+        'factor reset.',
+    ];
+  }
   if (alert.kind === 'ADMIN_ACCESS_CHANGED') {
     return [
       'If you or a colleague made this change on purpose, no action is needed. This email is ' +
@@ -774,7 +784,7 @@ export function renderOpsAlert(input: OpsAlertRenderInput): RenderedOpsAlert {
     { label: 'Time (UTC, ISO 8601)', value: at },
     ...references.map(([k, v]) => ({ label: factLabel(k), value: redact(v) })),
   ];
-  const todo = guidance(alert, copy);
+  const todo = guidance(alert, copy, escalated(input));
   const noticeTitle = `${severity.label} severity. ${ACTION_WORDS[copy.action]}`;
   const consoleUrl = input.consoleUrl;
 
