@@ -95,8 +95,12 @@ export interface OpsAlert {
     subjectUserId: string | null;
     added?: string[];
     removed?: string[];
-    /** The note the staff member typed, when there was one. Redacted like any fact. */
-    reason?: string | null;
+    /**
+     * Whether the staff member typed a reason with the change. The text itself never leaves the
+     * audit log: free text can hold a customer's name, a card or a password, and no pattern
+     * catches all of those. The email says a reason exists and where to read it.
+     */
+    reasonRecorded?: boolean;
     /** Made by the platform itself (first-administrator bootstrap), not by a person. */
     system?: boolean;
   };

@@ -1,5 +1,4 @@
 import type { OpsAlert } from './ops-alert-types';
-import { redactForOps } from './ops-redact';
 import {
   adminAccessChangedAlert,
   adminMfaLockoutAlert,
@@ -32,8 +31,9 @@ export interface SecurityAuditEntry {
  * this after its write; an entry written inside a transaction is raised only after that
  * transaction commits (AuditService.afterCommit), so a change that rolled back is never mailed.
  *
- * Builders read ids, permission codes and the note staff typed with a change, never
- * `metadata.email` or the client address. A staff-access alert names the staff involved, but
+ * Builders read ids and permission codes, never `metadata.email`, the client address or the
+ * text of a note staff typed: only whether one was typed. Free text can hold anything (a
+ * customer's name, a card number, a password), so it stays in the audit log, behind sign-in. A staff-access alert names the staff involved, but
  * OpsAlertService looks them up itself, and only back-office accounts (ops-alert.service.ts,
  * lookupPeople): the entry's own copy of an address is never what is mailed.
  *
@@ -58,7 +58,7 @@ export function securityAlertForAudit(entry: SecurityAuditEntry): OpsAlert | nul
         targetUserId: entry.entityId ?? null,
         added: after.filter((p) => !before.includes(p)),
         removed: before.filter((p) => !after.includes(p)),
-        reason: note(meta.note),
+        reasonRecorded: typed(meta.note),
       });
     }
     case 'ADMIN_ROLE_GRANTED':
@@ -67,7 +67,7 @@ export function securityAlertForAudit(entry: SecurityAuditEntry): OpsAlert | nul
         action: entry.action,
         actorUserId: entry.actorUserId ?? null,
         targetUserId: entry.entityId ?? null,
-        reason: note(meta.note),
+        reasonRecorded: typed(meta.note),
         // The first-admin bootstrap writes no actor: the platform made that grant itself.
         system: !entry.actorUserId && meta.reason === 'first-admin bootstrap',
       });
@@ -79,7 +79,7 @@ export function securityAlertForAudit(entry: SecurityAuditEntry): OpsAlert | nul
         action: entry.action,
         actorUserId: entry.actorUserId ?? null,
         targetUserId: entry.entityId ?? null,
-        reason: note(meta.reason),
+        reasonRecorded: typed(meta.reason),
       });
     default:
       return null;
@@ -92,12 +92,7 @@ function codes(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === 'string' && /^[A-Z][A-Z0-9_]*$/.test(v));
 }
 
-/**
- * A note typed by staff, when there is one: redacted here already, because listeners and the
- * Sentry bridge see the alert object before any email is rendered.
- */
-function note(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const t = redactForOps(value);
-  return t ? t : null;
+/** True when staff typed a non-empty note. The text is never copied out of the audit entry. */
+function typed(value: unknown): boolean {
+  return typeof value === 'string' && value.trim() !== '';
 }

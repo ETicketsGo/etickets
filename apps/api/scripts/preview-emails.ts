@@ -12,6 +12,7 @@ import {
 import { renderCampaignEmail } from '../src/campaigns/campaign-email';
 import {
   OPS_ALERT_COPY,
+  heldBackSummaryAlert,
   renderOpsAlert,
   type OpsAlertPeople,
   type StaffPerson,
@@ -26,10 +27,23 @@ import {
   adminMfaLockoutAlert,
   captureNotAppliedAlert,
   confirmationFailedAlert,
+  discrepancyOpenedAlert,
+  expiryFoundCaptureAlert,
+  lateCaptureAttentionAlert,
   loginBackoffBurstAlert,
+  notificationFailedAlert,
+  otpSmsBudgetAlert,
+  pilotAutoPausedAlert,
   refreshTokenReuseAlert,
+  webhookDeadLetteredAlert,
   webhookSignatureAlert,
 } from '../src/ops/alerts/ops-alert-messages';
+import {
+  evaluateBackupProblems,
+  recoveredAlert,
+  unhealthyAlert,
+} from '../src/ops/backup-alert.service';
+import { stuckPaymentAlert } from '../src/payments/recovery/stuck-payment-reconciliation.service';
 import {
   MONEY_OR_TIME_TYPES,
   STAGE_VARIANTS,
@@ -220,7 +234,7 @@ const ALERTS: [string, OpsAlert, OpsAlertPeople | null, string][] = [
         action: 'ADMIN_ROLE_GRANTED',
         actorUserId: 'usr_owner01',
         targetUserId: 'usr_staff01',
-        reason: 'Covering refunds over the holidays',
+        reasonRecorded: true,
       }),
     },
     { subject: STAFF, actor: OWNER },
@@ -254,7 +268,7 @@ const ALERTS: [string, OpsAlert, OpsAlertPeople | null, string][] = [
       targetUserId: 'usr_staff02',
       added: ['ADMIN_MANAGE', 'REFUND_APPROVE'],
       removed: ['REFUND_REVIEW'],
-      reason: 'Finance lead from 1 Jan; see ticket "OPS-41" <urgent>',
+      reasonRecorded: true,
     }),
     { subject: LONG, actor: OWNER },
     'PRODUCTION',
@@ -265,7 +279,7 @@ const ALERTS: [string, OpsAlert, OpsAlertPeople | null, string][] = [
       action: 'USER_SUSPENDED',
       actorUserId: 'usr_owner01',
       targetUserId: 'usr_staff01',
-      reason: 'Laptop reported stolen',
+      reasonRecorded: true,
     }),
     { subject: { ...STAFF, suspended: true }, actor: OWNER },
     'PRODUCTION',
@@ -326,21 +340,292 @@ const ALERTS: [string, OpsAlert, OpsAlertPeople | null, string][] = [
     'PRODUCTION',
   ],
 ];
-const covered = new Set(ALERTS.map(([, a]) => a.kind));
-for (const kind of Object.keys(OPS_ALERT_COPY) as OpsAlertKind[]) {
-  if (covered.has(kind)) continue;
-  ALERTS.push([
-    kind,
+/*
+  The rest of the kinds, each from the builder its producer calls (or, where the producer builds
+  the alert inline, the same shape with realistic values). No kind is previewed from a generic
+  placeholder: a kind missing here stops the script.
+*/
+const T0 = new Date('2026-12-08T14:05:00.000Z');
+const hoursAgo = (h: number) => new Date(T0.getTime() - h * 3_600_000);
+ALERTS.push(
+  [
+    'EXPIRY-FOUND-CAPTURE',
+    expiryFoundCaptureAlert({
+      bookingId: 'bkg_7h2k',
+      provider: 'razorpay',
+      providerOrderId: 'order_Qx90aB',
+      providerRef: 'pay_Qx90aB',
+      amountMinor: 129900,
+      currency: 'INR',
+      outcome: 'recovered',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'EXPIRY-FOUND-CAPTURE-recovery-failed',
+    expiryFoundCaptureAlert({
+      bookingId: 'bkg_7h2k',
+      provider: 'razorpay',
+      providerOrderId: 'order_Qx90aB',
+      providerRef: 'pay_Qx90aB',
+      amountMinor: 129900,
+      currency: 'INR',
+      outcome: 'recovery_failed',
+      errorCode: 'SEATS_RELEASED',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'LATE-CAPTURE-ATTENTION',
+    lateCaptureAttentionAlert({
+      lateCaptureId: 'lc_31',
+      bookingId: 'bkg_7h2k',
+      provider: 'razorpay',
+      providerPaymentId: 'pay_Qx91cD',
+      amountMinor: 129900,
+      currency: 'INR',
+      state: 'REFUND_DELAYED',
+      reason: 'REFUND_PENDING_72H',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'PAYMENT-RECONCILIATION',
+    stuckPaymentAlert({
+      checkedAt: '2026-12-08T02:30:00.000Z',
+      examined: 41,
+      counts: { CAPTURED_NOT_RECORDED: 1, PROVIDER_FAILED_LOCAL_PENDING: 2, AGREES: 38 },
+      rows: [
+        {
+          finding: 'CAPTURED_NOT_RECORDED',
+          bookingId: 'bkg_5m1q',
+          provider: 'razorpay',
+          providerOrderId: 'order_Qy12eF',
+          amountMinor: 59900,
+          currency: 'INR',
+        },
+        {
+          finding: 'PROVIDER_FAILED_LOCAL_PENDING',
+          bookingId: 'bkg_5m1r',
+          provider: 'stripe',
+          providerOrderId: 'cs_live_a1b2',
+          amountMinor: 4500,
+          currency: 'USD',
+        },
+      ],
+    } as never),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'FINANCE-DISCREPANCY-OPENED',
+    discrepancyOpenedAlert({
+      discrepancyId: 'disc_8q2',
+      type: 'AMOUNT_MISMATCH',
+      provider: 'razorpay',
+      entityRef: 'pay_Qx92gH',
+      amountMinor: 129900,
+      currency: 'INR',
+      env: 'live',
+      detail: 'Provider captured 1299.00 INR; the booking total is 1199.00 INR.',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'WEBHOOK-DEAD-LETTERED',
+    webhookDeadLetteredAlert({
+      provider: 'stripe',
+      webhookEventId: 'whe_8c4',
+      providerEventId: 'evt_1QaZ9x',
+      eventType: 'charge.refunded',
+      attempts: 6,
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'NOTIFICATION-FAILED',
+    notificationFailedAlert({
+      notificationId: 'ntf_44r',
+      type: 'BOOKING_CONFIRMED',
+      channel: 'email',
+      failureClass: 'BOUNCED',
+      attempts: 3,
+      permanent: true,
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'PILOT-AUTO-PAUSED',
+    pilotAutoPausedAlert({
+      trigger: 'CONFIRMATION_FAILED_AFTER_PAYMENT',
+      eventIds: ['evt_ilaka01', 'evt_jazz02'],
+      bookingId: 'bkg_9f2',
+      sourceKind: 'CONFIRMATION_FAILED_AFTER_PAYMENT',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'SIGN-IN-SMS-BUDGET',
+    otpSmsBudgetAlert({
+      phase: 'tripped',
+      scope: 'IN',
+      sentToday: 500,
+      dailyLimit: 500,
+      warnPercent: 80,
+      dayUtc: '2026-12-08',
+    }),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'PLAN-PRICE-MISMATCH',
     {
-      kind,
-      key: 'sample',
-      summary: `Sample: ${OPS_ALERT_COPY[kind].title.toLowerCase()}`,
-      facts: { bookingId: 'bkg_9f2', amountMinor: 250000, currency: 'USD', state: 'NEEDS_REVIEW' },
-      where: 'Synthetic preview. The real alert says here exactly where to look first.',
+      kind: 'BILLING_PRICE_MISMATCH',
+      key: 'live',
+      summary: '2 plan price(s) differ from their Stripe price (live mode)',
+      facts: {
+        mode: 'live',
+        mismatches: 2,
+        prices: 'PRO/US/month: amount; PRO/CA/year: amount+currency',
+        effect:
+          'Nothing was changed. The admin catalogue stays authoritative; a checkout for a ' +
+          'price whose amount differs is refused when it is paid.',
+      },
+      where:
+        'Admin console, Billing, Plans and prices. Audit log action ' +
+        'BILLING_PRICE_PROVIDER_MISMATCH names each price and what differs. Fix the price in ' +
+        'Stripe, or point the catalogue price at a new Stripe price.',
     },
     null,
     'PRODUCTION',
-  ]);
+  ],
+  [
+    'SOLE-OPERATOR-PAYOUT',
+    {
+      kind: 'SOLE_OPERATOR_PAYOUT',
+      key: 'po_3k8',
+      summary: 'A payout was recorded paid under sole-operator controls',
+      facts: {
+        payoutId: 'po_3k8',
+        organizationId: 'org_vjl01',
+        currency: 'INR',
+        netMinor: 553500,
+        accountVersion: 2,
+        verifiedAt: '2026-12-05T09:12:00.000Z',
+        ownerConfirmedAt: '2026-12-06T10:02:00.000Z',
+        verificationMethod: 'PENNY_DROP',
+      },
+      where: 'Admin > Payouts (row marked Sole operator); audit PAYOUT_PAID_SOLE_OPERATOR',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'PAYOUT-ACCOUNT-DISPUTED',
+    {
+      kind: 'PAYOUT_ACCOUNT_DISPUTED',
+      key: 'pa_77:3',
+      summary: 'An organizer disputed a payout bank account; payouts into it are held',
+      facts: {
+        accountId: 'pa_77',
+        organizationId: 'org_vjl01',
+        currency: 'INR',
+        version: 3,
+        wasVerified: true,
+      },
+      where: 'Admin > Payouts > Bank accounts; audit PAYOUT_ACCOUNT_DISPUTED',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'EXTERNAL-PAYOUT-RECORDED',
+    {
+      kind: 'EXTERNAL_PAYOUT_RECORDED',
+      key: 'po_3k9',
+      summary: 'A payment made outside the console was recorded against an organizer',
+      facts: {
+        payoutId: 'po_3k9',
+        organizationId: 'org_vjl01',
+        currency: 'INR',
+        netMinor: 4875000,
+        method: 'UPI',
+        fundingSource: 'COMPANY_ACCOUNT',
+        providerPendingMinor: 0,
+      },
+      where: 'Admin > Payouts (row marked Paid outside); audit PAYOUT_RECORDED_EXTERNAL',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'BACKUP-UNHEALTHY',
+    unhealthyAlert(
+      evaluateBackupProblems(
+        {
+          localOk: { createdAt: hoursAgo(31), metadata: null },
+          localFailed: { createdAt: hoursAgo(7), metadata: { reason: 'PG_DUMP_EXIT_1' } },
+          offsiteOk: { createdAt: hoursAgo(31), metadata: null },
+          offsiteFailed: { createdAt: hoursAgo(7), metadata: { reason: 'R2_403' } },
+        } as never,
+        T0,
+        { offsiteConfigured: true, required: true },
+      ),
+      false,
+      null,
+    ),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'BACKUP-RECOVERED',
+    recoveredAlert(
+      { raised: true, signature: 'LOCAL_FAILED+OFFSITE_FAILED', at: hoursAgo(7) },
+      {
+        localOk: { createdAt: hoursAgo(1), metadata: null },
+        localFailed: null,
+        offsiteOk: { createdAt: hoursAgo(1), metadata: null },
+        offsiteFailed: null,
+      } as never,
+      T0,
+    ),
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'REDIS-FOREIGN-NAMESPACE',
+    {
+      kind: 'REDIS_FOREIGN_NAMESPACE',
+      key: 'etg:qa',
+      summary: 'PRODUCTION Redis holds keys from another environment (etg:qa)',
+      facts: {
+        environment: 'PRODUCTION',
+        ownNamespace: 'etg:production',
+        foreignNamespaces: 'etg:qa (212 keys)',
+        scannedKeys: 18452,
+        scanComplete: 'yes',
+      },
+      where:
+        'A process here once ran, or is running, with the wrong APP_ENV. Check every service ' +
+        'in this environment for APP_ENV and the Redis it points at, and the Redis CLIENT LIST. ' +
+        'Nothing was deleted: remove leftovers key by key after review (RUNBOOKS: "Keys from ' +
+        'another environment in Redis").',
+    },
+    null,
+    'PRODUCTION',
+  ],
+);
+const covered = new Set(ALERTS.map(([, a]) => a.kind));
+const missing = (Object.keys(OPS_ALERT_COPY) as OpsAlertKind[]).filter((k) => !covered.has(k));
+if (missing.length) {
+  throw new Error(`No realistic preview for ops alert kind(s): ${missing.join(', ')}`);
 }
 for (const [label, alert, people, env] of ALERTS) {
   const out = renderOpsAlert({
@@ -352,6 +637,57 @@ for (const [label, alert, people, env] of ALERTS) {
     consoleUrl: `https://admin.qa.eticketsgo.com${OPS_ALERT_COPY[alert.kind].consolePath}`,
     redact: redactForOps,
   });
+  writeOps(label, out);
+}
+
+/*
+  A flood of staff access changes (ops-alert-render.ts, EVERY_OCCURRENCE_CAP): the email that
+  reaches the ceiling, a grant past it (always sent, with the held-back count) and the
+  end-of-window summary. Rendered so the layout check covers the escalated states too.
+*/
+const FLOOD: [string, Partial<Parameters<typeof renderOpsAlert>[0]> & { alert: OpsAlert }][] = [
+  [
+    'STAFF-ACCESS-CEILING',
+    {
+      alert: adminAccessChangedAlert({
+        action: 'ADMIN_ROLE_REVOKED',
+        actorUserId: 'usr_owner01',
+        targetUserId: 'usr_staff01',
+      }),
+      ceilingReached: true,
+    },
+  ],
+  [
+    'STAFF-ACCESS-GRANTED-past-ceiling',
+    {
+      alert: adminAccessChangedAlert({
+        action: 'ADMIN_ROLE_GRANTED',
+        actorUserId: 'usr_owner01',
+        targetUserId: 'usr_staff01',
+      }),
+      pastCeiling: true,
+      heldBack: 4,
+    },
+  ],
+  [
+    'STAFF-ACCESS-HELD-BACK-SUMMARY',
+    { alert: heldBackSummaryAlert('ADMIN_ACCESS_CHANGED', 3), heldBack: 3 },
+  ],
+];
+for (const [label, input] of FLOOD) {
+  const out = renderOpsAlert({
+    count: 1,
+    at: '2026-12-08T14:05:00.000Z',
+    appEnv: 'PRODUCTION',
+    people: null,
+    consoleUrl: `https://admin.qa.eticketsgo.com${OPS_ALERT_COPY[input.alert.kind].consolePath}`,
+    redact: redactForOps,
+    ...input,
+  });
+  writeOps(label, out);
+}
+
+function writeOps(label: string, out: { subject: string; body: string; html: string }) {
   const name = `ops-${label}.html`;
   fs.writeFileSync(path.join(OUT, name), out.html);
   fs.writeFileSync(path.join(OUT, `ops-${label}.txt`), `Subject: ${out.subject}\n\n${out.body}\n`);
