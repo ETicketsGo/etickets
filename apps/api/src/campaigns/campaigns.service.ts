@@ -312,7 +312,11 @@ export class CampaignsService {
         })
       : null;
     if (input.eventId && !event) bad('That event is not one of yours.');
-    const start = templateStart(templateKey, { event, organizer: org?.name ?? 'us' });
+    const start = templateStart(
+      templateKey,
+      { event, organizer: org?.name ?? 'us' },
+      input.locale ?? 'en',
+    );
     const draft = {
       content: input.content ?? start.content,
       audience: input.audience ?? { sources: ['FOLLOWERS'] },
