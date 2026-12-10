@@ -89,7 +89,7 @@ test.describe('creating an event with assigned seating', () => {
 
   test.beforeAll(async ({ request }) => {
     // Minted once — the auth throttle is deliberately tight and is not weakened for a test.
-    tokens = await apiLogin(request, ORGANIZER_EMAIL);
+    tokens = await apiLogin(request, ORGANIZER_EMAIL, process.env.QA_SEED_PASSWORD || undefined);
     room = await roomWithSeats(request, tokens.accessToken);
   });
 

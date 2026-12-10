@@ -65,6 +65,7 @@ export * from './buyer-seat-map';
 export * from './buyer-seat-legend';
 export * from './price-breakdown';
 export * from './seat-selection';
+export * from './seat-geometry';
 export * from './buyer-region';
 export * from './location-fields';
 export * from './coordinates';
