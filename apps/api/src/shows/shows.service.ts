@@ -33,6 +33,7 @@ import { NotificationService } from '../notifications/notification.service';
 import { TransactionalEventPublisher } from '../common/domain-events/transactional-event-publisher';
 import { showCancelledEvent } from '../common/domain-events/catalogue/show-events';
 import { AppException, ErrorCodes } from '../common/errors';
+import { GRID_LAYOUT_MAX_SEATS, checkGridLayoutLimit } from '../spaces/grid-layout-limit';
 import { slugify } from '../movies/movies.service';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import type { RequestUser } from '../common/decorators';
@@ -545,6 +546,30 @@ export class ShowsService {
         'This screen already has a seat layout. Clone the current version to change it — published layouts are frozen because sold tickets point at their seats.',
         HttpStatus.CONFLICT,
       );
+    }
+
+    /*
+      The same size rule publishing applies. This endpoint makes a PUBLISHED grid in one call,
+      so it skipped the check and could put 48,000 seats in one grid that every buyer's phone
+      downloads at once.
+    */
+    const sellable = input.sections.reduce((sum, section) => {
+      const gaps = new Set(
+        (section.seatKinds ?? [])
+          .filter((k) => k.kind === 'GAP' && section.rowLabels.includes(k.rowLabel))
+          .flatMap((k) =>
+            k.seats.filter((p) => p <= section.seatsPerRow).map((p) => `${k.rowLabel}|${p}`),
+          ),
+      );
+      return sum + section.rowLabels.length * section.seatsPerRow - gaps.size;
+    }, 0);
+    const limit = checkGridLayoutLimit('GRID', sellable);
+    if (!limit.ok) {
+      throw new AppException(ErrorCodes.CONFLICT, limit.reason!, HttpStatus.CONFLICT, {
+        reason: 'LAYOUT_TOO_BIG_FOR_GRID',
+        seatCount: sellable,
+        maxSeats: GRID_LAYOUT_MAX_SEATS,
+      });
     }
 
     const createdAt = new Date();

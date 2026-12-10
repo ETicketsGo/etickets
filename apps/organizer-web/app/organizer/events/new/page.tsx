@@ -71,7 +71,7 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import { quickSeatMapBody } from '@/lib/quick-seating';
+import { publishQuickSeating } from '@/lib/quick-seating-save';
 import { venueInputZone, wallClockToInstant, zoneLabel } from '@/lib/zoned-time';
 import { categoryBody, getTemplate, TYPE_LABEL_MAX } from '@/lib/templates';
 import { clearEventDraft, draftAge, readEventDraft, saveEventDraft } from '@/lib/event-draft';
@@ -849,13 +849,8 @@ function NewEventWizard() {
         createdSpace.current = { id: space.id, venueId: targetVenueId };
       }
       spaceId = createdSpace.current.id;
-      /*
-        Asked first: a map whose response was lost on the way back does exist, and the server
-        refuses a second one. That attempt succeeded; this one carries on from it.
-      */
-      if (!(await api.shows.getSeatMap(spaceId))) {
-        await api.shows.generateSeatMap(spaceId, quickSeatMapBody(plan, levels, 'Rows of seats'));
-      }
+      // Safe to repeat: an earlier attempt's draft or published layout is picked up, not doubled.
+      await publishQuickSeating(spaceId, plan, levels);
       // Made: the next "Create seating" is a new hall, not this one again.
       createdSpace.current = null;
     } catch (e) {
@@ -1948,6 +1943,20 @@ function NewEventWizard() {
                               >
                                 Preview
                               </Button>
+                              {/*
+                                The full designer, in a new tab so this event stays as it is
+                                (it is also saved as a draft on every change). Back here, the
+                                list refreshes on its own.
+                              */}
+                              <a
+                                href={`/organizer/spaces/${r.id}`}
+                                target="_blank"
+                                rel="noopener"
+                                aria-label={`Edit ${r.name} in the full designer (opens in a new tab)`}
+                                className="text-brand-meta font-medium text-action-primary underline-offset-2 hover:underline"
+                              >
+                                Edit seats
+                              </a>
                             </li>
                           );
                         })}

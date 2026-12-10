@@ -361,6 +361,17 @@ describe('venue templates', () => {
       },
     );
 
+    it.each<VenueTemplateKey>(['PREMIUM_CINEMA', 'AUDITORIUM', 'FLAT_HALL'])(
+      '%s numbers seats around the aisle, never through it',
+      (key) => {
+        for (const row of generateVenue(key).sections.flatMap((s) => s.rows)) {
+          const numbers = row.seats.filter((s) => s.kind !== 'GAP').map((s) => s.label);
+          expect(numbers).toEqual(numbers.map((_n, i) => String(i + 1)));
+          expect(new Set(row.seats.map((s) => s.label)).size).toBe(row.seats.length);
+        }
+      },
+    );
+
     it('puts the basketball court in the middle, with nothing sat on it', () => {
       const venue = generateVenue('BASKETBALL');
       expect(venue.layoutKind).toBe('SECTIONED');

@@ -2,29 +2,36 @@
 
 import { useMemo, useState } from 'react';
 import { Armchair, Plus, Trash2 } from 'lucide-react';
-import { Button, IconButton, IconTile, Input } from '@eticketsgo/web-kit';
+import { Button, IconButton, IconTile, Input, Select } from '@eticketsgo/web-kit';
 import {
   LEVEL_COLOURS,
-  QUICK_MAX_LEVELS,
+  NUMBERING_CHOICES,
+  QUICK_LIMITS,
+  defaultQuickSpec,
   planQuickSeating,
+  planSummary,
   rowRange,
   suggestedLevelNames,
   type QuickLevelInput,
+  type QuickNumbering,
   type QuickSeatingPlan,
 } from '@/lib/quick-seating';
 
 /**
- * Numbered seats for this venue, set up without leaving the event wizard.
+ * Numbered seats for a venue, set up in one box: in the event wizard and on a new space.
  *
- * Three answers - what the hall is called, how many seats, and the price levels front to back -
- * and a picture of the room that follows them as they are typed. One button saves the venue (if
- * it is new), adds the hall and publishes its seat map; the wizard then seats every date in it.
- * See `lib/quick-seating.ts` for why it is built this way.
+ * The first answers are all most halls need - a name, how many seats, and prices from the front
+ * to the back - and each of the rest (rows, aisles, seat numbers, balcony, wheelchair spaces)
+ * has an answer filled in that the organizer can change. A drawing of the room follows every
+ * change. See `lib/quick-seating.ts` for why it is built this way.
  */
 
 interface LevelDraft {
   name: string;
   price: string;
+  /** Empty: share out whatever rows are left. */
+  rows: string;
+  balcony: boolean;
 }
 
 export interface QuickSeatingSubmit {
@@ -32,6 +39,8 @@ export interface QuickSeatingSubmit {
   plan: QuickSeatingPlan;
   levels: QuickLevelInput[];
 }
+
+const fmt = (n: number) => n.toLocaleString('en-US');
 
 export function QuickSeatingSetup({
   venueName,
@@ -41,6 +50,8 @@ export function QuickSeatingSetup({
   error,
   onCreate,
   onCancel,
+  submitLabel = 'Create seating',
+  askHallName = true,
 }: {
   venueName: string;
   defaultSeats: number | null;
@@ -48,20 +59,48 @@ export function QuickSeatingSetup({
   busy: boolean;
   error: string | null;
   onCreate: (input: QuickSeatingSubmit) => void;
-  /** Shown only when the venue already has seat maps to go back to. */
+  /** Shown only when there is somewhere to go back to. */
   onCancel?: () => void;
+  submitLabel?: string;
+  /** False on a space's own page, where the hall already has its name. */
+  askHallName?: boolean;
 }) {
   const [hallName, setHallName] = useState('Main hall');
+  const [mode, setMode] = useState<'seats' | 'rows'>('seats');
   const [seats, setSeats] = useState(defaultSeats && defaultSeats > 0 ? String(defaultSeats) : '');
-  const [levels, setLevels] = useState<LevelDraft[]>([{ name: 'Standard', price: '' }]);
+  const [rows, setRows] = useState('');
+  const [perRow, setPerRow] = useState('');
+  const [aisles, setAisles] = useState('auto');
+  const [numbering, setNumbering] = useState<QuickNumbering>('left');
+  const [wheelchair, setWheelchair] = useState('0');
+  const [levels, setLevels] = useState<LevelDraft[]>([
+    { name: 'Standard', price: '', rows: '', balcony: false },
+  ]);
   const [shown, setShown] = useState<Record<string, string>>({});
 
-  const seatCount = Number(seats);
-  const result = useMemo(
-    () => (seats.trim() ? planQuickSeating(seatCount, levels.length) : null),
-    [seats, seatCount, levels.length],
-  );
+  const sizeGiven =
+    mode === 'seats' ? seats.trim() !== '' : rows.trim() !== '' && perRow.trim() !== '';
+  const result = useMemo(() => {
+    if (!sizeGiven) return null;
+    return planQuickSeating({
+      ...defaultQuickSpec(Number(seats)),
+      mode,
+      rows: Number(rows),
+      seatsPerRow: Number(perRow),
+      aisles: aisles === 'auto' ? 'auto' : Number(aisles),
+      numbering,
+      wheelchairSpaces: wheelchair.trim() === '' ? 0 : Number(wheelchair),
+      levels: levels.map((l) => ({
+        rows: l.rows.trim() === '' ? null : Number(l.rows),
+        balcony: l.balcony,
+      })),
+    });
+  }, [sizeGiven, mode, seats, rows, perRow, aisles, numbering, wheelchair, levels]);
   const plan = result?.ok ? result.plan : null;
+  const planProblem = result && !result.ok ? result.problem : undefined;
+
+  const setLevel = (i: number, patch: Partial<LevelDraft>) =>
+    setLevels((prev) => prev.map((x, j) => (j === i ? { ...x, ...patch } : x)));
 
   /* Adding or removing a level renames the levels only while they still carry our names. */
   const setLevelCount = (count: number) => {
@@ -71,17 +110,22 @@ export function QuickSeatingSetup({
       const kept = prev
         .slice(0, count)
         .map((l, i) => (l.name === ours[i] ? { ...l, name: next[i] } : l));
-      while (kept.length < count) kept.push({ name: next[kept.length], price: '' });
+      while (kept.length < count)
+        kept.push({ name: next[kept.length], price: '', rows: '', balcony: false });
       return kept;
     });
   };
 
   const problems = (): Record<string, string> => {
     const p: Record<string, string> = {};
-    if (!hallName.trim()) p.hall = 'Give the hall a name, for example Main hall.';
+    if (!askHallName) {
+      /* The hall exists and is named. */
+    } else if (!hallName.trim()) p.hall = 'Give the hall a name, for example Main hall.';
     else if (hallName.trim().length > 80) p.hall = 'Keep the hall name to 80 characters.';
-    if (!seats.trim()) p.seats = 'How many seats are there?';
-    else if (result && !result.ok) p.seats = result.problem;
+    if (mode === 'seats' && !seats.trim()) p.size = 'How many seats are there?';
+    if (mode === 'rows' && !rows.trim()) p.size = 'How many rows are there?';
+    if (mode === 'rows' && !perRow.trim()) p.perRow = 'How many seats in a row?';
+    if (!p.size && !p.perRow && planProblem) p.plan = planProblem;
     levels.forEach((l, i) => {
       if (!l.name.trim()) p[`name${i}`] = 'Name this price level.';
       else if (l.name.trim().length > 60) p[`name${i}`] = 'Keep the name to 60 characters.';
@@ -112,7 +156,7 @@ export function QuickSeatingSetup({
   return (
     <section
       aria-labelledby="quick-seating-title"
-      className="space-y-4 rounded-lg border border-border bg-background-surface p-4"
+      className="space-y-5 rounded-lg border border-border bg-background-surface p-4"
       data-testid="quick-seating"
     >
       <div className="flex items-start gap-3">
@@ -122,103 +166,202 @@ export function QuickSeatingSetup({
             Set up the seats at {venueName}
           </h3>
           <p className="mt-0.5 text-brand-meta text-text-secondary">
-            Tell us how many seats and what they cost. We lay out the rows and you can see the room
-            before it is saved.
+            Any size of room. Tell us the seats and the prices; everything else has an answer filled
+            in that you can change. You see the room before it is saved.
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Input
-          id="qs-hall"
-          label="Hall name"
-          hint="What the room is called, for example Main hall or Auditorium."
-          value={hallName}
-          onChange={(e) => setHallName(e.target.value)}
-          error={shown.hall}
-        />
-        <Input
-          id="qs-seats"
-          label="How many seats?"
-          type="number"
-          min={1}
-          inputMode="numeric"
-          value={seats}
-          onChange={(e) => setSeats(e.target.value)}
-          error={shown.seats ?? (result && !result.ok ? result.problem : undefined)}
-        />
+        {askHallName ? (
+          <Input
+            id="qs-hall"
+            label="Hall name"
+            hint="What the room is called, for example Main hall or Auditorium."
+            value={hallName}
+            onChange={(e) => setHallName(e.target.value)}
+            error={shown.hall}
+          />
+        ) : null}
+        <Select
+          id="qs-mode"
+          label="Size"
+          value={mode}
+          onChange={(e) => {
+            setMode(e.target.value as 'seats' | 'rows');
+            setShown({});
+          }}
+        >
+          <option value="seats">I know how many seats</option>
+          <option value="rows">I know the rows and seats per row</option>
+        </Select>
+        {mode === 'seats' ? (
+          <Input
+            id="qs-seats"
+            label="How many seats?"
+            hint="Exactly this many are sold. We work out the rows."
+            type="number"
+            min={1}
+            inputMode="numeric"
+            value={seats}
+            onChange={(e) => setSeats(e.target.value)}
+            error={shown.size ?? shown.plan ?? planProblem}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-1">
+            <Input
+              id="qs-rows"
+              label="Rows"
+              type="number"
+              min={1}
+              inputMode="numeric"
+              value={rows}
+              onChange={(e) => setRows(e.target.value)}
+              error={shown.size ?? shown.plan ?? planProblem}
+            />
+            <Input
+              id="qs-per-row"
+              label="Seats in a row"
+              hint="Not counting aisles."
+              type="number"
+              min={1}
+              inputMode="numeric"
+              value={perRow}
+              onChange={(e) => setPerRow(e.target.value)}
+              error={shown.perRow}
+            />
+          </div>
+        )}
       </div>
 
       <fieldset className="space-y-2">
         <legend className="text-brand-ui font-medium text-text-primary">
           Prices, from the front of the room to the back
         </legend>
-        <ul className="space-y-2">
+        <p className="text-brand-meta text-text-muted">
+          A VIP or premium level is usually the first few rows. Leave Rows empty to share the rest
+          out evenly.
+        </p>
+        <ul className="space-y-3">
           {levels.map((l, i) => {
             const lp = plan?.levels[i];
             return (
-              <li
-                key={i}
-                className="grid grid-cols-[auto_minmax(0,1fr)_7rem_auto] items-start gap-2"
-              >
-                <span
-                  aria-hidden="true"
-                  className="mt-3 h-3 w-3 rounded-sm"
-                  style={{ background: LEVEL_COLOURS[i % LEVEL_COLOURS.length] }}
-                />
-                <Input
-                  id={`qs-name${i}`}
-                  label={`Level ${i + 1} name`}
-                  value={l.name}
-                  onChange={(e) =>
-                    setLevels((prev) =>
-                      prev.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
-                    )
-                  }
-                  error={shown[`name${i}`]}
-                  hint={
-                    lp ? `${rowRange(lp.rowLabels)}, ${lp.seats.toLocaleString()} seats` : undefined
-                  }
-                />
-                <Input
-                  id={`qs-price${i}`}
-                  label={`Price (${currencySymbol})`}
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  inputMode="decimal"
-                  value={l.price}
-                  onChange={(e) =>
-                    setLevels((prev) =>
-                      prev.map((x, j) => (j === i ? { ...x, price: e.target.value } : x)),
-                    )
-                  }
-                  error={shown[`price${i}`]}
-                />
-                {levels.length > 1 ? (
-                  <IconButton
-                    className="mt-6"
-                    icon={Trash2}
-                    label={`Remove ${l.name || `level ${i + 1}`}`}
-                    onClick={() => {
-                      setLevels((prev) => prev.filter((_x, j) => j !== i));
-                      setShown({});
-                    }}
+              <li key={i} className="rounded-md border border-border p-3">
+                <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_6rem_auto]">
+                  <Input
+                    id={`qs-name${i}`}
+                    label={`Level ${i + 1} name`}
+                    value={l.name}
+                    onChange={(e) => setLevel(i, { name: e.target.value })}
+                    error={shown[`name${i}`]}
                   />
-                ) : (
-                  <span />
-                )}
+                  <Input
+                    id={`qs-price${i}`}
+                    label={`Price (${currencySymbol})`}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    inputMode="decimal"
+                    value={l.price}
+                    onChange={(e) => setLevel(i, { price: e.target.value })}
+                    error={shown[`price${i}`]}
+                  />
+                  <Input
+                    id={`qs-rows${i}`}
+                    label="Rows"
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    placeholder="Auto"
+                    value={l.rows}
+                    onChange={(e) => setLevel(i, { rows: e.target.value })}
+                  />
+                  {levels.length > 1 ? (
+                    <IconButton
+                      className="sm:mt-6"
+                      icon={Trash2}
+                      label={`Remove ${l.name || `level ${i + 1}`}`}
+                      onClick={() => {
+                        setLevels((prev) => prev.filter((_x, j) => j !== i));
+                        setShown({});
+                      }}
+                    />
+                  ) : (
+                    <span />
+                  )}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span className="inline-flex items-center gap-2 text-brand-meta text-text-secondary">
+                    <span
+                      aria-hidden="true"
+                      className="h-3 w-3 rounded-sm"
+                      style={{ background: LEVEL_COLOURS[i % LEVEL_COLOURS.length] }}
+                    />
+                    {lp
+                      ? `${rowRange(lp.rows.map((r) => r.label))}, ${fmt(lp.seats)} seats`
+                      : 'Rows worked out from the size'}
+                  </span>
+                  {i > 0 ? (
+                    <label className="inline-flex items-center gap-2 text-brand-meta text-text-primary">
+                      <input
+                        id={`qs-balcony${i}`}
+                        type="checkbox"
+                        checked={l.balcony}
+                        onChange={(e) => setLevel(i, { balcony: e.target.checked })}
+                        className="h-4 w-4"
+                      />
+                      Upstairs (balcony)
+                    </label>
+                  ) : null}
+                </div>
               </li>
             );
           })}
         </ul>
-        {levels.length < QUICK_MAX_LEVELS ? (
+        {levels.length < QUICK_LIMITS.levels ? (
           <Button variant="ghost" size="sm" onClick={() => setLevelCount(levels.length + 1)}>
             <Plus aria-hidden="true" className="h-4 w-4" />
             Add a price level
           </Button>
         ) : null}
       </fieldset>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Select
+          id="qs-aisles"
+          label="Aisles"
+          value={aisles}
+          onChange={(e) => setAisles(e.target.value)}
+        >
+          <option value="auto">Worked out for me</option>
+          <option value="0">No aisle</option>
+          <option value="1">1 aisle</option>
+          <option value="2">2 aisles</option>
+          <option value="3">3 aisles</option>
+        </Select>
+        <Select
+          id="qs-numbering"
+          label="Seat numbers"
+          value={numbering}
+          onChange={(e) => setNumbering(e.target.value as QuickNumbering)}
+        >
+          {NUMBERING_CHOICES.map((c) => (
+            <option key={c.value} value={c.value}>
+              {c.label}
+            </option>
+          ))}
+        </Select>
+        <Input
+          id="qs-wheelchair"
+          label="Wheelchair spaces"
+          hint="Each has a companion seat beside it, in the back rows."
+          type="number"
+          min={0}
+          inputMode="numeric"
+          value={wheelchair}
+          onChange={(e) => setWheelchair(e.target.value)}
+        />
+      </div>
 
       {plan ? <RoomPicture plan={plan} levelNames={levels.map((l) => l.name)} /> : null}
 
@@ -230,58 +373,82 @@ export function QuickSeatingSetup({
 
       <div className="flex flex-wrap items-center gap-3">
         <Button loading={busy} onClick={submit}>
-          Create seating
+          {submitLabel}
         </Button>
         {onCancel ? (
           <Button variant="ghost" onClick={onCancel} disabled={busy}>
             Use an existing seat map
           </Button>
         ) : null}
-        <p className="text-brand-meta text-text-muted">
-          Wheelchair spaces, balconies and other shapes can be added later in Venues &amp; seating.
-        </p>
       </div>
+      <p className="text-brand-meta text-text-muted">
+        Curved rows, boxes, house seats, a different price for single seats or seat-by-seat changes:
+        create the seating here, then open it in the full designer. Nothing you have typed is lost.
+      </p>
     </section>
   );
 }
 
-/** The room as it will be built: stage at the top, one square per seat, coloured by level. */
+const KIND_FILL: Record<string, string | null> = { S: null, W: '#111827', C: '#9CA3AF' };
+
+/**
+ * The room as it will be built: stage at the top, one square per place, coloured by level.
+ * Wheelchair spaces are dark, companion seats grey, and both are named in the caption. A big
+ * room is drawn as runs of seats rather than one square each, so typing stays quick.
+ */
 function RoomPicture({ plan, levelNames }: { plan: QuickSeatingPlan; levelNames: string[] }) {
   const cell = 6;
-  const gapX = 2;
-  const width = plan.positions * (cell + gapX);
+  const pitch = cell + 2;
+  const balconyBreak = 10;
+  const width = plan.positions * pitch;
   const stage = 14;
-  const height = stage + 8 + plan.rows * (cell + gapX);
-  const lastRowIndex = plan.rows - 1;
+  const breaks = plan.levels.filter((l, i) => i > 0 && l.balcony).length * balconyBreak;
+  const height = stage + 8 + plan.rows * pitch + breaks;
+  const runs = plan.rows * plan.positions > 4000;
   const rects: JSX.Element[] = [];
-  let rowIndex = 0;
+  let y = stage + 8;
   for (const lp of plan.levels) {
-    for (let r = 0; r < lp.rowLabels.length; r++, rowIndex++) {
-      for (let p = 1; p <= plan.positions; p++) {
-        if (p === plan.aisle) continue;
-        if (rowIndex === lastRowIndex && plan.lastRowGaps.includes(p)) continue;
+    if (lp.level > 0 && lp.balcony) y += balconyBreak;
+    const colour = LEVEL_COLOURS[lp.level % LEVEL_COLOURS.length];
+    for (const row of lp.rows) {
+      for (let p = 0; p < row.kinds.length; p++) {
+        const k = row.kinds[p];
+        if (k === 'G') continue;
+        let len = 1;
+        if (runs) while (p + len < row.kinds.length && row.kinds[p + len] === k) len++;
         rects.push(
           <rect
-            key={`${rowIndex}-${p}`}
-            x={(p - 1) * (cell + gapX)}
-            y={stage + 8 + rowIndex * (cell + gapX)}
-            width={cell}
+            key={`${row.label}-${p}`}
+            x={p * pitch}
+            y={y}
+            width={len * pitch - 2}
             height={cell}
             rx={1.5}
-            fill={LEVEL_COLOURS[lp.level % LEVEL_COLOURS.length]}
+            fill={KIND_FILL[k] ?? colour}
           />,
         );
+        p += len - 1;
       }
+      y += pitch;
     }
   }
-  const summary = `${plan.rows} rows of ${plan.seatsPerRow}${plan.aisle ? ' with an aisle down the middle' : ''}, ${plan.seats.toLocaleString()} seats.`;
+  const summary = planSummary(plan);
+  const levelsLine =
+    plan.levels.length > 1
+      ? plan.levels
+          .map(
+            (lp) =>
+              `${levelNames[lp.level] || `Level ${lp.level + 1}`}${lp.balcony ? ' (balcony)' : ''}: ${rowRange(lp.rows.map((r) => r.label))}`,
+          )
+          .join('. ') + '.'
+      : '';
   return (
     <figure className="space-y-2 rounded-md bg-background-subtle p-3">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="mx-auto block max-h-64 w-full"
+        className="mx-auto block max-h-72 w-full"
         role="img"
-        aria-label={`Seat map preview: ${summary}`}
+        aria-label={`Seat map preview: ${summary} ${levelsLine}`}
       >
         <rect
           x={width * 0.15}
@@ -303,15 +470,8 @@ function RoomPicture({ plan, levelNames }: { plan: QuickSeatingPlan; levelNames:
         {rects}
       </svg>
       <figcaption className="text-center text-brand-meta text-text-secondary">
-        {summary}{' '}
-        {plan.levels.length > 1
-          ? plan.levels
-              .map(
-                (lp) =>
-                  `${levelNames[lp.level] || `Level ${lp.level + 1}`}: ${rowRange(lp.rowLabels)}`,
-              )
-              .join('. ') + '.'
-          : null}
+        {summary} {levelsLine}
+        {plan.wheelchair ? ' Dark squares are wheelchair spaces, grey ones companion seats.' : ''}
       </figcaption>
     </figure>
   );

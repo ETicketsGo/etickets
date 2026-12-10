@@ -42,6 +42,11 @@ import {
   type VenueTemplateKey,
 } from '@eticketsgo/shared-types';
 import { LayoutTemplateGallery } from '@/components/layout-template-gallery';
+import {
+  QuickSeatingSetup,
+  type QuickSeatingSubmit,
+} from '@/components/create-event/quick-seating-setup';
+import { publishQuickSeating } from '@/lib/quick-seating-save';
 import { SeatCountSummary } from '@/components/seat-count-summary';
 import { LayoutSizeChoice, defaultSizeMode } from '@/components/layout-size-choice';
 import { priceToMinor, venueCurrency } from '../../venue-spaces';
@@ -150,6 +155,16 @@ export default function SpacePage() {
     setNewName('');
     setCreating(true);
   };
+
+  /* The quick box: build and publish in one press. Safe to press again after a failure. */
+  const quick = useMutation({
+    mutationFn: ({ plan, levels }: QuickSeatingSubmit) =>
+      publishQuickSeating(screenId, plan, levels),
+    onSuccess: (_r, { plan }) => {
+      refresh();
+      toast.push(`Seating published: ${plan.seats.toLocaleString()} seats.`, 'success');
+    },
+  });
 
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -456,6 +471,42 @@ export default function SpacePage() {
               message={errorMessage(layoutsQ.error)}
               onRetry={() => void layoutsQ.refetch()}
             />
+          ) : layouts.length === 0 && canDraw ? (
+            /*
+              A hall of rows - most new spaces - is set up right here, in the same box as the
+              event wizard, and published in one press. The gallery of venue shapes and the
+              hand-drawn grid stay one click away for rooms that are not rows.
+            */
+            <div className="space-y-3">
+              <QuickSeatingSetup
+                venueName={space.name}
+                defaultSeats={space.capacity ?? null}
+                currencySymbol={currency?.symbol ?? ''}
+                busy={quick.isPending}
+                error={quick.isError ? errorMessage(quick.error) : null}
+                askHallName={false}
+                submitLabel="Create and publish seating"
+                onCreate={(input) => quick.mutate(input)}
+              />
+              <p className="text-brand-meta text-text-secondary">
+                Not rows of seats?{' '}
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="font-medium text-action-primary underline-offset-2 hover:underline"
+                >
+                  Start from a venue shape
+                </button>{' '}
+                (theatre with circle and balcony, amphitheatre, arena, in the round) or{' '}
+                <Link
+                  href={`${base}/seatmap`}
+                  className="font-medium text-action-primary underline-offset-2 hover:underline"
+                >
+                  draw the rows yourself
+                </Link>
+                .
+              </p>
+            </div>
           ) : layouts.length === 0 ? (
             <EmptyState
               title="No seat layout yet"

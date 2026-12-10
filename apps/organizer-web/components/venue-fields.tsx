@@ -123,12 +123,12 @@ export function VenuePicker({
 }) {
   return (
     <Select id="venueId" label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      {allowNew ? <option value="">Create a new venue for it</option> : null}
       {venues.map((v) => (
         <option key={v.id} value={v.id}>
           {v.name} &mdash; {v.city}
         </option>
       ))}
+      {allowNew ? <option value="">A new venue (not in this list)</option> : null}
     </Select>
   );
 }

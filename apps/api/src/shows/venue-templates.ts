@@ -190,7 +190,18 @@ function buildRowsWithAccessibleBay(rows: number, seatsPerRow: number, widen = 0
 function buildRowsWithAisle(rows: number, seatsPerRow: number): TemplateRow[] {
   const aisle = Math.floor(seatsPerRow / 2); // 0-based column of the aisle
   const built = buildRowsWithAccessibleBay(rows, seatsPerRow + 1);
-  for (const row of built) row.seats[aisle] = { ...row.seats[aisle], kind: 'GAP' };
+  for (const row of built) {
+    row.seats[aisle] = { ...row.seats[aisle], kind: 'GAP' };
+    /*
+      Numbered around the aisle, not through it: the aisle used to take a number, so every
+      row went 1 to 10 then 12 to 21 and a buyer looked for seat 11 that was never there. The
+      gap keeps a label of its own (nobody sees it) because seat labels are unique per row.
+    */
+    let n = 0;
+    row.seats = row.seats.map((s, c) =>
+      s.kind === 'GAP' ? { ...s, label: `x${c + 1}` } : { ...s, label: String(++n) },
+    );
+  }
   return built;
 }
 
