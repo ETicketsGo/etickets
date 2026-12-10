@@ -418,6 +418,26 @@ function initialShowSeat(sessionId: string, seat: { id: string; kind: string }) 
   return { eventSessionId: sessionId, seatId: seat.id, status: 'AVAILABLE' };
 }
 
+/** Show seats per INSERT. The layout editor writes seats in the same size of batch. */
+const SHOW_SEAT_INSERT_CHUNK = 2000;
+
+/**
+ * A session's seats, written in batches.
+ *
+ * One statement for a whole stadium (13,776 seats on QA) had the database process killed for
+ * memory twice on 2026-12-10 (signal 9 in the Postgres log, at the moment a stadium date was
+ * created), and every request in flight - logins included - failed with it. Batches keep each
+ * statement small; they run in the caller's transaction, so the date is still all or nothing.
+ */
+async function createShowSeats(
+  tx: Prisma.TransactionClient,
+  data: ReturnType<typeof initialShowSeat>[],
+): Promise<void> {
+  for (let i = 0; i < data.length; i += SHOW_SEAT_INSERT_CHUNK) {
+    await tx.showSeat.createMany({ data: data.slice(i, i + SHOW_SEAT_INSERT_CHUNK) });
+  }
+}
+
 /**
  * The configuration a layout belongs to: the root of its `clonedFromId` chain within one space.
  * Bounded by the map count, and cycle-safe: lineage is a tree, but a corrupt row must not hang
@@ -1057,10 +1077,11 @@ export class ShowsService {
       });
     }
 
-    await tx.showSeat.createMany({
-      // Gaps are not inventory: an aisle with a ShowSeat row is an aisle somebody can buy.
-      data: sellableSeats(seatMap.seats).map((seat) => initialShowSeat(sessionId, seat)),
-    });
+    // Gaps are not inventory: an aisle with a ShowSeat row is an aisle somebody can buy.
+    await createShowSeats(
+      tx,
+      sellableSeats(seatMap.seats).map((seat) => initialShowSeat(sessionId, seat)),
+    );
   }
 
   async scheduleShow(
@@ -1415,10 +1436,11 @@ export class ShowsService {
             },
           });
         }
-        await tx.showSeat.createMany({
-          // Gaps are not inventory — see `sellableSeats`.
-          data: sellableSeats(seatMap.seats).map((seat) => initialShowSeat(session.id, seat)),
-        });
+        // Gaps are not inventory — see `sellableSeats`.
+        await createShowSeats(
+          tx,
+          sellableSeats(seatMap.seats).map((seat) => initialShowSeat(session.id, seat)),
+        );
         out.push({ sessionId: session.id, startsAt: show.startsAt, endsAt: show.endsAt });
       }
       return out;
