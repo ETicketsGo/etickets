@@ -835,7 +835,7 @@ export function VenueMap({
                   strokeWidth={chosen ? 8 : 1}
                   strokeLinejoin="round"
                   vectorEffect={chosen ? undefined : 'non-scaling-stroke'}
-                  className={`${moving ? '' : 'transition-all'} ${
+                  className={`${moving ? '' : 'transition-[fill,fill-opacity,stroke,stroke-width]'} ${
                     chosen ? 'stroke-text-primary' : ''
                   } ${
                     soldOut

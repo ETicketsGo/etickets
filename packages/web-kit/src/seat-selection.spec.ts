@@ -222,6 +222,17 @@ describe('seats sold whole (boxes, tables)', () => {
     expect(result.limitReached).toBe(false);
   });
 
+  it('lets go of a chosen box that has since become part-sold', () => {
+    const partly = box('B', '..x...');
+    const result = applySeatTap({
+      selected: ['A1', 'B1', 'B2', 'B4'],
+      row: partly,
+      seatId: 'B1',
+      quantity: null,
+    });
+    expect(result.selected).toEqual(['A1']);
+  });
+
   it('ignores the ticket count: a box is always all of its seats', () => {
     const four = box('B', '....');
     const result = applySeatTap({ selected: [], row: four, seatId: 'B2', quantity: 2 });

@@ -9,7 +9,17 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Accessibility, Minus, MonitorPlay, Plus, RotateCw, ScanLine } from 'lucide-react';
+import {
+  Accessibility,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Minus,
+  MonitorPlay,
+  Plus,
+  RotateCw,
+  ScanLine,
+} from 'lucide-react';
 import {
   seatGroupName,
   seatInDirection,
@@ -170,6 +180,9 @@ export const BUYER_SEAT_MAP_LABELS_EN: BuyerSeatMapLabels = {
  * light, and its classes resolve only inside `data-brand="customer"` with
  * `data-brand-tone="stage"`. Only class names differ; every seat, label and state is the same.
  */
+/** Where the stage is once the plan is turned clockwise this many quarter turns. */
+const STAGE_SIDE = ['top', 'right', 'bottom', 'left'] as const;
+
 export type BuyerSeatMapAppearance = 'classic' | 'stage';
 
 export const SEAT_MAP_LOOK = {
@@ -285,12 +298,14 @@ export function BuyerSeatMap({
   */
   const [turns, setTurns] = useState(initialTurns);
   const blockKey = layout.sections.map((section) => section.id).join('|');
-  const firstBlock = useRef(true);
+  /*
+    A new block starts unturned. Compared with the last key seen rather than skipping the first
+    run, so React's development double-run of effects cannot drop `initialTurns`.
+  */
+  const lastBlockKey = useRef(blockKey);
   useEffect(() => {
-    if (firstBlock.current) {
-      firstBlock.current = false;
-      return;
-    }
+    if (lastBlockKey.current === blockKey) return;
+    lastBlockKey.current = blockKey;
     setTurns(0);
   }, [blockKey]);
   const [width, setWidth] = useState(0);
@@ -497,6 +512,7 @@ export function BuyerSeatMap({
       soldWhole: section.soldWhole || undefined,
     }));
 
+  const quarter = ((turns % 4) + 4) % 4;
   const focal = layout.focal?.kind;
   const focalLabel =
     focal === 'FIELD'
@@ -565,10 +581,22 @@ export function BuyerSeatMap({
         </p>
         <div className="mx-auto w-max pb-3 pr-2">
           {/* The screen — or stage — spans the seats, not the row letters beside them. */}
-          <div style={{ paddingLeft: gutter }}>
-            <div className={look.screen} />
+          {/*
+            Turned, the stage is no longer above the seats: the bar goes and an arrow points
+            to the side the stage is now on (a quarter turn clockwise puts it on the right).
+          */}
+          <div style={{ paddingLeft: gutter }} data-stage-side={STAGE_SIDE[quarter]}>
+            {quarter === 0 ? <div className={look.screen} /> : null}
             <p className={look.screenLabel}>
-              <MonitorPlay className="h-3.5 w-3.5" aria-hidden />
+              {quarter === 1 ? (
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              ) : quarter === 2 ? (
+                <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+              ) : quarter === 3 ? (
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+              ) : (
+                <MonitorPlay className="h-3.5 w-3.5" aria-hidden />
+              )}
               {focalLabel}
             </p>
           </div>

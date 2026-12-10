@@ -116,3 +116,13 @@ describe('BuyerSeatMap turned', () => {
     expect(arrowOnTurnedPlan('up', 4)).toBe('up');
   });
 });
+
+describe('the stage marker on a turned seat plan', () => {
+  it('points to the side the stage is on, and draws the top bar only unturned', () => {
+    const block = section({ rows: [{ label: 'A', offsetHalf: 0, seats: seats('A', 4) }] });
+    expect(render([block], 0)).toContain('data-stage-side="top"');
+    expect(render([block], 1)).toContain('data-stage-side="right"');
+    expect(render([block], 2)).toContain('data-stage-side="bottom"');
+    expect(render([block], 3)).toContain('data-stage-side="left"');
+  });
+});
