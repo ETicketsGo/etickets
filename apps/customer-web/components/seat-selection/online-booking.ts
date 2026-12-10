@@ -67,3 +67,14 @@ export function closeSeatsNotForSale(
     })),
   };
 }
+
+/**
+ * Whether "How many tickets?" belongs above the seats being shown.
+ *
+ * Not when every block on view sells whole units (tables, boxes, booths): the tap on a unit
+ * decides the count, so a number picker would only mislead. An ordinary block, or a page that
+ * mixes ordinary and whole-unit blocks, keeps it (it still applies to the ordinary seats).
+ */
+export function ticketCountApplies(sections: readonly { soldWhole?: boolean }[]): boolean {
+  return sections.length === 0 || sections.some((section) => !section.soldWhole);
+}

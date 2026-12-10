@@ -40,6 +40,7 @@ import {
   bookingFailure,
   closeSeatsNotForSale,
   isSaleNotOpen,
+  ticketCountApplies,
 } from '@/components/seat-selection/online-booking';
 import { useTranslations } from 'next-intl';
 
@@ -851,7 +852,7 @@ export function SeatSelectionPage() {
               </details>
             ) : null}
 
-            {hasSeats && !salesClosed ? (
+            {hasSeats && !salesClosed && ticketCountApplies(layout.sections) ? (
               <TicketCount value={quantity} onChange={chooseQuantity} />
             ) : null}
 

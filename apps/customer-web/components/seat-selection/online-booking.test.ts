@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { ApiRequestError, type SeatLayoutResponse } from '@eticketsgo/web-kit';
 import en from '@eticketsgo/i18n/messages/en/storefront.json';
 import frCA from '@eticketsgo/i18n/messages/fr-CA/storefront.json';
-import { bookingFailure, closeSeatsNotForSale, isSaleNotOpen } from './online-booking';
+import {
+  bookingFailure,
+  closeSeatsNotForSale,
+  isSaleNotOpen,
+  ticketCountApplies,
+} from './online-booking';
 
 /*
   QA, 2026-10-09: seats stayed selectable for a show nobody could buy, and the refusal was a
@@ -130,5 +135,19 @@ describe('what the buyer reads when paying fails', () => {
     expect((en as unknown as { seats: Record<string, string> }).seats.salesClosedBody).toBe(
       'Online booking is not open for this show yet. Please check back later or contact the venue.',
     );
+  });
+});
+
+describe('the ticket count picker', () => {
+  it('is hidden when every block on view sells whole units', () => {
+    expect(ticketCountApplies([{ soldWhole: true }])).toBe(false);
+    expect(ticketCountApplies([{ soldWhole: true }, { soldWhole: true }])).toBe(false);
+  });
+
+  it('stays for ordinary blocks and for a mix of ordinary and whole-unit blocks', () => {
+    expect(ticketCountApplies([{ soldWhole: false }])).toBe(true);
+    expect(ticketCountApplies([{}])).toBe(true);
+    expect(ticketCountApplies([{ soldWhole: true }, { soldWhole: false }])).toBe(true);
+    expect(ticketCountApplies([])).toBe(true);
   });
 });
