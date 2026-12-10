@@ -1,8 +1,7 @@
 # Seating phase 2: what the designer does not draw yet
 
-Status (2026-12-10, PR #760): data contract, booking rule and shared geometry BUILT; designer
-and buyer-map screens in progress. Written alongside PR #760 (quick seating and event seat
-availability).
+Status (2026-12-10, PR #760): all eight items BUILT on QA (designer, storefront and booking
+rule). Written alongside PR #760 (quick seating and event seat availability).
 
 ## Built in #760
 
@@ -10,13 +9,26 @@ availability).
   `soldWhole`; row `offsetHalf` (migration `20261210160000_layout_shapes_and_whole_rows`).
   Saved, loaded, cloned and sent to buyers.
 - Booking: a block sold whole holds every open seat of a row or none
-  (`apps/api/src/inventory/whole-rows.ts`, inside the booking transaction; at most 20 seats a
-  unit, the per-line limit). The hold itself is unchanged, so no booking-engine ADR is needed:
-  boxes, tables and booths are rows sold whole.
+  (`apps/api/src/inventory/whole-rows.ts`, inside the booking transaction; at most 10 seats a
+  unit, a ticket type's per-order limit). The hold itself is unchanged, so no booking-engine
+  ADR is needed: boxes, tables and booths are rows sold whole.
+- A unit with a sold seat (a partial refund, or seats sold one by one before the block was
+  made a box) is NOT sold seat by seat: the hold refuses it and every count leaves its free
+  seats out (`IN_PART_SOLD_UNIT`, reported to organizers as `partSoldUnits`). The existing
+  booking is untouched. The organizer brings the box back by cancelling the rest of that
+  booking, or sells the block by the seat in a new layout version.
+- Pay at venue: the per-reservation seat cap (default 6) stays; an order that is exactly one
+  whole unit (at most 10) may be reserved. Every other pay-at-venue limit is unchanged.
+- Capacity: the event list, dashboard and venue report count reserved dates from sellable
+  seats, as the event page does (`capacityByEvent` in `session-seat-counts.ts`).
+- Buyer map rotation (item 8) is client-only: the plan turns in 90 degree steps, labels stay
+  upright, hit testing is unchanged.
 - Copy a layout to another space of the same organization (`clone` with `targetScreenId`).
-- One geometry for all drawings: `packages/web-kit/src/seat-geometry.ts`. This list is separate from the defects fixed in #760. Every item reuses the
-  layout document (`packages/validation/src/seat-layout-document.ts`) and the designer
-  (`apps/organizer-web/lib/layout-editor.ts`). No new seat model is needed.
+- One geometry for all drawings: `packages/web-kit/src/seat-geometry.ts`.
+
+This list is separate from the defects fixed in #760. Every item reuses the
+layout document (`packages/validation/src/seat-layout-document.ts`) and the designer
+(`apps/organizer-web/lib/layout-editor.ts`). No new seat model is needed.
 
 ## Already supported (no work)
 
