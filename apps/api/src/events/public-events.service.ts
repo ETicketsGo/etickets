@@ -18,7 +18,7 @@ import { countryAliases } from '../common/country';
 import { contentLabelFor, contentLabelPolicy } from '../common/content-label';
 import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
-import { availableSeatsByTicketType } from '../inventory/seated-availability';
+import { availableSeatsByTicketType, canQueryRaw } from '../inventory/seated-availability';
 import {
   EVENT_IMAGE_URL_SELECT,
   coverImagePath,
@@ -603,10 +603,12 @@ export class PublicEventsService {
     }
     // Nothing is offered for an ended event, whatever the sessions query found.
     const sessions = ended ? [] : event.sessions;
-    const seatsFree = await availableSeatsByTicketType(
-      this.prisma,
-      sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
-    );
+    const seatsFree = canQueryRaw(this.prisma)
+      ? await availableSeatsByTicketType(
+          this.prisma,
+          sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
+        )
+      : new Map<string, number>();
 
     return {
       id: event.id,

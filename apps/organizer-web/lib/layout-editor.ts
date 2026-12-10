@@ -111,7 +111,11 @@ export function setKinds(
 
 /** The next seat number after a row's numbered seats. */
 function nextNumber(row: LayoutDocumentRow): number {
-  let max = row.kinds.length;
+  /*
+    Without its own numbers a row is numbered by position. With them (a row numbered around an
+    aisle) the position count overshoots by one per aisle, so only the numbers decide.
+  */
+  let max = row.labels ? 0 : row.kinds.length;
   for (const label of row.labels ?? []) {
     const n = Number(label);
     if (Number.isInteger(n) && n > max) max = n;
