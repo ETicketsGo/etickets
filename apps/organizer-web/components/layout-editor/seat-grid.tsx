@@ -93,6 +93,16 @@ export function SeatGrid({
     return () => window.removeEventListener('pointerup', end);
   }, []);
 
+  // Seats chosen from outside the grid (a row picked in the side panel, a block opened) may sit
+  // out of sight in a tall or wide block, so the first of them is scrolled to. Within the box
+  // only ("nearest"): a seat already in view does not move.
+  useEffect(() => {
+    const [firstKey] = selected;
+    // Never while a mouse drag is sweeping seats up: the box must not jump under the pointer.
+    if (!firstKey || drag.current) return;
+    refs.current.get(firstKey)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
+
   const apply = (base: Set<string>, refsToApply: SeatRef[], adding: boolean) => {
     const next = new Set(base);
     for (const ref of refsToApply) {

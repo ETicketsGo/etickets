@@ -14,7 +14,7 @@ import {
   Trash2,
   Wine,
 } from 'lucide-react';
-import { Button, Card, Input, Select } from '@eticketsgo/web-kit';
+import { Button, Card, Input, Select, fitLandmarkLabel } from '@eticketsgo/web-kit';
 import type { LandmarkKind, LayoutDocument } from '@eticketsgo/shared-types';
 import {
   LANDMARK_CHOICES,
@@ -181,6 +181,17 @@ export function LandmarkPlan({
             };
             const Icon = ICONS[l.kind];
             const icon = Math.min(48, r.w - 4, r.h - 4);
+            // The name shrinks to fit the rectangle, then loses its icon: never cut at the edge.
+            const fit = fitLandmarkLabel({
+              label: l.label,
+              w: r.w,
+              h: r.h,
+              icon: Math.max(0, icon),
+              gap: 6,
+              fontMax: Math.max(34, Math.min(44, r.h * 0.6)),
+              fontMin: 20,
+              pad: 6,
+            });
             return (
               <g
                 key={i}
@@ -202,7 +213,7 @@ export function LandmarkPlan({
                   className="fill-tint-primary stroke-action-primary"
                   strokeWidth={3}
                 />
-                {icon >= 16 ? (
+                {fit.showIcon && icon >= 16 ? (
                   <Icon
                     x={r.x + 6}
                     y={r.y + r.h / 2 - icon / 2}
@@ -212,16 +223,18 @@ export function LandmarkPlan({
                     className="text-text-primary"
                   />
                 ) : null}
-                <text
-                  x={r.x + (icon >= 16 ? icon + 12 : 6)}
-                  y={r.y + r.h / 2}
-                  dominantBaseline="central"
-                  fontSize={Math.max(34, Math.min(44, r.h * 0.6))}
-                  className="fill-text-primary"
-                  style={{ pointerEvents: 'none' }}
-                >
-                  {l.label}
-                </text>
+                {fit.showText ? (
+                  <text
+                    x={r.x + (fit.showIcon ? icon + 12 : 6)}
+                    y={r.y + r.h / 2}
+                    dominantBaseline="central"
+                    fontSize={fit.font}
+                    className="fill-text-primary"
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    {l.label}
+                  </text>
+                ) : null}
               </g>
             );
           })}

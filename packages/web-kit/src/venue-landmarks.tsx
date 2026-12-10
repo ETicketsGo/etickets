@@ -69,14 +69,64 @@ export function LandmarkIcon({ kind, size = 14 }: { kind: VenueLandmarkKind; siz
   );
 }
 
+/** What fits inside a landmark's outline: its icon, its name, and how large the name is. */
+export interface LandmarkLabelFit {
+  showIcon: boolean;
+  showText: boolean;
+  font: number;
+  /** Width of what is written (icon, gap and name as shown). */
+  total: number;
+}
+
+/**
+ * Chooses what to write inside a landmark of `w` by `h`, in the same units as the sizes given.
+ *
+ * The name shrinks (down to `fontMin`) before it is given up, and the icon is given up before
+ * the name: "Walkway" in a narrow walkway is still a name; an icon beside it is not worth the
+ * room. A name is never abbreviated and never spills outside the outline, so a label at the edge
+ * of a plan is never cut off by the drawing's own bounds. Pure, so both the buyer's plan and the
+ * organizer's designer share it and it is tested without a browser.
+ */
+export function fitLandmarkLabel(o: {
+  label: string;
+  w: number;
+  h: number;
+  icon: number;
+  gap: number;
+  fontMax: number;
+  fontMin: number;
+  /** Room left clear inside the outline on each side. */
+  pad?: number;
+}): LandmarkLabelFit {
+  const pad = o.pad ?? o.gap;
+  const usable = o.w - 2 * pad;
+  const perUnit = textWidth(o.label, 1) || 1;
+  const maxByHeight = o.h * 0.8;
+  const none: LandmarkLabelFit = { showIcon: false, showText: false, font: 0, total: 0 };
+  const iconFits = o.icon * 1.1 <= o.h && o.icon <= usable;
+  const withIcon = Math.min(o.fontMax, maxByHeight, (usable - o.icon - o.gap) / perUnit);
+  if (iconFits && withIcon >= o.fontMin) {
+    return {
+      showIcon: true,
+      showText: true,
+      font: withIcon,
+      total: o.icon + o.gap + textWidth(o.label, withIcon),
+    };
+  }
+  const alone = Math.min(o.fontMax, maxByHeight, usable / perUnit);
+  if (alone >= o.fontMin) {
+    return { showIcon: false, showText: true, font: alone, total: textWidth(o.label, alone) };
+  }
+  if (iconFits) return { showIcon: true, showText: false, font: 0, total: o.icon };
+  return none;
+}
+
 /**
  * The landmarks, as SVG for the venue map. `pxPerUnit` is how many screen pixels one map unit is
  * now, so the name and icon stay readable at any zoom.
  *
- * What is written depends on the room the outline gives it: icon and name side by side when both
- * fit, the icon alone when only that fits, and nothing when even that would spill out (the
- * outline still has its tooltip and the key). A name is never abbreviated: "ME" for the main
- * entrance helps nobody.
+ * What is written depends on the room the outline gives it (see `fitLandmarkLabel`), and it is
+ * kept inside the outline even when the label point sits near an edge.
  */
 export function LandmarkLayer({
   landmarks,
@@ -94,16 +144,30 @@ export function LandmarkLayer({
         const colour = colourOf(landmark.kind);
         const xs = landmark.shape.map((p) => p[0]);
         const ys = landmark.shape.map((p) => p[1]);
-        const w = Math.max(...xs) - Math.min(...xs);
-        const h = Math.max(...ys) - Math.min(...ys);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const w = maxX - minX;
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const h = maxY - minY;
         const [mx, my] = centroid(landmark.shape);
         const cx = landmark.labelX ?? mx;
-        const cy = landmark.labelY ?? my;
-        const textW = textWidth(landmark.label, font);
-        const both = icon + gap + textW <= w * 0.92 && icon * 1.1 <= h;
-        const iconOnly = !both && icon * 1.1 <= Math.min(w, h);
-        const total = both ? icon + gap + textW : icon;
-        const left = cx - total / 2;
+        const labelY = landmark.labelY ?? my;
+        const fit = fitLandmarkLabel({
+          label: landmark.label,
+          w,
+          h,
+          icon,
+          gap,
+          fontMax: font,
+          fontMin: font * 0.8,
+        });
+        // Centred on the label point, then pulled back inside the outline's width.
+        const pad = Math.min(gap, w / 10);
+        const left = Math.max(minX + pad, Math.min(cx - fit.total / 2, maxX - pad - fit.total));
+        // And in its height: the text is centred on `cy`, so half its size must stay inside.
+        const half = Math.max(icon, fit.font) / 2;
+        const cy = Math.max(minY + half, Math.min(labelY, maxY - half));
         return (
           <g key={`${landmark.kind}-${i}`} data-landmark={landmark.kind}>
             <title>{landmark.label}</title>
@@ -117,7 +181,7 @@ export function LandmarkLayer({
               strokeDasharray="6 4"
               vectorEffect="non-scaling-stroke"
             />
-            {both || iconOnly ? (
+            {fit.showIcon ? (
               <svg
                 x={left}
                 y={cy - icon / 2}
@@ -133,14 +197,15 @@ export function LandmarkLayer({
                 <path d={ICONS[landmark.kind]} />
               </svg>
             ) : null}
-            {both ? (
+            {fit.showText ? (
               <text
-                x={left + icon + gap}
+                x={left + (fit.showIcon ? icon + gap : 0)}
                 y={cy}
                 dominantBaseline="central"
                 fill={colour}
-                fontSize={font}
+                fontSize={fit.font}
                 fontWeight={600}
+                data-landmark-label={landmark.label}
               >
                 {landmark.label}
               </text>
