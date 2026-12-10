@@ -1999,7 +1999,7 @@ function NewEventWizard() {
                     role="dialog"
                     aria-modal="true"
                     aria-label="Seat designer"
-                    className="fixed inset-0 z-50 overflow-y-auto bg-background-page p-3 sm:p-6"
+                    className="fixed inset-0 z-50 overflow-y-auto bg-background-canvas p-3 sm:p-6"
                     data-testid="wizard-designer"
                   >
                     <div className="mx-auto max-w-7xl">

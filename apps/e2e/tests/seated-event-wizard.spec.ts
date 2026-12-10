@@ -443,8 +443,9 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await designer.getByRole('button', { name: 'Remove this block' }).click();
     await expect(pick.locator('option', { hasText: new RegExp(`^${removed}$`) })).toHaveCount(0);
     expect(await count('bookable')).toBeLessThan(bookable0 + 3);
+    await designer.evaluate((el) => el.scrollTo(0, 0));
     if (shots)
-      await page.screenshot({ path: `${shots}/stadium-designer-1440.png`, fullPage: true });
+      await page.screenshot({ path: `${shots}/stadium-designer-1440.png`, fullPage: false });
 
     await publishInWizardDesigner(page);
     await expect(page.getByTestId('quick-seating')).toHaveCount(0, { timeout: 60_000 });
