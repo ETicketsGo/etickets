@@ -89,6 +89,7 @@ describe('startQuickDraft (a venue shape)', () => {
     Object.values(theaterOps).forEach((f) => f.mockReset());
     theaterOps.layoutDocument.mockResolvedValue({ document: doc() });
     theaterOps.createLayoutFromTemplate.mockResolvedValue({ id: 'draft1' });
+    theaterOps.layouts.mockResolvedValue([]);
   });
 
   it('starts a priced DRAFT for the designer and does not publish it', async () => {
@@ -117,19 +118,48 @@ describe('startQuickDraft (a venue shape)', () => {
     expect(saved.sections[0].rows[0].kinds).toBe('SSSSGSS');
   });
 
-  it('after a failure, fills its own draft instead of starting a second one', async () => {
-    theaterOps.layouts.mockResolvedValue([{ id: 'draft1', status: 'DRAFT' }]);
-    const memo = { current: { spaceId: 'space1', id: 'draft1', template: 'STADIUM:1500:EXACT' } };
-    expect(await startQuickDraft('space1', input, memo)).toEqual({ draftId: 'draft1' });
+  it('reopening with the same answers keeps the draft and the edits made in it', async () => {
+    const memo: { current: { spaceId: string; id: string; template: string } | null } = {
+      current: null,
+    };
+    const first = await startQuickDraft('space1', input, memo);
+    theaterOps.layouts.mockResolvedValue([
+      { id: (first as { draftId: string }).draftId, status: 'DRAFT' },
+    ]);
+    theaterOps.createLayoutFromTemplate.mockClear();
+    theaterOps.saveLayoutDocument.mockClear();
+    expect(await startQuickDraft('space1', input, memo)).toEqual(first);
     expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
+    expect(theaterOps.saveLayoutDocument).not.toHaveBeenCalled();
+    expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
   });
 
-  it('starts again when the shape or size changed since the failed press', async () => {
-    theaterOps.layouts.mockResolvedValue([{ id: 'old', status: 'DRAFT' }]);
-    const memo = { current: { spaceId: 'space1', id: 'old', template: 'ARENA:1500:EXACT' } };
-    await startQuickDraft('space1', input, memo);
-    expect(theaterOps.deleteDraft).toHaveBeenCalledWith('old');
+  it('starts again when the answers changed since the last press', async () => {
+    const memo: { current: { spaceId: string; id: string; template: string } | null } = {
+      current: null,
+    };
+    const first = (await startQuickDraft('space1', input, memo)) as { draftId: string };
+    theaterOps.layouts.mockResolvedValue([{ id: first.draftId, status: 'DRAFT' }]);
+    theaterOps.createLayoutFromTemplate.mockClear();
+    await startQuickDraft(
+      'space1',
+      { ...input, choice: { ...input.choice, targetSeats: 1600 } },
+      memo,
+    );
+    expect(theaterOps.deleteDraft).toHaveBeenCalledWith(first.draftId);
     expect(theaterOps.createLayoutFromTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a failed save, a retry replaces that draft rather than leaving two', async () => {
+    const memo: { current: { spaceId: string; id: string; template: string } | null } = {
+      current: null,
+    };
+    theaterOps.saveLayoutDocument.mockRejectedValueOnce(new Error('offline'));
+    await expect(startQuickDraft('space1', input, memo)).rejects.toThrow('offline');
+    const half = memo.current!.id;
+    theaterOps.layouts.mockResolvedValue([{ id: half, status: 'DRAFT' }]);
+    await startQuickDraft('space1', input, memo);
+    expect(theaterOps.deleteDraft).toHaveBeenCalledWith(half);
   });
 
   it('leaves a space that already has published seats alone', async () => {

@@ -431,6 +431,15 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await designer.getByRole('button', { name: 'Companion seat' }).click();
     await expect(designer.getByTestId('total-accessible')).toHaveText('2');
 
+    // Back to the event and in again: the organizer's marks are kept, not rebuilt.
+    await designer.getByRole('button', { name: 'Back to the event' }).click();
+    await expect(designer).toBeHidden();
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('total-accessible')).toHaveText('2');
+    expect(await count('bookable')).toBe(bookable0);
+    await seatsShown.nth(1).click();
+
     // Seats added to the end of that row.
     await designer.locator('#add-seats').fill('3');
     await designer.getByRole('button', { name: 'Add', exact: true }).click();

@@ -314,6 +314,20 @@ export function LayoutDesigner({
     onError: (e) => setProblems((p) => (p.length > 0 ? p : [errorMessage(e)])),
   });
 
+  /* Back to the wizard keeps the work: unsaved edits are saved to the draft first, and a
+     failed save stays here with its message rather than losing the edits. */
+  const goBack = async () => {
+    if (!embedded) return;
+    if (dirty) {
+      try {
+        await save.mutateAsync();
+      } catch {
+        return;
+      }
+    }
+    embedded.onBack();
+  };
+
   const publish = useMutation({
     mutationFn: async () => {
       if (dirty) await save.mutateAsync();
@@ -588,7 +602,11 @@ export function LayoutDesigner({
         action={
           embedded && editable ? (
             <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" onClick={embedded.onBack} disabled={publish.isPending}>
+              <Button
+                variant="ghost"
+                onClick={() => void goBack()}
+                disabled={publish.isPending || save.isPending}
+              >
                 {embedded.backLabel}
               </Button>
               <Button

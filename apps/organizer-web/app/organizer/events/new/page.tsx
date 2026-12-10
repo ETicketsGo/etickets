@@ -878,10 +878,11 @@ function NewEventWizard() {
         return;
       }
       /*
-        The hall already had published seats (an earlier press finished): use them. The areas
-        chosen now may not be its areas, so none are closed by name.
+        The hall already had published seats. If the designer published them (a refresh after
+        that failed), the areas it worked out still stand; otherwise the areas chosen now may
+        not be the hall's areas, so none are closed by name.
       */
-      closedAreas.current = null;
+      if (closedAreas.current?.spaceId !== spaceId) closedAreas.current = null;
     } catch (e) {
       setSeatingError(errorMessage(e));
       setSeatingBusy(false);

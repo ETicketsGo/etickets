@@ -61,39 +61,40 @@ export async function startQuickDraft(
   const layouts = await api.theaterOps.layouts(spaceId);
   if (layouts.some((l) => l.status === 'PUBLISHED')) return { published: true };
 
-  const started =
+  /* Everything the box decided. The same answers reopen the same draft untouched, so the
+     organizer's own edits in the designer (blocks, seats, wheelchair marks) are kept. */
+  const started = JSON.stringify(
     input.shape === 'ROWS'
-      ? quickDraftTemplate(input.plan)
-      : `${input.choice.template}:${input.choice.targetSeats}:${input.choice.fit}`;
+      ? { shape: input.shape, plan: input.plan, levels: input.levels }
+      : { shape: input.shape, choice: input.choice },
+  );
   const mine = memo.current?.spaceId === spaceId ? memo.current : null;
   const stillDraft = mine && layouts.some((l) => l.id === mine.id && l.status === 'DRAFT');
-  let draftId: string;
-  if (mine && stillDraft && mine.template === started) {
-    draftId = mine.id;
-  } else {
-    if (mine && stillDraft) await api.theaterOps.deleteDraft(mine.id);
-    const created = await api.theaterOps.createLayoutFromTemplate(
-      spaceId,
-      input.shape === 'ROWS'
-        ? {
-            /* Only the draft's kind and stage come from the template; its seats are replaced next. */
-            template: quickDraftTemplate(input.plan),
-            basePriceMinor: input.levels[input.levels.length - 1].priceMinor,
-            name: QUICK_LAYOUT_NAME,
-            rows: 1,
-            seatsPerRow: 1,
-          }
-        : {
-            template: input.choice.template,
-            basePriceMinor: Math.min(...input.choice.prices.map((p) => p.priceMinor)),
-            name: input.choice.name,
-            targetSeats: input.choice.targetSeats,
-            fit: input.choice.fit,
-          },
-    );
-    draftId = created.id;
-    memo.current = { spaceId, id: draftId, template: started };
-  }
+  if (mine && stillDraft && mine.template === started) return { draftId: mine.id };
+  if (mine && stillDraft) await api.theaterOps.deleteDraft(mine.id);
+  const created = await api.theaterOps.createLayoutFromTemplate(
+    spaceId,
+    input.shape === 'ROWS'
+      ? {
+          /* Only the draft's kind and stage come from the template; its seats are replaced next. */
+          template: quickDraftTemplate(input.plan),
+          basePriceMinor: input.levels[input.levels.length - 1].priceMinor,
+          name: QUICK_LAYOUT_NAME,
+          rows: 1,
+          seatsPerRow: 1,
+        }
+      : {
+          template: input.choice.template,
+          basePriceMinor: Math.min(...input.choice.prices.map((p) => p.priceMinor)),
+          name: input.choice.name,
+          targetSeats: input.choice.targetSeats,
+          fit: input.choice.fit,
+        },
+  );
+  const draftId = created.id;
+  /* Until the box's seats are saved this draft does not match any answers, so a retry
+     after a failed save deletes it and starts again rather than leaving two drafts. */
+  memo.current = { spaceId, id: draftId, template: '' };
   const document =
     input.shape === 'ROWS'
       ? quickLayoutDocument(input.plan, input.levels, QUICK_LAYOUT_NAME)
@@ -104,5 +105,6 @@ export async function startQuickDraft(
           ),
         );
   await api.theaterOps.saveLayoutDocument(draftId, document);
+  memo.current = { spaceId, id: draftId, template: started };
   return { draftId };
 }
