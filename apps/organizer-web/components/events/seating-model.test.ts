@@ -63,8 +63,35 @@ describe('sessionSeating', () => {
     expect(s.layout?.version).toBe(3);
     expect(s.newer?.version).toBe(4);
     expect(s.owner).toEqual({ kind: 'space', layoutsHref: '/organizer/spaces/scr1/layouts' });
-    expect(s.counts).toEqual({ capacity: 100, sold: 0, held: 0, available: 100 });
+    expect(s.counts).toEqual({ capacity: 100, sold: 0, held: 0, available: 100, physical: 100 });
     expect(s.change).toEqual({ allowed: true });
+  });
+
+  it('counts a reserved date from its seats, not the ticket counters', () => {
+    // Counters say 13,776 but 1,296 are closed and 390 hidden: only 12,090 are on sale.
+    const s = sessionSeating({
+      session: session({
+        ticketTypes: [type('Stand', 13776, 0, 0)],
+        seatCounts: {
+          physical: 13776,
+          sellable: 12090,
+          sold: 90,
+          held: 10,
+          available: 11990,
+          partSoldUnits: 0,
+        },
+      }),
+      space,
+      layout: v3,
+      now: NOW,
+    });
+    expect(s.counts).toEqual({
+      capacity: 12090,
+      sold: 90,
+      held: 10,
+      available: 11990,
+      physical: 13776,
+    });
   });
 
   it('locks the layout after a sale and says to which version, in words', () => {
@@ -79,7 +106,7 @@ describe('sessionSeating', () => {
       reason:
         '2 seats have been sold for this show, so its layout is locked to Concert, version 3. Create a new show to use a different layout.',
     });
-    expect(s.counts).toEqual({ capacity: 100, sold: 2, held: 1, available: 97 });
+    expect(s.counts).toEqual({ capacity: 100, sold: 2, held: 1, available: 97, physical: 100 });
     // The server refuses a price change once a category has sold.
     expect(s.categories.map((c) => c.priceLocked)).toEqual([true, false]);
   });

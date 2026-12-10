@@ -17,6 +17,8 @@ export interface SelectableSeat {
   status: string;
   /** SEAT, WHEELCHAIR or COMPANION. Absent is an ordinary seat. */
   kind?: string;
+  /** The seat's block sells each row as one unit (a box, a table): all its seats or none. */
+  soldWhole?: boolean;
 }
 
 /** The most seats one booking may take. The API caps per ticket type as well. */
@@ -101,6 +103,8 @@ export function applySeatTap(args: {
   const seat = row.find((candidate) => candidate.id === seatId);
   const unchanged = { selected: [...selected], limitReached: false };
   if (!seat) return unchanged;
+  // A box or table is chosen and released as a whole, whichever of its seats is tapped.
+  if (seat.soldWhole) return tapWholeUnit(selected, row, max);
   if (selected.includes(seatId)) {
     return { selected: selected.filter((id) => id !== seatId), limitReached: false };
   }
@@ -121,6 +125,69 @@ export function applySeatTap(args: {
 }
 
 /**
+ * The seats that make up a unit: every seat of the row except gaps and seats kept off sale
+ * (BLOCKED: a house seat, a seat closed for the event). The same rule the server applies when
+ * the seats are held (apps/api/src/inventory/whole-rows.ts). A seat in somebody's checkout stays
+ * part of the unit, so a box is never split between two buyers.
+ *
+ * A unit with any SOLD seat (one refunded out of a sold box, say) is not on sale at all: it has
+ * no selectable seats, and the server reports its free seats as BLOCKED.
+ */
+export function wholeUnitSeats<T extends SelectableSeat>(row: readonly T[]): T[] {
+  if (row.some((seat) => seat.kind !== 'GAP' && seat.status === 'SOLD')) return [];
+  return row.filter((seat) => seat.kind !== 'GAP' && seat.status !== 'BLOCKED');
+}
+
+/**
+ * Whether a box or table can be taken whole: it has seats, and every one of them is open.
+ * A unit with one seat already taken cannot be split, so its other seats show as unavailable.
+ */
+export function wholeUnitOpen(row: readonly SelectableSeat[]): boolean {
+  const seats = wholeUnitSeats(row);
+  return seats.length > 0 && seats.every((seat) => seat.status === 'AVAILABLE');
+}
+
+/**
+ * A tap on a seat of a unit sold whole: the whole unit joins the selection, or leaves it.
+ * A unit that cannot be taken whole, or would take the booking past `max`, changes nothing
+ * (the second case says so through `limitReached`, so the page can say why).
+ */
+function tapWholeUnit(
+  selected: readonly string[],
+  row: readonly SelectableSeat[],
+  max: number,
+): SeatTapResult {
+  // Seats of this row already chosen are let go first, even if the unit has since closed.
+  const rowIds = row.map((seat) => seat.id);
+  if (selected.some((id) => rowIds.includes(id))) {
+    return { selected: selected.filter((id) => !rowIds.includes(id)), limitReached: false };
+  }
+  const unit = wholeUnitSeats(row).map((seat) => seat.id);
+  if (!wholeUnitOpen(row)) return { selected: [...selected], limitReached: false };
+  if (selected.length + unit.length > max) return { selected: [...selected], limitReached: true };
+  return { selected: [...selected, ...unit], limitReached: false };
+}
+
+/** "Box 2", "Table 3", "Booth 1": the unit's name, from its row label and the block's shape. */
+export function wholeUnitName(
+  arrangement: string | undefined,
+  rowLabel: string,
+  words: { TABLES: string; BOXES: string; BOOTHS: string } = {
+    TABLES: 'Table',
+    BOXES: 'Box',
+    BOOTHS: 'Booth',
+  },
+): string {
+  const word =
+    arrangement === 'TABLES' || arrangement === 'BOXES' || arrangement === 'BOOTHS'
+      ? words[arrangement]
+      : '';
+  const label = rowLabel.trim();
+  if (!word || label.toLowerCase().startsWith(word.toLowerCase())) return label;
+  return `${word} ${label}`;
+}
+
+/**
  * Available seats a selection would leave stranded: one seat on its own, wedged between the
  * buyer's seats and something it cannot be sold with — another taken seat, an aisle, the end of
  * the row, or a different price.
@@ -134,6 +201,8 @@ export function strandedSeats(
 ): string[] {
   const seats = [...row].sort(byPosition);
   const stranded: string[] = [];
+  // A box or table is taken whole, so nothing in it is ever left on its own.
+  if (seats.some((seat) => seat.soldWhole)) return stranded;
   seats.forEach((seat, index) => {
     if (seat.status !== 'AVAILABLE' || selected.has(seat.id)) return;
     const sides = [seats[index - 1], seats[index + 1]];

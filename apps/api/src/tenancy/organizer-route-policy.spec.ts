@@ -389,6 +389,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /seat-layouts/compare': 'NONE',
   'POST /shows/:sessionId/seats/block': 'NONE',
   'POST /shows/:sessionId/seats/release': 'NONE',
+  'GET /events/:eventId/seat-availability': 'NONE',
+  'POST /events/:eventId/seat-availability': 'NONE',
   'GET /shows/:sessionId/seats/:seatId/companions': 'NONE',
   'GET /shows/:sessionId/occupancy': 'NONE',
   'GET /shows/:sessionId/live-seat-map': 'NONE',

@@ -33,6 +33,7 @@ import { NotificationService } from '../notifications/notification.service';
 import { TransactionalEventPublisher } from '../common/domain-events/transactional-event-publisher';
 import { showCancelledEvent } from '../common/domain-events/catalogue/show-events';
 import { AppException, ErrorCodes } from '../common/errors';
+import { GRID_LAYOUT_MAX_SEATS, checkGridLayoutLimit } from '../spaces/grid-layout-limit';
 import { slugify } from '../movies/movies.service';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import type { RequestUser } from '../common/decorators';
@@ -48,6 +49,7 @@ import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { AddOnInventoryService } from '../commerce/addon-inventory.service';
 import { expirePendingBooking } from '../inventory/expire-pending-booking';
+import { IN_PART_SOLD_UNIT } from '../inventory/whole-rows';
 import { resolveEffectiveLayout, type LayoutStatus } from './seat-layout-versioning';
 import {
   evaluateOperation,
@@ -64,6 +66,8 @@ import {
   spaceVenueName,
 } from '../spaces/space-owner';
 import { isPublicOrganizer } from '../organizations/public-organizer';
+import { RESTRICTED_VIEW_REASON } from './seat-overrides';
+import { asArrangement, asLandmarks } from './seat-layout-document';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -399,7 +403,42 @@ function initialShowSeat(sessionId: string, seat: { id: string; kind: string }) 
       overrideAt: new Date(),
     };
   }
+  /*
+    A restricted-view seat (a pillar, the side of a stage) is not sold unless the organizer
+    opens it for the event, from the event's seating availability. Buyers of an opened one are
+    warned on the seat map before they pay.
+  */
+  if (seat.kind === 'RESTRICTED_VIEW') {
+    return {
+      eventSessionId: sessionId,
+      seatId: seat.id,
+      status: 'BLOCKED',
+      overrideKind: 'CLOSED' as const,
+      overrideReason: RESTRICTED_VIEW_REASON,
+      overrideAt: new Date(),
+    };
+  }
   return { eventSessionId: sessionId, seatId: seat.id, status: 'AVAILABLE' };
+}
+
+/** Show seats per INSERT. The layout editor writes seats in the same size of batch. */
+const SHOW_SEAT_INSERT_CHUNK = 2000;
+
+/**
+ * A session's seats, written in batches.
+ *
+ * One statement for a whole stadium (13,776 seats on QA) had the database process killed for
+ * memory twice on 2026-12-10 (signal 9 in the Postgres log, at the moment a stadium date was
+ * created), and every request in flight - logins included - failed with it. Batches keep each
+ * statement small; they run in the caller's transaction, so the date is still all or nothing.
+ */
+async function createShowSeats(
+  tx: Prisma.TransactionClient,
+  data: ReturnType<typeof initialShowSeat>[],
+): Promise<void> {
+  for (let i = 0; i < data.length; i += SHOW_SEAT_INSERT_CHUNK) {
+    await tx.showSeat.createMany({ data: data.slice(i, i + SHOW_SEAT_INSERT_CHUNK) });
+  }
 }
 
 /**
@@ -545,6 +584,30 @@ export class ShowsService {
         'This screen already has a seat layout. Clone the current version to change it — published layouts are frozen because sold tickets point at their seats.',
         HttpStatus.CONFLICT,
       );
+    }
+
+    /*
+      The same size rule publishing applies. This endpoint makes a PUBLISHED grid in one call,
+      so it skipped the check and could put 48,000 seats in one grid that every buyer's phone
+      downloads at once.
+    */
+    const sellable = input.sections.reduce((sum, section) => {
+      const gaps = new Set(
+        (section.seatKinds ?? [])
+          .filter((k) => k.kind === 'GAP' && section.rowLabels.includes(k.rowLabel))
+          .flatMap((k) =>
+            k.seats.filter((p) => p <= section.seatsPerRow).map((p) => `${k.rowLabel}|${p}`),
+          ),
+      );
+      return sum + section.rowLabels.length * section.seatsPerRow - gaps.size;
+    }, 0);
+    const limit = checkGridLayoutLimit('GRID', sellable);
+    if (!limit.ok) {
+      throw new AppException(ErrorCodes.CONFLICT, limit.reason!, HttpStatus.CONFLICT, {
+        reason: 'LAYOUT_TOO_BIG_FOR_GRID',
+        seatCount: sellable,
+        maxSeats: GRID_LAYOUT_MAX_SEATS,
+      });
     }
 
     const createdAt = new Date();
@@ -1017,10 +1080,11 @@ export class ShowsService {
       });
     }
 
-    await tx.showSeat.createMany({
-      // Gaps are not inventory: an aisle with a ShowSeat row is an aisle somebody can buy.
-      data: sellableSeats(seatMap.seats).map((seat) => initialShowSeat(sessionId, seat)),
-    });
+    // Gaps are not inventory: an aisle with a ShowSeat row is an aisle somebody can buy.
+    await createShowSeats(
+      tx,
+      sellableSeats(seatMap.seats).map((seat) => initialShowSeat(sessionId, seat)),
+    );
   }
 
   async scheduleShow(
@@ -1375,10 +1439,11 @@ export class ShowsService {
             },
           });
         }
-        await tx.showSeat.createMany({
-          // Gaps are not inventory — see `sellableSeats`.
-          data: sellableSeats(seatMap.seats).map((seat) => initialShowSeat(session.id, seat)),
-        });
+        // Gaps are not inventory — see `sellableSeats`.
+        await createShowSeats(
+          tx,
+          sellableSeats(seatMap.seats).map((seat) => initialShowSeat(session.id, seat)),
+        );
         out.push({ sessionId: session.id, startsAt: show.startsAt, endsAt: show.endsAt });
       }
       return out;
@@ -3089,40 +3154,59 @@ export class ShowsService {
         view: 'overview' as const,
         layoutKind: 'SECTIONED' as const,
         focal,
+        // Entrances, exits, walkways: drawn so a buyer can tell where they will walk in.
+        landmarks: asLandmarks(seatMap.landmarks),
         categories,
         country: session.event?.venue?.country ?? null,
         // No `sections[].rows` at all, deliberately: the client cannot accidentally render
         // a half-loaded seat grid, because there is nothing there to half-render.
         sections: [
-          ...seatMap.sections.map((sec) => {
-            const summary = summaries.get(sec.id);
-            const prices = (summary?.categoryIds ?? []).map((id) => {
-              const category = seatMap.categories.find((c) => c.id === id);
-              return category ? priceFor(category.id, category.basePriceMinor) : null;
-            });
-            const known = prices.filter((p): p is number => p !== null);
-            const main = seatMap.categories.find(
-              (c) => c.id === dominantCategoryId(summary?.seatsByCategory),
-            );
-            return {
-              id: sec.id,
-              kind: 'SECTION' as const,
-              // The map paints each block in its category's colour, so a buyer can see where each
-              // price is. A mixed block shows the category most of its seats are in.
-              colorHex: main?.colorHex ?? null,
-              categoryName: main?.name ?? null,
-              name: sec.name,
-              shape: sec.shape ?? null,
-              labelX: sec.labelX,
-              labelY: sec.labelY,
-              tier: sec.tier,
-              rotationDeg: sec.rotationDeg,
-              availableCount: summary?.available ?? 0,
-              totalCount: summary?.total ?? 0,
-              priceMinorFrom: known.length > 0 ? Math.min(...known) : null,
-              priceMinorTo: known.length > 0 ? Math.max(...known) : null,
-            };
-          }),
+          // A block whose every seat is hidden for this event is not drawn at all.
+          ...seatMap.sections
+            .filter((sec) => summaries.has(sec.id))
+            .map((sec) => {
+              const summary = summaries.get(sec.id);
+              const prices = (summary?.categoryIds ?? []).map((id) => {
+                const category = seatMap.categories.find((c) => c.id === id);
+                return category ? priceFor(category.id, category.basePriceMinor) : null;
+              });
+              const known = prices.filter((p): p is number => p !== null);
+              const main = seatMap.categories.find(
+                (c) => c.id === dominantCategoryId(summary?.seatsByCategory),
+              );
+              return {
+                id: sec.id,
+                kind: 'SECTION' as const,
+                // The map paints each block in its category's colour, so a buyer can see where each
+                // price is. A mixed block shows the category most of its seats are in.
+                colorHex: main?.colorHex ?? null,
+                categoryName: main?.name ?? null,
+                name: sec.name,
+                shape: sec.shape ?? null,
+                labelX: sec.labelX,
+                labelY: sec.labelY,
+                tier: sec.tier,
+                rotationDeg: sec.rotationDeg,
+                curveDeg: sec.curveDeg,
+                arrangement: asArrangement(sec.arrangement),
+                soldWhole: sec.soldWhole,
+                availableCount: summary?.available ?? 0,
+                /*
+                Why a block has nothing to pick, in one word for the map: ON_SALE, SOLD_OUT
+                (somebody bought or is buying its seats) or CLOSED (the organizer took it off
+                sale for this event and nothing in it was sold).
+              */
+                state:
+                  (summary?.available ?? 0) > 0
+                    ? ('ON_SALE' as const)
+                    : (summary?.taken ?? 0) > 0
+                      ? ('SOLD_OUT' as const)
+                      : ('CLOSED' as const),
+                totalCount: summary?.total ?? 0,
+                priceMinorFrom: known.length > 0 ? Math.min(...known) : null,
+                priceMinorTo: known.length > 0 ? Math.max(...known) : null,
+              };
+            }),
           ...seatMap.zones.map((zone) => {
             const inventory = showZone.get(zone.id);
             const ticket = zoneTicketType.get(zone.id);
@@ -3152,6 +3236,18 @@ export class ShowsService {
     }
 
     const statusBySeat = new Map(session.showSeats.map((ss) => [ss.seatId, ss.status]));
+    /*
+      Seats the organizer hid for this event are not sent at all: not drawn, not counted, not
+      offered. A row or block with nothing left to show goes with them, so a concert with the
+      seats behind the stage hidden simply has no seats behind the stage.
+    */
+    const hidden = new Set(
+      session.showSeats
+        .filter((ss) => ss.overrideKind === 'HIDDEN' || ss.eventClosedKind === 'HIDDEN')
+        .map((ss) => ss.seatId),
+    );
+    const shown = (seat: { id: string; kind: string }) =>
+      seat.kind !== 'GAP' && !hidden.has(seat.id);
 
     /*
       The include above is conditional, so TypeScript sees a union: sections with rows, and
@@ -3162,6 +3258,7 @@ export class ShowsService {
     type DetailedSection = (typeof seatMap.sections)[number] & {
       rows: {
         label: string;
+        offsetHalf: number;
         seats: {
           id: string;
           label: string;
@@ -3178,19 +3275,39 @@ export class ShowsService {
       view: 'seats' as const,
       layoutKind: seatMap.layoutKind,
       focal,
+      landmarks: asLandmarks(seatMap.landmarks),
       categories,
       country: session.event?.venue?.country ?? null,
-      sections: (seatMap.sections as DetailedSection[]).map((s) => ({
-        // Newly exposed so the client can ask for one block by id and, on the way back,
-        // know which block it is looking at.
-        id: s.id,
-        name: s.name,
-        shape: s.shape ?? null,
-        tier: s.tier,
-        rotationDeg: s.rotationDeg,
-        rows: s.rows.map((r) => ({
-          label: r.label,
-          /*
+      sections: (seatMap.sections as DetailedSection[])
+        .map((s) => ({
+          ...s,
+          rows: s.rows.filter((r) => r.seats.some(shown)),
+        }))
+        .filter((s) => s.rows.length > 0)
+        .map((s) => ({
+          // Newly exposed so the client can ask for one block by id and, on the way back,
+          // know which block it is looking at.
+          id: s.id,
+          name: s.name,
+          shape: s.shape ?? null,
+          tier: s.tier,
+          rotationDeg: s.rotationDeg,
+          curveDeg: s.curveDeg,
+          arrangement: asArrangement(s.arrangement),
+          /* Each row is one box or table: picking a seat picks the row. Enforced on hold. */
+          soldWhole: s.soldWhole,
+          rows: s.rows.map((r) => {
+            /* A box with a sold seat is not on sale: its free seats are shown as unavailable. */
+            const partSold =
+              s.soldWhole && r.seats.some((seat) => statusBySeat.get(seat.id) === 'SOLD');
+            const statusOf = (id: string) => {
+              const status = statusBySeat.get(id) ?? 'AVAILABLE';
+              return partSold && status === 'AVAILABLE' ? 'BLOCKED' : status;
+            };
+            return {
+              label: r.label,
+              offsetHalf: r.offsetHalf,
+              /*
             Gaps are dropped and `kind` travels with everything else.
 
             Two separate failures were behind this. A GAP reached the customer as an ordinary
@@ -3201,18 +3318,17 @@ export class ShowsService {
             The organizer's own read has always returned `kind`. Only the customer was kept
             in the dark.
           */
-          seats: r.seats
-            .filter((seat) => seat.kind !== 'GAP')
-            .map((seat) => ({
-              id: seat.id,
-              label: seat.label,
-              colIndex: seat.colIndex,
-              categoryId: seat.seatCategoryId,
-              kind: seat.kind,
-              status: statusBySeat.get(seat.id) ?? 'AVAILABLE',
-            })),
+              seats: r.seats.filter(shown).map((seat) => ({
+                id: seat.id,
+                label: seat.label,
+                colIndex: seat.colIndex,
+                categoryId: seat.seatCategoryId,
+                kind: seat.kind,
+                status: statusOf(seat.id),
+              })),
+            };
+          }),
         })),
-      })),
     };
   }
 
@@ -3228,24 +3344,35 @@ export class ShowsService {
    */
   private async sectionAvailability(sessionId: string) {
     const rows = await this.prisma.$queryRaw<
-      { sectionId: string; status: string; seatCategoryId: string; count: bigint }[]
+      {
+        sectionId: string;
+        status: string;
+        seatCategoryId: string;
+        partSold: boolean;
+        count: bigint;
+      }[]
     >`
       SELECT r."sectionId"        AS "sectionId",
              ss."status"          AS "status",
              s."seatCategoryId"   AS "seatCategoryId",
+             (ss."status" = 'AVAILABLE' AND ${IN_PART_SOLD_UNIT}) AS "partSold",
              COUNT(*)             AS "count"
         FROM "ShowSeat" ss
         JOIN "Seat" s     ON s.id = ss."seatId"
         JOIN "SeatRow" r  ON r.id = s."rowId"
        WHERE ss."eventSessionId" = ${sessionId}
          AND s."kind" <> 'GAP'
-       GROUP BY 1, 2, 3
+         AND ss."overrideKind" IS DISTINCT FROM 'HIDDEN'
+         AND ss."eventClosedKind" IS DISTINCT FROM 'HIDDEN'
+       GROUP BY 1, 2, 3, 4
     `;
 
     const bySection = new Map<
       string,
       {
         available: number;
+        /** Sold or in somebody's checkout. */
+        taken: number;
         total: number;
         categoryIds: string[];
         seatsByCategory: Map<string, number>;
@@ -3254,6 +3381,7 @@ export class ShowsService {
     for (const row of rows) {
       const entry = bySection.get(row.sectionId) ?? {
         available: 0,
+        taken: 0,
         total: 0,
         categoryIds: [] as string[],
         seatsByCategory: new Map<string, number>(),
@@ -3266,7 +3394,9 @@ export class ShowsService {
       );
       // Only AVAILABLE counts as available. HELD is somebody mid-checkout and BLOCKED is an
       // operator decision; showing either as free is how two people reach for one seat.
-      if (row.status === 'AVAILABLE') entry.available += n;
+      // The free seats of a box with a sold seat are not on sale (whole-rows.ts).
+      if (row.status === 'AVAILABLE' && !row.partSold) entry.available += n;
+      if (row.status === 'SOLD' || row.status === 'HELD') entry.taken += n;
       if (!entry.categoryIds.includes(row.seatCategoryId)) {
         entry.categoryIds.push(row.seatCategoryId);
       }

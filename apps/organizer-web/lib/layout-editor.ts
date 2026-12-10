@@ -62,13 +62,22 @@ function clone(doc: LayoutDocument): LayoutDocument {
     categories: doc.categories.map((c) => ({ ...c })),
     sections: doc.sections.map((s) => ({ ...s, rows: s.rows.map((r) => ({ ...r })) })),
     zones: doc.zones.map((z) => ({ ...z })),
+    ...(doc.landmarks
+      ? { landmarks: doc.landmarks.map((l) => ({ ...l, shape: l.shape.map(([x, y]) => [x, y]) })) }
+      : {}),
   };
 }
 
-/** The seat's printed name, "C12". */
+/** The seat's printed name: "C12" in a row, "Table 4 seat 2" at a table, box or booth. */
 export function seatName(doc: LayoutDocument, ref: SeatRef): string {
-  const row = doc.sections[ref.s]?.rows[ref.r];
-  return row ? `${row.label}${seatLabelAt(row, ref.p)}` : '';
+  const section = doc.sections[ref.s];
+  const row = section?.rows[ref.r];
+  if (!row) return '';
+  const units: Record<string, string> = { TABLES: 'Table', BOXES: 'Box', BOOTHS: 'Booth' };
+  const unit = units[section.arrangement ?? 'ROWS'];
+  return unit
+    ? `${unit} ${row.label} seat ${seatLabelAt(row, ref.p)}`
+    : `${row.label}${seatLabelAt(row, ref.p)}`;
 }
 
 export function kindAt(doc: LayoutDocument, ref: SeatRef): LayoutSeatKind {
@@ -111,7 +120,11 @@ export function setKinds(
 
 /** The next seat number after a row's numbered seats. */
 function nextNumber(row: LayoutDocumentRow): number {
-  let max = row.kinds.length;
+  /*
+    Without its own numbers a row is numbered by position. With them (a row numbered around an
+    aisle) the position count overshoots by one per aisle, so only the numbers decide.
+  */
+  let max = row.labels ? 0 : row.kinds.length;
   for (const label of row.labels ?? []) {
     const n = Number(label);
     if (Number.isInteger(n) && n > max) max = n;

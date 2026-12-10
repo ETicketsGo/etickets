@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { BookingStatus } from '@eticketsgo/shared-types';
+import { BookingStatus, WHOLE_ROW_MAX_SEATS } from '@eticketsgo/shared-types';
 import { AppException, ErrorCodes } from '../common/errors';
 
 /**
@@ -139,10 +139,24 @@ export function aggregateTicketQuantities(
 export function assertOrderSize(
   ticketCount: number,
   limits: HoldLimits,
-  opts: { counterSale?: boolean; wantsCash: boolean },
+  opts: {
+    counterSale?: boolean;
+    wantsCash: boolean;
+    /**
+     * Set when the order is exactly one box, table or booth: its seat count. The organizer made
+     * that unit indivisible, so a party that books it at the venue must be able to take all of
+     * it. Only that one unit, and never more than a unit can hold: every other pay-at-venue
+     * limit (one per show, two overall, per address) is unchanged.
+     */
+    wholeUnitSeats?: number | null;
+  },
 ): void {
   if (opts.counterSale) return;
-  if (opts.wantsCash && limits.cashSeats > 0 && ticketCount > limits.cashSeats) {
+  const oneWholeUnit =
+    opts.wholeUnitSeats != null &&
+    opts.wholeUnitSeats === ticketCount &&
+    ticketCount <= WHOLE_ROW_MAX_SEATS;
+  if (opts.wantsCash && limits.cashSeats > 0 && ticketCount > limits.cashSeats && !oneWholeUnit) {
     throw new AppException(
       ErrorCodes.VALIDATION_FAILED,
       `You can reserve at most ${limits.cashSeats} tickets to pay at the venue. Pay online to book more.`,

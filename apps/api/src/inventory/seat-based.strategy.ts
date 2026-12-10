@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { InventoryStrategyKind } from '@eticketsgo/shared-types';
 import { AppException, ErrorCodes } from '../common/errors';
+import { availableSeatsByTicketType, canQueryRaw } from './seated-availability';
 import {
   availableUnits,
   type InventoryStrategy,
@@ -10,6 +11,8 @@ import {
   type ReserveContext,
   type TicketIssueSpec,
 } from './inventory-strategy.interface';
+import { freeSeatSet } from '../shows/free-seat';
+import { assertWholeRows } from './whole-rows';
 
 /**
  * Seat-based inventory for movies (and any reserved-seating experience). The
@@ -64,6 +67,11 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
         'Select at least one seat.',
         HttpStatus.BAD_REQUEST,
       );
+    }
+
+    // A box, table or booth is taken whole or not at all.
+    if (seatIds.length > 0 && canQueryRaw(tx)) {
+      await assertWholeRows(tx, ctx.eventSessionId, seatIds);
     }
 
     // Atomic, double-book-proof hold: only AVAILABLE seats flip to HELD.
@@ -226,7 +234,7 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
   async release(tx: Prisma.TransactionClient, ctx: ReserveContext): Promise<void> {
     await tx.$executeRaw`
       UPDATE "ShowSeat"
-      SET "status" = 'AVAILABLE', "holdBookingId" = NULL, "holdExpiresAt" = NULL, "updatedAt" = NOW()
+      SET ${freeSeatSet()}
       WHERE "holdBookingId" = ${ctx.bookingId} AND "status" = 'HELD'
     `;
     const zoneTicketTypes = tx.ticketType
@@ -270,7 +278,7 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
     if (seatIds.length > 0) {
       await tx.$executeRaw`
         UPDATE "ShowSeat"
-        SET "status" = 'AVAILABLE', "holdBookingId" = NULL, "holdExpiresAt" = NULL, "updatedAt" = NOW()
+        SET ${freeSeatSet()}
         WHERE "eventSessionId" = ${ctx.eventSessionId}
           AND "seatId" IN (${Prisma.join(seatIds)})
           AND "status" = 'SOLD'
@@ -324,6 +332,14 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
     for (const id of ticketTypeIds) map.set(id, 0);
     for (const r of rows) {
       map.set(r.ticketTypeId, availableUnits(r.quantityTotal, r.quantitySold, r.quantityHeld));
+    }
+    /*
+      Seats, not counters, for the types that sell seats: a house, closed or hidden seat is
+      off sale without being sold, which the counters cannot see. Standing zones keep theirs.
+    */
+    if (canQueryRaw(client)) {
+      const seats = await availableSeatsByTicketType(client, ticketTypeIds);
+      for (const [id, n] of seats) map.set(id, n);
     }
     return map;
   }

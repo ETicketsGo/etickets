@@ -88,8 +88,44 @@ export interface LayoutDocumentCategory {
   regulatoryClass: string | null;
 }
 
+/** What a landmark on the plan is. None of them is sold or counted. */
+export const LANDMARK_KINDS = [
+  'ENTRANCE',
+  'EXIT',
+  'WALKWAY',
+  'STAIRS',
+  'STAGE',
+  'BAR',
+  'TOILETS',
+  'OTHER',
+] as const;
+export type LandmarkKind = (typeof LANDMARK_KINDS)[number];
+
+/** How a block is drawn: rows of seats, or tables, boxes or booths (one per row). */
+export const SECTION_ARRANGEMENTS = ['ROWS', 'TABLES', 'BOXES', 'BOOTHS'] as const;
+export type SectionArrangement = (typeof SECTION_ARRANGEMENTS)[number];
+
+/**
+ * A row sold whole (a box, a table) must fit in one order: a seat ticket type sells at most 10
+ * per order (maxPerOrder) and the storefront picks at most 10 seats.
+ */
+export const WHOLE_ROW_MAX_SEATS = 10;
+
+/** A staggered row moves at most this many half seats either way. */
+export const ROW_OFFSET_MAX_HALVES = 4;
+
+export interface LayoutDocumentLandmark {
+  kind: LandmarkKind;
+  label: string;
+  shape: [number, number][];
+  labelX?: number | null;
+  labelY?: number | null;
+}
+
 export interface LayoutDocumentRow {
   label: string;
+  /** Sideways shift of the row in half seats, for staggered rows. Drawing only. */
+  offsetHalf?: number;
   /** One letter per position, front of the row first. See SEAT_KIND_CODE. */
   kinds: string;
   /** Seat numbers, only when they are not simply 1, 2, 3, ... by position. */
@@ -111,6 +147,12 @@ export interface LayoutDocumentSection {
   labelY: number | null;
   tier: string | null;
   rotationDeg: number;
+  /** Degrees of arc the rows bend through (0 = straight). Drawing only. */
+  curveDeg?: number;
+  /** ROWS unless the block is tables, boxes or booths (each row is one of them). */
+  arrangement?: SectionArrangement;
+  /** Each row is sold as one unit: a buyer takes every open seat of the row or none. */
+  soldWhole?: boolean;
   rows: LayoutDocumentRow[];
 }
 
@@ -128,6 +170,8 @@ export interface LayoutDocument {
   categories: LayoutDocumentCategory[];
   sections: LayoutDocumentSection[];
   zones: LayoutDocumentZone[];
+  /** Entrances, exits, walkways, the stage: drawn, never sold. */
+  landmarks?: LayoutDocumentLandmark[];
 }
 
 /** The seat number at a position of a row. */

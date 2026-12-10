@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, Footprints, MapPin, Pencil, PencilRuler } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   api,
   Badge,
@@ -42,7 +42,13 @@ import {
   type VenueTemplateKey,
 } from '@eticketsgo/shared-types';
 import { LayoutTemplateGallery } from '@/components/layout-template-gallery';
+import {
+  QuickSeatingSetup,
+  type QuickSeatingSubmit,
+} from '@/components/create-event/quick-seating-setup';
+import { publishQuickSeating, type QuickDraftMemo } from '@/lib/quick-seating-save';
 import { SeatCountSummary } from '@/components/seat-count-summary';
+import { CopyLayoutDialog } from '@/components/copy-layout-dialog';
 import { LayoutSizeChoice, defaultSizeMode } from '@/components/layout-size-choice';
 import { priceToMinor, venueCurrency } from '../../venue-spaces';
 
@@ -139,6 +145,8 @@ export default function SpacePage() {
   /** How many seats to build: exactly the planned number, or the nearest full rows. */
   const [newSize, setNewSize] = useState<LayoutTemplateFitMode | null>(null);
   const [editing, setEditing] = useState(false);
+  /** The layout being copied to another space. */
+  const [copying, setCopying] = useState<SeatLayoutSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const openCreate = () => {
@@ -150,6 +158,22 @@ export default function SpacePage() {
     setNewName('');
     setCreating(true);
   };
+
+  /* The quick box: build and publish in one press. Safe to press again after a failure. */
+  const quickDraft = useRef<QuickDraftMemo['current']>(null);
+  const quick = useMutation({
+    mutationFn: ({ plan, levels }: QuickSeatingSubmit) =>
+      publishQuickSeating(screenId, plan, levels, quickDraft),
+    onSuccess: (made, { plan }) => {
+      refresh();
+      toast.push(
+        made
+          ? `Seating published: ${plan.seats.toLocaleString()} seats.`
+          : 'This space already has a published seat layout, so nothing new was made.',
+        made ? 'success' : 'info',
+      );
+    },
+  });
 
   const run = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -456,6 +480,42 @@ export default function SpacePage() {
               message={errorMessage(layoutsQ.error)}
               onRetry={() => void layoutsQ.refetch()}
             />
+          ) : layouts.length === 0 && canDraw ? (
+            /*
+              A hall of rows - most new spaces - is set up right here, in the same box as the
+              event wizard, and published in one press. The gallery of venue shapes and the
+              hand-drawn grid stay one click away for rooms that are not rows.
+            */
+            <div className="space-y-3">
+              <QuickSeatingSetup
+                venueName={space.name}
+                defaultSeats={space.capacity ?? null}
+                currencySymbol={currency?.symbol ?? ''}
+                busy={quick.isPending}
+                error={quick.isError ? errorMessage(quick.error) : null}
+                askHallName={false}
+                submitLabel="Create and publish seating"
+                onCreate={(input) => quick.mutate(input)}
+              />
+              <p className="text-brand-meta text-text-secondary">
+                Not rows of seats?{' '}
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="font-medium text-action-primary underline-offset-2 hover:underline"
+                >
+                  Start from a venue shape
+                </button>{' '}
+                (theatre with circle and balcony, amphitheatre, arena, in the round) or{' '}
+                <Link
+                  href={`${base}/seatmap`}
+                  className="font-medium text-action-primary underline-offset-2 hover:underline"
+                >
+                  draw the rows yourself
+                </Link>
+                .
+              </p>
+            </div>
           ) : layouts.length === 0 ? (
             <EmptyState
               title="No seat layout yet"
@@ -547,6 +607,14 @@ export default function SpacePage() {
                         >
                           Clone
                         </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={run.isPending}
+                          aria-label={`Copy version ${l.version} to another space`}
+                          onClick={() => setCopying(l)}
+                        >
+                          Copy to another space
+                        </Button>
                         {l.status === 'DRAFT' ? (
                           <Button
                             variant="outline"
@@ -614,6 +682,16 @@ export default function SpacePage() {
         <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
           {error}
         </p>
+      ) : null}
+
+      {copying && space ? (
+        <CopyLayoutDialog
+          layoutId={copying.id}
+          layoutName={copying.name ?? 'this layout'}
+          organizationId={space.organizationId}
+          fromScreenId={screenId}
+          onClose={() => setCopying(null)}
+        />
       ) : null}
 
       {editing ? (

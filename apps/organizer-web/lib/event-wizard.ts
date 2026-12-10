@@ -85,7 +85,7 @@ export const WIZARD_STEPS: readonly WizardStep[] = [
       'Needed: free, paid or reserved seating. Free and paid need at least one ticket with a name and a quantity.',
     tips: [
       'Quantity is how many you sell, not how many the venue holds.',
-      'Reserved seating needs a published seat map at the venue. Its seat categories set the prices.',
+      'Reserved seating: set up the seats right here, or use a seat map the venue already has. Its price levels set the prices.',
       'Free events have no checkout and no fees.',
     ],
   },
@@ -393,6 +393,10 @@ export function validateStep(stepId: WizardStepId, a: WizardAnswers): FieldError
   if (stepId === 'tickets') {
     if (!a.admission) {
       e.admission = 'Choose how people get in: free, paid or reserved seating.';
+    } else if (a.admission === 'seated' && a.venueSeatMaps?.length === 0) {
+      // Nothing to choose yet: the seating box on this step is where the seats are made.
+      e.admission =
+        'Set up the seats first: fill in the seating box below and press Create seating.';
     } else if (a.admission === 'seated') {
       a.sessions.forEach((s, i) => {
         if (!s.screenId || !s.seatMapId) e[`s${i}Seat`] = 'Choose a seat map.';

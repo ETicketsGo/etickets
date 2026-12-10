@@ -137,24 +137,56 @@ export const updateScreenSchema = createScreenSchema.partial().extend({
 });
 export type UpdateScreenInput = z.infer<typeof updateScreenSchema>;
 
+/**
+ * Block names are unique in a layout and row labels unique in a block. Per-event seat
+ * availability and its summary address blocks and rows by name, so two "Balcony" blocks would
+ * be closed together and counted as one. The layout editor's document checks the same.
+ */
+function uniqueBlocksAndRows(
+  sections: { name: string; rowLabels: string[] }[],
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  sections.forEach((s, i) => {
+    const key = s.name.trim().toLowerCase();
+    if (seen.has(key)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Two sections are called "${s.name}". Give each its own name.`,
+        path: ['sections', i, 'name'],
+      });
+    }
+    seen.add(key);
+    const rows = s.rowLabels.map((r) => r.trim());
+    if (new Set(rows).size !== rows.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Section ${s.name} has two rows with the same label.`,
+        path: ['sections', i, 'rowLabels'],
+      });
+    }
+  });
+}
+
 /** Generate a screen's seat map from a compact section spec. Each section maps to
  *  one price category with a set of rows, each holding `seatsPerRow` seats. */
-export const generateSeatMapSchema = z.object({
-  name: z.string().trim().max(120).optional(),
-  sections: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(80),
-        categoryName: z.string().trim().min(1).max(60),
-        colorHex: z
-          .string()
-          .trim()
-          .regex(/^#([0-9a-fA-F]{6})$/)
-          .optional(),
-        basePriceMinor: z.number().int().min(0),
-        rowLabels: z.array(z.string().trim().min(1).max(4)).min(1).max(40),
-        seatsPerRow: z.number().int().min(1).max(60),
-        /*
+export const generateSeatMapSchema = z
+  .object({
+    name: z.string().trim().max(120).optional(),
+    sections: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(80),
+          categoryName: z.string().trim().min(1).max(60),
+          colorHex: z
+            .string()
+            .trim()
+            .regex(/^#([0-9a-fA-F]{6})$/)
+            .optional(),
+          basePriceMinor: z.number().int().min(0),
+          rowLabels: z.array(z.string().trim().min(1).max(4)).min(1).max(40),
+          seatsPerRow: z.number().int().min(1).max(60),
+          /*
           Seats in this section that are not ordinary seats.
 
           The Seat model has always carried a `kind` — SEAT | GAP | WHEELCHAIR | COMPANION —
@@ -169,21 +201,22 @@ export const generateSeatMapSchema = z.object({
           Positions are 1-based and refer to the seat number within the row, so they line up
           with what is printed on the seat.
         */
-        seatKinds: z
-          .array(
-            z.object({
-              rowLabel: z.string().trim().min(1).max(4),
-              seats: z.array(z.number().int().min(1)).min(1).max(500),
-              kind: z.enum(['WHEELCHAIR', 'COMPANION', 'GAP']),
-            }),
-          )
-          .max(200)
-          .optional(),
-      }),
-    )
-    .min(1)
-    .max(20),
-});
+          seatKinds: z
+            .array(
+              z.object({
+                rowLabel: z.string().trim().min(1).max(4),
+                seats: z.array(z.number().int().min(1)).min(1).max(500),
+                kind: z.enum(['WHEELCHAIR', 'COMPANION', 'GAP']),
+              }),
+            )
+            .max(200)
+            .optional(),
+        }),
+      )
+      .min(1)
+      .max(20),
+  })
+  .superRefine((v, ctx) => uniqueBlocksAndRows(v.sections, ctx));
 export type GenerateSeatMapInput = z.infer<typeof generateSeatMapSchema>;
 
 export const scheduleShowSchema = z
@@ -376,6 +409,11 @@ export type UpdateShowPricingInput = z.infer<typeof updateShowPricingSchema>;
 /** Clone an existing layout version into a new editable draft. */
 export const cloneSeatLayoutSchema = z.object({
   name: z.string().trim().max(120).optional(),
+  /**
+   * Copy into another space of the same organization (a second hall built the same, a touring
+   * set). Omitted: a new draft version in the layout's own space.
+   */
+  targetScreenId: z.string().trim().min(1).max(40).optional(),
 });
 export type CloneSeatLayoutInput = z.infer<typeof cloneSeatLayoutSchema>;
 
@@ -386,35 +424,37 @@ export type CloneSeatLayoutInput = z.infer<typeof cloneSeatLayoutSchema>;
  * geometry only make sense together — and merging partial edits into one is how a row ends
  * up referencing a category that the same request deleted.
  */
-export const updateSeatLayoutSchema = z.object({
-  name: z.string().trim().max(120).optional(),
-  sections: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(80),
-        categoryName: z.string().trim().min(1).max(60),
-        colorHex: z
-          .string()
-          .trim()
-          .regex(/^#([0-9a-fA-F]{6})$/)
-          .optional(),
-        basePriceMinor: z.number().int().min(0),
-        rowLabels: z.array(z.string().trim().min(1).max(4)).min(1).max(40),
-        seatsPerRow: z.number().int().min(1).max(60),
-        /**
-         * Per-seat kind overrides, keyed "<row><col>" e.g. "A3". Absent seats are SEAT.
-         * This is how a wheelchair bay or an aisle gap is expressed without inventing a
-         * second, richer seat-map format that the generator cannot produce.
-         */
-        seatKinds: z
-          .record(z.enum(['SEAT', 'GAP', 'WHEELCHAIR', 'COMPANION']))
-          .refine((r) => Object.keys(r).length <= 5000, { message: 'At most 5000 entries.' })
-          .optional(),
-      }),
-    )
-    .min(1)
-    .max(20),
-});
+export const updateSeatLayoutSchema = z
+  .object({
+    name: z.string().trim().max(120).optional(),
+    sections: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(80),
+          categoryName: z.string().trim().min(1).max(60),
+          colorHex: z
+            .string()
+            .trim()
+            .regex(/^#([0-9a-fA-F]{6})$/)
+            .optional(),
+          basePriceMinor: z.number().int().min(0),
+          rowLabels: z.array(z.string().trim().min(1).max(4)).min(1).max(40),
+          seatsPerRow: z.number().int().min(1).max(60),
+          /**
+           * Per-seat kind overrides, keyed "<row><col>" e.g. "A3". Absent seats are SEAT.
+           * This is how a wheelchair bay or an aisle gap is expressed without inventing a
+           * second, richer seat-map format that the generator cannot produce.
+           */
+          seatKinds: z
+            .record(z.enum(['SEAT', 'GAP', 'WHEELCHAIR', 'COMPANION']))
+            .refine((r) => Object.keys(r).length <= 5000, { message: 'At most 5000 entries.' })
+            .optional(),
+        }),
+      )
+      .min(1)
+      .max(20),
+  })
+  .superRefine((v, ctx) => uniqueBlocksAndRows(v.sections, ctx));
 export type UpdateSeatLayoutInput = z.infer<typeof updateSeatLayoutSchema>;
 
 /**
@@ -483,6 +523,8 @@ export const seatOverrideKindSchema = z.enum([
   'VIP',
   'COMPANION',
   'EMERGENCY',
+  'CLOSED',
+  'HIDDEN',
 ]);
 
 /**
@@ -513,3 +555,43 @@ export const releaseSeatsSchema = z.object({
   force: z.boolean().optional(),
 });
 export type ReleaseSeatsInput = z.infer<typeof releaseSeatsSchema>;
+
+/**
+ * Open, close or hide seats for one event, without touching the venue's layout.
+ *
+ * Seats are named by section, row and number rather than by id so one request covers every
+ * date of the event even where dates use different versions of the same layout. Seats that are
+ * sold or in a checkout are never changed; other operator blocks (house, maintenance,
+ * emergency) are left as they are.
+ */
+const nameText = z.string().trim().min(1).max(80);
+const labelText = z.string().trim().min(1).max(8);
+export const eventSeatAvailabilitySchema = z.object({
+  /** Dates to change. Left out: every upcoming date of the event that has reserved seating. */
+  sessionIds: z.array(z.string().cuid()).min(1).max(500).optional(),
+  action: z.enum(['OPEN', 'CLOSE', 'HIDE']),
+  target: z
+    .object({
+      everything: z.boolean().optional(),
+      sections: z.array(nameText).max(400).optional(),
+      rows: z
+        .array(z.object({ section: nameText, row: labelText }))
+        .max(2000)
+        .optional(),
+      seats: z
+        .array(z.object({ section: nameText, row: labelText, seat: labelText }))
+        .max(5000)
+        .optional(),
+      /** Every restricted-view seat (a pillar, the side of the stage). */
+      restrictedView: z.boolean().optional(),
+    })
+    .refine(
+      (t) =>
+        t.everything ||
+        t.restrictedView ||
+        (t.sections?.length ?? 0) + (t.rows?.length ?? 0) + (t.seats?.length ?? 0) > 0,
+      { message: 'Choose the sections, rows or seats to change.' },
+    ),
+  reason: z.string().trim().max(300).optional(),
+});
+export type EventSeatAvailabilityInput = z.infer<typeof eventSeatAvailabilitySchema>;

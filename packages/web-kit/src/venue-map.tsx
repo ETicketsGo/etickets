@@ -2,10 +2,19 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { Minus, Plus, ScanLine } from 'lucide-react';
-import type { VenueFocalPoint, VenuePoint, VenueSectionSummary } from './api';
+import { Minus, Plus, RotateCw, ScanLine } from 'lucide-react';
+import type {
+  VenueFocalPoint,
+  VenueLandmark,
+  VenueLandmarkKind,
+  VenuePoint,
+  VenueSectionSummary,
+} from './api';
+import { LandmarkKey, LandmarkLayer, drawableLandmarks } from './venue-landmarks';
 import { SEAT_MAP_LOOK, type BuyerSeatMapAppearance } from './buyer-seat-map';
 import { isDarkFill, readableTextOn } from './colour-contrast';
+import { fitLabel, type Pt } from './venue-map-labels';
+import { rotateVenue } from './venue-rotation';
 import {
   FULL_CANVAS,
   MAX_ZOOM,
@@ -81,6 +90,8 @@ const toPoints = (shape: VenuePoint[]) => shape.map(([x, y]) => `${x},${y}`).joi
 export interface VenueMapProps {
   focal: VenueFocalPoint;
   sections: VenueSectionSummary[];
+  /** Entrances, exits, walkways and the like: drawn quietly under the blocks, never chosen. */
+  landmarks?: VenueLandmark[];
   onSelect: (sectionId: string) => void;
   /** Renders a price as text. Injected so the map does not need to know about currency. */
   formatPrice: (minor: number) => string;
@@ -121,6 +132,8 @@ export interface VenueMapProps {
   labels?: VenueMapLabels;
   /** `stage` on the storefront's brand layer, for the zoom buttons; `classic` everywhere else. */
   appearance?: BuyerSeatMapAppearance;
+  /** Quarter turns clockwise the plan starts turned by (the buyer's button changes it). */
+  initialTurns?: number;
 }
 
 export interface VenueMapDrawing {
@@ -142,6 +155,8 @@ export interface VenueMapLabels {
   zoomIn: string;
   zoomOut: string;
   zoomReset: string;
+  /** The button that turns the plan a quarter turn. Optional; English by default. */
+  rotate?: string;
   /** Under the zoom buttons: how to zoom and move around. */
   zoomHint: string;
   /** In the editor: how to move a block. */
@@ -153,6 +168,11 @@ export interface VenueMapLabels {
   standing: string;
   keyAlmostFull: string;
   keySoldOut: string;
+  /** Optional names of landmark kinds in the key; English by default. */
+  landmarkKinds?: Partial<Record<VenueLandmarkKind, string>>;
+  /** Optional words for a block the organizer closed for this event. */
+  notAvailable?: string;
+  keyNotAvailable?: string;
   listLead: string;
   priceFrom: (price: string) => string;
   unplacedLead: string;
@@ -173,6 +193,7 @@ export const VENUE_MAP_LABELS_EN: VenueMapLabels = {
   zoomIn: 'Enlarge the map',
   zoomOut: 'Make the map smaller',
   zoomReset: 'Show the whole map',
+  rotate: 'Rotate the map a quarter turn',
   zoomHint: 'Pinch or use + to zoom. Drag to move around.',
   moveHint: 'Drag a block to move it, or choose it and use the arrow keys.',
   mapLabel: (focal) => `Venue map. Choose where to sit, facing the ${focal.toLowerCase()}.`,
@@ -222,7 +243,8 @@ type Gesture =
 type Fill = 'plenty' | 'few' | 'none';
 
 function fillFor(section: VenueSectionSummary): Fill {
-  if (section.availableCount === 0) return 'none';
+  if (section.state === 'CLOSED' || section.state === 'SOLD_OUT' || section.availableCount === 0)
+    return 'none';
   // Under a tenth left is "few". Anything finer would be a distinction nobody acts on.
   return section.availableCount / Math.max(1, section.totalCount) < 0.1 ? 'few' : 'plenty';
 }
@@ -234,19 +256,59 @@ const SOLD_OUT_FILL = '#E2E8F0';
 const HEX = /^#[0-9a-f]{6}$/i;
 
 /** The colour a block is drawn in, and the text colour that reads on it. */
-function paintFor(section: VenueSectionSummary, fill: Fill): { fill: string; text: string } {
-  const base =
+function paintFor(
+  section: VenueSectionSummary,
+  fill: Fill,
+): { fill: string; text: string; edge: string } {
+  const raw =
     fill === 'none'
       ? SOLD_OUT_FILL
       : section.colorHex && HEX.test(section.colorHex)
         ? section.colorHex
         : NEUTRAL_FILL;
-  return { fill: base, text: readableTextOn(base) };
+  // Softer than the raw category colour: a fifth towards white. Sold out is already pale.
+  const base = fill === 'none' ? raw : mixHex(raw, '#FFFFFF', 0.2);
+  return { fill: base, text: readableTextOn(base), edge: mixHex(raw, '#0F172A', 0.3) };
+}
+
+/** `a` moved `t` of the way towards `b`; both #rrggbb. */
+function mixHex(a: string, b: string, t: number): string {
+  const ch = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2]
+    .map((i) =>
+      Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
+
+/** An outline with softly rounded corners: a quadratic bend at each vertex, radius `r` at most. */
+function roundedPath(points: VenuePoint[], r: number): string {
+  const n = points.length;
+  const dist = (a: VenuePoint, b: VenuePoint) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const along = (from: VenuePoint, to: VenuePoint, d: number): VenuePoint => {
+    const len = dist(from, to) || 1;
+    return [from[0] + ((to[0] - from[0]) * d) / len, from[1] + ((to[1] - from[1]) * d) / len];
+  };
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i + n - 1) % n];
+    const cur = points[i];
+    const next = points[(i + 1) % n];
+    const d = Math.min(r, dist(prev, cur) / 2.2, dist(cur, next) / 2.2);
+    const a = along(cur, prev, d);
+    const b = along(cur, next, d);
+    parts.push(`${i === 0 ? 'M' : 'L'}${round1(a[0])},${round1(a[1])}`);
+    parts.push(`Q${cur[0]},${cur[1]} ${round1(b[0])},${round1(b[1])}`);
+  }
+  return `${parts.join('')}Z`;
 }
 
 export function VenueMap({
-  focal,
-  sections,
+  focal: focalAsSent,
+  sections: sectionsAsSent,
+  landmarks: landmarksAsSent,
   onSelect,
   formatPrice,
   pendingSectionId,
@@ -258,7 +320,25 @@ export function VenueMap({
   draw,
   labels = VENUE_MAP_LABELS_EN,
   appearance = 'classic',
+  initialTurns = 0,
 }: VenueMapProps) {
+  /*
+    A buyer may turn the plan a quarter turn at a time. Only where nothing is drawn or moved on
+    it: the designer's blocks are placed in the venue's own orientation. The outlines are turned
+    before anything else is worked out, so the frame, the labels and every tap all follow the
+    plan as it is shown, and the ids a tap reports are the blocks'.
+  */
+  const [turns, setTurns] = useState(initialTurns);
+  const rotatable = !draw && !onMoveBlock;
+  const shownTurns = rotatable ? turns : 0;
+  const { focal, sections, landmarks } = useMemo(
+    () =>
+      rotateVenue(
+        { focal: focalAsSent, sections: sectionsAsSent, landmarks: landmarksAsSent },
+        shownTurns,
+      ),
+    [focalAsSent, sectionsAsSent, landmarksAsSent, shownTurns],
+  );
   /*
     Sections with no outline still have to be reachable.
 
@@ -275,6 +355,7 @@ export function VenueMap({
     [sections],
   );
 
+  const landmarkList = useMemo(() => drawableLandmarks(landmarks), [landmarks]);
   const svgRef = useRef<SVGSVGElement>(null);
   // Pattern ids must be unique per map: one page can show two maps.
   const uid = useId().replace(/:/g, '');
@@ -289,12 +370,14 @@ export function VenueMap({
     return [...seen.entries()];
   }, [sections]);
   const [narrow, setNarrow] = useState(false);
+  const [svgWidth, setSvgWidth] = useState(800);
   useEffect(() => {
     const el = svgRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(([entry]) =>
-      setNarrow(entry.contentRect.width < NARROW_MAP_PX),
-    );
+    const observer = new ResizeObserver(([entry]) => {
+      setNarrow(entry.contentRect.width < NARROW_MAP_PX);
+      if (entry.contentRect.width > 0) setSvgWidth(entry.contentRect.width);
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -306,9 +389,10 @@ export function VenueMap({
         ? FULL_CANVAS
         : frameAround([
             ...drawable.map((s) => s.shape as VenuePoint[]),
+            ...landmarkList.map((l) => l.shape),
             ...(focal.shape && focal.shape.length >= 3 ? [focal.shape] : []),
           ]),
-    [frame, drawable, focal.shape],
+    [frame, drawable, landmarkList, focal.shape],
   );
   const frameRef = useRef(frameBox);
   frameRef.current = frameBox;
@@ -542,6 +626,23 @@ export function VenueMap({
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 text-brand-meta text-text-muted">{hint}</p>
         <div className="flex shrink-0 items-center gap-1" data-testid="venue-map-zoom">
+          {rotatable ? (
+            <button
+              type="button"
+              aria-label={labels.rotate ?? VENUE_MAP_LABELS_EN.rotate}
+              title={labels.rotate ?? VENUE_MAP_LABELS_EN.rotate}
+              data-testid="venue-map-rotate"
+              data-turns={shownTurns}
+              onClick={() => {
+                setTurns((t) => (t + 1) % 4);
+                // The old zoom and place mean nothing on a turned plan: show the whole of it.
+                setView(null);
+              }}
+              className={look.zoom}
+            >
+              <RotateCw className="h-4 w-4" aria-hidden />
+            </button>
+          ) : null}
           {(
             [
               {
@@ -592,6 +693,7 @@ export function VenueMap({
           touchAction: zoomed || draw ? 'none' : 'pan-y',
         }}
         data-zoom={current.scale.toFixed(2)}
+        data-turns={shownTurns}
         data-drawing={draw ? 'true' : undefined}
         role="group"
         aria-label={labels.mapLabel(focal.label)}
@@ -660,6 +762,11 @@ export function VenueMap({
           </pattern>
         </defs>
 
+        {/* Under the blocks: a landmark never covers a block's name. */}
+        {landmarkList.length > 0 ? (
+          <LandmarkLayer landmarks={landmarkList} pxPerUnit={svgWidth / box.w} />
+        ) : null}
+
         {/* The chosen block last, so its outline is drawn over its neighbours'. */}
         {[...drawable]
           .sort((a, b) => Number(a.id === activeSectionId) - Number(b.id === activeSectionId))
@@ -671,12 +778,19 @@ export function VenueMap({
             const chosen = activeSectionId === section.id || pendingSectionId === section.id;
             // With a block chosen, the others step back so the choice is unmistakable.
             const dimmed = !!activeSectionId && !chosen;
-            const points = toPoints(section.shape as VenuePoint[]);
+            const outline = roundedPath(section.shape as VenuePoint[], 6);
             const [cx, cy] =
               section.labelX !== null && section.labelY !== null
                 ? [section.labelX, section.labelY]
                 : centroidOf(section.shape as VenuePoint[]);
-            const note = soldOut ? labels.soldOut : fill === 'few' ? labels.almostFull : null;
+            const closed = section.state === 'CLOSED';
+            const note = closed
+              ? (labels.notAvailable ?? 'Not available')
+              : soldOut
+                ? labels.soldOut
+                : fill === 'few'
+                  ? labels.almostFull
+                  : null;
             const second = note
               ? note
               : standingZone
@@ -684,6 +798,16 @@ export function VenueMap({
                 : section.priceMinorFrom !== null
                   ? formatPrice(section.priceMinorFrom)
                   : null;
+            // Legible at any zoom: at least ~9px on screen, so a zoomed-in block holds more text.
+            const pxPerUnit = svgWidth / box.w;
+            const fit = fitLabel({
+              poly: section.shape as Pt[],
+              at: [cx, cy],
+              name: section.name,
+              second,
+              minSize: Math.max(5, 9 / pxPerUnit),
+            });
+            const tip = describe(section, formatPrice, labels);
             const movable = !!onMoveBlock && !standingZone && !draw;
             const moving = drag?.id === section.id ? drag : null;
             return (
@@ -695,8 +819,9 @@ export function VenueMap({
                   moving ? `translate(${round1(moving.dx)} ${round1(moving.dy)})` : undefined
                 }
               >
-                <polygon
-                  points={points}
+                <title>{tip}</title>
+                <path
+                  d={outline}
                   data-section-id={section.id}
                   // A block that moves takes the finger itself, so dragging it never scrolls the page.
                   style={movable ? { touchAction: 'none' } : undefined}
@@ -706,10 +831,12 @@ export function VenueMap({
                     the label keeps full contrast on a halo of the block's full colour.
                   */
                   fillOpacity={dimmed ? 0.4 : 1}
-                  strokeWidth={chosen ? 8 : 3}
+                  stroke={chosen ? undefined : paint.edge}
+                  strokeWidth={chosen ? 8 : 1}
                   strokeLinejoin="round"
-                  className={`${moving ? '' : 'transition-all'} ${
-                    chosen ? 'stroke-text-primary' : 'stroke-background-surface'
+                  vectorEffect={chosen ? undefined : 'non-scaling-stroke'}
+                  className={`${moving ? '' : 'transition-[fill,fill-opacity,stroke,stroke-width]'} ${
+                    chosen ? 'stroke-text-primary' : ''
                   } ${
                     soldOut
                       ? 'cursor-not-allowed'
@@ -717,7 +844,7 @@ export function VenueMap({
                         ? 'cursor-crosshair'
                         : movable
                           ? 'cursor-move hover:brightness-110'
-                          : 'cursor-pointer hover:brightness-110'
+                          : 'cursor-pointer hover:brightness-105 hover:[stroke-width:3px]'
                   }`}
                   aria-pressed={
                     soldOut || standingZone || activeSectionId === undefined
@@ -753,8 +880,8 @@ export function VenueMap({
                   }
                 />
                 {fill !== 'plenty' ? (
-                  <polygon
-                    points={points}
+                  <path
+                    d={outline}
                     aria-hidden
                     className="pointer-events-none"
                     opacity={dimmed ? 0.4 : 1}
@@ -765,34 +892,31 @@ export function VenueMap({
                     }
                   />
                 ) : null}
-                <text
-                  x={cx}
-                  y={cy}
-                  textAnchor="middle"
-                  fill={paint.text}
-                  // A halo in the block's own colour, so stripes never run through the letters.
-                  stroke={paint.fill}
-                  strokeWidth={6}
-                  paintOrder="stroke"
-                  className="pointer-events-none text-[22px] font-bold"
-                >
-                  {section.name}
-                </text>
-                {second ? (
+                {fit.lines.map((line) => (
                   <text
+                    key={line.role}
                     x={cx}
-                    y={cy + 24}
+                    y={
+                      fit.lines.length === 1
+                        ? cy + line.size * 0.35
+                        : line.role === 'name'
+                          ? cy - fit.lines[0].size * 0.2
+                          : cy + fit.lines[0].size * 0.85
+                    }
                     textAnchor="middle"
                     fill={paint.text}
                     // A halo in the block's own colour, so stripes never run through the letters.
                     stroke={paint.fill}
-                    strokeWidth={6}
+                    strokeWidth={4}
                     paintOrder="stroke"
-                    className="pointer-events-none text-[18px] font-semibold"
+                    fontSize={round1(line.size)}
+                    fontWeight={line.role === 'name' ? 700 : 600}
+                    className="pointer-events-none"
+                    data-label={line.role}
                   >
-                    {second}
+                    {line.text}
                   </text>
-                ) : null}
+                ))}
               </g>
             );
           })}
@@ -842,7 +966,7 @@ export function VenueMap({
         ) : null}
       </svg>
 
-      {categoryKey.length > 0 || availabilityLegend ? (
+      {categoryKey.length > 0 || availabilityLegend || landmarkList.length > 0 ? (
         <div
           className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-brand-meta text-text-secondary"
           data-testid="venue-map-key"
@@ -857,6 +981,7 @@ export function VenueMap({
               {name}
             </span>
           ))}
+          <LandmarkKey landmarks={landmarkList} names={labels.landmarkKinds} />
           {availabilityLegend ? (
             <>
               <span className="flex items-center gap-1.5">
@@ -871,9 +996,15 @@ export function VenueMap({
                 {labels.keyAlmostFull}
               </span>
               <LegendSwatch
-                className="border border-border bg-[#E2E8F0]"
+                className="border border-border bg-[#E2E8F0] bg-[repeating-linear-gradient(45deg,rgba(71,85,105,0.45)_0_2px,transparent_2px_5px)]"
                 label={labels.keySoldOut}
               />
+              {sections.some((x) => x.state === 'CLOSED') ? (
+                <LegendSwatch
+                  className="border border-border bg-[#E2E8F0] opacity-60"
+                  label={labels.keyNotAvailable ?? 'Not available'}
+                />
+              ) : null}
             </>
           ) : null}
         </div>
@@ -959,9 +1090,11 @@ function describe(
   formatPrice: (minor: number) => string,
   labels: VenueMapLabels,
 ): string {
+  if (section.state === 'CLOSED')
+    return `${section.name}, ${labels.notAvailable ?? 'not available'}`;
   return labels.describe({
     name: section.name,
-    soldOut: section.availableCount === 0,
+    soldOut: section.availableCount === 0 || section.state === 'SOLD_OUT',
     available: section.availableCount,
     total: section.totalCount,
     standing: section.kind === 'ZONE',

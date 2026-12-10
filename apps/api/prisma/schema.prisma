@@ -162,6 +162,11 @@ enum SeatOverrideKind {
   COMPANION
   /// Safety: gangway keep-clear, evacuation route, incident. Highest severity.
   EMERGENCY
+  /// Not on sale for this event: a corner with no view, seats behind the stage. Shown to
+  /// buyers as unavailable. Set and cleared by the organizer's event seating availability.
+  CLOSED
+  /// Not on sale and not shown to buyers at all for this event. Same controls as CLOSED.
+  HIDDEN
 }
 
 enum SessionStatus {
@@ -1426,6 +1431,11 @@ model SeatMap {
   /// What to call it on the map: "SCREEN", "STAGE", "PITCH". Null falls back to focalPoint.
   focalLabel String?
 
+  /// Things on the plan that are not sold: entrances, exits, walkways, stairs, the stage, bars,
+  /// toilets. [{ kind, label, shape: [[x, y], ...], labelX?, labelY? }] in the same 0-1000
+  /// square as section shapes. Drawn for buyers and organizers; never a seat, never counted.
+  landmarks Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1510,6 +1520,18 @@ model SeatSection {
   /// the stage instead of the top of the screen.
   rotationDeg Int @default(0)
 
+  /// How far the rows bend, in degrees of arc across the block (0 = straight rows). Drawing
+  /// only: a curved row is the same seats in the same order.
+  curveDeg Int @default(0)
+
+  /// How the block is drawn: ROWS, TABLES (each row is a table, seats around it), BOXES or
+  /// BOOTHS (each row is one box or booth). Free text checked by validation.
+  arrangement String @default("ROWS")
+
+  /// Each row is sold as one unit (a box, a table, a booth): a buyer takes every open seat of
+  /// the row or none. Enforced when the seats are held, not only on the seat map.
+  soldWhole Boolean @default(false)
+
   rows SeatRow[]
 
   @@index([seatMapId])
@@ -1521,6 +1543,10 @@ model SeatRow {
   section   SeatSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   label     String // "A", "B", ...
   sortOrder Int         @default(0)
+
+  /// Sideways shift of the whole row in half seats (staggered rows: 1 = half a seat right).
+  /// Drawing only; seat identity and numbering do not change.
+  offsetHalf Int @default(0)
 
   seats Seat[]
 
@@ -1573,6 +1599,11 @@ model ShowSeat {
   // ── Operator override (null on an untouched seat) ──────────────────────────────
   /// Why this seat is BLOCKED. Always set together with status = 'BLOCKED'.
   overrideKind      SeatOverrideKind?
+  /// The event's own seating choice for this seat (CLOSED or HIDDEN), kept whatever the seat's
+  /// status. A sold or held seat cannot be closed under its buyer, so when it is next freed (a
+  /// checkout that lapses, a refund, a block lifted) it goes back to BLOCKED with this kind,
+  /// never on sale. Cleared when the organizer opens the seat for the event.
+  eventClosedKind   SeatOverrideKind?
   /// Free text from the operator. Required for every override: a block nobody can explain
   /// is a seat nobody dares release, and it stays dead for the run of the film.
   overrideReason    String?

@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Accessibility,
   Armchair,
@@ -52,6 +52,15 @@ import {
   type LayoutSeatKind,
 } from '@eticketsgo/shared-types';
 import { SeatGrid } from '@/components/layout-editor/seat-grid';
+import { BlockPreview } from '@/components/layout-editor/block-preview';
+import { LandmarkPlan } from '@/components/layout-editor/landmark-plan';
+import {
+  AddUnitsDialog,
+  BlockLookTools,
+  RowTools,
+  rowsOfSection,
+} from '@/components/layout-editor/design-tools';
+import { addUnits, phase2Problems } from '@/lib/layout-editor-phase2';
 import {
   addBlock,
   addCategory,
@@ -172,6 +181,9 @@ export default function LayoutEditorPage() {
   const [history, setHistory] = useState<LayoutDocument[]>([]);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The seats card and its scrolling box, so choosing a block brings its seats into view.
+  const seatsCardRef = useRef<HTMLDivElement>(null);
+  const seatsScrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
   const [tab, setTab] = useState<PanelTab>('selection');
   const [problems, setProblems] = useState<string[]>([]);
@@ -180,6 +192,8 @@ export default function LayoutEditorPage() {
   const [size, setSize] = useState<{ rows: string; front: string }>({ rows: '', front: '' });
   const [splitAt, setSplitAt] = useState('');
   const [blockForm, setBlockForm] = useState<BlockForm | null>(null);
+  /** The "add tables / add boxes" dialog, when open. */
+  const [unitsKind, setUnitsKind] = useState<'TABLES' | 'BOXES' | null>(null);
   /** Corners placed so far while drawing a block; null when not drawing. */
   const [drawing, setDrawing] = useState<Pt[] | null>(null);
   /** Why the drawn outline cannot be used yet, said next to the drawing tools. */
@@ -258,7 +272,7 @@ export default function LayoutEditorPage() {
   const save = useMutation({
     mutationFn: async () => {
       if (!doc) throw new Error('Nothing to save.');
-      const found = documentProblems(doc, prices);
+      const found = [...documentProblems(doc, prices), ...phase2Problems(doc)];
       if (found.length > 0) {
         setProblems(found);
         throw new Error(found[0]);
@@ -391,6 +405,13 @@ export default function LayoutEditorPage() {
     setActive(index);
     setSelected(new Set());
     setTab('section');
+    // The block's seats are drawn below the map: start them at their top-left and bring the card
+    // into view, instead of leaving the organizer to hunt for them (a Tables block's seats sat
+    // off screen under the map).
+    window.requestAnimationFrame(() => {
+      seatsScrollRef.current?.scrollTo({ top: 0, left: 0 });
+      seatsCardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
   };
 
   const focalShape = (loaded.focal.shape as Pt[] | null) ?? null;
@@ -635,6 +656,24 @@ export default function LayoutEditorPage() {
                     >
                       Add a block
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Plus}
+                      onClick={() => setUnitsKind('TABLES')}
+                      disabled={!!drawing}
+                    >
+                      Add tables
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Plus}
+                      onClick={() => setUnitsKind('BOXES')}
+                      disabled={!!drawing}
+                    >
+                      Add boxes
+                    </Button>
                   </div>
                 ) : undefined
               }
@@ -739,35 +778,71 @@ export default function LayoutEditorPage() {
               </div>
             </Card>
           ) : null}
+          <div ref={seatsCardRef} className="scroll-mt-24 scroll-mb-24" data-testid="seats-card">
+            <Card
+              title={
+                sectioned
+                  ? `Seats in ${doc.sections[sectionsShown[0]]?.name ?? 'the block'}`
+                  : 'Seats'
+              }
+              padding="sm"
+              action={
+                editable && !sectioned ? (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Plus}
+                      onClick={() => setUnitsKind('TABLES')}
+                    >
+                      Add tables
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={Plus}
+                      onClick={() => setUnitsKind('BOXES')}
+                    >
+                      Add boxes
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            >
+              <p className="mb-3 text-brand-meta text-text-secondary">
+                {editable
+                  ? 'Click a seat to select it. Shift-click selects a range, dragging selects an area, a row letter selects the row. Arrow keys move; Shift and an arrow adds the next seat.'
+                  : 'A published layout cannot be changed here.'}
+              </p>
+              {/* The room scrolls inside its card, never the page. */}
+              <div ref={seatsScrollRef} className="max-h-[70vh] overflow-auto pb-2">
+                <SeatGrid
+                  doc={doc}
+                  sections={sectionsShown}
+                  selected={selected}
+                  readOnly={!editable}
+                  focalLabel={sectioned ? null : loaded.focal.label}
+                  onChange={(next) => {
+                    setSelected(next);
+                    if (next.size > 0) setTab('selection');
+                  }}
+                />
+              </div>
+              <Legend doc={doc} fmt={fmt} />
+            </Card>
+          </div>
           <Card
-            title={
-              sectioned
-                ? `Seats in ${doc.sections[sectionsShown[0]]?.name ?? 'the block'}`
-                : 'Seats'
-            }
+            title={`How ${doc.sections[current]?.name ?? 'the block'} looks to buyers`}
             padding="sm"
           >
-            <p className="mb-3 text-brand-meta text-text-secondary">
-              {editable
-                ? 'Click a seat to select it. Shift-click selects a range, dragging selects an area, a row letter selects the row. Arrow keys move; Shift and an arrow adds the next seat.'
-                : 'A published layout cannot be changed here.'}
-            </p>
-            {/* The room scrolls inside its card, never the page. */}
-            <div className="max-h-[70vh] overflow-auto pb-2">
-              <SeatGrid
-                doc={doc}
-                sections={sectionsShown}
-                selected={selected}
-                readOnly={!editable}
-                focalLabel={sectioned ? null : loaded.focal.label}
-                onChange={(next) => {
-                  setSelected(next);
-                  if (next.size > 0) setTab('selection');
-                }}
-              />
-            </div>
-            <Legend doc={doc} fmt={fmt} />
+            <BlockPreview doc={doc} section={current} />
           </Card>
+          <LandmarkPlan
+            doc={doc}
+            focal={{ label: loaded.focal.label, shape: loaded.focal.shape as Pt[] | null }}
+            editable={editable}
+            onChange={change}
+          />
         </div>
 
         <div id="editor-panel-card" className="scroll-mt-4 lg:sticky lg:top-4 lg:self-start">
@@ -883,6 +958,17 @@ export default function LayoutEditorPage() {
                           </Button>
                         </div>
                       </div>
+                      <RowTools
+                        doc={doc}
+                        rows={rowsSelected}
+                        idPrefix="sel"
+                        scope={
+                          rowsSelected.length === 1
+                            ? `row ${doc.sections[rowsSelected[0].s].rows[rowsSelected[0].r].label}`
+                            : `${rowsSelected.length} rows`
+                        }
+                        onChange={change}
+                      />
                     </>
                   ) : null}
                   <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
@@ -1118,6 +1204,19 @@ export default function LayoutEditorPage() {
                         every row by the same number of seats.
                       </p>
                     </div>
+                  ) : null}
+
+                  {editable ? (
+                    <>
+                      <BlockLookTools doc={doc} s={current} onChange={change} />
+                      <RowTools
+                        doc={doc}
+                        rows={rowsOfSection(doc, current)}
+                        idPrefix="blk"
+                        scope={`every ${(section.arrangement ?? 'ROWS') === 'ROWS' ? 'row' : 'one'} in ${section.name}`}
+                        onChange={change}
+                      />
+                    </>
                   ) : null}
 
                   {editable && !sectioned ? (
@@ -1439,6 +1538,28 @@ export default function LayoutEditorPage() {
             ) : null}
           </div>
         </Dialog>
+      ) : null}
+
+      {unitsKind ? (
+        <AddUnitsDialog
+          doc={doc}
+          kind={unitsKind}
+          defaultCategoryKey={section?.categoryKey ?? doc.categories[0]?.key ?? ''}
+          onClose={() => setUnitsKind(null)}
+          onAdd={(units) => {
+            const made = addUnits(doc, units, focalShape);
+            if (made.index < 0) return;
+            change(made.doc);
+            setActive(made.index);
+            setSelected(new Set());
+            setTab('section');
+            setUnitsKind(null);
+            toast.push(
+              `Added ${made.doc.sections[made.index].name}. Change how it is drawn under Block.`,
+              'success',
+            );
+          }}
+        />
       ) : null}
 
       {publishing ? (

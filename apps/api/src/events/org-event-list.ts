@@ -11,8 +11,8 @@
  * ── NOTHING HERE IS A NEW FIGURE ────────────────────────────────────────────────────
  * Each number is the one an existing report already defines, so the list and the report it
  * links to cannot disagree:
- *   - sold / capacity: the ticket inventory sums, as the dashboard's capacity block and the
- *     event report's "tickets remaining" read them;
+ *   - sold / capacity: `capacityByEvent`, which the event page, the dashboard's capacity block
+ *     and the venue report also read: seats for a reserved date, ticket stock otherwise;
  *   - gross: confirmed bookings' ticket subtotal, per currency, as the dashboard's top events
  *     and the event report read it. Gross only - fees and refunds are on the report, which is
  *     where net is worked out. Currencies are never added together.

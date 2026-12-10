@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VENUE_MAP_LABELS_EN, VenueMap } from './venue-map';
-import type { VenueSectionSummary } from './api';
+import type { VenueLandmark, VenueSectionSummary } from './api';
 
 /*
   The venue map must show WHERE each price is. Every block used to be one dark grey, so Premium,
@@ -17,6 +17,7 @@ const block = (over: Partial<VenueSectionSummary>): VenueSectionSummary => ({
     [0, 0],
     [100, 0],
     [100, 100],
+    [0, 100],
   ],
   labelX: 50,
   labelY: 50,
@@ -48,30 +49,30 @@ describe('VenueMap block colours', () => {
       block({}),
       block({ id: 'b', name: 'Rear 1', colorHex: '#FDE68A', categoryName: 'Standard' }),
     ]);
-    expect(html).toContain('fill="#B45309"');
-    expect(html).toContain('fill="#FDE68A"');
+    expect(html).toContain('fill="#c3753a"');
+    expect(html).toContain('fill="#fdeba1"');
     expect(html).toMatch(/Premium[\s\S]*Standard/);
   });
 
-  it('writes white on a dark category colour and black on a light one', () => {
+  it('picks the text colour that reads on each softened category colour', () => {
     const html = render([
       block({}),
       block({ id: 'b', name: 'Rear 1', colorHex: '#FDE68A', categoryName: 'Standard' }),
     ]);
-    expect(html).toMatch(/fill="#FFFFFF"[^>]*>Front 1</);
+    expect(html).toMatch(/fill="#000000"[^>]*>Front 1</);
     expect(html).toMatch(/fill="#000000"[^>]*>Rear 1</);
   });
 
   it('keeps the colour of an almost-full block, striped, and says so in words', () => {
     const html = render([block({ availableCount: 2 })]);
-    expect(html).toContain('fill="#B45309"');
-    expect(html).toMatch(/url\(#[^)]*-few-light\)/);
+    expect(html).toContain('fill="#c3753a"');
+    expect(html).toMatch(/url\(#[^)]*-few-dark\)/);
     expect(html).toContain('Almost full');
   });
 
   it('greys a sold-out block and says so', () => {
     const html = render([block({ availableCount: 0 })]);
-    expect(html).not.toContain('fill="#B45309"');
+    expect(html).not.toContain('fill="#c3753a"');
     expect(html).toContain('Sold out');
   });
 
@@ -137,5 +138,58 @@ describe('VenueMap on a phone', () => {
     expect(editor).toContain('Drag a block to move it');
     const buyer = render([block({})]);
     expect(buyer).not.toMatch(/data-section-id="a"[^>]*touch-action:none/);
+  });
+
+  it('says "Not available" on a block the organizer closed', () => {
+    const html = render([block({ state: 'CLOSED' })]);
+    expect(html).toContain('Not available');
+    expect(html).toContain('aria-label="Front 1, not available"');
+  });
+});
+
+describe('VenueMap landmarks', () => {
+  const entrance = {
+    kind: 'ENTRANCE' as const,
+    label: 'Main entrance',
+    shape: [
+      [400, 900],
+      [600, 900],
+      [600, 960],
+      [400, 960],
+    ] as [number, number][],
+    labelX: 500,
+    labelY: 930,
+  };
+  const withLandmarks = (landmarks: VenueLandmark[]) =>
+    renderToStaticMarkup(
+      <VenueMap
+        focal={{ kind: 'STAGE_END', label: 'STAGE', shape: null }}
+        sections={[block({})]}
+        landmarks={landmarks}
+        onSelect={() => undefined}
+        formatPrice={(m) => `$${(m / 100).toFixed(2)}`}
+      />,
+    );
+
+  it('draws a landmark under the blocks, named, and never as a button', () => {
+    const html = withLandmarks([entrance]);
+    expect(html).toContain('data-landmark="ENTRANCE"');
+    expect(html).toContain('Main entrance');
+    expect(html.indexOf('data-landmark="ENTRANCE"')).toBeLessThan(html.indexOf('data-block='));
+    const landmarkPart = html.slice(html.indexOf('venue-landmarks'), html.indexOf('data-block='));
+    expect(landmarkPart).not.toContain('role="button"');
+  });
+
+  it('lists only the kinds that are on the plan in the key', () => {
+    const html = withLandmarks([entrance, { ...entrance, kind: 'EXIT' as const, label: 'Exit A' }]);
+    expect(html).toContain('data-landmark-key="ENTRANCE"');
+    expect(html).toContain('data-landmark-key="EXIT"');
+    expect(html).not.toContain('data-landmark-key="BAR"');
+  });
+
+  it('draws nothing extra for a plan with no landmarks', () => {
+    const html = withLandmarks([]);
+    expect(html).not.toContain('venue-landmarks');
+    expect(html).not.toContain('data-landmark-key');
   });
 });

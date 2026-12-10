@@ -2264,6 +2264,15 @@ export const api = {
     cinemaOccupancy: (cinemaId: string, from: string, to: string) =>
       request<OccupancySnapshot[]>(`/cinemas/${cinemaId}/occupancy${qs({ from, to })}`),
     liveSeatMap: (sessionId: string) => request<LiveSeatMap>(`/shows/${sessionId}/live-seat-map`),
+    /** Seats in the room, on sale, sold, held, closed, hidden and house, for one date. */
+    eventSeatAvailability: (eventId: string, sessionId: string) =>
+      request<EventSeatAvailability>(`/events/${eventId}/seat-availability${qs({ sessionId })}`),
+    /** Open, close or hide seats for an event. Sold and held seats are never changed. */
+    setEventSeatAvailability: (eventId: string, body: EventSeatAvailabilityBody) =>
+      request<EventSeatAvailabilityResult>(`/events/${eventId}/seat-availability`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
 
     blockSeats: (sessionId: string, body: BlockSeatsBody) =>
       request<SeatOverrideResult>(`/shows/${sessionId}/seats/block`, {
@@ -2285,11 +2294,18 @@ export const api = {
 
     layouts: (screenId: string) =>
       request<SeatLayoutSummary[]>(`/screens/${screenId}/seat-layouts`),
-    cloneLayout: (layoutId: string, name?: string) =>
-      request<{ id: string; version: number; status: string }>(`/seat-layouts/${layoutId}/clone`, {
-        method: 'POST',
-        body: JSON.stringify(name ? { name } : {}),
-      }),
+    /** A new draft from a layout. With `targetScreenId`, the draft is made in that other space. */
+    cloneLayout: (layoutId: string, name?: string, targetScreenId?: string) =>
+      request<{ id: string; screenId?: string; version: number; status: string }>(
+        `/seat-layouts/${layoutId}/clone`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(name ? { name } : {}),
+            ...(targetScreenId ? { targetScreenId } : {}),
+          }),
+        },
+      ),
     /** A layout as the editor's document. Any member may read it; only a draft can be saved. */
     layoutDocument: (layoutId: string) =>
       request<LayoutEditorResponse>(`/seat-layouts/${layoutId}/editor`),
@@ -5732,7 +5748,25 @@ export interface VenueFocalPoint {
   shape: VenuePoint[] | null;
 }
 
+/** What a landmark on the venue plan is. Drawn for orientation; never a place to sit. */
+export type VenueLandmarkKind =
+  'ENTRANCE' | 'EXIT' | 'WALKWAY' | 'STAIRS' | 'STAGE' | 'BAR' | 'TOILETS' | 'OTHER';
+
+/** A landmark on the venue plan, in the 0-1000 square. */
+export interface VenueLandmark {
+  kind: VenueLandmarkKind;
+  label: string;
+  shape: VenuePoint[];
+  labelX: number | null;
+  labelY: number | null;
+}
+
+/** How a block of seats is laid out. Older APIs send nothing, which means ROWS. */
+export type SeatArrangement = 'ROWS' | 'TABLES' | 'BOXES' | 'BOOTHS';
+
 interface SeatLayoutBase {
+  /** Landmarks of the venue plan. Absent from an older API. */
+  landmarks?: VenueLandmark[];
   sessionId: string;
   /** The immutable layout version this session selected when it was scheduled. */
   seatMapId: string;
@@ -5764,6 +5798,8 @@ export interface VenueSectionSummary {
   tier: string | null;
   rotationDeg: number;
   availableCount: number;
+  /** Why a block has nothing to pick: sold, or closed by the organizer for this event. */
+  state?: 'ON_SALE' | 'SOLD_OUT' | 'CLOSED';
   totalCount: number;
   priceMinorFrom: number | null;
   priceMinorTo: number | null;
@@ -5796,7 +5832,17 @@ export interface SeatLayout extends SeatLayoutBase {
     shape: VenuePoint[] | null;
     tier: string | null;
     rotationDeg: number;
-    rows: { label: string; seats: SeatLayoutSeat[] }[];
+    /** Bend of the rows in degrees around the stage; 0 or absent is straight. */
+    curveDeg?: number;
+    arrangement?: SeatArrangement;
+    /** Each row (a box, a table) is sold as a whole: all its seats or none. */
+    soldWhole?: boolean;
+    rows: {
+      label: string;
+      /** Half-seat shifts of this row (staggered rows). */
+      offsetHalf?: number;
+      seats: SeatLayoutSeat[];
+    }[];
   }[];
 }
 
@@ -6248,6 +6294,20 @@ export interface EventSession {
     cinema?: { name: string } | null;
   } | null;
   ticketTypes?: TicketType[];
+  /**
+   * Reserved dates only, counted from the seats themselves: in the room, on sale (minus every
+   * closed, hidden and house seat), sold, held in a live checkout, and free to buy right now.
+   * Null for general admission, where the ticket counters are the truth.
+   */
+  seatCounts?: {
+    physical: number;
+    sellable: number;
+    sold: number;
+    held: number;
+    available: number;
+    /** Seats in part-sold boxes, tables or booths: free, but not on sale. */
+    partSoldUnits: number;
+  } | null;
 }
 export interface CounterSaleBody {
   eventSessionId: string;
@@ -10147,7 +10207,14 @@ export interface PaymentHealthReport {
  * offering an option the API will always refuse.
  */
 export type SeatOverrideKind =
-  'MANUAL_BLOCK' | 'MAINTENANCE' | 'HOUSE' | 'VIP' | 'COMPANION' | 'EMERGENCY';
+  | 'MANUAL_BLOCK'
+  | 'MAINTENANCE'
+  | 'HOUSE'
+  | 'VIP'
+  | 'COMPANION'
+  | 'EMERGENCY'
+  | 'CLOSED'
+  | 'HIDDEN';
 
 export type HousePurpose = 'COMPLIMENTARY' | 'PRESS' | 'SPONSOR' | 'MANAGEMENT' | 'TECHNICAL';
 
@@ -10206,6 +10273,64 @@ export interface LiveSeatMap {
   categories: { id: string; name: string; colorHex: string | null; basePriceMinor: number }[];
   observedAt: string;
   sections: { name: string; rows: { label: string; seats: LiveSeat[] }[] }[];
+}
+
+/** Counts for one date's seats, as the organizer's availability screen shows them. */
+export interface SeatCounts {
+  /** Seats in the room (aisles and gaps are not seats). */
+  physical: number;
+  onSale: number;
+  sold: number;
+  /** In a checkout that has not expired. */
+  held: number;
+  closed: number;
+  hidden: number;
+  house: number;
+  /** Any other operator block: maintenance, VIP, emergency, companion, manual. */
+  otherBlocked: number;
+  restrictedView: number;
+  restrictedViewOnSale: number;
+  /** Wheelchair spaces and their companion seats. */
+  accessible: number;
+  /** Seats in boxes, tables or booths that are not on sale because one of their seats is sold. */
+  partSoldUnits: number;
+}
+
+export interface EventSeatAvailability {
+  eventId: string;
+  sessionId: string;
+  totals: SeatCounts;
+  sections: (SeatCounts & {
+    name: string;
+    tier: string | null;
+    rows: (SeatCounts & { label: string })[];
+  })[];
+}
+
+export interface EventSeatAvailabilityBody {
+  /** Left out: every upcoming date with reserved seating. */
+  sessionIds?: string[];
+  action: 'OPEN' | 'CLOSE' | 'HIDE';
+  target: {
+    everything?: boolean;
+    sections?: string[];
+    rows?: { section: string; row: string }[];
+    seats?: { section: string; row: string; seat: string }[];
+    restrictedView?: boolean;
+  };
+  reason?: string;
+}
+
+export interface EventSeatAvailabilityResult {
+  action: 'OPEN' | 'CLOSE' | 'HIDE';
+  sessions: {
+    sessionId: string;
+    matched: number;
+    changed: number;
+    keptSold: number;
+    keptHeld: number;
+    keptOtherBlock: number;
+  }[];
 }
 
 export interface BlockSeatsBody {

@@ -268,7 +268,18 @@ describe('integration-real-postgres: the seat layout editor', () => {
       // J4: remove two seats, add two at the end of row B, mark one of each kind.
       const set = (s: string, at: number, code: string) => s.slice(0, at) + code + s.slice(at + 1);
       front.rows[0] = { ...front.rows[0], kinds: set(set(front.rows[0].kinds, 0, 'G'), 1, 'G') };
-      front.rows[1] = { ...front.rows[1], kinds: `${front.rows[1].kinds}SS` };
+      /* A row numbered around its aisle carries its own numbers; added seats get the next two. */
+      const nums = (front.rows[1].labels ?? [])
+        .map(Number)
+        .filter((n: number) => Number.isInteger(n));
+      const top = nums.length ? Math.max(...nums) : front.rows[1].kinds.length;
+      front.rows[1] = {
+        ...front.rows[1],
+        kinds: `${front.rows[1].kinds}SS`,
+        ...(front.rows[1].labels
+          ? { labels: [...front.rows[1].labels, String(top + 1), String(top + 2)] }
+          : {}),
+      };
       front.rows[2] = {
         ...front.rows[2],
         kinds: set(set(set(front.rows[2].kinds, 0, 'R'), 1, 'H'), 2, 'H'),
@@ -303,7 +314,7 @@ describe('integration-real-postgres: the seat layout editor', () => {
     });
 
     maybe(
-      'a session sells restricted-view seats, holds house seats back, and never a gap',
+      'a session holds house seats back, closes restricted-view seats until opened, never a gap',
       async () => {
         const scheduled = await shows.scheduleShow(ORGANIZER, movieId, {
           screenId: space.id,
@@ -324,9 +335,16 @@ describe('integration-real-postgres: the seat layout editor', () => {
               r.status === 'BLOCKED' && r.overrideKind === 'HOUSE',
           ),
         ).toBe(true);
-        expect(of('RESTRICTED_VIEW').map((r: { status: string }) => r.status)).toEqual([
-          'AVAILABLE',
-        ]);
+        /*
+          Owner, 2026-12-10: restricted-view seats are sold only when the organizer opens them
+          for the event (event seat availability), and buyers are warned when they are.
+        */
+        expect(
+          of('RESTRICTED_VIEW').map((r: { status: string; overrideKind: string | null }) => [
+            r.status,
+            r.overrideKind,
+          ]),
+        ).toEqual([['BLOCKED', 'CLOSED']]);
         expect(of('SEAT').every((r: { status: string }) => r.status === 'AVAILABLE')).toBe(true);
         expect(inventory).toHaveLength(countLayoutDocument(shaped).seats);
       },

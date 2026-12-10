@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Armchair, Film, Footprints, Landmark } from 'lucide-react';
 import {
   api,
@@ -77,8 +77,16 @@ export default function NewSpacePage() {
     queryFn: () => api.venues.list(activeOrg.id),
   });
 
-  // Arriving from "Add a space here" on a venue means that venue.
+  /*
+    Which venue: the one named in the link ("Add a space here" on a venue), else the venue the
+    organization already has. A new venue is the last choice in the list, never the default:
+    most new spaces are a second hall in a building the organizer has already described, and
+    defaulting to "new venue" made them type the address again.
+  */
   const [venueId, setVenueId] = useState(params.get('venueId') ?? '');
+  const venueTouched = useRef(!!params.get('venueId'));
+  /* A venue made by an earlier press of Create that then failed to add the space. */
+  const createdVenueId = useRef<string | null>(null);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<SpaceKind | ''>(() => {
     const k = params.get('kind');
@@ -104,6 +112,10 @@ export default function NewSpacePage() {
     if (!venues.data) return;
     const home = homeLocation(activeOrg.registeredCountry, venues.data);
     setNewVenue((v) => (v.name || v.city ? v : { ...v, where: home }));
+    if (!venueTouched.current && venues.data.length > 0) {
+      venueTouched.current = true;
+      setVenueId(venues.data[0].id);
+    }
   }, [venues.data, activeOrg.registeredCountry]);
 
   const list = venues.data ?? [];
@@ -128,9 +140,14 @@ export default function NewSpacePage() {
 
   const create = useMutation({
     mutationFn: async () => {
-      const targetVenueId = makingVenue
-        ? (await api.venues.create({ organizationId: activeOrg.id, ...venuePayload(newVenue) })).id
-        : venueId;
+      let targetVenueId = venueId;
+      if (makingVenue) {
+        /* Pressing Create again after a failure must not make a second copy of the venue. */
+        createdVenueId.current ??= (
+          await api.venues.create({ organizationId: activeOrg.id, ...venuePayload(newVenue) })
+        ).id;
+        targetVenueId = createdVenueId.current;
+      }
       return api.venues.addSpace(targetVenueId, {
         name: name.trim(),
         kind: kind as SpaceKind,
@@ -177,7 +194,10 @@ export default function NewSpacePage() {
                 <VenuePicker
                   venues={list}
                   value={venueId}
-                  onChange={setVenueId}
+                  onChange={(id) => {
+                    venueTouched.current = true;
+                    setVenueId(id);
+                  }}
                   label="Which venue is it in?"
                 />
               ) : null}

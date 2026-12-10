@@ -1,4 +1,12 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { canQueryRaw } from '../inventory/seated-availability';
+import {
+  emptySessionSeatCounts,
+  seatCountsBySession,
+  capacityByEvent,
+  sumCapacity,
+  type SessionSeatCounts,
+} from '../shows/session-seat-counts';
 import { Prisma, Prisma as PrismaNamespace, PaymentStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import * as QRCode from 'qrcode';
@@ -921,22 +929,8 @@ export class EventsService {
         _min: { startsAt: true },
         _count: { _all: true },
       }),
-      /*
-        Raw because the inventory row is two relations away from the event, and a Prisma
-        groupBy cannot group by a relation's column. Fetching every ticket type instead would be
-        one row per type per session - thousands for a cinema - to add up into a few dozen.
-      */
-      this.prisma.$queryRaw<{ eventId: string; capacity: bigint | null; sold: bigint | null }[]>`
-        SELECT s."eventId" AS "eventId",
-               SUM(i."quantityTotal")::bigint AS capacity,
-               SUM(i."quantitySold")::bigint AS sold
-        FROM "TicketInventory" i
-        JOIN "TicketType" t ON t.id = i."ticketTypeId"
-        JOIN "EventSession" s ON s.id = t."eventSessionId"
-        JOIN "Event" e ON e.id = s."eventId"
-        WHERE e."organizationId" = ${organizationId}
-        GROUP BY s."eventId"
-      `,
+      // Counted as the event's own page counts: seats for a reserved date, stock otherwise.
+      capacityByEvent(this.prisma, Prisma.sql`e."organizationId" = ${organizationId}`, now),
       // Money only for those who may see money - the gate the dashboard and reports apply.
       showFinancials
         ? this.prisma.booking.groupBy({
@@ -953,11 +947,7 @@ export class EventsService {
       {
         spans,
         upcoming,
-        inventory: inventory.map((r) => ({
-          eventId: r.eventId,
-          capacity: Number(r.capacity ?? 0),
-          sold: Number(r.sold ?? 0),
-        })),
+        inventory: [...inventory].map(([eventId, c]) => ({ eventId, ...sumCapacity([c]) })),
         sales,
       },
     );
@@ -1023,9 +1013,19 @@ export class EventsService {
       },
     });
     if (!row) return row;
-    const { images, ...rest } = row;
+    const { images, sessions = [], ...rest } = row;
+    // Reserved dates: the seats are the truth, not the ticket counters (one query per event).
+    const seatIds = sessions.filter((x) => x.screenId).map((x) => x.id);
+    const seatCounts =
+      seatIds.length > 0 && canQueryRaw(this.prisma)
+        ? await seatCountsBySession(this.prisma, seatIds)
+        : new Map<string, SessionSeatCounts>();
     return {
       ...rest,
+      sessions: sessions.map((x) => ({
+        ...x,
+        seatCounts: x.screenId ? (seatCounts.get(x.id) ?? emptySessionSeatCounts()) : null,
+      })),
       // So the console shows why there is no Resume button, rather than one that can only fail.
       // A stale marker on an event that has since completed says nothing about resuming.
       pausedByAdmin: row.status === EventStatus.PAUSED && row.pausedByAdminAt !== null,

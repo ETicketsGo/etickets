@@ -88,6 +88,23 @@ describe('order size', () => {
     );
     expect(() => assertOrderSize(20, DEFAULT_HOLD_LIMITS, { wantsCash: false })).not.toThrow();
   });
+
+  it('pay at venue: six seats, or exactly one whole box of up to ten', () => {
+    const cash = (n: number, wholeUnitSeats?: number | null) =>
+      assertOrderSize(n, DEFAULT_HOLD_LIMITS, { wantsCash: true, wholeUnitSeats });
+    expect(() => cash(6)).not.toThrow();
+    expect(() => cash(7)).toThrow(/at most 6 tickets to pay at the venue/);
+    // One whole box of 8: allowed.
+    expect(() => cash(8, 8)).not.toThrow();
+    expect(() => cash(10, 10)).not.toThrow();
+    // Not exactly the box (extra tickets beside it), or bigger than a box can be: refused.
+    expect(() => cash(9, 8)).toThrow(/at most 6/);
+    expect(() => cash(11, 11)).toThrow(/at most 6/);
+    // A switched-off pay-at-venue cap stays off; the order ceiling still applies.
+    expect(() =>
+      assertOrderSize(21, { ...DEFAULT_HOLD_LIMITS, cashSeats: 0 }, { wantsCash: true }),
+    ).toThrow(/at most 20 tickets/);
+  });
 });
 
 describe('idempotency scope', () => {

@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/commo
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   blockSeatsSchema,
+  eventSeatAvailabilitySchema,
+  type EventSeatAvailabilityInput,
   cloneSeatLayoutSchema,
   publishSeatLayoutSchema,
   releaseSeatsSchema,
@@ -21,6 +23,7 @@ import {
 import { z } from 'zod';
 import { SeatLayoutsService } from './seat-layouts.service';
 import { SeatOverridesService } from './seat-overrides.service';
+import { EventSeatAvailabilityService } from './event-seat-availability.service';
 import { LiveOperationsService } from './live-operations.service';
 import { CurrentUser, type RequestUser } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -42,6 +45,7 @@ export class TheaterOperationsController {
   constructor(
     private readonly layouts: SeatLayoutsService,
     private readonly overrides: SeatOverridesService,
+    private readonly availability: EventSeatAvailabilityService,
     private readonly live: LiveOperationsService,
   ) {}
 
@@ -174,6 +178,34 @@ export class TheaterOperationsController {
     @Query('to') to: string,
   ) {
     return this.layouts.compare(user, from, to);
+  }
+
+  // ── Seat availability for one event ─────────────────────────────────────────────
+
+  @Get('events/:eventId/seat-availability')
+  @ApiOperation({
+    summary: 'Seats in the room, on sale, sold, held, closed, hidden and house, for one date.',
+  })
+  eventSeatAvailability(
+    @CurrentUser() user: RequestUser,
+    @Param('eventId') eventId: string,
+    @Query(new ZodValidationPipe(z.object({ sessionId: z.string().cuid() })))
+    q: { sessionId: string },
+  ) {
+    return this.availability.summary(user, eventId, q.sessionId);
+  }
+
+  @Post('events/:eventId/seat-availability')
+  @ApiOperation({
+    summary:
+      'Open, close or hide sections, rows or seats for an event. Sold and held seats are never changed.',
+  })
+  setEventSeatAvailability(
+    @CurrentUser() user: RequestUser,
+    @Param('eventId') eventId: string,
+    @Body(new ZodValidationPipe(eventSeatAvailabilitySchema)) body: EventSeatAvailabilityInput,
+  ) {
+    return this.availability.apply(user, eventId, body);
   }
 
   // ── Seat overrides ──────────────────────────────────────────────────────────────
