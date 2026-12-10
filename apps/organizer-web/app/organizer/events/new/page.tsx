@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -1994,30 +1995,33 @@ function NewEventWizard() {
                     onCancel={venueRooms.length > 0 ? () => setSeatingSetupOpen(false) : undefined}
                   />
                 )}
-                {designing ? (
-                  <div
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Seat designer"
-                    className="fixed inset-0 z-50 overflow-y-auto bg-background-canvas p-3 sm:p-6"
-                    data-testid="wizard-designer"
-                  >
-                    <div className="mx-auto max-w-7xl">
-                      <LayoutDesigner
-                        screenId={designing.spaceId}
-                        layoutId={designing.layoutId}
-                        embedded={{
-                          title: `Check and edit the seats: ${designing.input.hallName}`,
-                          description:
-                            'Add or delete blocks, add or remove seats and rows, and mark the seats you choose as wheelchair spaces and companion seats. Then publish to use these seats for this event.',
-                          backLabel: 'Back to the event',
-                          onBack: () => setDesigning(null),
-                          onPublished: () => void seatsPublished(designing),
-                        }}
-                      />
-                    </div>
-                  </div>
-                ) : null}
+                {designing
+                  ? createPortal(
+                      <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Seat designer"
+                        className="fixed inset-0 z-50 overflow-y-auto bg-background-canvas p-3 sm:p-6"
+                        data-testid="wizard-designer"
+                      >
+                        <div className="mx-auto max-w-7xl">
+                          <LayoutDesigner
+                            screenId={designing.spaceId}
+                            layoutId={designing.layoutId}
+                            embedded={{
+                              title: `Check and edit the seats: ${designing.input.hallName}`,
+                              description:
+                                'Add or delete blocks, add or remove seats and rows, and mark the seats you choose as wheelchair spaces and companion seats. Then publish to use these seats for this event.',
+                              backLabel: 'Back to the event',
+                              onBack: () => setDesigning(null),
+                              onPublished: () => void seatsPublished(designing),
+                            }}
+                          />
+                        </div>
+                      </div>,
+                      document.body,
+                    )
+                  : null}
 
                 {admission === 'seated' && venueRooms.length > 0 && !seatingSetupOpen && (
                   <div className="space-y-4">
