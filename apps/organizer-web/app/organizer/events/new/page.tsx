@@ -863,13 +863,16 @@ function NewEventWizard() {
       }
       spaceId = createdSpace.current.id;
       // Safe to repeat: an earlier attempt's draft or published layout is picked up, not doubled.
-      if (input.shape === 'ROWS') {
-        await publishQuickSeating(spaceId, input.plan, input.levels, quickDraft);
-      } else {
-        await publishTemplateSeating(spaceId, input.choice, quickDraft);
-      }
+      const made =
+        input.shape === 'ROWS'
+          ? await publishQuickSeating(spaceId, input.plan, input.levels, quickDraft)
+          : await publishTemplateSeating(spaceId, input.choice, quickDraft);
+      /*
+        Only areas of a hall built by THIS press are closed by name: when the hall already had
+        seats (an earlier press finished), the names chosen now may not be its areas.
+      */
       closedAreas.current =
-        input.shape === 'TEMPLATE' && input.closedAreas.length > 0
+        made && input.shape === 'TEMPLATE' && input.closedAreas.length > 0
           ? { spaceId, areas: input.closedAreas }
           : null;
     } catch (e) {
@@ -1039,7 +1042,12 @@ function NewEventWizard() {
       const toClose = closedAreas.current;
       if (toClose && admission === 'seated') {
         const ids = sessionIds.filter((_id, i) => sent[i]?.screenId === toClose.spaceId);
-        if (ids.length > 0) {
+        if (ids.length === 0) {
+          toast.push(
+            `The ${toClose.areas.length === 1 ? 'area' : `${toClose.areas.length} areas`} you chose not to sell could not be matched to a date. Close them on the event's Seating page before it goes on sale.`,
+            'error',
+          );
+        } else {
           try {
             await api.theaterOps.setEventSeatAvailability(event.id, {
               sessionIds: ids,

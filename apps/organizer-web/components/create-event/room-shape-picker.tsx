@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, type KeyboardEvent } from 'react';
 import type { LayoutTemplateOutline } from '@eticketsgo/web-kit';
 import { Skeleton } from '@eticketsgo/web-kit';
 import { templateSizeNote } from '@/lib/layout-gallery';
@@ -23,6 +24,19 @@ export function RoomShapePicker({
   outlines: LayoutTemplateOutline[] | null;
   loading: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
+  const order: RoomShape[] = ['ROWS', ...EVENT_ROOM_SHAPES];
+  /* The radio pattern: one Tab stop for the group, arrow keys move and choose. */
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const edge = e.key === 'Home' ? 0 : e.key === 'End' ? order.length - 1 : null;
+    if (step === undefined && edge === null) return;
+    e.preventDefault();
+    const i = order.indexOf(value);
+    const next = order[edge ?? (i + (step ?? 0) + order.length) % order.length];
+    onChange(next);
+    group.current?.querySelector<HTMLButtonElement>(`[data-testid="room-shape-${next}"]`)?.focus();
+  };
   const card = (
     shape: RoomShape,
     label: string,
@@ -37,6 +51,7 @@ export function RoomShapePicker({
         type="button"
         role="radio"
         aria-checked={on}
+        tabIndex={on ? 0 : -1}
         data-testid={`room-shape-${shape}`}
         onClick={() => onChange(shape)}
         className={`flex h-full flex-col gap-1.5 rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
@@ -79,8 +94,10 @@ export function RoomShapePicker({
         anything later in the full designer.
       </p>
       <div
+        ref={group}
         role="radiogroup"
         aria-label="Shape of the room"
+        onKeyDown={onKeyDown}
         className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-3"
         data-testid="room-shapes"
       >

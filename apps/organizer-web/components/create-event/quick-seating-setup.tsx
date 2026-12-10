@@ -1,7 +1,7 @@
 'use client';
 
 import { useDeferredValue, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Armchair, Plus, Trash2 } from 'lucide-react';
 import {
   api,
@@ -115,7 +115,11 @@ export function QuickSeatingSetup({
     queryKey: ['layout-templates', seatTarget || null],
     queryFn: () => api.theaterOps.layoutTemplates(seatTarget || undefined),
     staleTime: Infinity,
+    // The last size stays drawn while the next one loads, instead of the room blinking out.
+    placeholderData: keepPreviousData,
   });
+  /* The drawing matches the number typed (not the size before it): only then can it be built. */
+  const drawnForTyped = !outlinesQ.isPlaceholderData && seatTarget === (Number(seats) || 0);
   const outline = rowsShape ? null : (outlinesQ.data?.find((o) => o.key === shape) ?? null);
   const sizeChoices = outline ? templateSizeChoices(outline) : [];
   const chosenSize = sizeChoices.find((c) => c.mode === sizeMode) ?? sizeChoices[0] ?? null;
@@ -165,8 +169,12 @@ export function QuickSeatingSetup({
     } else if (!hallName.trim()) p.hall = 'Give the hall a name, for example Main hall.';
     else if (hallName.trim().length > 80) p.hall = 'Keep the hall name to 80 characters.';
     if (!rowsShape) {
-      if (!seats.trim() || !(Number(seats) > 0)) p.size = 'How many seats are there?';
-      else if (!outline) p.size = 'The room is still being drawn. Try again in a moment.';
+      const n = Number(seats);
+      if (!seats.trim() || !(n > 0)) p.size = 'How many seats are there?';
+      else if (!Number.isInteger(n)) p.size = 'Enter a whole number of seats.';
+      else if (n > 250_000) p.size = 'A room can have at most 250,000 seats.';
+      else if (!outline || !drawnForTyped)
+        p.size = 'The room is still being drawn. Try again in a moment.';
       else if (!chosenSize)
         p.size = `A ${outline.label.toLowerCase()} cannot be built at this size.`;
       if (outline) {
@@ -175,7 +183,7 @@ export function QuickSeatingSetup({
           const n = Number(v);
           if (!v.trim() || !Number.isFinite(n) || n < 0) p[`tprice-${c.name}`] = 'Enter a price.';
         }
-        if (chooseAreas && closed.size >= outline.sections.length)
+        if (chooseAreas && outline.sections.every((s) => closed.has(s.name)))
           p.areas = 'Every area is off sale. Sell at least one.';
       }
       return p;
@@ -207,7 +215,10 @@ export function QuickSeatingSetup({
         shape: 'TEMPLATE',
         hallName: hallName.trim(),
         seats: chosenSize.seats,
-        closedAreas: chooseAreas ? [...closed] : [],
+        // Only names of this room's areas: a size change can redraw the areas.
+        closedAreas: chooseAreas
+          ? outline.sections.filter((s) => closed.has(s.name)).map((s) => s.name)
+          : [],
         choice: {
           template: outline.key,
           name: outline.label,
