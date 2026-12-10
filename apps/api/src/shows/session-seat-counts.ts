@@ -126,23 +126,36 @@ export async function capacityByEvent(
       stockSold: number;
     }[]
   >(Prisma.sql`
-    WITH seats AS (
+    WITH scoped AS (
+      SELECT es."id" FROM "EventSession" es JOIN "Event" e ON e."id" = es."eventId"
+       WHERE ${scope} AND es."screenId" IS NOT NULL
+    ),
+    /* Rows of boxes, tables and booths with a sold seat: found once, then joined. */
+    part_sold AS (
+      SELECT DISTINCT ss."eventSessionId" AS "sessionId", s."rowId" AS "rowId"
+        FROM "ShowSeat" ss
+        JOIN "Seat" s          ON s."id" = ss."seatId"
+        JOIN "SeatRow" r       ON r."id" = s."rowId"
+        JOIN "SeatSection" sec ON sec."id" = r."sectionId" AND sec."soldWhole"
+       WHERE ss."eventSessionId" IN (SELECT "id" FROM scoped)
+         AND ss."status" = 'SOLD'
+    ),
+    seats AS (
       SELECT es."eventId" AS "eventId",
              COUNT(*) FILTER (
                WHERE ss."status" <> 'BLOCKED'
                  AND NOT (
                    (ss."status" = 'AVAILABLE'
                     OR (ss."status" = 'HELD' AND ss."holdExpiresAt" <= ${now}))
-                   AND ${IN_PART_SOLD_UNIT}
+                   AND ps."rowId" IS NOT NULL
                  )
              )::int AS "seatCapacity",
              COUNT(*) FILTER (WHERE ss."status" = 'SOLD')::int AS "seatSold"
         FROM "ShowSeat" ss
         JOIN "Seat" s          ON s."id" = ss."seatId"
         JOIN "EventSession" es ON es."id" = ss."eventSessionId"
-        JOIN "Event" e         ON e."id" = es."eventId"
-       WHERE ${scope}
-         AND es."screenId" IS NOT NULL
+        LEFT JOIN part_sold ps ON ps."sessionId" = ss."eventSessionId" AND ps."rowId" = s."rowId"
+       WHERE ss."eventSessionId" IN (SELECT "id" FROM scoped)
          AND s."kind" <> 'GAP'
        GROUP BY 1
     ),
