@@ -3,6 +3,27 @@
 Status (2026-12-10, PR #760): all eight items BUILT on QA (designer, storefront and booking
 rule). Written alongside PR #760 (quick seating and event seat availability).
 
+## Production release (2026-12-10)
+
+Released, owner-authorized. PR #760 merged as `a9ccdde1`; production api, worker,
+organizer-web and customer-web run `a9ccdde1` (deployments 881e9d71, ce3e6b76, 4ed16512,
+0ba3fd20). admin-web is unchanged (a638b66a). Migrations 167 -> 170, all additive.
+
+- Before: backup `etg-production-predeploy-2026-12-10T22-26-49Z.dump`, restore drill matched
+  147 tables + 2 facts; off-Railway copy, sha256 4d3bf13df4a5b895.
+- After: data counts and the payment sum unchanged; public availability of every published
+  event identical; smoke 15/0/3; verify-deployed current with 6/6 probes; job queues 7, 22
+  repeatable, 0 failed.
+- Production had no seat layouts yet, so no existing seating record changed. Seat-based
+  journeys (quick seating, layouts, whole units, pay at the venue for a box) were proven on
+  QA, not in production: no artificial bookings or layouts were made there.
+- Rollback: api f4907a14, worker 830a2bd8, organizer-web 033bfd40, customer-web 0b38bb67.
+  The schema needs no rollback (old code ignores the new columns). Once an organizer closes
+  or hides seats, the older api cannot read those seats' new kinds (CLOSED, HIDDEN), so a
+  rollback after that point needs those seats reopened first.
+
+The seating initiative is closed. Open QA item: QA-DISK-1 (QA disk size, deferred).
+
 ## Built in #760
 
 - Data: layout `landmarks`; section `curveDeg`, `arrangement` (ROWS, TABLES, BOXES, BOOTHS),
