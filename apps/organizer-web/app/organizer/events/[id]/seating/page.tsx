@@ -18,6 +18,7 @@ import {
 import { timeAtVenue } from '@/components/events/event-list-model';
 import { ChangeSeatingDialog } from '@/components/events/change-seating-dialog';
 import { SeatMapPreviewDialog } from '@/components/events/seat-map-preview';
+import { SeatAvailabilityPanel } from '@/components/events/seat-availability-panel';
 import { SessionSeatingCard } from '@/components/events/session-seating-card';
 import {
   filterSessions,
@@ -232,6 +233,14 @@ export default function SeatingPage() {
           .
         </p>
       </section>
+
+      {event.status !== 'CANCELLED' ? (
+        <SeatAvailabilityPanel
+          eventId={id}
+          sessions={sessions}
+          whenLabel={(s) => timeAtVenue(s.startsAt, event.venue)}
+        />
+      ) : null}
 
       {sessions.length === 0 ? (
         <EmptyState

@@ -2757,6 +2757,12 @@ function NewEventWizard() {
                       </li>
                     ))}
                   </ol>
+                  {admission === 'seated' ? (
+                    <p className="mt-4 text-brand-meta text-text-muted">
+                      After you create the event you can close or hide parts of the room for it on
+                      the event&rsquo;s Seating page.
+                    </p>
+                  ) : null}
                 </section>
               </div>
             )}
