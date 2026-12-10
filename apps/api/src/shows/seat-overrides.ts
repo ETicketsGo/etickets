@@ -23,6 +23,8 @@ export const OVERRIDE_KINDS = [
   'VIP',
   'COMPANION',
   'EMERGENCY',
+  'CLOSED',
+  'HIDDEN',
 ] as const;
 export type OverrideKind = (typeof OVERRIDE_KINDS)[number];
 
@@ -217,6 +219,8 @@ export const OVERRIDE_LABEL: Record<OverrideKind, string> = {
   VIP: 'VIP reserved',
   COMPANION: 'Companion hold',
   EMERGENCY: 'Emergency block',
+  CLOSED: 'Closed for this event',
+  HIDDEN: 'Hidden for this event',
 };
 
 /**

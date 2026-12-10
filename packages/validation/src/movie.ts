@@ -483,6 +483,8 @@ export const seatOverrideKindSchema = z.enum([
   'VIP',
   'COMPANION',
   'EMERGENCY',
+  'CLOSED',
+  'HIDDEN',
 ]);
 
 /**
@@ -513,3 +515,40 @@ export const releaseSeatsSchema = z.object({
   force: z.boolean().optional(),
 });
 export type ReleaseSeatsInput = z.infer<typeof releaseSeatsSchema>;
+
+/**
+ * Open, close or hide seats for one event, without touching the venue's layout.
+ *
+ * Seats are named by section, row and number rather than by id so one request covers every
+ * date of the event even where dates use different versions of the same layout. Seats that are
+ * sold or in a checkout are never changed; other operator blocks (house, maintenance,
+ * emergency) are left as they are.
+ */
+const nameText = z.string().trim().min(1).max(80);
+const labelText = z.string().trim().min(1).max(8);
+export const eventSeatAvailabilitySchema = z.object({
+  /** Dates to change. Left out: every upcoming date of the event that has reserved seating. */
+  sessionIds: z.array(z.string().cuid()).min(1).max(500).optional(),
+  action: z.enum(['OPEN', 'CLOSE', 'HIDE']),
+  target: z
+    .object({
+      everything: z.boolean().optional(),
+      sections: z.array(nameText).max(400).optional(),
+      rows: z.array(z.object({ section: nameText, row: labelText })).max(2000).optional(),
+      seats: z
+        .array(z.object({ section: nameText, row: labelText, seat: labelText }))
+        .max(5000)
+        .optional(),
+      /** Every restricted-view seat (a pillar, the side of the stage). */
+      restrictedView: z.boolean().optional(),
+    })
+    .refine(
+      (t) =>
+        t.everything ||
+        t.restrictedView ||
+        (t.sections?.length ?? 0) + (t.rows?.length ?? 0) + (t.seats?.length ?? 0) > 0,
+      { message: 'Choose the sections, rows or seats to change.' },
+    ),
+  reason: z.string().trim().max(300).optional(),
+});
+export type EventSeatAvailabilityInput = z.infer<typeof eventSeatAvailabilitySchema>;

@@ -27,6 +27,8 @@ export const OVERRIDE_LABEL: Record<SeatOverrideKind, string> = {
   VIP: 'VIP reserved',
   COMPANION: 'Companion hold',
   EMERGENCY: 'Emergency block',
+  CLOSED: 'Closed for this event',
+  HIDDEN: 'Hidden for this event',
 };
 
 export const OVERRIDE_TONE: Record<SeatOverrideKind, Tone> = {
@@ -36,6 +38,8 @@ export const OVERRIDE_TONE: Record<SeatOverrideKind, Tone> = {
   VIP: 'info',
   COMPANION: 'info',
   EMERGENCY: 'error',
+  CLOSED: 'neutral',
+  HIDDEN: 'neutral',
 };
 
 /** Every kind an operator may apply, in the order the dialog offers them. */

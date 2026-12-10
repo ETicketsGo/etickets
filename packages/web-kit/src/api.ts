@@ -2264,6 +2264,15 @@ export const api = {
     cinemaOccupancy: (cinemaId: string, from: string, to: string) =>
       request<OccupancySnapshot[]>(`/cinemas/${cinemaId}/occupancy${qs({ from, to })}`),
     liveSeatMap: (sessionId: string) => request<LiveSeatMap>(`/shows/${sessionId}/live-seat-map`),
+    /** Seats in the room, on sale, sold, held, closed, hidden and house, for one date. */
+    eventSeatAvailability: (eventId: string, sessionId: string) =>
+      request<EventSeatAvailability>(`/events/${eventId}/seat-availability${qs({ sessionId })}`),
+    /** Open, close or hide seats for an event. Sold and held seats are never changed. */
+    setEventSeatAvailability: (eventId: string, body: EventSeatAvailabilityBody) =>
+      request<EventSeatAvailabilityResult>(`/events/${eventId}/seat-availability`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
 
     blockSeats: (sessionId: string, body: BlockSeatsBody) =>
       request<SeatOverrideResult>(`/shows/${sessionId}/seats/block`, {
@@ -5764,6 +5773,8 @@ export interface VenueSectionSummary {
   tier: string | null;
   rotationDeg: number;
   availableCount: number;
+  /** Why a block has nothing to pick: sold, or closed by the organizer for this event. */
+  state?: 'ON_SALE' | 'SOLD_OUT' | 'CLOSED';
   totalCount: number;
   priceMinorFrom: number | null;
   priceMinorTo: number | null;
@@ -10147,7 +10158,14 @@ export interface PaymentHealthReport {
  * offering an option the API will always refuse.
  */
 export type SeatOverrideKind =
-  'MANUAL_BLOCK' | 'MAINTENANCE' | 'HOUSE' | 'VIP' | 'COMPANION' | 'EMERGENCY';
+  | 'MANUAL_BLOCK'
+  | 'MAINTENANCE'
+  | 'HOUSE'
+  | 'VIP'
+  | 'COMPANION'
+  | 'EMERGENCY'
+  | 'CLOSED'
+  | 'HIDDEN';
 
 export type HousePurpose = 'COMPLIMENTARY' | 'PRESS' | 'SPONSOR' | 'MANAGEMENT' | 'TECHNICAL';
 
@@ -10206,6 +10224,62 @@ export interface LiveSeatMap {
   categories: { id: string; name: string; colorHex: string | null; basePriceMinor: number }[];
   observedAt: string;
   sections: { name: string; rows: { label: string; seats: LiveSeat[] }[] }[];
+}
+
+/** Counts for one date's seats, as the organizer's availability screen shows them. */
+export interface SeatCounts {
+  /** Seats in the room (aisles and gaps are not seats). */
+  physical: number;
+  onSale: number;
+  sold: number;
+  /** In a checkout that has not expired. */
+  held: number;
+  closed: number;
+  hidden: number;
+  house: number;
+  /** Any other operator block: maintenance, VIP, emergency, companion, manual. */
+  otherBlocked: number;
+  restrictedView: number;
+  restrictedViewOnSale: number;
+  /** Wheelchair spaces and their companion seats. */
+  accessible: number;
+}
+
+export interface EventSeatAvailability {
+  eventId: string;
+  sessionId: string;
+  totals: SeatCounts;
+  sections: (SeatCounts & {
+    name: string;
+    tier: string | null;
+    rows: (SeatCounts & { label: string })[];
+  })[];
+}
+
+export interface EventSeatAvailabilityBody {
+  /** Left out: every upcoming date with reserved seating. */
+  sessionIds?: string[];
+  action: 'OPEN' | 'CLOSE' | 'HIDE';
+  target: {
+    everything?: boolean;
+    sections?: string[];
+    rows?: { section: string; row: string }[];
+    seats?: { section: string; row: string; seat: string }[];
+    restrictedView?: boolean;
+  };
+  reason?: string;
+}
+
+export interface EventSeatAvailabilityResult {
+  action: 'OPEN' | 'CLOSE' | 'HIDE';
+  sessions: {
+    sessionId: string;
+    matched: number;
+    changed: number;
+    keptSold: number;
+    keptHeld: number;
+    keptOtherBlock: number;
+  }[];
 }
 
 export interface BlockSeatsBody {

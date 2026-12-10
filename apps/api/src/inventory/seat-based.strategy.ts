@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { InventoryStrategyKind } from '@eticketsgo/shared-types';
 import { AppException, ErrorCodes } from '../common/errors';
+import { availableSeatsByTicketType, canQueryRaw } from './seated-availability';
 import {
   availableUnits,
   type InventoryStrategy,
@@ -324,6 +325,14 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
     for (const id of ticketTypeIds) map.set(id, 0);
     for (const r of rows) {
       map.set(r.ticketTypeId, availableUnits(r.quantityTotal, r.quantitySold, r.quantityHeld));
+    }
+    /*
+      Seats, not counters, for the types that sell seats: a house, closed or hidden seat is
+      off sale without being sold, which the counters cannot see. Standing zones keep theirs.
+    */
+    if (canQueryRaw(client)) {
+      const seats = await availableSeatsByTicketType(client, ticketTypeIds);
+      for (const [id, n] of seats) map.set(id, n);
     }
     return map;
   }

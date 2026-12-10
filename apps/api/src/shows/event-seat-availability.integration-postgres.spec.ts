@@ -1,0 +1,317 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { ShowsService } from './shows.service';
+import { EventSeatAvailabilityService } from './event-seat-availability.service';
+import { availableSeatsByTicketType } from '../inventory/seated-availability';
+
+/**
+ * integration-real-postgres - seats an organizer closes or hides for ONE event.
+ *
+ * The owner's case: a four-sided arena whose corner blocks see nothing at a concert, and seats
+ * behind the stage. Proven against a real database because the guards are SQL WHERE clauses:
+ * a sold seat must stay sold, a house seat must stay a house seat, and a buyer must never be
+ * offered - or even shown - what the organizer took away. Skips when no database is reachable.
+ */
+function loadDatabaseUrl(): string | undefined {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  for (const p of ['../../../.env', '../../../../.env']) {
+    try {
+      const txt = readFileSync(resolve(__dirname, p), 'utf8');
+      const m = txt.match(/^DATABASE_URL=(.*)$/m);
+      if (m) return m[1].replace(/^["']|["']$/g, '').trim();
+    } catch {
+      /* try next */
+    }
+  }
+  return undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { PrismaClient } = require('@prisma/client');
+type Client = InstanceType<typeof PrismaClient>;
+
+const ORGANIZER_ID = `itest-esa-${Date.now()}`;
+const ORGANIZER = { id: ORGANIZER_ID, email: 'e@t.test', fullName: 'E', roles: [] } as never;
+const allowAll = { assertMember: async () => undefined } as never;
+const cfg = { get: () => 15 } as never;
+
+describe('integration-real-postgres: event seat availability', () => {
+  const url = loadDatabaseUrl();
+  let db: Client | undefined;
+  let available = false;
+  let shows: ShowsService;
+  let seating: EventSeatAvailabilityService;
+
+  const suffix = `esa-${Date.now()}`;
+  let orgId = '';
+  let cinemaId = '';
+  let screenId = '';
+  let movieId = '';
+  let sessionId = '';
+  let eventId = '';
+
+  /** North: 2 rows of 4. NW corner: 1 row of 3. Backstage: 1 row of 4. 15 seats. */
+  const LAYOUT = {
+    name: 'Arena',
+    sections: [
+      {
+        name: 'North',
+        categoryName: 'Lower',
+        basePriceMinor: 120_000,
+        rowLabels: ['A', 'B'],
+        seatsPerRow: 4,
+      },
+      {
+        name: 'NW corner',
+        categoryName: 'Corner',
+        basePriceMinor: 60_000,
+        rowLabels: ['A'],
+        seatsPerRow: 3,
+      },
+      {
+        name: 'Backstage',
+        categoryName: 'Behind',
+        basePriceMinor: 40_000,
+        rowLabels: ['A'],
+        seatsPerRow: 4,
+      },
+    ],
+  };
+
+  const showSeat = async (section: string, row: string, seat: string) =>
+    db!.showSeat.findFirst({
+      where: {
+        eventSessionId: sessionId,
+        seat: { label: seat, row: { label: row, section: { name: section } } },
+      },
+    });
+
+  beforeAll(async () => {
+    if (!url) {
+      // eslint-disable-next-line no-console
+      console.warn('[integration-real-postgres] SKIPPED - no DATABASE_URL');
+      return;
+    }
+    db = new PrismaClient({ datasources: { db: { url } } });
+    try {
+      await db.$queryRaw`SELECT 1`;
+      available = true;
+    } catch {
+      // eslint-disable-next-line no-console
+      console.warn('[integration-real-postgres] SKIPPED - DB unavailable');
+      return;
+    }
+    const audit = { record: async () => undefined } as never;
+    /* A real person: who closed a seat is written on it. */
+    await db.user.create({
+      data: {
+        id: ORGANIZER_ID,
+        email: `${ORGANIZER_ID}@example.test`,
+        passwordHash: 'x',
+        fullName: 'E',
+      },
+    });
+    shows = new ShowsService(db as never, allowAll, audit, cfg);
+    seating = new EventSeatAvailabilityService(db as never, allowAll, audit);
+
+    const org = await db.organization.create({
+      data: { name: `Esa ${suffix}`, slug: `esa-${suffix}`, status: 'APPROVED' },
+    });
+    orgId = org.id;
+    const venue = await db.venue.create({
+      data: { organizationId: orgId, name: `V ${suffix}`, city: 'Hyderabad', country: 'India' },
+    });
+    const cinema = await db.cinema.create({
+      data: { organizationId: orgId, venueId: venue.id, name: `C ${suffix}`, city: 'Hyderabad' },
+    });
+    cinemaId = cinema.id;
+    screenId = (
+      await db.screen.create({
+        data: { cinemaId, name: `S ${suffix}`, screenType: '2D', capacity: 15 },
+      })
+    ).id;
+    movieId = (
+      await db.movie.create({
+        data: {
+          organizationId: orgId,
+          title: `Esa ${suffix}`,
+          slug: `esa-${suffix}`,
+          status: 'PUBLISHED',
+          runtimeMinutes: 100,
+          language: 'English',
+        },
+      })
+    ).id;
+    await shows.generateSeatMap(ORGANIZER, screenId, LAYOUT as never);
+    /* The layout marks North A1 as restricted view and the corner's seat 3 as a house seat. */
+    await db.seat.updateMany({
+      where: { seatMap: { screenId }, label: '1', row: { label: 'A', section: { name: 'North' } } },
+      data: { kind: 'RESTRICTED_VIEW' },
+    });
+    await db.seat.updateMany({
+      where: { seatMap: { screenId }, label: '3', row: { section: { name: 'NW corner' } } },
+      data: { kind: 'HOUSE' },
+    });
+    const scheduled = await shows.scheduleShow(ORGANIZER, movieId, {
+      screenId,
+      startsAt: new Date(Date.now() + 200 * 86_400_000),
+      endsAt: new Date(Date.now() + 200 * 86_400_000 + 3 * 3_600_000),
+    } as never);
+    sessionId = scheduled.sessionId;
+    const session = await db.eventSession.findUnique({ where: { id: sessionId } });
+    eventId = session.eventId;
+    await db.event.update({ where: { id: eventId }, data: { status: 'PUBLISHED' } });
+  }, 120_000);
+
+  afterAll(async () => {
+    if (!db || !available) return;
+    await db.showSeat.deleteMany({ where: { seat: { seatMap: { screenId } } } });
+    await db.ticketInventory.deleteMany({ where: { ticketType: { eventSession: { screenId } } } });
+    await db.ticketType.deleteMany({ where: { eventSession: { screenId } } });
+    await db.eventSession.deleteMany({ where: { screenId } });
+    await db.event.deleteMany({ where: { organizationId: orgId } });
+    await db.movie.deleteMany({ where: { organizationId: orgId } });
+    await db.seat.deleteMany({ where: { seatMap: { screenId } } });
+    await db.seatRow.deleteMany({ where: { section: { seatMap: { screenId } } } });
+    await db.seatSection.deleteMany({ where: { seatMap: { screenId } } });
+    await db.seatCategory.deleteMany({ where: { seatMap: { screenId } } });
+    await db.seatMap.deleteMany({ where: { screenId } });
+    await db.screen.deleteMany({ where: { cinemaId } });
+    await db.cinema.deleteMany({ where: { organizationId: orgId } });
+    await db.venue.deleteMany({ where: { organizationId: orgId } });
+    await db.organization.deleteMany({ where: { id: orgId } });
+    await db.user.deleteMany({ where: { id: ORGANIZER_ID } });
+    await db.$disconnect();
+  }, 120_000);
+
+  const maybe = (name: string, fn: () => Promise<void>) =>
+    it(
+      name,
+      async () => {
+        if (!available) return;
+        await fn();
+      },
+      60_000,
+    );
+
+  const freeSeats = async () => {
+    const types = await db!.ticketType.findMany({
+      where: { eventSessionId: sessionId },
+      select: { id: true, name: true },
+    });
+    const map = await availableSeatsByTicketType(
+      db as never,
+      types.map((t: { id: string }) => t.id),
+    );
+    return Object.fromEntries(
+      types.map((t: { id: string; name: string }) => [t.name, map.get(t.id)]),
+    );
+  };
+
+  maybe('a restricted-view seat starts closed and a house seat held back', async () => {
+    expect((await showSeat('North', 'A', '1'))!.overrideKind).toBe('CLOSED');
+    expect((await showSeat('NW corner', 'A', '3'))!.overrideKind).toBe('HOUSE');
+    const s = await seating.summary(ORGANIZER, eventId, sessionId);
+    expect(s.totals).toMatchObject({
+      physical: 15,
+      onSale: 13,
+      closed: 1,
+      house: 1,
+      restrictedView: 1,
+      restrictedViewOnSale: 0,
+    });
+  });
+
+  maybe('available counts the seats a buyer can take, not the counters', async () => {
+    /* Lower: 8 seats, 1 restricted (closed). Corner: 3 seats, 1 house. */
+    expect(await freeSeats()).toEqual({ Lower: 7, Corner: 2, Behind: 4 });
+  });
+
+  maybe(
+    'closing a section never takes a sold seat; the buyer sees the rest unavailable',
+    async () => {
+      await db!.showSeat.update({
+        where: { id: (await showSeat('North', 'B', '2'))!.id },
+        data: { status: 'SOLD' },
+      });
+      const r = await seating.apply(ORGANIZER, eventId, {
+        action: 'CLOSE',
+        target: { sections: ['North', 'NW corner'] },
+      });
+      expect(r.sessions[0]).toMatchObject({ matched: 11, keptSold: 1, keptOtherBlock: 1 });
+      /* 6 North on sale + 2 corner on sale + the already-closed restricted seat. */
+      expect(r.sessions[0].changed).toBe(9);
+      expect((await showSeat('North', 'B', '2'))!.status).toBe('SOLD');
+      expect((await showSeat('NW corner', 'A', '3'))!.overrideKind).toBe('HOUSE');
+      expect(await freeSeats()).toEqual({ Lower: 0, Corner: 0, Behind: 4 });
+
+      const layout = (await shows.getPublicSeatLayout(sessionId)) as {
+        sections: { name: string; rows: { seats: { status: string }[] }[] }[];
+      };
+      const north = layout.sections.find((s) => s.name === 'North')!;
+      expect(north.rows.flatMap((r) => r.seats).some((s) => s.status === 'AVAILABLE')).toBe(false);
+    },
+  );
+
+  maybe('hiding the seats behind the stage removes them from the buyer entirely', async () => {
+    const r = await seating.apply(ORGANIZER, eventId, {
+      action: 'HIDE',
+      target: { sections: ['Backstage'] },
+    });
+    expect(r.sessions[0].changed).toBe(4);
+    const layout = (await shows.getPublicSeatLayout(sessionId)) as { sections: { name: string }[] };
+    expect(layout.sections.map((s) => s.name)).not.toContain('Backstage');
+    expect((await seating.summary(ORGANIZER, eventId, sessionId)).totals.hidden).toBe(4);
+  });
+
+  maybe('opening releases only what was closed or hidden here; house and sold stay', async () => {
+    const r = await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { everything: true },
+    });
+    expect(r.sessions[0].keptSold).toBe(1);
+    expect((await showSeat('NW corner', 'A', '3'))!.overrideKind).toBe('HOUSE');
+    expect((await showSeat('North', 'B', '2'))!.status).toBe('SOLD');
+    const t = (await seating.summary(ORGANIZER, eventId, sessionId)).totals;
+    expect(t).toMatchObject({ physical: 15, sold: 1, house: 1, closed: 0, hidden: 0, onSale: 13 });
+    /* The restricted seat was opened too, so buyers can now take it (with the warning). */
+    expect(t.restrictedViewOnSale).toBe(1);
+  });
+
+  maybe('single rows and seats, by name', async () => {
+    const r = await seating.apply(ORGANIZER, eventId, {
+      action: 'CLOSE',
+      target: {
+        rows: [{ section: 'North', row: 'A' }],
+        seats: [{ section: 'Backstage', row: 'A', seat: '4' }],
+      },
+    });
+    expect(r.sessions[0].changed).toBe(5);
+    await seating.apply(ORGANIZER, eventId, { action: 'OPEN', target: { everything: true } });
+  });
+
+  maybe('a date from another event is refused', async () => {
+    await expect(
+      seating.apply(ORGANIZER, eventId, {
+        sessionIds: ['ckzzzzzzzzzzzzzzzzzzzzzzz'],
+        action: 'CLOSE',
+        target: { everything: true },
+      }),
+    ).rejects.toThrow(/not part of this event/);
+  });
+
+  maybe('somebody outside the organization is refused before anything is read', async () => {
+    const stranger = new EventSeatAvailabilityService(
+      db as never,
+      {
+        assertMember: async () => {
+          throw new Error('Forbidden');
+        },
+      } as never,
+    );
+    await expect(stranger.summary(ORGANIZER, eventId, sessionId)).rejects.toThrow('Forbidden');
+    await expect(
+      stranger.apply(ORGANIZER, eventId, { action: 'HIDE', target: { everything: true } }),
+    ).rejects.toThrow('Forbidden');
+  });
+});

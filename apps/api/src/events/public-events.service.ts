@@ -18,6 +18,7 @@ import { countryAliases } from '../common/country';
 import { contentLabelFor, contentLabelPolicy } from '../common/content-label';
 import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
+import { availableSeatsByTicketType } from '../inventory/seated-availability';
 import {
   EVENT_IMAGE_URL_SELECT,
   coverImagePath,
@@ -602,6 +603,10 @@ export class PublicEventsService {
     }
     // Nothing is offered for an ended event, whatever the sessions query found.
     const sessions = ended ? [] : event.sessions;
+    const seatsFree = await availableSeatsByTicketType(
+      this.prisma,
+      sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
+    );
 
     return {
       id: event.id,
@@ -684,6 +689,7 @@ export class PublicEventsService {
         */
         seatBased: Boolean(s.screenId),
         ticketTypes: s.ticketTypes.map((t) => {
+          const freeSeats = seatsFree.get(t.id);
           const zone = t.seatZoneId
             ? s.showZones.find((candidate) => candidate.zoneId === t.seatZoneId)
             : null;
@@ -705,13 +711,17 @@ export class PublicEventsService {
             // mirror and must never decide whether another GA ticket can be sold.
             available: zone
               ? Math.max(zone.capacity - zone.sold - zone.held, 0)
-              : t.inventory
-                ? availableUnits(
-                    t.inventory.quantityTotal,
-                    t.inventory.quantitySold,
-                    t.inventory.quantityHeld,
-                  )
-                : 0,
+              : freeSeats !== undefined
+                ? // Reserved seating: counted from the seats, so house, closed and hidden
+                  // seats are never advertised (`availableSeatsByTicketType`).
+                  freeSeats
+                : t.inventory
+                  ? availableUnits(
+                      t.inventory.quantityTotal,
+                      t.inventory.quantitySold,
+                      t.inventory.quantityHeld,
+                    )
+                  : 0,
           };
         }),
       })),

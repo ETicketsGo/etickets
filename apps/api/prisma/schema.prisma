@@ -162,6 +162,11 @@ enum SeatOverrideKind {
   COMPANION
   /// Safety: gangway keep-clear, evacuation route, incident. Highest severity.
   EMERGENCY
+  /// Not on sale for this event: a corner with no view, seats behind the stage. Shown to
+  /// buyers as unavailable. Set and cleared by the organizer's event seating availability.
+  CLOSED
+  /// Not on sale and not shown to buyers at all for this event. Same controls as CLOSED.
+  HIDDEN
 }
 
 enum SessionStatus {
