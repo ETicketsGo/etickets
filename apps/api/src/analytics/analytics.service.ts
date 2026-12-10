@@ -23,6 +23,7 @@ import { OrgAccessService } from '../tenancy/org-access.service';
 import { ReportsService } from '../reports/reports.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
+import { capacityByEvent, sumCapacity } from '../shows/session-seat-counts';
 
 /** Tickets that count as "issued" (sold): live + already scanned in. */
 const ISSUED_TICKET_STATUSES = [TicketStatus.ACTIVE, TicketStatus.CHECKED_IN];
@@ -563,11 +564,8 @@ export class AnalyticsService {
       this.conversion({ organizationId }),
       this.repeatCustomers({ organizationId }),
       this.topTicketType(organizationId),
-      // Capacity across all of the org's ticket types (nested relation filter).
-      this.prisma.ticketInventory.aggregate({
-        where: { ticketType: { eventSession: { event: { organizationId } } } },
-        _sum: { quantityTotal: true, quantitySold: true },
-      }),
+      // Capacity as each event's page counts it: seats for a reserved date, stock otherwise.
+      capacityByEvent(this.prisma, Prisma.sql`e."organizationId" = ${organizationId}`),
       showFinancials ? this.revenueByCurrency({ organizationId }) : Promise.resolve(null),
       showFinancials ? this.refundStatsByCurrency({ organizationId }) : Promise.resolve(null),
       showFinancials ? this.couponRedemptions({ organizationId }) : Promise.resolve([]),
@@ -577,8 +575,7 @@ export class AnalyticsService {
       showFinancials ? this.organizerDeductionsByCurrency(organizationId) : Promise.resolve(null),
     ]);
 
-    const capacity = inventory._sum.quantityTotal ?? 0;
-    const sold = inventory._sum.quantitySold ?? 0;
+    const { capacity, sold } = sumCapacity(inventory.values());
     const result: OrganizerAnalytics = {
       organizationId,
       attendance,
@@ -794,31 +791,24 @@ export class AnalyticsService {
     */
     const showFinancials = await this.canViewFinancials(user, venue.organizationId);
 
-    const [eventCount, sessionCount, revenue, seatOcc, gaOcc] = await Promise.all([
+    const [eventCount, sessionCount, revenue, occupancy] = await Promise.all([
       this.prisma.event.count({ where: { venueId } }),
       this.prisma.eventSession.count({ where: { event: { venueId } } }),
       showFinancials ? this.revenue({ event: { venueId } }) : Promise.resolve(null),
-      // Movie (seat-based) occupancy from ShowSeat: one status groupBy.
-      this.prisma.showSeat.groupBy({
-        by: ['status'],
-        where: { eventSession: { event: { venueId } } },
-        _count: { _all: true },
-      }),
-      // Event (general-admission) occupancy from TicketInventory: one aggregate.
-      this.prisma.ticketInventory.aggregate({
-        where: { ticketType: { eventSession: { event: { venueId } } } },
-        _sum: { quantityTotal: true, quantitySold: true },
-      }),
+      // Reserved dates from their sellable seats, others from ticket stock: as the event page.
+      capacityByEvent(this.prisma, Prisma.sql`e."venueId" = ${venueId}`),
     ]);
 
     let seatsSold = 0;
     let seatsTotal = 0;
-    for (const g of seatOcc) {
-      seatsTotal += g._count._all;
-      if (g.status === 'SOLD') seatsSold += g._count._all;
+    let gaTotal = 0;
+    let gaSold = 0;
+    for (const c of occupancy.values()) {
+      seatsTotal += c.seatCapacity;
+      seatsSold += c.seatSold;
+      gaTotal += c.stockCapacity;
+      gaSold += c.stockSold;
     }
-    const gaTotal = gaOcc._sum.quantityTotal ?? 0;
-    const gaSold = gaOcc._sum.quantitySold ?? 0;
 
     const capacity = seatsTotal + gaTotal;
     const sold = seatsSold + gaSold;

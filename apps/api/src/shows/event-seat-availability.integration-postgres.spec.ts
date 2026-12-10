@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ShowsService } from './shows.service';
 import { EventSeatAvailabilityService } from './event-seat-availability.service';
-import { seatCountsBySession } from './session-seat-counts';
 import { availableSeatsByTicketType } from '../inventory/seated-availability';
 import { SeatBasedInventoryStrategy } from '../inventory/seat-based.strategy';
-import { assertWholeRows } from '../inventory/whole-rows';
+import { Prisma } from '@prisma/client';
+import { assertWholeRows, singleWholeUnitSize } from '../inventory/whole-rows';
+import { capacityByEvent, seatCountsBySession } from './session-seat-counts';
 
 /**
  * integration-real-postgres - seats an organizer closes or hides for ONE event.
@@ -381,6 +382,7 @@ describe('integration-real-postgres: event seat availability', () => {
         sold: 0,
         held: 0,
         available: 14,
+        partSoldUnits: 0,
       });
 
       await db!.showSeat.update({
@@ -394,7 +396,14 @@ describe('integration-real-postgres: event seat availability', () => {
       await seating.apply(ORGANIZER, eventId, { action: 'HIDE', target: { sections: ['North'] } });
       const c = await counts();
       /* 4 closed + 7 hidden (the sold seat stays sold) + 1 house = 12 blocked. */
-      expect(c).toEqual({ physical: 15, sellable: 3, sold: 1, held: 0, available: 2 });
+      expect(c).toEqual({
+        physical: 15,
+        sellable: 3,
+        sold: 1,
+        held: 0,
+        available: 2,
+        partSoldUnits: 0,
+      });
       const t = (await seating.summary(ORGANIZER, eventId, sessionId)).totals;
       expect(c!.sellable).toBe(t.onSale + t.sold + t.held);
 
@@ -475,15 +484,50 @@ describe('integration-real-postgres: event seat availability', () => {
       await expect(
         assertWholeRows(db as never, sessionId, ids.slice(0, 3)),
       ).resolves.toBeUndefined();
-      /* Seat 3 refunded out of a sold box earlier and sold again to someone: the rest still sell. */
-      await db.showSeat.update({ where: { id: box[2]!.id }, data: { status: 'SOLD' } });
+      /* The whole open box sizes a pay-at-venue reservation; part of it, or more, does not. */
+      await expect(singleWholeUnitSize(db as never, sessionId, ids.slice(0, 3))).resolves.toBe(3);
       await expect(
-        assertWholeRows(db as never, sessionId, ids.slice(0, 2)),
-      ).resolves.toBeUndefined();
-      await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 1))).rejects.toThrow(
-        /Choose all 2/,
+        singleWholeUnitSize(db as never, sessionId, ids.slice(0, 2)),
+      ).resolves.toBeNull();
+      /*
+        Seat 3 is sold (one ticket of the box kept after a partial refund). The rest are NOT
+        sold seat by seat: the box is off sale, the sold seat is untouched, and every count a
+        buyer or the organizer reads leaves the two free seats out.
+      */
+      await db.showSeat.update({ where: { id: box[2]!.id }, data: { status: 'SOLD' } });
+      await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 2))).rejects.toThrow(
+        /Backstage A is a box sold as a whole and part of it is already sold/,
       );
+      await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 1))).rejects.toThrow(
+        /part of it is already sold/,
+      );
+      await expect(
+        singleWholeUnitSize(db as never, sessionId, ids.slice(0, 2)),
+      ).resolves.toBeNull();
+      expect((await freeSeats()).Behind).toBe(0);
+      const layout = (await shows.getPublicSeatLayout(sessionId)) as {
+        sections: { name: string; rows: { seats: { status: string }[] }[] }[];
+      };
+      const backstage = layout.sections.find((x) => x.name === 'Backstage')!;
+      expect(backstage.rows.flatMap((r) => r.seats).map((x) => x.status)).toEqual([
+        'BLOCKED',
+        'BLOCKED',
+        'SOLD',
+        'BLOCKED',
+      ]);
+      const counts = (await seatCountsBySession(db as never, [sessionId])).get(sessionId)!;
+      expect(counts.partSoldUnits).toBe(2);
+      const panel = await seating.summary(ORGANIZER, eventId, sessionId);
+      expect(panel.totals.partSoldUnits).toBe(2);
+      expect(panel.totals.onSale).toBe(counts.available);
+      expect(panel.totals.sold).toBe(counts.sold);
+      const caps = await capacityByEvent(db as never, Prisma.sql`e."id" = ${eventId}`);
+      expect(caps.get(eventId)!.seatCapacity).toBe(counts.sellable);
+      expect(caps.get(eventId)!.seatSold).toBe(counts.sold);
       await db.showSeat.update({ where: { id: box[2]!.id }, data: { status: 'AVAILABLE' } });
+      expect(
+        (await seatCountsBySession(db as never, [sessionId])).get(sessionId)!.partSoldUnits,
+      ).toBe(0);
       /* Ordinary blocks are untouched by the rule. */
       const north = (await showSeat('North', 'B', '1'))!;
       await expect(

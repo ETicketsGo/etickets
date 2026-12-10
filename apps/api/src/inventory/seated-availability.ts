@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { IN_PART_SOLD_UNIT } from './whole-rows';
 
 /** Anything that can run a raw query: the root client or a transaction. */
 export interface RawQueryClient {
@@ -16,7 +17,8 @@ export interface RawQueryClient {
  *
  * The seats are the truth: a seat can be bought exactly when its ShowSeat is AVAILABLE (the
  * hold is `UPDATE ... WHERE status = 'AVAILABLE'`). So this counts those, and nothing else
- * has to remember to adjust a number.
+ * has to remember to adjust a number. The free seats of a box that already has a sold seat
+ * are not counted either: that box is not on sale (whole-rows.ts).
  *
  * Only ticket types that sell seats are in the result (a category, no standing zone); the
  * caller keeps its own answer for every other kind. A seated type with no free seat is 0.
@@ -37,6 +39,7 @@ export async function availableSeatsByTicketType(
              ON ss."seatId" = s."id"
             AND ss."eventSessionId" = tt."eventSessionId"
             AND ss."status" = 'AVAILABLE'
+            AND NOT ${IN_PART_SOLD_UNIT}
      WHERE tt."id" IN (${Prisma.join(ticketTypeIds)})
        AND tt."seatCategoryId" IS NOT NULL
        AND tt."seatZoneId" IS NULL

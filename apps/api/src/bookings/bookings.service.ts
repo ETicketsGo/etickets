@@ -30,6 +30,8 @@ import { PricingStrategiesService } from '../pricing/pricing-strategies.service'
 import { computeCouponDiscountMinor } from '../pricing/coupon-pricing';
 import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { canQueryRaw } from '../inventory/seated-availability';
+import { singleWholeUnitSize } from '../inventory/whole-rows';
 import {
   cancelPendingBooking,
   expirePendingBooking,
@@ -770,12 +772,30 @@ export class BookingsService {
       and one pay-at-venue reservation, which holds its seats until showtime and so is smaller.
       Counter sales are not limited. Read from the same configuration the hold limits use.
     */
-    assertOrderSize(
+    const limits = this.holdLimits?.limits() ?? holdLimitsFrom(this.config);
+    const ticketCount =
       input.items.reduce((sum, i) => sum + i.quantity, 0) +
-        commerce.ticketHolds.reduce((sum, h) => sum + h.quantity, 0),
-      this.holdLimits?.limits() ?? holdLimitsFrom(this.config),
-      { counterSale: opts?.counterSale, wantsCash },
-    );
+      commerce.ticketHolds.reduce((sum, h) => sum + h.quantity, 0);
+    /*
+      A box, table or booth larger than the pay-at-venue cap may still be reserved whole. Asked
+      only when the cap would refuse the order, and only for seats with nothing else in the order.
+    */
+    const orderSeatIds = input.items.flatMap((i) => i.seatIds ?? []);
+    const wholeUnitSeats =
+      wantsCash &&
+      !opts?.counterSale &&
+      isSeatBased &&
+      limits.cashSeats > 0 &&
+      ticketCount > limits.cashSeats &&
+      orderSeatIds.length === ticketCount &&
+      canQueryRaw(this.prisma)
+        ? await singleWholeUnitSize(this.prisma, session.id, orderSeatIds)
+        : null;
+    assertOrderSize(ticketCount, limits, {
+      counterSale: opts?.counterSale,
+      wantsCash,
+      wholeUnitSeats,
+    });
 
     // The inventory model is chosen by the experience type — general admission
     // for events today, seat-based for movies in a later PR — without this

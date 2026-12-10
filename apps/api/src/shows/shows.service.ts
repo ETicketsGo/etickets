@@ -49,6 +49,7 @@ import { AuditService } from '../audit/audit.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { AddOnInventoryService } from '../commerce/addon-inventory.service';
 import { expirePendingBooking } from '../inventory/expire-pending-booking';
+import { IN_PART_SOLD_UNIT } from '../inventory/whole-rows';
 import { resolveEffectiveLayout, type LayoutStatus } from './seat-layout-versioning';
 import {
   evaluateOperation,
@@ -3295,10 +3296,18 @@ export class ShowsService {
           arrangement: asArrangement(s.arrangement),
           /* Each row is one box or table: picking a seat picks the row. Enforced on hold. */
           soldWhole: s.soldWhole,
-          rows: s.rows.map((r) => ({
-            label: r.label,
-            offsetHalf: r.offsetHalf,
-            /*
+          rows: s.rows.map((r) => {
+            /* A box with a sold seat is not on sale: its free seats are shown as unavailable. */
+            const partSold =
+              s.soldWhole && r.seats.some((seat) => statusBySeat.get(seat.id) === 'SOLD');
+            const statusOf = (id: string) => {
+              const status = statusBySeat.get(id) ?? 'AVAILABLE';
+              return partSold && status === 'AVAILABLE' ? 'BLOCKED' : status;
+            };
+            return {
+              label: r.label,
+              offsetHalf: r.offsetHalf,
+              /*
             Gaps are dropped and `kind` travels with everything else.
 
             Two separate failures were behind this. A GAP reached the customer as an ordinary
@@ -3309,15 +3318,16 @@ export class ShowsService {
             The organizer's own read has always returned `kind`. Only the customer was kept
             in the dark.
           */
-            seats: r.seats.filter(shown).map((seat) => ({
-              id: seat.id,
-              label: seat.label,
-              colIndex: seat.colIndex,
-              categoryId: seat.seatCategoryId,
-              kind: seat.kind,
-              status: statusBySeat.get(seat.id) ?? 'AVAILABLE',
-            })),
-          })),
+              seats: r.seats.filter(shown).map((seat) => ({
+                id: seat.id,
+                label: seat.label,
+                colIndex: seat.colIndex,
+                categoryId: seat.seatCategoryId,
+                kind: seat.kind,
+                status: statusOf(seat.id),
+              })),
+            };
+          }),
         })),
     };
   }
@@ -3334,11 +3344,18 @@ export class ShowsService {
    */
   private async sectionAvailability(sessionId: string) {
     const rows = await this.prisma.$queryRaw<
-      { sectionId: string; status: string; seatCategoryId: string; count: bigint }[]
+      {
+        sectionId: string;
+        status: string;
+        seatCategoryId: string;
+        partSold: boolean;
+        count: bigint;
+      }[]
     >`
       SELECT r."sectionId"        AS "sectionId",
              ss."status"          AS "status",
              s."seatCategoryId"   AS "seatCategoryId",
+             (ss."status" = 'AVAILABLE' AND ${IN_PART_SOLD_UNIT}) AS "partSold",
              COUNT(*)             AS "count"
         FROM "ShowSeat" ss
         JOIN "Seat" s     ON s.id = ss."seatId"
@@ -3347,7 +3364,7 @@ export class ShowsService {
          AND s."kind" <> 'GAP'
          AND ss."overrideKind" IS DISTINCT FROM 'HIDDEN'
          AND ss."eventClosedKind" IS DISTINCT FROM 'HIDDEN'
-       GROUP BY 1, 2, 3
+       GROUP BY 1, 2, 3, 4
     `;
 
     const bySection = new Map<
@@ -3377,7 +3394,8 @@ export class ShowsService {
       );
       // Only AVAILABLE counts as available. HELD is somebody mid-checkout and BLOCKED is an
       // operator decision; showing either as free is how two people reach for one seat.
-      if (row.status === 'AVAILABLE') entry.available += n;
+      // The free seats of a box with a sold seat are not on sale (whole-rows.ts).
+      if (row.status === 'AVAILABLE' && !row.partSold) entry.available += n;
       if (row.status === 'SOLD' || row.status === 'HELD') entry.taken += n;
       if (!entry.categoryIds.includes(row.seatCategoryId)) {
         entry.categoryIds.push(row.seatCategoryId);

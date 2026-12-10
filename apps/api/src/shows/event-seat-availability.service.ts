@@ -7,6 +7,7 @@ import { OrgAccessService } from '../tenancy/org-access.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import { AuditService } from '../audit/audit.service';
 import type { RequestUser } from '../common/decorators';
+import { IN_PART_SOLD_UNIT } from '../inventory/whole-rows';
 
 /**
  * Which seats are on sale for ONE event, without changing the venue's layout.
@@ -53,6 +54,8 @@ export interface SeatCounts {
   restrictedViewOnSale: number;
   /** Wheelchair spaces and their companion seats. */
   accessible: number;
+  /** Free seats of a box, table or booth that has a sold seat: not on sale (whole-rows.ts). */
+  partSoldUnits: number;
 }
 
 export interface EventSeatAvailability {
@@ -93,15 +96,28 @@ const emptyCounts = (): SeatCounts => ({
   restrictedView: 0,
   restrictedViewOnSale: 0,
   accessible: 0,
+  partSoldUnits: 0,
 });
 
 /** Add one grouped count to a tally. Exported for the unit test of the bucket rules. */
 export function addToCounts(
   c: SeatCounts,
-  g: { kind: string; status: string; overrideKind: string | null; liveHold: boolean; n: number },
+  g: {
+    kind: string;
+    status: string;
+    overrideKind: string | null;
+    liveHold: boolean;
+    partSold?: boolean;
+    n: number;
+  },
 ): void {
   c.physical += g.n;
   if (g.kind === 'WHEELCHAIR' || g.kind === 'COMPANION') c.accessible += g.n;
+  const free = g.status === 'AVAILABLE' || (g.status === 'HELD' && !g.liveHold);
+  if (free && g.partSold) {
+    c.partSoldUnits += g.n;
+    return;
+  }
   if (g.kind === 'RESTRICTED_VIEW') {
     c.restrictedView += g.n;
     if (g.status === 'AVAILABLE') c.restrictedViewOnSale += g.n;
@@ -181,6 +197,7 @@ export class EventSeatAvailabilityService {
         status: string;
         overrideKind: string | null;
         liveHold: boolean;
+        partSold: boolean;
         n: number;
       }[]
     >`
@@ -193,6 +210,7 @@ export class EventSeatAvailabilityService {
              ss."status"      AS "status",
              ss."overrideKind"::text AS "overrideKind",
              (ss."status" = 'HELD' AND ss."holdExpiresAt" > ${now}) AS "liveHold",
+             (ss."status" IN ('AVAILABLE', 'HELD') AND ${IN_PART_SOLD_UNIT}) AS "partSold",
              COUNT(*)::int    AS "n"
         FROM "ShowSeat" ss
         JOIN "Seat" s         ON s."id" = ss."seatId"
@@ -200,7 +218,7 @@ export class EventSeatAvailabilityService {
         JOIN "SeatSection" sec ON sec."id" = r."sectionId"
        WHERE ss."eventSessionId" = ${sessionId}
          AND s."kind" <> 'GAP'
-       GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+       GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
        ORDER BY 2, 5
     `;
 

@@ -113,7 +113,7 @@ function makeService(
       group by a relation field, so they are hand-written SQL rather than `groupBy`. Answered by
       the SQL they send, not by call order, because they run concurrently.
     */
-    $queryRaw: jest.fn((strings: TemplateStringsArray) => rawAnswer(strings.join('?'))),
+    $queryRaw: jest.fn((strings: TemplateStringsArray) => rawAnswer(sqlText(strings))),
     ...(opts.prisma ?? {}),
   };
   const access = {
@@ -141,7 +141,19 @@ function makeService(
  * The default answers to the organizer's raw queries. The two refunds are buyer-requested (no
  * fees returned), so the organizer's share is the whole 10 000.
  */
+/** The SQL text of a raw query, whether sent as a template or as a `Prisma.sql` value. */
+function sqlText(q: unknown): string {
+  const strings = Array.isArray(q) ? q : (q as { strings?: string[] })?.strings;
+  return (strings ?? []).join('?');
+}
+
 function rawAnswer(sql: string): Promise<unknown[]> {
+  // Capacity per event (session-seat-counts.ts): seats 30/100, ticket stock 50/200.
+  if (sql.includes('"TicketInventory"')) {
+    return Promise.resolve([
+      { eventId: 'e1', seatCapacity: 100, seatSold: 30, stockCapacity: 200, stockSold: 50 },
+    ]);
+  }
   if (sql.includes('"platformFeeRefundedMinor"')) {
     return Promise.resolve([{ currency: 'INR', sales: 10000n, outside: 0n, cashback: 0n }]);
   }
@@ -195,7 +207,7 @@ describe('AnalyticsService.organizer', () => {
   */
   it("takes only the organizer's share of refunds off net, and cash given back", async () => {
     const $queryRaw = jest.fn((strings: TemplateStringsArray) => {
-      const sql = strings.join('?');
+      const sql = sqlText(strings);
       if (sql.includes('"platformFeeRefundedMinor"')) {
         // 10 000 refunded in all: 9 400 ticket money and 600 fees; 2 000 of cash handed back.
         return Promise.resolve([{ currency: 'INR', sales: 9400n, outside: 600n, cashback: 2000n }]);
@@ -217,7 +229,7 @@ describe('AnalyticsService.organizer', () => {
     expect(r.refunds?.[0].amountMinor).toBe(10000);
     // The share is the calculator's rule, row by row: never below zero.
     const deductions = $queryRaw.mock.calls.find(([strings]) =>
-      strings.join('?').includes('"platformFeeRefundedMinor"'),
+      sqlText(strings).includes('"platformFeeRefundedMinor"'),
     ) as unknown as [TemplateStringsArray, ...unknown[]];
     expect(deductions[0].join('?')).toContain(
       'GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor")',
@@ -238,7 +250,11 @@ describe('AnalyticsService.organizer', () => {
     // The revenue/refund aggregates must not be issued at all.
     expect(prisma.booking.aggregate).not.toHaveBeenCalled();
     // Refunds, the country split and payment failures are raw joins; none may run for this role.
-    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    // The only raw read left is capacity, which is operational and carries no money.
+    const raw = (prisma.$queryRaw as jest.Mock).mock.calls.map(([q]) => sqlText(q));
+    expect(raw.every((sql) => sql.includes('"TicketInventory"') && !sql.includes('Minor'))).toBe(
+      true,
+    );
     expect(prisma.venue.findMany).not.toHaveBeenCalled();
   });
 
@@ -248,7 +264,7 @@ describe('AnalyticsService.organizer', () => {
   */
   it('lists every market with its payments, including a country that has not sold yet', async () => {
     const $queryRaw = jest.fn((strings: TemplateStringsArray) => {
-      const sql = strings.join('?');
+      const sql = sqlText(strings);
       if (sql.includes('"platformFeeRefundedMinor"') || sql.includes('"Refund"')) {
         return rawAnswer(sql);
       }
@@ -317,7 +333,7 @@ describe('AnalyticsService.organizer', () => {
 
     // Payments are this organization's only.
     const failures = $queryRaw.mock.calls.find(([strings]) =>
-      strings.join('?').includes('"Payment"'),
+      sqlText(strings).includes('"Payment"'),
     ) as unknown as [TemplateStringsArray, ...unknown[]];
     expect(failures[0].join('?')).toContain('b."organizationId" = ?');
     expect(failures.slice(1)).toContain('o1');
