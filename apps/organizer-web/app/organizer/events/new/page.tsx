@@ -11,9 +11,7 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
-  ChevronDown,
   ClipboardCheck,
-  ExternalLink,
   FilePen,
   Gift,
   Info,
@@ -69,6 +67,11 @@ import {
 } from '@eticketsgo/web-kit';
 import { homeLocation, venuePayload } from '@/components/venue-fields';
 import { useOrg } from '@/components/org-context';
+import {
+  QuickSeatingSetup,
+  type QuickSeatingSubmit,
+} from '@/components/create-event/quick-seating-setup';
+import { quickSeatMapBody } from '@/lib/quick-seating';
 import { venueInputZone, wallClockToInstant, zoneLabel } from '@/lib/zoned-time';
 import { categoryBody, getTemplate, TYPE_LABEL_MAX } from '@/lib/templates';
 import { clearEventDraft, draftAge, readEventDraft, saveEventDraft } from '@/lib/event-draft';
@@ -800,6 +803,73 @@ function NewEventWizard() {
           : { ...s, screenId: only?.id ?? '', seatMapId: only?.layoutId ?? '' },
       ),
     );
+  };
+
+  /*
+    ── NUMBERED SEATS WITHOUT LEAVING THE WIZARD ─────────────────────────────────────────
+    "Create seating" in the tickets step: save the venue if it is being typed in here, add a
+    hall to it, publish the hall's seat map, then seat every date in it. It used to be five
+    screens in another tab (see lib/quick-seating.ts). The venue and the hall made here are
+    remembered, so pressing again after a failure part-way does not make them twice.
+  */
+  const [seatingSetupOpen, setSeatingSetupOpen] = useState(false);
+  const [seatingBusy, setSeatingBusy] = useState(false);
+  const [seatingError, setSeatingError] = useState<string | null>(null);
+  const createdSpaceId = useRef<string | null>(null);
+  const createSeating = async ({ hallName, plan, levels }: QuickSeatingSubmit) => {
+    setSeatingBusy(true);
+    setSeatingError(null);
+    try {
+      let targetVenueId = venueId;
+      if (venueMode === 'new') {
+        if (!createdVenueId.current) {
+          const created = await api.venues.create({
+            organizationId: activeOrg.id,
+            ...venuePayload({
+              name: newVenue.name,
+              city: newVenue.city,
+              address: newVenue.address ?? '',
+              capacity: newVenue.capacity ?? '',
+              where: newVenueWhere,
+            }),
+          });
+          createdVenueId.current = created.id;
+        }
+        targetVenueId = createdVenueId.current;
+      }
+      if (!createdSpaceId.current) {
+        const space = await api.venues.addSpace(targetVenueId, {
+          name: hallName,
+          kind: 'SEATED_HALL',
+          capacity: plan.seats,
+        });
+        createdSpaceId.current = space.id;
+      }
+      const spaceId = createdSpaceId.current;
+      await api.shows.generateSeatMap(spaceId, quickSeatMapBody(plan, levels, hallName));
+      // Made: the next "Create seating" is a new hall, not this one again.
+      createdSpaceId.current = null;
+      if (venueMode === 'new') {
+        await venuesQ.refetch();
+        venueModeTouched.current = true;
+        setVenueMode('existing');
+        setVenueId(targetVenueId);
+      }
+      void spacesQ.refetch();
+      const rooms = await roomsQ.refetch();
+      const room = rooms.data?.find((r) => r.id === spaceId);
+      if (room) {
+        setSessions((prev) =>
+          prev.map((s) => ({ ...s, screenId: room.id, seatMapId: room.layoutId })),
+        );
+      }
+      setSeatingSetupOpen(false);
+      toast.push(`${hallName} is ready with ${plan.seats.toLocaleString()} seats.`, 'success');
+    } catch (e) {
+      setSeatingError(errorMessage(e));
+    } finally {
+      setSeatingBusy(false);
+    }
   };
 
   const orgReadinessQ = useQuery({
@@ -1701,7 +1771,9 @@ function NewEventWizard() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     {ADMISSION_CHOICES.map((choice, i) => {
                       const checked = admission === choice.value;
-                      const unavailable = choice.value === 'seated' && !seatingAvailable;
+                      // Never refused for want of a seat map: choosing it opens the box that makes one.
+                      const unavailable =
+                        choice.value === 'seated' && venueMode === 'existing' && roomsQ.isLoading;
                       const Icon =
                         choice.value === 'free'
                           ? Gift
@@ -1716,10 +1788,10 @@ function NewEventWizard() {
                               ? 'Paid passes, any number of kinds.'
                               : 'Buyers choose how many tickets they want.'
                             : unavailable
-                              ? roomsQ.isLoading
-                                ? 'Checking this venue for a seat map...'
-                                : 'Needs a seat map at this venue.'
-                              : `Buyers pick a named seat. ${venueRooms.length === 1 ? 'This venue has a seat map.' : `This venue has ${venueRooms.length} seat maps.`}`;
+                              ? 'Checking this venue for a seat map...'
+                              : !seatingAvailable
+                                ? 'Buyers pick a numbered seat. Set up the seats here in a minute.'
+                                : `Buyers pick a named seat. ${venueRooms.length === 1 ? 'This venue has a seat map.' : `This venue has ${venueRooms.length} seat maps.`}`;
                       return (
                         <label
                           key={choice.value}
@@ -1786,69 +1858,24 @@ function NewEventWizard() {
                       {fieldErrors.admission}
                     </p>
                   ) : null}
-                  {/*
-                    Why reserved seating is sometimes not on offer, and the way to get it. Opened
-                    in a NEW TAB: drawing a seat map lives on another screen, and the half-filled
-                    form stays behind them (it is saved either way).
-                  */}
-                  {!seatingAvailable && !roomsQ.isLoading && (
-                    /*
-                      Collapsed: most events here are general admission, and a paragraph about
-                      seat maps under every one of them was noise. Opened, it says why, gives the
-                      way there and - the dead end the walkthrough found - a way back: after
-                      drawing a map in the other tab, "Check again" offers it here without a
-                      reload.
-                    */
-                    <details className="group mt-2 rounded-md border border-border bg-background-subtle text-brand-meta">
-                      <summary
-                        className={`flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-text-secondary hover:text-text-primary ${FOCUS_RING}`}
-                      >
-                        <Armchair aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                        <span className="flex-1">
-                          Want numbered seats? How to set up a seat map
-                        </span>
-                        <ChevronDown
-                          aria-hidden="true"
-                          className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180"
-                        />
-                      </summary>
-                      <div className="space-y-2 px-3 pb-3 text-text-secondary">
-                        <p>
-                          {roomsQ.isError
-                            ? 'We could not check this venue for seat maps, so reserved seating is not on offer right now.'
-                            : venueMode === 'new'
-                              ? 'A new venue has no seat map yet. Create the event now with free or paid tickets, or save the venue first in Venues & seating and draw its seat map there.'
-                              : "Reserved seating needs a published seat map in one of this venue's spaces, and this venue has none yet."}{' '}
-                          What you have typed here is saved either way.
-                        </p>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <a
-                            href="/organizer/venues"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border-input bg-background-surface px-3 font-medium text-text-primary hover:bg-background-canvas ${FOCUS_RING}`}
-                          >
-                            Set up a seat map
-                            <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
-                            <span className="sr-only">(opens in a new tab)</span>
-                          </a>
-                          {venueMode === 'existing' ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              loading={roomsQ.isFetching}
-                              onClick={() => void roomsQ.refetch()}
-                            >
-                              Check again
-                            </Button>
-                          ) : null}
-                        </div>
-                      </div>
-                    </details>
-                  )}
                 </fieldset>
 
-                {admission === 'seated' && (
+                {admission === 'seated' && (venueRooms.length === 0 || seatingSetupOpen) && (
+                  <QuickSeatingSetup
+                    venueName={
+                      (venueMode === 'new' ? newVenue.name : chosenVenue?.name)?.trim() ||
+                      'this venue'
+                    }
+                    defaultSeats={venueCapacity}
+                    currencySymbol={currencySymbol}
+                    busy={seatingBusy}
+                    error={seatingError}
+                    onCreate={(input) => void createSeating(input)}
+                    onCancel={venueRooms.length > 0 ? () => setSeatingSetupOpen(false) : undefined}
+                  />
+                )}
+
+                {admission === 'seated' && venueRooms.length > 0 && !seatingSetupOpen && (
                   <div className="space-y-4">
                     {/*
                       Nothing to price. Each session in a seated space gets one ticket type per
@@ -1954,6 +1981,10 @@ function NewEventWizard() {
                         })()}
                       </div>
                     ))}
+                    <Button variant="ghost" size="sm" onClick={() => setSeatingSetupOpen(true)}>
+                      <Plus aria-hidden="true" className="h-4 w-4" />
+                      Set up a new seat map here
+                    </Button>
                   </div>
                 )}
 

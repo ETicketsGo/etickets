@@ -258,6 +258,14 @@ describe('tickets and pricing', () => {
     ).toEqual({ s1Seat: 'Choose a seat map.' });
   });
 
+  it('points at the seating box when the venue has no seat map yet', () => {
+    expect(
+      validateStep('tickets', valid({ admission: 'seated', sessions: [seated], venueSeatMaps: [] })),
+    ).toEqual({
+      admission: 'Set up the seats first: fill in the seating box below and press Create seating.',
+    });
+  });
+
   it('refuses a seat map from another venue once the venue list is known', () => {
     const a = valid({ admission: 'seated', sessions: [seated] });
     expect(validateStep('tickets', { ...a, venueSeatMaps: ['map-2'] })).toEqual({
