@@ -89,7 +89,8 @@ export function TemplateSeating({
                 x={centre(outline.focal.shape)[0]}
                 y={centre(outline.focal.shape)[1] + 10}
                 textAnchor="middle"
-                className="fill-background-surface text-[30px] font-semibold"
+                fontSize={30}
+                className="fill-background-surface font-semibold"
               >
                 {outline.focal.label}
               </text>

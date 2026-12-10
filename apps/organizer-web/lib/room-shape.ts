@@ -1,4 +1,4 @@
-import type { LayoutDocument } from '@eticketsgo/shared-types';
+import { SEAT_KIND_CODE, type LayoutDocument } from '@eticketsgo/shared-types';
 import type { LayoutTemplateOutline, VenuePoint, VenueTemplateKey } from '@eticketsgo/web-kit';
 
 /**
@@ -98,4 +98,22 @@ export function fitLabel(name: string, shape: VenuePoint[]): { text: string; siz
     if (size >= 11) return { text, size };
   }
   return null;
+}
+
+/**
+ * Every wheelchair space and companion seat made an ordinary seat: which places are accessible is
+ * the organizer's choice, made in the designer, never the template's.
+ */
+export function withoutAccessibleSpaces(document: LayoutDocument): LayoutDocument {
+  const { SEAT, WHEELCHAIR, COMPANION } = SEAT_KIND_CODE;
+  return {
+    ...document,
+    sections: document.sections.map((section) => ({
+      ...section,
+      rows: section.rows.map((row) => ({
+        ...row,
+        kinds: row.kinds.split(WHEELCHAIR).join(SEAT).split(COMPANION).join(SEAT),
+      })),
+    })),
+  };
 }

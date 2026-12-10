@@ -12,7 +12,7 @@ const theaterOps = {
 vi.mock('@eticketsgo/web-kit', () => ({ api: { theaterOps } }));
 
 const { fitLabel, guessRoomShape, withCategoryPrices } = await import('./room-shape');
-const { publishTemplateSeating } = await import('./quick-seating-save');
+const { startQuickDraft } = await import('./quick-seating-save');
 
 const doc = (): LayoutDocument =>
   ({
@@ -68,16 +68,22 @@ describe('withCategoryPrices', () => {
   });
 });
 
-describe('publishTemplateSeating', () => {
-  const choice = {
-    template: 'STADIUM' as const,
-    name: 'Stadium',
-    targetSeats: 20000,
-    fit: 'EXACT' as const,
-    prices: [
-      { category: 'Lower tier', priceMinor: 250000 },
-      { category: 'Upper tier', priceMinor: 90000 },
-    ],
+describe('startQuickDraft (a venue shape)', () => {
+  const input = {
+    shape: 'TEMPLATE' as const,
+    hallName: 'Main hall',
+    seats: 1500,
+    closedAreas: [],
+    choice: {
+      template: 'STADIUM' as const,
+      name: 'Stadium',
+      targetSeats: 1500,
+      fit: 'EXACT' as const,
+      prices: [
+        { category: 'Lower tier', priceMinor: 250000 },
+        { category: 'Upper tier', priceMinor: 90000 },
+      ],
+    },
   };
   beforeEach(() => {
     Object.values(theaterOps).forEach((f) => f.mockReset());
@@ -85,42 +91,50 @@ describe('publishTemplateSeating', () => {
     theaterOps.createLayoutFromTemplate.mockResolvedValue({ id: 'draft1' });
   });
 
-  it('builds the chosen shape at the chosen size, prices it and publishes it', async () => {
+  it('starts a priced DRAFT for the designer and does not publish it', async () => {
     theaterOps.layouts.mockResolvedValue([]);
     const memo = { current: null };
-    expect(await publishTemplateSeating('space1', choice, memo)).toBe(true);
+    expect(await startQuickDraft('space1', input, memo)).toEqual({ draftId: 'draft1' });
     expect(theaterOps.createLayoutFromTemplate).toHaveBeenCalledWith('space1', {
       template: 'STADIUM',
       basePriceMinor: 90000,
       name: 'Stadium',
-      targetSeats: 20000,
+      targetSeats: 1500,
       fit: 'EXACT',
     });
     const saved = theaterOps.saveLayoutDocument.mock.calls[0][1] as LayoutDocument;
     expect(saved.categories.map((c) => c.priceMinor)).toEqual([250000, 90000]);
-    expect(theaterOps.publishLayout).toHaveBeenCalledWith('draft1');
-    expect(memo.current).toBeNull();
+    expect(theaterOps.publishLayout).not.toHaveBeenCalled();
   });
 
-  it('after a failure, finishes its own draft instead of starting a second one', async () => {
+  it('marks no seat wheelchair or companion: the organizer chooses them', async () => {
+    theaterOps.layouts.mockResolvedValue([]);
+    const withBays = doc();
+    (withBays as any).sections = [{ name: 'North 1', rows: [{ label: 'A', kinds: 'WCSSGSS' }] }];
+    theaterOps.layoutDocument.mockResolvedValue({ document: withBays });
+    await startQuickDraft('space1', input, { current: null });
+    const saved = theaterOps.saveLayoutDocument.mock.calls[0][1] as LayoutDocument;
+    expect(saved.sections[0].rows[0].kinds).toBe('SSSSGSS');
+  });
+
+  it('after a failure, fills its own draft instead of starting a second one', async () => {
     theaterOps.layouts.mockResolvedValue([{ id: 'draft1', status: 'DRAFT' }]);
-    const memo = { current: { spaceId: 'space1', id: 'draft1', template: 'STADIUM:20000:EXACT' } };
-    await publishTemplateSeating('space1', choice, memo);
+    const memo = { current: { spaceId: 'space1', id: 'draft1', template: 'STADIUM:1500:EXACT' } };
+    expect(await startQuickDraft('space1', input, memo)).toEqual({ draftId: 'draft1' });
     expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
-    expect(theaterOps.publishLayout).toHaveBeenCalledWith('draft1');
   });
 
   it('starts again when the shape or size changed since the failed press', async () => {
     theaterOps.layouts.mockResolvedValue([{ id: 'old', status: 'DRAFT' }]);
-    const memo = { current: { spaceId: 'space1', id: 'old', template: 'ARENA:20000:EXACT' } };
-    await publishTemplateSeating('space1', choice, memo);
+    const memo = { current: { spaceId: 'space1', id: 'old', template: 'ARENA:1500:EXACT' } };
+    await startQuickDraft('space1', input, memo);
     expect(theaterOps.deleteDraft).toHaveBeenCalledWith('old');
     expect(theaterOps.createLayoutFromTemplate).toHaveBeenCalledTimes(1);
   });
 
   it('leaves a space that already has published seats alone', async () => {
     theaterOps.layouts.mockResolvedValue([{ id: 'p', status: 'PUBLISHED' }]);
-    expect(await publishTemplateSeating('space1', choice, { current: null })).toBe(false);
+    expect(await startQuickDraft('space1', input, { current: null })).toEqual({ published: true });
     expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
   });
 });

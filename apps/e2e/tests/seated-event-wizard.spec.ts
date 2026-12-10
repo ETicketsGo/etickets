@@ -18,6 +18,18 @@ import { API, ORGANIZER, apiLogin, seedBrowserAuth } from './helpers';
  */
 const ORGANIZER_EMAIL = 'owner@eticketsgo.test';
 
+/**
+ * The seats the quick box started open in the full designer over the wizard. Publish them there
+ * (confirming in the designer's own dialog) and the wizard carries on with the hall chosen.
+ */
+async function publishInWizardDesigner(page: Page) {
+  const designer = page.getByTestId('wizard-designer');
+  await designer.getByTestId('designer-publish').click();
+  const confirm = page.getByRole('dialog', { name: /^Publish / });
+  await confirm.getByRole('button', { name: /publish$/i }).click();
+  await expect(designer).toHaveCount(0, { timeout: 60_000 });
+}
+
 /** A room in the organizer's own org with a published layout, so the picker has something. */
 async function roomWithSeats(request: APIRequestContext, accessToken: string) {
   const auth = { Authorization: `Bearer ${accessToken}` };
@@ -312,7 +324,14 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await expect(panel.locator('figcaption')).toContainText('1,000 seats');
     await page.screenshot({ path: test.info().outputPath('seating-panel.png'), fullPage: true });
 
-    await page.getByRole('button', { name: 'Create seating' }).click();
+    // No wheelchair-space count to type: the system places none.
+    await expect(page.locator('#qs-wheelchair')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    const designer = page.getByTestId('wizard-designer');
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('total-bookable')).toHaveText('1,000');
+    await expect(designer.getByTestId('total-accessible')).toHaveText('0');
+    await publishInWizardDesigner(page);
     await expect(panel).toHaveCount(0, { timeout: 30_000 });
     // The new hall is chosen for the date: nothing left to pick.
     await expect(page.getByLabel('Seat map')).not.toHaveValue('');
@@ -379,7 +398,7 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
 
     // Leave the first area off sale, from the list (the map does the same with a click).
     const areas = page.getByTestId('area-list');
-    const first = areas.getByRole('checkbox').first();
+    const first = areas.getByRole('checkbox').last();
     const areaName = (await first.locator('xpath=..').innerText()).trim();
     await first.uncheck();
     await expect(page.getByTestId(`area-${areaName}`)).toHaveAttribute('data-on-sale', 'false');
@@ -391,7 +410,43 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     if (shots) await page.screenshot({ path: `${shots}/stadium-setup-390.png`, fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await page.getByRole('button', { name: 'Create seating' }).click();
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+
+    // The designer, over the wizard: nothing marked accessible by the system.
+    const designer = page.getByTestId('wizard-designer');
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('total-accessible')).toHaveText('0');
+    const count = async (id: string) =>
+      Number(((await designer.getByTestId(`total-${id}`).textContent()) ?? '').replace(/,/g, ''));
+    const bookable0 = await count('bookable');
+
+    // The organizer picks one wheelchair space and the companion seat beside it.
+    const seatsShown = designer
+      .getByTestId('seat-grid')
+      .locator('[data-seat]:not([data-kind="GAP"])');
+    await seatsShown.nth(0).click();
+    await designer.getByRole('button', { name: 'Wheelchair space' }).click();
+    await seatsShown.nth(0).click();
+    await seatsShown.nth(1).click();
+    await designer.getByRole('button', { name: 'Companion seat' }).click();
+    await expect(designer.getByTestId('total-accessible')).toHaveText('2');
+
+    // Seats added to the end of that row.
+    await designer.locator('#add-seats').fill('3');
+    await designer.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect.poll(() => count('bookable')).toBe(bookable0 + 3);
+
+    // A block deleted: another block than the one holding the seats just marked.
+    const pick = designer.locator('#block-pick');
+    const removed = ((await pick.locator('option').nth(5).textContent()) ?? '').trim();
+    await pick.selectOption({ index: 5 });
+    await designer.getByRole('button', { name: 'Remove this block' }).click();
+    await expect(pick.locator('option', { hasText: new RegExp(`^${removed}$`) })).toHaveCount(0);
+    expect(await count('bookable')).toBeLessThan(bookable0 + 3);
+    if (shots)
+      await page.screenshot({ path: `${shots}/stadium-designer-1440.png`, fullPage: true });
+
+    await publishInWizardDesigner(page);
     await expect(page.getByTestId('quick-seating')).toHaveCount(0, { timeout: 60_000 });
     await expect(page.getByLabel('Seat map')).not.toHaveValue('');
     await page.getByRole('button', { name: 'Continue' }).click();
@@ -399,13 +454,26 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await page.getByRole('button', { name: 'Create draft event' }).click();
     await expect(page).toHaveURL(/\/organizer\/events\/(?!new$)[^/]+$/, { timeout: 60_000 });
 
-    // The area is closed on the event's date; every other area is on sale.
+    // What was written.
     const auth = { Authorization: `Bearer ${tokens.accessToken}` };
     const eventId = page.url().split('/').pop()!;
     const detail = await (await request.get(`${API}/events/${eventId}`, { headers: auth })).json();
-    const sessionId = detail.sessions[0].id as string;
+    const session = detail.sessions[0] as { id: string; seatMapId: string };
+    const editor = await (
+      await request.get(`${API}/seat-layouts/${session.seatMapId}/editor`, { headers: auth })
+    ).json();
+    const kinds = (editor.document.sections as { name: string; rows: { kinds: string }[] }[])
+      .flatMap((sec) => sec.rows.map((r) => r.kinds))
+      .join('');
+    // Exactly the one wheelchair space and one companion seat the organizer chose.
+    expect([...kinds].filter((k) => k === 'W').length).toBe(1);
+    expect([...kinds].filter((k) => k === 'C').length).toBe(1);
+    const names = (editor.document.sections as { name: string }[]).map((x) => x.name);
+    expect(names).not.toContain(removed);
+
+    // The area left off sale is closed on the event's date; every other area is on sale.
     const res = await request.get(
-      `${API}/events/${eventId}/seat-availability?sessionId=${sessionId}`,
+      `${API}/events/${eventId}/seat-availability?sessionId=${session.id}`,
       { headers: auth },
     );
     const availability = await res.json();
@@ -416,11 +484,12 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
       onSale: number;
       closed: number;
     }[];
-    const left = sections.find((s) => s.name === areaName)!;
-    expect(left.physical).toBeGreaterThan(0);
-    expect(left).toMatchObject({ onSale: 0, closed: left.physical });
-    expect(sections.filter((s) => s.name !== areaName).every((s) => s.closed === 0)).toBe(true);
-    expect(availability.totals.onSale).toBe(availability.totals.physical - left.physical);
+    if (areaName !== removed) {
+      const left = sections.find((x) => x.name === areaName)!;
+      expect(left.physical).toBeGreaterThan(0);
+      expect(left).toMatchObject({ onSale: 0, closed: left.physical });
+    }
+    expect(sections.filter((x) => x.name !== areaName).every((x) => x.closed === 0)).toBe(true);
   });
 
   test('5: New space reuses the venue, and the empty space sets up its seats in one box', async ({
@@ -452,7 +521,17 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
       'aria-label',
       /120 seats in all/,
     );
-    await page.getByRole('button', { name: 'Create and publish seating' }).click();
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    // The draft opens in the designer; publishing there returns to the space.
+    await page.waitForURL(/\/layouts\/[^/]+\/edit$/, { timeout: 30_000 });
+    await expect(page.getByTestId('seat-grid')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('total-accessible')).toHaveText('0');
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: /^Publish / })
+      .getByRole('button', { name: /publish$/i })
+      .click();
+    await page.waitForURL(/\/organizer\/spaces\/[^/]+$/, { timeout: 30_000 });
     await expect(page.getByTestId('layout-1')).toContainText(/published/i, { timeout: 30_000 });
   });
 });

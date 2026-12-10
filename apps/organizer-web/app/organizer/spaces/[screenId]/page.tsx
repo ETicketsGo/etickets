@@ -46,11 +46,7 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import {
-  publishQuickSeating,
-  publishTemplateSeating,
-  type QuickDraftMemo,
-} from '@/lib/quick-seating-save';
+import { startQuickDraft, type QuickDraftMemo } from '@/lib/quick-seating-save';
 import { SeatCountSummary } from '@/components/seat-count-summary';
 import { CopyLayoutDialog } from '@/components/copy-layout-dialog';
 import { LayoutSizeChoice, defaultSizeMode } from '@/components/layout-size-choice';
@@ -166,18 +162,17 @@ export default function SpacePage() {
   /* The quick box: build and publish in one press. Safe to press again after a failure. */
   const quickDraft = useRef<QuickDraftMemo['current']>(null);
   const quick = useMutation({
-    mutationFn: (input: QuickSeatingSubmit) =>
-      input.shape === 'ROWS'
-        ? publishQuickSeating(screenId, input.plan, input.levels, quickDraft)
-        : publishTemplateSeating(screenId, input.choice, quickDraft),
-    onSuccess: (made, input) => {
+    mutationFn: (input: QuickSeatingSubmit) => startQuickDraft(screenId, input, quickDraft),
+    onSuccess: (started) => {
       refresh();
-      const seats = input.shape === 'ROWS' ? input.plan.seats : input.seats;
+      /* The draft opens in the designer: blocks, seats and wheelchair spaces, then publish. */
+      if ('draftId' in started) {
+        router.push(`/organizer/spaces/${screenId}/layouts/${started.draftId}/edit`);
+        return;
+      }
       toast.push(
-        made
-          ? `Seating published: ${seats.toLocaleString()} seats.`
-          : 'This space already has a published seat layout, so nothing new was made.',
-        made ? 'success' : 'info',
+        'This space already has a published seat layout, so nothing new was made.',
+        'info',
       );
     },
   });
@@ -502,7 +497,7 @@ export default function SpacePage() {
                 error={quick.isError ? errorMessage(quick.error) : null}
                 askHallName={false}
                 chooseAreas={false}
-                submitLabel="Create and publish seating"
+                submitLabel="Next: check and edit the seats"
                 onCreate={(input) => quick.mutate(input)}
               />
               <p className="text-brand-meta text-text-secondary">

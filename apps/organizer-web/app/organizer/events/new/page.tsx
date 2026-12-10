@@ -71,11 +71,8 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import {
-  publishQuickSeating,
-  publishTemplateSeating,
-  type QuickDraftMemo,
-} from '@/lib/quick-seating-save';
+import { startQuickDraft, type QuickDraftMemo } from '@/lib/quick-seating-save';
+import { LayoutDesigner } from '@/components/layout-editor/layout-designer';
 import { venueInputZone, wallClockToInstant, zoneLabel } from '@/lib/zoned-time';
 import { categoryBody, getTemplate, TYPE_LABEL_MAX } from '@/lib/templates';
 import { clearEventDraft, draftAge, readEventDraft, saveEventDraft } from '@/lib/event-draft';
@@ -828,6 +825,16 @@ function NewEventWizard() {
     Closed on the event's dates as soon as those exist (see the submit), before it is submitted.
   */
   const closedAreas = useRef<{ spaceId: string; areas: string[] } | null>(null);
+  /*
+    The draft the box started, open in the full designer over the wizard: blocks and seats are
+    added or deleted and wheelchair spaces marked there, then it is published and used here.
+  */
+  const [designing, setDesigning] = useState<{
+    spaceId: string;
+    venueId: string;
+    layoutId: string;
+    input: QuickSeatingSubmit;
+  } | null>(null);
   const createSeating = async (input: QuickSeatingSubmit) => {
     const { hallName } = input;
     const seatTotal = input.shape === 'ROWS' ? input.plan.seats : input.seats;
@@ -863,23 +870,50 @@ function NewEventWizard() {
       }
       spaceId = createdSpace.current.id;
       // Safe to repeat: an earlier attempt's draft or published layout is picked up, not doubled.
-      const made =
-        input.shape === 'ROWS'
-          ? await publishQuickSeating(spaceId, input.plan, input.levels, quickDraft)
-          : await publishTemplateSeating(spaceId, input.choice, quickDraft);
+      const started = await startQuickDraft(spaceId, input, quickDraft);
+      if ('draftId' in started) {
+        setDesigning({ spaceId, venueId: targetVenueId, layoutId: started.draftId, input });
+        setSeatingBusy(false);
+        return;
+      }
       /*
-        Only areas of a hall built by THIS press are closed by name: when the hall already had
-        seats (an earlier press finished), the names chosen now may not be its areas.
+        The hall already had published seats (an earlier press finished): use them. The areas
+        chosen now may not be its areas, so none are closed by name.
       */
-      closedAreas.current =
-        made && input.shape === 'TEMPLATE' && input.closedAreas.length > 0
-          ? { spaceId, areas: input.closedAreas }
-          : null;
+      closedAreas.current = null;
     } catch (e) {
       setSeatingError(errorMessage(e));
       setSeatingBusy(false);
       return;
     }
+    await finishSeating(spaceId, targetVenueId, hallName);
+  };
+
+  /** After the designer published the draft: close the chosen areas later, use the hall now. */
+  const seatsPublished = async (d: NonNullable<typeof designing>) => {
+    setDesigning(null);
+    quickDraft.current = null;
+    setSeatingBusy(true);
+    setSeatingError(null);
+    closedAreas.current = null;
+    if (d.input.shape === 'TEMPLATE' && d.input.closedAreas.length > 0) {
+      /* Only areas still in the room: a block deleted or renamed in the designer is not one. */
+      try {
+        const { document } = await api.theaterOps.layoutDocument(d.layoutId);
+        const names = new Set(document.sections.map((s) => s.name));
+        const areas = d.input.closedAreas.filter((n) => names.has(n));
+        if (areas.length > 0) closedAreas.current = { spaceId: d.spaceId, areas };
+      } catch (e) {
+        toast.push(
+          `The seats are published, but the areas you chose not to sell could not be read: ${errorMessage(e)} Close them on the event's Seating page.`,
+          'error',
+        );
+      }
+    }
+    await finishSeating(d.spaceId, d.venueId, d.input.hallName);
+  };
+
+  const finishSeating = async (spaceId: string, targetVenueId: string, hallName: string) => {
     /*
       The seats exist from here on. A refresh that fails must not read as "not made", or a
       second press would build a second hall.
@@ -912,19 +946,16 @@ function NewEventWizard() {
     */
     if (createdSpace.current) {
       setSeatingError(
-        'Your seats are saved, but the seat map list did not refresh. Press Create seating again to finish. Nothing is made twice.',
+        'Your seats are saved, but the seat map list did not refresh. Press the button again to finish. Nothing is made twice.',
       );
       setSeatingBusy(false);
       return;
     }
     setSeatingSetupOpen(false);
     setSeatingBusy(false);
-    const closedNote =
-      input.shape === 'TEMPLATE' && input.closedAreas.length > 0
-        ? ` ${input.closedAreas.length} area${input.closedAreas.length === 1 ? '' : 's'} will not be sold for this event.`
-        : '';
+    const closing = closedAreas.current?.areas.length ?? 0;
     toast.push(
-      `${hallName} is ready with ${seatTotal.toLocaleString()} seats.${closedNote}`,
+      `${hallName} is ready.${closing > 0 ? ` ${closing} area${closing === 1 ? '' : 's'} will not be sold for this event.` : ''}`,
       'success',
     );
   };
@@ -1963,6 +1994,30 @@ function NewEventWizard() {
                     onCancel={venueRooms.length > 0 ? () => setSeatingSetupOpen(false) : undefined}
                   />
                 )}
+                {designing ? (
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Seat designer"
+                    className="fixed inset-0 z-50 overflow-y-auto bg-background-page p-3 sm:p-6"
+                    data-testid="wizard-designer"
+                  >
+                    <div className="mx-auto max-w-7xl">
+                      <LayoutDesigner
+                        screenId={designing.spaceId}
+                        layoutId={designing.layoutId}
+                        embedded={{
+                          title: `Check and edit the seats: ${designing.input.hallName}`,
+                          description:
+                            'Add or delete blocks, add or remove seats and rows, and mark the seats you choose as wheelchair spaces and companion seats. Then publish to use these seats for this event.',
+                          backLabel: 'Back to the event',
+                          onBack: () => setDesigning(null),
+                          onPublished: () => void seatsPublished(designing),
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
 
                 {admission === 'seated' && venueRooms.length > 0 && !seatingSetupOpen && (
                   <div className="space-y-4">

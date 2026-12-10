@@ -13,7 +13,7 @@ import {
   type LayoutTemplateFitMode,
 } from '@eticketsgo/web-kit';
 import { templateSizeChoices } from '@/lib/layout-gallery';
-import type { TemplateSeatingChoice } from '@/lib/quick-seating-save';
+import type { QuickSeatingSubmit } from '@/lib/quick-seating-save';
 import { guessRoomShape, templateCategories, type RoomShape } from '@/lib/room-shape';
 import { RoomShapePicker } from './room-shape-picker';
 import { TemplateSeating } from './template-seating';
@@ -26,7 +26,6 @@ import {
   planSummary,
   rowRange,
   suggestedLevelNames,
-  type QuickLevelInput,
   type QuickNumbering,
   type QuickSeatingPlan,
 } from '@/lib/quick-seating';
@@ -48,18 +47,7 @@ interface LevelDraft {
   balcony: boolean;
 }
 
-/** Rows facing a stage, built here; or a venue shape the API builds from its template. */
-export type QuickSeatingSubmit =
-  | { shape: 'ROWS'; hallName: string; plan: QuickSeatingPlan; levels: QuickLevelInput[] }
-  | {
-      shape: 'TEMPLATE';
-      hallName: string;
-      choice: TemplateSeatingChoice;
-      /** Seats the chosen size builds. */
-      seats: number;
-      /** Area names to close for this event once its dates exist. */
-      closedAreas: string[];
-    };
+export type { QuickSeatingSubmit };
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -71,7 +59,7 @@ export function QuickSeatingSetup({
   error,
   onCreate,
   onCancel,
-  submitLabel = 'Create seating',
+  submitLabel = 'Next: check and edit the seats',
   askHallName = true,
   chooseAreas = true,
 }: {
@@ -96,7 +84,6 @@ export function QuickSeatingSetup({
   const [perRow, setPerRow] = useState('');
   const [aisles, setAisles] = useState('auto');
   const [numbering, setNumbering] = useState<QuickNumbering>('left');
-  const [wheelchair, setWheelchair] = useState('0');
   const [levels, setLevels] = useState<LevelDraft[]>([
     { name: 'Standard', price: '', rows: '', balcony: false },
   ]);
@@ -135,13 +122,14 @@ export function QuickSeatingSetup({
       seatsPerRow: Number(perRow),
       aisles: aisles === 'auto' ? 'auto' : Number(aisles),
       numbering,
-      wheelchairSpaces: wheelchair.trim() === '' ? 0 : Number(wheelchair),
+      // None placed by the system: the organizer marks wheelchair spaces in the designer.
+      wheelchairSpaces: 0,
       levels: levels.map((l) => ({
         rows: l.rows.trim() === '' ? null : Number(l.rows),
         balcony: l.balcony,
       })),
     });
-  }, [sizeGiven, shape, mode, seats, rows, perRow, aisles, numbering, wheelchair, levels]);
+  }, [sizeGiven, shape, mode, seats, rows, perRow, aisles, numbering, levels]);
   const plan = result?.ok ? result.plan : null;
   const planProblem = result && !result.ok ? result.problem : undefined;
 
@@ -467,7 +455,7 @@ export function QuickSeatingSetup({
             ) : null}
           </fieldset>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               id="qs-aisles"
               label="Aisles"
@@ -492,16 +480,6 @@ export function QuickSeatingSetup({
                 </option>
               ))}
             </Select>
-            <Input
-              id="qs-wheelchair"
-              label="Wheelchair spaces"
-              hint="Each has a companion seat beside it, in the back rows."
-              type="number"
-              min={0}
-              inputMode="numeric"
-              value={wheelchair}
-              onChange={(e) => setWheelchair(e.target.value)}
-            />
           </div>
 
           {plan ? <RoomPicture plan={plan} levelNames={levels.map((l) => l.name)} /> : null}
@@ -525,8 +503,8 @@ export function QuickSeatingSetup({
         ) : null}
       </div>
       <p className="text-brand-meta text-text-muted">
-        Curved rows, boxes, house seats, a different price for single seats or seat-by-seat changes:
-        create the seating here, then open it in the full designer. Nothing you have typed is lost.
+        Next, the seats open in the designer: add or delete blocks, add or remove seats and rows,
+        and mark the seats you choose as wheelchair spaces. Nothing is sold until you publish them.
       </p>
     </section>
   );
