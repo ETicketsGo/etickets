@@ -3,7 +3,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Minus, Plus, ScanLine } from 'lucide-react';
-import type { VenueFocalPoint, VenuePoint, VenueSectionSummary } from './api';
+import type {
+  VenueFocalPoint,
+  VenueLandmark,
+  VenueLandmarkKind,
+  VenuePoint,
+  VenueSectionSummary,
+} from './api';
+import { LandmarkKey, LandmarkLayer, drawableLandmarks } from './venue-landmarks';
 import { SEAT_MAP_LOOK, type BuyerSeatMapAppearance } from './buyer-seat-map';
 import { isDarkFill, readableTextOn } from './colour-contrast';
 import { fitLabel, type Pt } from './venue-map-labels';
@@ -82,6 +89,8 @@ const toPoints = (shape: VenuePoint[]) => shape.map(([x, y]) => `${x},${y}`).joi
 export interface VenueMapProps {
   focal: VenueFocalPoint;
   sections: VenueSectionSummary[];
+  /** Entrances, exits, walkways and the like: drawn quietly under the blocks, never chosen. */
+  landmarks?: VenueLandmark[];
   onSelect: (sectionId: string) => void;
   /** Renders a price as text. Injected so the map does not need to know about currency. */
   formatPrice: (minor: number) => string;
@@ -154,6 +163,8 @@ export interface VenueMapLabels {
   standing: string;
   keyAlmostFull: string;
   keySoldOut: string;
+  /** Optional names of landmark kinds in the key; English by default. */
+  landmarkKinds?: Partial<Record<VenueLandmarkKind, string>>;
   /** Optional words for a block the organizer closed for this event. */
   notAvailable?: string;
   keyNotAvailable?: string;
@@ -291,6 +302,7 @@ function roundedPath(points: VenuePoint[], r: number): string {
 export function VenueMap({
   focal,
   sections,
+  landmarks,
   onSelect,
   formatPrice,
   pendingSectionId,
@@ -319,6 +331,7 @@ export function VenueMap({
     [sections],
   );
 
+  const landmarkList = useMemo(() => drawableLandmarks(landmarks), [landmarks]);
   const svgRef = useRef<SVGSVGElement>(null);
   // Pattern ids must be unique per map: one page can show two maps.
   const uid = useId().replace(/:/g, '');
@@ -352,9 +365,10 @@ export function VenueMap({
         ? FULL_CANVAS
         : frameAround([
             ...drawable.map((s) => s.shape as VenuePoint[]),
+            ...landmarkList.map((l) => l.shape),
             ...(focal.shape && focal.shape.length >= 3 ? [focal.shape] : []),
           ]),
-    [frame, drawable, focal.shape],
+    [frame, drawable, landmarkList, focal.shape],
   );
   const frameRef = useRef(frameBox);
   frameRef.current = frameBox;
@@ -706,6 +720,11 @@ export function VenueMap({
           </pattern>
         </defs>
 
+        {/* Under the blocks: a landmark never covers a block's name. */}
+        {landmarkList.length > 0 ? (
+          <LandmarkLayer landmarks={landmarkList} pxPerUnit={svgWidth / box.w} />
+        ) : null}
+
         {/* The chosen block last, so its outline is drawn over its neighbours'. */}
         {[...drawable]
           .sort((a, b) => Number(a.id === activeSectionId) - Number(b.id === activeSectionId))
@@ -905,7 +924,7 @@ export function VenueMap({
         ) : null}
       </svg>
 
-      {categoryKey.length > 0 || availabilityLegend ? (
+      {categoryKey.length > 0 || availabilityLegend || landmarkList.length > 0 ? (
         <div
           className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-brand-meta text-text-secondary"
           data-testid="venue-map-key"
@@ -920,6 +939,7 @@ export function VenueMap({
               {name}
             </span>
           ))}
+          <LandmarkKey landmarks={landmarkList} names={labels.landmarkKinds} />
           {availabilityLegend ? (
             <>
               <span className="flex items-center gap-1.5">

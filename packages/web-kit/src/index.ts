@@ -60,6 +60,7 @@ export {
 export * from './datetime-field';
 export * from './datetime-value';
 export * from './venue-map';
+export * from './venue-landmarks';
 export * from './colour-contrast';
 export * from './buyer-seat-map';
 export * from './buyer-seat-legend';

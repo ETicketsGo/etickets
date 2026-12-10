@@ -29,6 +29,8 @@ export function SeatMap(props: SeatMapProps) {
         mapInstructions: s('mapInstructions'),
         seatName: (name) => s('seatName', { name }),
         priceFrom: (price) => s('priceFrom', { price }),
+        unitWords: { TABLES: s('unitTable'), BOXES: s('unitBox'), BOOTHS: s('unitBooth') },
+        soldTogether: (unit, count) => s('unitSoldTogether', { unit, count }),
       }}
     />
   );

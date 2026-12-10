@@ -2294,11 +2294,18 @@ export const api = {
 
     layouts: (screenId: string) =>
       request<SeatLayoutSummary[]>(`/screens/${screenId}/seat-layouts`),
-    cloneLayout: (layoutId: string, name?: string) =>
-      request<{ id: string; version: number; status: string }>(`/seat-layouts/${layoutId}/clone`, {
-        method: 'POST',
-        body: JSON.stringify(name ? { name } : {}),
-      }),
+    /** A new draft from a layout. With `targetScreenId`, the draft is made in that other space. */
+    cloneLayout: (layoutId: string, name?: string, targetScreenId?: string) =>
+      request<{ id: string; screenId?: string; version: number; status: string }>(
+        `/seat-layouts/${layoutId}/clone`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...(name ? { name } : {}),
+            ...(targetScreenId ? { targetScreenId } : {}),
+          }),
+        },
+      ),
     /** A layout as the editor's document. Any member may read it; only a draft can be saved. */
     layoutDocument: (layoutId: string) =>
       request<LayoutEditorResponse>(`/seat-layouts/${layoutId}/editor`),
@@ -5741,7 +5748,25 @@ export interface VenueFocalPoint {
   shape: VenuePoint[] | null;
 }
 
+/** What a landmark on the venue plan is. Drawn for orientation; never a place to sit. */
+export type VenueLandmarkKind =
+  'ENTRANCE' | 'EXIT' | 'WALKWAY' | 'STAIRS' | 'STAGE' | 'BAR' | 'TOILETS' | 'OTHER';
+
+/** A landmark on the venue plan, in the 0-1000 square. */
+export interface VenueLandmark {
+  kind: VenueLandmarkKind;
+  label: string;
+  shape: VenuePoint[];
+  labelX: number | null;
+  labelY: number | null;
+}
+
+/** How a block of seats is laid out. Older APIs send nothing, which means ROWS. */
+export type SeatArrangement = 'ROWS' | 'TABLES' | 'BOXES' | 'BOOTHS';
+
 interface SeatLayoutBase {
+  /** Landmarks of the venue plan. Absent from an older API. */
+  landmarks?: VenueLandmark[];
   sessionId: string;
   /** The immutable layout version this session selected when it was scheduled. */
   seatMapId: string;
@@ -5807,7 +5832,17 @@ export interface SeatLayout extends SeatLayoutBase {
     shape: VenuePoint[] | null;
     tier: string | null;
     rotationDeg: number;
-    rows: { label: string; seats: SeatLayoutSeat[] }[];
+    /** Bend of the rows in degrees around the stage; 0 or absent is straight. */
+    curveDeg?: number;
+    arrangement?: SeatArrangement;
+    /** Each row (a box, a table) is sold as a whole: all its seats or none. */
+    soldWhole?: boolean;
+    rows: {
+      label: string;
+      /** Half-seat shifts of this row (staggered rows). */
+      offsetHalf?: number;
+      seats: SeatLayoutSeat[];
+    }[];
   }[];
 }
 

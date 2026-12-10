@@ -1,16 +1,72 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { Accessibility, Minus, MonitorPlay, Plus, ScanLine } from 'lucide-react';
 import {
   seatGroupName,
   seatInDirection,
+  wholeUnitName,
+  wholeUnitOpen,
   type SeatDirection,
   type SelectableSeat,
 } from './seat-selection';
+import { blockGeometry, type BlockGeometry } from './seat-geometry';
 import type { SeatLayout } from './api';
 
-type Row = SeatLayout['sections'][number]['rows'][number];
+type Section = SeatLayout['sections'][number];
+type Row = Section['rows'][number];
+
+/** A block is drawn from the shared geometry when it is curved or is tables, boxes or booths. */
+const usesGeometry = (section: Section) =>
+  (section.curveDeg ?? 0) > 0 ||
+  section.arrangement === 'TABLES' ||
+  section.arrangement === 'BOXES' ||
+  section.arrangement === 'BOOTHS';
+
+/** The block's picture: where every seat and every table or box outline goes. */
+interface PlacedBlock {
+  geometry: BlockGeometry;
+  /** Seat id to its place, in seat units. */
+  at: Map<string, { x: number; y: number }>;
+  /** Each row's first seat, where a curved row's letter is written. */
+  rowStart: Map<number, { x: number; y: number }>;
+}
+
+function placeBlock(section: Section): PlacedBlock {
+  const arrangement = section.arrangement ?? 'ROWS';
+  const sorted = section.rows.map((row) => [...row.seats].sort((a, b) => a.colIndex - b.colIndex));
+  // Rows of seats keep their gaps (an aisle keeps its space); a table or box is just its seats.
+  const byColumn = arrangement === 'ROWS';
+  const geometry = blockGeometry(
+    sorted.map((seats, i) => ({
+      positions: byColumn ? Math.max(0, ...seats.map((seat) => seat.colIndex)) : seats.length,
+      offsetHalf: section.rows[i].offsetHalf,
+    })),
+    { arrangement, curveDeg: section.curveDeg },
+  );
+  const at = new Map<string, { x: number; y: number }>();
+  const rowStart = new Map<number, { x: number; y: number }>();
+  const byKey = new Map(
+    geometry.seats.map((placed) => [`${placed.row}:${placed.position}`, placed]),
+  );
+  sorted.forEach((seats, ri) => {
+    seats.forEach((seat, index) => {
+      const placed = byKey.get(`${ri}:${byColumn ? seat.colIndex - 1 : index}`);
+      if (!placed) return;
+      at.set(seat.id, { x: placed.x, y: placed.y });
+      if (index === 0) rowStart.set(ri, { x: placed.x, y: placed.y });
+    });
+  });
+  return { geometry, at, rowStart };
+}
 
 /** Multipliers on the fitted seat size. Index 1 is "fit". */
 const ZOOM_STEPS = [0.75, 1, 1.3, 1.6, 1.9] as const;
@@ -45,6 +101,10 @@ export interface BuyerSeatMapLabels {
   mapInstructions: string;
   seatName: (name: string) => string;
   priceFrom: (price: string) => string;
+  /** The word before a table, box or booth's number. Optional; English by default. */
+  unitWords?: { TABLES: string; BOXES: string; BOOTHS: string };
+  /** Said with each seat of a unit sold whole: "Box 2, 6 seats, sold together". */
+  soldTogether?: (unit: string, count: number) => string;
 }
 
 /** The storefront's English copy, for callers with no translations of their own. */
@@ -59,6 +119,8 @@ export const BUYER_SEAT_MAP_LABELS_EN: BuyerSeatMapLabels = {
   mapInstructions: 'Use the arrow keys to move between available seats, and Enter to choose one.',
   seatName: (name) => `Seat ${name}`,
   priceFrom: (price) => `From ${price}`,
+  unitWords: { TABLES: 'Table', BOXES: 'Box', BOOTHS: 'Booth' },
+  soldTogether: (unit, count) => `${unit}, ${count} seats, sold together`,
 };
 
 /**
@@ -93,6 +155,8 @@ export const SEAT_MAP_LOOK = {
     edge: 'border-border-input',
     sold: 'cursor-not-allowed border-transparent bg-background-subtle',
     held: 'cursor-not-allowed border-dashed border-border-strong bg-background-canvas',
+    unit: 'text-text-muted',
+    unitChosen: 'text-action-primary',
   },
   stage: {
     zoom: 'flex h-11 w-11 items-center justify-center rounded-brand-control border border-brand-line-strong text-brand-ink-2 hover:border-brand-ink-3 hover:text-brand-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-focus disabled:cursor-not-allowed disabled:opacity-40',
@@ -115,6 +179,8 @@ export const SEAT_MAP_LOOK = {
     edge: 'border-brand-ink-3',
     sold: 'cursor-not-allowed border-transparent bg-brand-sunken',
     held: 'cursor-not-allowed border-dashed border-brand-line-strong bg-transparent',
+    unit: 'text-brand-ink-3',
+    unitChosen: 'text-brand-marigold',
   },
 } as const;
 
@@ -168,16 +234,37 @@ export function BuyerSeatMap({
 
   const categories = useMemo(() => new Map(layout.categories.map((c) => [c.id, c])), [layout]);
   const rows = useMemo(() => layout.sections.flatMap((section) => section.rows), [layout]);
+  const placed = useMemo(
+    () => layout.sections.map((section) => (usesGeometry(section) ? placeBlock(section) : null)),
+    [layout],
+  );
+  // Whether a row's seats can be taken at all: a box with a seat gone is unavailable as a whole.
+  const blockedRows = useMemo(() => {
+    const blocked = new Set<Row>();
+    for (const section of layout.sections) {
+      if (!section.soldWhole) continue;
+      for (const row of section.rows) {
+        if (!wholeUnitOpen(row.seats)) blocked.add(row);
+      }
+    }
+    return blocked;
+  }, [layout]);
   const rowIndexOf = useMemo(() => new Map<Row, number>(rows.map((row, i) => [row, i])), [rows]);
   // Arrow keys move among seats that can be chosen; a sold seat is not somewhere to stop.
   const navRows = useMemo(
-    () => rows.map((row) => ({ seats: row.seats.filter((seat) => seat.status === 'AVAILABLE') })),
-    [rows],
+    () =>
+      rows.map((row) => ({
+        seats: blockedRows.has(row) ? [] : row.seats.filter((seat) => seat.status === 'AVAILABLE'),
+      })),
+    [rows, blockedRows],
   );
   const columns = useMemo(() => {
-    const all = rows.flatMap((row) => row.seats.map((seat) => seat.colIndex));
+    // Only plain rows are laid out by column; a curved block or a table brings its own width.
+    const all = layout.sections
+      .filter((section) => !usesGeometry(section))
+      .flatMap((section) => section.rows.flatMap((row) => row.seats.map((seat) => seat.colIndex)));
     return all.length ? { min: Math.min(...all), max: Math.max(...all) } : { min: 1, max: 1 };
-  }, [rows]);
+  }, [layout]);
 
   /*
     The seat size fits the room into the space available, within a comfortable range: never so
@@ -194,7 +281,10 @@ export function BuyerSeatMap({
     return () => observer.disconnect();
   }, []);
   const [zoom, setZoom] = useState<number>(FIT_STEP);
-  const span = columns.max - columns.min + 1;
+  const span = Math.max(
+    columns.max - columns.min + 1,
+    ...placed.map((block) => (block ? block.geometry.width : 0)),
+  );
   /*
     On the storefront's stage map no seat is drawn smaller than 24px, the WCAG 2.5.8 target
     size, whatever the zoom: on a phone the fitted size was 22px, which passed only through the
@@ -229,6 +319,106 @@ export function BuyerSeatMap({
     const available = navRows.flatMap((row) => row.seats.map((seat) => seat.id));
     return active && available.includes(active) ? active : (available[0] ?? null);
   }, [active, navRows]);
+
+  /** One seat as a button. Plain rows and the shaped blocks draw the very same one. */
+  const renderSeat = (
+    seat: Row['seats'][number],
+    row: Row,
+    rowIndex: number,
+    selectable: SelectableSeat[],
+    section: Section,
+    style: CSSProperties,
+  ) => {
+    const category = categories.get(seat.categoryId);
+    // A box or table with a seat gone cannot be had whole, so none of its seats can be chosen.
+    const blocked = blockedRows.has(row);
+    const available = seat.status === 'AVAILABLE' && !blocked;
+    const isSelected = selected.has(seat.id);
+    const kind = kindLabel(seat.kind);
+    const priceLabel = category ? formatMinor(category.priceMinor) : null;
+    const name = `${row.label}${seat.label}`;
+    const unit = section.soldWhole
+      ? wholeUnitName(section.arrangement, row.label, labels.unitWords)
+      : null;
+    const together = unit
+      ? (labels.soldTogether ?? BUYER_SEAT_MAP_LABELS_EN.soldTogether!)(
+          unit,
+          row.seats.filter((other) => other.kind !== 'GAP').length,
+        )
+      : null;
+
+    const state = isSelected
+      ? look.selected
+      : available
+        ? `${look.available} ${stranded.has(seat.id) ? look.stranded : look.edge}`
+        : seat.status === 'SOLD'
+          ? look.sold
+          : look.held;
+
+    return (
+      <button
+        key={seat.id}
+        ref={(element) => {
+          if (element) seatRefs.current.set(seat.id, element);
+          else seatRefs.current.delete(seat.id);
+        }}
+        type="button"
+        disabled={!available}
+        aria-pressed={isSelected}
+        /*
+          The ROW is part of the seat's name: "Seat 1" alone was the first
+          seat of every row, identical to a screen reader.
+        */
+        aria-label={[
+          labels.seatName(name),
+          together,
+          kind,
+          priceLabel,
+          seatStatusLabel(seat.status === 'AVAILABLE' && blocked ? 'UNAVAILABLE' : seat.status),
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        title={[together ?? name, category?.name, priceLabel, kind].filter(Boolean).join(' - ')}
+        tabIndex={seat.id === tabStop ? 0 : -1}
+        onFocus={() => setActive(seat.id)}
+        onClick={() => onTap(seat.id, selectable)}
+        onKeyDown={(event) => {
+          const direction = ARROWS[event.key];
+          if (!direction) return;
+          event.preventDefault();
+          const next = seatInDirection(navRows, { rowIndex, seatId: seat.id }, direction);
+          if (!next) return;
+          setActive(next.seatId);
+          seatRefs.current.get(next.seatId)?.focus();
+        }}
+        style={{ width: size, height: size, fontSize: numberPx, ...style }}
+        className={`${look.seat} ${state}`}
+      >
+        {/*
+          Only a seat that can be had shows its number. A sold seat is a
+          plain filled tile — the absence is the signal, as it is on a
+          printed plan — and an accessible seat shows its mark instead.
+        */}
+        {available ? (
+          isAccessible(seat.kind) ? (
+            <Accessibility aria-hidden style={{ width: size * 0.55, height: size * 0.55 }} />
+          ) : showNumbers ? (
+            seatNumber(seat.label)
+          ) : null
+        ) : null}
+      </button>
+    );
+  };
+
+  const toSelectable = (seats: Row['seats'], section: Section): SelectableSeat[] =>
+    seats.map((seat) => ({
+      id: seat.id,
+      colIndex: seat.colIndex,
+      categoryId: seat.categoryId,
+      status: seat.status,
+      kind: seat.kind,
+      soldWhole: section.soldWhole || undefined,
+    }));
 
   const focal = layout.focal?.kind;
   const focalLabel =
@@ -343,124 +533,238 @@ export function BuyerSeatMap({
                     </p>
                   </div>
 
-                  <div className="flex flex-col" style={{ rowGap: gap }}>
-                    {section.rows.map((row) => {
-                      const sorted = [...row.seats].sort((a, b) => a.colIndex - b.colIndex);
-                      const rowIndex = rowIndexOf.get(row) ?? 0;
-                      const selectable: SelectableSeat[] = sorted.map((seat) => ({
-                        id: seat.id,
-                        colIndex: seat.colIndex,
-                        categoryId: seat.categoryId,
-                        status: seat.status,
-                        kind: seat.kind,
-                      }));
+                  {(() => {
+                    const shaped = placed[sectionIndex];
+                    if (shaped) {
                       return (
-                        <div key={`${sectionIndex}-${row.label}`} className="flex items-center">
-                          <span className={look.rowLabel} style={{ width: gutter }}>
-                            {row.label}
-                          </span>
-                          <div className="flex">
-                            {sorted.map((seat, index) => {
-                              const previous =
-                                index === 0 ? columns.min - 1 : sorted[index - 1].colIndex;
-                              // Where the seat really is: after a leading offset or an aisle.
-                              const offset =
-                                (seat.colIndex - previous - 1) * step + (index === 0 ? 0 : gap);
-                              const category = categories.get(seat.categoryId);
-                              const available = seat.status === 'AVAILABLE';
-                              const isSelected = selected.has(seat.id);
-                              const kind = kindLabel(seat.kind);
-                              const priceLabel = category ? formatMinor(category.priceMinor) : null;
-                              const name = `${row.label}${seat.label}`;
-
-                              const state = isSelected
-                                ? look.selected
-                                : available
-                                  ? `${look.available} ${
-                                      stranded.has(seat.id) ? look.stranded : look.edge
-                                    }`
-                                  : seat.status === 'SOLD'
-                                    ? look.sold
-                                    : look.held;
-
-                              return (
-                                <button
-                                  key={seat.id}
-                                  ref={(element) => {
-                                    if (element) seatRefs.current.set(seat.id, element);
-                                    else seatRefs.current.delete(seat.id);
-                                  }}
-                                  type="button"
-                                  disabled={!available}
-                                  aria-pressed={isSelected}
-                                  /*
-                                    The ROW is part of the seat's name: "Seat 1" alone was the first
-                                    seat of every row, identical to a screen reader.
-                                  */
-                                  aria-label={[
-                                    labels.seatName(name),
-                                    kind,
-                                    priceLabel,
-                                    seatStatusLabel(seat.status),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(', ')}
-                                  title={[name, category?.name, priceLabel, kind]
-                                    .filter(Boolean)
-                                    .join(' - ')}
-                                  tabIndex={seat.id === tabStop ? 0 : -1}
-                                  onFocus={() => setActive(seat.id)}
-                                  onClick={() => onTap(seat.id, selectable)}
-                                  onKeyDown={(event) => {
-                                    const direction = ARROWS[event.key];
-                                    if (!direction) return;
-                                    event.preventDefault();
-                                    const next = seatInDirection(
-                                      navRows,
-                                      { rowIndex, seatId: seat.id },
-                                      direction,
-                                    );
-                                    if (!next) return;
-                                    setActive(next.seatId);
-                                    seatRefs.current.get(next.seatId)?.focus();
-                                  }}
-                                  style={{
-                                    width: size,
-                                    height: size,
-                                    marginLeft: offset,
-                                    fontSize: numberPx,
-                                  }}
-                                  className={`${look.seat} ${state}`}
-                                >
-                                  {/*
-                                    Only a seat that can be had shows its number. A sold seat is a
-                                    plain filled tile — the absence is the signal, as it is on a
-                                    printed plan — and an accessible seat shows its mark instead.
-                                  */}
-                                  {available ? (
-                                    isAccessible(seat.kind) ? (
-                                      <Accessibility
-                                        aria-hidden
-                                        style={{ width: size * 0.55, height: size * 0.55 }}
-                                      />
-                                    ) : showNumbers ? (
-                                      seat.label.replace(/^[A-Za-z]+/, '')
-                                    ) : null
-                                  ) : null}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
+                        <ShapedBlock
+                          section={section}
+                          block={shaped}
+                          step={step}
+                          size={size}
+                          gutter={gutter}
+                          look={look}
+                          labels={labels}
+                          fontPx={Math.max(12, numberPx)}
+                          selected={selected}
+                          renderSeat={(seat, rowIndex, style) => {
+                            const row = section.rows[rowIndex];
+                            const sorted = [...row.seats].sort((a, b) => a.colIndex - b.colIndex);
+                            return renderSeat(
+                              seat,
+                              row,
+                              rowIndexOf.get(row) ?? 0,
+                              toSelectable(sorted, section),
+                              section,
+                              style,
+                            );
+                          }}
+                        />
                       );
-                    })}
-                  </div>
+                    }
+                    return (
+                      <div className="flex flex-col" style={{ rowGap: gap }}>
+                        {section.rows.map((row) => {
+                          const sorted = [...row.seats].sort((a, b) => a.colIndex - b.colIndex);
+                          const rowIndex = rowIndexOf.get(row) ?? 0;
+                          const selectable = toSelectable(sorted, section);
+                          // A staggered row sits half a seat (or more) along.
+                          const shift = ((row.offsetHalf ?? 0) * step) / 2;
+                          return (
+                            <div key={`${sectionIndex}-${row.label}`} className="flex items-center">
+                              <span className={look.rowLabel} style={{ width: gutter }}>
+                                {row.label}
+                              </span>
+                              <div
+                                className="flex"
+                                style={shift ? { paddingLeft: shift } : undefined}
+                              >
+                                {sorted.map((seat, index) => {
+                                  const previous =
+                                    index === 0 ? columns.min - 1 : sorted[index - 1].colIndex;
+                                  // Where the seat really is: after a leading offset or an aisle.
+                                  const offset =
+                                    (seat.colIndex - previous - 1) * step + (index === 0 ? 0 : gap);
+                                  return renderSeat(seat, row, rowIndex, selectable, section, {
+                                    marginLeft: offset,
+                                  });
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The number written on a seat: its label without the row letters. */
+const seatNumber = (label: string) => label.replace(/^[A-Za-z]+/, '');
+
+/**
+ * A block drawn from the shared geometry: curved rows, or tables, boxes and booths.
+ *
+ * The seats are the same buttons as everywhere (`renderSeat`), placed at their positions. Under
+ * them an SVG draws what is not a seat: a table's circle, a box's outline, and the unit's name
+ * ("Table 3", "Box 2", from the row label) or, in a curved block, each row's letter. The SVG
+ * takes no pointer events, so it can never get between a finger and a seat.
+ */
+function ShapedBlock({
+  section,
+  block,
+  step,
+  size,
+  gutter,
+  look,
+  labels,
+  fontPx,
+  selected,
+  renderSeat,
+}: {
+  section: Section;
+  block: PlacedBlock;
+  step: number;
+  size: number;
+  gutter: number;
+  look: (typeof SEAT_MAP_LOOK)[BuyerSeatMapAppearance];
+  labels: BuyerSeatMapLabels;
+  fontPx: number;
+  selected: ReadonlySet<string>;
+  renderSeat: (seat: Row['seats'][number], rowIndex: number, style: CSSProperties) => ReactNode;
+}) {
+  const { geometry, at, rowStart } = block;
+  const arrangement = section.arrangement ?? 'ROWS';
+  const width = geometry.width * step;
+  const height = geometry.height * step;
+  const unitFor = (rowIndex: number) =>
+    wholeUnitName(arrangement, section.rows[rowIndex].label, labels.unitWords);
+  const chosen = (rowIndex: number) => {
+    const seats = section.rows[rowIndex].seats;
+    return seats.length > 0 && seats.every((seat) => selected.has(seat.id));
+  };
+
+  return (
+    <div
+      data-testid="shaped-block"
+      data-arrangement={arrangement}
+      className="relative"
+      style={{ marginLeft: gutter, width, height }}
+    >
+      <svg
+        aria-hidden
+        width={width}
+        height={height}
+        className="pointer-events-none absolute left-0 top-0 overflow-visible"
+      >
+        {geometry.units.map((unit) => {
+          const on = chosen(unit.row);
+          const name = unitFor(unit.row);
+          const cls = on ? look.unitChosen : look.unit;
+          const cx = unit.cx * step;
+          const cy = unit.cy * step;
+          if (unit.kind === 'TABLE') {
+            const r = unit.r * step;
+            // "Table 3" when it fits inside the circle, otherwise just its number.
+            const fits = r * 2 - 8 >= name.length * fontPx * 0.6;
+            return (
+              <g key={unit.row} className={cls} data-unit={name}>
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={r}
+                  fill="currentColor"
+                  fillOpacity={on ? 0.16 : 0.06}
+                  stroke="currentColor"
+                  strokeOpacity={on ? 1 : 0.5}
+                  strokeWidth={on ? 2.5 : 1.5}
+                />
+                <text
+                  x={cx}
+                  y={cy}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="currentColor"
+                  fontSize={fontPx}
+                  fontWeight={600}
+                >
+                  {fits ? name : name.split(/\s+/).slice(-1)[0]}
+                </text>
+              </g>
+            );
+          }
+          const w = unit.hw * 2 * step;
+          const h = unit.hh * 2 * step;
+          return (
+            <g key={unit.row} className={cls} data-unit={name}>
+              <rect
+                x={cx - w / 2}
+                y={cy - h / 2}
+                width={w}
+                height={h}
+                rx={Math.round(size * 0.3)}
+                fill="currentColor"
+                fillOpacity={on ? 0.16 : 0.06}
+                stroke="currentColor"
+                strokeOpacity={on ? 1 : 0.5}
+                strokeWidth={on ? 2.5 : 1.5}
+              />
+              {/* In the gap above the box, where nothing else is drawn. */}
+              <text
+                x={cx - w / 2 + 2}
+                y={cy - h / 2 - 5}
+                fill="currentColor"
+                fontSize={fontPx}
+                fontWeight={600}
+              >
+                {name}
+              </text>
+            </g>
+          );
+        })}
+        {/* A curved or staggered row has no box round it; its letter stands before its first seat. */}
+        {arrangement === 'ROWS'
+          ? section.rows.map((row, rowIndex) => {
+              const start = rowStart.get(rowIndex);
+              if (!start) return null;
+              return (
+                <text
+                  key={row.label}
+                  x={start.x * step - size * 0.75}
+                  y={start.y * step}
+                  textAnchor="end"
+                  dominantBaseline="central"
+                  className={look.unit}
+                  fill="currentColor"
+                  fontSize={fontPx}
+                  fontWeight={500}
+                >
+                  {row.label}
+                </text>
+              );
+            })
+          : null}
+      </svg>
+      {section.rows.flatMap((row, rowIndex) =>
+        [...row.seats]
+          .sort((a, b) => a.colIndex - b.colIndex)
+          .map((seat) => {
+            const place = at.get(seat.id);
+            if (!place) return null;
+            return renderSeat(seat, rowIndex, {
+              position: 'absolute',
+              left: place.x * step - size / 2,
+              top: place.y * step - size / 2,
+            });
+          }),
+      )}
     </div>
   );
 }

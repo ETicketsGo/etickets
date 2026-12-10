@@ -5,6 +5,8 @@ import {
   seatGroupName,
   seatInDirection,
   strandedSeats,
+  wholeUnitName,
+  wholeUnitOpen,
   type SelectableSeat,
 } from './seat-selection';
 
@@ -176,5 +178,69 @@ describe('seatInDirection — arrow keys', () => {
   it('stops at the first and last rows', () => {
     expect(seatInDirection(rows, { rowIndex: 0, seatId: 'A1' }, 'up')).toBeNull();
     expect(seatInDirection(rows, { rowIndex: 2, seatId: 'C2' }, 'down')).toBeNull();
+  });
+});
+
+describe('seats sold whole (boxes, tables)', () => {
+  const box = (prefix: string, picture: string): SelectableSeat[] =>
+    row(picture, prefix).map((seat) => ({ ...seat, soldWhole: true }));
+
+  it('takes every seat of the box when any open seat is tapped', () => {
+    const six = box('B', '......');
+    const result = applySeatTap({ selected: [], row: six, seatId: 'B3', quantity: null });
+    expect(result.selected.sort()).toEqual(six.map((seat) => seat.id).sort());
+  });
+
+  it('adds to a selection already holding other seats', () => {
+    const six = box('B', '......');
+    const result = applySeatTap({ selected: ['A1'], row: six, seatId: 'B1', quantity: null });
+    expect(result.selected).toHaveLength(7);
+  });
+
+  it('releases the whole box when any of its seats is tapped again', () => {
+    const six = box('B', '......');
+    const ids = six.map((seat) => seat.id);
+    const result = applySeatTap({ selected: ['A1', ...ids], row: six, seatId: 'B4', quantity: 3 });
+    expect(result.selected).toEqual(['A1']);
+  });
+
+  it('does not split a box that has a seat taken', () => {
+    const broken = box('B', '..x...');
+    expect(wholeUnitOpen(broken)).toBe(false);
+    const result = applySeatTap({ selected: [], row: broken, seatId: 'B1', quantity: null });
+    expect(result.selected).toEqual([]);
+    expect(result.limitReached).toBe(false);
+  });
+
+  it('ignores the ticket count: a box is always all of its seats', () => {
+    const four = box('B', '....');
+    const result = applySeatTap({ selected: [], row: four, seatId: 'B2', quantity: 2 });
+    expect(result.selected).toHaveLength(4);
+  });
+
+  it('refuses a box that does not fit the booking limit, and says so', () => {
+    const six = box('B', '......');
+    const result = applySeatTap({
+      selected: ['A1', 'A2', 'A3', 'A4', 'A5'],
+      row: six,
+      seatId: 'B1',
+      quantity: null,
+      max: 10,
+    });
+    expect(result.limitReached).toBe(true);
+    expect(result.selected).toHaveLength(5);
+  });
+
+  it('never calls a seat of a whole unit stranded', () => {
+    const four = box('B', '....');
+    expect(strandedSeats(four, new Set(['B1']))).toEqual([]);
+  });
+
+  it('names a unit from its row label', () => {
+    expect(wholeUnitName('BOXES', '2')).toBe('Box 2');
+    expect(wholeUnitName('BOXES', 'Box 2')).toBe('Box 2');
+    expect(wholeUnitName('TABLES', '3')).toBe('Table 3');
+    expect(wholeUnitName('BOOTHS', '1')).toBe('Booth 1');
+    expect(wholeUnitName('ROWS', 'C')).toBe('C');
   });
 });

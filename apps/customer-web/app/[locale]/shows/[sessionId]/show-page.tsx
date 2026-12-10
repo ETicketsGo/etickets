@@ -12,6 +12,7 @@ import {
   seatGroupName,
   MAX_SEATS_PER_BOOKING,
   strandedSeats,
+  wholeUnitName,
   useAuthUser,
   useToast,
   BuyerRegionField,
@@ -256,8 +257,23 @@ export function SeatSelectionPage() {
     the price and the booking call all derive from this map.
   */
   const [known, setKnown] = useState<
-    Map<string, { label: string; rowLabel: string; categoryId: string; sectionName: string }>
+    Map<
+      string,
+      {
+        label: string;
+        rowLabel: string;
+        categoryId: string;
+        sectionName: string;
+        /** "Box 2" when the seat belongs to a unit sold whole; null for an ordinary seat. */
+        unit: string | null;
+      }
+    >
   >(new Map());
+  const unitWords = {
+    TABLES: s('unitTable'),
+    BOXES: s('unitBox'),
+    BOOTHS: s('unitBooth'),
+  };
 
   useEffect(() => {
     if (!layout || layout.view !== 'seats') return;
@@ -272,6 +288,9 @@ export function SeatSelectionPage() {
               categoryId: seat.categoryId,
               // The block the buyer saw it under — what the basket calls it (see seatGroupName).
               sectionName: section.name,
+              unit: section.soldWhole
+                ? `${section.name}: ${wholeUnitName(section.arrangement, row.label, unitWords)}`
+                : null,
             });
           }
         }
@@ -379,13 +398,30 @@ export function SeatSelectionPage() {
 
   // Group the current selection by seat category for the summary + booking items.
   const grouped = useMemo(() => {
-    const byCat = new Map<string, { seatIds: string[]; labels: string[] }>();
+    const byCat = new Map<
+      string,
+      { seatIds: string[]; labels: string[]; units: Map<string, { name: string; count: number }> }
+    >();
     for (const id of selected) {
       const seat = known.get(id);
       if (!seat) continue;
-      const entry = byCat.get(seat.categoryId) ?? { seatIds: [], labels: [] };
+      const entry = byCat.get(seat.categoryId) ?? {
+        seatIds: [],
+        labels: [],
+        units: new Map<string, { name: string; count: number }>(),
+      };
       entry.seatIds.push(id);
-      entry.labels.push(seatLabelById.get(id) ?? seat.label);
+      if (seat.unit) {
+        // A box or table is one line in the basket: "Box 2 - 6 seats, sold together".
+        const unit = entry.units.get(seat.unit) ?? {
+          name: seat.unit.slice(seat.sectionName.length + 2),
+          count: 0,
+        };
+        unit.count += 1;
+        entry.units.set(seat.unit, unit);
+      } else {
+        entry.labels.push(seatLabelById.get(id) ?? seat.label);
+      }
       byCat.set(seat.categoryId, entry);
     }
     return byCat;
@@ -705,6 +741,7 @@ export function SeatSelectionPage() {
             <StoreVenueMap
               focal={layout.focal}
               sections={layout.sections}
+              landmarks={layout.landmarks}
               onSelect={chooseSection}
               formatPrice={(minor) => money(minor, currency)}
               pendingSectionId={isFetching ? sectionId : null}
@@ -874,6 +911,7 @@ export function SeatSelectionPage() {
               <StoreVenueMap
                 focal={venue.focal}
                 sections={venue.sections}
+                landmarks={venue.landmarks}
                 onSelect={chooseSection}
                 formatPrice={(minor) => money(minor, currency)}
                 activeSectionId={sectionId}
@@ -901,7 +939,32 @@ export function SeatSelectionPage() {
                     entry.seatIds.map((id) => known.get(id)?.sectionName ?? ''),
                     cat?.name,
                   );
-                  return (
+                  const unitSeats = [...entry.units.values()].reduce((n, u) => n + u.count, 0);
+                  const unitLines = [...entry.units.entries()].map(([key, unit]) => (
+                    <li
+                      key={`${catId}-${key}`}
+                      className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-brand-ui font-semibold text-brand-ink">
+                          {unit.name} - {s('soldTogetherCount', { count: unit.count })}
+                        </p>
+                        {name.title ? (
+                          <p className="mt-0.5 text-brand-meta text-brand-ink-2">{name.title}</p>
+                        ) : null}
+                      </div>
+                      <span className="whitespace-nowrap text-brand-ui tabular-nums text-brand-ink">
+                        {money(
+                          (cat?.priceMinor ?? 0) * unit.count,
+                          currency,
+                          undefined,
+                          basketDigits,
+                        )}
+                      </span>
+                    </li>
+                  ));
+                  if (entry.seatIds.length === unitSeats) return unitLines;
+                  return [
                     <li
                       key={catId}
                       className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
@@ -921,14 +984,15 @@ export function SeatSelectionPage() {
                       </div>
                       <span className="whitespace-nowrap text-brand-ui tabular-nums text-brand-ink">
                         {money(
-                          (cat?.priceMinor ?? 0) * entry.seatIds.length,
+                          (cat?.priceMinor ?? 0) * (entry.seatIds.length - unitSeats),
                           currency,
                           undefined,
                           basketDigits,
                         )}
                       </span>
-                    </li>
-                  );
+                    </li>,
+                    ...unitLines,
+                  ];
                 })}
               </ul>
             )}
