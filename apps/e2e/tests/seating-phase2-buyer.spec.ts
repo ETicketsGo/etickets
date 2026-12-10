@@ -158,6 +158,25 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
 }
 
+/**
+ * Every seat button sits inside the area the seat plan can show or scroll to: nothing is drawn
+ * past the right edge of its scroll box with no way to reach it.
+ */
+async function expectInsideScroller(page: Page, what: string) {
+  const reach = await page.evaluate(() => {
+    const box = document.querySelector('[data-testid="seat-map-scroll"]') as HTMLElement;
+    const left = box.getBoundingClientRect().left - box.scrollLeft;
+    let furthest = 0;
+    box
+      .querySelectorAll('button[aria-label^="Seat"]')
+      .forEach((b) => (furthest = Math.max(furthest, b.getBoundingClientRect().right)));
+    return { furthest: furthest - left, scrollWidth: box.scrollWidth };
+  });
+  expect(reach.furthest, `${what}: a seat is past the scrollable area`).toBeLessThanOrEqual(
+    reach.scrollWidth + 1,
+  );
+}
+
 /** From the overview of the room, open one block. */
 async function openBlock(page: Page, name: string) {
   const opener = page.getByRole('button', { name: new RegExp(name, 'i') }).first();
@@ -261,7 +280,7 @@ test.describe('seating phase 2, buyer side', () => {
 
     // -- The buyer's pages ------------------------------------------------------------------
     const sizes = [
-      { tag: '1280', w: 1280, h: 900, mobile: false },
+      { tag: '1440', w: 1440, h: 900, mobile: false },
       { tag: '390', w: 390, h: 844, mobile: true },
     ];
     for (const sz of sizes) {
@@ -309,6 +328,8 @@ test.describe('seating phase 2, buyer side', () => {
       await open();
       await openBlock(page, 'Balcony');
       await expect(page.getByTestId('shaped-block')).toHaveCount(0);
+      // An ordinary block keeps the ticket count; the unit blocks below do not.
+      await expect(page.getByText('How many tickets?')).toHaveCount(1);
       await shot(page, `balcony-staggered-${sz.tag}`);
 
       // Tables.
@@ -323,6 +344,9 @@ test.describe('seating phase 2, buyer side', () => {
       await openBlock(page, 'Side boxes');
       await expect(page.locator('[data-unit="Box 2"]')).toHaveCount(1);
       await expect(page.locator('button[aria-label^="Seat"]')).toHaveCount(20);
+      // The tap on a box decides the count, so there is no "How many tickets?" picker here.
+      await expect(page.getByText('How many tickets?')).toHaveCount(0);
+      await expectInsideScroller(page, 'every box, including the fourth');
       await shot(page, `boxes-${sz.tag}`);
       const box2Seats = page.locator('button[aria-label*="Box 2, 6 seats, sold together"]');
       await expect(box2Seats).toHaveCount(6);
@@ -333,6 +357,25 @@ test.describe('seating phase 2, buyer side', () => {
       // Tapping any seat of it again lets the whole box go.
       await box2Seats.nth(5).click();
       await expect(page.locator('button[aria-label^="Seat"][aria-pressed="true"]')).toHaveCount(0);
+
+      // Rotate the overview a quarter turn, then open a block by tapping it on the turned plan.
+      await open();
+      await page.getByTestId('venue-map-rotate').first().click();
+      await expect(page.locator('svg[data-turns="1"]').first()).toBeVisible();
+      await shot(page, `overview-rotated-${sz.tag}`);
+      await openBlock(page, 'Side boxes');
+      await expect(page.locator('[data-unit="Box 4"]')).toHaveCount(1);
+      await expect(page.getByText('How many tickets?')).toHaveCount(0);
+      // The seat plan turns too; the same seats are still there and a tap still takes the box.
+      await page.getByTestId('seat-map-rotate').click();
+      await expect(page.getByTestId('shaped-block')).toHaveAttribute('data-turns', '1');
+      await expect(page.locator('button[aria-label^="Seat"]')).toHaveCount(20);
+      await expectInsideScroller(page, 'the turned boxes');
+      await shot(page, `boxes-rotated-${sz.tag}`);
+      const turnedBox2 = page.locator('button[aria-label*="Box 2, 6 seats, sold together"]');
+      await turnedBox2.nth(1).click();
+      await expect(page.locator('button[aria-label^="Seat"][aria-pressed="true"]')).toHaveCount(6);
+      await shot(page, `boxes-rotated-selected-${sz.tag}`);
       await ctx.close();
     }
   });

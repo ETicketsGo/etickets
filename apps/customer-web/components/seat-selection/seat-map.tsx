@@ -25,6 +25,7 @@ export function SeatMap(props: SeatMapProps) {
         zoomIn: s('zoomIn'),
         zoomOut: s('zoomOut'),
         zoomReset: s('zoomReset'),
+        rotate: s('rotate'),
         mapLabel: s('mapLabel'),
         mapInstructions: s('mapInstructions'),
         seatName: (name) => s('seatName', { name }),

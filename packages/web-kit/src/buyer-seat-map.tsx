@@ -9,7 +9,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Accessibility, Minus, MonitorPlay, Plus, ScanLine } from 'lucide-react';
+import { Accessibility, Minus, MonitorPlay, Plus, RotateCw, ScanLine } from 'lucide-react';
 import {
   seatGroupName,
   seatInDirection,
@@ -18,14 +18,18 @@ import {
   type SeatDirection,
   type SelectableSeat,
 } from './seat-selection';
-import { blockGeometry, type BlockGeometry } from './seat-geometry';
+import { blockGeometry, rotateGeometry, type BlockGeometry } from './seat-geometry';
 import type { SeatLayout } from './api';
 
 type Section = SeatLayout['sections'][number];
 type Row = Section['rows'][number];
 
-/** A block is drawn from the shared geometry when it is curved or is tables, boxes or booths. */
-const usesGeometry = (section: Section) =>
+/**
+ * A block is drawn from the shared geometry when it is curved or is tables, boxes or booths,
+ * and always once the buyer has turned the plan (a turned row has no flex layout to fall back on).
+ */
+const usesGeometry = (section: Section, turns = 0) =>
+  turns % 4 !== 0 ||
   (section.curveDeg ?? 0) > 0 ||
   section.arrangement === 'TABLES' ||
   section.arrangement === 'BOXES' ||
@@ -38,24 +42,42 @@ interface PlacedBlock {
   at: Map<string, { x: number; y: number }>;
   /** Each row's first seat, where a curved row's letter is written. */
   rowStart: Map<number, { x: number; y: number }>;
+  /** Quarter turns clockwise the plan has been rotated by. */
+  turns: number;
 }
 
-function placeBlock(section: Section): PlacedBlock {
+/** Seat units a seat is drawn at, with the gap before it, at the smallest size a seat is drawn. */
+const BASE_SEAT = 28;
+
+function placeBlock(section: Section, turns = 0, maxWidthUnits?: number): PlacedBlock {
   const arrangement = section.arrangement ?? 'ROWS';
   const sorted = section.rows.map((row) => [...row.seats].sort((a, b) => a.colIndex - b.colIndex));
   // Rows of seats keep their gaps (an aisle keeps its space); a table or box is just its seats.
   const byColumn = arrangement === 'ROWS';
   // Columns may count from 0 or 1; the block's first column is where position 0 sits.
   const base = Math.min(Infinity, ...sorted.flatMap((seats) => seats.map((seat) => seat.colIndex)));
-  const geometry = blockGeometry(
-    sorted.map((seats, i) => ({
-      positions: byColumn
-        ? Math.max(0, ...seats.map((seat) => seat.colIndex - base + 1))
-        : seats.length,
-      offsetHalf: section.rows[i].offsetHalf,
-    })),
-    { arrangement, curveDeg: section.curveDeg },
-  );
+  const rowSpecs = sorted.map((seats, i) => ({
+    positions: byColumn
+      ? Math.max(0, ...seats.map((seat) => seat.colIndex - base + 1))
+      : seats.length,
+    offsetHalf: section.rows[i].offsetHalf,
+  }));
+  const drawn = (widest?: number) =>
+    blockGeometry(rowSpecs, { arrangement, curveDeg: section.curveDeg, maxWidthUnits: widest });
+  let upright = drawn(maxWidthUnits);
+  if (
+    turns % 2 !== 0 &&
+    maxWidthUnits !== undefined &&
+    (arrangement === 'BOXES' || arrangement === 'BOOTHS' || arrangement === 'TABLES')
+  ) {
+    // Turned a quarter, the block's height is what runs across the screen: lay it out wide and
+    // short enough that its turned width fits, instead of tall (which would turn into wide).
+    for (let widest = 4.6; widest <= 80 && upright.height > maxWidthUnits; widest += 0.8) {
+      const trial = drawn(widest);
+      if (trial.height < upright.height || widest === 4.6) upright = trial;
+    }
+  }
+  const geometry = rotateGeometry(upright, turns);
   const at = new Map<string, { x: number; y: number }>();
   const rowStart = new Map<number, { x: number; y: number }>();
   const byKey = new Map(
@@ -69,7 +91,7 @@ function placeBlock(section: Section): PlacedBlock {
       if (index === 0) rowStart.set(ri, { x: placed.x, y: placed.y });
     });
   });
-  return { geometry, at, rowStart };
+  return { geometry, at, rowStart, turns: ((turns % 4) + 4) % 4 };
 }
 
 /** Multipliers on the fitted seat size. Index 1 is "fit". */
@@ -82,6 +104,17 @@ const ARROWS: Record<string, SeatDirection> = {
   ArrowUp: 'up',
   ArrowDown: 'down',
 };
+
+const CLOCKWISE: SeatDirection[] = ['up', 'right', 'down', 'left'];
+
+/**
+ * The row-wise direction an arrow key means once the plan is turned `turns` quarter turns
+ * clockwise: with the plan turned a quarter, "right" on screen is "up" a row on the plan.
+ */
+export function arrowOnTurnedPlan(direction: SeatDirection, turns: number): SeatDirection {
+  const at = CLOCKWISE.indexOf(direction);
+  return CLOCKWISE[(((at - turns) % 4) + 4) % 4];
+}
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
@@ -101,6 +134,8 @@ export interface BuyerSeatMapLabels {
   zoomIn: string;
   zoomOut: string;
   zoomReset: string;
+  /** The button that turns the plan a quarter turn. Optional; English by default. */
+  rotate?: string;
   mapLabel: string;
   mapInstructions: string;
   seatName: (name: string) => string;
@@ -119,6 +154,7 @@ export const BUYER_SEAT_MAP_LABELS_EN: BuyerSeatMapLabels = {
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   zoomReset: 'Fit seats to the screen',
+  rotate: 'Rotate the plan a quarter turn',
   mapLabel: 'Seat map',
   mapInstructions: 'Use the arrow keys to move between available seats, and Enter to choose one.',
   seatName: (name) => `Seat ${name}`,
@@ -201,6 +237,8 @@ export interface BuyerSeatMapProps {
   labels?: BuyerSeatMapLabels;
   /** `stage` on the storefront's brand layer; `classic` (default) everywhere else. */
   appearance?: BuyerSeatMapAppearance;
+  /** Quarter turns clockwise the plan starts turned by (the buyer's button changes it). */
+  initialTurns?: number;
 }
 
 /**
@@ -232,15 +270,46 @@ export function BuyerSeatMap({
   kindLabel,
   labels = BUYER_SEAT_MAP_LABELS_EN,
   appearance = 'classic',
+  initialTurns = 0,
 }: BuyerSeatMapProps) {
   const instructionsId = useId();
   const look = SEAT_MAP_LOOK[appearance];
 
   const categories = useMemo(() => new Map(layout.categories.map((c) => [c.id, c])), [layout]);
   const rows = useMemo(() => layout.sections.flatMap((section) => section.rows), [layout]);
+  /*
+    Turning the plan is the buyer's choice and lasts for the block in view: opening another block
+    starts upright again. A quarter turn is drawn by placing every seat at its turned position (the
+    seats stay upright buttons, so their numbers and every label stay readable and a tap still
+    lands on the seat it shows).
+  */
+  const [turns, setTurns] = useState(initialTurns);
+  const blockKey = layout.sections.map((section) => section.id).join('|');
+  const firstBlock = useRef(true);
+  useEffect(() => {
+    if (firstBlock.current) {
+      firstBlock.current = false;
+      return;
+    }
+    setTurns(0);
+  }, [blockKey]);
+  const [width, setWidth] = useState(0);
+  /*
+    Units to a line, at the smallest seat drawn: tables, boxes and booths that would run past the
+    edge of the screen wrap onto the next line instead (the fourth box of a row used to sit off
+    the right edge of a phone). Zooming in still scrolls, as for any room.
+  */
+  const baseSeat = Math.max(22, appearance === 'stage' ? BASE_SEAT : 0);
+  const wrapUnits =
+    width > 0
+      ? Math.max(4.6, (width - 36 - 16) / (baseSeat + Math.max(3, Math.round(baseSeat * 0.22))))
+      : undefined;
   const placed = useMemo(
-    () => layout.sections.map((section) => (usesGeometry(section) ? placeBlock(section) : null)),
-    [layout],
+    () =>
+      layout.sections.map((section) =>
+        usesGeometry(section, turns) ? placeBlock(section, turns, wrapUnits) : null,
+      ),
+    [layout, turns, wrapUnits],
   );
   // Whether a row's seats can be taken at all: a box with a seat gone is unavailable as a whole.
   const blockedRows = useMemo(() => {
@@ -265,10 +334,10 @@ export function BuyerSeatMap({
   const columns = useMemo(() => {
     // Only plain rows are laid out by column; a curved block or a table brings its own width.
     const all = layout.sections
-      .filter((section) => !usesGeometry(section))
+      .filter((section) => !usesGeometry(section, turns))
       .flatMap((section) => section.rows.flatMap((row) => row.seats.map((seat) => seat.colIndex)));
     return all.length ? { min: Math.min(...all), max: Math.max(...all) } : { min: 1, max: 1 };
-  }, [layout]);
+  }, [layout, turns]);
 
   /*
     The seat size fits the room into the space available, within a comfortable range: never so
@@ -276,7 +345,6 @@ export function BuyerSeatMap({
     the map scrolls inside its own box — the page never scrolls sideways.
   */
   const scroller = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
   useEffect(() => {
     const element = scroller.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
@@ -391,8 +459,9 @@ export function BuyerSeatMap({
         onFocus={() => setActive(seat.id)}
         onClick={() => onTap(seat.id, selectable)}
         onKeyDown={(event) => {
-          const direction = ARROWS[event.key];
-          if (!direction) return;
+          const arrow = ARROWS[event.key];
+          if (!arrow) return;
+          const direction = arrowOnTurnedPlan(arrow, turns);
           event.preventDefault();
           const next = seatInDirection(navRows, { rowIndex, seatId: seat.id }, direction);
           if (!next) return;
@@ -439,6 +508,17 @@ export function BuyerSeatMap({
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex items-center justify-end gap-1">
+        <button
+          type="button"
+          aria-label={labels.rotate ?? BUYER_SEAT_MAP_LABELS_EN.rotate}
+          title={labels.rotate ?? BUYER_SEAT_MAP_LABELS_EN.rotate}
+          data-testid="seat-map-rotate"
+          data-turns={turns}
+          onClick={() => setTurns((t) => (t + 1) % 4)}
+          className={look.zoom}
+        >
+          <RotateCw className="h-4 w-4" aria-hidden />
+        </button>
         {(
           [
             { label: labels.zoomOut, icon: Minus, disabled: atSmallest, next: zoom - 1 },
@@ -648,7 +728,7 @@ function ShapedBlock({
   selected: ReadonlySet<string>;
   renderSeat: (seat: Row['seats'][number], rowIndex: number, style: CSSProperties) => ReactNode;
 }) {
-  const { geometry, at, rowStart } = block;
+  const { geometry, at, rowStart, turns } = block;
   const arrangement = section.arrangement ?? 'ROWS';
   const width = geometry.width * step;
   const height = geometry.height * step;
@@ -663,8 +743,17 @@ function ShapedBlock({
     <div
       data-testid="shaped-block"
       data-arrangement={arrangement}
+      data-turns={turns}
       className="relative"
-      style={{ marginLeft: gutter, width, height }}
+      // A turned row's letter stands above, below or after the row: room is kept for it.
+      style={{
+        marginLeft: gutter,
+        width,
+        height,
+        marginTop: turns === 1 ? size : undefined,
+        marginBottom: turns === 3 ? size : undefined,
+        marginRight: turns === 2 ? size * 1.5 : undefined,
+      }}
     >
       <svg
         aria-hidden
@@ -742,12 +831,19 @@ function ShapedBlock({
           ? section.rows.map((row, rowIndex) => {
               const start = rowStart.get(rowIndex);
               if (!start) return null;
+              // The row's letter stands before its first seat, whichever way the row now runs.
+              const before = [
+                { dx: -0.75, dy: 0, anchor: 'end' },
+                { dx: 0, dy: -0.95, anchor: 'middle' },
+                { dx: 0.75, dy: 0, anchor: 'start' },
+                { dx: 0, dy: 0.95, anchor: 'middle' },
+              ][turns] as { dx: number; dy: number; anchor: 'start' | 'middle' | 'end' };
               return (
                 <text
                   key={row.label}
-                  x={start.x * step - size * 0.75}
-                  y={start.y * step}
-                  textAnchor="end"
+                  x={start.x * step + before.dx * size}
+                  y={start.y * step + before.dy * size}
+                  textAnchor={before.anchor}
                   dominantBaseline="central"
                   className={look.unit}
                   fill="currentColor"

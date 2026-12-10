@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { Minus, Plus, ScanLine } from 'lucide-react';
+import { Minus, Plus, RotateCw, ScanLine } from 'lucide-react';
 import type {
   VenueFocalPoint,
   VenueLandmark,
@@ -14,6 +14,7 @@ import { LandmarkKey, LandmarkLayer, drawableLandmarks } from './venue-landmarks
 import { SEAT_MAP_LOOK, type BuyerSeatMapAppearance } from './buyer-seat-map';
 import { isDarkFill, readableTextOn } from './colour-contrast';
 import { fitLabel, type Pt } from './venue-map-labels';
+import { rotateVenue } from './venue-rotation';
 import {
   FULL_CANVAS,
   MAX_ZOOM,
@@ -131,6 +132,8 @@ export interface VenueMapProps {
   labels?: VenueMapLabels;
   /** `stage` on the storefront's brand layer, for the zoom buttons; `classic` everywhere else. */
   appearance?: BuyerSeatMapAppearance;
+  /** Quarter turns clockwise the plan starts turned by (the buyer's button changes it). */
+  initialTurns?: number;
 }
 
 export interface VenueMapDrawing {
@@ -152,6 +155,8 @@ export interface VenueMapLabels {
   zoomIn: string;
   zoomOut: string;
   zoomReset: string;
+  /** The button that turns the plan a quarter turn. Optional; English by default. */
+  rotate?: string;
   /** Under the zoom buttons: how to zoom and move around. */
   zoomHint: string;
   /** In the editor: how to move a block. */
@@ -188,6 +193,7 @@ export const VENUE_MAP_LABELS_EN: VenueMapLabels = {
   zoomIn: 'Enlarge the map',
   zoomOut: 'Make the map smaller',
   zoomReset: 'Show the whole map',
+  rotate: 'Rotate the map a quarter turn',
   zoomHint: 'Pinch or use + to zoom. Drag to move around.',
   moveHint: 'Drag a block to move it, or choose it and use the arrow keys.',
   mapLabel: (focal) => `Venue map. Choose where to sit, facing the ${focal.toLowerCase()}.`,
@@ -300,9 +306,9 @@ function roundedPath(points: VenuePoint[], r: number): string {
 }
 
 export function VenueMap({
-  focal,
-  sections,
-  landmarks,
+  focal: focalAsSent,
+  sections: sectionsAsSent,
+  landmarks: landmarksAsSent,
   onSelect,
   formatPrice,
   pendingSectionId,
@@ -314,7 +320,25 @@ export function VenueMap({
   draw,
   labels = VENUE_MAP_LABELS_EN,
   appearance = 'classic',
+  initialTurns = 0,
 }: VenueMapProps) {
+  /*
+    A buyer may turn the plan a quarter turn at a time. Only where nothing is drawn or moved on
+    it: the designer's blocks are placed in the venue's own orientation. The outlines are turned
+    before anything else is worked out, so the frame, the labels and every tap all follow the
+    plan as it is shown, and the ids a tap reports are the blocks'.
+  */
+  const [turns, setTurns] = useState(initialTurns);
+  const rotatable = !draw && !onMoveBlock;
+  const shownTurns = rotatable ? turns : 0;
+  const { focal, sections, landmarks } = useMemo(
+    () =>
+      rotateVenue(
+        { focal: focalAsSent, sections: sectionsAsSent, landmarks: landmarksAsSent },
+        shownTurns,
+      ),
+    [focalAsSent, sectionsAsSent, landmarksAsSent, shownTurns],
+  );
   /*
     Sections with no outline still have to be reachable.
 
@@ -602,6 +626,23 @@ export function VenueMap({
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 text-brand-meta text-text-muted">{hint}</p>
         <div className="flex shrink-0 items-center gap-1" data-testid="venue-map-zoom">
+          {rotatable ? (
+            <button
+              type="button"
+              aria-label={labels.rotate ?? VENUE_MAP_LABELS_EN.rotate}
+              title={labels.rotate ?? VENUE_MAP_LABELS_EN.rotate}
+              data-testid="venue-map-rotate"
+              data-turns={shownTurns}
+              onClick={() => {
+                setTurns((t) => (t + 1) % 4);
+                // The old zoom and place mean nothing on a turned plan: show the whole of it.
+                setView(null);
+              }}
+              className={look.zoom}
+            >
+              <RotateCw className="h-4 w-4" aria-hidden />
+            </button>
+          ) : null}
           {(
             [
               {
@@ -652,6 +693,7 @@ export function VenueMap({
           touchAction: zoomed || draw ? 'none' : 'pan-y',
         }}
         data-zoom={current.scale.toFixed(2)}
+        data-turns={shownTurns}
         data-drawing={draw ? 'true' : undefined}
         role="group"
         aria-label={labels.mapLabel(focal.label)}

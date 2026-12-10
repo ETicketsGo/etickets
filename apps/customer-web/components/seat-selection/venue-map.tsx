@@ -22,6 +22,7 @@ export function StoreVenueMap(props: StoreVenueMapProps) {
         zoomIn: s('venueZoomIn'),
         zoomOut: s('venueZoomOut'),
         zoomReset: s('venueZoomReset'),
+        rotate: s('venueRotate'),
         zoomHint: s('venueZoomHint'),
         // Buyers never move blocks; the editor's hint is never shown here.
         moveHint: '',

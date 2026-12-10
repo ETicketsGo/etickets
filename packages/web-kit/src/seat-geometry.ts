@@ -52,16 +52,51 @@ const BOX_LINE = 4;
 
 export function blockGeometry(
   rows: GeometryRow[],
-  opts: { arrangement?: Arrangement; curveDeg?: number } = {},
+  opts: {
+    arrangement?: Arrangement;
+    curveDeg?: number;
+    /**
+     * The most seat units wide a block of tables, boxes or booths may be drawn: more of them wrap
+     * onto the next line instead of running past the edge of a phone. Absent, they sit as before
+     * (the designer scrolls). A single unit wider than this is still drawn whole.
+     */
+    maxWidthUnits?: number;
+  } = {},
 ): BlockGeometry {
   const arrangement = opts.arrangement ?? 'ROWS';
   const placed =
     arrangement === 'TABLES'
-      ? tables(rows)
+      ? tables(rows, opts.maxWidthUnits)
       : arrangement === 'BOXES' || arrangement === 'BOOTHS'
-        ? boxes(rows)
+        ? boxes(rows, opts.maxWidthUnits)
         : straightOrCurved(rows, opts.curveDeg ?? 0);
   return normalise(placed);
+}
+
+/**
+ * The same picture turned clockwise by `turns` quarter turns (a buyer rotating the plan).
+ * Seats keep their row and position, so which seat is which never changes; only where it is
+ * drawn does. A box's half width and height swap on a quarter turn; a table is round.
+ */
+export function rotateGeometry(g: BlockGeometry, turns: number): BlockGeometry {
+  const q = ((Math.round(turns) % 4) + 4) % 4;
+  if (q === 0 || g.seats.length === 0) return g;
+  const { width: w, height: h } = g;
+  const move = (x: number, y: number): [number, number] =>
+    q === 1 ? [h - y, x] : q === 2 ? [w - x, h - y] : [y, w - x];
+  const odd = q % 2 === 1;
+  return {
+    seats: g.seats.map((s) => {
+      const [x, y] = move(s.x, s.y);
+      return { ...s, x, y };
+    }),
+    units: g.units.map((u) => {
+      const [cx, cy] = move(u.cx, u.cy);
+      return { ...u, cx, cy, hw: odd ? u.hh : u.hw, hh: odd ? u.hw : u.hh };
+    }),
+    width: odd ? h : w,
+    height: odd ? w : h,
+  };
 }
 
 function straightOrCurved(
@@ -90,11 +125,18 @@ function straightOrCurved(
   return { seats, units: [] };
 }
 
-function tables(rows: GeometryRow[]): { seats: PlacedSeat[]; units: UnitOutline[] } {
+function tables(
+  rows: GeometryRow[],
+  maxWidthUnits?: number,
+): { seats: PlacedSeat[]; units: UnitOutline[] } {
   const radius = (n: number) => Math.max(0.8, (n * 1.1) / (2 * Math.PI));
   const biggest = Math.max(0.8, ...rows.map((r) => radius(r.positions)));
   const pitch = 2 * (biggest + 1) + 0.5;
-  const perLine = Math.max(1, Math.ceil(Math.sqrt(rows.length)));
+  const square = Math.max(1, Math.ceil(Math.sqrt(rows.length)));
+  // A table's footprint is its pitch less the gap, so `n` tables are n * pitch - 0.5 wide.
+  const fitting =
+    maxWidthUnits === undefined ? square : Math.max(1, Math.floor((maxWidthUnits + 0.5) / pitch));
+  const perLine = Math.min(square, fitting);
   const seats: PlacedSeat[] = [];
   const units: UnitOutline[] = [];
   rows.forEach((row, ri) => {
@@ -116,23 +158,31 @@ function tables(rows: GeometryRow[]): { seats: PlacedSeat[]; units: UnitOutline[
   return { seats, units };
 }
 
-function boxes(rows: GeometryRow[]): { seats: PlacedSeat[]; units: UnitOutline[] } {
+function boxes(
+  rows: GeometryRow[],
+  maxWidthUnits?: number,
+): { seats: PlacedSeat[]; units: UnitOutline[] } {
   const seats: PlacedSeat[] = [];
   const units: UnitOutline[] = [];
   const perLine = Math.max(1, Math.min(8, rows.length));
   let x = 0;
   let lineTop = 0;
   let lineHeight = 0;
+  let inLine = 0;
   rows.forEach((row, ri) => {
-    if (ri > 0 && ri % perLine === 0) {
-      x = 0;
-      lineTop += lineHeight + 1;
-      lineHeight = 0;
-    }
     const cols = Math.min(BOX_LINE, Math.max(1, row.positions));
     const lines = Math.max(1, Math.ceil(row.positions / BOX_LINE));
     const w = cols + 0.6;
     const h = lines + 0.6;
+    // A new line after `perLine` boxes, or when the next one would run past the width allowed.
+    const full = inLine >= perLine || (maxWidthUnits !== undefined && x + w > maxWidthUnits);
+    if (ri > 0 && inLine > 0 && full) {
+      x = 0;
+      inLine = 0;
+      lineTop += lineHeight + 1;
+      lineHeight = 0;
+    }
+    inLine += 1;
     units.push({
       row: ri,
       kind: 'BOX',
