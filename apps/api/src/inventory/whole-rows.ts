@@ -1,7 +1,11 @@
 import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException, ErrorCodes } from '../common/errors';
-import type { RawQueryClient } from './seated-availability';
+
+/** Anything that can run a raw query (as in seated-availability.ts, which imports this file). */
+interface RawQueryClient {
+  $queryRaw<T = unknown>(query: Prisma.Sql): Promise<T>;
+}
 
 /**
  * Boxes, tables and booths are sold whole.
