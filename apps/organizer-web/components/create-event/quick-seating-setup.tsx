@@ -128,7 +128,7 @@ export function QuickSeatingSetup({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Input
           id="qs-hall"
           label="Hall name"
@@ -157,7 +157,10 @@ export function QuickSeatingSetup({
           {levels.map((l, i) => {
             const lp = plan?.levels[i];
             return (
-              <li key={i} className="grid grid-cols-[auto_1fr_8rem_auto] items-start gap-2">
+              <li
+                key={i}
+                className="grid grid-cols-[auto_minmax(0,1fr)_7rem_auto] items-start gap-2"
+              >
                 <span
                   aria-hidden="true"
                   className="mt-3 h-3 w-3 rounded-sm"
