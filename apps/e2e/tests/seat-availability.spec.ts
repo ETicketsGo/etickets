@@ -128,6 +128,22 @@ test.describe('event seat availability', () => {
     });
     await seedBrowserAuth(ctx, owner);
     await ctx.addInitScript((id) => localStorage.setItem('etg_active_org', id), orgId);
+    if (ORGANIZER.startsWith('http://localhost')) {
+      // A local copy of the organizer console talking to QA: QA's API refuses the localhost
+      // origin, so answer for it here. Nothing on the server changes.
+      await ctx.route(`${API}/**`, async (route) => {
+        const cors = {
+          'access-control-allow-origin': ORGANIZER,
+          'access-control-allow-credentials': 'true',
+          'access-control-allow-headers': '*',
+          'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE',
+        };
+        if (route.request().method() === 'OPTIONS')
+          return route.fulfill({ status: 204, headers: cors });
+        const res = await route.fetch();
+        await route.fulfill({ response: res, headers: { ...res.headers(), ...cors } });
+      });
+    }
     const page = await ctx.newPage();
     await page.goto(`${ORGANIZER}/organizer/events/${event.id}/seating`, {
       waitUntil: 'networkidle',
