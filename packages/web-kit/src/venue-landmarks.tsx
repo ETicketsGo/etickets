@@ -1,5 +1,5 @@
 import type { VenueLandmark, VenueLandmarkKind, VenuePoint } from './api';
-import { fitLabel, type Pt } from './venue-map-labels';
+import { textWidth } from './venue-map-labels';
 
 /**
  * Landmarks on the venue plan: entrances, exits, walkways, stairs, the bar, the toilets.
@@ -72,6 +72,11 @@ export function LandmarkIcon({ kind, size = 14 }: { kind: VenueLandmarkKind; siz
 /**
  * The landmarks, as SVG for the venue map. `pxPerUnit` is how many screen pixels one map unit is
  * now, so the name and icon stay readable at any zoom.
+ *
+ * What is written depends on the room the outline gives it: icon and name side by side when both
+ * fit, the icon alone when only that fits, and nothing when even that would spill out (the
+ * outline still has its tooltip and the key). A name is never abbreviated: "ME" for the main
+ * entrance helps nobody.
  */
 export function LandmarkLayer({
   landmarks,
@@ -80,23 +85,25 @@ export function LandmarkLayer({
   landmarks: VenueLandmark[];
   pxPerUnit: number;
 }) {
+  const icon = 14 / pxPerUnit;
+  const font = 11 / pxPerUnit;
+  const gap = 4 / pxPerUnit;
   return (
     <g data-testid="venue-landmarks" pointerEvents="none">
       {landmarks.map((landmark, i) => {
         const colour = colourOf(landmark.kind);
+        const xs = landmark.shape.map((p) => p[0]);
+        const ys = landmark.shape.map((p) => p[1]);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
         const [mx, my] = centroid(landmark.shape);
         const cx = landmark.labelX ?? mx;
         const cy = landmark.labelY ?? my;
-        // The icon is about 14px on screen, and the name 10px or more.
-        const iconSize = 14 / pxPerUnit;
-        const fit = fitLabel({
-          poly: landmark.shape as Pt[],
-          at: [cx, cy + iconSize * 0.9],
-          name: landmark.label,
-          second: null,
-          minSize: Math.max(4, 10 / pxPerUnit),
-        });
-        const line = fit.lines[0];
+        const textW = textWidth(landmark.label, font);
+        const both = icon + gap + textW <= w * 0.92 && icon * 1.1 <= h;
+        const iconOnly = !both && icon * 1.1 <= Math.min(w, h);
+        const total = both ? icon + gap + textW : icon;
+        const left = cx - total / 2;
         return (
           <g key={`${landmark.kind}-${i}`} data-landmark={landmark.kind}>
             <title>{landmark.label}</title>
@@ -110,31 +117,32 @@ export function LandmarkLayer({
               strokeDasharray="6 4"
               vectorEffect="non-scaling-stroke"
             />
-            <svg
-              x={cx - iconSize / 2}
-              y={cy - iconSize * (line ? 0.95 : 0.5)}
-              width={iconSize}
-              height={iconSize}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={colour}
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d={ICONS[landmark.kind]} />
-            </svg>
-            {line ? (
+            {both || iconOnly ? (
+              <svg
+                x={left}
+                y={cy - icon / 2}
+                width={icon}
+                height={icon}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke={colour}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d={ICONS[landmark.kind]} />
+              </svg>
+            ) : null}
+            {both ? (
               <text
-                x={cx}
-                y={cy + iconSize * 0.55}
-                textAnchor="middle"
-                dominantBaseline="hanging"
+                x={left + icon + gap}
+                y={cy}
+                dominantBaseline="central"
                 fill={colour}
-                fontSize={Math.min(line.size, iconSize * 1.1)}
+                fontSize={font}
                 fontWeight={600}
               >
-                {line.text}
+                {landmark.label}
               </text>
             ) : null}
           </g>

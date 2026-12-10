@@ -45,9 +45,13 @@ function placeBlock(section: Section): PlacedBlock {
   const sorted = section.rows.map((row) => [...row.seats].sort((a, b) => a.colIndex - b.colIndex));
   // Rows of seats keep their gaps (an aisle keeps its space); a table or box is just its seats.
   const byColumn = arrangement === 'ROWS';
+  // Columns may count from 0 or 1; the block's first column is where position 0 sits.
+  const base = Math.min(Infinity, ...sorted.flatMap((seats) => seats.map((seat) => seat.colIndex)));
   const geometry = blockGeometry(
     sorted.map((seats, i) => ({
-      positions: byColumn ? Math.max(0, ...seats.map((seat) => seat.colIndex)) : seats.length,
+      positions: byColumn
+        ? Math.max(0, ...seats.map((seat) => seat.colIndex - base + 1))
+        : seats.length,
       offsetHalf: section.rows[i].offsetHalf,
     })),
     { arrangement, curveDeg: section.curveDeg },
@@ -59,7 +63,7 @@ function placeBlock(section: Section): PlacedBlock {
   );
   sorted.forEach((seats, ri) => {
     seats.forEach((seat, index) => {
-      const placed = byKey.get(`${ri}:${byColumn ? seat.colIndex - 1 : index}`);
+      const placed = byKey.get(`${ri}:${byColumn ? seat.colIndex - base : index}`);
       if (!placed) return;
       at.set(seat.id, { x: placed.x, y: placed.y });
       if (index === 0) rowStart.set(ri, { x: placed.x, y: placed.y });
@@ -336,10 +340,14 @@ export function BuyerSeatMap({
     const isSelected = selected.has(seat.id);
     const kind = kindLabel(seat.kind);
     const priceLabel = category ? formatMinor(category.priceMinor) : null;
-    const name = `${row.label}${seat.label}`;
     const unit = section.soldWhole
       ? wholeUnitName(section.arrangement, row.label, labels.unitWords)
       : null;
+    // "Box 2, 3" for the third seat of a box; "A12" for a seat in a row of letters.
+    const name =
+      section.arrangement && section.arrangement !== 'ROWS'
+        ? `${wholeUnitName(section.arrangement, row.label, labels.unitWords)}, ${seat.label}`
+        : `${row.label}${seat.label}`;
     const together = unit
       ? (labels.soldTogether ?? BUYER_SEAT_MAP_LABELS_EN.soldTogether!)(
           unit,
