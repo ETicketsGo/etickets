@@ -24,6 +24,13 @@ import {
   ACTION_FOR_STATE,
   availState,
   barParts,
+  BLOCK_FILTERS,
+  COLLAPSE_GROUPS_OVER,
+  FIND_BLOCK_MIN,
+  filterCounts,
+  groupBlocks,
+  visibleBlocks,
+  type BlockFilter,
   extrasLine,
   restrictedMessage,
   resultMessage,
@@ -69,6 +76,10 @@ export function SeatAvailabilityPanel({
   const [scope, setScope] = useState<Scope>('ALL');
   const [open, setOpen] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
+  // Nothing is remembered across visits: these live only as long as the page is open.
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<BlockFilter>('ALL');
+  const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
   const sessionId = chosen || dates[0]?.id || '';
   const qc = useQueryClient();
   const toast = useToast();
@@ -212,48 +223,20 @@ export function SeatAvailabilityPanel({
               </div>
             ) : null}
 
-            <ul
-              className="divide-y divide-border rounded-lg border border-border"
-              aria-label="Sections"
-            >
-              {q.data.sections.map((s) => {
-                const expanded = open === s.name;
-                return (
-                  <li key={s.name} className="p-4">
-                    <SectionLine
-                      name={s.name}
-                      detail={s.tier}
-                      counts={s}
-                      busy={busy}
-                      expanded={expanded}
-                      onToggle={() => setOpen(expanded ? null : s.name)}
-                      onPick={(p) => change(p, { sections: [s.name] })}
-                    />
-                    {expanded ? (
-                      <div className="mt-4 space-y-3 border-l-2 border-border pl-4">
-                        {s.rows.map((r) => (
-                          <SectionLine
-                            key={r.label}
-                            small
-                            name={`Row ${r.label}`}
-                            counts={r}
-                            busy={busy}
-                            onPick={(p) => change(p, { rows: [{ section: s.name, row: r.label }] })}
-                          />
-                        ))}
-                        <Button
-                          variant="outline"
-                          onClick={() => setPicking(s.name)}
-                          disabled={busy}
-                        >
-                          Pick seats
-                        </Button>
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
+            <BlockList
+              sections={q.data.sections}
+              open={open}
+              setOpen={setOpen}
+              busy={busy}
+              query={query}
+              setQuery={setQuery}
+              filter={filter}
+              setFilter={setFilter}
+              groupOpen={groupOpen}
+              setGroupOpen={setGroupOpen}
+              change={change}
+              onPickSeats={setPicking}
+            />
           </>
         ) : null}
       </section>
@@ -274,6 +257,166 @@ export function SeatAvailabilityPanel({
   );
 }
 
+type SectionData = {
+  name: string;
+  tier: string | null;
+  rows: (SeatCounts & { label: string })[];
+} & SeatCounts;
+
+/** The blocks of a room: grouped by level, searchable and filterable once the room is big. */
+function BlockList({
+  sections,
+  open,
+  setOpen,
+  busy,
+  query,
+  setQuery,
+  filter,
+  setFilter,
+  groupOpen,
+  setGroupOpen,
+  change,
+  onPickSeats,
+}: {
+  sections: SectionData[];
+  open: string | null;
+  setOpen: (name: string | null) => void;
+  busy: boolean;
+  query: string;
+  setQuery: (q: string) => void;
+  filter: BlockFilter;
+  setFilter: (f: BlockFilter) => void;
+  groupOpen: Record<string, boolean>;
+  setGroupOpen: (v: Record<string, boolean>) => void;
+  change: (p: Pick, target: Target) => void;
+  onPickSeats: (section: string) => void;
+}) {
+  const showSearch = sections.length > FIND_BLOCK_MIN;
+  const chips = filterCounts(sections);
+  const shown = visibleBlocks(sections, showSearch ? query : '', filter);
+  const groups = groupBlocks(shown);
+  const grouped = new Set(sections.map((x) => x.tier ?? '')).size > 1;
+  const narrowed = filter !== 'ALL' || (showSearch && query.trim() !== '');
+
+  const blockItem = (s: SectionData) => {
+    const expanded = open === s.name;
+    return (
+      <li key={s.name} className="p-4">
+        <SectionLine
+          name={s.name}
+          detail={s.tier}
+          counts={s}
+          busy={busy}
+          expanded={expanded}
+          onToggle={() => setOpen(expanded ? null : s.name)}
+          onPick={(p) => change(p, { sections: [s.name] })}
+        />
+        {expanded ? (
+          <div className="mt-4 space-y-3 border-l-2 border-border pl-4">
+            {s.rows.map((r) => (
+              <SectionLine
+                key={r.label}
+                small
+                name={`Row ${r.label}`}
+                counts={r}
+                busy={busy}
+                onPick={(p) => change(p, { rows: [{ section: s.name, row: r.label }] })}
+              />
+            ))}
+            <Button variant="outline" onClick={() => onPickSeats(s.name)} disabled={busy}>
+              Pick seats
+            </Button>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {showSearch || sections.length > 1 ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {showSearch ? (
+            <label className="block min-w-0 text-brand-meta text-text-secondary sm:w-64">
+              <span className="sr-only">Find a block</span>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Find a block"
+                className="block h-10 w-full rounded-md border border-border-input bg-background-surface px-3 text-brand-ui text-text-primary"
+              />
+            </label>
+          ) : null}
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show blocks that are">
+            {BLOCK_FILTERS.filter((f) => f.value === 'ALL' || chips[f.value] > 0).map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={filter === f.value}
+                onClick={() => setFilter(f.value)}
+                className={`rounded-full border px-3 py-1 text-brand-meta focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                  filter === f.value
+                    ? 'border-action-primary bg-action-primary text-white'
+                    : 'border-border bg-background-surface text-text-secondary hover:border-border-strong'
+                }`}
+              >
+                {f.label} ({chips[f.value]})
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {shown.length === 0 ? (
+        <p className="rounded-lg border border-border p-4 text-brand-ui text-text-muted">
+          No blocks match. Clear the search or pick &ldquo;All&rdquo;.
+        </p>
+      ) : grouped ? (
+        <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Levels">
+          {groups.map((g) => {
+            // Searching or filtering opens every level that has a match.
+            const isOpen = narrowed || (groupOpen[g.key] ?? groups.length <= COLLAPSE_GROUPS_OVER);
+            return (
+              <li key={g.key}>
+                <div className="bg-background-subtle/40 p-4">
+                  <SectionLine
+                    name={g.label}
+                    detail={`${g.blocks.length} ${g.blocks.length === 1 ? 'block' : 'blocks'}`}
+                    counts={g.counts}
+                    busy={busy}
+                    expanded={isOpen}
+                    toggleLabel={`${isOpen ? 'Hide' : 'Show'} the blocks of ${g.label}`}
+                    onToggle={
+                      narrowed ? undefined : () => setGroupOpen({ ...groupOpen, [g.key]: !isOpen })
+                    }
+                    onPick={(p) => change(p, { sections: g.blocks.map((b) => b.name) })}
+                  />
+                </div>
+                {isOpen ? (
+                  <ul
+                    className="divide-y divide-border border-t border-border"
+                    aria-label={g.label}
+                  >
+                    {g.blocks.map(blockItem)}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <ul
+          className="divide-y divide-border rounded-lg border border-border"
+          aria-label="Sections"
+        >
+          {shown.map(blockItem)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function SectionLine({
   name,
   detail,
@@ -282,10 +425,12 @@ function SectionLine({
   small,
   expanded,
   onToggle,
+  toggleLabel,
   onPick,
 }: {
   name: string;
   detail?: string | null;
+  toggleLabel?: string;
   counts: SeatCounts;
   busy: boolean;
   small?: boolean;
@@ -303,7 +448,7 @@ function SectionLine({
             type="button"
             onClick={onToggle}
             aria-expanded={expanded}
-            aria-label={`${expanded ? 'Hide' : 'Show'} rows of ${name}`}
+            aria-label={toggleLabel ?? `${expanded ? 'Hide' : 'Show'} rows of ${name}`}
             className="rounded-md p-1 text-text-secondary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}

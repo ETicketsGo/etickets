@@ -109,3 +109,86 @@ export function seatedDates<
     .filter((s) => !!s.screenId && s.status !== 'CANCELLED' && Date.parse(s.startsAt) >= now)
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 }
+
+// ── Large rooms: groups, search and filters ─────────────────────────────────────────────
+
+/** Past this many blocks the "Find a block" box appears. */
+export const FIND_BLOCK_MIN = 12;
+/** More groups than this start collapsed. */
+export const COLLAPSE_GROUPS_OVER = 2;
+
+export type BlockFilter = 'ALL' | 'ON' | 'CLOSED' | 'HIDDEN' | 'MIXED';
+
+export const BLOCK_FILTERS: { value: BlockFilter; label: string }[] = [
+  { value: 'ALL', label: 'All' },
+  { value: 'ON', label: 'On sale' },
+  { value: 'CLOSED', label: 'Closed' },
+  { value: 'HIDDEN', label: 'Hidden' },
+  { value: 'MIXED', label: 'Partly closed' },
+];
+
+type Block = { name: string; tier: string | null } & SeatCounts;
+
+export interface BlockGroup<B extends Block = Block> {
+  key: string;
+  label: string;
+  blocks: B[];
+  counts: SeatCounts;
+}
+
+export function sumCounts(list: SeatCounts[]): SeatCounts {
+  const out = { ...list[0]! } as Record<string, number>;
+  for (const k of Object.keys(out)) out[k] = 0;
+  for (const c of list) for (const k of Object.keys(out)) out[k] += (c as never)[k] as number;
+  return out as unknown as SeatCounts;
+}
+
+/** "LOWER" -> "Lower". A block with no level goes in "Other blocks". */
+export function tierLabel(tier: string | null): string {
+  const t = (tier ?? '').trim();
+  if (!t) return 'Other blocks';
+  return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+}
+
+/** Blocks grouped by level, in the order the levels first appear. */
+export function groupBlocks<B extends Block>(blocks: B[]): BlockGroup<B>[] {
+  const groups = new Map<string, BlockGroup<B>>();
+  for (const b of blocks) {
+    const label = tierLabel(b.tier);
+    const g = groups.get(label) ?? { key: label, label, blocks: [], counts: undefined as never };
+    g.blocks.push(b);
+    groups.set(label, g);
+  }
+  return [...groups.values()].map((g) => ({ ...g, counts: sumCounts(g.blocks) }));
+}
+
+export function blockMatches(b: SeatCounts, filter: BlockFilter): boolean {
+  if (filter === 'ALL') return true;
+  return availState(b) === filter;
+}
+
+/** How many blocks each filter chip would show. */
+export function filterCounts(blocks: SeatCounts[]): Record<BlockFilter, number> {
+  const out: Record<BlockFilter, number> = {
+    ALL: blocks.length,
+    ON: 0,
+    CLOSED: 0,
+    HIDDEN: 0,
+    MIXED: 0,
+  };
+  for (const b of blocks) {
+    const s = availState(b);
+    if (s === 'ON' || s === 'CLOSED' || s === 'HIDDEN' || s === 'MIXED') out[s] += 1;
+  }
+  return out;
+}
+
+/** The blocks that pass the search text (by name) and the chosen chip. */
+export function visibleBlocks<B extends Block>(
+  blocks: B[],
+  query: string,
+  filter: BlockFilter,
+): B[] {
+  const q = query.trim().toLowerCase();
+  return blocks.filter((b) => (!q || b.name.toLowerCase().includes(q)) && blockMatches(b, filter));
+}
