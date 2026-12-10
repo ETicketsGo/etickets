@@ -339,4 +339,37 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     ]);
     expect(types.reduce((n, t) => n + t.quantityTotal, 0)).toBe(1000);
   });
+
+  test('5: New space reuses the venue, and the empty space sets up its seats in one box', async ({
+    page,
+  }) => {
+    /*
+      "New space" used to open on "Create a new venue for it", so a second hall in a building
+      the organizer had already described meant typing the address again.
+    */
+    await page.goto(`${ORGANIZER}/organizer/spaces/new`);
+    const venue = page.locator('#venueId');
+    await expect(venue).not.toHaveValue('');
+    await expect(page.getByText('A new venue is created for this space')).toHaveCount(0);
+
+    await page.getByTestId('kind-SEATED_HALL').click();
+    await page.locator('#space-name').fill(`Studio ${Date.now()}`);
+    await page.locator('#space-capacity').fill('120');
+    await page.getByRole('button', { name: 'Create space' }).click();
+    await page.waitForURL(/\/organizer\/spaces\/[^/]+$/);
+
+    /* The hall has its name already, so the box does not ask for one. */
+    const box = page.getByTestId('quick-seating');
+    await expect(box).toBeVisible();
+    await expect(page.locator('#qs-hall')).toHaveCount(0);
+    await expect(page.locator('#qs-seats')).toHaveValue('120');
+    await page.locator('#qs-price0').fill('300');
+    await page.locator('#qs-numbering').selectOption('right');
+    await expect(box.getByRole('img', { name: /Seat map preview/ })).toHaveAttribute(
+      'aria-label',
+      /120 seats in all/,
+    );
+    await page.getByRole('button', { name: 'Create and publish seating' }).click();
+    await expect(page.getByTestId('layout-1')).toContainText(/published/i, { timeout: 30_000 });
+  });
 });
