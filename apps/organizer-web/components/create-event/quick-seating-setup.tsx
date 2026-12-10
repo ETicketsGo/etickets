@@ -1,8 +1,22 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Armchair, Plus, Trash2 } from 'lucide-react';
-import { Button, IconButton, IconTile, Input, Select } from '@eticketsgo/web-kit';
+import {
+  api,
+  Button,
+  IconButton,
+  IconTile,
+  Input,
+  Select,
+  type LayoutTemplateFitMode,
+} from '@eticketsgo/web-kit';
+import { templateSizeChoices } from '@/lib/layout-gallery';
+import type { TemplateSeatingChoice } from '@/lib/quick-seating-save';
+import { guessRoomShape, templateCategories, type RoomShape } from '@/lib/room-shape';
+import { RoomShapePicker } from './room-shape-picker';
+import { TemplateSeating } from './template-seating';
 import {
   LEVEL_COLOURS,
   NUMBERING_CHOICES,
@@ -34,11 +48,18 @@ interface LevelDraft {
   balcony: boolean;
 }
 
-export interface QuickSeatingSubmit {
-  hallName: string;
-  plan: QuickSeatingPlan;
-  levels: QuickLevelInput[];
-}
+/** Rows facing a stage, built here; or a venue shape the API builds from its template. */
+export type QuickSeatingSubmit =
+  | { shape: 'ROWS'; hallName: string; plan: QuickSeatingPlan; levels: QuickLevelInput[] }
+  | {
+      shape: 'TEMPLATE';
+      hallName: string;
+      choice: TemplateSeatingChoice;
+      /** Seats the chosen size builds. */
+      seats: number;
+      /** Area names to close for this event once its dates exist. */
+      closedAreas: string[];
+    };
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -52,6 +73,7 @@ export function QuickSeatingSetup({
   onCancel,
   submitLabel = 'Create seating',
   askHallName = true,
+  chooseAreas = true,
 }: {
   venueName: string;
   defaultSeats: number | null;
@@ -64,6 +86,8 @@ export function QuickSeatingSetup({
   submitLabel?: string;
   /** False on a space's own page, where the hall already has its name. */
   askHallName?: boolean;
+  /** Offer areas to take off sale. Only where there is an event to close them for. */
+  chooseAreas?: boolean;
 }) {
   const [hallName, setHallName] = useState('Main hall');
   const [mode, setMode] = useState<'seats' | 'rows'>('seats');
@@ -77,11 +101,29 @@ export function QuickSeatingSetup({
     { name: 'Standard', price: '', rows: '', balcony: false },
   ]);
   const [shown, setShown] = useState<Record<string, string>>({});
+  const [shape, setShape] = useState<RoomShape>(() => guessRoomShape(venueName));
+  const [sizeMode, setSizeMode] = useState<LayoutTemplateFitMode | null>(null);
+  const [tPrices, setTPrices] = useState<Record<string, string>>({});
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const rowsShape = shape === 'ROWS';
+
+  /* Every venue shape sized to the seats typed; deferred so typing 1000 is one request, not four. */
+  const seatTarget = useDeferredValue(
+    mode === 'seats' || !rowsShape ? Number(seats) || 0 : Number(rows) * Number(perRow) || 0,
+  );
+  const outlinesQ = useQuery({
+    queryKey: ['layout-templates', seatTarget || null],
+    queryFn: () => api.theaterOps.layoutTemplates(seatTarget || undefined),
+    staleTime: Infinity,
+  });
+  const outline = rowsShape ? null : (outlinesQ.data?.find((o) => o.key === shape) ?? null);
+  const sizeChoices = outline ? templateSizeChoices(outline) : [];
+  const chosenSize = sizeChoices.find((c) => c.mode === sizeMode) ?? sizeChoices[0] ?? null;
 
   const sizeGiven =
     mode === 'seats' ? seats.trim() !== '' : rows.trim() !== '' && perRow.trim() !== '';
   const result = useMemo(() => {
-    if (!sizeGiven) return null;
+    if (!sizeGiven || shape !== 'ROWS') return null;
     return planQuickSeating({
       ...defaultQuickSpec(Number(seats)),
       mode,
@@ -95,7 +137,7 @@ export function QuickSeatingSetup({
         balcony: l.balcony,
       })),
     });
-  }, [sizeGiven, mode, seats, rows, perRow, aisles, numbering, wheelchair, levels]);
+  }, [sizeGiven, shape, mode, seats, rows, perRow, aisles, numbering, wheelchair, levels]);
   const plan = result?.ok ? result.plan : null;
   const planProblem = result && !result.ok ? result.problem : undefined;
 
@@ -122,6 +164,22 @@ export function QuickSeatingSetup({
       /* The hall exists and is named. */
     } else if (!hallName.trim()) p.hall = 'Give the hall a name, for example Main hall.';
     else if (hallName.trim().length > 80) p.hall = 'Keep the hall name to 80 characters.';
+    if (!rowsShape) {
+      if (!seats.trim() || !(Number(seats) > 0)) p.size = 'How many seats are there?';
+      else if (!outline) p.size = 'The room is still being drawn. Try again in a moment.';
+      else if (!chosenSize)
+        p.size = `A ${outline.label.toLowerCase()} cannot be built at this size.`;
+      if (outline) {
+        for (const c of outline.categories) {
+          const v = tPrices[c.name] ?? '';
+          const n = Number(v);
+          if (!v.trim() || !Number.isFinite(n) || n < 0) p[`tprice-${c.name}`] = 'Enter a price.';
+        }
+        if (chooseAreas && closed.size >= outline.sections.length)
+          p.areas = 'Every area is off sale. Sell at least one.';
+      }
+      return p;
+    }
     if (mode === 'seats' && !seats.trim()) p.size = 'How many seats are there?';
     if (mode === 'rows' && !rows.trim()) p.size = 'How many rows are there?';
     if (mode === 'rows' && !perRow.trim()) p.perRow = 'How many seats in a row?';
@@ -142,8 +200,30 @@ export function QuickSeatingSetup({
   const submit = () => {
     const p = problems();
     setShown(p);
-    if (Object.keys(p).length > 0 || !plan) return;
+    if (Object.keys(p).length > 0) return;
+    if (!rowsShape) {
+      if (!outline || !chosenSize) return;
+      onCreate({
+        shape: 'TEMPLATE',
+        hallName: hallName.trim(),
+        seats: chosenSize.seats,
+        closedAreas: chooseAreas ? [...closed] : [],
+        choice: {
+          template: outline.key,
+          name: outline.label,
+          targetSeats: Number(seats),
+          fit: chosenSize.mode,
+          prices: outline.categories.map((c) => ({
+            category: c.name,
+            priceMinor: Math.round(Number(tPrices[c.name]) * 100),
+          })),
+        },
+      });
+      return;
+    }
+    if (!plan) return;
     onCreate({
+      shape: 'ROWS',
       hallName: hallName.trim(),
       plan,
       levels: levels.map((l) => ({
@@ -183,23 +263,29 @@ export function QuickSeatingSetup({
             error={shown.hall}
           />
         ) : null}
-        <Select
-          id="qs-mode"
-          label="Size"
-          value={mode}
-          onChange={(e) => {
-            setMode(e.target.value as 'seats' | 'rows');
-            setShown({});
-          }}
-        >
-          <option value="seats">I know how many seats</option>
-          <option value="rows">I know the rows and seats per row</option>
-        </Select>
-        {mode === 'seats' ? (
+        {rowsShape ? (
+          <Select
+            id="qs-mode"
+            label="Size"
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value as 'seats' | 'rows');
+              setShown({});
+            }}
+          >
+            <option value="seats">I know how many seats</option>
+            <option value="rows">I know the rows and seats per row</option>
+          </Select>
+        ) : null}
+        {mode === 'seats' || !rowsShape ? (
           <Input
             id="qs-seats"
             label="How many seats?"
-            hint="Exactly this many are sold. We work out the rows."
+            hint={
+              rowsShape
+                ? 'Exactly this many are sold. We work out the rows.'
+                : 'The room is drawn at this size. You choose the exact number below.'
+            }
             type="number"
             min={1}
             inputMode="numeric"
@@ -234,136 +320,182 @@ export function QuickSeatingSetup({
         )}
       </div>
 
-      <fieldset className="space-y-2">
-        <legend className="text-brand-ui font-medium text-text-primary">
-          Prices, from the front of the room to the back
-        </legend>
-        <p className="text-brand-meta text-text-muted">
-          A VIP or premium level is usually the first few rows. Leave Rows empty to share the rest
-          out evenly.
+      <RoomShapePicker
+        value={shape}
+        onChange={(next) => {
+          setShape(next);
+          setClosed(new Set());
+          setSizeMode(null);
+          setShown({});
+        }}
+        outlines={outlinesQ.data ?? null}
+        loading={outlinesQ.isPending}
+      />
+      {outlinesQ.isError && !rowsShape ? (
+        <p role="alert" className="text-brand-meta text-status-error">
+          We could not draw the venue shapes. Check the connection and try again.
         </p>
-        <ul className="space-y-3">
-          {levels.map((l, i) => {
-            const lp = plan?.levels[i];
-            return (
-              <li key={i} className="rounded-md border border-border p-3">
-                <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_6rem_auto]">
-                  <Input
-                    id={`qs-name${i}`}
-                    label={`Level ${i + 1} name`}
-                    value={l.name}
-                    onChange={(e) => setLevel(i, { name: e.target.value })}
-                    error={shown[`name${i}`]}
-                  />
-                  <Input
-                    id={`qs-price${i}`}
-                    label={`Price (${currencySymbol})`}
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    inputMode="decimal"
-                    value={l.price}
-                    onChange={(e) => setLevel(i, { price: e.target.value })}
-                    error={shown[`price${i}`]}
-                  />
-                  <Input
-                    id={`qs-rows${i}`}
-                    label="Rows"
-                    type="number"
-                    min={1}
-                    inputMode="numeric"
-                    placeholder="Auto"
-                    value={l.rows}
-                    onChange={(e) => setLevel(i, { rows: e.target.value })}
-                  />
-                  {levels.length > 1 ? (
-                    <IconButton
-                      className="sm:mt-6"
-                      icon={Trash2}
-                      label={`Remove ${l.name || `level ${i + 1}`}`}
-                      onClick={() => {
-                        setLevels((prev) => prev.filter((_x, j) => j !== i));
-                        setShown({});
-                      }}
-                    />
-                  ) : (
-                    <span />
-                  )}
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="inline-flex items-center gap-2 text-brand-meta text-text-secondary">
-                    <span
-                      aria-hidden="true"
-                      className="h-3 w-3 rounded-sm"
-                      style={{ background: LEVEL_COLOURS[i % LEVEL_COLOURS.length] }}
-                    />
-                    {lp
-                      ? `${rowRange(lp.rows.map((r) => r.label))}, ${fmt(lp.seats)} seats`
-                      : 'Rows worked out from the size'}
-                  </span>
-                  {i > 0 ? (
-                    <label className="inline-flex items-center gap-2 text-brand-meta text-text-primary">
-                      <input
-                        id={`qs-balcony${i}`}
-                        type="checkbox"
-                        checked={l.balcony}
-                        onChange={(e) => setLevel(i, { balcony: e.target.checked })}
-                        className="h-4 w-4"
+      ) : null}
+
+      {!rowsShape ? (
+        outline ? (
+          <TemplateSeating
+            outline={outline}
+            planned={Number(seats) || 0}
+            sizeMode={chosenSize?.mode ?? null}
+            onSizeMode={setSizeMode}
+            prices={tPrices}
+            onPrice={(category, value) => setTPrices((prev) => ({ ...prev, [category]: value }))}
+            priceErrors={Object.fromEntries(
+              templateCategories(outline).map((c) => [c.name, shown[`tprice-${c.name}`]]),
+            )}
+            currencySymbol={currencySymbol}
+            closed={closed}
+            onClosed={setClosed}
+            chooseAreas={chooseAreas}
+          />
+        ) : null
+      ) : null}
+      {shown.areas ? (
+        <p role="alert" className="text-brand-meta text-status-error">
+          {shown.areas}
+        </p>
+      ) : null}
+
+      {rowsShape ? (
+        <>
+          <fieldset className="space-y-2">
+            <legend className="text-brand-ui font-medium text-text-primary">
+              Prices, from the front of the room to the back
+            </legend>
+            <p className="text-brand-meta text-text-muted">
+              A VIP or premium level is usually the first few rows. Leave Rows empty to share the
+              rest out evenly.
+            </p>
+            <ul className="space-y-3">
+              {levels.map((l, i) => {
+                const lp = plan?.levels[i];
+                return (
+                  <li key={i} className="rounded-md border border-border p-3">
+                    <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_6rem_auto]">
+                      <Input
+                        id={`qs-name${i}`}
+                        label={`Level ${i + 1} name`}
+                        value={l.name}
+                        onChange={(e) => setLevel(i, { name: e.target.value })}
+                        error={shown[`name${i}`]}
                       />
-                      Upstairs (balcony)
-                    </label>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {levels.length < QUICK_LIMITS.levels ? (
-          <Button variant="ghost" size="sm" onClick={() => setLevelCount(levels.length + 1)}>
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            Add a price level
-          </Button>
-        ) : null}
-      </fieldset>
+                      <Input
+                        id={`qs-price${i}`}
+                        label={`Price (${currencySymbol})`}
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        inputMode="decimal"
+                        value={l.price}
+                        onChange={(e) => setLevel(i, { price: e.target.value })}
+                        error={shown[`price${i}`]}
+                      />
+                      <Input
+                        id={`qs-rows${i}`}
+                        label="Rows"
+                        type="number"
+                        min={1}
+                        inputMode="numeric"
+                        placeholder="Auto"
+                        value={l.rows}
+                        onChange={(e) => setLevel(i, { rows: e.target.value })}
+                      />
+                      {levels.length > 1 ? (
+                        <IconButton
+                          className="sm:mt-6"
+                          icon={Trash2}
+                          label={`Remove ${l.name || `level ${i + 1}`}`}
+                          onClick={() => {
+                            setLevels((prev) => prev.filter((_x, j) => j !== i));
+                            setShown({});
+                          }}
+                        />
+                      ) : (
+                        <span />
+                      )}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span className="inline-flex items-center gap-2 text-brand-meta text-text-secondary">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 rounded-sm"
+                          style={{ background: LEVEL_COLOURS[i % LEVEL_COLOURS.length] }}
+                        />
+                        {lp
+                          ? `${rowRange(lp.rows.map((r) => r.label))}, ${fmt(lp.seats)} seats`
+                          : 'Rows worked out from the size'}
+                      </span>
+                      {i > 0 ? (
+                        <label className="inline-flex items-center gap-2 text-brand-meta text-text-primary">
+                          <input
+                            id={`qs-balcony${i}`}
+                            type="checkbox"
+                            checked={l.balcony}
+                            onChange={(e) => setLevel(i, { balcony: e.target.checked })}
+                            className="h-4 w-4"
+                          />
+                          Upstairs (balcony)
+                        </label>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {levels.length < QUICK_LIMITS.levels ? (
+              <Button variant="ghost" size="sm" onClick={() => setLevelCount(levels.length + 1)}>
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                Add a price level
+              </Button>
+            ) : null}
+          </fieldset>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Select
-          id="qs-aisles"
-          label="Aisles"
-          value={aisles}
-          onChange={(e) => setAisles(e.target.value)}
-        >
-          <option value="auto">Worked out for me</option>
-          <option value="0">No aisle</option>
-          <option value="1">1 aisle</option>
-          <option value="2">2 aisles</option>
-          <option value="3">3 aisles</option>
-        </Select>
-        <Select
-          id="qs-numbering"
-          label="Seat numbers"
-          value={numbering}
-          onChange={(e) => setNumbering(e.target.value as QuickNumbering)}
-        >
-          {NUMBERING_CHOICES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
-        <Input
-          id="qs-wheelchair"
-          label="Wheelchair spaces"
-          hint="Each has a companion seat beside it, in the back rows."
-          type="number"
-          min={0}
-          inputMode="numeric"
-          value={wheelchair}
-          onChange={(e) => setWheelchair(e.target.value)}
-        />
-      </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Select
+              id="qs-aisles"
+              label="Aisles"
+              value={aisles}
+              onChange={(e) => setAisles(e.target.value)}
+            >
+              <option value="auto">Worked out for me</option>
+              <option value="0">No aisle</option>
+              <option value="1">1 aisle</option>
+              <option value="2">2 aisles</option>
+              <option value="3">3 aisles</option>
+            </Select>
+            <Select
+              id="qs-numbering"
+              label="Seat numbers"
+              value={numbering}
+              onChange={(e) => setNumbering(e.target.value as QuickNumbering)}
+            >
+              {NUMBERING_CHOICES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+            <Input
+              id="qs-wheelchair"
+              label="Wheelchair spaces"
+              hint="Each has a companion seat beside it, in the back rows."
+              type="number"
+              min={0}
+              inputMode="numeric"
+              value={wheelchair}
+              onChange={(e) => setWheelchair(e.target.value)}
+            />
+          </div>
 
-      {plan ? <RoomPicture plan={plan} levelNames={levels.map((l) => l.name)} /> : null}
+          {plan ? <RoomPicture plan={plan} levelNames={levels.map((l) => l.name)} /> : null}
+        </>
+      ) : null}
 
       {error ? (
         <p role="alert" className="text-brand-meta text-status-error">

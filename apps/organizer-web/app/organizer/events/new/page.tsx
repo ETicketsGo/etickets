@@ -71,7 +71,11 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import { publishQuickSeating, type QuickDraftMemo } from '@/lib/quick-seating-save';
+import {
+  publishQuickSeating,
+  publishTemplateSeating,
+  type QuickDraftMemo,
+} from '@/lib/quick-seating-save';
 import { venueInputZone, wallClockToInstant, zoneLabel } from '@/lib/zoned-time';
 import { categoryBody, getTemplate, TYPE_LABEL_MAX } from '@/lib/templates';
 import { clearEventDraft, draftAge, readEventDraft, saveEventDraft } from '@/lib/event-draft';
@@ -819,7 +823,14 @@ function NewEventWizard() {
   const createdSpace = useRef<{ id: string; venueId: string } | null>(null);
   /* The seat layout draft that press started, so a retry fills it rather than starting another. */
   const quickDraft = useRef<QuickDraftMemo['current']>(null);
-  const createSeating = async ({ hallName, plan, levels }: QuickSeatingSubmit) => {
+  /*
+    Areas the organizer took off sale while choosing a venue shape, and the hall they are in.
+    Closed on the event's dates as soon as those exist (see the submit), before it is submitted.
+  */
+  const closedAreas = useRef<{ spaceId: string; areas: string[] } | null>(null);
+  const createSeating = async (input: QuickSeatingSubmit) => {
+    const { hallName } = input;
+    const seatTotal = input.shape === 'ROWS' ? input.plan.seats : input.seats;
     setSeatingBusy(true);
     setSeatingError(null);
     let spaceId: string;
@@ -846,13 +857,21 @@ function NewEventWizard() {
         const space = await api.venues.addSpace(targetVenueId, {
           name: hallName,
           kind: 'SEATED_HALL',
-          capacity: plan.seats,
+          capacity: seatTotal,
         });
         createdSpace.current = { id: space.id, venueId: targetVenueId };
       }
       spaceId = createdSpace.current.id;
       // Safe to repeat: an earlier attempt's draft or published layout is picked up, not doubled.
-      await publishQuickSeating(spaceId, plan, levels, quickDraft);
+      if (input.shape === 'ROWS') {
+        await publishQuickSeating(spaceId, input.plan, input.levels, quickDraft);
+      } else {
+        await publishTemplateSeating(spaceId, input.choice, quickDraft);
+      }
+      closedAreas.current =
+        input.shape === 'TEMPLATE' && input.closedAreas.length > 0
+          ? { spaceId, areas: input.closedAreas }
+          : null;
     } catch (e) {
       setSeatingError(errorMessage(e));
       setSeatingBusy(false);
@@ -897,7 +916,14 @@ function NewEventWizard() {
     }
     setSeatingSetupOpen(false);
     setSeatingBusy(false);
-    toast.push(`${hallName} is ready with ${plan.seats.toLocaleString()} seats.`, 'success');
+    const closedNote =
+      input.shape === 'TEMPLATE' && input.closedAreas.length > 0
+        ? ` ${input.closedAreas.length} area${input.closedAreas.length === 1 ? '' : 's'} will not be sold for this event.`
+        : '';
+    toast.push(
+      `${hallName} is ready with ${seatTotal.toLocaleString()} seats.${closedNote}`,
+      'success',
+    );
   };
 
   const orgReadinessQ = useQuery({
@@ -974,8 +1000,9 @@ function NewEventWizard() {
       committed.current = true;
       clearEventDraft();
       const sessionIds: string[] = [];
+      const sent = sessionsToSend({ admission, sessions });
       // Only reserved seating sends a room; see `sessionsToSend`.
-      for (const s of sessionsToSend({ admission, sessions })) {
+      for (const s of sent) {
         const created = await api.events.addSession(event.id, {
           startsAt: wallClockToInstant(s.startsAt, inputZone.zone).toISOString(),
           endsAt: wallClockToInstant(s.endsAt, inputZone.zone).toISOString(),
@@ -1001,6 +1028,32 @@ function NewEventWizard() {
           quantityTotal: Number(t.quantityTotal),
           maxPerOrder: Number(t.maxPerOrder) || 10,
         });
+      }
+      /*
+        Areas taken off sale when the venue shape was chosen are closed now, on every date in
+        that hall, before the event can be submitted - so they are never on sale, not even for
+        a moment. Closing is the event's own seat availability: the venue keeps every area for
+        the next event. If it fails the event still exists; the organizer is told where to
+        finish it rather than the whole event being treated as failed.
+      */
+      const toClose = closedAreas.current;
+      if (toClose && admission === 'seated') {
+        const ids = sessionIds.filter((_id, i) => sent[i]?.screenId === toClose.spaceId);
+        if (ids.length > 0) {
+          try {
+            await api.theaterOps.setEventSeatAvailability(event.id, {
+              sessionIds: ids,
+              action: 'CLOSE',
+              target: { sections: toClose.areas },
+              reason: 'Not sold for this event (chosen when the seats were set up)',
+            });
+          } catch (err) {
+            toast.push(
+              `Some areas you chose not to sell are still on sale: ${errorMessage(err)} Close them on the event's Seating page before it goes on sale.`,
+              'error',
+            );
+          }
+        }
       }
       /*
         ── THE IMAGES GO UP BEFORE THIS PAGE LETS GO ──────────────────────────────────

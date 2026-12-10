@@ -1,4 +1,5 @@
-import { api } from '@eticketsgo/web-kit';
+import { api, type LayoutTemplateFitMode, type VenueTemplateKey } from '@eticketsgo/web-kit';
+import { withCategoryPrices } from './room-shape';
 import {
   quickDraftTemplate,
   quickLayoutDocument,
@@ -11,7 +12,8 @@ export const QUICK_LAYOUT_NAME = 'Rows of seats';
 
 /** The draft an earlier press of the button started, kept by the caller between presses. */
 export interface QuickDraftMemo {
-  current: { spaceId: string; id: string; template: ReturnType<typeof quickDraftTemplate> } | null;
+  /** `template` names what the draft was started from, so a changed choice starts afresh. */
+  current: { spaceId: string; id: string; template: string } | null;
 }
 
 /**
@@ -58,6 +60,55 @@ export async function publishQuickSeating(
     draftId,
     quickLayoutDocument(plan, levels, QUICK_LAYOUT_NAME),
   );
+  await api.theaterOps.publishLayout(draftId);
+  memo.current = null;
+  return true;
+}
+
+/** A venue shape chosen in the box: the API template, its size and the organizer's prices. */
+export interface TemplateSeatingChoice {
+  template: VenueTemplateKey;
+  /** What the layout is called: the shape's own name, for example Stadium. */
+  name: string;
+  targetSeats: number;
+  fit: LayoutTemplateFitMode;
+  prices: { category: string; priceMinor: number }[];
+}
+
+/**
+ * Build and publish a venue shape in a space: start a draft from the template at the chosen
+ * size, write the organizer's prices into its categories, publish. Same retry rules as
+ * `publishQuickSeating`: a published layout is left alone, and only this box's own draft is
+ * reused, and only while it was started from the same shape and size.
+ */
+export async function publishTemplateSeating(
+  spaceId: string,
+  choice: TemplateSeatingChoice,
+  memo: QuickDraftMemo,
+): Promise<boolean> {
+  const layouts = await api.theaterOps.layouts(spaceId);
+  if (layouts.some((l) => l.status === 'PUBLISHED')) return false;
+
+  const started = `${choice.template}:${choice.targetSeats}:${choice.fit}`;
+  const mine = memo.current?.spaceId === spaceId ? memo.current : null;
+  const stillDraft = mine && layouts.some((l) => l.id === mine.id && l.status === 'DRAFT');
+  let draftId: string;
+  if (mine && stillDraft && mine.template === started) {
+    draftId = mine.id;
+  } else {
+    if (mine && stillDraft) await api.theaterOps.deleteDraft(mine.id);
+    const created = await api.theaterOps.createLayoutFromTemplate(spaceId, {
+      template: choice.template,
+      basePriceMinor: Math.min(...choice.prices.map((p) => p.priceMinor)),
+      name: choice.name,
+      targetSeats: choice.targetSeats,
+      fit: choice.fit,
+    });
+    draftId = created.id;
+    memo.current = { spaceId, id: draftId, template: started };
+  }
+  const { document } = await api.theaterOps.layoutDocument(draftId);
+  await api.theaterOps.saveLayoutDocument(draftId, withCategoryPrices(document, choice.prices));
   await api.theaterOps.publishLayout(draftId);
   memo.current = null;
   return true;

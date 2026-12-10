@@ -46,7 +46,11 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import { publishQuickSeating, type QuickDraftMemo } from '@/lib/quick-seating-save';
+import {
+  publishQuickSeating,
+  publishTemplateSeating,
+  type QuickDraftMemo,
+} from '@/lib/quick-seating-save';
 import { SeatCountSummary } from '@/components/seat-count-summary';
 import { CopyLayoutDialog } from '@/components/copy-layout-dialog';
 import { LayoutSizeChoice, defaultSizeMode } from '@/components/layout-size-choice';
@@ -162,13 +166,16 @@ export default function SpacePage() {
   /* The quick box: build and publish in one press. Safe to press again after a failure. */
   const quickDraft = useRef<QuickDraftMemo['current']>(null);
   const quick = useMutation({
-    mutationFn: ({ plan, levels }: QuickSeatingSubmit) =>
-      publishQuickSeating(screenId, plan, levels, quickDraft),
-    onSuccess: (made, { plan }) => {
+    mutationFn: (input: QuickSeatingSubmit) =>
+      input.shape === 'ROWS'
+        ? publishQuickSeating(screenId, input.plan, input.levels, quickDraft)
+        : publishTemplateSeating(screenId, input.choice, quickDraft),
+    onSuccess: (made, input) => {
       refresh();
+      const seats = input.shape === 'ROWS' ? input.plan.seats : input.seats;
       toast.push(
         made
-          ? `Seating published: ${plan.seats.toLocaleString()} seats.`
+          ? `Seating published: ${seats.toLocaleString()} seats.`
           : 'This space already has a published seat layout, so nothing new was made.',
         made ? 'success' : 'info',
       );
@@ -494,6 +501,7 @@ export default function SpacePage() {
                 busy={quick.isPending}
                 error={quick.isError ? errorMessage(quick.error) : null}
                 askHallName={false}
+                chooseAreas={false}
                 submitLabel="Create and publish seating"
                 onCreate={(input) => quick.mutate(input)}
               />
