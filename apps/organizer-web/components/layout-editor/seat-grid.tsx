@@ -11,6 +11,7 @@ import {
   type LayoutSeatKind,
 } from '@eticketsgo/shared-types';
 import { rangeBetween, refKey, rowRefs, type SeatRef } from '@/lib/layout-editor';
+import { arrangementOf, rowTitle } from '@/lib/layout-editor-phase2';
 
 /**
  * The editing surface: a section's rows as seats a person can select.
@@ -174,10 +175,10 @@ export function SeatGrid({
                   type="button"
                   disabled={readOnly}
                   onClick={() => toggleRow(s, r)}
-                  aria-label={`Select row ${row.label} of ${section.name}`}
-                  className="h-7 w-8 shrink-0 rounded text-brand-meta font-semibold text-text-secondary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:hover:bg-transparent"
+                  aria-label={`Select ${rowTitle(section, row).toLowerCase()} of ${section.name}`}
+                  className={`h-7 shrink-0 rounded ${arrangementOf(section) === 'ROWS' ? 'w-8' : 'w-16 whitespace-nowrap'} text-brand-meta font-semibold text-text-secondary hover:bg-background-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:hover:bg-transparent`}
                 >
-                  {row.label}
+                  {arrangementOf(section) === 'ROWS' ? row.label : rowTitle(section, row)}
                 </button>
                 <div className="flex gap-1">
                   {[...row.kinds].map((code, p) => {
@@ -190,8 +191,8 @@ export function SeatGrid({
                     const gap = kind === 'GAP';
                     const Icon = KIND_ICON[kind];
                     const name = gap
-                      ? `Row ${row.label}, no seat (removed seat ${number})`
-                      : `Row ${row.label} seat ${number}, ${category?.name ?? 'no category'}${
+                      ? `${rowTitle(section, row)}, no seat (removed seat ${number})`
+                      : `${rowTitle(section, row)} seat ${number}, ${category?.name ?? 'no category'}${
                           kind === 'SEAT' ? '' : `, ${SEAT_KIND_LABEL[kind]}`
                         }`;
                     const isStop = tabStop && tabStop.s === s && tabStop.r === r && tabStop.p === p;

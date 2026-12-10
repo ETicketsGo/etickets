@@ -48,6 +48,7 @@ import {
 } from '@/components/create-event/quick-seating-setup';
 import { publishQuickSeating, type QuickDraftMemo } from '@/lib/quick-seating-save';
 import { SeatCountSummary } from '@/components/seat-count-summary';
+import { CopyLayoutDialog } from '@/components/copy-layout-dialog';
 import { LayoutSizeChoice, defaultSizeMode } from '@/components/layout-size-choice';
 import { priceToMinor, venueCurrency } from '../../venue-spaces';
 
@@ -144,6 +145,8 @@ export default function SpacePage() {
   /** How many seats to build: exactly the planned number, or the nearest full rows. */
   const [newSize, setNewSize] = useState<LayoutTemplateFitMode | null>(null);
   const [editing, setEditing] = useState(false);
+  /** The layout being copied to another space. */
+  const [copying, setCopying] = useState<SeatLayoutSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const openCreate = () => {
@@ -604,6 +607,14 @@ export default function SpacePage() {
                         >
                           Clone
                         </Button>
+                        <Button
+                          variant="secondary"
+                          disabled={run.isPending}
+                          aria-label={`Copy version ${l.version} to another space`}
+                          onClick={() => setCopying(l)}
+                        >
+                          Copy to another space
+                        </Button>
                         {l.status === 'DRAFT' ? (
                           <Button
                             variant="outline"
@@ -671,6 +682,16 @@ export default function SpacePage() {
         <p role="alert" className="rounded-md bg-status-error/10 p-3 text-brand-ui">
           {error}
         </p>
+      ) : null}
+
+      {copying && space ? (
+        <CopyLayoutDialog
+          layoutId={copying.id}
+          layoutName={copying.name ?? 'this layout'}
+          organizationId={space.organizationId}
+          fromScreenId={screenId}
+          onClose={() => setCopying(null)}
+        />
       ) : null}
 
       {editing ? (
