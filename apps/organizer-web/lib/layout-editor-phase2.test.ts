@@ -147,7 +147,7 @@ describe('tables, boxes and booths', () => {
     expect(doc.sections[index].soldWhole).toBeUndefined();
     expect(
       newUnitsProblem(room(), { kind: 'BOXES', count: 2, seatsEach: 30, categoryKey: 'std' }),
-    ).toMatch(/at most 20/);
+    ).toMatch(/at most 10/);
     expect(
       newUnitsProblem(room(), { kind: 'TABLES', count: 0, seatsEach: 4, categoryKey: 'std' }),
     ).toMatch(/1 to 120/);

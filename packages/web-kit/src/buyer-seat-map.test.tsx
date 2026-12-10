@@ -126,18 +126,21 @@ describe('BuyerSeatMap shaped blocks', () => {
     expect(html).toContain('Box 2, 6 seats, sold together');
   });
 
-  it('shows every seat of a box unavailable when one of its seats is taken', () => {
+  it('shows every seat of a box unavailable while one of its seats is in a checkout', () => {
     const html = render([
       section({
         arrangement: 'BOXES',
         soldWhole: true,
         rows: [
-          { label: 'Box 1', seats: seats('X1', 4, [2]) },
+          {
+            label: 'Box 1',
+            seats: seats('X1', 4).map((x, i) => (i === 1 ? { ...x, status: 'HELD' as const } : x)),
+          },
           { label: 'Box 2', seats: seats('X2', 4) },
         ],
       }),
     ]);
-    // Box 1's four seats are disabled (one sold, three cannot be had alone); Box 2 stays open.
+    // Box 1's four seats are disabled (one held, three cannot be had alone); Box 2 stays open.
     expect(
       (
         html.match(

@@ -343,10 +343,10 @@ export function BuyerSeatMap({
     const unit = section.soldWhole
       ? wholeUnitName(section.arrangement, row.label, labels.unitWords)
       : null;
-    // "Box 2, 3" for the third seat of a box; "A12" for a seat in a row of letters.
+    // "Box 2 seat 3" for the third seat of a box; "A12" for a seat in a row of letters.
     const name =
       section.arrangement && section.arrangement !== 'ROWS'
-        ? `${wholeUnitName(section.arrangement, row.label, labels.unitWords)}, ${seat.label}`
+        ? `${wholeUnitName(section.arrangement, row.label, labels.unitWords)} seat ${seat.label}`
         : `${row.label}${seat.label}`;
     const together = unit
       ? (labels.soldTogether ?? BUYER_SEAT_MAP_LABELS_EN.soldTogether!)(

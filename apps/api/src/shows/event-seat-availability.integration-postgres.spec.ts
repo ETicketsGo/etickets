@@ -475,6 +475,15 @@ describe('integration-real-postgres: event seat availability', () => {
       await expect(
         assertWholeRows(db as never, sessionId, ids.slice(0, 3)),
       ).resolves.toBeUndefined();
+      /* Seat 3 refunded out of a sold box earlier and sold again to someone: the rest still sell. */
+      await db.showSeat.update({ where: { id: box[2]!.id }, data: { status: 'SOLD' } });
+      await expect(
+        assertWholeRows(db as never, sessionId, ids.slice(0, 2)),
+      ).resolves.toBeUndefined();
+      await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 1))).rejects.toThrow(
+        /Choose all 2/,
+      );
+      await db.showSeat.update({ where: { id: box[2]!.id }, data: { status: 'AVAILABLE' } });
       /* Ordinary blocks are untouched by the rule. */
       const north = (await showSeat('North', 'B', '1'))!;
       await expect(

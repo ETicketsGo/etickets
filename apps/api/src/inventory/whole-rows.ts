@@ -7,7 +7,9 @@ import { AppException, ErrorCodes } from '../common/errors';
  *
  * A block marked `soldWhole` sells each row as one unit. A hold that takes any seat of such a
  * row must take every open seat of it (a seat the event closed, or a house seat, is not part
- * of the unit). Checked inside the booking transaction, before the conditional hold, so it
+ * of the unit, and neither is a seat already sold, so a box with one seat refunded out of it
+ * can still be sold; a seat in somebody's checkout IS part of it, so a box is never split
+ * between two buyers). Checked inside the booking transaction, before the conditional hold, so it
  * holds for every caller - the seat map, the API, the box office. The hold itself is unchanged:
  * one `UPDATE ... WHERE status = 'AVAILABLE'` over all the seats, all or nothing, so two
  * buyers can never split a box between them.
@@ -33,7 +35,7 @@ export async function assertWholeRows(
            r."label"         AS "row",
            sec."name"        AS "section",
            sec."arrangement" AS "arrangement",
-           (ss."status" <> 'BLOCKED') AS "open"
+           (ss."status" NOT IN ('BLOCKED', 'SOLD')) AS "open"
       FROM "Seat" s
       JOIN "SeatRow" r       ON r."id" = s."rowId"
       JOIN "SeatSection" sec ON sec."id" = r."sectionId"

@@ -128,8 +128,21 @@ export function applySeatTap(args: {
  * Whether a box or table can be taken whole: it has seats, and every one of them is open.
  * A unit with one seat already taken cannot be split, so its other seats show as unavailable.
  */
+/**
+ * The seats that make up a unit: every seat of the row except gaps, seats kept off sale
+ * (BLOCKED: a house seat, a seat closed for the event) and seats already sold (one refunded
+ * out of a sold box). The same rule the server applies when the seats are held
+ * (apps/api/src/inventory/whole-rows.ts). A seat in somebody's checkout stays part of the
+ * unit, so a box is never split between two buyers.
+ */
+export function wholeUnitSeats<T extends SelectableSeat>(row: readonly T[]): T[] {
+  return row.filter(
+    (seat) => seat.kind !== 'GAP' && seat.status !== 'BLOCKED' && seat.status !== 'SOLD',
+  );
+}
+
 export function wholeUnitOpen(row: readonly SelectableSeat[]): boolean {
-  const seats = row.filter((seat) => seat.kind !== 'GAP');
+  const seats = wholeUnitSeats(row);
   return seats.length > 0 && seats.every((seat) => seat.status === 'AVAILABLE');
 }
 
@@ -143,7 +156,7 @@ function tapWholeUnit(
   row: readonly SelectableSeat[],
   max: number,
 ): SeatTapResult {
-  const unit = row.filter((seat) => seat.kind !== 'GAP').map((seat) => seat.id);
+  const unit = wholeUnitSeats(row).map((seat) => seat.id);
   if (!wholeUnitOpen(row)) return { selected: [...selected], limitReached: false };
   if (unit.some((id) => selected.includes(id))) {
     return { selected: selected.filter((id) => !unit.includes(id)), limitReached: false };

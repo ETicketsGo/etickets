@@ -105,8 +105,11 @@ export type LandmarkKind = (typeof LANDMARK_KINDS)[number];
 export const SECTION_ARRANGEMENTS = ['ROWS', 'TABLES', 'BOXES', 'BOOTHS'] as const;
 export type SectionArrangement = (typeof SECTION_ARRANGEMENTS)[number];
 
-/** A row sold whole (a box, a table) fits in one booking line, which holds at most 20 seats. */
-export const WHOLE_ROW_MAX_SEATS = 20;
+/**
+ * A row sold whole (a box, a table) must fit in one order: a seat ticket type sells at most 10
+ * per order (maxPerOrder) and the storefront picks at most 10 seats.
+ */
+export const WHOLE_ROW_MAX_SEATS = 10;
 
 /** A staggered row moves at most this many half seats either way. */
 export const ROW_OFFSET_MAX_HALVES = 4;

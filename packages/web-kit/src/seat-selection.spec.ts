@@ -21,7 +21,7 @@ function row(picture: string, prefix = 'A'): SelectableSeat[] {
       id: `${prefix}${col}`,
       colIndex: col,
       categoryId: ch === 'P' ? 'premium' : 'normal',
-      status: ch === 'x' ? 'SOLD' : 'AVAILABLE',
+      status: ch === 'x' ? 'SOLD' : ch === 'h' ? 'HELD' : 'AVAILABLE',
       kind: ch === 'w' ? 'WHEELCHAIR' : ch === 'c' ? 'COMPANION' : 'SEAT',
     });
   }
@@ -204,12 +204,19 @@ describe('seats sold whole (boxes, tables)', () => {
     expect(result.selected).toEqual(['A1']);
   });
 
-  it('does not split a box that has a seat taken', () => {
-    const broken = box('B', '..x...');
+  it("does not split a box while one of its seats is in another buyer's checkout", () => {
+    const broken = box('B', '..h...');
     expect(wholeUnitOpen(broken)).toBe(false);
     const result = applySeatTap({ selected: [], row: broken, seatId: 'B1', quantity: null });
     expect(result.selected).toEqual([]);
     expect(result.limitReached).toBe(false);
+  });
+
+  it('sells the rest of a box when one seat is already sold (the server rule)', () => {
+    const partly = box('B', '..x...');
+    expect(wholeUnitOpen(partly)).toBe(true);
+    const result = applySeatTap({ selected: [], row: partly, seatId: 'B1', quantity: null });
+    expect(result.selected.sort()).toEqual(['B1', 'B2', 'B4', 'B5', 'B6']);
   });
 
   it('ignores the ticket count: a box is always all of its seats', () => {
