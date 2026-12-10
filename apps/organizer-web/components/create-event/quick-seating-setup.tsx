@@ -79,10 +79,12 @@ export function QuickSeatingSetup({
   const problems = (): Record<string, string> => {
     const p: Record<string, string> = {};
     if (!hallName.trim()) p.hall = 'Give the hall a name, for example Main hall.';
+    else if (hallName.trim().length > 80) p.hall = 'Keep the hall name to 80 characters.';
     if (!seats.trim()) p.seats = 'How many seats are there?';
     else if (result && !result.ok) p.seats = result.problem;
     levels.forEach((l, i) => {
       if (!l.name.trim()) p[`name${i}`] = 'Name this price level.';
+      else if (l.name.trim().length > 60) p[`name${i}`] = 'Keep the name to 60 characters.';
       else if (
         levels.some((o, j) => j < i && o.name.trim().toLowerCase() === l.name.trim().toLowerCase())
       )

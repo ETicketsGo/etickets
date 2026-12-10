@@ -815,12 +815,14 @@ function NewEventWizard() {
   const [seatingSetupOpen, setSeatingSetupOpen] = useState(false);
   const [seatingBusy, setSeatingBusy] = useState(false);
   const [seatingError, setSeatingError] = useState<string | null>(null);
-  const createdSpaceId = useRef<string | null>(null);
+  /* A hall made by a "Create seating" that then failed, and the venue it is in. */
+  const createdSpace = useRef<{ id: string; venueId: string } | null>(null);
   const createSeating = async ({ hallName, plan, levels }: QuickSeatingSubmit) => {
     setSeatingBusy(true);
     setSeatingError(null);
+    let spaceId: string;
+    let targetVenueId = venueId;
     try {
-      let targetVenueId = venueId;
       if (venueMode === 'new') {
         if (!createdVenueId.current) {
           const created = await api.venues.create({
@@ -837,23 +839,42 @@ function NewEventWizard() {
         }
         targetVenueId = createdVenueId.current;
       }
-      if (!createdSpaceId.current) {
+      // A half-made hall is reused only at the same venue; another venue gets its own.
+      if (createdSpace.current?.venueId !== targetVenueId) {
         const space = await api.venues.addSpace(targetVenueId, {
           name: hallName,
           kind: 'SEATED_HALL',
           capacity: plan.seats,
         });
-        createdSpaceId.current = space.id;
+        createdSpace.current = { id: space.id, venueId: targetVenueId };
       }
-      const spaceId = createdSpaceId.current;
-      await api.shows.generateSeatMap(spaceId, quickSeatMapBody(plan, levels, 'Rows of seats'));
+      spaceId = createdSpace.current.id;
+      /*
+        Asked first: a map whose response was lost on the way back does exist, and the server
+        refuses a second one. That attempt succeeded; this one carries on from it.
+      */
+      if (!(await api.shows.getSeatMap(spaceId))) {
+        await api.shows.generateSeatMap(spaceId, quickSeatMapBody(plan, levels, 'Rows of seats'));
+      }
       // Made: the next "Create seating" is a new hall, not this one again.
-      createdSpaceId.current = null;
+      createdSpace.current = null;
+    } catch (e) {
+      setSeatingError(errorMessage(e));
+      setSeatingBusy(false);
+      return;
+    }
+    /*
+      The seats exist from here on. A refresh that fails must not read as "not made", or a
+      second press would build a second hall.
+    */
+    try {
       if (venueMode === 'new') {
         await venuesQ.refetch();
         venueModeTouched.current = true;
         setVenueMode('existing');
         setVenueId(targetVenueId);
+        // Now a saved venue like any other: typing a new one later makes that one.
+        createdVenueId.current = null;
       }
       void spacesQ.refetch();
       const rooms = await roomsQ.refetch();
@@ -863,13 +884,12 @@ function NewEventWizard() {
           prev.map((s) => ({ ...s, screenId: room.id, seatMapId: room.layoutId })),
         );
       }
-      setSeatingSetupOpen(false);
-      toast.push(`${hallName} is ready with ${plan.seats.toLocaleString()} seats.`, 'success');
-    } catch (e) {
-      setSeatingError(errorMessage(e));
-    } finally {
-      setSeatingBusy(false);
+    } catch {
+      // The seat map list will show the hall on its next refresh.
     }
+    setSeatingSetupOpen(false);
+    setSeatingBusy(false);
+    toast.push(`${hallName} is ready with ${plan.seats.toLocaleString()} seats.`, 'success');
   };
 
   const orgReadinessQ = useQuery({
