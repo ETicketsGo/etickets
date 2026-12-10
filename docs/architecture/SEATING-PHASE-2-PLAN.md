@@ -15,8 +15,8 @@ availability).
   boxes, tables and booths are rows sold whole.
 - Copy a layout to another space of the same organization (`clone` with `targetScreenId`).
 - One geometry for all drawings: `packages/web-kit/src/seat-geometry.ts`. This list is separate from the defects fixed in #760. Every item reuses the
-layout document (`packages/validation/src/seat-layout-document.ts`) and the designer
-(`apps/organizer-web/lib/layout-editor.ts`). No new seat model is needed.
+  layout document (`packages/validation/src/seat-layout-document.ts`) and the designer
+  (`apps/organizer-web/lib/layout-editor.ts`). No new seat model is needed.
 
 ## Already supported (no work)
 
