@@ -11,10 +11,7 @@ import { QA_ADMIN_TOTP_SECRET, qaSignIn } from './qa-auth';
  * API_URL and ORGANIZER_URL. Pictures go to SEATING_REVIEW_DIR/availability.
  */
 const ON = process.env.SEAT_AVAILABILITY === '1';
-const OUT = join(
-  process.env.SEATING_REVIEW_DIR ?? 'C:/Users/srini/OneDrive/Documents/ETicketsGo seating review',
-  'availability',
-);
+const OUT = join(process.env.SEATING_REVIEW_DIR ?? 'test-results/seating-review', 'availability');
 const bearer = (t: { accessToken: string }) => ({ Authorization: `Bearer ${t.accessToken}` });
 
 async function call(

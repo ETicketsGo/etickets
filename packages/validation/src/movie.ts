@@ -534,7 +534,10 @@ export const eventSeatAvailabilitySchema = z.object({
     .object({
       everything: z.boolean().optional(),
       sections: z.array(nameText).max(400).optional(),
-      rows: z.array(z.object({ section: nameText, row: labelText })).max(2000).optional(),
+      rows: z
+        .array(z.object({ section: nameText, row: labelText }))
+        .max(2000)
+        .optional(),
       seats: z
         .array(z.object({ section: nameText, row: labelText, seat: labelText }))
         .max(5000)

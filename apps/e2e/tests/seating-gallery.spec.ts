@@ -3,7 +3,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
-import { API, CUSTOMER, ORGANIZER, apiLogin, seedBrowserAuth } from './helpers';
+import {
+  API,
+  CUSTOMER,
+  NEW_ACCOUNT_PASSWORD,
+  ORGANIZER,
+  apiLogin,
+  seedBrowserAuth,
+} from './helpers';
 import { QA_ADMIN_TOTP_SECRET, qaSignIn } from './qa-auth';
 
 /**
@@ -20,8 +27,7 @@ import { QA_ADMIN_TOTP_SECRET, qaSignIn } from './qa-auth';
  */
 const ON = process.env.SEATING_GALLERY === '1';
 const PASSWORD = process.env.QA_SEED_PASSWORD ?? '';
-const OUT =
-  process.env.SEATING_REVIEW_DIR ?? 'C:/Users/srini/OneDrive/Documents/ETicketsGo seating review';
+const OUT = process.env.SEATING_REVIEW_DIR ?? 'test-results/seating-review';
 const RUN = process.env.SEATING_RUN ?? new Date().toISOString().slice(5, 16).replace(/[-:T]/g, '');
 /* Playwright starts a fresh worker after a failed test, so cards and state are kept in a temp file. */
 const STORE = join(tmpdir(), `seating-gallery-${RUN}.json`);
@@ -1294,7 +1300,7 @@ test.describe('seating gallery', () => {
       data: {
         email: `seating_review_outsider_${Date.now()}@e2e.test`,
         fullName: 'Outside Organizer',
-        password: 'Blue-Lantern-Harbour-47',
+        password: NEW_ACCOUNT_PASSWORD,
       },
     });
     const other = (await reg.json().catch(() => ({}))) as { accessToken?: string };
