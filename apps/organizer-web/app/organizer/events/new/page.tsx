@@ -71,7 +71,7 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import { publishQuickSeating } from '@/lib/quick-seating-save';
+import { publishQuickSeating, type QuickDraftMemo } from '@/lib/quick-seating-save';
 import { venueInputZone, wallClockToInstant, zoneLabel } from '@/lib/zoned-time';
 import { categoryBody, getTemplate, TYPE_LABEL_MAX } from '@/lib/templates';
 import { clearEventDraft, draftAge, readEventDraft, saveEventDraft } from '@/lib/event-draft';
@@ -817,6 +817,8 @@ function NewEventWizard() {
   const [seatingError, setSeatingError] = useState<string | null>(null);
   /* A hall made by a "Create seating" that then failed, and the venue it is in. */
   const createdSpace = useRef<{ id: string; venueId: string } | null>(null);
+  /* The seat layout draft that press started, so a retry fills it rather than starting another. */
+  const quickDraft = useRef<QuickDraftMemo['current']>(null);
   const createSeating = async ({ hallName, plan, levels }: QuickSeatingSubmit) => {
     setSeatingBusy(true);
     setSeatingError(null);
@@ -850,9 +852,7 @@ function NewEventWizard() {
       }
       spaceId = createdSpace.current.id;
       // Safe to repeat: an earlier attempt's draft or published layout is picked up, not doubled.
-      await publishQuickSeating(spaceId, plan, levels);
-      // Made: the next "Create seating" is a new hall, not this one again.
-      createdSpace.current = null;
+      await publishQuickSeating(spaceId, plan, levels, quickDraft);
     } catch (e) {
       setSeatingError(errorMessage(e));
       setSeatingBusy(false);
@@ -875,12 +875,25 @@ function NewEventWizard() {
       const rooms = await roomsQ.refetch();
       const room = rooms.data?.find((r) => r.id === spaceId);
       if (room) {
+        // Made and listed: the next "Create seating" is a new hall, not this one again.
+        createdSpace.current = null;
         setSessions((prev) =>
           prev.map((s) => ({ ...s, screenId: room.id, seatMapId: room.layoutId })),
         );
       }
     } catch {
-      // The seat map list will show the hall on its next refresh.
+      // Handled below: the hall is not in the list yet.
+    }
+    /*
+      Not listed yet: the hall stays remembered, so pressing again finishes with THIS hall
+      (its seats are already published, so nothing is made twice) instead of building another.
+    */
+    if (createdSpace.current) {
+      setSeatingError(
+        'Your seats are saved, but the seat map list did not refresh. Press Create seating again to finish. Nothing is made twice.',
+      );
+      setSeatingBusy(false);
+      return;
     }
     setSeatingSetupOpen(false);
     setSeatingBusy(false);

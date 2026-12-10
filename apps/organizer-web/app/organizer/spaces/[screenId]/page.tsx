@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Eye, Footprints, MapPin, Pencil, PencilRuler } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   api,
   Badge,
@@ -46,7 +46,7 @@ import {
   QuickSeatingSetup,
   type QuickSeatingSubmit,
 } from '@/components/create-event/quick-seating-setup';
-import { publishQuickSeating } from '@/lib/quick-seating-save';
+import { publishQuickSeating, type QuickDraftMemo } from '@/lib/quick-seating-save';
 import { SeatCountSummary } from '@/components/seat-count-summary';
 import { LayoutSizeChoice, defaultSizeMode } from '@/components/layout-size-choice';
 import { priceToMinor, venueCurrency } from '../../venue-spaces';
@@ -157,12 +157,18 @@ export default function SpacePage() {
   };
 
   /* The quick box: build and publish in one press. Safe to press again after a failure. */
+  const quickDraft = useRef<QuickDraftMemo['current']>(null);
   const quick = useMutation({
     mutationFn: ({ plan, levels }: QuickSeatingSubmit) =>
-      publishQuickSeating(screenId, plan, levels),
-    onSuccess: (_r, { plan }) => {
+      publishQuickSeating(screenId, plan, levels, quickDraft),
+    onSuccess: (made, { plan }) => {
       refresh();
-      toast.push(`Seating published: ${plan.seats.toLocaleString()} seats.`, 'success');
+      toast.push(
+        made
+          ? `Seating published: ${plan.seats.toLocaleString()} seats.`
+          : 'This space already has a published seat layout, so nothing new was made.',
+        made ? 'success' : 'info',
+      );
     },
   });
 

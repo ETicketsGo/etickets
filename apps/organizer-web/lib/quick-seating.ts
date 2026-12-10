@@ -411,20 +411,51 @@ export function quickDraftTemplate(plan: QuickSeatingPlan): 'AUDITORIUM' | 'PROS
   return plan.seats > QUICK_GRID_MAX_SEATS ? 'PROSCENIUM' : 'AUDITORIUM';
 }
 
+/** Most seats in one block, so a buyer's phone never loads a whole stadium tier at once. */
+export const QUICK_BLOCK_SEATS = 1000;
+
+interface QuickBlock {
+  level: QuickLevelPlan;
+  rows: QuickRow[];
+  /** Where it falls in its level: 0 of 1 for a level that is one block. */
+  part: number;
+  parts: number;
+}
+
+/** Each level as one block, or front-to-back bands of whole rows of at most QUICK_BLOCK_SEATS. */
+function quickBlocks(plan: QuickSeatingPlan, split: boolean): QuickBlock[] {
+  return plan.levels.flatMap((level) => {
+    const groups: QuickRow[][] = [];
+    let seats = 0;
+    for (const row of level.rows) {
+      const n = [...row.kinds].filter((k) => k !== G).length;
+      if (groups.length === 0 || (split && seats > 0 && seats + n > QUICK_BLOCK_SEATS)) {
+        groups.push([]);
+        seats = 0;
+      }
+      groups[groups.length - 1].push(row);
+      seats += n;
+    }
+    return groups.map((rows, part) => ({ level, rows, part, parts: groups.length }));
+  });
+}
+
 /*
-  Block outlines for a layout published as blocks, in the PROSCENIUM template's frame (stage at
-  y 60 to 140, the room 1,000 across): each level a band behind the last, deeper for more rows,
-  with a wider break before a balcony.
+  Block outlines, in the PROSCENIUM template's frame (stage at y 60 to 140, the room 1,000
+  across): each block a band behind the last, deeper for more rows, with a narrow break between
+  blocks and a wider one before a balcony.
 */
-function levelOutlines(plan: QuickSeatingPlan): [number, number][][] {
+function blockOutlines(blocks: QuickBlock[], rows: number): [number, number][][] {
   const top = 200;
   const room = 680;
-  const breaks = plan.levels.reduce((sum, l, i) => sum + (i > 0 ? (l.balcony ? 40 : 12) : 0), 0);
-  const perRow = (room - breaks) / plan.rows;
+  const breakBefore = (b: QuickBlock, i: number) =>
+    i === 0 ? 0 : b.part === 0 && b.level.balcony ? 40 : 8;
+  const breaks = blocks.reduce((sum, b, i) => sum + breakBefore(b, i), 0);
+  const perRow = (room - breaks) / rows;
   let y = top;
-  return plan.levels.map((l, i) => {
-    if (i > 0) y += l.balcony ? 40 : 12;
-    const h = Math.max(20, Math.round(perRow * l.rows.length));
+  return blocks.map((b, i) => {
+    y += breakBefore(b, i);
+    const h = Math.max(12, Math.round(perRow * b.rows.length));
     const shape: [number, number][] = [
       [100, y],
       [900, y],
@@ -437,16 +468,18 @@ function levelOutlines(plan: QuickSeatingPlan): [number, number][][] {
 }
 
 /**
- * The plan as a layout document, ready for `saveLayoutDocument`: one ticket category and one
- * section per price level, every seat numbered, gaps written as gaps.
+ * The plan as a layout document, ready for `saveLayoutDocument`: one ticket category per price
+ * level, every seat numbered, gaps written as gaps. Up to QUICK_GRID_MAX_SEATS it is one section
+ * per level; above, each level is cut into blocks buyers open one at a time.
  */
 export function quickLayoutDocument(
   plan: QuickSeatingPlan,
   levels: QuickLevelInput[],
   name: string,
 ): LayoutDocument {
-  const blocks = quickDraftTemplate(plan) === 'PROSCENIUM';
-  const outlines = blocks ? levelOutlines(plan) : [];
+  const split = quickDraftTemplate(plan) === 'PROSCENIUM';
+  const blocks = quickBlocks(plan, split);
+  const outlines = split ? blockOutlines(blocks, plan.rows) : [];
   return {
     name,
     categories: plan.levels.map((lp) => ({
@@ -457,17 +490,19 @@ export function quickLayoutDocument(
       priceSuggested: false,
       regulatoryClass: null,
     })),
-    sections: plan.levels.map((lp, i) => {
-      const shape = blocks ? outlines[i] : null;
+    sections: blocks.map((b, i) => {
+      const shape = split ? outlines[i] : null;
+      const level = levels[b.level.level].name.trim();
+      const labels = b.rows.map((r) => r.label);
       return {
-        name: levels[lp.level].name.trim(),
-        categoryKey: `level-${lp.level + 1}`,
+        name: b.parts === 1 ? level : `${level} ${rowRange(labels)}`,
+        categoryKey: `level-${b.level.level + 1}`,
         shape,
         labelX: shape ? 500 : null,
         labelY: shape ? Math.round((shape[0][1] + shape[2][1]) / 2) : null,
-        tier: lp.balcony ? 'Balcony' : null,
+        tier: b.level.balcony ? 'Balcony' : null,
         rotationDeg: 0,
-        rows: lp.rows.map((r) => ({ label: r.label, kinds: r.kinds, labels: r.labels })),
+        rows: b.rows.map((r) => ({ label: r.label, kinds: r.kinds, labels: r.labels })),
       };
     }),
     zones: [],

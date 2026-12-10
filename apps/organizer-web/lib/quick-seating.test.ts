@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { saveLayoutDocumentSchema } from '@eticketsgo/validation';
 import { seatKindFromCode } from '@eticketsgo/shared-types';
 import {
+  QUICK_BLOCK_SEATS,
   QUICK_GRID_MAX_SEATS,
   QUICK_LIMITS,
   aislePositions,
@@ -249,6 +250,20 @@ describe('quickLayoutDocument', () => {
     expect(d.sections.every((s) => s.shape && s.shape.length === 4)).toBe(true);
     /* Bands do not overlap, front to back. */
     expect(d.sections[0].shape![2][1]).toBeLessThan(d.sections[1].shape![0][1]);
+  });
+
+  it('a big level is cut into blocks of at most 1,000 seats, every seat kept', () => {
+    const big = plan({ seats: 12_000 });
+    const d = doc(big);
+    expect(d.sections.length).toBeGreaterThan(1);
+    expect(new Set(d.sections.map((s) => s.name)).size).toBe(d.sections.length);
+    for (const s of d.sections) {
+      const seats = s.rows.reduce((n, r) => n + [...r.kinds].filter((k) => k !== 'G').length, 0);
+      expect(seats).toBeLessThanOrEqual(QUICK_BLOCK_SEATS);
+      expect(s.categoryKey).toBe('level-1');
+    }
+    expect(sellable(d)).toBe(12_000);
+    expect(saveLayoutDocumentSchema.safeParse(d).success).toBe(true);
   });
 
   it('rowRange', () => {
