@@ -50,7 +50,7 @@ export function SessionSeatingCard({
 }) {
   const base = `/organizer/events/${eventId}`;
   const reserved = seating.kind === 'reserved';
-  const { capacity, sold, held, available } = seating.counts;
+  const { capacity, sold, held, available, physical } = seating.counts;
   const percent = capacity > 0 ? Math.min(100, Math.round((sold / capacity) * 100)) : null;
   const headingId = `seating-${sessionId}`;
   const owner = seating.owner;
@@ -237,7 +237,7 @@ export function SessionSeatingCard({
               >
                 <dt className="text-brand-meta text-text-muted">{label}</dt>
                 <dd className="text-brand-body font-semibold tabular-nums text-text-primary">
-                  {value}
+                  {value.toLocaleString()}
                 </dd>
               </div>
             ))}
@@ -246,9 +246,18 @@ export function SessionSeatingCard({
             {capacity > 0 ? (
               <>
                 <span className="tabular-nums">
-                  {sold} of {capacity}
+                  {sold.toLocaleString()} of {capacity.toLocaleString()}
                 </span>{' '}
-                {reserved ? 'seats' : 'tickets'} sold{percent !== null ? ` (${percent}%)` : ''}.
+                {reserved ? 'seats on sale' : 'tickets'} sold
+                {percent !== null ? ` (${percent}%)` : ''}.
+                {reserved && physical !== capacity ? (
+                  <>
+                    {' '}
+                    <span className="tabular-nums">
+                      ({physical.toLocaleString()} seats in the room.)
+                    </span>
+                  </>
+                ) : null}{' '}
                 Held means in a buyer&rsquo;s checkout right now.
               </>
             ) : (

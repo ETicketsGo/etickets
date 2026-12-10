@@ -6259,6 +6259,18 @@ export interface EventSession {
     cinema?: { name: string } | null;
   } | null;
   ticketTypes?: TicketType[];
+  /**
+   * Reserved dates only, counted from the seats themselves: in the room, on sale (minus every
+   * closed, hidden and house seat), sold, held in a live checkout, and free to buy right now.
+   * Null for general admission, where the ticket counters are the truth.
+   */
+  seatCounts?: {
+    physical: number;
+    sellable: number;
+    sold: number;
+    held: number;
+    available: number;
+  } | null;
 }
 export interface CounterSaleBody {
   eventSessionId: string;

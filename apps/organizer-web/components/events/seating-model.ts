@@ -44,7 +44,15 @@ export interface SessionSeating {
   newer: LayoutVersion | null;
   owner: SeatingOwner | null;
   categories: SeatingCategory[];
-  counts: { capacity: number; sold: number; held: number; available: number };
+  counts: {
+    /** What is on sale: for a reserved date, the seats not closed, hidden or held back. */
+    capacity: number;
+    sold: number;
+    held: number;
+    available: number;
+    /** Seats in the room, for a reserved date. Equal to capacity for general admission. */
+    physical: number;
+  };
   /** Whether the organizer may try to change this session's seating, and if not, why not. */
   change: { allowed: true } | { allowed: false; reason: string };
 }
@@ -150,10 +158,21 @@ export function sessionSeating(input: {
       priceLocked: sold > 0,
     };
   });
-  const capacity = categories.reduce((n, c) => n + c.total, 0);
-  const sold = categories.reduce((n, c) => n + c.sold, 0);
-  const held = categories.reduce((n, c) => n + c.held, 0);
-  const counts = { capacity, sold, held, available: Math.max(0, capacity - sold - held) };
+  /*
+    A reserved date is counted from its seats: the ticket counters still include every seat the
+    organizer closed or hid, which is how a stadium "had" seats nobody could buy.
+  */
+  const seats = reserved ? session.seatCounts : null;
+  const capacity = seats ? seats.sellable : categories.reduce((n, c) => n + c.total, 0);
+  const sold = seats ? seats.sold : categories.reduce((n, c) => n + c.sold, 0);
+  const held = seats ? seats.held : categories.reduce((n, c) => n + c.held, 0);
+  const counts = {
+    capacity,
+    sold,
+    held,
+    available: seats ? seats.available : Math.max(0, capacity - sold - held),
+    physical: seats ? seats.physical : capacity,
+  };
 
   const place = reserved
     ? [session.screen?.venue?.name ?? session.screen?.cinema?.name, session.screen?.name]

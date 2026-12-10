@@ -1,4 +1,10 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { canQueryRaw } from '../inventory/seated-availability';
+import {
+  emptySessionSeatCounts,
+  seatCountsBySession,
+  type SessionSeatCounts,
+} from '../shows/session-seat-counts';
 import { Prisma, Prisma as PrismaNamespace, PaymentStatus } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import * as QRCode from 'qrcode';
@@ -1023,9 +1029,19 @@ export class EventsService {
       },
     });
     if (!row) return row;
-    const { images, ...rest } = row;
+    const { images, sessions, ...rest } = row;
+    // Reserved dates: the seats are the truth, not the ticket counters (one query per event).
+    const seatIds = sessions.filter((x) => x.screenId).map((x) => x.id);
+    const seatCounts =
+      seatIds.length > 0 && canQueryRaw(this.prisma)
+        ? await seatCountsBySession(this.prisma, seatIds)
+        : new Map<string, SessionSeatCounts>();
     return {
       ...rest,
+      sessions: sessions.map((x) => ({
+        ...x,
+        seatCounts: x.screenId ? (seatCounts.get(x.id) ?? emptySessionSeatCounts()) : null,
+      })),
       // So the console shows why there is no Resume button, rather than one that can only fail.
       // A stale marker on an event that has since completed says nothing about resuming.
       pausedByAdmin: row.status === EventStatus.PAUSED && row.pausedByAdminAt !== null,

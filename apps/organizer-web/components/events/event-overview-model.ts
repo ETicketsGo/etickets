@@ -26,8 +26,16 @@ export function ticketTotals(sessions: EventSession[]): TicketTotals {
   let held = 0;
   let types = 0;
   for (const s of sessions) {
+    // A reserved date is counted from its seats, so closed and hidden seats are not "capacity".
+    const seats = s.screenId ? s.seatCounts : null;
+    if (seats) {
+      capacity += seats.sellable;
+      sold += seats.sold;
+      held += seats.held;
+    }
     for (const t of s.ticketTypes ?? []) {
       types += 1;
+      if (seats) continue;
       capacity += t.inventory?.quantityTotal ?? 0;
       sold += t.inventory?.quantitySold ?? 0;
       held += t.inventory?.quantityHeld ?? 0;

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ShowsService } from './shows.service';
 import { EventSeatAvailabilityService } from './event-seat-availability.service';
+import { seatCountsBySession } from './session-seat-counts';
 import { availableSeatsByTicketType } from '../inventory/seated-availability';
 import { SeatBasedInventoryStrategy } from '../inventory/seat-based.strategy';
 
@@ -347,6 +348,43 @@ describe('integration-real-postgres: event seat availability', () => {
       eventClosedKind: null,
     });
   });
+
+  maybe(
+    'one set of counts: closed, hidden and house seats are not on sale; sold stays sold',
+    async () => {
+      const counts = async () =>
+        (await seatCountsBySession(db as never, [sessionId])).get(sessionId);
+      /* Everything is open here, apart from the corner's house seat. */
+      expect(await counts()).toEqual({
+        physical: 15,
+        sellable: 14,
+        sold: 0,
+        held: 0,
+        available: 14,
+      });
+
+      await db!.showSeat.update({
+        where: { id: (await showSeat('North', 'B', '2'))!.id },
+        data: { status: 'SOLD' },
+      });
+      await seating.apply(ORGANIZER, eventId, {
+        action: 'CLOSE',
+        target: { sections: ['Backstage'] },
+      });
+      await seating.apply(ORGANIZER, eventId, { action: 'HIDE', target: { sections: ['North'] } });
+      const c = await counts();
+      /* 4 closed + 7 hidden (the sold seat stays sold) + 1 house = 12 blocked. */
+      expect(c).toEqual({ physical: 15, sellable: 3, sold: 1, held: 0, available: 2 });
+      const t = (await seating.summary(ORGANIZER, eventId, sessionId)).totals;
+      expect(c!.sellable).toBe(t.onSale + t.sold + t.held);
+
+      await seating.apply(ORGANIZER, eventId, { action: 'OPEN', target: { everything: true } });
+      await db!.showSeat.update({
+        where: { id: (await showSeat('North', 'B', '2'))!.id },
+        data: { status: 'AVAILABLE', eventClosedKind: null },
+      });
+    },
+  );
 
   maybe('a cancelled date cannot be changed', async () => {
     const before = await db.eventSession.findUnique({ where: { id: sessionId } });
