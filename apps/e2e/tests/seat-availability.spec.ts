@@ -161,6 +161,10 @@ test.describe('event seat availability', () => {
           .getByRole('radio', { name: option }),
       ).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
     };
+    // Big rooms start with their levels collapsed: open them all to reach the blocks.
+    for (const b of await page.getByRole('button', { name: /^Show the blocks of/ }).all())
+      await b.click();
+    await page.screenshot({ path: join(OUT, 'availability-groups-1280.png'), fullPage: true });
     for (const c of corners) await pick(c, 'Closed');
     await pick(hiddenName, 'Hidden');
 
@@ -171,6 +175,20 @@ test.describe('event seat availability', () => {
     await expect(page.getByTestId('avail-closed')).toHaveText(String(cornerSeats));
     await expect(page.getByTestId('avail-hidden')).toHaveText(String(hiddenSeats));
     await page.screenshot({ path: join(OUT, 'availability-changed-1280.png'), fullPage: true });
+
+    // Find a block, and the state chips.
+    const find = page.getByRole('searchbox', { name: 'Find a block' });
+    if (await find.count()) {
+      await find.fill(corners[0]!.slice(0, 3));
+      await page.screenshot({ path: join(OUT, 'availability-search-1280.png'), fullPage: true });
+      await find.fill('');
+    }
+    await page.getByRole('button', { name: /^Closed \(/ }).click();
+    await page.screenshot({
+      path: join(OUT, 'availability-filter-closed-1280.png'),
+      fullPage: true,
+    });
+    await page.getByRole('button', { name: /^All \(/ }).click();
 
     // What a buyer sees.
     const pub = await call(
