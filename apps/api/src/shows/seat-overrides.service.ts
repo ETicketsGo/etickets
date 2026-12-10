@@ -15,6 +15,7 @@ import {
   type OverrideKind,
   type SeatStatus,
 } from './seat-overrides';
+import { EVENT_CLOSED_UNLESS_LIFTED, freeSeatSet } from './free-seat';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -287,14 +288,7 @@ export class SeatOverridesService {
       // seat somebody bought, however wrong the pre-read turned out to be.
       const rows = await this.prisma.$queryRaw<{ seatId: string }[]>`
         UPDATE "ShowSeat"
-           SET "status" = 'AVAILABLE',
-               "overrideKind" = NULL,
-               "overrideReason" = NULL,
-               "overrideByUserId" = NULL,
-               "overrideAt" = NULL,
-               "overrideExpiresAt" = NULL,
-               "version" = "version" + 1,
-               "updatedAt" = NOW()
+           SET ${freeSeatSet(EVENT_CLOSED_UNLESS_LIFTED)}
          WHERE "eventSessionId" = ${sessionId}
            AND "seatId" IN (${Prisma.join(releasing)})
            AND "status" = 'BLOCKED'
@@ -418,14 +412,7 @@ export class SeatOverridesService {
          LIMIT ${batchSize}
       )
       UPDATE "ShowSeat" AS s
-         SET "status" = 'AVAILABLE',
-             "overrideKind" = NULL,
-             "overrideReason" = NULL,
-             "overrideByUserId" = NULL,
-             "overrideAt" = NULL,
-             "overrideExpiresAt" = NULL,
-             "version" = "version" + 1,
-             "updatedAt" = NOW()
+         SET ${freeSeatSet(EVENT_CLOSED_UNLESS_LIFTED)}
         FROM victims v
        WHERE s."id" = v."id"
          AND s."status" = 'BLOCKED'

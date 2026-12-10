@@ -87,7 +87,10 @@ describe('SeatBasedInventoryStrategy', () => {
     // The seat UPDATE (ShowSeat → AVAILABLE) ran exactly once.
     const seatCalls = seatUpdateCalls(tx.$executeRaw);
     expect(seatCalls).toHaveLength(1);
-    expect(sqlOf(seatCalls[0])).toContain("'AVAILABLE'");
+    /* The SET list is the shared free-seat fragment: back on sale unless the event closed it. */
+    const set = seatCalls[0][1] as { sql: string };
+    expect(set.sql).toContain("'AVAILABLE'");
+    expect(set.sql).toContain('"eventClosedKind"');
   });
 
   it('refund skips the seat UPDATE when no seatIds are present', async () => {

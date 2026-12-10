@@ -139,13 +139,16 @@ export class EventSeatAvailabilityService {
   }
 
   /** The event's dates with reserved seating, limited to `ids` when given. Refuses a stranger. */
-  private async sessionsOf(eventId: string, ids?: string[]) {
+  private async sessionsOf(eventId: string, ids?: string[], forChange = false) {
+    const live = {
+      startsAt: { gte: new Date() },
+      status: { notIn: ['CANCELLED', 'COMPLETED'] as ('CANCELLED' | 'COMPLETED')[] },
+    };
     const sessions = await this.prisma.eventSession.findMany({
       where: {
         eventId,
-        ...(ids
-          ? { id: { in: ids } }
-          : { startsAt: { gte: new Date() }, status: { notIn: ['CANCELLED', 'COMPLETED'] } }),
+        /* Reading an old date is fine; changing what a cancelled or past date sells is not. */
+        ...(ids ? { id: { in: ids }, ...(forChange ? live : {}) } : live),
         showSeats: { some: {} },
       },
       select: { id: true },
@@ -154,7 +157,9 @@ export class EventSeatAvailabilityService {
     if (ids && sessions.length !== new Set(ids).size) {
       throw new AppException(
         ErrorCodes.VALIDATION_FAILED,
-        'One of those dates is not part of this event, or has no reserved seating.',
+        forChange
+          ? 'One of those dates is not part of this event, has passed, was cancelled, or has no reserved seating.'
+          : 'One of those dates is not part of this event, or has no reserved seating.',
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -232,7 +237,7 @@ export class EventSeatAvailabilityService {
     input: EventSeatAvailabilityInput,
   ): Promise<EventSeatAvailabilityResult> {
     const event = await this.loadOwnedEvent(user, eventId);
-    const sessionIds = await this.sessionsOf(eventId, input.sessionIds);
+    const sessionIds = await this.sessionsOf(eventId, input.sessionIds, true);
     const now = new Date();
     const target = targetSql(input.target);
 
@@ -259,54 +264,13 @@ export class EventSeatAvailabilityService {
 
       const changed =
         input.action === 'OPEN'
-          ? await this.prisma.$queryRaw<{ id: string }[]>`
-              UPDATE "ShowSeat" ss
-                 SET "status" = 'AVAILABLE',
-                     "overrideKind" = NULL,
-                     "overrideReason" = NULL,
-                     "overrideByUserId" = NULL,
-                     "overrideAt" = NULL,
-                     "overrideExpiresAt" = NULL,
-                     "version" = ss."version" + 1,
-                     "updatedAt" = NOW()
-                FROM "Seat" s, "SeatRow" r, "SeatSection" sec
-               WHERE s."id" = ss."seatId" AND r."id" = s."rowId" AND sec."id" = r."sectionId"
-                 AND ss."eventSessionId" = ${sessionId}
-                 AND s."kind" <> 'GAP'
-                 AND (${target})
-                 AND ss."status" = 'BLOCKED'
-                 AND ss."overrideKind"::text IN (${Prisma.join([...OWN_KINDS])})
-              RETURNING ss."id"
-            `
-          : await this.prisma.$queryRaw<{ id: string }[]>`
-              UPDATE "ShowSeat" ss
-                 SET "status" = 'BLOCKED',
-                     "overrideKind" = ${input.action === 'HIDE' ? 'HIDDEN' : 'CLOSED'}::"SeatOverrideKind",
-                     "overrideReason" = ${input.reason?.trim() || (input.action === 'HIDE' ? 'Hidden for this event.' : 'Closed for this event.')},
-                     "overrideByUserId" = ${user.id},
-                     "overrideAt" = ${now},
-                     "overrideExpiresAt" = NULL,
-                     "holdBookingId" = NULL,
-                     "holdExpiresAt" = NULL,
-                     "version" = ss."version" + 1,
-                     "updatedAt" = NOW()
-                FROM "Seat" s, "SeatRow" r, "SeatSection" sec
-               WHERE s."id" = ss."seatId" AND r."id" = s."rowId" AND sec."id" = r."sectionId"
-                 AND ss."eventSessionId" = ${sessionId}
-                 AND s."kind" <> 'GAP'
-                 AND (${target})
-                 AND (
-                   ss."status" = 'AVAILABLE'
-                   OR (ss."status" = 'HELD' AND ss."holdExpiresAt" IS NOT NULL AND ss."holdExpiresAt" <= ${now})
-                   OR (ss."status" = 'BLOCKED' AND ss."overrideKind"::text IN (${Prisma.join([...OWN_KINDS])}))
-                 )
-              RETURNING ss."id"
-            `;
+          ? await this.open(sessionId, input.target)
+          : await this.close(sessionId, input, user.id, now);
 
       result.sessions.push({
         sessionId,
         matched: count(() => true),
-        changed: changed.length,
+        changed,
         keptSold: count((g) => g.status === 'SOLD'),
         keptHeld: count((g) => g.status === 'HELD' && g.liveHold),
         keptOtherBlock: count(
@@ -335,30 +299,158 @@ export class EventSeatAvailabilityService {
     }
     return result;
   }
+
+  /**
+   * Close or hide the named seats on one date. Every named seat remembers the event's choice
+   * (`eventClosedKind`), whatever its status, so a sold or held seat goes back closed when it
+   * is next freed (see free-seat.ts). Only a free seat (on sale, a lapsed checkout, or already
+   * closed or hidden here) is blocked now. The CASEs read the row as it is once the lock is
+   * taken, so a seat a buyer held a moment earlier stays with that buyer. Returns how many
+   * seats are now blocked by this request.
+   */
+  private async close(
+    sessionId: string,
+    input: EventSeatAvailabilityInput,
+    userId: string,
+    now: Date,
+  ): Promise<number> {
+    const kind = input.action === 'HIDE' ? 'HIDDEN' : 'CLOSED';
+    const reason =
+      input.reason?.trim() ||
+      (kind === 'HIDDEN' ? 'Hidden for this event.' : 'Closed for this event.');
+    const free = Prisma.sql`(
+      ss."status" = 'AVAILABLE'
+      OR (ss."status" = 'HELD' AND ss."holdExpiresAt" IS NOT NULL AND ss."holdExpiresAt" <= ${now})
+      OR (ss."status" = 'BLOCKED' AND ss."overrideKind"::text IN (${Prisma.join([...OWN_KINDS])}))
+    )`;
+    const rows = await this.prisma.$queryRaw<{ taken: boolean }[]>`
+      UPDATE "ShowSeat" ss
+         SET "eventClosedKind"   = ${kind}::"SeatOverrideKind",
+             "status"            = CASE WHEN ${free} THEN 'BLOCKED' ELSE ss."status" END,
+             "overrideKind"      = CASE WHEN ${free} THEN ${kind}::"SeatOverrideKind" ELSE ss."overrideKind" END,
+             "overrideReason"    = CASE WHEN ${free} THEN ${reason} ELSE ss."overrideReason" END,
+             "overrideByUserId"  = CASE WHEN ${free} THEN ${userId} ELSE ss."overrideByUserId" END,
+             "overrideAt"        = CASE WHEN ${free} THEN ${now} ELSE ss."overrideAt" END,
+             "overrideExpiresAt" = CASE WHEN ${free} THEN NULL ELSE ss."overrideExpiresAt" END,
+             "holdBookingId"     = CASE WHEN ${free} THEN NULL ELSE ss."holdBookingId" END,
+             "holdExpiresAt"     = CASE WHEN ${free} THEN NULL ELSE ss."holdExpiresAt" END,
+             "version"           = ss."version" + 1,
+             "updatedAt"         = NOW()
+        FROM "Seat" s, "SeatRow" r, "SeatSection" sec
+       WHERE s."id" = ss."seatId" AND r."id" = s."rowId" AND sec."id" = r."sectionId"
+         AND ss."eventSessionId" = ${sessionId}
+         AND s."kind" <> 'GAP'
+         AND (${targetSql(input.target)})
+      RETURNING (ss."status" = 'BLOCKED' AND ss."overrideKind"::text = ${kind}) AS "taken"
+    `;
+    return rows.filter((r) => r.taken).length;
+  }
+
+  /**
+   * Open the named seats on one date: lift what this feature closed or hid, and forget the
+   * event's choice on every named seat (so a sold one goes back on sale if it is refunded).
+   * Never lifts another block. Restricted-view seats open only when asked for by name, and
+   * only where the seats around them are open, so "sell restricted view" does not reopen a
+   * block the organizer closed. Returns how many seats went on sale.
+   */
+  private async open(
+    sessionId: string,
+    target: EventSeatAvailabilityInput['target'],
+  ): Promise<number> {
+    const own = Prisma.join([...OWN_KINDS]);
+    const places = { ...target, restrictedView: false };
+    const ordinary = targetSql(places);
+    const closedSeat = Prisma.sql`(
+      ss2."eventClosedKind" IS NOT NULL
+      OR (ss2."status" = 'BLOCKED' AND ss2."overrideKind"::text IN (${own}))
+    )`;
+    const restricted = Prisma.sql`(
+      s."kind" = 'RESTRICTED_VIEW'
+      AND (${hasPlace(target) ? ordinary : Prisma.sql`TRUE`})
+      /* No closed ordinary seat in its row that this request does not open too. */
+      AND NOT EXISTS (
+        SELECT 1 FROM "Seat" s2
+          JOIN "ShowSeat" ss2 ON ss2."seatId" = s2."id" AND ss2."eventSessionId" = ${sessionId}
+         WHERE s2."rowId" = s."rowId"
+           AND s2."kind" NOT IN ('RESTRICTED_VIEW', 'GAP')
+           AND ${closedSeat}
+           AND NOT (${targetSql(places, { seat: 's2', row: 'r' })})
+      )
+      /* And its block is not wholly closed (a row of only restricted seats in a closed block). */
+      AND (
+        NOT EXISTS (
+          SELECT 1 FROM "SeatRow" r2 JOIN "Seat" s2 ON s2."rowId" = r2."id"
+           WHERE r2."sectionId" = sec."id" AND s2."kind" NOT IN ('RESTRICTED_VIEW', 'GAP')
+        )
+        OR EXISTS (
+          SELECT 1 FROM "SeatRow" r2
+            JOIN "Seat" s2 ON s2."rowId" = r2."id"
+            JOIN "ShowSeat" ss2 ON ss2."seatId" = s2."id" AND ss2."eventSessionId" = ${sessionId}
+           WHERE r2."sectionId" = sec."id"
+             AND s2."kind" NOT IN ('RESTRICTED_VIEW', 'GAP')
+             AND (NOT ${closedSeat} OR (${targetSql(places, { seat: 's2', row: 'r2' })}))
+        )
+      )
+    )`;
+    const named = target.restrictedView
+      ? Prisma.sql`((s."kind" <> 'RESTRICTED_VIEW' AND (${ordinary})) OR ${restricted})`
+      : Prisma.sql`(s."kind" <> 'RESTRICTED_VIEW' AND (${ordinary}))`;
+    const ours = Prisma.sql`(ss."status" = 'BLOCKED' AND ss."overrideKind"::text IN (${own}))`;
+    const rows = await this.prisma.$queryRaw<{ status: string }[]>`
+      UPDATE "ShowSeat" ss
+         SET "eventClosedKind"   = NULL,
+             "status"            = CASE WHEN ${ours} THEN 'AVAILABLE' ELSE ss."status" END,
+             "overrideKind"      = CASE WHEN ${ours} THEN NULL ELSE ss."overrideKind" END,
+             "overrideReason"    = CASE WHEN ${ours} THEN NULL ELSE ss."overrideReason" END,
+             "overrideByUserId"  = CASE WHEN ${ours} THEN NULL ELSE ss."overrideByUserId" END,
+             "overrideAt"        = CASE WHEN ${ours} THEN NULL ELSE ss."overrideAt" END,
+             "overrideExpiresAt" = CASE WHEN ${ours} THEN NULL ELSE ss."overrideExpiresAt" END,
+             "version"           = ss."version" + 1,
+             "updatedAt"         = NOW()
+        FROM "Seat" s, "SeatRow" r, "SeatSection" sec
+       WHERE s."id" = ss."seatId" AND r."id" = s."rowId" AND sec."id" = r."sectionId"
+         AND ss."eventSessionId" = ${sessionId}
+         AND s."kind" <> 'GAP'
+         AND (ss."eventClosedKind" IS NOT NULL OR ${ours})
+         AND ${named}
+      RETURNING ss."status"
+    `;
+    return rows.filter((r) => r.status === 'AVAILABLE').length;
+  }
 }
 
 /**
  * The request's seats as one SQL condition over `sec`, `r` and `s`. Built only from bound
  * values: names are parameters, never text spliced into the statement.
  */
-export function targetSql(t: EventSeatAvailabilityInput['target']): Prisma.Sql {
+export function targetSql(
+  t: EventSeatAvailabilityInput['target'],
+  alias: { seat?: string; row?: string } = {},
+): Prisma.Sql {
+  const s = Prisma.raw(alias.seat ?? 's');
+  const r = Prisma.raw(alias.row ?? 'r');
   if (t.everything) return Prisma.sql`TRUE`;
   const parts: Prisma.Sql[] = [];
   if (t.sections?.length) parts.push(Prisma.sql`sec."name" IN (${Prisma.join(t.sections)})`);
   if (t.rows?.length) {
     parts.push(
-      Prisma.sql`(sec."name", r."label") IN (${Prisma.join(
+      Prisma.sql`(sec."name", ${r}."label") IN (${Prisma.join(
         t.rows.map((x) => Prisma.sql`(${x.section}, ${x.row})`),
       )})`,
     );
   }
   if (t.seats?.length) {
     parts.push(
-      Prisma.sql`(sec."name", r."label", s."label") IN (${Prisma.join(
+      Prisma.sql`(sec."name", ${r}."label", ${s}."label") IN (${Prisma.join(
         t.seats.map((x) => Prisma.sql`(${x.section}, ${x.row}, ${x.seat})`),
       )})`,
     );
   }
-  if (t.restrictedView) parts.push(Prisma.sql`s."kind" = 'RESTRICTED_VIEW'`);
+  if (t.restrictedView) parts.push(Prisma.sql`${s}."kind" = 'RESTRICTED_VIEW'`);
   return parts.length ? Prisma.join(parts, ' OR ') : Prisma.sql`FALSE`;
+}
+
+/** Whether the request names any place (everything, a block, a row or a seat). */
+function hasPlace(t: EventSeatAvailabilityInput['target']): boolean {
+  return Boolean(t.everything || t.sections?.length || t.rows?.length || t.seats?.length);
 }

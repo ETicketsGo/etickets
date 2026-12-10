@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { ShowsService } from './shows.service';
 import { EventSeatAvailabilityService } from './event-seat-availability.service';
 import { availableSeatsByTicketType } from '../inventory/seated-availability';
+import { SeatBasedInventoryStrategy } from '../inventory/seat-based.strategy';
 
 /**
  * integration-real-postgres - seats an organizer closes or hides for ONE event.
@@ -273,9 +274,31 @@ describe('integration-real-postgres: event seat availability', () => {
     expect((await showSeat('NW corner', 'A', '3'))!.overrideKind).toBe('HOUSE');
     expect((await showSeat('North', 'B', '2'))!.status).toBe('SOLD');
     const t = (await seating.summary(ORGANIZER, eventId, sessionId)).totals;
-    expect(t).toMatchObject({ physical: 15, sold: 1, house: 1, closed: 0, hidden: 0, onSale: 13 });
-    /* The restricted seat was opened too, so buyers can now take it (with the warning). */
-    expect(t.restrictedViewOnSale).toBe(1);
+    /* "Everything" does not include restricted view: that is only ever opened by name. */
+    expect(t).toMatchObject({ physical: 15, sold: 1, house: 1, closed: 1, hidden: 0, onSale: 12 });
+    expect(t.restrictedViewOnSale).toBe(0);
+  });
+
+  maybe('selling restricted view never reopens a block the organizer closed', async () => {
+    await seating.apply(ORGANIZER, eventId, { action: 'CLOSE', target: { sections: ['North'] } });
+    const r = await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { restrictedView: true },
+    });
+    expect(r.sessions[0].changed).toBe(0);
+    expect((await showSeat('North', 'A', '1'))!.status).toBe('BLOCKED');
+
+    await seating.apply(ORGANIZER, eventId, { action: 'OPEN', target: { sections: ['North'] } });
+    expect((await showSeat('North', 'A', '1'))!.status).toBe('BLOCKED');
+    const opened = await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { restrictedView: true },
+    });
+    expect(opened.sessions[0].changed).toBe(1);
+    expect((await showSeat('North', 'A', '1'))!.status).toBe('AVAILABLE');
+    expect((await seating.summary(ORGANIZER, eventId, sessionId)).totals.restrictedViewOnSale).toBe(
+      1,
+    );
   });
 
   maybe('single rows and seats, by name', async () => {
@@ -288,6 +311,59 @@ describe('integration-real-postgres: event seat availability', () => {
     });
     expect(r.sessions[0].changed).toBe(5);
     await seating.apply(ORGANIZER, eventId, { action: 'OPEN', target: { everything: true } });
+  });
+
+  maybe('a sold seat in a hidden block comes back hidden when it is refunded', async () => {
+    const sold = (await showSeat('North', 'B', '2'))!;
+    expect(sold.status).toBe('SOLD');
+    await seating.apply(ORGANIZER, eventId, { action: 'HIDE', target: { sections: ['North'] } });
+    expect((await showSeat('North', 'B', '2'))!).toMatchObject({
+      status: 'SOLD',
+      eventClosedKind: 'HIDDEN',
+    });
+    const layout = (await shows.getPublicSeatLayout(sessionId)) as { sections: { name: string }[] };
+    expect(layout.sections.map((x) => x.name)).not.toContain('North');
+
+    await new SeatBasedInventoryStrategy().refund(
+      db as never,
+      {
+        eventSessionId: sessionId,
+        tickets: [{ seatId: sold.seatId, ticketTypeId: 'none' }],
+      } as never,
+    );
+    expect((await showSeat('North', 'B', '2'))!).toMatchObject({
+      status: 'BLOCKED',
+      overrideKind: 'HIDDEN',
+    });
+    expect(await freeSeats()).toMatchObject({ Lower: 0 });
+
+    await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { everything: true, restrictedView: true },
+    });
+    expect((await showSeat('North', 'B', '2'))!).toMatchObject({
+      status: 'AVAILABLE',
+      overrideKind: null,
+      eventClosedKind: null,
+    });
+  });
+
+  maybe('a cancelled date cannot be changed', async () => {
+    const before = await db.eventSession.findUnique({ where: { id: sessionId } });
+    await db.eventSession.update({ where: { id: sessionId }, data: { status: 'CANCELLED' } });
+    try {
+      await expect(
+        seating.apply(ORGANIZER, eventId, {
+          sessionIds: [sessionId],
+          action: 'OPEN',
+          target: { everything: true },
+        }),
+      ).rejects.toThrow(/cancelled/);
+      /* Reading it is still fine. */
+      await expect(seating.summary(ORGANIZER, eventId, sessionId)).resolves.toBeTruthy();
+    } finally {
+      await db.eventSession.update({ where: { id: sessionId }, data: { status: before.status } });
+    }
   });
 
   maybe('a date from another event is refused', async () => {

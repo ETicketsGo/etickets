@@ -11,6 +11,7 @@ import {
   type ReserveContext,
   type TicketIssueSpec,
 } from './inventory-strategy.interface';
+import { freeSeatSet } from '../shows/free-seat';
 
 /**
  * Seat-based inventory for movies (and any reserved-seating experience). The
@@ -227,7 +228,7 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
   async release(tx: Prisma.TransactionClient, ctx: ReserveContext): Promise<void> {
     await tx.$executeRaw`
       UPDATE "ShowSeat"
-      SET "status" = 'AVAILABLE', "holdBookingId" = NULL, "holdExpiresAt" = NULL, "updatedAt" = NOW()
+      SET ${freeSeatSet()}
       WHERE "holdBookingId" = ${ctx.bookingId} AND "status" = 'HELD'
     `;
     const zoneTicketTypes = tx.ticketType
@@ -271,7 +272,7 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
     if (seatIds.length > 0) {
       await tx.$executeRaw`
         UPDATE "ShowSeat"
-        SET "status" = 'AVAILABLE', "holdBookingId" = NULL, "holdExpiresAt" = NULL, "updatedAt" = NOW()
+        SET ${freeSeatSet()}
         WHERE "eventSessionId" = ${ctx.eventSessionId}
           AND "seatId" IN (${Prisma.join(seatIds)})
           AND "status" = 'SOLD'

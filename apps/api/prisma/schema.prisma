@@ -1578,6 +1578,11 @@ model ShowSeat {
   // ── Operator override (null on an untouched seat) ──────────────────────────────
   /// Why this seat is BLOCKED. Always set together with status = 'BLOCKED'.
   overrideKind      SeatOverrideKind?
+  /// The event's own seating choice for this seat (CLOSED or HIDDEN), kept whatever the seat's
+  /// status. A sold or held seat cannot be closed under its buyer, so when it is next freed (a
+  /// checkout that lapses, a refund, a block lifted) it goes back to BLOCKED with this kind,
+  /// never on sale. Cleared when the organizer opens the seat for the event.
+  eventClosedKind   SeatOverrideKind?
   /// Free text from the operator. Required for every override: a block nobody can explain
   /// is a seat nobody dares release, and it stays dead for the run of the film.
   overrideReason    String?

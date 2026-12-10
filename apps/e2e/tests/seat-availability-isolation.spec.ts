@@ -1,9 +1,9 @@
 import { test, expect, type APIRequestContext } from '@playwright/test';
-import { API, apiLogin } from './helpers';
+import { API, NEW_ACCOUNT_PASSWORD, apiLogin } from './helpers';
 
 /**
  * Event seat availability must belong to the event's own organization. Another organizer
- * (organizer2, a different organization in the seed), a buyer and an anonymous caller can
+ * (made fresh, with its own organization), a buyer and an anonymous caller can
  * neither read nor change it, and a refused change leaves every seat as it was.
  * Opt-in: SEAT_AVAILABILITY=1, with QA_SEED_PASSWORD and API_URL.
  */
@@ -55,9 +55,22 @@ test.describe('event seat availability isolation', () => {
     request,
   }) => {
     const owner = await apiLogin(request, 'owner@eticketsgo.test', PW);
-    const other = await apiLogin(request, 'organizer2@eticketsgo.test', PW);
     const buyer = await apiLogin(request, 'customer1@eticketsgo.test', PW);
-    expect(owner.accessToken && other.accessToken && buyer.accessToken, 'seed logins').toBeTruthy();
+    expect(owner.accessToken && buyer.accessToken, 'seed logins').toBeTruthy();
+    // A second organizer with its own organization, made fresh so the check needs no seed.
+    const stamp = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+    const reg = await must(request, null, 'post', '/auth/register', {
+      email: `isolation_${stamp}@e2e.test`,
+      password: NEW_ACCOUNT_PASSWORD,
+      fullName: 'Isolation Check',
+    });
+    await must(request, reg, 'post', '/organizations', {
+      name: `Isolation Check ${stamp}`,
+      contactEmail: 'ops@example.test',
+    });
+    const other = await must(request, null, 'post', '/auth/refresh', {
+      refreshToken: reg.refreshToken,
+    });
 
     const orgs = await must(request, owner, 'get', '/organizations');
     const orgId = (Array.isArray(orgs) ? orgs : orgs.data)[0].id as string;
@@ -103,7 +116,7 @@ test.describe('event seat availability isolation', () => {
 
     const closeAll = { action: 'CLOSE', target: { everything: true }, sessionIds: [session.id] };
     for (const [who, tok] of [
-      ['organizer2', other],
+      ['another organizer', other],
       ['buyer', buyer],
       ['anonymous', null],
     ] as const) {
@@ -115,10 +128,10 @@ test.describe('event seat availability isolation', () => {
       expect(w.status, `${who} change must be refused, not crash`).toBeLessThan(500);
     }
 
-    // organizer2 cannot reach this session through its own event either.
+    // The other organizer really is a different organization.
     const theirs = await call(request, other, 'get', '/organizations');
     const theirOrg = (Array.isArray(theirs.body) ? theirs.body : theirs.body?.data)?.[0]?.id;
-    expect(theirOrg, 'organizer2 has its own organization').toBeTruthy();
+    expect(theirOrg, 'the other organizer has its own organization').toBeTruthy();
     expect(theirOrg).not.toBe(orgId);
 
     const after = await must(request, owner, 'get', read);

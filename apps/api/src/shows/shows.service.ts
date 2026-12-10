@@ -65,6 +65,7 @@ import {
   spaceVenueName,
 } from '../spaces/space-owner';
 import { isPublicOrganizer } from '../organizations/public-organizer';
+import { RESTRICTED_VIEW_REASON } from './seat-overrides';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -411,7 +412,7 @@ function initialShowSeat(sessionId: string, seat: { id: string; kind: string }) 
       seatId: seat.id,
       status: 'BLOCKED',
       overrideKind: 'CLOSED' as const,
-      overrideReason: 'Restricted view: not on sale until it is opened for this event.',
+      overrideReason: RESTRICTED_VIEW_REASON,
       overrideAt: new Date(),
     };
   }
@@ -3234,7 +3235,9 @@ export class ShowsService {
       seats behind the stage hidden simply has no seats behind the stage.
     */
     const hidden = new Set(
-      session.showSeats.filter((ss) => ss.overrideKind === 'HIDDEN').map((ss) => ss.seatId),
+      session.showSeats
+        .filter((ss) => ss.overrideKind === 'HIDDEN' || ss.eventClosedKind === 'HIDDEN')
+        .map((ss) => ss.seatId),
     );
     const shown = (seat: { id: string; kind: string }) =>
       seat.kind !== 'GAP' && !hidden.has(seat.id);
@@ -3330,6 +3333,7 @@ export class ShowsService {
        WHERE ss."eventSessionId" = ${sessionId}
          AND s."kind" <> 'GAP'
          AND ss."overrideKind" IS DISTINCT FROM 'HIDDEN'
+         AND ss."eventClosedKind" IS DISTINCT FROM 'HIDDEN'
        GROUP BY 1, 2, 3
     `;
 

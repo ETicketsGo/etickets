@@ -233,3 +233,8 @@ export const OVERRIDE_LABEL: Record<OverrideKind, string> = {
 export function reducesSellableCapacity(_kind: OverrideKind): boolean {
   return true;
 }
+
+/** Why a restricted-view seat is closed when its session is made. */
+export const RESTRICTED_VIEW_REASON =
+  'Restricted view: not on sale until it is opened for this event.';
+
