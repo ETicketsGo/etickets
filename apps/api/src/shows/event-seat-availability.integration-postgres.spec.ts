@@ -449,34 +449,41 @@ describe('integration-real-postgres: event seat availability', () => {
     ).rejects.toThrow('Forbidden');
   });
 
-  maybe('a box is held whole: part of it is refused, a house seat in it is not required', async () => {
-    await seating.apply(ORGANIZER, eventId, {
-      action: 'OPEN',
-      target: { everything: true, restrictedView: true },
-    });
-    await db.seatSection.updateMany({
-      where: { name: 'Backstage', seatMap: { screenId } },
-      data: { soldWhole: true, arrangement: 'BOXES' },
-    });
-    const box = await Promise.all(['1', '2', '3', '4'].map((n) => showSeat('Backstage', 'A', n)));
-    const ids = box.map((b) => b!.seatId);
-    await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 2))).rejects.toThrow(
-      /Backstage A is a box sold as a whole. Choose all 4/,
-    );
-    await expect(assertWholeRows(db as never, sessionId, ids)).resolves.toBeUndefined();
+  maybe(
+    'a box is held whole: part of it is refused, a house seat in it is not required',
+    async () => {
+      await seating.apply(ORGANIZER, eventId, {
+        action: 'OPEN',
+        target: { everything: true, restrictedView: true },
+      });
+      await db.seatSection.updateMany({
+        where: { name: 'Backstage', seatMap: { screenId } },
+        data: { soldWhole: true, arrangement: 'BOXES' },
+      });
+      const box = await Promise.all(['1', '2', '3', '4'].map((n) => showSeat('Backstage', 'A', n)));
+      const ids = box.map((b) => b!.seatId);
+      await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 2))).rejects.toThrow(
+        /Backstage A is a box sold as a whole. Choose all 4/,
+      );
+      await expect(assertWholeRows(db as never, sessionId, ids)).resolves.toBeUndefined();
 
-    /* Seat 4 kept back by the house: the box is the 3 open seats. */
-    await db.showSeat.update({
-      where: { id: box[3]!.id },
-      data: { status: 'BLOCKED', overrideKind: 'HOUSE' },
-    });
-    await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 3))).resolves.toBeUndefined();
-    /* Ordinary blocks are untouched by the rule. */
-    const north = (await showSeat('North', 'B', '1'))!;
-    await expect(assertWholeRows(db as never, sessionId, [north.seatId])).resolves.toBeUndefined();
-    await db.showSeat.update({
-      where: { id: box[3]!.id },
-      data: { status: 'AVAILABLE', overrideKind: null },
-    });
-  });
+      /* Seat 4 kept back by the house: the box is the 3 open seats. */
+      await db.showSeat.update({
+        where: { id: box[3]!.id },
+        data: { status: 'BLOCKED', overrideKind: 'HOUSE' },
+      });
+      await expect(
+        assertWholeRows(db as never, sessionId, ids.slice(0, 3)),
+      ).resolves.toBeUndefined();
+      /* Ordinary blocks are untouched by the rule. */
+      const north = (await showSeat('North', 'B', '1'))!;
+      await expect(
+        assertWholeRows(db as never, sessionId, [north.seatId]),
+      ).resolves.toBeUndefined();
+      await db.showSeat.update({
+        where: { id: box[3]!.id },
+        data: { status: 'AVAILABLE', overrideKind: null },
+      });
+    },
+  );
 });
