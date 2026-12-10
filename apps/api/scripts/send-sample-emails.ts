@@ -80,6 +80,14 @@ export function parseArgs(argv: string[]): SampleArgs {
   return { dir, to, send };
 }
 
+/** Samples whose .html or .txt is not in the preview directory. Any at all stops the run. */
+export function missingSamples(dir: string, set: readonly string[] = SAMPLE_SET): string[] {
+  return set.filter(
+    (n) =>
+      !fs.existsSync(path.join(dir, `${n}.html`)) || !fs.existsSync(path.join(dir, `${n}.txt`)),
+  );
+}
+
 /** The only environments a sample may be sent from. */
 const SAMPLE_ENVS = new Set(['LOCAL', 'DEV', 'QA', 'UAT']);
 
@@ -118,12 +126,15 @@ async function main() {
     process.exit(1);
   }
   const dir = path.resolve(args.dir);
-  const samples = SAMPLE_SET.filter((n) => {
-    const ok =
-      fs.existsSync(path.join(dir, `${n}.html`)) && fs.existsSync(path.join(dir, `${n}.txt`));
-    if (!ok) console.warn(`skip ${n}: not in ${dir} (run npm run email:preview first)`);
-    return ok;
-  });
+  // A partial set is not the certification set: refuse rather than send fewer than all of it.
+  const missing = missingSamples(dir);
+  if (missing.length) {
+    console.error(
+      `Refusing: ${missing.length} sample(s) not in ${dir} (run npm run email:preview first): ${missing.join(', ')}`,
+    );
+    process.exit(1);
+  }
+  const samples = SAMPLE_SET;
   const transport = selectEmailTransport(new ConfigService(process.env));
   console.log(
     `${args.send ? 'Sending' : 'Dry run:'} ${samples.length} samples to ${args.to.join(', ')} via ${transport.name}`,
