@@ -17,6 +17,7 @@ const block = (over: Partial<VenueSectionSummary>): VenueSectionSummary => ({
     [0, 0],
     [100, 0],
     [100, 100],
+    [0, 100],
   ],
   labelX: 50,
   labelY: 50,
@@ -48,30 +49,30 @@ describe('VenueMap block colours', () => {
       block({}),
       block({ id: 'b', name: 'Rear 1', colorHex: '#FDE68A', categoryName: 'Standard' }),
     ]);
-    expect(html).toContain('fill="#B45309"');
-    expect(html).toContain('fill="#FDE68A"');
+    expect(html).toContain('fill="#c3753a"');
+    expect(html).toContain('fill="#fdeba1"');
     expect(html).toMatch(/Premium[\s\S]*Standard/);
   });
 
-  it('writes white on a dark category colour and black on a light one', () => {
+  it('picks the text colour that reads on each softened category colour', () => {
     const html = render([
       block({}),
       block({ id: 'b', name: 'Rear 1', colorHex: '#FDE68A', categoryName: 'Standard' }),
     ]);
-    expect(html).toMatch(/fill="#FFFFFF"[^>]*>Front 1</);
+    expect(html).toMatch(/fill="#000000"[^>]*>Front 1</);
     expect(html).toMatch(/fill="#000000"[^>]*>Rear 1</);
   });
 
   it('keeps the colour of an almost-full block, striped, and says so in words', () => {
     const html = render([block({ availableCount: 2 })]);
-    expect(html).toContain('fill="#B45309"');
-    expect(html).toMatch(/url\(#[^)]*-few-light\)/);
+    expect(html).toContain('fill="#c3753a"');
+    expect(html).toMatch(/url\(#[^)]*-few-dark\)/);
     expect(html).toContain('Almost full');
   });
 
   it('greys a sold-out block and says so', () => {
     const html = render([block({ availableCount: 0 })]);
-    expect(html).not.toContain('fill="#B45309"');
+    expect(html).not.toContain('fill="#c3753a"');
     expect(html).toContain('Sold out');
   });
 
@@ -137,5 +138,11 @@ describe('VenueMap on a phone', () => {
     expect(editor).toContain('Drag a block to move it');
     const buyer = render([block({})]);
     expect(buyer).not.toMatch(/data-section-id="a"[^>]*touch-action:none/);
+  });
+
+  it('says "Not available" on a block the organizer closed', () => {
+    const html = render([block({ state: 'CLOSED' })]);
+    expect(html).toContain('Not available');
+    expect(html).toContain('aria-label="Front 1, not available"');
   });
 });
