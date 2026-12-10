@@ -5,6 +5,7 @@ import {
   barParts,
   extrasLine,
   restrictedMessage,
+  partSoldNote,
   resultMessage,
   seatedDates,
   summaryItems,
@@ -22,6 +23,7 @@ const base: SeatCounts = {
   restrictedView: 0,
   restrictedViewOnSale: 0,
   accessible: 0,
+  partSoldUnits: 0,
 };
 const c = (o: Partial<SeatCounts>): SeatCounts => ({ ...base, ...o });
 const res = (
@@ -129,5 +131,16 @@ describe('bar and dates', () => {
       { id: 'e', screenId: 'x', startsAt: '2026-12-11T10:00:00Z', status: 'SCHEDULED' },
     ];
     expect(seatedDates(s, now).map((x) => x.id)).toEqual(['e', 'a']);
+  });
+});
+
+describe('the part-sold line', () => {
+  it('says nothing when no unit is part sold', () => {
+    expect(partSoldNote(0)).toBeNull();
+    expect(partSoldNote(undefined)).toBeNull();
+  });
+  it('says how many seats are not on sale because of it', () => {
+    expect(partSoldNote(6)).toBe('6 seats are in part-sold boxes and not on sale.');
+    expect(partSoldNote(1)).toBe('1 seat is in part-sold boxes and not on sale.');
   });
 });

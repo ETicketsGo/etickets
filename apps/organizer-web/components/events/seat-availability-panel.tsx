@@ -32,6 +32,7 @@ import {
   visibleBlocks,
   type BlockFilter,
   extrasLine,
+  partSoldNote,
   restrictedMessage,
   resultMessage,
   seatedDates,
@@ -199,6 +200,11 @@ export function SeatAvailabilityPanel({
               ))}
             </dl>
             {extras ? <p className="text-brand-meta text-text-muted">Includes {extras}.</p> : null}
+            {partSoldNote(t.partSoldUnits) ? (
+              <p className="text-brand-meta text-text-muted" data-testid="avail-part-sold">
+                {partSoldNote(t.partSoldUnits)}
+              </p>
+            ) : null}
 
             {t.restrictedView > 0 ? (
               <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-4">

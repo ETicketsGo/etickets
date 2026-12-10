@@ -6,6 +6,7 @@ import {
   seatInDirection,
   strandedSeats,
   wholeUnitName,
+  wholeUnitSeats,
   wholeUnitOpen,
   type SelectableSeat,
 } from './seat-selection';
@@ -212,11 +213,13 @@ describe('seats sold whole (boxes, tables)', () => {
     expect(result.limitReached).toBe(false);
   });
 
-  it('sells the rest of a box when one seat is already sold (the server rule)', () => {
+  it('does not sell a part-sold box: a unit with any sold seat is off sale', () => {
     const partly = box('B', '..x...');
-    expect(wholeUnitOpen(partly)).toBe(true);
+    expect(wholeUnitSeats(partly)).toEqual([]);
+    expect(wholeUnitOpen(partly)).toBe(false);
     const result = applySeatTap({ selected: [], row: partly, seatId: 'B1', quantity: null });
-    expect(result.selected.sort()).toEqual(['B1', 'B2', 'B4', 'B5', 'B6']);
+    expect(result.selected).toEqual([]);
+    expect(result.limitReached).toBe(false);
   });
 
   it('ignores the ticket count: a box is always all of its seats', () => {

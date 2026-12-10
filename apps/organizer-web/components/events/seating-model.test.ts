@@ -72,7 +72,14 @@ describe('sessionSeating', () => {
     const s = sessionSeating({
       session: session({
         ticketTypes: [type('Stand', 13776, 0, 0)],
-        seatCounts: { physical: 13776, sellable: 12090, sold: 90, held: 10, available: 11990 },
+        seatCounts: {
+          physical: 13776,
+          sellable: 12090,
+          sold: 90,
+          held: 10,
+          available: 11990,
+          partSoldUnits: 0,
+        },
       }),
       space,
       layout: v3,

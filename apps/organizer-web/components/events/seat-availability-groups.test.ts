@@ -14,6 +14,7 @@ const c = (over: Partial<SeatCounts>): SeatCounts => ({
   restrictedView: 0,
   restrictedViewOnSale: 0,
   accessible: 0,
+  partSoldUnits: 0,
   ...over,
 });
 const b = (name: string, tier: string | null, over: Partial<SeatCounts> = {}) => ({

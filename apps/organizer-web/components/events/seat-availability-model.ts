@@ -192,3 +192,13 @@ export function visibleBlocks<B extends Block>(
   const q = query.trim().toLowerCase();
   return blocks.filter((b) => (!q || b.name.toLowerCase().includes(q)) && blockMatches(b, filter));
 }
+
+/**
+ * The one line about boxes, tables and booths that cannot be sold because one of their seats is
+ * already sold: their free seats are not on sale, and a count that left them out would puzzle.
+ * Nothing when there are none.
+ */
+export function partSoldNote(seats: number | undefined): string | null {
+  if (!seats || seats <= 0) return null;
+  return `${seats === 1 ? '1 seat is' : `${seats} seats are`} in part-sold boxes and not on sale.`;
+}

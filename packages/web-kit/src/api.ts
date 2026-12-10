@@ -6305,6 +6305,8 @@ export interface EventSession {
     sold: number;
     held: number;
     available: number;
+    /** Seats in part-sold boxes, tables or booths: free, but not on sale. */
+    partSoldUnits: number;
   } | null;
 }
 export interface CounterSaleBody {
@@ -10290,6 +10292,8 @@ export interface SeatCounts {
   restrictedViewOnSale: number;
   /** Wheelchair spaces and their companion seats. */
   accessible: number;
+  /** Seats in boxes, tables or booths that are not on sale because one of their seats is sold. */
+  partSoldUnits: number;
 }
 
 export interface EventSeatAvailability {

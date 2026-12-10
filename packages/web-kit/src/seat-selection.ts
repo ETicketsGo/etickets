@@ -129,16 +129,17 @@ export function applySeatTap(args: {
  * A unit with one seat already taken cannot be split, so its other seats show as unavailable.
  */
 /**
- * The seats that make up a unit: every seat of the row except gaps, seats kept off sale
- * (BLOCKED: a house seat, a seat closed for the event) and seats already sold (one refunded
- * out of a sold box). The same rule the server applies when the seats are held
- * (apps/api/src/inventory/whole-rows.ts). A seat in somebody's checkout stays part of the
- * unit, so a box is never split between two buyers.
+ * The seats that make up a unit: every seat of the row except gaps and seats kept off sale
+ * (BLOCKED: a house seat, a seat closed for the event). The same rule the server applies when
+ * the seats are held (apps/api/src/inventory/whole-rows.ts). A seat in somebody's checkout stays
+ * part of the unit, so a box is never split between two buyers.
+ *
+ * A unit with any SOLD seat (one refunded out of a sold box, say) is not on sale at all: it has
+ * no selectable seats, and the server reports its free seats as BLOCKED.
  */
 export function wholeUnitSeats<T extends SelectableSeat>(row: readonly T[]): T[] {
-  return row.filter(
-    (seat) => seat.kind !== 'GAP' && seat.status !== 'BLOCKED' && seat.status !== 'SOLD',
-  );
+  if (row.some((seat) => seat.kind !== 'GAP' && seat.status === 'SOLD')) return [];
+  return row.filter((seat) => seat.kind !== 'GAP' && seat.status !== 'BLOCKED');
 }
 
 export function wholeUnitOpen(row: readonly SelectableSeat[]): boolean {
