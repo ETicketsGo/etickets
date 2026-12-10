@@ -298,6 +298,9 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
 
     const panel = page.getByTestId('quick-seating');
     await expect(panel).toBeVisible();
+    // A venue called a theatre opens as one; this test builds rows facing a stage.
+    await expect(page.getByTestId('room-shape-PROSCENIUM')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('room-shape-ROWS').click();
     // The capacity typed on the venue is the first answer.
     await expect(page.locator('#qs-seats')).toHaveValue('1000');
     await page.getByRole('button', { name: 'Add a price level' }).click();
@@ -338,6 +341,86 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
       ['Standard', 50_000],
     ]);
     expect(types.reduce((n, t) => n + t.quantityTotal, 0)).toBe(1000);
+  });
+
+  test('6: a stadium is set up as a stadium, and an area left off sale is closed for the event', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now();
+    const shots = process.env.SEATING_REVIEW_DIR;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${ORGANIZER}/organizer/events/new`, { waitUntil: 'networkidle' });
+    await page.getByRole('radio', { name: 'Concert or live music' }).check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Event title').fill(`Stadium Seating ${stamp}`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('radio', { name: 'New venue' }).click();
+    await page.locator('#vname').fill(`Shape Check Stadium ${stamp}`);
+    await page.locator('#vcity').fill('Boise');
+    await page.locator('#vcap').fill('1500');
+    const start = page
+      .getByRole('group', { name: 'Performance 1' })
+      .getByRole('group', { name: 'Starts at' });
+    await start.getByLabel('Date').fill(dayAfter(150));
+    await start.getByLabel('Time').selectOption('18:00');
+    await page.getByRole('button', { name: '+2h' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('radio', { name: 'Reserved seating' }).check();
+
+    // Every shape is offered, and the stadium's own name picked Stadium.
+    const shapes = page.getByTestId('room-shapes');
+    for (const key of ['ROWS', 'PROSCENIUM', 'AUDITORIUM', 'ARENA', 'STADIUM', 'IN_THE_ROUND'])
+      await expect(shapes.getByTestId(`room-shape-${key}`)).toBeVisible();
+    await expect(page.getByTestId('room-shape-STADIUM')).toHaveAttribute('aria-checked', 'true');
+    const setup = page.getByTestId('template-seating');
+    await expect(setup).toBeVisible({ timeout: 20_000 });
+
+    // Leave the first area off sale, from the list (the map does the same with a click).
+    const areas = page.getByTestId('area-list');
+    const first = areas.getByRole('checkbox').first();
+    const areaName = (await first.locator('xpath=..').innerText()).trim();
+    await first.uncheck();
+    await expect(page.getByTestId(`area-${areaName}`)).toHaveAttribute('data-on-sale', 'false');
+    const prices = setup.locator('input[id^="ts-price-"]');
+    for (let i = 0; i < (await prices.count()); i++)
+      await prices.nth(i).fill(String(500 + i * 100));
+    if (shots) await page.screenshot({ path: `${shots}/stadium-setup-1440.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (shots) await page.screenshot({ path: `${shots}/stadium-setup-390.png`, fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.getByRole('button', { name: 'Create seating' }).click();
+    await expect(page.getByTestId('quick-seating')).toHaveCount(0, { timeout: 60_000 });
+    await expect(page.getByLabel('Seat map')).not.toHaveValue('');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Create draft event' }).click();
+    await expect(page).toHaveURL(/\/organizer\/events\/(?!new$)[^/]+$/, { timeout: 60_000 });
+
+    // The area is closed on the event's date; every other area is on sale.
+    const auth = { Authorization: `Bearer ${tokens.accessToken}` };
+    const eventId = page.url().split('/').pop()!;
+    const detail = await (await request.get(`${API}/events/${eventId}`, { headers: auth })).json();
+    const sessionId = detail.sessions[0].id as string;
+    const res = await request.get(
+      `${API}/events/${eventId}/seat-availability?sessionId=${sessionId}`,
+      { headers: auth },
+    );
+    const availability = await res.json();
+    expect(res.ok(), JSON.stringify(availability).slice(0, 300)).toBe(true);
+    const sections = availability.sections as {
+      name: string;
+      physical: number;
+      onSale: number;
+      closed: number;
+    }[];
+    const left = sections.find((s) => s.name === areaName)!;
+    expect(left.physical).toBeGreaterThan(0);
+    expect(left).toMatchObject({ onSale: 0, closed: left.physical });
+    expect(sections.filter((s) => s.name !== areaName).every((s) => s.closed === 0)).toBe(true);
+    expect(availability.totals.onSale).toBe(availability.totals.physical - left.physical);
   });
 
   test('5: New space reuses the venue, and the empty space sets up its seats in one box', async ({

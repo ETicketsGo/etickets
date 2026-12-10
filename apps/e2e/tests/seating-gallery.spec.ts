@@ -747,6 +747,8 @@ async function quickOnSpacePage(
   await page.goto(`${ORGANIZER}/organizer/spaces/${spaceId}`, { waitUntil: 'networkidle' });
   const panel = page.getByTestId('quick-seating');
   await expect(panel).toBeVisible({ timeout: 30_000 });
+  // These cards build rows; a space named like an arena would otherwise open as one.
+  await page.getByTestId('room-shape-ROWS').click();
   await fill(page);
   const caption = ((await panel.locator('figcaption').textContent()) ?? '').trim();
   card.notes.push(`Preview said: ${caption}`);

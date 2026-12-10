@@ -11,7 +11,7 @@ const theaterOps = {
 };
 vi.mock('@eticketsgo/web-kit', () => ({ api: { theaterOps } }));
 
-const { guessRoomShape, withCategoryPrices } = await import('./room-shape');
+const { fitLabel, guessRoomShape, withCategoryPrices } = await import('./room-shape');
 const { publishTemplateSeating } = await import('./quick-seating-save');
 
 const doc = (): LayoutDocument =>
@@ -122,5 +122,23 @@ describe('publishTemplateSeating', () => {
     theaterOps.layouts.mockResolvedValue([{ id: 'p', status: 'PUBLISHED' }]);
     expect(await publishTemplateSeating('space1', choice, { current: null })).toBe(false);
     expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
+  });
+});
+
+describe('fitLabel', () => {
+  const block = (w: number, h: number): [number, number][] => [
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h],
+  ];
+  it('writes the whole name where it fits', () => {
+    expect(fitLabel('West 1', block(200, 60))?.text).toBe('West 1');
+  });
+  it('shortens it in a narrow stand rather than spilling into the next one', () => {
+    expect(fitLabel('North 1', block(45, 60))?.text).toBe('N1');
+  });
+  it('leaves a block too small for even the short name unlabelled', () => {
+    expect(fitLabel('North 1', block(12, 12))).toBeNull();
   });
 });

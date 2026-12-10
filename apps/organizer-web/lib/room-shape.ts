@@ -1,5 +1,5 @@
 import type { LayoutDocument } from '@eticketsgo/shared-types';
-import type { LayoutTemplateOutline, VenueTemplateKey } from '@eticketsgo/web-kit';
+import type { LayoutTemplateOutline, VenuePoint, VenueTemplateKey } from '@eticketsgo/web-kit';
 
 /**
  * The shape of the room, chosen first when seats are set up in the event wizard or on a space.
@@ -74,4 +74,28 @@ export function withCategoryPrices(
       return price === undefined ? c : { ...c, priceMinor: price, priceSuggested: false };
     }),
   };
+}
+
+/**
+ * A size at which an area's name fits inside its block, or null when even small text would spill
+ * into the next block (a stadium's narrow stands): the name is then in the tooltip and the list.
+ */
+export function fitLabel(name: string, shape: VenuePoint[]): { text: string; size: number } | null {
+  const xs = shape.map((p) => p[0]);
+  const ys = shape.map((p) => p[1]);
+  const width = Math.max(...xs) - Math.min(...xs);
+  const height = Math.max(...ys) - Math.min(...ys);
+  // Bold digits and capitals run about 0.6 of the font size wide; keep a margin either side.
+  const sizeFor = (text: string) =>
+    Math.min(22, (width * 0.85) / (text.length * 0.6), height * 0.6);
+  // "North 1" -> "N1", "NW corner" -> "NWc": the list and the tooltip still give the full name.
+  const short = name
+    .split(/\s+/)
+    .map((w) => (/^\d+$/.test(w) ? w : w.length <= 2 ? w : w[0]))
+    .join('');
+  for (const text of [name, short]) {
+    const size = sizeFor(text);
+    if (size >= 11) return { text, size };
+  }
+  return null;
 }

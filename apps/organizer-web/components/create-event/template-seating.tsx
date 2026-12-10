@@ -2,7 +2,7 @@
 
 import type { LayoutTemplateFitMode, LayoutTemplateOutline, VenuePoint } from '@eticketsgo/web-kit';
 import { Button, Input } from '@eticketsgo/web-kit';
-import { templateCategories } from '@/lib/room-shape';
+import { fitLabel, templateCategories } from '@/lib/room-shape';
 import { LayoutSizeChoice } from '../layout-size-choice';
 
 /**
@@ -99,6 +99,7 @@ export function TemplateSeating({
             const off = closed.has(s.name);
             const colour = colourOf(s.categoryName);
             const [cx, cy] = centre(s.shape);
+            const label = fitLabel(s.name, s.shape);
             return (
               <g
                 key={s.name}
@@ -118,15 +119,16 @@ export function TemplateSeating({
                   strokeWidth={4}
                   strokeDasharray={off ? '14 10' : undefined}
                 />
-                {outline.sections.length <= 40 ? (
+                {label ? (
                   <text
                     x={cx}
-                    y={cy + 8}
+                    y={cy + label.size * 0.35}
                     textAnchor="middle"
                     pointerEvents="none"
-                    className={`text-[22px] font-semibold ${off ? 'fill-text-muted' : 'fill-text-primary'}`}
+                    fontSize={label.size}
+                    className={`font-semibold ${off ? 'fill-text-muted' : 'fill-text-primary'}`}
                   >
-                    {s.name.length > 14 ? `${s.name.slice(0, 13)}.` : s.name}
+                    {label.text}
                   </text>
                 ) : null}
               </g>
