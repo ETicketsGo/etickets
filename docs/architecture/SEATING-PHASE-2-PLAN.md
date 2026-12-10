@@ -1,7 +1,20 @@
 # Seating phase 2: what the designer does not draw yet
 
-Status: plan, not started. Written 2026-12-10 alongside PR #760 (quick seating and event seat
-availability). This list is separate from the defects fixed in #760. Every item reuses the
+Status (2026-12-10, PR #760): data contract, booking rule and shared geometry BUILT; designer
+and buyer-map screens in progress. Written alongside PR #760 (quick seating and event seat
+availability).
+
+## Built in #760
+
+- Data: layout `landmarks`; section `curveDeg`, `arrangement` (ROWS, TABLES, BOXES, BOOTHS),
+  `soldWhole`; row `offsetHalf` (migration `20261210160000_layout_shapes_and_whole_rows`).
+  Saved, loaded, cloned and sent to buyers.
+- Booking: a block sold whole holds every open seat of a row or none
+  (`apps/api/src/inventory/whole-rows.ts`, inside the booking transaction; at most 20 seats a
+  unit, the per-line limit). The hold itself is unchanged, so no booking-engine ADR is needed:
+  boxes, tables and booths are rows sold whole.
+- Copy a layout to another space of the same organization (`clone` with `targetScreenId`).
+- One geometry for all drawings: `packages/web-kit/src/seat-geometry.ts`. This list is separate from the defects fixed in #760. Every item reuses the
 layout document (`packages/validation/src/seat-layout-document.ts`) and the designer
 (`apps/organizer-web/lib/layout-editor.ts`). No new seat model is needed.
 
