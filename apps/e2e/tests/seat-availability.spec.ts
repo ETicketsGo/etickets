@@ -174,6 +174,14 @@ test.describe('event seat availability', () => {
     expect(after.totals.onSale).toBe(before.totals.onSale - cornerSeats - hiddenSeats);
     await expect(page.getByTestId('avail-closed')).toHaveText(String(cornerSeats));
     await expect(page.getByTestId('avail-hidden')).toHaveText(String(hiddenSeats));
+    // The date card and the event header count from the same seats as the panel.
+    const detail = await must(request, owner, 'get', `/events/${event.id}`);
+    const counts = detail.sessions.find((x: any) => x.id === session.id).seatCounts;
+    expect(counts).toMatchObject({ sellable: after.totals.onSale, available: after.totals.onSale });
+    expect(counts.physical).toBe(before.totals.physical);
+    await expect(
+      page.getByText(`of ${after.totals.onSale.toLocaleString('en-IN')} seats on sale`).first(),
+    ).toBeVisible();
     await page.screenshot({ path: join(OUT, 'availability-changed-1280.png'), fullPage: true });
 
     // Find a block, and the state chips.
