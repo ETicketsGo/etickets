@@ -108,6 +108,8 @@ export function SeatAvailabilityPanel({
       );
       qc.invalidateQueries({ queryKey: ['seat-availability', eventId] });
       qc.invalidateQueries({ queryKey: ['live-seat-map'] });
+      // The date cards and the event header count from the same seats.
+      qc.invalidateQueries({ queryKey: ['event', eventId] });
     },
   });
   const busy = save.isPending;
