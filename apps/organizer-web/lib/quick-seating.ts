@@ -30,7 +30,7 @@ const ASPECT = 1.6;
 const AISLE_FROM = 12;
 
 /** One colour per level, front to back. Kind is also written out, never colour alone. */
-export const LEVEL_COLOURS = ['#7C3AED', '#2563EB', '#0D9488', '#D97706', '#DB2777', '#4B5563'];
+export const LEVEL_COLOURS = ['#7C3AED', '#0D9488', '#D97706', '#2563EB', '#DB2777', '#4B5563'];
 
 /** Names offered for N levels; the organizer can type anything. */
 export function suggestedLevelNames(count: number): string[] {

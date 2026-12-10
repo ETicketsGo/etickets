@@ -240,3 +240,103 @@ function dayAfter(n: number): string {
   const pad = (x: number) => String(x).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+test.describe('reserved seating at a venue that has no seat map yet', () => {
+  /*
+    -- THE COMPLAINT THIS ANSWERS -------------------------------------------------------------
+    "I am creating an event in a theatre with 1000 seats ... seat map took me to a new page."
+    Reserved seating was greyed out for a venue with no seat map, and the way to one was five
+    screens in another tab. Now the tickets step sets the seats up itself, and the count built
+    is the count asked for.
+  */
+  let tokens: Awaited<ReturnType<typeof apiLogin>>;
+  let organizationId: string;
+
+  test.beforeAll(async ({ request }) => {
+    // QA_SEED_PASSWORD lets the same journey run against the deployed QA.
+    tokens = await apiLogin(request, ORGANIZER_EMAIL, process.env.QA_SEED_PASSWORD || undefined);
+    const orgs = await (
+      await request.get(`${API}/organizations`, {
+        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      })
+    ).json();
+    organizationId = (Array.isArray(orgs) ? orgs : orgs.data)[0].id;
+  });
+
+  test.beforeEach(async ({ context }) => {
+    await seedBrowserAuth(context, tokens);
+    await context.addInitScript((id) => localStorage.setItem('etg_active_org', id), organizationId);
+  });
+
+  test('4: a new 1,000-seat theatre is seated without leaving the wizard', async ({
+    page,
+    request,
+  }) => {
+    const stamp = Date.now();
+    await page.goto(`${ORGANIZER}/organizer/events/new`, { waitUntil: 'networkidle' });
+    await page.getByRole('radio', { name: 'Concert or live music' }).check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Event title').fill(`Inline Seating ${stamp}`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await page.getByRole('radio', { name: 'New venue' }).click();
+    await page.locator('#vname').fill(`Inline Theatre ${stamp}`);
+    await page.locator('#vcity').fill('Boise');
+    await page.locator('#vcap').fill('1000');
+    const start = page
+      .getByRole('group', { name: 'Performance 1' })
+      .getByRole('group', { name: 'Starts at' });
+    await start.getByLabel('Date').fill(dayAfter(140));
+    await start.getByLabel('Time').selectOption('18:00');
+    await page.getByRole('button', { name: '+2h' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    // Offered, not greyed out, although this venue has no seat map yet.
+    const seated = page.getByRole('radio', { name: 'Reserved seating' });
+    await expect(seated).toBeEnabled();
+    await seated.check();
+
+    const panel = page.getByTestId('quick-seating');
+    await expect(panel).toBeVisible();
+    // The capacity typed on the venue is the first answer.
+    await expect(page.locator('#qs-seats')).toHaveValue('1000');
+    await page.getByRole('button', { name: 'Add a price level' }).click();
+    await expect(page.locator('#qs-name0')).toHaveValue('Premium');
+    await expect(page.locator('#qs-name1')).toHaveValue('Standard');
+    await page.locator('#qs-price0').fill('900');
+    await page.locator('#qs-price1').fill('500');
+    await expect(panel.locator('figcaption')).toContainText('25 rows of 40');
+    await expect(panel.locator('figcaption')).toContainText('1,000 seats');
+    await page.screenshot({ path: test.info().outputPath('seating-panel.png'), fullPage: true });
+
+    await page.getByRole('button', { name: 'Create seating' }).click();
+    await expect(panel).toHaveCount(0, { timeout: 30_000 });
+    // The new hall is chosen for the date: nothing left to pick.
+    await expect(page.getByLabel('Seat map')).not.toHaveValue('');
+    await page.screenshot({ path: test.info().outputPath('seating-done.png'), fullPage: true });
+
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Assigned seats: Main hall')).toBeVisible();
+    await page.getByRole('button', { name: 'Create draft event' }).click();
+    await expect(page).toHaveURL(/\/organizer\/events\/(?!new$)[^/]+$/, { timeout: 30_000 });
+
+    // What was written: two ticket types from the two levels, 1,000 seats between them.
+    const eventId = page.url().split('/').pop()!;
+    const res = await request.get(`${API}/events/${eventId}`, {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    });
+    const detail = await res.json();
+    expect(res.ok(), JSON.stringify(detail)).toBe(true);
+    const types = detail.sessions[0].ticketTypes as {
+      name: string;
+      priceMinor: number;
+      quantityTotal: number;
+    }[];
+    expect(types.map((t) => [t.name, t.priceMinor]).sort()).toEqual([
+      ['Premium', 90_000],
+      ['Standard', 50_000],
+    ]);
+    expect(types.reduce((n, t) => n + t.quantityTotal, 0)).toBe(1000);
+  });
+});

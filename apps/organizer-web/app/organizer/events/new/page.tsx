@@ -846,7 +846,7 @@ function NewEventWizard() {
         createdSpaceId.current = space.id;
       }
       const spaceId = createdSpaceId.current;
-      await api.shows.generateSeatMap(spaceId, quickSeatMapBody(plan, levels, hallName));
+      await api.shows.generateSeatMap(spaceId, quickSeatMapBody(plan, levels, 'Rows of seats'));
       // Made: the next "Create seating" is a new hall, not this one again.
       createdSpaceId.current = null;
       if (venueMode === 'new') {
