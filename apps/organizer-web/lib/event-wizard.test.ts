@@ -260,7 +260,10 @@ describe('tickets and pricing', () => {
 
   it('points at the seating box when the venue has no seat map yet', () => {
     expect(
-      validateStep('tickets', valid({ admission: 'seated', sessions: [seated], venueSeatMaps: [] })),
+      validateStep(
+        'tickets',
+        valid({ admission: 'seated', sessions: [seated], venueSeatMaps: [] }),
+      ),
     ).toEqual({
       admission: 'Set up the seats first: fill in the seating box below and press Create seating.',
     });
