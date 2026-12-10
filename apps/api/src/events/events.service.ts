@@ -1029,7 +1029,7 @@ export class EventsService {
       },
     });
     if (!row) return row;
-    const { images, sessions, ...rest } = row;
+    const { images, sessions = [], ...rest } = row;
     // Reserved dates: the seats are the truth, not the ticket counters (one query per event).
     const seatIds = sessions.filter((x) => x.screenId).map((x) => x.id);
     const seatCounts =
