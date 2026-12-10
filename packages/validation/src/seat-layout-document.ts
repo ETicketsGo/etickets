@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { SEAT_KIND_CODES } from '@eticketsgo/shared-types';
+import {
+  LANDMARK_KINDS,
+  ROW_OFFSET_MAX_HALVES,
+  SEAT_KIND_CODES,
+  SECTION_ARRANGEMENTS,
+  WHOLE_ROW_MAX_SEATS,
+} from '@eticketsgo/shared-types';
 
 /**
  * Save a DRAFT seat layout from the editor, whole.
@@ -55,11 +61,20 @@ export const saveLayoutDocumentSchema = z
           labelY: z.number().int().nullable().optional(),
           tier: z.string().trim().max(40).nullable().optional(),
           rotationDeg: z.number().int().min(-360).max(360).optional(),
+          curveDeg: z.number().int().min(0).max(180).optional(),
+          arrangement: z.enum(SECTION_ARRANGEMENTS).optional(),
+          soldWhole: z.boolean().optional(),
           rows: z
             .array(
               z.object({
                 label: z.string().trim().min(1, 'Every row needs a label.').max(8),
                 kinds: rowKinds,
+                offsetHalf: z
+                  .number()
+                  .int()
+                  .min(-ROW_OFFSET_MAX_HALVES)
+                  .max(ROW_OFFSET_MAX_HALVES)
+                  .optional(),
                 labels: z.array(z.string().trim().min(1).max(8)).max(200).optional(),
                 firstCol: z.number().int().min(0).max(1000).optional(),
                 categoryKey: z.string().trim().min(1).max(60).optional(),
@@ -84,6 +99,18 @@ export const saveLayoutDocumentSchema = z
         }),
       )
       .max(50)
+      .default([]),
+    landmarks: z
+      .array(
+        z.object({
+          kind: z.enum(LANDMARK_KINDS),
+          label: z.string().trim().min(1, 'Give every landmark a name.').max(40),
+          shape: z.array(point).min(2).max(200),
+          labelX: z.number().int().nullable().optional(),
+          labelY: z.number().int().nullable().optional(),
+        }),
+      )
+      .max(100)
       .default([]),
   })
   .superRefine((doc, ctx) => {
@@ -129,6 +156,15 @@ export const saveLayoutDocumentSchema = z
           issue(`Section ${s.name} has two rows called ${r.label}.`, [...at, 'label']);
         }
         rowLabels.add(r.label);
+        if (s.soldWhole) {
+          const seats = [...r.kinds].filter((k) => k !== 'G').length;
+          if (seats > WHOLE_ROW_MAX_SEATS) {
+            issue(
+              `Row ${r.label} of ${s.name} is sold whole but has ${seats} seats. A box or table can hold at most ${WHOLE_ROW_MAX_SEATS}.`,
+              [...at, 'kinds'],
+            );
+          }
+        }
         if (r.labels) {
           if (r.labels.length !== r.kinds.length) {
             issue(`Row ${r.label} of ${s.name} has a seat number missing.`, [...at, 'labels']);

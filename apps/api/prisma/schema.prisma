@@ -1431,6 +1431,11 @@ model SeatMap {
   /// What to call it on the map: "SCREEN", "STAGE", "PITCH". Null falls back to focalPoint.
   focalLabel String?
 
+  /// Things on the plan that are not sold: entrances, exits, walkways, stairs, the stage, bars,
+  /// toilets. [{ kind, label, shape: [[x, y], ...], labelX?, labelY? }] in the same 0-1000
+  /// square as section shapes. Drawn for buyers and organizers; never a seat, never counted.
+  landmarks Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1515,6 +1520,18 @@ model SeatSection {
   /// the stage instead of the top of the screen.
   rotationDeg Int @default(0)
 
+  /// How far the rows bend, in degrees of arc across the block (0 = straight rows). Drawing
+  /// only: a curved row is the same seats in the same order.
+  curveDeg Int @default(0)
+
+  /// How the block is drawn: ROWS, TABLES (each row is a table, seats around it), BOXES or
+  /// BOOTHS (each row is one box or booth). Free text checked by validation.
+  arrangement String @default("ROWS")
+
+  /// Each row is sold as one unit (a box, a table, a booth): a buyer takes every open seat of
+  /// the row or none. Enforced when the seats are held, not only on the seat map.
+  soldWhole Boolean @default(false)
+
   rows SeatRow[]
 
   @@index([seatMapId])
@@ -1526,6 +1543,10 @@ model SeatRow {
   section   SeatSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   label     String // "A", "B", ...
   sortOrder Int         @default(0)
+
+  /// Sideways shift of the whole row in half seats (staggered rows: 1 = half a seat right).
+  /// Drawing only; seat identity and numbering do not change.
+  offsetHalf Int @default(0)
 
   seats Seat[]
 

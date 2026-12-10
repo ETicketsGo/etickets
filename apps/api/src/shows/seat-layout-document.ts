@@ -12,13 +12,18 @@ import {
   seatKindCode,
   seatKindFromCode,
   seatLabelAt,
+  LANDMARK_KINDS,
+  SECTION_ARRANGEMENTS,
   type LayoutDocument,
+  type LayoutDocumentLandmark,
   type LayoutDocumentRow,
+  type SectionArrangement,
 } from '@eticketsgo/shared-types';
 import type { SaveLayoutDocumentInput } from '@eticketsgo/validation';
 
 export interface StoredLayout {
   name: string | null;
+  landmarks?: unknown;
   categories: {
     id: string;
     name: string;
@@ -34,8 +39,12 @@ export interface StoredLayout {
     labelY: number | null;
     tier: string | null;
     rotationDeg: number;
+    curveDeg?: number;
+    arrangement?: string;
+    soldWhole?: boolean;
     rows: {
       label: string;
+      offsetHalf?: number;
       seats: { label: string; colIndex: number; kind: string; seatCategoryId: string }[];
     }[];
   }[];
@@ -54,6 +63,37 @@ const asShape = (shape: unknown): [number, number][] | null =>
   shape.every((p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number'))
     ? (shape as [number, number][])
     : null;
+
+/** Stored landmarks, keeping only well-formed ones: the column is JSON and never trusted. */
+export function asLandmarks(value: unknown): LayoutDocumentLandmark[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((l) => {
+    const kind = (l as { kind?: unknown })?.kind;
+    const label = (l as { label?: unknown })?.label;
+    const shape = asShape((l as { shape?: unknown })?.shape);
+    if (
+      !(LANDMARK_KINDS as readonly unknown[]).includes(kind) ||
+      typeof label !== 'string' ||
+      !shape
+    )
+      return [];
+    const num = (v: unknown) => (typeof v === 'number' ? v : null);
+    return [
+      {
+        kind: kind as LayoutDocumentLandmark['kind'],
+        label,
+        shape,
+        labelX: num((l as { labelX?: unknown }).labelX),
+        labelY: num((l as { labelY?: unknown }).labelY),
+      },
+    ];
+  });
+}
+
+export const asArrangement = (value: unknown): SectionArrangement =>
+  (SECTION_ARRANGEMENTS as readonly unknown[]).includes(value)
+    ? (value as SectionArrangement)
+    : 'ROWS';
 
 /** The value that occurs most often, or the fallback when there are none. */
 function mostCommon(values: string[], fallback: string): string {
@@ -104,9 +144,15 @@ export function toLayoutDocument(layout: StoredLayout): LayoutDocument {
         labelY: section.labelY,
         tier: section.tier,
         rotationDeg: section.rotationDeg,
+        ...(section.curveDeg ? { curveDeg: section.curveDeg } : {}),
+        ...(asArrangement(section.arrangement) !== 'ROWS'
+          ? { arrangement: asArrangement(section.arrangement) }
+          : {}),
+        ...(section.soldWhole ? { soldWhole: true } : {}),
         rows: section.rows.map((row): LayoutDocumentRow => {
           const seats = [...row.seats].sort((a, b) => a.colIndex - b.colIndex);
-          if (seats.length === 0) return { label: row.label, kinds: SEAT_KIND_CODE.GAP };
+          const shift = row.offsetHalf ? { offsetHalf: row.offsetHalf } : {};
+          if (seats.length === 0) return { label: row.label, kinds: SEAT_KIND_CODE.GAP, ...shift };
           const firstCol = seats[0].colIndex;
           const width = seats[seats.length - 1].colIndex - firstCol + 1;
           const byCol = new Map(seats.map((s) => [s.colIndex, s]));
@@ -134,7 +180,7 @@ export function toLayoutDocument(layout: StoredLayout): LayoutDocument {
               defaultLabels = false;
             }
           }
-          const out: LayoutDocumentRow = { label: row.label, kinds, firstCol };
+          const out: LayoutDocumentRow = { label: row.label, kinds, firstCol, ...shift };
           if (!defaultLabels) out.labels = labels;
           const distinct = new Set(cats);
           if (distinct.size === 1) {
@@ -155,6 +201,7 @@ export function toLayoutDocument(layout: StoredLayout): LayoutDocument {
       labelX: z.labelX,
       labelY: z.labelY,
     })),
+    landmarks: asLandmarks(layout.landmarks),
   };
 }
 
@@ -173,7 +220,13 @@ export async function writeLayoutDocument(
   layoutId: string,
   doc: SaveLayoutDocumentInput,
 ): Promise<void> {
-  await tx.seatMap.update({ where: { id: layoutId }, data: { name: doc.name } });
+  await tx.seatMap.update({
+    where: { id: layoutId },
+    data: {
+      name: doc.name,
+      landmarks: (doc.landmarks ?? []) as unknown as Prisma.InputJsonValue,
+    },
+  });
 
   const categories = await tx.seatCategory.createManyAndReturn({
     data: doc.categories.map((c, i) => ({
@@ -201,6 +254,9 @@ export async function writeLayoutDocument(
       labelY: s.labelY ?? null,
       tier: s.tier ?? null,
       rotationDeg: s.rotationDeg ?? 0,
+      curveDeg: s.curveDeg ?? 0,
+      arrangement: s.arrangement ?? 'ROWS',
+      soldWhole: s.soldWhole ?? false,
     })),
   });
   const sectionId = new Map(sections.map((s) => [s.name, s.id]));
@@ -211,6 +267,7 @@ export async function writeLayoutDocument(
         sectionId: sectionId.get(s.name.trim()) as string,
         label: r.label.trim(),
         sortOrder: i,
+        offsetHalf: r.offsetHalf ?? 0,
       })),
     ),
   });

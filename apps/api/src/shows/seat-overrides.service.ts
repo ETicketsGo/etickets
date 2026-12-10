@@ -412,7 +412,7 @@ export class SeatOverridesService {
          LIMIT ${batchSize}
       )
       UPDATE "ShowSeat" AS s
-         SET ${freeSeatSet(EVENT_CLOSED_UNLESS_LIFTED)}
+         SET ${freeSeatSet()}
         FROM victims v
        WHERE s."id" = v."id"
          AND s."status" = 'BLOCKED'

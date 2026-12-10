@@ -367,14 +367,23 @@ export class EventSeatAvailabilityService {
     const restricted = Prisma.sql`(
       s."kind" = 'RESTRICTED_VIEW'
       AND (${hasPlace(target) ? ordinary : Prisma.sql`TRUE`})
-      /* No closed ordinary seat in its row that this request does not open too. */
-      AND NOT EXISTS (
-        SELECT 1 FROM "Seat" s2
-          JOIN "ShowSeat" ss2 ON ss2."seatId" = s2."id" AND ss2."eventSessionId" = ${sessionId}
-         WHERE s2."rowId" = s."rowId"
-           AND s2."kind" NOT IN ('RESTRICTED_VIEW', 'GAP')
-           AND ${closedSeat}
-           AND NOT (${targetSql(places, { seat: 's2', row: 'r' })})
+      /*
+        Its row is not wholly closed: some ordinary seat of the row is open or opened by this
+        request (a single closed seat does not keep the row's restricted seats shut). A row
+        with no ordinary seats falls to the block rule below.
+      */
+      AND (
+        NOT EXISTS (
+          SELECT 1 FROM "Seat" s2
+           WHERE s2."rowId" = s."rowId" AND s2."kind" NOT IN ('RESTRICTED_VIEW', 'GAP')
+        )
+        OR EXISTS (
+          SELECT 1 FROM "Seat" s2
+            JOIN "ShowSeat" ss2 ON ss2."seatId" = s2."id" AND ss2."eventSessionId" = ${sessionId}
+           WHERE s2."rowId" = s."rowId"
+             AND s2."kind" NOT IN ('RESTRICTED_VIEW', 'GAP')
+             AND (NOT ${closedSeat} OR (${targetSql(places, { seat: 's2', row: 'r' })}))
+        )
       )
       /* And its block is not wholly closed (a row of only restricted seats in a closed block). */
       AND (

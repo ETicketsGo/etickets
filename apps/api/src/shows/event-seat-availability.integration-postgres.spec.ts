@@ -5,6 +5,7 @@ import { EventSeatAvailabilityService } from './event-seat-availability.service'
 import { seatCountsBySession } from './session-seat-counts';
 import { availableSeatsByTicketType } from '../inventory/seated-availability';
 import { SeatBasedInventoryStrategy } from '../inventory/seat-based.strategy';
+import { assertWholeRows } from '../inventory/whole-rows';
 
 /**
  * integration-real-postgres - seats an organizer closes or hides for ONE event.
@@ -314,6 +315,25 @@ describe('integration-real-postgres: event seat availability', () => {
     await seating.apply(ORGANIZER, eventId, { action: 'OPEN', target: { everything: true } });
   });
 
+  maybe('one closed seat does not keep the restricted seat in its row shut', async () => {
+    await seating.apply(ORGANIZER, eventId, {
+      action: 'CLOSE',
+      target: { restrictedView: true, seats: [{ section: 'North', row: 'A', seat: '2' }] },
+    });
+    expect((await showSeat('North', 'A', '1'))!.status).toBe('BLOCKED');
+    const r = await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { restrictedView: true },
+    });
+    expect(r.sessions[0].changed).toBe(1);
+    expect((await showSeat('North', 'A', '1'))!.status).toBe('AVAILABLE');
+    expect((await showSeat('North', 'A', '2'))!.status).toBe('BLOCKED');
+    await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { seats: [{ section: 'North', row: 'A', seat: '2' }] },
+    });
+  });
+
   maybe('a sold seat in a hidden block comes back hidden when it is refunded', async () => {
     const sold = (await showSeat('North', 'B', '2'))!;
     expect(sold.status).toBe('SOLD');
@@ -427,5 +447,36 @@ describe('integration-real-postgres: event seat availability', () => {
     await expect(
       stranger.apply(ORGANIZER, eventId, { action: 'HIDE', target: { everything: true } }),
     ).rejects.toThrow('Forbidden');
+  });
+
+  maybe('a box is held whole: part of it is refused, a house seat in it is not required', async () => {
+    await seating.apply(ORGANIZER, eventId, {
+      action: 'OPEN',
+      target: { everything: true, restrictedView: true },
+    });
+    await db.seatSection.updateMany({
+      where: { name: 'Backstage', seatMap: { screenId } },
+      data: { soldWhole: true, arrangement: 'BOXES' },
+    });
+    const box = await Promise.all(['1', '2', '3', '4'].map((n) => showSeat('Backstage', 'A', n)));
+    const ids = box.map((b) => b!.seatId);
+    await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 2))).rejects.toThrow(
+      /Backstage A is a box sold as a whole. Choose all 4/,
+    );
+    await expect(assertWholeRows(db as never, sessionId, ids)).resolves.toBeUndefined();
+
+    /* Seat 4 kept back by the house: the box is the 3 open seats. */
+    await db.showSeat.update({
+      where: { id: box[3]!.id },
+      data: { status: 'BLOCKED', overrideKind: 'HOUSE' },
+    });
+    await expect(assertWholeRows(db as never, sessionId, ids.slice(0, 3))).resolves.toBeUndefined();
+    /* Ordinary blocks are untouched by the rule. */
+    const north = (await showSeat('North', 'B', '1'))!;
+    await expect(assertWholeRows(db as never, sessionId, [north.seatId])).resolves.toBeUndefined();
+    await db.showSeat.update({
+      where: { id: box[3]!.id },
+      data: { status: 'AVAILABLE', overrideKind: null },
+    });
   });
 });

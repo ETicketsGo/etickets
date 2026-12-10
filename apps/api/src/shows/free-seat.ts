@@ -4,6 +4,9 @@ import { Prisma } from '@prisma/client';
 export const EVENT_CLOSED = Prisma.sql`"eventClosedKind" IS NOT NULL`;
 
 /**
+ * For a block lifted by hand from the live seat map only (an expiry is not a decision, so the
+ * expiry sweep keeps the event's choice with EVENT_CLOSED).
+ *
  * The event's choice is in force unless the block being lifted IS that choice. Lifting a
  * CLOSED or HIDDEN block from the live seat map opens the seat on purpose; lifting a house
  * or manual block from a seat the event closed leaves it closed.

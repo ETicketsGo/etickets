@@ -12,6 +12,7 @@ import {
   type TicketIssueSpec,
 } from './inventory-strategy.interface';
 import { freeSeatSet } from '../shows/free-seat';
+import { assertWholeRows } from './whole-rows';
 
 /**
  * Seat-based inventory for movies (and any reserved-seating experience). The
@@ -66,6 +67,11 @@ export class SeatBasedInventoryStrategy implements InventoryStrategy {
         'Select at least one seat.',
         HttpStatus.BAD_REQUEST,
       );
+    }
+
+    // A box, table or booth is taken whole or not at all.
+    if (seatIds.length > 0 && canQueryRaw(tx)) {
+      await assertWholeRows(tx, ctx.eventSessionId, seatIds);
     }
 
     // Atomic, double-book-proof hold: only AVAILABLE seats flip to HELD.

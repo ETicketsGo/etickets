@@ -66,6 +66,7 @@ import {
 } from '../spaces/space-owner';
 import { isPublicOrganizer } from '../organizations/public-organizer';
 import { RESTRICTED_VIEW_REASON } from './seat-overrides';
+import { asArrangement, asLandmarks } from './seat-layout-document';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -3152,6 +3153,8 @@ export class ShowsService {
         view: 'overview' as const,
         layoutKind: 'SECTIONED' as const,
         focal,
+        // Entrances, exits, walkways: drawn so a buyer can tell where they will walk in.
+        landmarks: asLandmarks(seatMap.landmarks),
         categories,
         country: session.event?.venue?.country ?? null,
         // No `sections[].rows` at all, deliberately: the client cannot accidentally render
@@ -3183,6 +3186,9 @@ export class ShowsService {
                 labelY: sec.labelY,
                 tier: sec.tier,
                 rotationDeg: sec.rotationDeg,
+                curveDeg: sec.curveDeg,
+                arrangement: asArrangement(sec.arrangement),
+                soldWhole: sec.soldWhole,
                 availableCount: summary?.available ?? 0,
                 /*
                 Why a block has nothing to pick, in one word for the map: ON_SALE, SOLD_OUT
@@ -3251,6 +3257,7 @@ export class ShowsService {
     type DetailedSection = (typeof seatMap.sections)[number] & {
       rows: {
         label: string;
+        offsetHalf: number;
         seats: {
           id: string;
           label: string;
@@ -3267,6 +3274,7 @@ export class ShowsService {
       view: 'seats' as const,
       layoutKind: seatMap.layoutKind,
       focal,
+      landmarks: asLandmarks(seatMap.landmarks),
       categories,
       country: session.event?.venue?.country ?? null,
       sections: (seatMap.sections as DetailedSection[])
@@ -3283,8 +3291,13 @@ export class ShowsService {
           shape: s.shape ?? null,
           tier: s.tier,
           rotationDeg: s.rotationDeg,
+          curveDeg: s.curveDeg,
+          arrangement: asArrangement(s.arrangement),
+          /* Each row is one box or table: picking a seat picks the row. Enforced on hold. */
+          soldWhole: s.soldWhole,
           rows: s.rows.map((r) => ({
             label: r.label,
+            offsetHalf: r.offsetHalf,
             /*
             Gaps are dropped and `kind` travels with everything else.
 

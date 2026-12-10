@@ -526,15 +526,36 @@ export class SeatLayoutsService {
     const source = await this.loadOwnedLayout(user, layoutId);
     await this.authorize(source, 'CLONE');
 
+    /*
+      Copying to another space: the same room built twice (a second hall, a touring set). Only
+      within the layout's own organization, and only by someone who may manage that space.
+      The copy is a new DRAFT there, so nothing on sale anywhere changes.
+    */
+    const screenId = input.targetScreenId ?? source.screenId;
+    if (screenId !== source.screenId) {
+      const target = await this.prisma.screen.findUnique({
+        where: { id: screenId },
+        include: { cinema: true, venue: true },
+      });
+      if (!target) {
+        throw new AppException(ErrorCodes.NOT_FOUND, 'Space not found.', HttpStatus.NOT_FOUND);
+      }
+      const targetOrg = requireSpaceOrganizationId(target);
+      if (targetOrg !== requireSpaceOrganizationId(source.screen)) {
+        throw new AppException(ErrorCodes.NOT_FOUND, 'Space not found.', HttpStatus.NOT_FOUND);
+      }
+      await this.access.assertMember(user, targetOrg, ORGANIZER_ROLES);
+    }
+
     const created = await this.prisma.$transaction(
       async (tx) => {
         // Lock the screen so two operators cloning at once cannot claim the same version
         // number — the unique index would reject the loser with a constraint error rather
         // than something an operator could read.
-        await tx.$queryRaw`SELECT id FROM "Screen" WHERE id = ${source.screenId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "Screen" WHERE id = ${screenId} FOR UPDATE`;
 
         const highest = await tx.seatMap.findFirst({
-          where: { screenId: source.screenId },
+          where: { screenId },
           orderBy: { version: 'desc' },
           select: { version: true },
         });
@@ -542,7 +563,7 @@ export class SeatLayoutsService {
 
         const draft = await tx.seatMap.create({
           data: {
-            screenId: source.screenId,
+            screenId,
             name: input.name ?? `${source.name ?? 'Layout'} v${nextVersion}`,
             version: nextVersion,
             status: 'DRAFT',
@@ -558,6 +579,7 @@ export class SeatLayoutsService {
             focalPoint: source.focalPoint,
             focalShape: source.focalShape ?? undefined,
             focalLabel: source.focalLabel,
+            landmarks: source.landmarks ?? undefined,
           },
         });
 
@@ -626,11 +648,19 @@ export class SeatLayoutsService {
               labelY: s.labelY,
               tier: s.tier,
               rotationDeg: s.rotationDeg,
+              curveDeg: s.curveDeg,
+              arrangement: s.arrangement,
+              soldWhole: s.soldWhole,
             },
           });
           for (const r of s.rows) {
             const rowCopy = await tx.seatRow.create({
-              data: { sectionId: sectionCopy.id, label: r.label, sortOrder: r.sortOrder },
+              data: {
+                sectionId: sectionCopy.id,
+                label: r.label,
+                sortOrder: r.sortOrder,
+                offsetHalf: r.offsetHalf,
+              },
             });
             if (r.seats.length === 0) continue;
             await tx.seat.createMany({
@@ -655,9 +685,15 @@ export class SeatLayoutsService {
       sourceLayoutId: source.id,
       sourceVersion: source.version,
       draftLayoutId: created.id,
+      ...(screenId !== source.screenId ? { targetScreenId: screenId } : {}),
     });
 
-    return { id: created.id, version: created.version, status: created.status };
+    return {
+      id: created.id,
+      screenId,
+      version: created.version,
+      status: created.status,
+    };
   }
 
   /**
