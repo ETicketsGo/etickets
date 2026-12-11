@@ -573,11 +573,11 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
       onSale: number;
       closed: number;
     }[];
-    if (areaName !== removed) {
-      const left = sections.find((x) => x.name === areaName)!;
-      expect(left.physical).toBeGreaterThan(0);
-      expect(left).toMatchObject({ onSale: 0, closed: left.physical });
-    }
+    // The deleted block is another one, so the closing is always proven here.
+    expect(removed).not.toBe(areaName);
+    const left = sections.find((x) => x.name === areaName)!;
+    expect(left.physical).toBeGreaterThan(0);
+    expect(left).toMatchObject({ onSale: 0, closed: left.physical });
     expect(sections.filter((x) => x.name !== areaName).every((x) => x.closed === 0)).toBe(true);
   });
 
