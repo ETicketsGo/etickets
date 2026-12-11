@@ -19,6 +19,7 @@ import {
 } from '@/services/locale';
 import { webUrl } from '@/services/legal';
 import { useEvent } from '@/features/events/api';
+import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
 import { QuantityStepper } from '@/features/events/quantity-stepper';
 import { EventPicture } from '@/features/events/event-picture';
 import { ContentLabelPill } from '@/features/events/content-label';
@@ -84,6 +85,9 @@ export default function EventDetailScreen() {
    * falls back to the experience type.
    */
   const reservedSeating = requiresSeatSelection(session, event?.experienceType);
+  const sessionOnNow = session
+    ? onNowText(session, (v) => formatShortTime(v, event?.timeZone ?? undefined))
+    : null;
 
   const totalQty = selected.reduce((n, r) => n + r.qty, 0);
   const subtotalMinor = selected.reduce((n, r) => n + r.type.priceMinor * r.qty, 0);
@@ -284,6 +288,19 @@ export default function EventDetailScreen() {
                   </Text>
                 ) : null}
               </View>
+
+              {sessionOnNow ? (
+                /*
+                  A running session of an event that keeps selling while it runs. Said before
+                  anybody pays: a ticket bought now is past every refund cut-off.
+                */
+                <View accessibilityRole="summary" className="gap-1 rounded-control bg-sunken p-3">
+                  <Text variant="uiStrong">{sessionOnNow}</Text>
+                  <Text variant="meta" tone="secondary">
+                    {STARTED_NO_REFUND}
+                  </Text>
+                </View>
+              ) : null}
 
               {paidNotOnSale ? (
                 <View accessibilityRole="summary" className="gap-1 rounded-control bg-sunken p-3">

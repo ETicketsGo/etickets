@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { NotificationType } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
+import { sessionMayBeOnSaleWhere } from './sales-window';
 import { EventSellabilityService } from './event-sellability.service';
 import {
   announcedCauses,
@@ -58,7 +59,8 @@ export class EventSellabilitySweepService {
     const events = await this.prisma.event.findMany({
       where: {
         status: 'PUBLISHED',
-        sessions: { some: { startsAt: { gt: now } } },
+        // Or running and still on sale, for an event that keeps selling while it runs.
+        sessions: { some: sessionMayBeOnSaleWhere(now) },
       },
       select: { id: true, title: true, organizationId: true },
       orderBy: { publishedAt: 'desc' },

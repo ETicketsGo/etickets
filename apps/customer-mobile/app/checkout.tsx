@@ -15,6 +15,7 @@ import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
+import { STARTED_NO_REFUND, isRunningOnSale } from '@/features/events/sales-window';
 import {
   followPaymentAction,
   newIdempotencyKey,
@@ -293,6 +294,12 @@ Your tickets are still held for a few minutes. You can try again.`
               <Text variant="meta" tone="secondary">
                 {when}
                 {event?.venue.name ? ` - ${eventPlace(event).full}` : ''}
+              </Text>
+            ) : null}
+            {session && isRunningOnSale(session) ? (
+              // The show is running: a ticket bought now cannot be cancelled for a refund.
+              <Text variant="uiStrong" className="mt-1" accessibilityRole="alert">
+                {STARTED_NO_REFUND}
               </Text>
             ) : null}
             {params.seatNames ? (

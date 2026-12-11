@@ -7,6 +7,13 @@ import { AuditService } from '../audit/audit.service';
 import { BookingsService } from '../bookings/bookings.service';
 import { PaymentsService } from '../payments/payments.service';
 import { AppException, ErrorCodes } from '../common/errors';
+import {
+  SALES_WINDOW_EVENT_SELECT,
+  hasSessionStarted,
+  isSessionOnSale,
+  salesCloseAt,
+  sessionMayBeOnSaleWhere,
+} from '../events/sales-window';
 import type { RequestUser } from '../common/decorators';
 
 /** Who may sell at the counter: the same three roles that may collect cash there. */
@@ -62,17 +69,20 @@ export class CounterSalesService {
    */
   async shows(user: RequestUser, organizationId: string) {
     await this.access.assertMember(user, organizationId, [...COUNTER_ROLES]);
-    const sessions = await this.prisma.eventSession.findMany({
+    const now = new Date();
+    // Dates to come, plus running dates of events that keep selling while they run ("On now").
+    const found = await this.prisma.eventSession.findMany({
       where: {
         event: { organizationId, status: 'PUBLISHED' },
         status: 'SCHEDULED',
-        startsAt: { gt: new Date() },
+        ...sessionMayBeOnSaleWhere(now),
       },
       orderBy: { startsAt: 'asc' },
       take: 100,
       select: {
         id: true,
         startsAt: true,
+        endsAt: true,
         seatMapId: true,
         screen: { select: { name: true } },
         event: {
@@ -80,6 +90,7 @@ export class CounterSalesService {
             id: true,
             title: true,
             isFree: true,
+            ...SALES_WINDOW_EVENT_SELECT,
             venue: { select: { name: true, timezone: true, country: true } },
           },
         },
@@ -100,9 +111,14 @@ export class CounterSalesService {
         },
       },
     });
+    const sessions = found.filter((s) => isSessionOnSale(s, s.event, now));
     return sessions.map((s) => ({
       sessionId: s.id,
       startsAt: s.startsAt.toISOString(),
+      /** When sales for this date close; later than the start for an event that sells while it runs. */
+      salesCloseAt: salesCloseAt(s, s.event).toISOString(),
+      /** Running now and still on sale: the counter labels it "On now". */
+      started: hasSessionStarted(s, now),
       eventId: s.event.id,
       eventTitle: s.event.title,
       isFree: s.event.isFree,

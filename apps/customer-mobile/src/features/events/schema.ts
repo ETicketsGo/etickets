@@ -37,6 +37,13 @@ export const sessionSchema = z.object({
    * absent means "not known", never "not seated" — see requiresSeatSelection.
    */
   seatBased: z.boolean().optional(),
+  /**
+   * When ticket sales for this session close: its start, or later for an event that keeps
+   * selling while it runs. Optional because an older API did not send it (read it as the start).
+   */
+  salesCloseAt: z.string().optional(),
+  /** The session is already running; the API lists it only while its sales are open. */
+  started: z.boolean().optional(),
   ticketTypes: z.array(ticketTypeSchema),
 });
 

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { SeatLayout } from '@eticketsgo/web-kit';
-import { bestSeats, cartSubtotal, maxFor, ticketCount, type CounterShow } from './counter-sale';
+import {
+  bestSeats,
+  cartSubtotal,
+  counterShowLabel,
+  maxFor,
+  ticketCount,
+  type CounterShow,
+} from './counter-sale';
 
 const seat = (id: string, col: number, over: Record<string, unknown> = {}) => ({
   id,
@@ -69,5 +76,30 @@ describe('the counter cart', () => {
   it('caps a line at what is left, or at the per-order limit', () => {
     expect(maxFor(show.ticketTypes[0])).toBe(3);
     expect(maxFor(show.ticketTypes[1])).toBe(4);
+  });
+});
+
+describe('counterShowLabel', () => {
+  const base = {
+    sessionId: 's1',
+    startsAt: '2026-12-20T18:00:00Z',
+    eventId: 'e1',
+    eventTitle: 'Night market',
+    isFree: false,
+    venueName: 'Town square',
+    timezone: null,
+    spaceName: null,
+    seated: false,
+    ticketTypes: [],
+  } as CounterShow;
+
+  it('names the show, its time and the venue', () => {
+    expect(counterShowLabel(base, '6:00 PM')).toBe('Night market - 6:00 PM - Town square');
+  });
+
+  it('marks a running show still on sale as on now', () => {
+    expect(counterShowLabel({ ...base, started: true, venueName: null }, '6:00 PM')).toBe(
+      'On now: Night market - 6:00 PM',
+    );
   });
 });

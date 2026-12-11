@@ -1712,14 +1712,21 @@ model Event {
   ///
   /// Defaults preserve today's behaviour exactly (refunds on, 48 hours), so nothing changes
   /// for an event nobody has touched.
-  refundsEnabled    Boolean   @default(true)
+  refundsEnabled             Boolean   @default(true)
   /// Hours before the session start after which refunds close. 0 means "up to start time".
-  refundCutoffHours Int       @default(48)
-  publishedAt       DateTime?
-  reviewedByUserId  String?
-  reviewNote        String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  refundCutoffHours          Int       @default(48)
+  /// Keep selling while a session is running, for walk-ups and passers-by. Off by default:
+  /// sales close at the session's start, as they always have. Ignored for cinema showtimes
+  /// (experienceType MOVIE). The one rule that reads it is `salesCloseAt` in shared-types.
+  sellDuringEvent            Boolean   @default(false)
+  /// With `sellDuringEvent` on, sales stop this many minutes before the session ENDS.
+  /// 0 sells until the end. Never earlier than the start.
+  sellDuringEventStopMinutes Int       @default(0)
+  publishedAt                DateTime?
+  reviewedByUserId           String?
+  reviewNote                 String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   /// Reviewed details were changed while the event was paused, so resuming it is not simply
   /// switching sales back on.

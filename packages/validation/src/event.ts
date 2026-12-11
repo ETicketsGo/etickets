@@ -126,6 +126,13 @@ export const createEventSchema = z.object({
    * an uncapped integer here silently becomes "never refundable" for a value like 99999.
    */
   refundCutoffHours: z.number().int().min(0).max(8_760).optional(),
+  /**
+   * Keep selling while a session is running (walk-ups, passers-by). Off by default. Ignored
+   * for cinema showtimes. See `salesCloseAt` in shared-types.
+   */
+  sellDuringEvent: z.boolean().optional(),
+  /** With selling during the event on, stop this many minutes before the end. 0 = the end. */
+  sellDuringEventStopMinutes: z.number().int().min(0).max(1_440).optional(),
   feeMode: z.nativeEnum(FeeMode).default(FeeMode.CUSTOMER_PAYS),
   /**
    * Nobody pays anything for this event.
@@ -158,6 +165,17 @@ export const createEventSchema = z.object({
   taxCategory: taxCategorySchema,
 });
 export type CreateEventInput = z.infer<typeof createEventSchema>;
+
+/**
+ * Whether an event keeps selling after a session starts, and until how long before its end.
+ * Its own request so an organizer can change it on a live event, the day it matters, without
+ * pausing sales.
+ */
+export const eventSalesWindowSchema = z.object({
+  sellDuringEvent: z.boolean(),
+  sellDuringEventStopMinutes: z.number().int().min(0).max(1_440).default(0),
+});
+export type EventSalesWindowInput = z.infer<typeof eventSalesWindowSchema>;
 
 export const createSessionSchema = z
   .object({

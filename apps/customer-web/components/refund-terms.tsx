@@ -17,17 +17,29 @@ export function RefundTerms({
   refundsEnabled,
   refundCutoffHours,
   refundPolicy,
+  startsAt,
+  now = Date.now(),
 }: {
   refundsEnabled?: boolean;
   refundCutoffHours?: number;
   refundPolicy?: string | null;
+  /**
+   * The show's start. An event that keeps selling while it runs sells after it, and every
+   * refund cut-off is measured back from the start, so a ticket bought then cannot be cancelled
+   * for a refund: the buyer is told so here, before paying.
+   */
+  startsAt?: string;
+  now?: number;
 }) {
   const k = useTranslations('storefront.checkout');
+  const e = useTranslations('storefront.event');
+  const started = Boolean(startsAt && new Date(startsAt).getTime() <= now);
   // An older API sends none of these; showing a rule we cannot vouch for would be worse than
   // showing nothing.
-  if (refundsEnabled === undefined && !refundPolicy) return null;
-  const rule =
-    refundsEnabled === false
+  if (refundsEnabled === undefined && !refundPolicy && !started) return null;
+  const rule = started
+    ? e('startedNoRefund')
+    : refundsEnabled === false
       ? k('refundNone')
       : refundCutoffHours === undefined
         ? null

@@ -9,6 +9,8 @@ import {
   TicketStatus,
   computeMarketplaceSplit,
   routeProviderForBooking,
+  isSessionOnSale,
+  sellsDuringEvent,
 } from '@eticketsgo/shared-types';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
 import { PrismaService } from '../prisma/prisma.service';
@@ -300,11 +302,14 @@ export class PaymentsService {
             // Read by the pilot guard only: whether the event is still on sale, and is a film.
             status: true,
             experienceType: true,
+            // Whether sales run past the start (events/sales-window.ts).
+            sellDuringEvent: true,
+            sellDuringEventStopMinutes: true,
             // Whether the organizer may still sell (organizations/public-organizer.ts).
             organization: { select: { status: true, name: true } },
           },
         },
-        eventSession: { select: { status: true, startsAt: true } },
+        eventSession: { select: { status: true, startsAt: true, endsAt: true } },
       },
     });
     if (!booking)
@@ -379,10 +384,14 @@ export class PaymentsService {
         HttpStatus.CONFLICT,
       );
     }
-    if (booking.eventSession.startsAt <= new Date()) {
+    // The same line booking creation draws: the start, or later for an event that keeps
+    // selling while it runs.
+    if (!isSessionOnSale(booking.eventSession, booking.event)) {
       throw new AppException(
         ErrorCodes.BOOKING_NOT_PAYABLE,
-        'This show has already started, so this booking can no longer be paid for.',
+        sellsDuringEvent(booking.event)
+          ? 'Ticket sales for this show have closed, so this booking can no longer be paid for.'
+          : 'This show has already started, so this booking can no longer be paid for.',
         HttpStatus.CONFLICT,
       );
     }

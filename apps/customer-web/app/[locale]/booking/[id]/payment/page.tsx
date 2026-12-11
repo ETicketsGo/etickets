@@ -880,6 +880,7 @@ function AccountPayment() {
             refundsEnabled={booking.event.refundsEnabled}
             refundCutoffHours={booking.event.refundCutoffHours}
             refundPolicy={booking.event.refundPolicy}
+            startsAt={booking.eventSession.startsAt}
           />
         </div>
       )}
@@ -1271,6 +1272,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           refundsEnabled={view.event.refundsEnabled}
           refundCutoffHours={view.event.refundCutoffHours}
           refundPolicy={view.event.refundPolicy}
+          startsAt={view.event.startsAt}
         />
       )}
     </PayShell>

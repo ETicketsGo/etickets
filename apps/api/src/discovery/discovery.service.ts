@@ -8,6 +8,7 @@ import { CacheService } from '../cache/cache.service';
 import { demoFirst } from '../common/content-label';
 import { venueInScope } from './strategies/scope';
 import { weekendEventCards } from './strategies/weekend.strategy';
+import { sessionMayBeOnSaleWhere } from '../events/sales-window';
 import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 const TRENDING_PAGE_SIZE = 8;
@@ -96,7 +97,8 @@ export class DiscoveryService {
             every published event anywhere, including ones whose shows were all over.
           */
           venue: venueInScope(place),
-          sessions: { some: { startsAt: { gte: now } } },
+          // Or running and still on sale (events/sales-window.ts).
+          sessions: { some: sessionMayBeOnSaleWhere(now) },
         },
         select: { category: true },
         distinct: ['category'],

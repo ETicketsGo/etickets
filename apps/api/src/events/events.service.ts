@@ -24,6 +24,7 @@ import {
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
+  EventSalesWindowInput,
   CreateSessionInput,
   CreateTicketTypeInput,
   UpdateTicketTypeInput,
@@ -419,6 +420,11 @@ export class EventsService {
       ...(input.refundCutoffHours !== undefined
         ? { refundCutoffHours: input.refundCutoffHours }
         : {}),
+      // Selling while the event runs: off unless asked for (events/sales-window.ts).
+      ...(input.sellDuringEvent !== undefined ? { sellDuringEvent: input.sellDuringEvent } : {}),
+      ...(input.sellDuringEventStopMinutes !== undefined
+        ? { sellDuringEventStopMinutes: input.sellDuringEventStopMinutes }
+        : {}),
       feeMode: input.feeMode,
       isFree: input.isFree,
       ...(input.attendanceMode ? { attendanceMode: input.attendanceMode } : {}),
@@ -554,6 +560,8 @@ export class EventsService {
           // A copy inherits the terms, not just the prose describing them.
           refundsEnabled: original.refundsEnabled,
           refundCutoffHours: original.refundCutoffHours,
+          sellDuringEvent: original.sellDuringEvent,
+          sellDuringEventStopMinutes: original.sellDuringEventStopMinutes,
           status: EventStatus.DRAFT,
         },
       });
@@ -878,10 +886,17 @@ export class EventsService {
         throw err;
       }
     };
+    const salesWindowChanged =
+      (patch.sellDuringEvent !== undefined && patch.sellDuringEvent !== event.sellDuringEvent) ||
+      (patch.sellDuringEventStopMinutes !== undefined &&
+        patch.sellDuringEventStopMinutes !== event.sellDuringEventStopMinutes);
     if (reviewedChanges.length === 0) {
-      return write(data);
+      const saved = await write(data);
+      if (salesWindowChanged) await this.auditSalesWindow(user, event, saved);
+      return saved;
     }
     const updated = await write({ ...data, needsReviewOnResume: true });
+    if (salesWindowChanged) await this.auditSalesWindow(user, event, updated);
     await this.audit.record({
       actorUserId: user.id,
       organizationId: event.organizationId,
@@ -892,6 +907,72 @@ export class EventsService {
       metadata: { fields: reviewedChanges },
     });
     return updated;
+  }
+
+  /**
+   * Whether the event keeps selling after a session starts, and until how long before its end.
+   *
+   * Its own call rather than part of `update`, because `update` refuses a live event and this is
+   * a setting an organizer changes on the day, while selling. It is not a reviewed detail: it
+   * changes when sales close, not what is sold. Refused only for an event that is over or
+   * cancelled, where there is nothing left to sell.
+   */
+  async setSalesWindow(user: RequestUser, id: string, input: EventSalesWindowInput) {
+    const event = await this.loadOwnedEvent(user, id);
+    if (event.status === EventStatus.CANCELLED || event.status === EventStatus.COMPLETED) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This event is over or cancelled, so its sales cannot change.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const updated = await this.prisma.event.update({
+      where: { id },
+      data: {
+        sellDuringEvent: input.sellDuringEvent,
+        sellDuringEventStopMinutes: input.sellDuringEventStopMinutes,
+      },
+    });
+    if (
+      updated.sellDuringEvent !== event.sellDuringEvent ||
+      updated.sellDuringEventStopMinutes !== event.sellDuringEventStopMinutes
+    ) {
+      await this.auditSalesWindow(user, event, updated);
+    }
+    return {
+      id: updated.id,
+      sellDuringEvent: updated.sellDuringEvent,
+      sellDuringEventStopMinutes: updated.sellDuringEventStopMinutes,
+    };
+  }
+
+  private async auditSalesWindow(
+    user: RequestUser,
+    before: {
+      id: string;
+      organizationId: string;
+      sellDuringEvent: boolean;
+      sellDuringEventStopMinutes: number;
+    },
+    after: { sellDuringEvent: boolean; sellDuringEventStopMinutes: number },
+  ) {
+    await this.audit.record({
+      actorUserId: user.id,
+      organizationId: before.organizationId,
+      action: 'EVENT_SALES_WINDOW_CHANGED',
+      entityType: 'Event',
+      entityId: before.id,
+      metadata: {
+        from: {
+          sellDuringEvent: before.sellDuringEvent,
+          sellDuringEventStopMinutes: before.sellDuringEventStopMinutes,
+        },
+        to: {
+          sellDuringEvent: after.sellDuringEvent,
+          sellDuringEventStopMinutes: after.sellDuringEventStopMinutes,
+        },
+      },
+    });
   }
 
   /**

@@ -28,6 +28,8 @@ import {
   createEventSchema,
   createSessionSchema,
   createTicketTypeSchema,
+  eventSalesWindowSchema,
+  type EventSalesWindowInput,
   updateSessionSeatingSchema,
   updateSessionStandingSpaceSchema,
   updateTicketTypeSchema,
@@ -219,6 +221,19 @@ export class EventsController {
     @Body(new ZodValidationPipe(updateEventBody)) body: z.infer<typeof updateEventBody>,
   ) {
     return this.events.update(user, id, body);
+  }
+
+  @Patch(':id/sales-window')
+  @ApiOperation({
+    summary:
+      'Keep selling after a session starts (or not), and how many minutes before the end to stop. Allowed while the event is on sale.',
+  })
+  setSalesWindow(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(eventSalesWindowSchema)) body: EventSalesWindowInput,
+  ) {
+    return this.events.setSalesWindow(user, id, body);
   }
 
   @Delete(':id')

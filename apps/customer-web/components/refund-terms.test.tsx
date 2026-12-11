@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import { DEFAULT_LOCALE, messagesFor } from '@eticketsgo/i18n';
+import { RefundTerms } from './refund-terms';
+
+/*
+  An event that keeps selling while it runs sells after the start, and refunds close at the
+  start whatever the cut-off, so the buyer is told before paying.
+*/
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+
+function render(props: Parameters<typeof RefundTerms>[0]) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  act(() =>
+    root!.render(
+      <NextIntlClientProvider locale={DEFAULT_LOCALE} messages={messagesFor(DEFAULT_LOCALE)}>
+        <RefundTerms {...props} />
+      </NextIntlClientProvider>,
+    ),
+  );
+  return host.textContent ?? '';
+}
+
+const NOW = Date.parse('2026-12-20T19:00:00Z');
+
+describe('RefundTerms for a show that has started', () => {
+  it('says a ticket bought now cannot be cancelled for a refund', () => {
+    const text = render({
+      refundsEnabled: true,
+      refundCutoffHours: 0,
+      startsAt: '2026-12-20T18:00:00Z',
+      now: NOW,
+    });
+    expect(text).toContain(
+      'This event has already started. Tickets bought now cannot be cancelled for a refund.',
+    );
+    expect(text).not.toContain('Refunds are open until the show starts.');
+  });
+
+  it('keeps the organizer rule for a show still to come', () => {
+    const text = render({
+      refundsEnabled: true,
+      refundCutoffHours: 0,
+      startsAt: '2026-12-20T20:00:00Z',
+      now: NOW,
+    });
+    expect(text).toContain('Refunds are open until the show starts.');
+    expect(text).not.toContain('already started');
+  });
+});

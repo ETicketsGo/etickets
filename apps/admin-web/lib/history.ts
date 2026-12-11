@@ -93,6 +93,8 @@ const SENTENCES: Record<string, string> = {
   EVENT_IMAGE_REMOVED: 'Image removed',
   EVENT_IMAGES_REORDERED: 'Images put in a new order',
   EVENT_IMAGE_FOCAL_POINT_SET: 'Image focus point moved',
+  EVENT_SALES_WINDOW_CHANGED:
+    'Selling after the start was turned on or off, or its stop time changed',
 };
 
 /**

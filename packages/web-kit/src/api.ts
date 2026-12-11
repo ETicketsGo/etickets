@@ -2460,6 +2460,18 @@ export const api = {
     },
     removeImage: (id: string, imageId: string) =>
       request<EventGallery>(`/events/${id}/images/${imageId}`, { method: 'DELETE' }),
+    /**
+     * Keep selling after a session starts (walk-ups, passers-by), and stop this many minutes
+     * before its end. Allowed while the event is on sale.
+     */
+    setSalesWindow: (
+      id: string,
+      body: { sellDuringEvent: boolean; sellDuringEventStopMinutes: number },
+    ) =>
+      request<{ id: string; sellDuringEvent: boolean; sellDuringEventStopMinutes: number }>(
+        `/events/${id}/sales-window`,
+        { method: 'PATCH', body: JSON.stringify(body) },
+      ),
     /** Every image id on the event, exactly once, in the new order; the first is the cover. */
     reorderImages: (id: string, imageIds: string[]) =>
       request<EventGallery>(`/events/${id}/images/order`, {
@@ -4524,6 +4536,13 @@ export interface PublicEvent extends EventDetails {
      * in a seated theatre and one in a standing room.
      */
     seatBased?: boolean;
+    /**
+     * When ticket sales for this session close: its start, or later for an event that keeps
+     * selling while it runs. Absent on an older API (read it as the start).
+     */
+    salesCloseAt?: string;
+    /** The session is already running (it is listed only while its sales are open). */
+    started?: boolean;
     ticketTypes: {
       id: string;
       name: string;
@@ -6319,6 +6338,10 @@ export interface CounterSaleBody {
 export interface CounterShow {
   sessionId: string;
   startsAt: string;
+  /** When sales for this date close. Absent on an older API. */
+  salesCloseAt?: string;
+  /** Running now, and still on sale: an event that keeps selling while it runs ("On now"). */
+  started?: boolean;
   eventId: string;
   eventTitle: string;
   isFree: boolean;
@@ -6464,6 +6487,9 @@ export interface OrgEventDetail extends EventDetails {
   /** The organizer's refund terms: false means no refunds; otherwise until this many hours before. */
   refundsEnabled?: boolean;
   refundCutoffHours?: number;
+  /** Keep selling after a session starts, until this many minutes before its end. */
+  sellDuringEvent?: boolean;
+  sellDuringEventStopMinutes?: number;
   publishedAt: string | null;
   reviewNote: string | null;
   venue: Venue;
@@ -6504,6 +6530,10 @@ export interface CreateEventBody extends EventDetails {
   refundsEnabled?: boolean;
   /** Hours before the session start after which refunds close. 0 = up to start time. */
   refundCutoffHours?: number;
+  /** Keep selling after a session starts. Omitted: off. */
+  sellDuringEvent?: boolean;
+  /** With selling during the event on, stop this many minutes before the end (0..1440). */
+  sellDuringEventStopMinutes?: number;
   feeMode: string;
   /** Declared, never inferred from the ticket prices — see the API's Event.isFree. */
   isFree?: boolean;
