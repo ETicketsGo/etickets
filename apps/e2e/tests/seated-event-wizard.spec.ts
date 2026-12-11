@@ -452,7 +452,7 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
     await page.screenshot({ path: test.info().outputPath('area-prices-designer.png') });
     // The block with dearer front rows says "from", so its lowest price is not read as all.
-    await expect(designer.getByText(/from.*400/i).first()).toBeVisible();
+    await expect(designer.locator('svg text', { hasText: /from.*400/i }).first()).toBeVisible();
     await publishInWizardDesigner(page);
     await expect(panel).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByLabel('Seat map')).not.toHaveValue('');
