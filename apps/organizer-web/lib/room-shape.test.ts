@@ -12,7 +12,7 @@ const theaterOps = {
 };
 vi.mock('@eticketsgo/web-kit', () => ({ api: { theaterOps } }));
 
-const { fitLabel, guessRoomShape, withAreaPrices, withCategoryPrices } =
+const { fitLabel, guessRoomShape, restoreParkedKinds, withAreaPrices, withCategoryPrices } =
   await import('./room-shape');
 const { startQuickDraft } = await import('./quick-seating-save');
 const { defaultQuickSpec, planQuickSeating, quickLayoutDocument } = await import('./quick-seating');
@@ -76,9 +76,16 @@ describe('withAreaPrices', () => {
   /* Three blocks of the lower tier, one of the upper; block "Upper tier" shares its kind's name. */
   const blocks = (): LayoutDocument => {
     const d = doc();
-    (d as any).zones = [];
     (d as any).sections = [
-      { name: '101', categoryKey: 'a', rows: [{ label: 'A', kinds: 'SSWC' }] },
+      {
+        name: '101',
+        categoryKey: 'a',
+        rows: [
+          { label: 'A', kinds: 'SS' },
+          { label: 'B', kinds: 'SS' },
+          { label: 'C', kinds: 'WC' },
+        ],
+      },
       { name: '102', categoryKey: 'a', rows: [{ label: 'A', kinds: 'SSSS', categoryKey: 'a' }] },
       { name: '103', categoryKey: 'a', rows: [{ label: 'A', kinds: 'SS' }] },
       { name: 'Upper tier', categoryKey: 'b', rows: [{ label: 'A', kinds: 'SS' }] },
@@ -91,53 +98,29 @@ describe('withAreaPrices', () => {
     '103': 'Lower tier',
     'Upper tier': 'Upper tier',
   };
-  const priceOf = (d: LayoutDocument, section: string) => {
+  const catOf = (d: LayoutDocument, section: string) => {
     const s = d.sections.find((x) => x.name === section)!;
     return d.categories.find((c) => c.key === s.categoryKey)!;
   };
+  const names = (d: LayoutDocument) => d.categories.map((c) => c.name).sort();
+  /* The next press: parked kinds back, as the save does, then the area prices. */
+  const press = (d: LayoutDocument, prices: Parameters<typeof withAreaPrices>[1], state?: any) =>
+    withAreaPrices(state ? restoreParkedKinds(d, state) : d, prices, kindOf, state);
 
   it('gives each priced area its own price level and leaves the rest at their kind', () => {
-    const out = withAreaPrices(
-      blocks(),
-      [
-        { area: '101', priceMinor: 900 },
-        { area: 'Upper tier', priceMinor: 70 },
-      ],
-      kindOf,
-    );
-    expect(priceOf(out, '101')).toMatchObject({ name: '101', priceMinor: 900, colorHex: '#000' });
-    expect(priceOf(out, 'Upper tier')).toMatchObject({ name: 'Upper tier area', priceMinor: 70 });
-    expect(priceOf(out, '102')).toMatchObject({ name: 'Lower tier', priceMinor: 100 });
-    expect(priceOf(out, '103').key).toBe('a');
-    expect(out.categories).toHaveLength(4);
+    const out = press(blocks(), [
+      { area: '101', priceMinor: 900 },
+      { area: 'Upper tier', priceMinor: 70 },
+    ]).document;
+    expect(catOf(out, '101')).toMatchObject({ name: '101', priceMinor: 900, colorHex: '#000' });
+    expect(catOf(out, 'Upper tier')).toMatchObject({ name: 'Upper tier area', priceMinor: 70 });
+    expect(catOf(out, '102')).toMatchObject({ name: 'Lower tier', priceMinor: 100 });
     // The seats and the organizer's wheelchair marks are untouched.
-    expect(out.sections[0].rows[0].kinds).toBe('SSWC');
+    expect(out.sections[0].rows[2].kinds).toBe('WC');
   });
 
-  it('a row that named the old kind follows its area to the new price', () => {
-    const out = withAreaPrices(blocks(), [{ area: '102', priceMinor: 500 }], kindOf);
-    expect(out.sections[1].rows[0].categoryKey).toBeUndefined();
-    expect(priceOf(out, '102').priceMinor).toBe(500);
-  });
-
-  it('changing an area price updates its level; clearing it puts the area back and drops the level', () => {
-    const once = withAreaPrices(blocks(), [{ area: '101', priceMinor: 900 }], kindOf);
-    const again = withAreaPrices(once, [{ area: '101', priceMinor: 950 }], kindOf);
-    expect(priceOf(again, '101').priceMinor).toBe(950);
-    expect(again.categories).toHaveLength(3);
-    const cleared = withAreaPrices(again, [], kindOf);
-    expect(priceOf(cleared, '101').key).toBe('a');
-    expect(cleared.categories.map((c) => c.name)).toEqual(['Lower tier', 'Upper tier']);
-  });
-
-  it('prices only the front rows of an area, row A first, and leaves the rest at its kind', () => {
-    const d = blocks();
-    d.sections[0].rows = [
-      { label: 'A', kinds: 'SS' },
-      { label: 'B', kinds: 'SS' },
-      { label: 'C', kinds: 'WC' },
-    ];
-    const out = withAreaPrices(d, [{ area: '101', priceMinor: 800, frontRows: 2 }], kindOf);
+  it('prices only the front rows, row A first, and the rest keeps its kind', () => {
+    const out = press(blocks(), [{ area: '101', priceMinor: 800, frontRows: 2 }]).document;
     const front = out.categories.find((c) => c.name === '101 front rows')!;
     expect(front.priceMinor).toBe(800);
     expect(out.sections[0].categoryKey).toBe('a');
@@ -146,27 +129,71 @@ describe('withAreaPrices', () => {
       front.key,
       undefined,
     ]);
-    expect(out.sections[0].rows[2].kinds).toBe('WC');
-
-    // Changed to the whole area, then cleared: nothing made for it is left behind.
-    const whole = withAreaPrices(out, [{ area: '101', priceMinor: 700 }], kindOf);
-    expect(whole.sections[0].rows.every((r) => r.categoryKey === undefined)).toBe(true);
-    expect(priceOf(whole, '101')).toMatchObject({ name: '101', priceMinor: 700 });
-    expect(whole.categories.some((c) => c.name === '101 front rows')).toBe(false);
-    const cleared = withAreaPrices(whole, [], kindOf);
-    expect(cleared.categories.map((c) => c.name)).toEqual(['Lower tier', 'Upper tier']);
-    expect(cleared.sections[0].categoryKey).toBe('a');
   });
 
-  it('front rows covering the whole area price the whole area', () => {
-    const out = withAreaPrices(blocks(), [{ area: '103', priceMinor: 5, frontRows: 1 }], kindOf);
-    expect(priceOf(out, '103')).toMatchObject({ name: '103', priceMinor: 5 });
+  it('changing, switching and clearing an area price leaves nothing of the old one behind', () => {
+    const one = press(blocks(), [{ area: '101', priceMinor: 800, frontRows: 2 }]);
+    const two = press(one.document, [{ area: '101', priceMinor: 700 }], one.state);
+    expect(two.document.sections[0].rows.every((r) => r.categoryKey === undefined)).toBe(true);
+    expect(catOf(two.document, '101')).toMatchObject({ name: '101', priceMinor: 700 });
+    expect(names(two.document)).toEqual(['101', 'Lower tier', 'Upper tier']);
+    const three = press(two.document, [], two.state);
+    expect(names(three.document)).toEqual(['Lower tier', 'Upper tier']);
+    expect(three.document.sections[0].categoryKey).toBe('a');
+  });
+
+  it('fix 1: a level the organizer made with the same name is never repriced or removed', () => {
+    const d = blocks();
+    d.categories.push({ ...d.categories[0], key: 'mine', name: '101', priceMinor: 5 });
+    const one = press(d, [{ area: '101', priceMinor: 900 }]);
+    expect(one.document.categories.find((c) => c.key === 'mine')).toMatchObject({
+      name: '101',
+      priceMinor: 5,
+    });
+    expect(catOf(one.document, '101')).toMatchObject({ name: '101 2', priceMinor: 900 });
+    // Cleared: the box removes only its own level; the organizer's stays, unused or not.
+    const two = press(one.document, [], one.state);
+    expect(two.document.categories.find((c) => c.key === 'mine')?.priceMinor).toBe(5);
+    expect(names(two.document)).not.toContain('101 2');
+  });
+
+  it('fix 2: a block the organizer moved to another level in the designer stays there', () => {
+    const d = blocks();
+    d.sections[2].categoryKey = 'b';
+    const out = press(d, [{ area: '103', priceMinor: 1 }]);
+    expect(out.document.sections[2].categoryKey).toBe('b');
+    expect(out.kept).toEqual(['103']);
+    expect(names(out.document)).not.toContain('103');
+  });
+
+  it('fix 2: front rows the organizer moved in the designer stay there too', () => {
+    const d = blocks();
+    d.sections[0].rows[0] = { ...d.sections[0].rows[0], categoryKey: 'b' };
+    const out = press(d, [{ area: '101', priceMinor: 1, frontRows: 2 }]);
+    expect(out.document.sections[0].rows[0].categoryKey).toBe('b');
+    expect(out.kept).toEqual(['101']);
+  });
+
+  it('fix 3: a kind left with no seats leaves the list, and comes back when its area does', () => {
+    const one = press(blocks(), [{ area: 'Upper tier', priceMinor: 70 }]);
+    expect(names(one.document)).toEqual(['Lower tier', 'Upper tier area']);
+    expect(one.state.parked.map((c) => c.name)).toEqual(['Upper tier']);
+    // A later price change with the area still on its own price: still out of the list.
+    const two = press(one.document, [{ area: 'Upper tier', priceMinor: 80 }], one.state);
+    expect(names(two.document)).toEqual(['Lower tier', 'Upper tier area']);
+    // Cleared: the kind is back, with its seats on it.
+    const three = press(two.document, [], two.state);
+    expect(names(three.document)).toEqual(['Lower tier', 'Upper tier']);
+    expect(catOf(three.document, 'Upper tier')).toMatchObject({
+      name: 'Upper tier',
+      colorHex: '#111',
+    });
   });
 
   it('leaves an area the organizer added in the designer alone', () => {
     const d = blocks();
     d.sections.push({ name: 'Box 1', categoryKey: 'b', rows: [] } as any);
-    const out = withAreaPrices(d, [{ area: 'Box 1', priceMinor: 1 }], kindOf);
+    const out = press(d, [{ area: 'Box 1', priceMinor: 1 }]).document;
     expect(out.sections[4].categoryKey).toBe('b');
   });
 });
@@ -260,7 +287,10 @@ describe('startQuickDraft (a venue shape)', () => {
         prices: [{ category: 'Lower tier', priceMinor: 300000 }, input.choice.prices[1]],
       },
     };
-    expect(await startQuickDraft('space1', repriced, memo, confirm)).toEqual({ draftId: 'draft1' });
+    expect(await startQuickDraft('space1', repriced, memo, confirm)).toEqual({
+      draftId: 'draft1',
+      kept: [],
+    });
     expect(confirm).not.toHaveBeenCalled();
     expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
     expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
@@ -286,6 +316,7 @@ describe('startQuickDraft (a venue shape)', () => {
     };
     expect(await startQuickDraft('space1', areaPriced, memo, confirm)).toEqual({
       draftId: 'draft1',
+      kept: [],
     });
     expect(confirm).not.toHaveBeenCalled();
     expect(theaterOps.deleteDraft).not.toHaveBeenCalled();

@@ -167,6 +167,11 @@ export default function SpacePage() {
       refresh();
       /* The draft opens in the designer: blocks, seats and wheelchair spaces, then publish. */
       if ('draftId' in started) {
+        if (started.kept?.length)
+          toast.push(
+            `${started.kept.join(', ')} kept the prices you set in the designer. Change them there, in Prices.`,
+            'info',
+          );
         router.push(`/organizer/spaces/${screenId}/layouts/${started.draftId}/edit`);
         return;
       }

@@ -1,4 +1,8 @@
-import { SEAT_KIND_CODE, type LayoutDocument } from '@eticketsgo/shared-types';
+import {
+  SEAT_KIND_CODE,
+  type LayoutDocument,
+  type LayoutDocumentCategory,
+} from '@eticketsgo/shared-types';
 import type { LayoutTemplateOutline, VenuePoint, VenueTemplateKey } from '@eticketsgo/web-kit';
 
 /**
@@ -88,6 +92,19 @@ export interface AreaPrice {
 }
 
 /**
+ * What the box has done to a draft's price levels, kept between presses so the next press can
+ * tell its own work from the organizer's.
+ */
+export interface AreaPriceState {
+  /** Per area, the names of the levels the box made for it. */
+  owned: Record<string, { whole?: string; front?: string }>;
+  /** Kinds of area left with no seats by the box, taken out of the list and kept to put back. */
+  parked: LayoutDocumentCategory[];
+}
+
+export const NO_AREA_PRICES: AreaPriceState = { owned: {}, parked: [] };
+
+/**
  * The name of a price level made for an area: the name given, unless a kind of area is already
  * called that ("Balcony" the block, "Balcony" the kind).
  */
@@ -100,101 +117,192 @@ export function areaCategoryName(name: string, kindNames: readonly string[]): st
 export const frontRowsName = (area: string) => `${area} front rows`;
 
 /**
+ * Kinds of area the box set aside, put back before prices are written again: an area whose own
+ * price was cleared goes back to its kind, which has to be there.
+ */
+export function restoreParkedKinds(
+  document: LayoutDocument,
+  state: AreaPriceState,
+): LayoutDocument {
+  const lower = (s: string) => s.trim().toLowerCase();
+  const missing = state.parked.filter(
+    (p) => !document.categories.some((c) => lower(c.name) === lower(p.name)),
+  );
+  if (missing.length === 0) return document;
+  const keys = new Set(document.categories.map((c) => c.key));
+  return {
+    ...document,
+    categories: [
+      ...document.categories,
+      ...missing.map((p) => {
+        let key = p.key;
+        for (let n = 1; keys.has(key); n += 1) key = `${p.key}-${n}`;
+        keys.add(key);
+        return { ...p, key };
+      }),
+    ],
+  };
+}
+
+/**
  * Areas sold at their own price (owner, 2026-12-10: "I able to provide the prices only 3
  * places"). A shape has one price per kind of area; an organizer who sells block 101 dearer than
  * block 104, or the first five rows of the stalls dearer than the rest, gives that area (or
  * those rows) its own price, which becomes its own price level.
  *
- * Applied again on every price change, so it first undoes what it did before: anything on a level
- * it made goes back to the area's kind, then this time's prices are written, and a level it made
- * that nothing uses any more goes. Levels and areas the organizer made in the designer are left
- * as they are. `kindOf` is the shape's own kind for each area name, from the outline.
+ * Applied again on every price change, so it first undoes what it did before, by the names in
+ * `state` (what the box made), never by a name match alone:
+ * - a level the organizer made in the designer is never repriced or removed, even when it has
+ *   the name the box would use; the box then picks another name;
+ * - only seats still at their kind's price are moved. A block or rows the organizer put on
+ *   another level in the designer stay there, and the area is returned in `kept` so the page
+ *   can say so;
+ * - a kind left with no seats is taken out of the list (`parked`), and put back by
+ *   `restoreParkedKinds` when an area returns to it.
+ *
+ * `kindOf` is the shape's own kind for each area name, from the outline. Areas the organizer
+ * renamed or added in the designer are left as they are.
  */
 export function withAreaPrices(
   document: LayoutDocument,
   areaPrices: readonly AreaPrice[],
   kindOf: Readonly<Record<string, string>>,
-): LayoutDocument {
+  state: AreaPriceState = NO_AREA_PRICES,
+): { document: LayoutDocument; state: AreaPriceState; kept: string[] } {
   const kinds = [...new Set(Object.values(kindOf))];
   const lower = (s: string) => s.trim().toLowerCase();
-  const wholeName = (area: string) => areaCategoryName(area, kinds);
-  const frontName = (area: string) => areaCategoryName(frontRowsName(area), kinds);
-  const ours = new Set(
-    Object.keys(kindOf).flatMap((a) => [lower(wholeName(a)), lower(frontName(a))]),
-  );
   const wanted = new Map(areaPrices.map((p) => [lower(p.area), p]));
   const categories = [...document.categories];
   const byName = (name: string) => categories.find((c) => lower(c.name) === lower(name));
-  const nameOfKey = (key: string | undefined) =>
-    key === undefined ? undefined : categories.find((c) => c.key === key)?.name;
+  const keyOf = (name: string | undefined) => (name ? byName(name)?.key : undefined);
+  const previouslyOwned = new Set(
+    Object.values(state.owned).flatMap((o) => [o.whole, o.front].filter(Boolean) as string[]),
+  );
+  const owned: AreaPriceState['owned'] = {};
+  const kept: string[] = [];
   let next = 0;
-  /* A level for this area at this price: the one made before, repriced, or a new one. */
-  const level = (name: string, base: (typeof categories)[number], priceMinor: number) => {
-    const existing = byName(name);
-    if (existing) {
-      categories[categories.indexOf(existing)] = { ...existing, priceMinor, priceSuggested: false };
-      return existing.key;
+  /* A level the box made for this area, repriced, or a new one under a name nobody else has. */
+  const level = (
+    area: string,
+    which: 'whole' | 'front',
+    base: (typeof categories)[number],
+    priceMinor: number,
+  ) => {
+    const before = state.owned[area]?.[which];
+    const mine = before ? byName(before) : undefined;
+    if (mine) {
+      categories[categories.indexOf(mine)] = { ...mine, priceMinor, priceSuggested: false };
+      owned[area] = { ...owned[area], [which]: mine.name };
+      return mine.key;
     }
+    const wantedName = areaCategoryName(which === 'whole' ? area : frontRowsName(area), kinds);
+    let name = wantedName;
+    for (let n = 2; byName(name); n += 1) name = `${wantedName} ${n}`;
     while (categories.some((c) => c.key === `area-${next}`)) next += 1;
     const key = `area-${next}`;
     categories.push({ ...base, key, name, priceMinor, priceSuggested: false });
+    owned[area] = { ...owned[area], [which]: name };
     return key;
   };
 
-  const sections = document.sections.map((s) => {
+  const used = (sections: LayoutDocument['sections']) => {
+    const keys = new Set<string>();
+    for (const s of sections) {
+      for (const r of s.rows) {
+        if (r.categoryKeys) r.categoryKeys.forEach((k) => keys.add(k));
+        else keys.add(r.categoryKey ?? s.categoryKey);
+      }
+      if (s.rows.length === 0) keys.add(s.categoryKey);
+    }
+    for (const z of document.zones) if (z.categoryKey) keys.add(z.categoryKey);
+    return keys;
+  };
+
+  /* First, undo last time: whatever sits on a level the box made goes back to its kind. */
+  const undone = document.sections.map((s) => {
     const kind = kindOf[s.name];
     const base = kind ? byName(kind) : undefined;
-    if (!kind || !base) return s;
-    const mine = new Set([lower(wholeName(s.name)), lower(frontName(s.name))]);
-    const isMine = (key: string | undefined) => {
-      const n = nameOfKey(key);
-      return n !== undefined && mine.has(lower(n));
+    const o = state.owned[s.name];
+    if (!base || !o) return s;
+    const mineKeys = new Set([keyOf(o.whole), keyOf(o.front)].filter(Boolean) as string[]);
+    if (mineKeys.size === 0) return s;
+    return {
+      ...s,
+      categoryKey: mineKeys.has(s.categoryKey) ? base.key : s.categoryKey,
+      rows: s.rows.map((r) => {
+        const row = { ...r };
+        if (row.categoryKey && mineKeys.has(row.categoryKey)) delete row.categoryKey;
+        if (row.categoryKeys)
+          row.categoryKeys = row.categoryKeys.map((k) => (mineKeys.has(k) ? base.key : k));
+        return row;
+      }),
     };
-    /* Undo last time's prices: everything on a level made for this area goes back to its kind. */
-    let categoryKey = isMine(s.categoryKey) ? base.key : s.categoryKey;
-    let rows = s.rows.map((r) => {
-      const row = { ...r };
-      if (isMine(row.categoryKey)) delete row.categoryKey;
-      if (row.categoryKeys)
-        row.categoryKeys = row.categoryKeys.map((k) => (isMine(k) ? base.key : k));
-      return row;
-    });
+  });
+  const usedAfterUndo = used(undone);
 
+  /* Then this time's prices, on seats still at their kind's price only. */
+  const sections = undone.map((s) => {
+    const kind = kindOf[s.name];
+    const base = kind ? byName(kind) : undefined;
     const p = wanted.get(lower(s.name));
-    if (p && p.frontRows !== undefined && p.frontRows < rows.length) {
-      const key = level(frontName(s.name), base, p.priceMinor);
-      rows = rows.map((r, i) =>
-        i < (p.frontRows ?? 0) && (r.categoryKey === undefined || r.categoryKey === categoryKey)
-          ? { ...r, categoryKey: key }
-          : r,
-      );
-    } else if (p) {
-      const from = categoryKey;
-      categoryKey = level(wholeName(s.name), base, p.priceMinor);
-      rows = rows.map((r) => {
-        if (r.categoryKey !== from) return r;
+    if (!base || !p) return s;
+    const atKind = (r: (typeof s.rows)[number]) =>
+      !r.categoryKeys && (r.categoryKey ?? s.categoryKey) === base.key;
+    if (p.frontRows !== undefined && p.frontRows < s.rows.length) {
+      const front = s.rows.slice(0, p.frontRows);
+      if (!front.every(atKind)) {
+        kept.push(s.name);
+        return s;
+      }
+      const key = level(s.name, 'front', base, p.priceMinor);
+      return {
+        ...s,
+        rows: s.rows.map((r, i) => (i < (p.frontRows ?? 0) ? { ...r, categoryKey: key } : r)),
+      };
+    }
+    if (s.categoryKey !== base.key || !s.rows.every(atKind)) {
+      kept.push(s.name);
+      return s;
+    }
+    const key = level(s.name, 'whole', base, p.priceMinor);
+    return {
+      ...s,
+      categoryKey: key,
+      rows: s.rows.map((r) => {
         const row = { ...r };
         delete row.categoryKey;
         return row;
-      });
-    }
-    return { ...s, categoryKey, rows };
+      }),
+    };
   });
 
-  /* A level made for an area and no longer used by anything goes. */
-  const used = new Set<string>();
-  for (const s of sections) {
-    used.add(s.categoryKey);
-    for (const r of s.rows) {
-      if (r.categoryKey) used.add(r.categoryKey);
-      for (const k of r.categoryKeys ?? []) used.add(k);
+  const usedNow = used(sections);
+  const ownedNow = new Set(
+    Object.values(owned).flatMap((o) => [o.whole, o.front].filter(Boolean) as string[]),
+  );
+  const wasParked = new Set(state.parked.map((p) => lower(p.name)));
+  const kindNames = new Set(kinds.map(lower));
+  const parked: LayoutDocumentCategory[] = state.parked.filter(
+    (p) => !categories.some((c) => lower(c.name) === lower(p.name)),
+  );
+  const remaining = categories.filter((c) => {
+    if (usedNow.has(c.key)) return true;
+    /* A level the box made before, not reused this time and with no seats: it goes. */
+    if (previouslyOwned.has(c.name) && !ownedNow.has(c.name)) return false;
+    /* A kind the box emptied (or emptied before): set aside, to come back with its areas. */
+    if (
+      kindNames.has(lower(c.name)) &&
+      (usedAfterUndo.has(c.key) || wasParked.has(lower(c.name)))
+    ) {
+      parked.push(c);
+      return false;
     }
-  }
-  for (const z of document.zones) if (z.categoryKey) used.add(z.categoryKey);
+    return true;
+  });
   return {
-    ...document,
-    categories: categories.filter((c) => used.has(c.key) || !ours.has(lower(c.name))),
-    sections,
+    document: { ...document, categories: remaining, sections },
+    state: { owned, parked },
+    kept,
   };
 }
 

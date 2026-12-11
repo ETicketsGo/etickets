@@ -1,10 +1,13 @@
 import type { LayoutDocument } from '@eticketsgo/shared-types';
 import { api, type LayoutTemplateFitMode, type VenueTemplateKey } from '@eticketsgo/web-kit';
 import {
+  NO_AREA_PRICES,
+  restoreParkedKinds,
   withAreaPrices,
   withCategoryPrices,
   withoutAccessibleSpaces,
   type AreaPrice,
+  type AreaPriceState,
 } from './room-shape';
 import {
   quickDraftTemplate,
@@ -29,6 +32,8 @@ export interface QuickDraftMemo {
     saved: string;
     /** The organizer changed the draft at some point; stays true once seen, prices or not. */
     edited: boolean;
+    /** The price levels the box made in this draft, so it never takes over the organizer's. */
+    areas?: AreaPriceState;
   } | null;
 }
 
@@ -46,11 +51,16 @@ export interface TemplateSeatingChoice {
 }
 
 /** The box's prices written into a template draft: by kind, then areas with their own. */
-function withTemplatePrices(document: LayoutDocument, choice: TemplateSeatingChoice) {
+function withTemplatePrices(
+  document: LayoutDocument,
+  choice: TemplateSeatingChoice,
+  state: AreaPriceState = NO_AREA_PRICES,
+) {
   return withAreaPrices(
-    withCategoryPrices(document, choice.prices),
+    withCategoryPrices(restoreParkedKinds(document, state), choice.prices),
     choice.areaPrices,
     choice.kindOf,
+    state,
   );
 }
 
@@ -68,7 +78,12 @@ export type QuickSeatingSubmit =
     };
 
 /** A rows draft's prices from the box: each level's category, matched by its key. */
-export type QuickDraftResult = { published: true } | { draftId: string } | { cancelled: true };
+export type QuickDraftResult =
+  | { published: true }
+  /** `kept`: areas whose own price was not applied, because their seats are on a level the
+      organizer chose in the designer. */
+  | { draftId: string; kept?: string[] }
+  | { cancelled: true };
 
 function withLevelPrices(document: LayoutDocument, levels: QuickLevelInput[]): LayoutDocument {
   return {
@@ -134,14 +149,21 @@ export async function startQuickDraft(
       if (mine.prices === prices) return { draftId: mine.id };
       const { document } = await api.theaterOps.layoutDocument(mine.id);
       const edited = mine.edited || JSON.stringify(document) !== mine.saved;
-      await api.theaterOps.saveLayoutDocument(
-        mine.id,
-        input.shape === 'ROWS'
-          ? withLevelPrices(document, input.levels)
-          : withTemplatePrices(document, input.choice),
-      );
-      memo.current = { ...mine, prices, saved: await readBack(mine.id), edited };
-      return { draftId: mine.id };
+      if (input.shape === 'ROWS') {
+        await api.theaterOps.saveLayoutDocument(mine.id, withLevelPrices(document, input.levels));
+        memo.current = { ...mine, prices, saved: await readBack(mine.id), edited };
+        return { draftId: mine.id };
+      }
+      const priced = withTemplatePrices(document, input.choice, mine.areas);
+      await api.theaterOps.saveLayoutDocument(mine.id, priced.document);
+      memo.current = {
+        ...mine,
+        prices,
+        saved: await readBack(mine.id),
+        edited,
+        areas: priced.state,
+      };
+      return { draftId: mine.id, kept: priced.kept };
     }
     const edited = mine.saved !== '' && (mine.edited || (await readBack(mine.id)) !== mine.saved);
     if (edited && confirmDiscard && !(await confirmDiscard())) return { cancelled: true };
@@ -170,12 +192,14 @@ export async function startQuickDraft(
   /* Until the box's seats are saved this draft does not match any answers, so a retry
      after a failed save deletes it and starts again rather than leaving two drafts. */
   memo.current = { spaceId, id: draftId, structure: '', prices: '', saved: '', edited: false };
+  const priced =
+    input.shape === 'ROWS'
+      ? null
+      : withTemplatePrices((await api.theaterOps.layoutDocument(draftId)).document, input.choice);
   const document =
     input.shape === 'ROWS'
       ? quickLayoutDocument(input.plan, input.levels, QUICK_LAYOUT_NAME)
-      : withoutAccessibleSpaces(
-          withTemplatePrices((await api.theaterOps.layoutDocument(draftId)).document, input.choice),
-        );
+      : withoutAccessibleSpaces(priced!.document);
   await api.theaterOps.saveLayoutDocument(draftId, document);
   memo.current = {
     spaceId,
@@ -184,6 +208,7 @@ export async function startQuickDraft(
     prices,
     saved: await readBack(draftId),
     edited: false,
+    ...(priced ? { areas: priced.state } : {}),
   };
   return { draftId };
 }
