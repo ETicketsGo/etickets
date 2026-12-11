@@ -318,42 +318,47 @@ Your tickets are still held for a few minutes. You can try again.`
           ))}
         </Card>
 
-        <View className="gap-4">
-          <Eyebrow>Send tickets to</Eyebrow>
-          <Field
-            label="Full name"
-            value={buyerName}
-            onChangeText={setBuyerName}
-            error={errors.name}
-            autoComplete="name"
-            textContentType="name"
-            editable={!paying}
-          />
-          <Field
-            label="Email"
-            value={buyerEmail}
-            onChangeText={setBuyerEmail}
-            error={errors.email}
-            hint="Your tickets and receipt go to this address."
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
-            textContentType="emailAddress"
-            editable={!paying}
-          />
-          {!isAuthenticated ? (
-            // The API books only for a signed-in account (POST /bookings is 401 without
-            // one). Its guest route needs a browser human check this app cannot run, so
-            // offering guest checkout here led to a refusal after the buyer filled the form.
-            <Card tone="sunken" className="gap-1">
-              <Text variant="uiStrong">Sign in to book</Text>
-              <Text variant="ui" tone="secondary">
-                Your tickets are kept in your account, so you can open them on any device.
-              </Text>
-            </Card>
-          ) : null}
-        </View>
+        {isAuthenticated ? (
+          <View className="gap-4">
+            <Eyebrow>Send tickets to</Eyebrow>
+            <Field
+              label="Full name"
+              value={buyerName}
+              onChangeText={setBuyerName}
+              error={errors.name}
+              autoComplete="name"
+              textContentType="name"
+              editable={!paying}
+            />
+            <Field
+              label="Email"
+              value={buyerEmail}
+              onChangeText={setBuyerEmail}
+              error={errors.email}
+              hint="Your tickets and receipt go to this address."
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              editable={!paying}
+            />
+          </View>
+        ) : (
+          /*
+            Signed out: no name and email boxes to fill in for nothing (owner, 2026-12-11). The
+            API books only for a signed-in account here: its guest route needs a browser human
+            check, so a guest form led to a refusal after the buyer filled it. Signing in comes
+            back to this screen with the name and email filled in from the account.
+          */
+          <Card tone="sunken" className="gap-2">
+            <Text variant="uiStrong">Sign in to pay</Text>
+            <Text variant="ui" tone="secondary">
+              It takes a minute with your phone number or email. Your tickets are then kept in your
+              account, so you can open them on any device.
+            </Text>
+          </Card>
+        )}
 
         <View
           className="gap-3"
@@ -467,12 +472,21 @@ Your tickets are still held for a few minutes. You can try again.`
             />
           </View>
         ) : (
-          <Button
-            label="Sign in to continue"
-            size="lg"
-            disabled={!online}
-            onPress={() => router.push('/(auth)/login')}
-          />
+          <View className="flex-row items-center gap-4">
+            <View className="flex-1">
+              <Text variant="meta" tone="muted">
+                Total
+              </Text>
+              <Text variant="figureSm">{totalLabel ?? '...'}</Text>
+            </View>
+            <Button
+              label="Sign in to pay"
+              size="lg"
+              fullWidth={false}
+              disabled={!online}
+              onPress={() => router.push('/(auth)/login')}
+            />
+          </View>
         )}
         {!online ? (
           <Text variant="meta" tone="muted" className="mt-2 text-center">
