@@ -1,4 +1,11 @@
-import { api } from '@eticketsgo/web-kit';
+import type { LayoutDocument } from '@eticketsgo/shared-types';
+import { api, type LayoutTemplateFitMode, type VenueTemplateKey } from '@eticketsgo/web-kit';
+import {
+  withAreaPrices,
+  withCategoryPrices,
+  withoutAccessibleSpaces,
+  type AreaPrice,
+} from './room-shape';
 import {
   quickDraftTemplate,
   quickLayoutDocument,
@@ -11,54 +18,172 @@ export const QUICK_LAYOUT_NAME = 'Rows of seats';
 
 /** The draft an earlier press of the button started, kept by the caller between presses. */
 export interface QuickDraftMemo {
-  current: { spaceId: string; id: string; template: ReturnType<typeof quickDraftTemplate> } | null;
+  current: {
+    spaceId: string;
+    id: string;
+    /** The box's answers that shape the room; '' until its seats are saved, so it never matches. */
+    structure: string;
+    /** The box's prices (and level names' prices) last written to the draft. */
+    prices: string;
+    /** The draft's document as read back after the box last wrote it: anything else is an edit. */
+    saved: string;
+    /** The organizer changed the draft at some point; stays true once seen, prices or not. */
+    edited: boolean;
+  } | null;
+}
+
+/** A venue shape chosen in the box: the API template, its size and the organizer's prices. */
+export interface TemplateSeatingChoice {
+  template: VenueTemplateKey;
+  /** What the layout is called: the shape's own name, for example Stadium. */
+  name: string;
+  targetSeats: number;
+  fit: LayoutTemplateFitMode;
+  prices: { category: string; priceMinor: number }[];
+  /** Areas sold at their own price, and each area's own kind, to put the rest back. */
+  areaPrices: AreaPrice[];
+  kindOf: Record<string, string>;
+}
+
+/** The box's prices written into a template draft: by kind, then areas with their own. */
+function withTemplatePrices(document: LayoutDocument, choice: TemplateSeatingChoice) {
+  return withAreaPrices(
+    withCategoryPrices(document, choice.prices),
+    choice.areaPrices,
+    choice.kindOf,
+  );
+}
+
+/** What the box hands over: rows facing a stage, or a venue shape the API builds. */
+export type QuickSeatingSubmit =
+  | { shape: 'ROWS'; hallName: string; plan: QuickSeatingPlan; levels: QuickLevelInput[] }
+  | {
+      shape: 'TEMPLATE';
+      hallName: string;
+      choice: TemplateSeatingChoice;
+      /** Seats the chosen size builds. */
+      seats: number;
+      /** Area names to close for this event once its dates exist. */
+      closedAreas: string[];
+    };
+
+/** A rows draft's prices from the box: each level's category, matched by its key. */
+export type QuickDraftResult = { published: true } | { draftId: string } | { cancelled: true };
+
+function withLevelPrices(document: LayoutDocument, levels: QuickLevelInput[]): LayoutDocument {
+  return {
+    ...document,
+    categories: document.categories.map((c) => {
+      const i = levels.findIndex((_, n) => c.key === `level-${n + 1}`);
+      return i < 0 ? c : { ...c, priceMinor: levels[i].priceMinor, priceSuggested: false };
+    }),
+  };
 }
 
 /**
- * Build and publish a quick layout in a space, through the same three calls the full designer
- * uses: start a draft, save the document into it, publish. Returns false when the space turned
- * out to have a published layout already, so nothing was made.
+ * Start the seats the box describes as a DRAFT in a space, ready for the designer: the organizer
+ * then adds or deletes blocks and seats and marks wheelchair spaces there, and publishes.
+ *
+ * Nothing is marked wheelchair or companion by the system (owner, 2026-12-10: "wheelchair seats
+ * selected by system randomly instead of me selecting"). A template's own accessible bays become
+ * ordinary seats, and the rows builder is asked for none; the organizer marks them in the designer.
  *
  * Safe to call again after any failure:
- * - a space that already has a published layout is left alone (an earlier attempt finished,
- *   only its answer was lost);
- * - only the draft THIS box started is reused, never one the organizer is drawing in the
- *   designer; and only while it is still the right kind - a room that grew past the size one
- *   plan can hold needs a draft read in blocks, so the old draft is deleted and a new one begun.
+ * - a space that already has a published layout is left alone (an earlier attempt finished, only
+ *   its answer was lost), and the caller is told so;
+ * - only the draft THIS box started is reused, never one the organizer is drawing elsewhere, and
+ *   only while it was started from the same room; a new room deletes it (asking first if edited).
  */
-export async function publishQuickSeating(
+export async function startQuickDraft(
   spaceId: string,
-  plan: QuickSeatingPlan,
-  levels: QuickLevelInput[],
+  input: QuickSeatingSubmit,
   memo: QuickDraftMemo,
-): Promise<boolean> {
+  /** Asked before a draft the organizer has edited is thrown away; false keeps it. */
+  confirmDiscard?: () => Promise<boolean>,
+): Promise<QuickDraftResult> {
   const layouts = await api.theaterOps.layouts(spaceId);
-  if (layouts.some((l) => l.status === 'PUBLISHED')) return false;
+  if (layouts.some((l) => l.status === 'PUBLISHED')) return { published: true };
 
-  const template = quickDraftTemplate(plan);
+  /*
+    What shapes the room, and what only prices it. A price change is written into the draft the
+    organizer has been editing, so their blocks, seats and wheelchair marks stay. A change to the
+    room itself needs a new draft, and an edited one is only thrown away once they agree.
+  */
+  const structure = JSON.stringify(
+    input.shape === 'ROWS'
+      ? { shape: input.shape, plan: input.plan, names: input.levels.map((l) => l.name.trim()) }
+      : {
+          shape: input.shape,
+          template: input.choice.template,
+          targetSeats: input.choice.targetSeats,
+          fit: input.choice.fit,
+        },
+  );
+  const prices = JSON.stringify(
+    input.shape === 'ROWS'
+      ? input.levels.map((l) => l.priceMinor)
+      : { kinds: input.choice.prices, areas: input.choice.areaPrices },
+  );
+  const readBack = async (id: string) =>
+    JSON.stringify((await api.theaterOps.layoutDocument(id)).document);
+
   const mine = memo.current?.spaceId === spaceId ? memo.current : null;
   const stillDraft = mine && layouts.some((l) => l.id === mine.id && l.status === 'DRAFT');
-  let draftId: string;
-  if (mine && stillDraft && mine.template === template) {
-    draftId = mine.id;
-  } else {
-    if (mine && stillDraft) await api.theaterOps.deleteDraft(mine.id);
-    const created = await api.theaterOps.createLayoutFromTemplate(spaceId, {
-      /* Only the draft's kind and stage come from the template; its seats are replaced next. */
-      template,
-      basePriceMinor: levels[levels.length - 1].priceMinor,
-      name: QUICK_LAYOUT_NAME,
-      rows: 1,
-      seatsPerRow: 1,
-    });
-    draftId = created.id;
-    memo.current = { spaceId, id: draftId, template };
+  if (mine && stillDraft) {
+    if (mine.structure === structure) {
+      if (mine.prices === prices) return { draftId: mine.id };
+      const { document } = await api.theaterOps.layoutDocument(mine.id);
+      const edited = mine.edited || JSON.stringify(document) !== mine.saved;
+      await api.theaterOps.saveLayoutDocument(
+        mine.id,
+        input.shape === 'ROWS'
+          ? withLevelPrices(document, input.levels)
+          : withTemplatePrices(document, input.choice),
+      );
+      memo.current = { ...mine, prices, saved: await readBack(mine.id), edited };
+      return { draftId: mine.id };
+    }
+    const edited = mine.saved !== '' && (mine.edited || (await readBack(mine.id)) !== mine.saved);
+    if (edited && confirmDiscard && !(await confirmDiscard())) return { cancelled: true };
+    await api.theaterOps.deleteDraft(mine.id);
   }
-  await api.theaterOps.saveLayoutDocument(
-    draftId,
-    quickLayoutDocument(plan, levels, QUICK_LAYOUT_NAME),
+  const created = await api.theaterOps.createLayoutFromTemplate(
+    spaceId,
+    input.shape === 'ROWS'
+      ? {
+          /* Only the draft's kind and stage come from the template; its seats are replaced next. */
+          template: quickDraftTemplate(input.plan),
+          basePriceMinor: input.levels[input.levels.length - 1].priceMinor,
+          name: QUICK_LAYOUT_NAME,
+          rows: 1,
+          seatsPerRow: 1,
+        }
+      : {
+          template: input.choice.template,
+          basePriceMinor: Math.min(...input.choice.prices.map((p) => p.priceMinor)),
+          name: input.choice.name,
+          targetSeats: input.choice.targetSeats,
+          fit: input.choice.fit,
+        },
   );
-  await api.theaterOps.publishLayout(draftId);
-  memo.current = null;
-  return true;
+  const draftId = created.id;
+  /* Until the box's seats are saved this draft does not match any answers, so a retry
+     after a failed save deletes it and starts again rather than leaving two drafts. */
+  memo.current = { spaceId, id: draftId, structure: '', prices: '', saved: '', edited: false };
+  const document =
+    input.shape === 'ROWS'
+      ? quickLayoutDocument(input.plan, input.levels, QUICK_LAYOUT_NAME)
+      : withoutAccessibleSpaces(
+          withTemplatePrices((await api.theaterOps.layoutDocument(draftId)).document, input.choice),
+        );
+  await api.theaterOps.saveLayoutDocument(draftId, document);
+  memo.current = {
+    spaceId,
+    id: draftId,
+    structure,
+    prices,
+    saved: await readBack(draftId),
+    edited: false,
+  };
+  return { draftId };
 }

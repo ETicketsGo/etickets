@@ -747,12 +747,22 @@ async function quickOnSpacePage(
   await page.goto(`${ORGANIZER}/organizer/spaces/${spaceId}`, { waitUntil: 'networkidle' });
   const panel = page.getByTestId('quick-seating');
   await expect(panel).toBeVisible({ timeout: 30_000 });
+  // These cards build rows; a space named like an arena would otherwise open as one.
+  await page.getByTestId('room-shape-ROWS').click();
   await fill(page);
   const caption = ((await panel.locator('figcaption').textContent()) ?? '').trim();
   card.notes.push(`Preview said: ${caption}`);
   await shot(page, card, 'organizer-quick-box', 'Organizer: the quick box with its preview', true);
-  await page.getByRole('button', { name: 'Create and publish seating' }).click();
-  await expect(panel).toHaveCount(0, { timeout: 90_000 });
+  await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+  // The draft opens in the designer; publishing there returns to the space.
+  await page.waitForURL(/\/layouts\/[^/]+\/edit$/, { timeout: 60_000 });
+  await expect(page.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: /^Publish / })
+    .getByRole('button', { name: /publish$/i })
+    .click();
+  await page.waitForURL(/\/organizer\/spaces\/[^/]+$/, { timeout: 90_000 });
   await ctx.close();
 }
 
@@ -801,7 +811,7 @@ test.describe('seating gallery', () => {
       '01',
       'quick-1000-vip',
       'Quick box in the event wizard: 1,000 seats',
-      'Built inside the event wizard on a new venue. Two levels: VIP (first 3 rows, 2,500) and Standard (the rest, 900). Two aisles, four wheelchair spaces with companion seats.',
+      'Built inside the event wizard on a new venue. Two levels: VIP (first 3 rows, 2,500) and Standard (the rest, 900). Two aisles. Four wheelchair spaces and four companion seats marked by the organizer in the designer.',
     );
     const venueName = `${P} A Wizard Hall ${RUN}`;
     const venueId = await venue(request, venueName, IN, 1000);
@@ -835,7 +845,6 @@ test.describe('seating gallery', () => {
       { name: 'Standard', price: '900' },
     ]);
     await page.locator('#qs-aisles').selectOption('2');
-    await page.locator('#qs-wheelchair').fill('4');
     const caption = ((await panel.locator('figcaption').textContent()) ?? '').trim();
     card.notes.push(`Preview said: ${caption}`);
     await shot(
@@ -846,7 +855,30 @@ test.describe('seating gallery', () => {
       true,
     );
 
-    await page.getByRole('button', { name: 'Create seating' }).click();
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    /*
+      Wheelchair spaces are the organizer's choice, made in the designer: four in the back row,
+      each with the companion seat in front of it.
+    */
+    const designer = page.getByTestId('wizard-designer');
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('total-accessible')).toHaveText('0');
+    const seatButtons = designer
+      .getByTestId('seat-grid')
+      .locator('[data-seat]:not([data-kind="GAP"])');
+    const n = await seatButtons.count();
+    for (let i = n - 4; i < n; i++) await seatButtons.nth(i).click();
+    await designer.getByRole('button', { name: 'Wheelchair space' }).click();
+    for (let i = n - 4; i < n; i++) await seatButtons.nth(i).click();
+    for (let i = n - 8; i < n - 4; i++) await seatButtons.nth(i).click();
+    await designer.getByRole('button', { name: 'Companion seat' }).click();
+    await expect(designer.getByTestId('total-accessible')).toHaveText('8');
+    await designer.getByTestId('designer-publish').click();
+    await page
+      .getByRole('dialog', { name: /^Publish / })
+      .getByRole('button', { name: /publish$/i })
+      .click();
+    await expect(designer).toHaveCount(0, { timeout: 60_000 });
     await expect(panel).toHaveCount(0, { timeout: 60_000 });
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('button', { name: 'Continue' }).click();
