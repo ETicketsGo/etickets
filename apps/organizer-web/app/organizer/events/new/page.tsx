@@ -815,6 +815,9 @@ function NewEventWizard() {
     remembered, so pressing again after a failure part-way does not make them twice.
   */
   const [seatingSetupOpen, setSeatingSetupOpen] = useState(false);
+  /* The seating box's own button. Continue presses it while the box is how the seats get made:
+     an organizer who filled it in and pressed Continue was told to find another button. */
+  const seatingSubmit = useRef<(() => void) | null>(null);
   const [seatingBusy, setSeatingBusy] = useState(false);
   const [seatingError, setSeatingError] = useState<string | null>(null);
   /* A hall made by a "Create seating" that then failed, and the venue it is in. */
@@ -2008,6 +2011,7 @@ function NewEventWizard() {
                     busy={seatingBusy}
                     error={seatingError}
                     onCreate={(input) => void createSeating(input)}
+                    submitRef={seatingSubmit}
                     onCancel={venueRooms.length > 0 ? () => setSeatingSetupOpen(false) : undefined}
                   />
                 )}
@@ -2957,7 +2961,18 @@ function NewEventWizard() {
                   <Save aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
                   Save draft
                 </Button>
-                <Button size="sm" onClick={() => goTo(step + 1)}>
+                <Button
+                  size="sm"
+                  loading={seatingBusy}
+                  onClick={() => {
+                    const boxShown =
+                      WIZARD_STEPS[step].id === 'tickets' &&
+                      admission === 'seated' &&
+                      (venueRooms.length === 0 || seatingSetupOpen);
+                    if (boxShown && seatingSubmit.current) seatingSubmit.current();
+                    else goTo(step + 1);
+                  }}
+                >
                   Continue{' '}
                   <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
                 </Button>

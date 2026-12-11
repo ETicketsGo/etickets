@@ -1,6 +1,11 @@
 import type { LayoutDocument } from '@eticketsgo/shared-types';
 import { api, type LayoutTemplateFitMode, type VenueTemplateKey } from '@eticketsgo/web-kit';
-import { withCategoryPrices, withoutAccessibleSpaces } from './room-shape';
+import {
+  withAreaPrices,
+  withCategoryPrices,
+  withoutAccessibleSpaces,
+  type AreaPrice,
+} from './room-shape';
 import {
   quickDraftTemplate,
   quickLayoutDocument,
@@ -35,6 +40,18 @@ export interface TemplateSeatingChoice {
   targetSeats: number;
   fit: LayoutTemplateFitMode;
   prices: { category: string; priceMinor: number }[];
+  /** Areas sold at their own price, and each area's own kind, to put the rest back. */
+  areaPrices: AreaPrice[];
+  kindOf: Record<string, string>;
+}
+
+/** The box's prices written into a template draft: by kind, then areas with their own. */
+function withTemplatePrices(document: LayoutDocument, choice: TemplateSeatingChoice) {
+  return withAreaPrices(
+    withCategoryPrices(document, choice.prices),
+    choice.areaPrices,
+    choice.kindOf,
+  );
 }
 
 /** What the box hands over: rows facing a stage, or a venue shape the API builds. */
@@ -103,7 +120,9 @@ export async function startQuickDraft(
         },
   );
   const prices = JSON.stringify(
-    input.shape === 'ROWS' ? input.levels.map((l) => l.priceMinor) : input.choice.prices,
+    input.shape === 'ROWS'
+      ? input.levels.map((l) => l.priceMinor)
+      : { kinds: input.choice.prices, areas: input.choice.areaPrices },
   );
   const readBack = async (id: string) =>
     JSON.stringify((await api.theaterOps.layoutDocument(id)).document);
@@ -119,7 +138,7 @@ export async function startQuickDraft(
         mine.id,
         input.shape === 'ROWS'
           ? withLevelPrices(document, input.levels)
-          : withCategoryPrices(document, input.choice.prices),
+          : withTemplatePrices(document, input.choice),
       );
       memo.current = { ...mine, prices, saved: await readBack(mine.id), edited };
       return { draftId: mine.id };
@@ -155,10 +174,7 @@ export async function startQuickDraft(
     input.shape === 'ROWS'
       ? quickLayoutDocument(input.plan, input.levels, QUICK_LAYOUT_NAME)
       : withoutAccessibleSpaces(
-          withCategoryPrices(
-            (await api.theaterOps.layoutDocument(draftId)).document,
-            input.choice.prices,
-          ),
+          withTemplatePrices((await api.theaterOps.layoutDocument(draftId)).document, input.choice),
         );
   await api.theaterOps.saveLayoutDocument(draftId, document);
   memo.current = {

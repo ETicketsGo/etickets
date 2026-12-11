@@ -362,6 +362,106 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     expect(types.reduce((n, t) => n + t.quantityTotal, 0)).toBe(1000);
   });
 
+  test('7: Continue builds the seats, and an area can have its own price', async ({
+    page,
+    request,
+  }) => {
+    /*
+      Owner, 2026-12-10: Continue under a filled-in box refused with "press Create seating" (a
+      button that does not exist), and a theatre took only 3 prices. Continue now does what the
+      box's own button does, and any area can be given its own price.
+    */
+    const stamp = Date.now();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${ORGANIZER}/organizer/events/new`, { waitUntil: 'networkidle' });
+    await page.getByRole('radio', { name: 'Concert or live music' }).check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByLabel('Event title').fill(`Area Prices ${stamp}`);
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('radio', { name: 'New venue' }).click();
+    await page.locator('#vname').fill(`Area Price Theatre ${stamp}`);
+    await page.locator('#vcity').fill('Boise');
+    await page.locator('#vcap').fill('800');
+    const start = page
+      .getByRole('group', { name: 'Performance 1' })
+      .getByRole('group', { name: 'Starts at' });
+    await start.getByLabel('Date').fill(dayAfter(150));
+    await start.getByLabel('Time').selectOption('18:00');
+    await page.getByRole('button', { name: '+2h' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('radio', { name: 'Reserved seating' }).check();
+    const panel = page.getByTestId('quick-seating');
+    await expect(page.getByTestId('room-shape-PROSCENIUM')).toHaveAttribute('aria-checked', 'true');
+    await expect(panel.getByTestId('template-seating')).toBeVisible({ timeout: 30_000 });
+
+    // Continue with no prices: the box says what is missing, at the field. No dead-end message.
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await next.click();
+    await expect(panel.getByText('Enter a price.').first()).toBeVisible();
+    await expect(page.getByText(/press Create seating/)).toHaveCount(0);
+    await expect(page.getByTestId('wizard-designer')).toHaveCount(0);
+    await expect(page.locator(':focus')).toHaveAttribute('aria-invalid', 'true');
+
+    // One price per kind, then one area dearer than its kind.
+    const kindInputs = panel.locator('input[id^="ts-price-"]');
+    const kinds = await kindInputs.count();
+    expect(kinds).toBeGreaterThan(0);
+    const kindPrice = new Map<string, number>();
+    for (let i = 0; i < kinds; i++) {
+      const input = kindInputs.nth(i);
+      const name = (await input.getAttribute('id'))!.replace('ts-price-', '');
+      kindPrice.set(name, 400 + 100 * i);
+      await input.fill(String(400 + 100 * i));
+    }
+    await panel.getByRole('button', { name: 'Give some areas their own price' }).click();
+    const areaInputs = panel.getByTestId('area-prices').locator('input');
+    expect(await areaInputs.count()).toBeGreaterThan(1);
+    const areaInput = areaInputs.first();
+    const area = (await areaInput.getAttribute('id'))!.replace('ts-area-price-', '');
+    await areaInput.fill('1234');
+    await expect(panel.getByRole('button', { name: /\(1 set\)/ })).toBeVisible();
+    await panel.getByTestId('area-prices').screenshot({
+      path: test.info().outputPath('area-prices-1280.png'),
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await panel.getByTestId('area-prices').scrollIntoViewIfNeeded();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+    await page.screenshot({ path: test.info().outputPath('area-prices-390.png') });
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // The bottom Continue opens the designer, as the box's own button does.
+    await next.click();
+    const designer = page.getByTestId('wizard-designer');
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await page.screenshot({ path: test.info().outputPath('area-prices-designer.png') });
+    await publishInWizardDesigner(page);
+    await expect(panel).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByLabel('Seat map')).not.toHaveValue('');
+    await next.click();
+    await next.click();
+    await page.getByRole('button', { name: 'Create draft event' }).click();
+    await expect(page).toHaveURL(/\/organizer\/events\/(?!new$)[^/]+$/, { timeout: 30_000 });
+
+    // Published: every kind at its price, plus the area at its own.
+    const eventId = page.url().split('/').pop()!;
+    const res = await request.get(`${API}/events/${eventId}`, {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    });
+    const detail = await res.json();
+    expect(res.ok(), JSON.stringify(detail)).toBe(true);
+    const types = detail.sessions[0].ticketTypes as { name: string; priceMinor: number }[];
+    const got = new Map(types.map((t) => [t.name, t.priceMinor]));
+    const areaType = [...got.keys()].find((n) => n === area || n === `${area} area`);
+    expect(areaType, JSON.stringify(types)).toBeTruthy();
+    expect(got.get(areaType!)).toBe(123_400);
+    for (const [name, price] of kindPrice) {
+      if (got.has(name)) expect(got.get(name), name).toBe(price * 100);
+    }
+    expect(types.length, JSON.stringify(types)).toBeGreaterThan(1);
+  });
+
   test('6: a stadium is set up as a stadium, and an area left off sale is closed for the event', async ({
     page,
     request,

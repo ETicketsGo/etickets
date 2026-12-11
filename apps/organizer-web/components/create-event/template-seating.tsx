@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import type { LayoutTemplateFitMode, LayoutTemplateOutline, VenuePoint } from '@eticketsgo/web-kit';
 import { Button, Input } from '@eticketsgo/web-kit';
 import { fitLabel, templateCategories } from '@/lib/room-shape';
@@ -31,6 +32,9 @@ export function TemplateSeating({
   prices,
   onPrice,
   priceErrors,
+  areaPrices,
+  onAreaPrice,
+  areaPriceErrors,
   currencySymbol,
   closed,
   onClosed,
@@ -44,6 +48,10 @@ export function TemplateSeating({
   prices: Record<string, string>;
   onPrice: (category: string, value: string) => void;
   priceErrors: Record<string, string | undefined>;
+  /** An area's own price, as typed; empty sells it at its kind's price. */
+  areaPrices: Record<string, string>;
+  onAreaPrice: (area: string, value: string) => void;
+  areaPriceErrors: Record<string, string | undefined>;
   currencySymbol: string;
   /** Area names closed for this event. */
   closed: ReadonlySet<string>;
@@ -52,6 +60,10 @@ export function TemplateSeating({
   chooseAreas: boolean;
 }) {
   const categories = templateCategories(outline);
+  const ownPriced = outline.sections.filter((s) => (areaPrices[s.name] ?? '').trim() !== '').length;
+  const ownPriceError = outline.sections.some((s) => areaPriceErrors[s.name]);
+  const [perArea, setPerArea] = useState(false);
+  const showPerArea = perArea || ownPriced > 0 || ownPriceError;
   const colourOf = (category: string) =>
     outline.categories.find((c) => c.name === category)?.colorHex ?? '#64748B';
   const toggle = (names: string[], off: boolean) => {
@@ -146,7 +158,8 @@ export function TemplateSeating({
       <fieldset className="space-y-2">
         <legend className="text-brand-ui font-medium text-text-primary">Prices</legend>
         <p className="text-brand-meta text-text-muted">
-          One price for each kind of area. You can change prices for each date later.
+          One price for each kind of area. Need more prices? Give any area its own price below. You
+          can change prices for each date later.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {categories.map((c) => (
@@ -170,6 +183,61 @@ export function TemplateSeating({
             </div>
           ))}
         </div>
+        {outline.sections.length > 1 ? (
+          <div className="rounded-md border border-border p-2.5" data-testid="area-prices">
+            <button
+              type="button"
+              aria-expanded={showPerArea}
+              onClick={() => setPerArea(!showPerArea)}
+              className="text-brand-ui font-medium text-action-primary underline-offset-2 hover:underline"
+            >
+              {showPerArea ? 'Hide prices for single areas' : 'Give some areas their own price'}
+              {ownPriced > 0 ? ` (${ownPriced} set)` : ''}
+            </button>
+            {showPerArea ? (
+              <div className="mt-2 space-y-3">
+                <p className="text-brand-meta text-text-muted">
+                  Leave an area empty to sell it at the price above. Each area you price becomes
+                  its own price level.
+                </p>
+                {categories.map((c) => {
+                  const areas = outline.sections.filter((s) => s.categoryName === c.name);
+                  if (areas.length === 0) return null;
+                  const kindPrice = (prices[c.name] ?? '').trim();
+                  return (
+                    <div key={c.name}>
+                      <p className="inline-flex items-center gap-2 text-brand-meta font-medium text-text-primary">
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-3 rounded-sm"
+                          style={{ background: c.colorHex }}
+                        />
+                        {c.name}
+                      </p>
+                      <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                        {areas.map((s) => (
+                          <Input
+                            key={s.name}
+                            id={`ts-area-price-${s.name}`}
+                            label={`${s.name} (${currencySymbol})`}
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            inputMode="decimal"
+                            placeholder={kindPrice || 'Same'}
+                            value={areaPrices[s.name] ?? ''}
+                            onChange={(e) => onAreaPrice(s.name, e.target.value)}
+                            error={areaPriceErrors[s.name]}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </fieldset>
 
       {chooseAreas && sectioned ? (

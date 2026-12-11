@@ -12,7 +12,8 @@ const theaterOps = {
 };
 vi.mock('@eticketsgo/web-kit', () => ({ api: { theaterOps } }));
 
-const { fitLabel, guessRoomShape, withCategoryPrices } = await import('./room-shape');
+const { fitLabel, guessRoomShape, withAreaPrices, withCategoryPrices } =
+  await import('./room-shape');
 const { startQuickDraft } = await import('./quick-seating-save');
 const { defaultQuickSpec, planQuickSeating, quickLayoutDocument } = await import('./quick-seating');
 
@@ -38,6 +39,7 @@ const doc = (): LayoutDocument =>
       },
     ],
     sections: [],
+    zones: [],
   }) as unknown as LayoutDocument;
 
 describe('guessRoomShape', () => {
@@ -70,6 +72,72 @@ describe('withCategoryPrices', () => {
   });
 });
 
+describe('withAreaPrices', () => {
+  /* Three blocks of the lower tier, one of the upper; block "Upper tier" shares its kind's name. */
+  const blocks = (): LayoutDocument => {
+    const d = doc();
+    (d as any).zones = [];
+    (d as any).sections = [
+      { name: '101', categoryKey: 'a', rows: [{ label: 'A', kinds: 'SSWC' }] },
+      { name: '102', categoryKey: 'a', rows: [{ label: 'A', kinds: 'SSSS', categoryKey: 'a' }] },
+      { name: '103', categoryKey: 'a', rows: [{ label: 'A', kinds: 'SS' }] },
+      { name: 'Upper tier', categoryKey: 'b', rows: [{ label: 'A', kinds: 'SS' }] },
+    ];
+    return d;
+  };
+  const kindOf = {
+    '101': 'Lower tier',
+    '102': 'Lower tier',
+    '103': 'Lower tier',
+    'Upper tier': 'Upper tier',
+  };
+  const priceOf = (d: LayoutDocument, section: string) => {
+    const s = d.sections.find((x) => x.name === section)!;
+    return d.categories.find((c) => c.key === s.categoryKey)!;
+  };
+
+  it('gives each priced area its own price level and leaves the rest at their kind', () => {
+    const out = withAreaPrices(
+      blocks(),
+      [
+        { area: '101', priceMinor: 900 },
+        { area: 'Upper tier', priceMinor: 70 },
+      ],
+      kindOf,
+    );
+    expect(priceOf(out, '101')).toMatchObject({ name: '101', priceMinor: 900, colorHex: '#000' });
+    expect(priceOf(out, 'Upper tier')).toMatchObject({ name: 'Upper tier area', priceMinor: 70 });
+    expect(priceOf(out, '102')).toMatchObject({ name: 'Lower tier', priceMinor: 100 });
+    expect(priceOf(out, '103').key).toBe('a');
+    expect(out.categories).toHaveLength(4);
+    // The seats and the organizer's wheelchair marks are untouched.
+    expect(out.sections[0].rows[0].kinds).toBe('SSWC');
+  });
+
+  it('a row that named the old kind follows its area to the new price', () => {
+    const out = withAreaPrices(blocks(), [{ area: '102', priceMinor: 500 }], kindOf);
+    expect(out.sections[1].rows[0].categoryKey).toBeUndefined();
+    expect(priceOf(out, '102').priceMinor).toBe(500);
+  });
+
+  it('changing an area price updates its level; clearing it puts the area back and drops the level', () => {
+    const once = withAreaPrices(blocks(), [{ area: '101', priceMinor: 900 }], kindOf);
+    const again = withAreaPrices(once, [{ area: '101', priceMinor: 950 }], kindOf);
+    expect(priceOf(again, '101').priceMinor).toBe(950);
+    expect(again.categories).toHaveLength(3);
+    const cleared = withAreaPrices(again, [], kindOf);
+    expect(priceOf(cleared, '101').key).toBe('a');
+    expect(cleared.categories.map((c) => c.name)).toEqual(['Lower tier', 'Upper tier']);
+  });
+
+  it('leaves an area the organizer added in the designer alone', () => {
+    const d = blocks();
+    d.sections.push({ name: 'Box 1', categoryKey: 'b', rows: [] } as any);
+    const out = withAreaPrices(d, [{ area: 'Box 1', priceMinor: 1 }], kindOf);
+    expect(out.sections[4].categoryKey).toBe('b');
+  });
+});
+
 describe('startQuickDraft (a venue shape)', () => {
   const input = {
     shape: 'TEMPLATE' as const,
@@ -85,6 +153,8 @@ describe('startQuickDraft (a venue shape)', () => {
         { category: 'Lower tier', priceMinor: 250000 },
         { category: 'Upper tier', priceMinor: 90000 },
       ],
+      areaPrices: [] as { area: string; priceMinor: number }[],
+      kindOf: {} as Record<string, string>,
     },
   };
   beforeEach(() => {
@@ -164,6 +234,32 @@ describe('startQuickDraft (a venue shape)', () => {
     const saved = theaterOps.saveLayoutDocument.mock.calls[0][1] as LayoutDocument;
     expect(saved.categories.map((c) => c.priceMinor)).toEqual([300000, 90000]);
     expect(saved.sections).toEqual(edited().sections);
+  });
+
+  it('an area price is written into the edited draft without asking or rebuilding', async () => {
+    const memo = fresh();
+    const mine = edited();
+    (mine as any).zones = [];
+    (mine as any).sections[0].categoryKey = 'a';
+    await started(memo, mine);
+    const confirm = vi.fn();
+    const areaPriced = {
+      ...input,
+      choice: {
+        ...input.choice,
+        areaPrices: [{ area: 'North 1', priceMinor: 400000 }],
+        kindOf: { 'North 1': 'Lower tier' },
+      },
+    };
+    expect(await startQuickDraft('space1', areaPriced, memo, confirm)).toEqual({
+      draftId: 'draft1',
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
+    const saved = theaterOps.saveLayoutDocument.mock.calls[0][1] as LayoutDocument;
+    const own = saved.categories.find((c) => c.key === saved.sections[0].categoryKey)!;
+    expect(own).toMatchObject({ name: 'North 1', priceMinor: 400000 });
+    expect(saved.sections[0].rows[0].kinds).toBe('WCSS');
   });
 
   it('a new room size replaces an untouched draft without asking', async () => {

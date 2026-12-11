@@ -265,7 +265,7 @@ describe('tickets and pricing', () => {
         valid({ admission: 'seated', sessions: [seated], venueSeatMaps: [] }),
       ),
     ).toEqual({
-      admission: 'Set up the seats first: fill in the seating box below and press Create seating.',
+      admission: 'Set up the seats first: fill in the seating box below, then press Continue.',
     });
   });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState, type MutableRefObject } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Armchair, Plus, Trash2 } from 'lucide-react';
 import {
@@ -62,6 +62,7 @@ export function QuickSeatingSetup({
   submitLabel = 'Next: check and edit the seats',
   askHallName = true,
   chooseAreas = true,
+  submitRef,
 }: {
   venueName: string;
   defaultSeats: number | null;
@@ -76,6 +77,8 @@ export function QuickSeatingSetup({
   askHallName?: boolean;
   /** Offer areas to take off sale. Only where there is an event to close them for. */
   chooseAreas?: boolean;
+  /** Set to this box's own button press, so a page's Continue can do the same thing. */
+  submitRef?: MutableRefObject<(() => void) | null>;
 }) {
   const [hallName, setHallName] = useState('Main hall');
   const [mode, setMode] = useState<'seats' | 'rows'>('seats');
@@ -91,6 +94,8 @@ export function QuickSeatingSetup({
   const [shape, setShape] = useState<RoomShape>(() => guessRoomShape(venueName));
   const [sizeMode, setSizeMode] = useState<LayoutTemplateFitMode | null>(null);
   const [tPrices, setTPrices] = useState<Record<string, string>>({});
+  /* An area's own price, as typed; empty means it sells at its kind's price. */
+  const [aPrices, setAPrices] = useState<Record<string, string>>({});
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const rowsShape = shape === 'ROWS';
 
@@ -171,6 +176,12 @@ export function QuickSeatingSetup({
           const n = Number(v);
           if (!v.trim() || !Number.isFinite(n) || n < 0) p[`tprice-${c.name}`] = 'Enter a price.';
         }
+        for (const a of outline.sections) {
+          const v = (aPrices[a.name] ?? '').trim();
+          const n = Number(v);
+          if (v && (!Number.isFinite(n) || n < 0))
+            p[`aprice-${a.name}`] = 'Enter a price, or leave it empty.';
+        }
         if (chooseAreas && outline.sections.every((s) => closed.has(s.name)))
           p.areas = 'Every area is off sale. Sell at least one.';
       }
@@ -196,7 +207,18 @@ export function QuickSeatingSetup({
   const submit = () => {
     const p = problems();
     setShown(p);
-    if (Object.keys(p).length > 0) return;
+    if (Object.keys(p).length > 0) {
+      /* Take the organizer to the first thing to fix, wherever on the page they pressed. */
+      requestAnimationFrame(() => {
+        const box = document.querySelector('[data-testid="quick-seating"]');
+        const bad =
+          box?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+          box?.querySelector<HTMLElement>('[role="alert"]');
+        bad?.scrollIntoView({ block: 'center' });
+        if (bad?.matches('input, select, textarea')) bad.focus({ preventScroll: true });
+      });
+      return;
+    }
     if (!rowsShape) {
       if (!outline || !chosenSize) return;
       onCreate({
@@ -216,6 +238,10 @@ export function QuickSeatingSetup({
             category: c.name,
             priceMinor: Math.round(Number(tPrices[c.name]) * 100),
           })),
+          areaPrices: outline.sections
+            .filter((a) => (aPrices[a.name] ?? '').trim() !== '')
+            .map((a) => ({ area: a.name, priceMinor: Math.round(Number(aPrices[a.name]) * 100) })),
+          kindOf: Object.fromEntries(outline.sections.map((a) => [a.name, a.categoryName])),
         },
       });
       return;
@@ -231,6 +257,8 @@ export function QuickSeatingSetup({
       })),
     });
   };
+
+  if (submitRef) submitRef.current = submit;
 
   return (
     <section
@@ -324,6 +352,7 @@ export function QuickSeatingSetup({
         onChange={(next) => {
           setShape(next);
           setClosed(new Set());
+          setAPrices({});
           setSizeMode(null);
           setShown({});
         }}
@@ -347,6 +376,11 @@ export function QuickSeatingSetup({
             onPrice={(category, value) => setTPrices((prev) => ({ ...prev, [category]: value }))}
             priceErrors={Object.fromEntries(
               templateCategories(outline).map((c) => [c.name, shown[`tprice-${c.name}`]]),
+            )}
+            areaPrices={aPrices}
+            onAreaPrice={(area, value) => setAPrices((prev) => ({ ...prev, [area]: value }))}
+            areaPriceErrors={Object.fromEntries(
+              outline.sections.map((a) => [a.name, shown[`aprice-${a.name}`]]),
             )}
             currencySymbol={currencySymbol}
             closed={closed}
