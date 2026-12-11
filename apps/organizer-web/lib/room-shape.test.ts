@@ -187,6 +187,26 @@ describe('startQuickDraft (a venue shape)', () => {
     expect(theaterOps.saveLayoutDocument).not.toHaveBeenCalled();
   });
 
+  it('edits made before a price change still count: a new room size afterwards asks', async () => {
+    const memo = fresh();
+    await started(memo, edited());
+    const repriced = {
+      ...input,
+      choice: {
+        ...input.choice,
+        prices: [{ category: 'Lower tier', priceMinor: 1 }, input.choice.prices[1]],
+      },
+    };
+    await startQuickDraft('space1', repriced, memo);
+    const confirm = vi.fn().mockResolvedValue(false);
+    const biggerRepriced = { ...repriced, choice: { ...repriced.choice, targetSeats: 1600 } };
+    expect(await startQuickDraft('space1', biggerRepriced, memo, confirm)).toEqual({
+      cancelled: true,
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
+  });
+
   it('a new room size with the organizer agreeing starts again', async () => {
     const memo = fresh();
     await started(memo, edited());

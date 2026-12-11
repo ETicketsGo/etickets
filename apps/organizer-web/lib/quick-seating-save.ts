@@ -22,6 +22,8 @@ export interface QuickDraftMemo {
     prices: string;
     /** The draft's document as read back after the box last wrote it: anything else is an edit. */
     saved: string;
+    /** The organizer changed the draft at some point; stays true once seen, prices or not. */
+    edited: boolean;
   } | null;
 }
 
@@ -112,16 +114,17 @@ export async function startQuickDraft(
     if (mine.structure === structure) {
       if (mine.prices === prices) return { draftId: mine.id };
       const { document } = await api.theaterOps.layoutDocument(mine.id);
+      const edited = mine.edited || JSON.stringify(document) !== mine.saved;
       await api.theaterOps.saveLayoutDocument(
         mine.id,
         input.shape === 'ROWS'
           ? withLevelPrices(document, input.levels)
           : withCategoryPrices(document, input.choice.prices),
       );
-      memo.current = { ...mine, prices, saved: await readBack(mine.id) };
+      memo.current = { ...mine, prices, saved: await readBack(mine.id), edited };
       return { draftId: mine.id };
     }
-    const edited = mine.saved !== '' && (await readBack(mine.id)) !== mine.saved;
+    const edited = mine.saved !== '' && (mine.edited || (await readBack(mine.id)) !== mine.saved);
     if (edited && confirmDiscard && !(await confirmDiscard())) return { cancelled: true };
     await api.theaterOps.deleteDraft(mine.id);
   }
@@ -147,7 +150,7 @@ export async function startQuickDraft(
   const draftId = created.id;
   /* Until the box's seats are saved this draft does not match any answers, so a retry
      after a failed save deletes it and starts again rather than leaving two drafts. */
-  memo.current = { spaceId, id: draftId, structure: '', prices: '', saved: '' };
+  memo.current = { spaceId, id: draftId, structure: '', prices: '', saved: '', edited: false };
   const document =
     input.shape === 'ROWS'
       ? quickLayoutDocument(input.plan, input.levels, QUICK_LAYOUT_NAME)
@@ -158,6 +161,13 @@ export async function startQuickDraft(
           ),
         );
   await api.theaterOps.saveLayoutDocument(draftId, document);
-  memo.current = { spaceId, id: draftId, structure, prices, saved: await readBack(draftId) };
+  memo.current = {
+    spaceId,
+    id: draftId,
+    structure,
+    prices,
+    saved: await readBack(draftId),
+    edited: false,
+  };
   return { draftId };
 }
