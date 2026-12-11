@@ -830,6 +830,12 @@ function NewEventWizard() {
     The draft the box started, open in the full designer over the wizard: blocks and seats are
     added or deleted and wheelchair spaces marked there, then it is published and used here.
   */
+  /* Answers the question asked before an edited draft is thrown away for a new room. */
+  const [discardAsk, setDiscardAsk] = useState<((ok: boolean) => void) | null>(null);
+  const answerDiscard = (ok: boolean) => {
+    discardAsk?.(ok);
+    setDiscardAsk(null);
+  };
   const [designing, setDesigning] = useState<{
     spaceId: string;
     venueId: string;
@@ -871,7 +877,16 @@ function NewEventWizard() {
       }
       spaceId = createdSpace.current.id;
       // Safe to repeat: an earlier attempt's draft or published layout is picked up, not doubled.
-      const started = await startQuickDraft(spaceId, input, quickDraft);
+      const started = await startQuickDraft(
+        spaceId,
+        input,
+        quickDraft,
+        () => new Promise<boolean>((resolve) => setDiscardAsk(() => resolve)),
+      );
+      if ('cancelled' in started) {
+        setSeatingBusy(false);
+        return;
+      }
       if ('draftId' in started) {
         setDesigning({ spaceId, venueId: targetVenueId, layoutId: started.draftId, input });
         setSeatingBusy(false);
@@ -1996,6 +2011,24 @@ function NewEventWizard() {
                     onCancel={venueRooms.length > 0 ? () => setSeatingSetupOpen(false) : undefined}
                   />
                 )}
+                <Dialog
+                  open={discardAsk !== null}
+                  onClose={() => answerDiscard(false)}
+                  title="Start the seats again?"
+                  description="You changed the room's shape, size, rows or level names. The seats will be made again from your new answers, and the changes you made in the designer (blocks, seats, wheelchair and companion seats) will be lost. Changing only prices keeps your changes."
+                  footer={
+                    <>
+                      <Button variant="outline" onClick={() => answerDiscard(false)}>
+                        Keep my changes
+                      </Button>
+                      <Button onClick={() => answerDiscard(true)}>Start again</Button>
+                    </>
+                  }
+                >
+                  <p className="text-brand-meta text-text-muted">
+                    To keep your changes, put the room back as it was, or edit it in the designer.
+                  </p>
+                </Dialog>
                 {designing
                   ? createPortal(
                       <div

@@ -170,10 +170,11 @@ export default function SpacePage() {
         router.push(`/organizer/spaces/${screenId}/layouts/${started.draftId}/edit`);
         return;
       }
-      toast.push(
-        'This space already has a published seat layout, so nothing new was made.',
-        'info',
-      );
+      if ('published' in started)
+        toast.push(
+          'This space already has a published seat layout, so nothing new was made.',
+          'info',
+        );
     },
   });
 

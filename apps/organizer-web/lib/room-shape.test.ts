@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayoutDocument } from '@eticketsgo/shared-types';
+import type { QuickDraftMemo } from './quick-seating-save';
 
 const theaterOps = {
   layouts: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock('@eticketsgo/web-kit', () => ({ api: { theaterOps } }));
 
 const { fitLabel, guessRoomShape, withCategoryPrices } = await import('./room-shape');
 const { startQuickDraft } = await import('./quick-seating-save');
+const { defaultQuickSpec, planQuickSeating, quickLayoutDocument } = await import('./quick-seating');
 
 const doc = (): LayoutDocument =>
   ({
@@ -118,47 +120,91 @@ describe('startQuickDraft (a venue shape)', () => {
     expect(saved.sections[0].rows[0].kinds).toBe('SSSSGSS');
   });
 
-  it('reopening with the same answers keeps the draft and the edits made in it', async () => {
-    const memo: { current: { spaceId: string; id: string; template: string } | null } = {
-      current: null,
-    };
-    const first = await startQuickDraft('space1', input, memo);
-    theaterOps.layouts.mockResolvedValue([
-      { id: (first as { draftId: string }).draftId, status: 'DRAFT' },
-    ]);
+  const fresh = (): QuickDraftMemo => ({ current: null });
+  /** The draft after the organizer worked on it: a wheelchair space and companion seat marked. */
+  const edited = (): LayoutDocument => {
+    const d = doc();
+    (d as any).sections = [{ name: 'North 1', rows: [{ label: 'A', kinds: 'WCSS' }] }];
+    return d;
+  };
+  /** A first press, then the designer's draft as the next press finds it. */
+  const started = async (memo: QuickDraftMemo, after: LayoutDocument = doc()) => {
+    await startQuickDraft('space1', input, memo);
+    theaterOps.layouts.mockResolvedValue([{ id: 'draft1', status: 'DRAFT' }]);
+    theaterOps.layoutDocument.mockResolvedValue({ document: after });
     theaterOps.createLayoutFromTemplate.mockClear();
     theaterOps.saveLayoutDocument.mockClear();
-    expect(await startQuickDraft('space1', input, memo)).toEqual(first);
+  };
+  const bigger = { ...input, choice: { ...input.choice, targetSeats: 1600 } };
+
+  it('reopening with the same answers keeps the draft and the edits made in it', async () => {
+    const memo = fresh();
+    await started(memo, edited());
+    expect(await startQuickDraft('space1', input, memo)).toEqual({ draftId: 'draft1' });
     expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
     expect(theaterOps.saveLayoutDocument).not.toHaveBeenCalled();
     expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
   });
 
-  it('starts again when the answers changed since the last press', async () => {
-    const memo: { current: { spaceId: string; id: string; template: string } | null } = {
-      current: null,
+  it('a price change is written into the edited draft and keeps its seats and wheelchair marks', async () => {
+    const memo = fresh();
+    await started(memo, edited());
+    const confirm = vi.fn();
+    const repriced = {
+      ...input,
+      choice: {
+        ...input.choice,
+        prices: [{ category: 'Lower tier', priceMinor: 300000 }, input.choice.prices[1]],
+      },
     };
-    const first = (await startQuickDraft('space1', input, memo)) as { draftId: string };
-    theaterOps.layouts.mockResolvedValue([{ id: first.draftId, status: 'DRAFT' }]);
-    theaterOps.createLayoutFromTemplate.mockClear();
-    await startQuickDraft(
-      'space1',
-      { ...input, choice: { ...input.choice, targetSeats: 1600 } },
-      memo,
-    );
-    expect(theaterOps.deleteDraft).toHaveBeenCalledWith(first.draftId);
+    expect(await startQuickDraft('space1', repriced, memo, confirm)).toEqual({ draftId: 'draft1' });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
+    expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
+    const saved = theaterOps.saveLayoutDocument.mock.calls[0][1] as LayoutDocument;
+    expect(saved.categories.map((c) => c.priceMinor)).toEqual([300000, 90000]);
+    expect(saved.sections).toEqual(edited().sections);
+  });
+
+  it('a new room size replaces an untouched draft without asking', async () => {
+    const memo = fresh();
+    await started(memo);
+    const confirm = vi.fn();
+    await startQuickDraft('space1', bigger, memo, confirm);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(theaterOps.deleteDraft).toHaveBeenCalledWith('draft1');
+    expect(theaterOps.createLayoutFromTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new room size asks before throwing away an edited draft, and No keeps it', async () => {
+    const memo = fresh();
+    await started(memo, edited());
+    const confirm = vi.fn().mockResolvedValue(false);
+    expect(await startQuickDraft('space1', bigger, memo, confirm)).toEqual({ cancelled: true });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
+    expect(theaterOps.createLayoutFromTemplate).not.toHaveBeenCalled();
+    expect(theaterOps.saveLayoutDocument).not.toHaveBeenCalled();
+  });
+
+  it('a new room size with the organizer agreeing starts again', async () => {
+    const memo = fresh();
+    await started(memo, edited());
+    const confirm = vi.fn().mockResolvedValue(true);
+    await startQuickDraft('space1', bigger, memo, confirm);
+    expect(theaterOps.deleteDraft).toHaveBeenCalledWith('draft1');
     expect(theaterOps.createLayoutFromTemplate).toHaveBeenCalledTimes(1);
   });
 
   it('after a failed save, a retry replaces that draft rather than leaving two', async () => {
-    const memo: { current: { spaceId: string; id: string; template: string } | null } = {
-      current: null,
-    };
+    const memo = fresh();
     theaterOps.saveLayoutDocument.mockRejectedValueOnce(new Error('offline'));
     await expect(startQuickDraft('space1', input, memo)).rejects.toThrow('offline');
     const half = memo.current!.id;
     theaterOps.layouts.mockResolvedValue([{ id: half, status: 'DRAFT' }]);
-    await startQuickDraft('space1', input, memo);
+    const confirm = vi.fn();
+    await startQuickDraft('space1', input, memo, confirm);
+    expect(confirm).not.toHaveBeenCalled();
     expect(theaterOps.deleteDraft).toHaveBeenCalledWith(half);
   });
 
@@ -184,5 +230,41 @@ describe('fitLabel', () => {
   });
   it('leaves a block too small for even the short name unlabelled', () => {
     expect(fitLabel('North 1', block(12, 12))).toBeNull();
+  });
+});
+
+describe('startQuickDraft (rows facing a stage)', () => {
+  beforeEach(() => {
+    Object.values(theaterOps).forEach((f) => f.mockReset());
+    theaterOps.createLayoutFromTemplate.mockResolvedValue({ id: 'rows1' });
+    theaterOps.layouts.mockResolvedValue([]);
+  });
+
+  it('a price change keeps the edited rows draft and reprices each level', async () => {
+    const r = planQuickSeating({ ...defaultQuickSpec(200, 2) });
+    if (!r.ok) throw new Error(r.problem);
+    const levels = [
+      { name: 'Stalls', priceMinor: 50000 },
+      { name: 'Balcony', priceMinor: 30000 },
+    ];
+    const input = { shape: 'ROWS' as const, hallName: 'Hall', plan: r.plan, levels };
+    const memo: QuickDraftMemo = { current: null };
+    const built = quickLayoutDocument(r.plan, levels, 'Rows of seats');
+    theaterOps.layoutDocument.mockResolvedValue({ document: built });
+    await startQuickDraft('space1', input, memo);
+
+    const editedDoc = structuredClone(built);
+    editedDoc.sections[0].rows[0].kinds = 'W' + editedDoc.sections[0].rows[0].kinds.slice(1);
+    theaterOps.layouts.mockResolvedValue([{ id: 'rows1', status: 'DRAFT' }]);
+    theaterOps.layoutDocument.mockResolvedValue({ document: editedDoc });
+    theaterOps.saveLayoutDocument.mockClear();
+    const confirm = vi.fn();
+    const repriced = { ...input, levels: [levels[0], { name: 'Balcony', priceMinor: 35000 }] };
+    expect(await startQuickDraft('space1', repriced, memo, confirm)).toEqual({ draftId: 'rows1' });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(theaterOps.deleteDraft).not.toHaveBeenCalled();
+    const saved = theaterOps.saveLayoutDocument.mock.calls[0][1] as LayoutDocument;
+    expect(saved.categories.map((c) => c.priceMinor)).toEqual([50000, 35000]);
+    expect(saved.sections).toEqual(editedDoc.sections);
   });
 });

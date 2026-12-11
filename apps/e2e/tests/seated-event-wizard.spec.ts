@@ -438,6 +438,68 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
     await expect(designer.getByTestId('total-accessible')).toHaveText('2');
     expect(await count('bookable')).toBe(bookable0);
+
+    // A price changed in the box is written into the edited draft: marks and seats stay.
+    await designer.getByRole('button', { name: 'Back to the event' }).click();
+    await prices.nth(0).fill('550');
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('total-accessible')).toHaveText('2');
+    expect(await count('bookable')).toBe(bookable0);
+
+    // A new room size would rebuild the seats: the organizer is asked first, and No keeps them.
+    await designer.getByRole('button', { name: 'Back to the event' }).click();
+    await page.getByRole('radio', { name: /\(fewer\)/ }).check();
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    const ask = page.getByRole('dialog', { name: 'Start the seats again?' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Keep my changes' }).click();
+    await expect(ask).toBeHidden();
+    await expect(designer).toBeHidden();
+    await page.getByRole('radio', { name: /^Exactly/ }).check();
+    await page.getByRole('button', { name: 'Next: check and edit the seats' }).click();
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('total-accessible')).toHaveText('2');
+    expect(await count('bookable')).toBe(bookable0);
+
+    /*
+      Every essential control of the embedded designer can be reached and pressed at desktop,
+      tablet and phone widths: a trial click fails if it is hidden, off-screen or covered.
+    */
+    const reach = async (control: import('@playwright/test').Locator, what: string, w: number) => {
+      await control.scrollIntoViewIfNeeded();
+      await expect(control, `${what} at ${w}px`).toBeVisible();
+      await control.click({ trial: true });
+    };
+    for (const w of [1440, 1024, 768, 390]) {
+      await page.setViewportSize({ width: w, height: w === 390 ? 844 : w === 1440 ? 900 : 1024 });
+      await designer.evaluate((el) => el.scrollTo(0, 0));
+      if (shots) await page.screenshot({ path: `${shots}/designer-${w}.png` });
+      await reach(designer.getByRole('button', { name: 'Back to the event' }), 'Back', w);
+      await reach(designer.getByRole('button', { name: 'Save draft' }).first(), 'Save draft', w);
+      await reach(designer.getByTestId('designer-publish'), 'Publish', w);
+      await reach(designer.locator('#block-pick'), 'Block picker', w);
+      await reach(designer.getByRole('button', { name: 'Add a block' }), 'Add a block', w);
+      await reach(designer.getByRole('button', { name: 'Remove this block' }), 'Remove block', w);
+      await reach(seatsShown.nth(2), 'A seat', w);
+      await seatsShown.nth(2).click();
+      await reach(designer.getByRole('button', { name: 'Wheelchair space' }), 'Wheelchair', w);
+      await reach(designer.getByRole('button', { name: 'Companion seat' }), 'Companion', w);
+      await reach(
+        designer.getByRole('button', { name: /Remove \(leave a gap\)/ }),
+        'Remove seat',
+        w,
+      );
+      await reach(designer.locator('#add-seats'), 'Add seats', w);
+      if (shots) await page.screenshot({ path: `${shots}/designer-${w}-seat.png` });
+      await seatsShown.nth(2).scrollIntoViewIfNeeded();
+      await seatsShown.nth(2).click();
+      const sideways = await designer.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(sideways, `designer scrolls sideways at ${w}px`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(designer.getByTestId('total-accessible')).toHaveText('2');
+    await seatsShown.nth(1).scrollIntoViewIfNeeded();
     await seatsShown.nth(1).click();
 
     // Seats added to the end of that row.
@@ -456,6 +518,12 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     if (shots)
       await page.screenshot({ path: `${shots}/stadium-designer-1440.png`, fullPage: false });
 
+    const finalBookable = await count('bookable');
+    const finalPrices = new Map<string, number>();
+    for (let i = 0; i < (await prices.count()); i++) {
+      const id = (await prices.nth(i).getAttribute('id'))!.replace('ts-price-', '');
+      finalPrices.set(id.toLowerCase(), Number(await prices.nth(i).inputValue()) * 100);
+    }
     await publishInWizardDesigner(page);
     await expect(page.getByTestId('quick-seating')).toHaveCount(0, { timeout: 60_000 });
     await expect(page.getByLabel('Seat map')).not.toHaveValue('');
@@ -480,6 +548,12 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     expect([...kinds].filter((k) => k === 'C').length).toBe(1);
     const names = (editor.document.sections as { name: string }[]).map((x) => x.name);
     expect(names).not.toContain(removed);
+    // The published seats are the designer's count, and each kind of area has the box's price.
+    expect([...kinds].filter((k) => k !== 'G' && k !== 'H').length).toBe(finalBookable);
+    const cats = editor.document.categories as { name: string; priceMinor: number }[];
+    expect(cats.map((c) => [c.name.toLowerCase(), c.priceMinor]).sort()).toEqual(
+      [...finalPrices.entries()].sort(),
+    );
 
     // The area left off sale is closed on the event's date; every other area is on sale.
     const res = await request.get(
