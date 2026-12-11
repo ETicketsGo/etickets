@@ -466,7 +466,9 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
       Every essential control of the embedded designer can be reached and pressed at desktop,
       tablet and phone widths: a trial click fails if it is hidden, off-screen or covered.
     */
-    const reach = async (control: import('@playwright/test').Locator, what: string, w: number) => {
+    const reach = async (all: import('@playwright/test').Locator, what: string, w: number) => {
+      /* Some controls exist twice (side panel and phone bar); the one shown at this width counts. */
+      const control = all.filter({ visible: true }).first();
       await control.scrollIntoViewIfNeeded();
       await expect(control, `${what} at ${w}px`).toBeVisible();
       await control.click({ trial: true });
@@ -480,6 +482,9 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
       await reach(designer.getByTestId('designer-publish'), 'Publish', w);
       await reach(designer.locator('#block-pick'), 'Block picker', w);
       await reach(designer.getByRole('button', { name: 'Add a block' }), 'Add a block', w);
+      const blockTab = designer.getByRole('tab', { name: /^Block/ });
+      await reach(blockTab, 'Block tab', w);
+      await blockTab.click();
       await reach(designer.getByRole('button', { name: 'Remove this block' }), 'Remove block', w);
       await reach(seatsShown.nth(2), 'A seat', w);
       await seatsShown.nth(2).click();

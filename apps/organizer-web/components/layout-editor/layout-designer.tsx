@@ -190,13 +190,21 @@ export function LayoutDesigner({
     queryFn: () => api.theaterOps.layoutDocument(layoutId),
     // A draft being edited must not be replaced under the person by a background refetch.
     refetchOnWindowFocus: false,
+    /*
+      But opening it always reads the server's copy: the draft may have changed since it was
+      last cached (the wizard writes new prices into it), and editing a stale copy would save
+      the old prices back over the new ones.
+    */
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
   const spaceQ = useQuery({
     queryKey: ['space', screenId],
     queryFn: () => api.venues.space(screenId),
   });
 
-  const loaded = editorQ.data;
+  /* Only the copy fetched since this designer opened: never a cached one from before. */
+  const loaded = editorQ.isFetchedAfterMount ? editorQ.data : undefined;
   const editable = !!loaded?.editable;
   const currency = venueCurrency(loaded?.country);
   const currencyCode = currency?.code ?? 'INR';
