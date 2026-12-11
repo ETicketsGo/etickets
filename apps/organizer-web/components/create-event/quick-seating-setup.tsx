@@ -95,7 +95,7 @@ export function QuickSeatingSetup({
   const [sizeMode, setSizeMode] = useState<LayoutTemplateFitMode | null>(null);
   const [tPrices, setTPrices] = useState<Record<string, string>>({});
   /* An area's own price, as typed; empty means it sells at its kind's price. */
-  const [aPrices, setAPrices] = useState<Record<string, string>>({});
+  const [aPrices, setAPrices] = useState<Record<string, { price: string; rows: string }>>({});
   const [closed, setClosed] = useState<Set<string>>(() => new Set());
   const rowsShape = shape === 'ROWS';
 
@@ -177,10 +177,14 @@ export function QuickSeatingSetup({
           if (!v.trim() || !Number.isFinite(n) || n < 0) p[`tprice-${c.name}`] = 'Enter a price.';
         }
         for (const a of outline.sections) {
-          const v = (aPrices[a.name] ?? '').trim();
+          const v = (aPrices[a.name]?.price ?? '').trim();
+          const r = (aPrices[a.name]?.rows ?? '').trim();
           const n = Number(v);
-          if (v && (!Number.isFinite(n) || n < 0))
-            p[`aprice-${a.name}`] = 'Enter a price, or leave it empty.';
+          const k = Number(r);
+          if (v && (!Number.isFinite(n) || n < 0)) p[`aprice-${a.name}`] = 'Enter a price.';
+          else if (r && !v) p[`aprice-${a.name}`] = 'Enter a price for these rows.';
+          if (r && (!Number.isInteger(k) || k < 1 || k > a.rowLabels.length))
+            p[`arows-${a.name}`] = `1 to ${a.rowLabels.length}, or empty for all.`;
         }
         if (chooseAreas && outline.sections.every((s) => closed.has(s.name)))
           p.areas = 'Every area is off sale. Sell at least one.';
@@ -203,6 +207,13 @@ export function QuickSeatingSetup({
     });
     return p;
   };
+
+  /* Problems already pointed out, as they stand now: a fixed field stops being red at once,
+     and nothing new turns red before the next press. */
+  const errs: Record<string, string | undefined> =
+    Object.keys(shown).length === 0
+      ? {}
+      : Object.fromEntries(Object.entries(problems()).filter(([k]) => k in shown));
 
   const submit = () => {
     const p = problems();
@@ -239,8 +250,15 @@ export function QuickSeatingSetup({
             priceMinor: Math.round(Number(tPrices[c.name]) * 100),
           })),
           areaPrices: outline.sections
-            .filter((a) => (aPrices[a.name] ?? '').trim() !== '')
-            .map((a) => ({ area: a.name, priceMinor: Math.round(Number(aPrices[a.name]) * 100) })),
+            .filter((a) => (aPrices[a.name]?.price ?? '').trim() !== '')
+            .map((a) => {
+              const rows = Number((aPrices[a.name]?.rows ?? '').trim());
+              return {
+                area: a.name,
+                priceMinor: Math.round(Number(aPrices[a.name].price) * 100),
+                ...(rows > 0 && rows < a.rowLabels.length ? { frontRows: rows } : {}),
+              };
+            }),
           kindOf: Object.fromEntries(outline.sections.map((a) => [a.name, a.categoryName])),
         },
       });
@@ -287,7 +305,7 @@ export function QuickSeatingSetup({
             hint="What the room is called, for example Main hall or Auditorium."
             value={hallName}
             onChange={(e) => setHallName(e.target.value)}
-            error={shown.hall}
+            error={errs.hall}
           />
         ) : null}
         {rowsShape ? (
@@ -318,7 +336,7 @@ export function QuickSeatingSetup({
             inputMode="numeric"
             value={seats}
             onChange={(e) => setSeats(e.target.value)}
-            error={shown.size ?? shown.plan ?? planProblem}
+            error={errs.size ?? errs.plan ?? planProblem}
           />
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-1">
@@ -330,7 +348,7 @@ export function QuickSeatingSetup({
               inputMode="numeric"
               value={rows}
               onChange={(e) => setRows(e.target.value)}
-              error={shown.size ?? shown.plan ?? planProblem}
+              error={errs.size ?? errs.plan ?? planProblem}
             />
             <Input
               id="qs-per-row"
@@ -341,7 +359,7 @@ export function QuickSeatingSetup({
               inputMode="numeric"
               value={perRow}
               onChange={(e) => setPerRow(e.target.value)}
-              error={shown.perRow}
+              error={errs.perRow}
             />
           </div>
         )}
@@ -375,12 +393,20 @@ export function QuickSeatingSetup({
             prices={tPrices}
             onPrice={(category, value) => setTPrices((prev) => ({ ...prev, [category]: value }))}
             priceErrors={Object.fromEntries(
-              templateCategories(outline).map((c) => [c.name, shown[`tprice-${c.name}`]]),
+              templateCategories(outline).map((c) => [c.name, errs[`tprice-${c.name}`]]),
             )}
             areaPrices={aPrices}
-            onAreaPrice={(area, value) => setAPrices((prev) => ({ ...prev, [area]: value }))}
+            onAreaPrice={(area, patch) =>
+              setAPrices((prev) => ({
+                ...prev,
+                [area]: { ...(prev[area] ?? { price: '', rows: '' }), ...patch },
+              }))
+            }
             areaPriceErrors={Object.fromEntries(
-              outline.sections.map((a) => [a.name, shown[`aprice-${a.name}`]]),
+              outline.sections.map((a) => [a.name, errs[`aprice-${a.name}`]]),
+            )}
+            areaRowErrors={Object.fromEntries(
+              outline.sections.map((a) => [a.name, errs[`arows-${a.name}`]]),
             )}
             currencySymbol={currencySymbol}
             closed={closed}
@@ -389,9 +415,9 @@ export function QuickSeatingSetup({
           />
         ) : null
       ) : null}
-      {shown.areas ? (
+      {errs.areas ? (
         <p role="alert" className="text-brand-meta text-status-error">
-          {shown.areas}
+          {errs.areas}
         </p>
       ) : null}
 
@@ -416,7 +442,7 @@ export function QuickSeatingSetup({
                         label={`Level ${i + 1} name`}
                         value={l.name}
                         onChange={(e) => setLevel(i, { name: e.target.value })}
-                        error={shown[`name${i}`]}
+                        error={errs[`name${i}`]}
                       />
                       <Input
                         id={`qs-price${i}`}
@@ -427,7 +453,7 @@ export function QuickSeatingSetup({
                         inputMode="decimal"
                         value={l.price}
                         onChange={(e) => setLevel(i, { price: e.target.value })}
-                        error={shown[`price${i}`]}
+                        error={errs[`price${i}`]}
                       />
                       <Input
                         id={`qs-rows${i}`}

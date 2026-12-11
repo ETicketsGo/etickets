@@ -130,6 +130,39 @@ describe('withAreaPrices', () => {
     expect(cleared.categories.map((c) => c.name)).toEqual(['Lower tier', 'Upper tier']);
   });
 
+  it('prices only the front rows of an area, row A first, and leaves the rest at its kind', () => {
+    const d = blocks();
+    d.sections[0].rows = [
+      { label: 'A', kinds: 'SS' },
+      { label: 'B', kinds: 'SS' },
+      { label: 'C', kinds: 'WC' },
+    ];
+    const out = withAreaPrices(d, [{ area: '101', priceMinor: 800, frontRows: 2 }], kindOf);
+    const front = out.categories.find((c) => c.name === '101 front rows')!;
+    expect(front.priceMinor).toBe(800);
+    expect(out.sections[0].categoryKey).toBe('a');
+    expect(out.sections[0].rows.map((r) => r.categoryKey)).toEqual([
+      front.key,
+      front.key,
+      undefined,
+    ]);
+    expect(out.sections[0].rows[2].kinds).toBe('WC');
+
+    // Changed to the whole area, then cleared: nothing made for it is left behind.
+    const whole = withAreaPrices(out, [{ area: '101', priceMinor: 700 }], kindOf);
+    expect(whole.sections[0].rows.every((r) => r.categoryKey === undefined)).toBe(true);
+    expect(priceOf(whole, '101')).toMatchObject({ name: '101', priceMinor: 700 });
+    expect(whole.categories.some((c) => c.name === '101 front rows')).toBe(false);
+    const cleared = withAreaPrices(whole, [], kindOf);
+    expect(cleared.categories.map((c) => c.name)).toEqual(['Lower tier', 'Upper tier']);
+    expect(cleared.sections[0].categoryKey).toBe('a');
+  });
+
+  it('front rows covering the whole area price the whole area', () => {
+    const out = withAreaPrices(blocks(), [{ area: '103', priceMinor: 5, frontRows: 1 }], kindOf);
+    expect(priceOf(out, '103')).toMatchObject({ name: '103', priceMinor: 5 });
+  });
+
   it('leaves an area the organizer added in the designer alone', () => {
     const d = blocks();
     d.sections.push({ name: 'Box 1', categoryKey: 'b', rows: [] } as any);

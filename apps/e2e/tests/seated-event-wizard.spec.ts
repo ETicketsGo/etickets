@@ -402,24 +402,39 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await expect(page.getByTestId('wizard-designer')).toHaveCount(0);
     await expect(page.locator(':focus')).toHaveAttribute('aria-invalid', 'true');
 
-    // One price per kind, then one area dearer than its kind.
+    // One price per kind. A fixed field stops being red at once; the others stay red.
     const kindInputs = panel.locator('input[id^="ts-price-"]');
     const kinds = await kindInputs.count();
-    expect(kinds).toBeGreaterThan(0);
+    expect(kinds).toBe(3);
     const kindPrice = new Map<string, number>();
     for (let i = 0; i < kinds; i++) {
       const input = kindInputs.nth(i);
       const name = (await input.getAttribute('id'))!.replace('ts-price-', '');
       kindPrice.set(name, 400 + 100 * i);
       await input.fill(String(400 + 100 * i));
+      if (i === 0) {
+        await expect(input).toHaveAttribute('aria-invalid', 'false');
+        await expect(kindInputs.nth(1)).toHaveAttribute('aria-invalid', 'true');
+      }
     }
-    await panel.getByRole('button', { name: 'Give some areas their own price' }).click();
-    const areaInputs = panel.getByTestId('area-prices').locator('input');
-    expect(await areaInputs.count()).toBeGreaterThan(1);
-    const areaInput = areaInputs.first();
-    const area = (await areaInput.getAttribute('id'))!.replace('ts-area-price-', '');
-    await areaInput.fill('1234');
-    await expect(panel.getByRole('button', { name: /\(1 set\)/ })).toBeVisible();
+    await expect(panel.getByText('Enter a price.')).toHaveCount(0);
+
+    // More than 3 prices: the front rows of one area, and a whole other area.
+    await panel.getByRole('button', { name: 'More prices: front rows or single areas' }).click();
+    const cards = panel.getByTestId('area-prices').locator('[data-testid^="area-price-"]');
+    expect(await cards.count()).toBe(3);
+    const area = (await cards.nth(0).getAttribute('data-testid'))!.replace('area-price-', '');
+    const area2 = (await cards.nth(1).getAttribute('data-testid'))!.replace('area-price-', '');
+    await cards.nth(0).locator('input[id^="ts-area-price-"]').fill('1234');
+    // A row count past the area's rows is pointed out only on Continue, and then fixed.
+    await cards.nth(0).locator('input[id^="ts-area-rows-"]').fill('999');
+    await next.click();
+    await expect(cards.nth(0).getByText(/or empty for all/)).toBeVisible();
+    await expect(page.getByTestId('wizard-designer')).toHaveCount(0);
+    await cards.nth(0).locator('input[id^="ts-area-rows-"]').fill('3');
+    await expect(cards.nth(0).getByText(/or empty for all/)).toHaveCount(0);
+    await cards.nth(1).locator('input[id^="ts-area-price-"]').fill('777');
+    await expect(panel.getByRole('button', { name: /\(2 set\)/ })).toBeVisible();
     await panel.getByTestId('area-prices').screenshot({
       path: test.info().outputPath('area-prices-1280.png'),
     });
@@ -451,15 +466,29 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     });
     const detail = await res.json();
     expect(res.ok(), JSON.stringify(detail)).toBe(true);
-    const types = detail.sessions[0].ticketTypes as { name: string; priceMinor: number }[];
-    const got = new Map(types.map((t) => [t.name, t.priceMinor]));
-    const areaType = [...got.keys()].find((n) => n === area || n === `${area} area`);
-    expect(areaType, JSON.stringify(types)).toBeTruthy();
-    expect(got.get(areaType!)).toBe(123_400);
+    const types = detail.sessions[0].ticketTypes as {
+      name: string;
+      priceMinor: number;
+      quantityTotal: number;
+    }[];
+    const got = new Map(types.map((t) => [t.name, t]));
+    const front = got.get(`${area} front rows`);
+    expect(front, JSON.stringify(types)).toBeTruthy();
+    expect(front!.priceMinor).toBe(123_400);
+    const whole = got.get(area2) ?? got.get(`${area2} area`);
+    expect(whole, JSON.stringify(types)).toBeTruthy();
+    expect(whole!.priceMinor).toBe(77_700);
+    // The rest of the first area keeps its kind's price; the second area's kind has no seats left.
+    const firstKind = [...kindPrice.keys()][0];
+    expect(got.get(firstKind)?.priceMinor, JSON.stringify(types)).toBe(
+      kindPrice.get(firstKind)! * 100,
+    );
     for (const [name, price] of kindPrice) {
-      if (got.has(name)) expect(got.get(name), name).toBe(price * 100);
+      if (got.has(name)) expect(got.get(name)!.priceMinor, name).toBe(price * 100);
     }
-    expect(types.length, JSON.stringify(types)).toBeGreaterThan(1);
+    expect(types.length, JSON.stringify(types)).toBe(4);
+    expect(front!.quantityTotal).toBeGreaterThan(0);
+    expect(got.get(firstKind)!.quantityTotal).toBeGreaterThan(0);
   });
 
   test('6: a stadium is set up as a stadium, and an area left off sale is closed for the event', async ({

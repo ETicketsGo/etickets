@@ -76,29 +76,39 @@ export function withCategoryPrices(
   };
 }
 
-/** One area sold at its own price instead of its kind of area's. */
+/**
+ * One area sold at its own price instead of its kind's: the whole area, or only its first rows
+ * from the front (row A is the front in every shape the API builds).
+ */
 export interface AreaPrice {
   area: string;
   priceMinor: number;
+  /** Only this many rows from the front; absent for the whole area. */
+  frontRows?: number;
 }
 
 /**
- * The name of the category an area with its own price is sold under: the area's name, unless a
- * kind of area is already called that ("Balcony" the block, "Balcony" the kind).
+ * The name of a price level made for an area: the name given, unless a kind of area is already
+ * called that ("Balcony" the block, "Balcony" the kind).
  */
-export function areaCategoryName(area: string, kindNames: readonly string[]): string {
+export function areaCategoryName(name: string, kindNames: readonly string[]): string {
   const taken = new Set(kindNames.map((n) => n.trim().toLowerCase()));
-  return taken.has(area.trim().toLowerCase()) ? `${area} area` : area;
+  return taken.has(name.trim().toLowerCase()) ? `${name} area` : name;
 }
+
+/** What the price level for an area's front rows is called. */
+export const frontRowsName = (area: string) => `${area} front rows`;
 
 /**
  * Areas sold at their own price (owner, 2026-12-10: "I able to provide the prices only 3
  * places"). A shape has one price per kind of area; an organizer who sells block 101 dearer than
- * block 104 gives that block its own price, and it becomes its own category. An area no longer
- * given its own price goes back to its kind, and the category made for it goes.
+ * block 104, or the first five rows of the stalls dearer than the rest, gives that area (or
+ * those rows) its own price, which becomes its own price level.
  *
- * `kindOf` is the shape's own kind for each area name, from the outline. Areas the organizer
- * renamed or added in the designer are left as they are.
+ * Applied again on every price change, so it first undoes what it did before: anything on a level
+ * it made goes back to the area's kind, then this time's prices are written, and a level it made
+ * that nothing uses any more goes. Levels and areas the organizer made in the designer are left
+ * as they are. `kindOf` is the shape's own kind for each area name, from the outline.
  */
 export function withAreaPrices(
   document: LayoutDocument,
@@ -107,64 +117,71 @@ export function withAreaPrices(
 ): LayoutDocument {
   const kinds = [...new Set(Object.values(kindOf))];
   const lower = (s: string) => s.trim().toLowerCase();
-  const own = new Map(areaPrices.map((p) => [lower(p.area), p.priceMinor]));
-  const ownNames = new Set(Object.keys(kindOf).map((a) => lower(areaCategoryName(a, kinds))));
+  const wholeName = (area: string) => areaCategoryName(area, kinds);
+  const frontName = (area: string) => areaCategoryName(frontRowsName(area), kinds);
+  const ours = new Set(
+    Object.keys(kindOf).flatMap((a) => [lower(wholeName(a)), lower(frontName(a))]),
+  );
+  const wanted = new Map(areaPrices.map((p) => [lower(p.area), p]));
   const categories = [...document.categories];
   const byName = (name: string) => categories.find((c) => lower(c.name) === lower(name));
+  const nameOfKey = (key: string | undefined) =>
+    key === undefined ? undefined : categories.find((c) => c.key === key)?.name;
   let next = 0;
-  const freshKey = () => {
+  /* A level for this area at this price: the one made before, repriced, or a new one. */
+  const level = (name: string, base: (typeof categories)[number], priceMinor: number) => {
+    const existing = byName(name);
+    if (existing) {
+      categories[categories.indexOf(existing)] = { ...existing, priceMinor, priceSuggested: false };
+      return existing.key;
+    }
     while (categories.some((c) => c.key === `area-${next}`)) next += 1;
-    return `area-${next}`;
+    const key = `area-${next}`;
+    categories.push({ ...base, key, name, priceMinor, priceSuggested: false });
+    return key;
   };
 
   const sections = document.sections.map((s) => {
     const kind = kindOf[s.name];
     const base = kind ? byName(kind) : undefined;
     if (!kind || !base) return s;
-    const current = categories.find((c) => c.key === s.categoryKey);
-    const ownName = areaCategoryName(s.name, kinds);
-    const price = own.get(lower(s.name));
-    let target: string;
-    if (price !== undefined) {
-      const existing = byName(ownName);
-      if (existing) {
-        categories[categories.indexOf(existing)] = {
-          ...existing,
-          priceMinor: price,
-          priceSuggested: false,
-        };
-        target = existing.key;
-      } else {
-        target = freshKey();
-        categories.push({
-          ...base,
-          key: target,
-          name: ownName,
-          priceMinor: price,
-          priceSuggested: false,
-        });
-      }
-    } else if (current && lower(current.name) === lower(ownName) && current.key !== base.key) {
-      target = base.key;
-    } else {
-      return s;
-    }
-    if (target === s.categoryKey) return s;
-    const from = s.categoryKey;
-    return {
-      ...s,
-      categoryKey: target,
-      rows: s.rows.map((r) => {
-        const row = { ...r };
-        if (row.categoryKey === from) delete row.categoryKey;
-        if (row.categoryKeys)
-          row.categoryKeys = row.categoryKeys.map((k) => (k === from ? target : k));
-        return row;
-      }),
+    const mine = new Set([lower(wholeName(s.name)), lower(frontName(s.name))]);
+    const isMine = (key: string | undefined) => {
+      const n = nameOfKey(key);
+      return n !== undefined && mine.has(lower(n));
     };
+    /* Undo last time's prices: everything on a level made for this area goes back to its kind. */
+    let categoryKey = isMine(s.categoryKey) ? base.key : s.categoryKey;
+    let rows = s.rows.map((r) => {
+      const row = { ...r };
+      if (isMine(row.categoryKey)) delete row.categoryKey;
+      if (row.categoryKeys)
+        row.categoryKeys = row.categoryKeys.map((k) => (isMine(k) ? base.key : k));
+      return row;
+    });
+
+    const p = wanted.get(lower(s.name));
+    if (p && p.frontRows !== undefined && p.frontRows < rows.length) {
+      const key = level(frontName(s.name), base, p.priceMinor);
+      rows = rows.map((r, i) =>
+        i < (p.frontRows ?? 0) && (r.categoryKey === undefined || r.categoryKey === categoryKey)
+          ? { ...r, categoryKey: key }
+          : r,
+      );
+    } else if (p) {
+      const from = categoryKey;
+      categoryKey = level(wholeName(s.name), base, p.priceMinor);
+      rows = rows.map((r) => {
+        if (r.categoryKey !== from) return r;
+        const row = { ...r };
+        delete row.categoryKey;
+        return row;
+      });
+    }
+    return { ...s, categoryKey, rows };
   });
 
-  /* A category made for an area and no longer used by anything goes. */
+  /* A level made for an area and no longer used by anything goes. */
   const used = new Set<string>();
   for (const s of sections) {
     used.add(s.categoryKey);
@@ -176,7 +193,7 @@ export function withAreaPrices(
   for (const z of document.zones) if (z.categoryKey) used.add(z.categoryKey);
   return {
     ...document,
-    categories: categories.filter((c) => used.has(c.key) || !ownNames.has(lower(c.name))),
+    categories: categories.filter((c) => used.has(c.key) || !ours.has(lower(c.name))),
     sections,
   };
 }

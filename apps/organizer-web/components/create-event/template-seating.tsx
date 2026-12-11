@@ -35,6 +35,7 @@ export function TemplateSeating({
   areaPrices,
   onAreaPrice,
   areaPriceErrors,
+  areaRowErrors,
   currencySymbol,
   closed,
   onClosed,
@@ -48,10 +49,11 @@ export function TemplateSeating({
   prices: Record<string, string>;
   onPrice: (category: string, value: string) => void;
   priceErrors: Record<string, string | undefined>;
-  /** An area's own price, as typed; empty sells it at its kind's price. */
-  areaPrices: Record<string, string>;
-  onAreaPrice: (area: string, value: string) => void;
+  /** An area's own price and how many front rows it is for, as typed; empty price: its kind's. */
+  areaPrices: Record<string, { price: string; rows: string }>;
+  onAreaPrice: (area: string, patch: { price?: string; rows?: string }) => void;
   areaPriceErrors: Record<string, string | undefined>;
+  areaRowErrors: Record<string, string | undefined>;
   currencySymbol: string;
   /** Area names closed for this event. */
   closed: ReadonlySet<string>;
@@ -60,8 +62,12 @@ export function TemplateSeating({
   chooseAreas: boolean;
 }) {
   const categories = templateCategories(outline);
-  const ownPriced = outline.sections.filter((s) => (areaPrices[s.name] ?? '').trim() !== '').length;
-  const ownPriceError = outline.sections.some((s) => areaPriceErrors[s.name]);
+  const ownPriced = outline.sections.filter(
+    (s) => (areaPrices[s.name]?.price ?? '').trim() !== '',
+  ).length;
+  const ownPriceError = outline.sections.some(
+    (s) => areaPriceErrors[s.name] || areaRowErrors[s.name],
+  );
   const [perArea, setPerArea] = useState(false);
   const showPerArea = perArea || ownPriced > 0 || ownPriceError;
   const colourOf = (category: string) =>
@@ -158,8 +164,8 @@ export function TemplateSeating({
       <fieldset className="space-y-2">
         <legend className="text-brand-ui font-medium text-text-primary">Prices</legend>
         <p className="text-brand-meta text-text-muted">
-          One price for each kind of area. Need more prices? Give any area its own price below. You
-          can change prices for each date later.
+          One price for each kind of area. Need more prices? Below, give any area, or just its front
+          rows, a price of its own. You can change prices for each date later.
         </p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {categories.map((c) => (
@@ -183,7 +189,7 @@ export function TemplateSeating({
             </div>
           ))}
         </div>
-        {outline.sections.length > 1 ? (
+        {outline.sections.length > 0 ? (
           <div className="rounded-md border border-border p-2.5" data-testid="area-prices">
             <button
               type="button"
@@ -191,14 +197,15 @@ export function TemplateSeating({
               onClick={() => setPerArea(!showPerArea)}
               className="text-brand-ui font-medium text-action-primary underline-offset-2 hover:underline"
             >
-              {showPerArea ? 'Hide prices for single areas' : 'Give some areas their own price'}
+              {showPerArea ? 'Hide more prices' : 'More prices: front rows or single areas'}
               {ownPriced > 0 ? ` (${ownPriced} set)` : ''}
             </button>
             {showPerArea ? (
               <div className="mt-2 space-y-3">
                 <p className="text-brand-meta text-text-muted">
-                  Leave an area empty to sell it at the price above. Each area you price becomes
-                  its own price level.
+                  Type a price to sell an area at it. Give a number of rows to charge it for only
+                  that many rows from the front (row A first); the rest of the area keeps the price
+                  above. Each one becomes its own price level. Leave the price empty for no change.
                 </p>
                 {categories.map((c) => {
                   const areas = outline.sections.filter((s) => s.categoryName === c.name);
@@ -214,21 +221,38 @@ export function TemplateSeating({
                         />
                         {c.name}
                       </p>
-                      <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                      <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                         {areas.map((s) => (
-                          <Input
+                          <div
                             key={s.name}
-                            id={`ts-area-price-${s.name}`}
-                            label={`${s.name} (${currencySymbol})`}
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            inputMode="decimal"
-                            placeholder={kindPrice || 'Same'}
-                            value={areaPrices[s.name] ?? ''}
-                            onChange={(e) => onAreaPrice(s.name, e.target.value)}
-                            error={areaPriceErrors[s.name]}
-                          />
+                            className="grid grid-cols-2 gap-2 rounded-md bg-background-subtle p-2"
+                            data-testid={`area-price-${s.name}`}
+                          >
+                            <Input
+                              id={`ts-area-price-${s.name}`}
+                              label={`${s.name} (${currencySymbol})`}
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              inputMode="decimal"
+                              placeholder={kindPrice || 'Same'}
+                              value={areaPrices[s.name]?.price ?? ''}
+                              onChange={(e) => onAreaPrice(s.name, { price: e.target.value })}
+                              error={areaPriceErrors[s.name]}
+                            />
+                            <Input
+                              id={`ts-area-rows-${s.name}`}
+                              label={`Front rows (of ${s.rowLabels.length})`}
+                              type="number"
+                              min={1}
+                              max={s.rowLabels.length}
+                              inputMode="numeric"
+                              placeholder="All"
+                              value={areaPrices[s.name]?.rows ?? ''}
+                              onChange={(e) => onAreaPrice(s.name, { rows: e.target.value })}
+                              error={areaRowErrors[s.name]}
+                            />
+                          </div>
                         ))}
                       </div>
                     </div>
