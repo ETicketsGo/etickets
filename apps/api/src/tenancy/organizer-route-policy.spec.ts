@@ -168,6 +168,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   /** The admin console's event page. */
   'GET /events/:id': ORG_READ('event.read'),
   'PATCH /events/:id': 'NONE',
+  /** Selling after the start: the organizer's own setting, like the edit above. */
+  'PATCH /events/:id/sales-window': 'NONE',
   /** The admin console's Delete on an event nobody bought into: moderation. */
   'DELETE /events/:id': { permission: AdminPermission.EVENT_REVIEW, operation: 'event.delete' },
   'POST /events/:id/images': 'NONE',
