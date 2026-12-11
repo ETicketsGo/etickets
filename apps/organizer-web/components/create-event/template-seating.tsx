@@ -221,7 +221,7 @@ export function TemplateSeating({
                         />
                         {c.name}
                       </p>
-                      <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {areas.map((s) => (
                           <div
                             key={s.name}

@@ -432,7 +432,16 @@ export function LayoutDesigner({
     ? doc.sections.map((s, i) => {
         const n = countLayoutRows(s.rows).bookable;
         const category = doc.categories.find((c) => c.key === s.categoryKey);
-        const price = category?.priceMinor ?? null;
+        /* Every price in the block, so front rows priced on their own show as a range. */
+        const keys = new Set<string>();
+        for (const r of s.rows) {
+          if (r.categoryKeys) r.categoryKeys.forEach((k) => keys.add(k));
+          else keys.add(r.categoryKey ?? s.categoryKey);
+        }
+        if (keys.size === 0) keys.add(s.categoryKey);
+        const prices = doc.categories.filter((c) => keys.has(c.key)).map((c) => c.priceMinor);
+        const priceFrom = prices.length ? Math.min(...prices) : (category?.priceMinor ?? null);
+        const priceTo = prices.length ? Math.max(...prices) : (category?.priceMinor ?? null);
         return {
           id: String(i),
           kind: 'SECTION',
@@ -445,8 +454,8 @@ export function LayoutDesigner({
           // Every block stays choosable here, even one with no seats left in it.
           availableCount: Math.max(1, n),
           totalCount: Math.max(1, n),
-          priceMinorFrom: price,
-          priceMinorTo: price,
+          priceMinorFrom: priceFrom,
+          priceMinorTo: priceTo,
           // Painted in its category colour, live: change a block's category and it changes colour.
           colorHex: category?.colorHex ?? null,
           categoryName: category?.name ?? null,

@@ -796,7 +796,10 @@ export function VenueMap({
               : standingZone
                 ? labels.standing
                 : section.priceMinorFrom !== null
-                  ? formatPrice(section.priceMinorFrom)
+                  ? // A block with dearer rows says "from", so its lowest price is not read as all.
+                    section.priceMinorTo !== null && section.priceMinorTo > section.priceMinorFrom
+                    ? labels.priceFrom(formatPrice(section.priceMinorFrom))
+                    : formatPrice(section.priceMinorFrom)
                   : null;
             // Legible at any zoom: at least ~9px on screen, so a zoomed-in block holds more text.
             const pxPerUnit = svgWidth / box.w;
