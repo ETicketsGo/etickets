@@ -16,6 +16,7 @@ import type {
   RecommendationContext,
 } from './recommendation-strategy.interface';
 import { PUBLIC_ORGANIZER } from '../../organizations/public-organizer';
+import { sessionMayBeOnSaleWhere } from '../../events/sales-window';
 
 /**
  * Shared read helpers for recommendation strategies. All reads are scoped to
@@ -95,7 +96,9 @@ export async function fetchEventCards(
       */
       sessions: {
         where: {
-          startsAt: { gte: new Date() },
+          // Dates to come, plus a running date of an event that keeps selling while it runs,
+          // so its card shows that date rather than none (events/sales-window.ts).
+          ...sessionMayBeOnSaleWhere(new Date()),
           status: { in: ['SCHEDULED', 'PAUSED'] as ('SCHEDULED' | 'PAUSED')[] },
         },
         orderBy: { startsAt: 'asc' },
