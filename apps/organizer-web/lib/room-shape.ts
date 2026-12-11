@@ -212,7 +212,8 @@ export function withAreaPrices(
         if (r.categoryKeys) r.categoryKeys.forEach((k) => keys.add(k));
         else keys.add(r.categoryKey ?? s.categoryKey);
       }
-      if (s.rows.length === 0) keys.add(s.categoryKey);
+      /* Always counted: a block's own level is what any row without one is sold at. */
+      keys.add(s.categoryKey);
     }
     for (const z of document.zones) if (z.categoryKey) keys.add(z.categoryKey);
     return keys;
@@ -241,7 +242,15 @@ export function withAreaPrices(
   const usedAfterUndo = used(undone);
 
   /* Then this time's prices, on seats still at their kind's price only. */
-  const sections = undone.map((s) => {
+  /* An area the box cannot price as asked is returned exactly as it was, box levels included:
+     the seats the organizer moved stay moved, and the rest keep the price they had. */
+  const keep = (i: number) => {
+    const area = document.sections[i].name;
+    kept.push(area);
+    if (state.owned[area]) owned[area] = state.owned[area];
+    return document.sections[i];
+  };
+  const sections = undone.map((s, i) => {
     const kind = kindOf[s.name];
     const base = kind ? byName(kind) : undefined;
     const p = wanted.get(lower(s.name));
@@ -250,20 +259,14 @@ export function withAreaPrices(
       !r.categoryKeys && (r.categoryKey ?? s.categoryKey) === base.key;
     if (p.frontRows !== undefined && p.frontRows < s.rows.length) {
       const front = s.rows.slice(0, p.frontRows);
-      if (!front.every(atKind)) {
-        kept.push(s.name);
-        return s;
-      }
+      if (!front.every(atKind)) return keep(i);
       const key = level(s.name, 'front', base, p.priceMinor);
       return {
         ...s,
         rows: s.rows.map((r, i) => (i < (p.frontRows ?? 0) ? { ...r, categoryKey: key } : r)),
       };
     }
-    if (s.categoryKey !== base.key || !s.rows.every(atKind)) {
-      kept.push(s.name);
-      return s;
-    }
+    if (s.categoryKey !== base.key || !s.rows.every(atKind)) return keep(i);
     const key = level(s.name, 'whole', base, p.priceMinor);
     return {
       ...s,

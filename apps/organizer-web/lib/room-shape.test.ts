@@ -190,6 +190,48 @@ describe('withAreaPrices', () => {
     });
   });
 
+  it('review: a block whose rows were all moved never points at a level that is gone', () => {
+    const one = press(blocks(), [{ area: 'Upper tier', priceMinor: 70 }]);
+    // The organizer puts every row of the block on their own level, leaving the block's default.
+    const d = one.document;
+    d.categories.push({ ...d.categories[0], key: 'y', name: 'Mine', priceMinor: 9 });
+    const s = d.sections.find((x) => x.name === 'Upper tier')!;
+    s.rows = s.rows.map((r) => ({ ...r, categoryKey: 'y' }));
+    for (const next of [
+      press(d, [{ area: 'Upper tier', priceMinor: 80 }], one.state),
+      press(d, [], one.state),
+    ]) {
+      const keys = new Set(next.document.categories.map((c) => c.key));
+      for (const sec of next.document.sections) {
+        expect(keys.has(sec.categoryKey), sec.name).toBe(true);
+        for (const r of sec.rows) if (r.categoryKey) expect(keys.has(r.categoryKey)).toBe(true);
+      }
+    }
+  });
+
+  it('review: rows moved in the designer stay, and the rest of the area keeps its box price', () => {
+    const one = press(blocks(), [{ area: '101', priceMinor: 800, frontRows: 2 }]);
+    const d = one.document;
+    const front = d.categories.find((c) => c.name === '101 front rows')!.key;
+    d.sections[0].rows[0] = { ...d.sections[0].rows[0], categoryKey: 'b' };
+    const two = press(d, [{ area: '101', priceMinor: 850, frontRows: 2 }], one.state);
+    expect(two.kept).toEqual(['101']);
+    expect(two.document.sections[0].rows.map((r) => r.categoryKey)).toEqual([
+      'b',
+      front,
+      undefined,
+    ]);
+    expect(two.document.categories.find((c) => c.key === front)?.priceMinor).toBe(800);
+    // Still the box's level: a later clear removes it and row B goes back to its kind.
+    const three = press(two.document, [], two.state);
+    expect(three.document.sections[0].rows.map((r) => r.categoryKey)).toEqual([
+      'b',
+      undefined,
+      undefined,
+    ]);
+    expect(names(three.document)).not.toContain('101 front rows');
+  });
+
   it('leaves an area the organizer added in the designer alone', () => {
     const d = blocks();
     d.sections.push({ name: 'Box 1', categoryKey: 'b', rows: [] } as any);

@@ -156,13 +156,9 @@ export async function startQuickDraft(
       }
       const priced = withTemplatePrices(document, input.choice, mine.areas);
       await api.theaterOps.saveLayoutDocument(mine.id, priced.document);
-      memo.current = {
-        ...mine,
-        prices,
-        saved: await readBack(mine.id),
-        edited,
-        areas: priced.state,
-      };
+      /* Saved: from now on these are the box's levels, even if reading the draft back fails. */
+      memo.current = { ...mine, edited, areas: priced.state };
+      memo.current = { ...memo.current, prices, saved: await readBack(mine.id) };
       return { draftId: mine.id, kept: priced.kept };
     }
     const edited = mine.saved !== '' && (mine.edited || (await readBack(mine.id)) !== mine.saved);
