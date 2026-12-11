@@ -395,8 +395,7 @@ export function validateStep(stepId: WizardStepId, a: WizardAnswers): FieldError
       e.admission = 'Choose how people get in: free, paid or reserved seating.';
     } else if (a.admission === 'seated' && a.venueSeatMaps?.length === 0) {
       // Nothing to choose yet: the seating box on this step is where the seats are made.
-      e.admission =
-        'Set up the seats first: fill in the seating box below, then press Continue.';
+      e.admission = 'Set up the seats first: fill in the seating box below, then press Continue.';
     } else if (a.admission === 'seated') {
       a.sessions.forEach((s, i) => {
         if (!s.screenId || !s.seatMapId) e[`s${i}Seat`] = 'Choose a seat map.';
