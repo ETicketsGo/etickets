@@ -768,17 +768,14 @@ export class BookingsService {
       from the console to put the seats back.
     */
     /*
-      An event that keeps selling while it runs can take a pay-at-the-venue reservation after
-      the start. Holding that "until the show starts" would expire it the moment it was made,
-      so a reservation made once the show is running is held until sales close instead. One
-      made before the start is held until the start, exactly as before.
+      A pay-at-the-venue reservation is held until ticket sales close. That is the start, as
+      before, unless the event keeps selling while it runs; then it is when sales close, so a
+      walk-up who reserved just before the start does not lose the seat while sales are open.
     */
     // A counter sale is collected the moment it is made, so it holds only as long as any sale.
     const holdExpiresAt =
       wantsCash && !opts?.counterSale
-        ? session.startsAt > now
-          ? session.startsAt
-          : salesCloseAt(session, session.event)
+        ? salesCloseAt(session, session.event)
         : new Date(now.getTime() + this.holdMinutes * 60 * 1000);
 
     /*
