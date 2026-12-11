@@ -844,6 +844,8 @@ function NewEventWizard() {
     venueId: string;
     layoutId: string;
     input: QuickSeatingSubmit;
+    /** Areas whose price from the box was not used: their seats are on the organizer's own. */
+    kept?: string[];
   } | null>(null);
   const createSeating = async (input: QuickSeatingSubmit) => {
     const { hallName } = input;
@@ -891,7 +893,13 @@ function NewEventWizard() {
         return;
       }
       if ('draftId' in started) {
-        setDesigning({ spaceId, venueId: targetVenueId, layoutId: started.draftId, input });
+        setDesigning({
+          spaceId,
+          venueId: targetVenueId,
+          layoutId: started.draftId,
+          input,
+          kept: started.kept,
+        });
         setSeatingBusy(false);
         return;
       }
@@ -2043,6 +2051,19 @@ function NewEventWizard() {
                         data-testid="wizard-designer"
                       >
                         <div className="mx-auto max-w-7xl">
+                          {designing.kept?.length ? (
+                            <p
+                              role="status"
+                              data-testid="kept-prices"
+                              className="mb-3 rounded-md border border-border bg-background-surface p-3 text-brand-meta text-text-primary"
+                            >
+                              {designing.kept.join(', ')}{' '}
+                              {designing.kept.length === 1 ? 'uses' : 'use'} prices you set here in
+                              the designer, so the price typed for{' '}
+                              {designing.kept.length === 1 ? 'it' : 'them'} in the box was not used.
+                              Change {designing.kept.length === 1 ? 'it' : 'them'} here, in Prices.
+                            </p>
+                          ) : null}
                           <LayoutDesigner
                             screenId={designing.spaceId}
                             layoutId={designing.layoutId}

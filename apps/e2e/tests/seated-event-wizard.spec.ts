@@ -453,6 +453,28 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     await page.screenshot({ path: test.info().outputPath('area-prices-designer.png') });
     // The block with dearer front rows says "from", so its lowest price is not read as all.
     await expect(designer.locator('svg text', { hasText: /from.*400/i }).first()).toBeVisible();
+    // Fix 3: the whole Dress circle has its own price, so its empty kind is not in the list.
+    const pricesTab = designer.getByRole('tab', { name: /Prices/ });
+    await expect(pricesTab).toContainText('4');
+    await pricesTab.click();
+    await expect(designer.getByText(/^Dress circle area$/).first()).toBeAttached();
+    await page.screenshot({ path: test.info().outputPath('area-prices-designer-prices.png') });
+
+    // Fix 2: the organizer puts the Balcony block on the Stalls price in the designer, goes
+    // back, and types a Balcony price in the box. The designer's choice stands, and they are told.
+    await designer.locator('#block-pick').selectOption({ label: 'Balcony' });
+    await designer.getByRole('tab', { name: /Block/ }).click();
+    const stallsOption = await designer
+      .locator('#section-category option', { hasText: /^Stalls \(/ })
+      .getAttribute('value');
+    await designer.locator('#section-category').selectOption(stallsOption!);
+    await designer.getByRole('button', { name: 'Back to the event' }).click();
+    await expect(designer).toHaveCount(0, { timeout: 30_000 });
+    await cards.nth(2).locator('input[id^="ts-area-price-"]').fill('999');
+    await next.click();
+    await expect(designer.getByTestId('seat-grid')).toBeVisible({ timeout: 60_000 });
+    await expect(designer.getByTestId('kept-prices')).toContainText('Balcony');
+    await page.screenshot({ path: test.info().outputPath('area-prices-kept.png') });
     await publishInWizardDesigner(page);
     await expect(panel).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByLabel('Seat map')).not.toHaveValue('');
@@ -488,7 +510,13 @@ test.describe('reserved seating at a venue that has no seat map yet', () => {
     for (const [name, price] of kindPrice) {
       if (got.has(name)) expect(got.get(name)!.priceMinor, name).toBe(price * 100);
     }
-    expect(types.length, JSON.stringify(types)).toBe(4);
+    // Stalls rest (with the Balcony seats moved onto it), Stalls front rows, Dress circle area.
+    expect(types.length, JSON.stringify(types)).toBe(3);
+    expect(
+      types.some((t) => t.priceMinor === 99_900),
+      JSON.stringify(types),
+    ).toBe(false);
+    expect(types.reduce((n, t) => n + t.quantityTotal, 0)).toBe(800);
     expect(front!.quantityTotal).toBeGreaterThan(0);
     expect(got.get(firstKind)!.quantityTotal).toBeGreaterThan(0);
   });
