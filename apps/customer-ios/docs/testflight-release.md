@@ -4,11 +4,11 @@ What stands between the native app on `main` and a TestFlight build, who does ea
 order. Nothing here is done by an automated session without the owner's explicit approval:
 uploading, submitting and enabling production are owner decisions.
 
-## Status (2026-11-05)
+## Status (2026-12-12)
 
 | Area                  | State                                                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Code on `main`        | Native SwiftUI app (PRs #568–#573). Unit and simulator UI suites pass                                              |
+| Code on `main`        | Native SwiftUI app, caught up with the API/web/Android changes to #765 (lost-reply renewal, sell during the event, online events, payments not ready, boxes sold whole, sectioned venues, refunds). Unit and simulator UI suites pass |
 | Prod build            | Compiles unsigned. Bundle ID `com.eticketsgo.customer`. All production switches `NO`                               |
 | Signing               | **Blocked**: no Apple Developer membership or Team ID on the build Mac                                             |
 | QA deploy of `main`   | **Blocked**: `RAILWAY_TOKEN_QA` is rejected as invalid ("Invalid RAILWAY_TOKEN"). QA still runs its previous build |
@@ -107,8 +107,11 @@ Each one is iOS-only and suits its own PR, in suggested order:
 
 | #   | Gap                     | Notes                                                                                                  |
 | --- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| 1   | Edit profile            | `PATCH /users/me` (name, country of residence)                                                         |
-| 2   | Refund requests         | Android's refund sheet; the server decides eligibility                                                 |
+| 1   | ~~Edit profile~~        | Done (#577)                                                                                            |
+| 2   | ~~Refund requests~~     | Done (#578, reworked 2026-12: free bookings cancel, cash refused, server defaults, writes switch)       |
 | 3   | Push notifications      | APNs needs the Team ID and an APNs key; the server already sends to Expo tokens. Needs an API decision |
 | 4   | Razorpay / INR checkout | Needs a server-hosted page or the native SDK (phase-3-checkout-design.md §10-A)                        |
 | 5   | Become an organizer     | Android has it; low priority for the customer app                                                      |
+| 6   | Discount codes          | Android has a code field at checkout; iOS always sends `couponCode: null`. `Quote.Coupon` already decodes |
+| 7   | Ticket end time         | Tickets carry no session `endsAt`; "ended" is 12 h after the start. Sessions longer than that need the API to add `endsAt` to the ticket |
+| 8   | Booking SMS consent     | Web shows the disclosure and sends `smsConsent`; iOS phone sign-in doesn't, so those buyers get no booking texts |

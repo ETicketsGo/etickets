@@ -16,6 +16,8 @@ protocol TicketsRepository: Sendable {
     func ticket(id: String) async throws -> Ticket
     func bookings() async throws -> [Booking]
     func booking(id: String) async throws -> Booking
+    func refunds(bookingId: String) async throws -> [Refund]
+    func requestRefund(bookingId: String, reason: String) async throws
 }
 
 // MARK: - Remote (QA / PROD)
@@ -51,6 +53,12 @@ struct RemoteTicketsRepository: TicketsRepository {
         return all
     }
     func booking(id: String) async throws -> Booking { try await client.send(CustomerAPI.booking(id: id)) }
+    func refunds(bookingId: String) async throws -> [Refund] { try await client.send(CustomerAPI.refunds(bookingId: bookingId)) }
+    /// Changes booking data, so it follows the booking-writes switch like holds and cancels.
+    func requestRefund(bookingId: String, reason: String) async throws {
+        guard client.configuration.bookingWritesPermitted else { throw BookingError.writesDisabled }
+        _ = try await client.send(CustomerAPI.requestRefund(bookingId: bookingId, reason: reason))
+    }
 }
 
 extension CatalogRepository {
