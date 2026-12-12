@@ -39,7 +39,10 @@ async function publish(
   await request.post(`${API}/events/${eventId}/submit`, { headers: org });
   let ev = await (await request.get(`${API}/events/${eventId}`, { headers: org })).json();
   if (ev.status !== 'PUBLISHED') {
-    const admin = await qaSignIn(request, 'admin@eticketsgo.test');
+    // Deployed QA: password plus second factor. The local stack CI starts: seed password only.
+    const admin = SEED
+      ? await qaSignIn(request, 'admin@eticketsgo.test')
+      : await apiLogin(request, 'admin@eticketsgo.test');
     const r = await request.post(`${API}/admin/events/${eventId}/review`, {
       headers: { Authorization: `Bearer ${admin.accessToken}` },
       data: { decision: 'APPROVE' },
