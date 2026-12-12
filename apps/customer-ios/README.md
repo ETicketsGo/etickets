@@ -68,7 +68,7 @@ apps/customer-ios/
   - Cards and rows are combined into single VoiceOver elements, with hints on them.
   - Headers are marked as headers, and decorative art is hidden from VoiceOver.
   - Selected chips carry the selected trait.
-  - Tap targets are at least 36pt; buttons are 50pt.
+  - Tap targets are at least 44pt (chips, steppers, rows); buttons are 50pt. Seat-map seats (26pt) are the exception, each with a VoiceOver label and value.
   - Light and dark mode are both supported.
 - **Debug-only launch arguments.** `-ETGTab movies` and `-ETGEvent <slug>` open a screen at launch. They're used for screenshots and compiled out of PROD.
 
