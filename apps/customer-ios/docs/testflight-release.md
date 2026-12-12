@@ -109,9 +109,9 @@ Each one is iOS-only and suits its own PR, in suggested order:
 | --- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
 | 1   | ~~Edit profile~~        | Done (#577)                                                                                            |
 | 2   | ~~Refund requests~~     | Done (#578, reworked 2026-12: free bookings cancel, cash refused, server defaults, writes switch)       |
-| 3   | Push notifications      | APNs needs the Team ID and an APNs key; the server already sends to Expo tokens. Needs an API decision |
+| 3   | Push notifications      | Groundwork done (2026-12): `PushRegistration`, `PUSH_ENABLED = NO`, API `PUSH_APNS_REGISTRATION_ENABLED` (off). Sending needs an APNs key and an APNs transport; see README "Push notifications" |
 | 4   | Razorpay / INR checkout | Needs a server-hosted page or the native SDK (phase-3-checkout-design.md §10-A)                        |
 | 5   | Become an organizer     | Android has it; low priority for the customer app                                                      |
 | 6   | Discount codes          | Android has a code field at checkout; iOS always sends `couponCode: null`. `Quote.Coupon` already decodes |
-| 7   | Ticket end time         | Tickets carry no session `endsAt`; "ended" is 12 h after the start. Sessions longer than that need the API to add `endsAt` to the ticket |
-| 8   | Booking SMS consent     | Web shows the disclosure and sends `smsConsent`; iOS phone sign-in doesn't, so those buyers get no booking texts |
+| 7   | ~~Ticket end time~~     | Done (2026-12): tickets carry `endsAt`; current until end + 2 h, else start + 12 h on an older server |
+| 8   | ~~Booking SMS consent~~ | Done (2026-12): disclosure + unticked box on mobile sign-up for +1 numbers, and a switch in Profile > Notifications |
