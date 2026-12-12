@@ -231,6 +231,11 @@ export const ErrorCodes = {
    * price not set up with it, or a capability (e.g. UPI Autopay) not enabled on the account.
    */
   BILLING_PROVIDER_UNAVAILABLE: 'BILLING_PROVIDER_UNAVAILABLE',
+  /**
+   * This deployment does not accept push devices from that provider yet (an APNs token while
+   * PUSH_APNS_REGISTRATION_ENABLED is off). Nothing was stored.
+   */
+  PUSH_PROVIDER_NOT_ENABLED: 'PUSH_PROVIDER_NOT_ENABLED',
   /** Email campaigns are switched off in this deployment (CAMPAIGNS_ENABLED is not "true"). */
   CAMPAIGNS_NOT_ENABLED: 'CAMPAIGNS_NOT_ENABLED',
   /** A campaign move its lifecycle does not allow from its current status. */

@@ -279,6 +279,10 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     let ticketType: String
     let event: TicketEvent
     let startsAt: Date
+    /// When the session ends (tickets.service.ts, additive Dec 2026). Nil from an older server
+    /// and in offline copies saved before it, in which case the app falls back to a fixed
+    /// window after the start (`OfflineTicketPolicy`).
+    var endsAt: Date? = nil
     /// Optional on purpose: tickets.service.ts withholds the presentable value from a viewer
     /// who may see a ticket but not present it.
     var qrToken: String?

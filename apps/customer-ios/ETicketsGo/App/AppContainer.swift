@@ -15,6 +15,10 @@ final class AppContainer {
     let pendingCheckout = PendingCheckoutStore()
     /// MOCK only: the in-memory commerce server, so the simulated provider page can approve.
     let mockCommerce: MockCommerceServer?
+    /// Texts about bookings: the consent switch (Profile > Notifications).
+    let notificationSettings: any NotificationSettingsService
+    /// Push groundwork; inert while PUSH_ENABLED = NO.
+    let push: PushRegistration
 
     init(
         configuration: AppConfiguration,
@@ -23,7 +27,9 @@ final class AppContainer {
         offlineTickets: any OfflineTicketStore,
         auth: AuthStore,
         booking: any BookingRepository,
-        mockCommerce: MockCommerceServer? = nil
+        mockCommerce: MockCommerceServer? = nil,
+        notificationSettings: any NotificationSettingsService = MockNotificationSettingsService(),
+        push: PushRegistration? = nil
     ) {
         self.configuration = configuration
         self.catalog = catalog
@@ -32,6 +38,16 @@ final class AppContainer {
         self.auth = auth
         self.booking = booking
         self.mockCommerce = mockCommerce
+        self.notificationSettings = notificationSettings
+        let push = push ?? PushRegistration(
+            enabledInBuild: configuration.pushEnabled, permission: SystemNotificationPermission(),
+            registrar: SystemRemoteNotificationRegistrar(), api: MockPushDeviceAPI(), store: InMemoryPushDeviceStore())
+        self.push = push
+        PushTokenRelay.registration = push
+        // Deregister while the session still works; forget this phone's device whenever the
+        // session ends, however it ends.
+        auth.willSignOut = { [weak push] in await push?.deregister() }
+        auth.didEndSession = { [weak push] in push?.forgetLocally() }
     }
 
     static func make(for configuration: AppConfiguration) -> AppContainer {
@@ -72,7 +88,12 @@ final class AppContainer {
                 tickets: RemoteTicketsRepository(client: client),
                 offlineTickets: offline,
                 auth: AuthStore(service: service, session: session, offlineTickets: offline),
-                booking: RemoteBookingRepository(client: client))
+                booking: RemoteBookingRepository(client: client),
+                notificationSettings: RemoteNotificationSettingsService(client: client),
+                push: PushRegistration(
+                    enabledInBuild: configuration.pushEnabled, permission: SystemNotificationPermission(),
+                    registrar: SystemRemoteNotificationRegistrar(), api: RemotePushDeviceAPI(client: client),
+                    store: UserDefaultsPushDeviceStore(environment: configuration.environment)))
         }
     }
 
@@ -110,7 +131,8 @@ final class AppContainer {
             offlineTickets: offline,
             auth: AuthStore(service: MockAuthService(session: session, latency: latency), session: session, offlineTickets: offline),
             booking: MockBookingRepository(server: commerce, session: session, latency: latency),
-            mockCommerce: commerce)
+            mockCommerce: commerce,
+            notificationSettings: MockNotificationSettingsService(latency: latency))
     }
 
     /// For SwiftUI previews: fixtures, no delay, signed out.

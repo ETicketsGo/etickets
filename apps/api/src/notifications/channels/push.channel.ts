@@ -78,7 +78,17 @@ export class PushChannel implements NotificationChannel {
 
     const devices = await this.prisma.userDevice
       .findMany({
-        where: { userId: msg.userId, permissionStatus: { not: 'denied' } },
+        /*
+          Native APNs tokens (the iOS app, behind PUSH_APNS_REGISTRATION_ENABLED) are stored
+          but left out: no transport here speaks APNs, and FCM fails a whole multicast - then
+          retries it to every healthy device - on one token it cannot read. Remove this filter
+          in the change that adds an APNs transport.
+        */
+        where: {
+          userId: msg.userId,
+          permissionStatus: { not: 'denied' },
+          provider: { not: 'apns' },
+        },
         select: { token: true },
       })
       .catch(() => [] as { token: string }[]);

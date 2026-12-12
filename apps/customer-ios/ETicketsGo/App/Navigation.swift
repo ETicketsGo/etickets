@@ -14,6 +14,8 @@ enum Route: Hashable {
     case ticket(Ticket)
     case bookings
     case booking(Booking)
+    /// Profile > Notifications: push (when this build has it) and texts about bookings.
+    case notifications
     case selectTickets(EventDetail, sessionId: String?)
 }
 
@@ -96,6 +98,14 @@ struct RootTabView: View {
         .background(ETGColor.canvas.ignoresSafeArea())
         .tint(ETGColor.ink)
         .sheet(isPresented: $auth.isPresentingSignIn) { SignInView() }
+        .alert("Signed in", isPresented: Binding(
+            get: { container.auth.signInNotice != nil && !container.auth.isPresentingSignIn },
+            set: { if !$0 { container.auth.signInNotice = nil } }
+        )) {
+            Button("OK", role: .cancel) { container.auth.signInNotice = nil }
+        } message: {
+            Text(container.auth.signInNotice ?? "")
+        }
         .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView() }
         .onChange(of: container.auth.state) { _, state in
             // A signed-out phone keeps no record of anyone's checkout.
@@ -103,6 +113,7 @@ struct RootTabView: View {
         }
         .task {
             await container.auth.start()
+            if container.auth.user != nil { await container.push.resume() }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-ETGSignIn") { container.auth.isPresentingSignIn = true }
             #endif
@@ -135,6 +146,7 @@ struct RouteDestination: View {
         case let .ticket(ticket): TicketDetailView(ticket: ticket)
         case .bookings: BookingsView()
         case let .booking(booking): BookingDetailView(booking: booking)
+        case .notifications: NotificationSettingsView()
         case let .selectTickets(event, sessionId): TicketSelectionView(event: event, preselectedSessionId: sessionId)
         }
     }

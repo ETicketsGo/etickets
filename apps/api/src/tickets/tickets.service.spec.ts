@@ -134,6 +134,39 @@ describe('TicketsService.wallet', () => {
 });
 
 /**
+ * When the session ends.
+ *
+ * Clients guessed "over" as start + 12 h. A session that sells while it runs can be far longer,
+ * so a ticket bought in hour thirteen dropped straight into "past". The wallet now sends the
+ * session's own end, additively.
+ */
+describe('TicketsService — the session’s end', () => {
+  it('sends endsAt alongside startsAt', async () => {
+    const base = row();
+    const { svc } = setup([
+      row({
+        eventSession: { ...base.eventSession, endsAt: new Date('2026-09-02T04:00:00.000Z') },
+      }),
+    ]);
+    const [t] = await svc.wallet(USER);
+    expect(t.startsAt).toEqual(new Date('2026-09-01T10:00:00.000Z'));
+    expect(t.endsAt).toEqual(new Date('2026-09-02T04:00:00.000Z'));
+  });
+
+  it('sends null, not undefined, when the row carries no end', async () => {
+    const { svc } = setup([row()]);
+    const [t] = await svc.wallet(USER);
+    expect(t).toHaveProperty('endsAt', null);
+  });
+
+  it('asks the database for the session’s end', async () => {
+    const { svc, findMany } = setup([]);
+    await svc.wallet(USER);
+    expect(findMany.mock.calls[0][0].include.eventSession.select.endsAt).toBe(true);
+  });
+});
+
+/**
  * The zone the printed time is read in, for events that are not in a cinema.
  *
  * `timezone` came only from the cinema, so every concert, conference and match sent null and
