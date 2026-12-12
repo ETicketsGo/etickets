@@ -18,6 +18,8 @@
 	<string>$(ALLOW_BOOKING_WRITES)</string>
 	<key>ETGQATestAccounts</key>
 	<string>$(QA_TEST_ACCOUNTS)</string>
+	<key>ETGPushEnabled</key>
+	<string>$(PUSH_ENABLED)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

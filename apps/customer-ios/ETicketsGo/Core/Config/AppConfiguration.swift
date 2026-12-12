@@ -45,6 +45,10 @@ struct AppConfiguration: Sendable, Equatable {
     var webHost: String?
     /// The app's own URL scheme (Info.plist CFBundleURLTypes).
     var appURLScheme: String?
+    /// PUSH_ENABLED: whether this build may ask for notification permission and register for
+    /// remote notifications. NO in every committed configuration until the Apple Developer team
+    /// has an APNs key and the App ID has the Push Notifications capability (README).
+    var pushEnabled = false
 
     var nativeCheckoutPermitted: Bool { environment == .mock || (environment != .mock && allowsNativeCheckout && bookingWritesPermitted) }
 
@@ -83,9 +87,11 @@ struct AppConfiguration: Sendable, Equatable {
         let environment = (info["ETGEnvironment"] as? String)
             .flatMap { AppEnvironment(rawValue: $0.lowercased()) } ?? .mock
         let scheme = ((info["CFBundleURLTypes"] as? [[String: Any]])?.first?["CFBundleURLSchemes"] as? [String])?.first
+        let push = (info["ETGPushEnabled"] as? String)?.uppercased() == "YES"
         guard environment != .mock else {
             var mock = AppConfiguration.mock
             mock.appURLScheme = scheme
+            mock.pushEnabled = push
             return mock
         }
 
@@ -104,7 +110,8 @@ struct AppConfiguration: Sendable, Equatable {
             prodLaunchApproved: environment == .prod && (info["ETGProdLaunchApproved"] as? String)?.uppercased() == "YES",
             allowsNativeCheckout: (info["ETGNativeCheckout"] as? String)?.uppercased() == "YES",
             webHost: (info["ETGWebHost"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-            appURLScheme: scheme)
+            appURLScheme: scheme,
+            pushEnabled: push)
     }
 
     static func load(from bundle: Bundle = .main) -> AppConfiguration {

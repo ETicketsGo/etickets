@@ -33,6 +33,21 @@ struct PhoneVerifyBody: Encodable, Sendable {
     let code: String
     /// Sign-up only; applied to an account that has no name yet.
     let fullName: String?
+    /// The text-message agreement (`phoneVerifySchema`: `z.literal(true).optional()`). Only an
+    /// affirmative tick is ever sent: `nil` is omitted from the JSON, and `false` is not
+    /// representable, because the server refuses it and silence is the only "no".
+    let smsConsent: Bool?
+    /// The market whose disclosure was shown, sent only with the agreement. The server
+    /// resolves the policy version from it (SMS/US/v1 for the A2P-registered wording).
+    let country: String?
+
+    init(phone: String, code: String, fullName: String?, smsConsent: Bool = false) {
+        self.phone = phone
+        self.code = code
+        self.fullName = fullName
+        self.smsConsent = smsConsent ? true : nil
+        self.country = smsConsent ? SmsConsent.disclosureCountry : nil
+    }
 }
 
 /// GET /users/me: the fields a customer edits (users.service.ts `profile`). `email` is nil for a

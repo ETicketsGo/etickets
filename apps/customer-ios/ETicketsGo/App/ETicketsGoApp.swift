@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct ETicketsGoApp: App {
+    /// Receives the APNs device token; inert while PUSH_ENABLED = NO.
+    @UIApplicationDelegateAdaptor(ETGAppDelegate.self) private var appDelegate
     @State private var container = AppContainer.make(for: .load())
     @State private var router = AppRouter()
 

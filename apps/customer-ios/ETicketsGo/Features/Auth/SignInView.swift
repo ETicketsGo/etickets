@@ -9,16 +9,27 @@ final class SignInViewModel {
         var id: String { rawValue }
     }
 
-    enum EmailMode { case signIn, signUp }
+    /// Sign in or create an account, for both methods (the website's two pages, each with an
+    /// Email and a Mobile tab).
+    enum Mode { case signIn, signUp }
 
     var method: Method = .email
-    var emailMode: EmailMode = .signIn
+    var mode: Mode = .signIn {
+        // A tick given on the sign-up form is never carried into a sign-in.
+        didSet { if mode == .signIn { smsConsent = false } }
+    }
 
     var fullName = ""
     var email = ""
     var password = ""
-    var phone = ""
+    var phone = "" {
+        // Asked only for a +1 number; a tick does not survive a change to another country.
+        didSet { if !SmsConsent.applies(toPhone: phone) { smsConsent = false } }
+    }
     var code = ""
+    /// The text-message agreement. OFF until the person ticks it, and never inferred from the
+    /// number (see `SmsConsent`).
+    var smsConsent = false
     private(set) var codeSent = false
 
     private(set) var isWorking = false
@@ -36,16 +47,30 @@ final class SignInViewModel {
         switch method {
         case .email:
             let base = Self.looksLikeEmail(email) && !password.isEmpty
-            return emailMode == .signIn ? base : base && fullName.trimmingCharacters(in: .whitespaces).count >= 2
+            return mode == .signIn ? base : base && fullName.trimmingCharacters(in: .whitespaces).count >= 2
         case .mobile:
-            return codeSent ? code.count == 6 && code.allSatisfy(\.isNumber) : Self.looksLikePhone(phone)
+            if codeSent { return code.count == 6 && code.allSatisfy(\.isNumber) }
+            return Self.looksLikePhone(phone) && (mode == .signIn || validFullName(fullName) != nil)
         }
+    }
+
+    /// Whether the mobile sign-up form shows the text-message agreement: as on the website,
+    /// only when creating an account, and only for a number that needs it (+1).
+    var asksSmsConsent: Bool {
+        method == .mobile && mode == .signUp && SmsConsent.applies(toPhone: phone)
+    }
+
+    /// What the mobile form adds to the verify request: nothing on sign-in; on sign-up the name
+    /// and the agreement - true only if it was shown AND ticked.
+    var phoneSignUp: PhoneSignUp? {
+        guard mode == .signUp else { return nil }
+        return PhoneSignUp(fullName: fullName, smsConsent: asksSmsConsent && smsConsent)
     }
 
     func submit() async {
         await run {
             switch method {
-            case .email where emailMode == .signIn:
+            case .email where mode == .signIn:
                 try await auth.login(email: email, password: password)
             case .email:
                 try await auth.register(RegistrationForm(fullName: fullName, email: email, password: password))
@@ -53,7 +78,7 @@ final class SignInViewModel {
                 try await auth.requestPhoneCode(phone: phone)
                 codeSent = true
             case .mobile:
-                try await auth.verifyPhoneCode(phone: phone, code: code, fullName: nil)
+                try await auth.verifyPhoneCode(phone: phone, code: code, signUp: phoneSignUp)
             }
         }
         if fieldErrors.isEmpty, formError == nil { password = "" }
@@ -129,7 +154,7 @@ struct SignInView: View {
 
     private var title: String {
         guard let model else { return "Sign in" }
-        return model.method == .email && model.emailMode == .signUp ? "Create account" : "Sign in"
+        return model.mode == .signUp ? "Create account" : "Sign in"
     }
 
     private func form(_ model: SignInViewModel) -> some View {
@@ -174,9 +199,9 @@ struct SignInView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
 
-                if model.method == .email {
-                    Button(model.emailMode == .signIn ? "New here? Create an account" : "Have an account? Sign in") {
-                        model.emailMode = model.emailMode == .signIn ? .signUp : .signIn
+                if !(model.method == .mobile && model.codeSent) {
+                    Button(model.mode == .signIn ? "New here? Create an account" : "Have an account? Sign in") {
+                        model.mode = model.mode == .signIn ? .signUp : .signIn
                     }
                     .font(ETGFont.subheadline.weight(.semibold))
                     .foregroundStyle(ETGColor.ink)
@@ -200,7 +225,7 @@ struct SignInView: View {
     private func emailFields(_ model: SignInViewModel) -> some View {
         @Bindable var model = model
         Section {
-            if model.emailMode == .signUp {
+            if model.mode == .signUp {
                 field("Full name", error: model.error(for: "fullName")) {
                     TextField("Full name", text: $model.fullName)
                         .textContentType(.name)
@@ -222,8 +247,8 @@ struct SignInView: View {
                     .onSubmit { focus = .password }
             }
             field("Password", error: model.error(for: "password")) {
-                SecureField(model.emailMode == .signUp ? "At least 10 characters" : "Password", text: $model.password)
-                    .textContentType(model.emailMode == .signUp ? .newPassword : .password)
+                SecureField(model.mode == .signUp ? "At least 10 characters" : "Password", text: $model.password)
+                    .textContentType(model.mode == .signUp ? .newPassword : .password)
                     .accessibilityIdentifier("signIn.password")
                     .submitLabel(.go)
                     .focused($focus, equals: .password)
@@ -236,6 +261,14 @@ struct SignInView: View {
     private func mobileFields(_ model: SignInViewModel) -> some View {
         @Bindable var model = model
         Section {
+            if model.mode == .signUp {
+                field("Full name", error: model.error(for: "fullName")) {
+                    TextField("Full name", text: $model.fullName)
+                        .textContentType(.name)
+                        .disabled(model.codeSent)
+                        .focused($focus, equals: .name)
+                }
+            }
             field("Mobile number", error: model.error(for: "phone")) {
                 TextField("Mobile number", text: $model.phone, prompt: Text(verbatim: "+91 98765 43210").foregroundStyle(ETGColor.muted))
                     .textContentType(.telephoneNumber)
@@ -259,6 +292,38 @@ struct SignInView: View {
                  ? "We sent a code to \(model.phone). It can take a minute to arrive."
                  : "Include your country code. We'll text you a sign-in code; standard rates may apply.")
         }
+        if model.asksSmsConsent && !model.codeSent {
+            smsConsentSection(model)
+        }
+    }
+
+    /// Optional, off by default, and its own question: separate from the terms and from any
+    /// marketing. The registered wording sits with the control, so the person can read what
+    /// they are agreeing to without leaving the form.
+    private func smsConsentSection(_ model: SignInViewModel) -> some View {
+        Section {
+            Button {
+                model.smsConsent.toggle()
+            } label: {
+                HStack(alignment: .top, spacing: ETGSpace.sm) {
+                    Image(systemName: model.smsConsent ? "checkmark.square.fill" : "square")
+                        .font(.title3)
+                        .foregroundStyle(ETGColor.ink)
+                        .accessibilityHidden(true)
+                    Text(SmsConsent.disclosure)
+                        .font(ETGFont.subheadline)
+                        .foregroundStyle(ETGColor.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("signIn.smsConsent")
+            .accessibilityAddTraits(model.smsConsent ? [.isSelected] : [])
+            .accessibilityValue(model.smsConsent ? "Checked" : "Not checked")
+            .accessibilityHint("Optional. Double-tap to agree or to stop agreeing.")
+            SmsConsentLinks(webHost: container.configuration.webHost)
+        }
     }
 
     private func field<Content: View>(_ label: String, error: String?, @ViewBuilder content: () -> Content) -> some View {
@@ -277,9 +342,25 @@ struct SignInView: View {
 
     private func submitTitle(_ model: SignInViewModel) -> String {
         switch model.method {
-        case .email: return model.emailMode == .signIn ? "Sign in" : "Create account"
-        case .mobile: return model.codeSent ? "Verify and sign in" : "Send code"
+        case .email: return model.mode == .signIn ? "Sign in" : "Create account"
+        case .mobile:
+            guard model.codeSent else { return "Send code" }
+            return model.mode == .signUp ? "Verify and create account" : "Verify and sign in"
         }
+    }
+}
+
+/// "See our Terms & Conditions and Privacy Policy." with the website's pages, as beside the
+/// disclosure on the website.
+struct SmsConsentLinks: View {
+    let webHost: String?
+
+    var body: some View {
+        let host = webHost ?? "eticketsgo.com"
+        Text(.init("See our [Terms & Conditions](https://\(host)/terms) and [Privacy Policy](https://\(host)/privacy)."))
+            .font(ETGFont.caption)
+            .foregroundStyle(ETGColor.muted)
+            .tint(ETGColor.ink)
     }
 }
 

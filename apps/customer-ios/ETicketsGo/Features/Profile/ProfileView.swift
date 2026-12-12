@@ -45,7 +45,16 @@ struct ProfileView: View {
                 } else {
                     comingSoon("Edit profile", "person")
                 }
-                comingSoon("Notifications", "bell")
+                if container.auth.user != nil {
+                    // Texts about bookings (US/Canada numbers) are real; push says plainly
+                    // whether this build and server have it.
+                    NavigationLink(value: Route.notifications) {
+                        Label("Notifications", systemImage: "bell").foregroundStyle(ETGColor.ink)
+                    }
+                    .accessibilityIdentifier("profile.notifications")
+                } else {
+                    comingSoon("Notifications", "bell")
+                }
                 if container.auth.user != nil {
                     NavigationLink(value: Route.bookings) {
                         Label("Booking history", systemImage: "doc.text").foregroundStyle(ETGColor.ink)

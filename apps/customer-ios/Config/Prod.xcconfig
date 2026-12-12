@@ -13,6 +13,11 @@ QA_TEST_ACCOUNTS =
 ALLOW_BOOKING_WRITES = NO
 // Hosted checkout from the app. Off until real QA checkout is certified.
 NATIVE_CHECKOUT = NO
+// Push notifications (Profile > Notifications). NO until the Apple Developer team has an APNs
+// key, the App ID has the Push Notifications capability and the aps-environment entitlement is
+// added - none of which exist yet (README "Push notifications"). While NO the app never asks
+// for permission or registers with APNs.
+PUSH_ENABLED = NO
 WEB_HOST = eticketsgo.com
 // Payment-return links when universal links aren't available. Distinct from the Expo app's
 // `etickets` scheme so the two apps never claim each other's links.
