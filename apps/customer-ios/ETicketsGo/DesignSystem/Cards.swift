@@ -77,7 +77,7 @@ struct EventCard: View {
                 if let date = event.nextSessionAt {
                     Text(Formatters.eventDate(date, timeZone: event.venue.timezone))
                 }
-                Text("\(event.venue.name) · \(event.venue.city)")
+                Text(event.isOnline ? "Online" : "\(event.venue.name) · \(event.venue.city)")
             }
             .font(ETGFont.subheadline)
             .foregroundStyle(ETGColor.muted)
@@ -112,7 +112,7 @@ struct EventRow: View {
                 if let date = event.nextSessionAt {
                     Text(Formatters.eventDate(date, timeZone: event.venue.timezone)).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 }
-                Text(event.venue.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted).lineLimit(1)
+                Text(event.isOnline ? "Online" : event.venue.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
         }

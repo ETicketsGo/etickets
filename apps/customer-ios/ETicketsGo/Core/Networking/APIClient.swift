@@ -210,6 +210,8 @@ final class APIClient: Sendable {
             guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
             return (data, http)
         } catch let error as URLError {
+            // A superseded request (new search text, new selection) is not a connection problem.
+            if error.code == .cancelled, Task.isCancelled { throw CancellationError() }
             throw APIError.transport(error.code)
         }
     }

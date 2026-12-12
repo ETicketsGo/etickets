@@ -60,7 +60,7 @@ struct BookingRow: View {
         HStack(alignment: .top, spacing: ETGSpace.md) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(booking.event.title).font(ETGFont.headline).foregroundStyle(ETGColor.ink).lineLimit(2)
-                Text(booking.eventSession.startsAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
+                Text(Formatters.dayAndTime(booking.eventSession.startsAt, timeZone: booking.timeZone).day)
                     .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 HStack(spacing: ETGSpace.sm) {
                     BookingStatusPill(status: booking.status)
@@ -91,7 +91,7 @@ struct BookingStatusPill: View {
     static func describe(_ status: String) -> (String, Color) {
         switch status.uppercased() {
         case "CONFIRMED", "PAID": ("Confirmed", ETGColor.success)
-        case "PENDING", "HELD", "AWAITING_PAYMENT": ("Pending", ETGColor.goldText)
+        case "PENDING", "HELD", "AWAITING_PAYMENT", "PENDING_PAYMENT": ("Awaiting payment", ETGColor.goldText)
         case "CANCELLED", "CANCELED", "EXPIRED": ("Cancelled", ETGColor.muted)
         case "REFUNDED", "PARTIALLY_REFUNDED": ("Refunded", ETGColor.muted)
         default: (Formatters.category(status.lowercased()), ETGColor.muted)
@@ -141,8 +141,11 @@ struct BookingDetailView: View {
                 VStack(alignment: .leading, spacing: ETGSpace.sm) {
                     BookingStatusPill(status: booking.status)
                     Text(booking.event.title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
-                    Text(booking.eventSession.startsAt.formatted(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute()))
+                    Text(Formatters.eventDate(booking.eventSession.startsAt, timeZone: booking.timeZone))
                         .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                    if booking.event.attendanceMode?.uppercased() == "ONLINE" {
+                        Label("Online event", systemImage: "globe").font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                    }
                     if Self.canResume(booking) {
                         Button("Continue checkout") { resuming = ReservedBooking(booking: Self.resumable(booking)) }
                             .buttonStyle(.etgPrimary)
@@ -159,8 +162,9 @@ struct BookingDetailView: View {
                     line("Tickets", booking.subtotalMinor, booking.currency)
                     if booking.customerFeeMinor > 0 { line("Booking fee", booking.customerFeeMinor, booking.currency) }
                     if booking.discountMinor > 0 { line("Discount", -booking.discountMinor, booking.currency) }
+                    if let tax = booking.taxMinor, tax > 0 { line("Taxes", tax, booking.currency) }
                     Divider().overlay(ETGColor.rule)
-                    line("Total paid", booking.totalMinor, booking.currency, emphasised: true)
+                    line(booking.amountLabel, booking.totalMinor, booking.currency, emphasised: true)
                 }
                 .padding(ETGSpace.lg)
                 .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
@@ -201,8 +205,9 @@ struct BookingDetailView: View {
     }
 
     /// An interrupted checkout: still pending and the server's hold has time left.
+    /// A pay-at-venue reservation is also PENDING_PAYMENT, but there is nothing to finish online.
     static func canResume(_ booking: Booking, now: Date = .now) -> Bool {
-        booking.status == "PENDING_PAYMENT" && (booking.holdExpiresAt.map { $0 > now } ?? false)
+        booking.status == "PENDING_PAYMENT" && !booking.isPayAtVenue && (booking.holdExpiresAt.map { $0 > now } ?? false)
     }
 
     /// The checkout screen's input, from the booking's own server-side amounts.
@@ -212,8 +217,8 @@ struct BookingDetailView: View {
             fees: FeeBreakdown(currency: booking.currency, subtotalMinor: booking.subtotalMinor, discountMinor: booking.discountMinor,
                                netSubtotalMinor: booking.subtotalMinor, bookingFeeMinor: booking.bookingFeeMinor,
                                paymentFeeMinor: booking.paymentFeeMinor, customerFeeMinor: booking.customerFeeMinor, taxLines: [],
-                               taxMinor: 0, maintenanceMinor: nil, totalMinor: booking.totalMinor, isItemised: false),
-            paymentMethod: .online, payment: nil)
+                               taxMinor: booking.taxMinor ?? 0, maintenanceMinor: nil, totalMinor: booking.totalMinor, isItemised: false),
+            paymentMethod: booking.isPayAtVenue ? .cash : .online, payment: nil)
     }
 
     private func line(_ label: String, _ minor: Int, _ currency: String, emphasised: Bool = false) -> some View {

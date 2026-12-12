@@ -64,6 +64,10 @@ struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let currency: String
     let imagePath: String?
     let imageVariants: EventImageVariants?
+    /// IN_PERSON, ONLINE or HYBRID. An ONLINE event's venue is a placeholder.
+    var attendanceMode: String? = nil
+
+    var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
 }
 
 struct MovieSummary: Codable, Hashable, Identifiable, Sendable {
@@ -105,6 +109,11 @@ struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     let currency: String
     let maxPerOrder: Int
     let available: Int
+    /// ON_SALE, NOT_YET or CLOSED (public-events.service.ts `ticketSaleWindow`). Absent = on sale.
+    var saleState: String? = nil
+    var salesStartAt: Date? = nil
+
+    var isOnSale: Bool { saleState == nil || saleState?.uppercased() == "ON_SALE" }
 }
 
 struct EventSession: Codable, Hashable, Identifiable, Sendable {
@@ -116,6 +125,19 @@ struct EventSession: Codable, Hashable, Identifiable, Sendable {
     let ticketTypes: [TicketTypeOption]
     /// The zone this session is shown in: the cinema's for a screening, else the venue's.
     let timeZone: String?
+    /// When sales close; after the start for events that sell while they run (sales-window.ts).
+    var salesCloseAt: Date? = nil
+    var started: Bool? = nil
+
+    /// Started, and tickets can still be bought (customer-mobile sales-window.ts `isRunningOnSale`).
+    func isRunningOnSale(now: Date = .now) -> Bool {
+        startsAt <= now && now < (salesCloseAt ?? startsAt)
+    }
+
+    /// Whether tickets can still be bought at all.
+    func salesOpen(now: Date = .now) -> Bool {
+        endsAt > now && (startsAt > now || isRunningOnSale(now: now))
+    }
 }
 
 /// GET /public/events/:slug
@@ -131,6 +153,19 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     struct Organizer: Codable, Hashable, Sendable {
         let id: String
         let name: String
+        /// The legal seller, shown before payment. Nil until the organizer is approved with a legal name.
+        var seller: Seller? = nil
+    }
+
+    struct Seller: Codable, Hashable, Sendable {
+        let legalName: String
+        let city: String?
+        let region: String?
+        let country: String?
+
+        var line: String {
+            ([legalName] + [city, region, country].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: ", ")
+        }
     }
 
     let id: String
@@ -150,6 +185,15 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let timeZone: String?
     /// Whether the organiser takes payment at the venue (CASH reservations).
     var cashAccepted: Bool?
+    var attendanceMode: String? = nil
+    /// False while paid tickets can't be paid for yet (organizer finishing payment setup).
+    var paidSalesReady: Bool? = nil
+    /// True for an event whose dates are all over; `sessions` is then empty.
+    var ended: Bool? = nil
+    var endedAt: Date? = nil
+
+    var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
+    var paidSalesBlocked: Bool { paidSalesReady == false }
 }
 
 struct Movie: Codable, Hashable, Identifiable, Sendable {
@@ -247,6 +291,7 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     let experienceType: String
     let seatLabel: String?
     let venueName: String?
+    var attendanceMode: String? = nil
     let screenName: String?
     let cinemaName: String?
     let assignmentStatus: String
@@ -287,6 +332,17 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     struct BookingEvent: Codable, Hashable, Sendable {
         let title: String
         let slug: String
+        /// IN_PERSON, ONLINE or HYBRID (booking detail only).
+        var attendanceMode: String? = nil
+        /// The organizer's refund terms (booking detail only). The server's defaults apply when absent.
+        var refundsEnabled: Bool? = nil
+        var refundCutoffHours: Int? = nil
+        var refundPolicy: String? = nil
+    }
+
+    /// The payment row, when the API includes it: SUCCEEDED, REFUNDED, PARTIALLY_REFUNDED, …
+    struct PaymentState: Codable, Hashable, Sendable {
+        let status: String
     }
 
     struct BookingSession: Codable, Hashable, Sendable {
@@ -318,15 +374,33 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     let event: BookingEvent
     let eventSession: BookingSession
     let counts: Counts?
+    /// ONLINE or CASH (pay at the venue). Older responses omit it.
+    var paymentMethod: String? = nil
+    var taxMinor: Int? = nil
+    /// The venue's IANA zone (bookings.service.ts `bookingTimeZone`); the start time is shown in it.
+    var timeZone: String? = nil
+    var payment: PaymentState? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, eventId, eventSessionId, reference, buyerName, buyerEmail, status, currency
         case subtotalMinor, bookingFeeMinor, paymentFeeMinor, discountMinor, customerFeeMinor, totalMinor
         case holdExpiresAt, confirmedAt, cancelledAt, createdAt, event, eventSession
         case counts = "_count"
+        case paymentMethod, taxMinor, timeZone, payment
     }
 
     var ticketCount: Int { counts?.tickets ?? 0 }
+
+    var isPayAtVenue: Bool { paymentMethod?.uppercased() == "CASH" }
+
+    /// "Paid" only when money has actually moved, as on Android (bookings/schema.ts `amountLabel`).
+    var amountLabel: String {
+        if totalMinor <= 0 { return "Total" }
+        let moved: Set<String> = ["SUCCEEDED", "REFUNDED", "PARTIALLY_REFUNDED"]
+        if let payment { return moved.contains(payment.status.uppercased()) ? "Total paid" : "Total" }
+        if isPayAtVenue { return "To pay at the venue" }
+        return ["CONFIRMED", "REFUNDED", "PARTIALLY_REFUNDED"].contains(status.uppercased()) ? "Total paid" : "Total"
+    }
 }
 
 /// GET /auth/me — `AuthenticatedUser` in packages/shared-types/src/api.ts.

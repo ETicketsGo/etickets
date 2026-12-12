@@ -180,12 +180,35 @@ struct SeatMap: Codable, Hashable, Sendable {
         let rows: [Row]?
         let availableCount: Int?
         let totalCount: Int?
+        /// SECTION (seated block) or ZONE (standing area, sold by ticket type, not picked here).
+        var kind: String? = nil
+        /// A box or table: each row is bought whole (inventory/whole-rows.ts).
+        var soldWhole: Bool? = nil
+        var priceMinorFrom: Int? = nil
+        var priceMinorTo: Int? = nil
+
+        var isStandingZone: Bool { kind?.uppercased() == "ZONE" }
+    }
+
+    /// What the seats face: SCREEN, STAGE, PITCH… (`focal.label`).
+    struct Focal: Codable, Hashable, Sendable {
+        let label: String?
     }
 
     let view: String
     let sessionId: String
     let sections: [Section]
     let categories: [Category]?
+    var focal: Focal? = nil
+
+    var isOverview: Bool { view == "overview" }
+
+    /// The seats of a whole-sold row that make up the unit: every seat except gaps and seats kept
+    /// off sale; none at all once any of its seats is sold (web-kit seat-selection.ts).
+    static func wholeUnit(_ row: Row) -> [Seat] {
+        if row.seats.contains(where: { $0.kind != "GAP" && $0.status == "SOLD" }) { return [] }
+        return row.seats.filter { $0.kind != "GAP" && $0.status != "BLOCKED" }
+    }
 }
 
 /// GET /public/location/cities

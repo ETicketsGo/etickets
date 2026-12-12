@@ -38,7 +38,18 @@ struct RemoteTicketsRepository: TicketsRepository {
 
     func tickets() async throws -> [Ticket] { try await client.send(CustomerAPI.tickets()) }
     func ticket(id: String) async throws -> Ticket { try await client.send(CustomerAPI.ticket(id: id)) }
-    func bookings() async throws -> [Booking] { try await client.send(CustomerAPI.bookings()).data }
+    /// Every page, newest first (the API caps a page at 100). Bounded so a runaway total can't loop.
+    func bookings() async throws -> [Booking] {
+        var all: [Booking] = []
+        var page = 1
+        while page <= 20 {
+            let result = try await client.send(CustomerAPI.bookings(page: page, pageSize: 100))
+            all += result.data
+            if result.data.isEmpty || page >= result.meta.totalPages { break }
+            page += 1
+        }
+        return all
+    }
     func booking(id: String) async throws -> Booking { try await client.send(CustomerAPI.booking(id: id)) }
 }
 

@@ -94,6 +94,13 @@ final class CheckoutViewModel {
     /// provider's success path polls the full schedule; a page the customer cancelled gets a short
     /// check (a payment may still land), then a clear "not completed" state — never a silent
     /// three-minute wait, and never a confirmation the server hasn't given.
+    /// Recovery (relaunch or return link). A short check; after a success return an unanswered
+    /// check stays "still confirming" rather than inviting a second payment.
+    func resume(afterSuccessReturn: Bool) async {
+        await poll(schedule: Self.cancelSchedule)
+        if phase == .stillPending, !afterSuccessReturn { phase = .paymentNotCompleted }
+    }
+
     func providerFinished(cancelled: Bool = false) async {
         if cancelled {
             await poll(schedule: Self.cancelSchedule)
@@ -140,6 +147,10 @@ final class CheckoutViewModel {
             try await repository.cancel(bookingId: bookingId)
             phase = .cancelled
             onFinal()
+        } catch let APIError.server(_, code, _, _) where code == "BOOKING_PAYMENT_RECEIVED" {
+            // The provider says the customer has paid: the booking is confirming, not released.
+            error = nil
+            await poll()
         } catch {
             self.error = error.userMessage
             await refresh()
@@ -159,6 +170,8 @@ struct CheckoutView: View {
     let title: String
     /// Recovery after a payment return or app relaunch: start by asking the server.
     var resumePolling = false
+    /// The resume came from the provider's success return link.
+    var resumeAfterSuccess = false
     let onFinish: (CheckoutViewModel.Outcome) -> Void
 
     var body: some View {
@@ -181,7 +194,8 @@ struct CheckoutView: View {
                 let store = container.pendingCheckout, bookingId = created.id
                 model.onPaymentStarted = { store.markPaymentStarted(bookingId: bookingId) }
                 model.onFinal = { store.clear(bookingId: bookingId) }
-                if let user = container.auth.user, created.status == "PENDING_PAYMENT" {
+                // Pay-at-venue reservations have nothing to finish online: never offer to "resume" them.
+                if let user = container.auth.user, created.status == "PENDING_PAYMENT", created.paymentMethod == .online {
                     var record = store.current?.bookingId == bookingId ? store.current! :
                         PendingCheckout(bookingId: bookingId, userId: user.id, title: title, holdExpiresAt: created.holdExpiresAt)
                     record.holdExpiresAt = created.holdExpiresAt
@@ -190,7 +204,7 @@ struct CheckoutView: View {
                 self.model = model
                 // Resumed after a return link or a relaunch: a short server check, then either the
                 // server's answer or an honest "not completed" — the link itself proves nothing.
-                if resumePolling { await model.providerFinished(cancelled: true) }
+                if resumePolling { await model.resume(afterSuccessReturn: resumeAfterSuccess) }
             }
         }
     }
@@ -238,7 +252,9 @@ struct CheckoutView: View {
         .confirmationDialog("Release these tickets?", isPresented: $confirmingCancel, titleVisibility: .visible) {
             Button("Release tickets", role: .destructive) { Task { await model.cancel() } }
         } message: {
-            Text("Your hold ends and the tickets go back on sale. Nothing has been charged.")
+            Text(model.paymentMethod == .cash
+                 ? "Your reservation ends and the tickets go back on sale."
+                 : "Your hold ends and the tickets go back on sale. If a payment for this booking still goes through, it's refunded automatically.")
         }
     }
 
@@ -256,8 +272,10 @@ struct CheckoutView: View {
         // only says "look again"; cancelling says the customer left. Neither proves payment.
         let scheme = container.configuration.appURLScheme ?? "etgnative"
         do {
-            _ = try await webAuthenticationSession.authenticate(using: url, callbackURLScheme: scheme)
-            await model.providerFinished(cancelled: false)
+            let callback = try await webAuthenticationSession.authenticate(using: url, callbackURLScheme: scheme)
+            // The website's cancel page returns `<scheme>://checkout/cancel?...`: the customer left.
+            let returned = PaymentReturn.parse(callback, appScheme: scheme, webHost: nil)
+            await model.providerFinished(cancelled: returned?.kind == .cancel)
         } catch {
             await model.providerFinished(cancelled: true)
         }
@@ -287,9 +305,10 @@ struct CheckoutView: View {
                        message: reference.map { "Booking \($0). Your tickets are in My Tickets." } ?? "Your tickets are in My Tickets.", tint: ETGColor.success)
         case .expired:
             StatusCard(symbol: "timer", title: "Your hold has ended",
-                       message: "The tickets went back on sale. Nothing was charged. You can choose again.", tint: ETGColor.critical)
+                       message: "The tickets went back on sale. If a payment arrives after this, it's refunded automatically. You can choose again.", tint: ETGColor.critical)
         case .cancelled:
-            StatusCard(symbol: "xmark.circle", title: "Tickets released", message: "Nothing was charged.")
+            StatusCard(symbol: "xmark.circle", title: "Tickets released",
+                       message: model.paymentMethod == .cash ? "Your reservation was released." : "The tickets went back on sale. If a payment arrives after this, it's refunded automatically.")
         case let .unsupported(reason):
             StatusCard(symbol: "creditcard", title: "Pay on the website", message: reason)
         }

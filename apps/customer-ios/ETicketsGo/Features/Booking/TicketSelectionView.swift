@@ -13,7 +13,11 @@ final class TicketSelectionViewModel {
     private(set) var seats: [SeatMap.Seat] = []          // chosen seats, in tap order
     private(set) var seatMap: Loadable<SeatMap> = .idle
     private(set) var quote: Loadable<Quote> = .idle
-    var paymentMethod: PaymentMethod = .online
+    /// A different body under the same idempotency key is refused (409 IDEMPOTENCY_KEY_REUSED),
+    /// so changing what would be sent starts a new attempt.
+    var paymentMethod: PaymentMethod = .online { didSet { if oldValue != paymentMethod { selectionChanged() } } }
+    /// SECTIONED venues: the block whose seats are shown (nil = the overview).
+    private(set) var sectionId: String?
     private(set) var isReserving = false
     private(set) var reserveError: String?
     private(set) var reserved: CreatedBooking?
@@ -49,7 +53,13 @@ final class TicketSelectionViewModel {
     var ticketCount: Int { items.reduce(0) { $0 + $1.quantity } }
 
     /// Display cap only; the server decides at reservation time.
-    func cap(_ type: TicketTypeOption) -> Int { max(0, min(type.available, type.maxPerOrder)) }
+    func cap(_ type: TicketTypeOption) -> Int {
+        guard EventDetailView.buyable(type, event) else { return 0 }
+        return max(0, min(type.available, type.maxPerOrder))
+    }
+
+    /// The chosen date has started and is still selling: no refunds from here.
+    var sessionStarted: Bool { session?.isRunningOnSale() == true }
 
     func quantity(_ type: TicketTypeOption) -> Int { quantities[type.id] ?? 0 }
 
@@ -58,7 +68,18 @@ final class TicketSelectionViewModel {
         selectionChanged()
     }
 
-    func toggle(_ seat: SeatMap.Seat) {
+    func toggle(_ seat: SeatMap.Seat, row: SeatMap.Row? = nil, section: SeatMap.Section? = nil) {
+        // A box or table is chosen and released whole, whichever of its seats is tapped.
+        if section?.soldWhole == true, let row {
+            let unit = SeatMap.wholeUnit(row)
+            if !unit.isEmpty, unit.allSatisfy(seats.contains) {
+                seats.removeAll { unit.contains($0) }
+            } else if !unit.isEmpty, unit.allSatisfy(\.isSelectable), seats.count + unit.count <= 10 {
+                seats += unit.filter { !seats.contains($0) }
+            }
+            selectionChanged()
+            return
+        }
         guard seat.isSelectable else { return }
         if let index = seats.firstIndex(of: seat) { seats.remove(at: index) } else if seats.count < 10 { seats.append(seat) }
         selectionChanged()
@@ -66,11 +87,21 @@ final class TicketSelectionViewModel {
 
     func isSelected(_ seat: SeatMap.Seat) -> Bool { seats.contains(seat) }
 
+    /// Open one block of a SECTIONED venue, or go back to the overview with nil.
+    func chooseSection(_ id: String?) async {
+        guard id != sectionId else { return }
+        sectionId = id
+        seats = []
+        quote = .idle
+        selectionChanged()
+        await loadSeatMap()
+    }
+
     func loadSeatMap() async {
         guard isSeated else { return }
         seatMap = .loading
         do {
-            seatMap = .loaded(try await repository.seatMap(sessionId: sessionId, section: nil))
+            seatMap = .loaded(try await repository.seatMap(sessionId: sessionId, section: sectionId))
         } catch {
             seatMap = .failed(error.userMessage)
         }
@@ -92,7 +123,7 @@ final class TicketSelectionViewModel {
     }
 
     /// Where tickets are sent, for an account that has no email (signed up with a phone).
-    var contactEmail = ""
+    var contactEmail = "" { didSet { if oldValue != contactEmail { idempotencyKey = UUID().uuidString } } }
 
     /// The account's email, or for a phone-only account the one typed at checkout. The API
     /// requires a deliverable address on every booking; this checks only that it is shaped
@@ -121,6 +152,9 @@ final class TicketSelectionViewModel {
                                   buyerEmail: buyerEmail, paymentMethod: paymentMethod, couponCode: nil),
                 idempotencyKey: idempotencyKey)
             idempotencyKey = UUID().uuidString
+        } catch let APIError.server(status, _, message, _) where status == 409 && message?.hasPrefix("This booking is still being created") == true {
+            // The first request is still being processed: keep the key, so the retry joins it.
+            reserveError = message
         } catch let APIError.server(status, code, message, _) where status == 409 {
             // Someone took a seat or the last tickets first: re-read availability.
             reserveError = message ?? "Some of those tickets were just taken. Please choose again."
@@ -148,6 +182,7 @@ final class TicketSelectionViewModel {
     private func resetSelection() {
         quantities = [:]
         seats = []
+        sectionId = nil
         quote = .idle
         seatMap = .idle
         selectionChanged()
@@ -183,10 +218,18 @@ struct TicketSelectionView: View {
                 VStack(alignment: .leading, spacing: ETGSpace.xs) {
                     Eyebrow(text: Formatters.category(event.category))
                     Text(event.title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
-                    Text("\(event.venue.name), \(event.venue.city)").font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                    Text(event.isOnline ? "Online event" : "\(event.venue.name), \(event.venue.city)").font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 }
 
                 sessionPicker(model)
+
+                if model.sessionStarted {
+                    StatusCard(symbol: "exclamationmark.triangle", title: "Already started", message: EventDetailView.startedNoRefund)
+                        .accessibilityIdentifier("booking.startedNoRefund")
+                }
+                if event.paidSalesBlocked {
+                    StatusCard(symbol: "creditcard", title: EventDetailView.paidNotOnSaleTitle, message: EventDetailView.paidNotOnSaleMessage)
+                }
 
                 if model.isSeated {
                     SeatPicker(model: model, currency: model.session?.ticketTypes.first?.currency ?? "INR")
@@ -262,8 +305,9 @@ struct TicketSelectionView: View {
                         Text(type.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
                         Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
                             .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
-                        if model.cap(type) == 0 {
-                            Text("Sold out").font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.critical)
+                        if let reason = EventDetailView.unavailableReason(type, event, timeZone: model.session?.timeZone ?? event.timeZone) {
+                            Text(reason).font(ETGFont.caption.weight(.semibold))
+                                .foregroundStyle(type.available == 0 ? ETGColor.critical : ETGColor.muted)
                         } else if type.available <= 10 {
                             Text("Only \(type.available) left").font(ETGFont.caption).foregroundStyle(ETGColor.goldText)
                         }
@@ -415,8 +459,62 @@ struct SeatPicker: View {
         VStack(alignment: .leading, spacing: ETGSpace.md) {
             Text("Seats").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
             LoadableView(state: model.seatMap, retry: { Task { await model.loadSeatMap() } }) { map in
+                if map.isOverview {
+                    sectionList(map)
+                } else {
+                    seatGrid(map)
+                }
+            }
+        }
+    }
+
+    /// A SECTIONED venue: choose a block, then its seats load.
+    private func sectionList(_ map: SeatMap) -> some View {
+        VStack(alignment: .leading, spacing: ETGSpace.sm) {
+            Text("Choose a section").font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+            ForEach(map.sections) { section in
+                let open = !section.isStandingZone && (section.availableCount ?? 0) > 0
+                Button { Task { await model.chooseSection(section.id) } } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(section.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                            if let from = section.priceMinorFrom {
+                                Text(Self.priceRange(from, section.priceMinorTo, currency))
+                                    .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                            }
+                        }
+                        Spacer()
+                        Text(section.isStandingZone ? "Standing" : open ? "\(section.availableCount ?? 0) left" : "Sold out")
+                            .font(ETGFont.caption.weight(.semibold))
+                            .foregroundStyle(open ? ETGColor.goldText : ETGColor.muted)
+                        if open { Image(systemName: "chevron.right").font(.caption).foregroundStyle(ETGColor.muted) }
+                    }
+                    .padding(ETGSpace.lg)
+                    .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+                    .overlay(RoundedRectangle(cornerRadius: ETGRadius.card).strokeBorder(ETGColor.rule))
+                }
+                .buttonStyle(.plain)
+                .disabled(!open)
+                .accessibilityIdentifier("seats.section")
+            }
+        }
+    }
+
+    static func priceRange(_ from: Int, _ to: Int?, _ currency: String) -> String {
+        let low = Formatters.money(minor: from, currency: currency)
+        guard let to, to != from else { return low }
+        return "\(low) – \(Formatters.money(minor: to, currency: currency))"
+    }
+
+    private func seatGrid(_ map: SeatMap) -> some View {
                 VStack(alignment: .leading, spacing: ETGSpace.md) {
-                    Text("SCREEN").font(ETGFont.eyebrow).tracking(2).foregroundStyle(ETGColor.muted)
+                    if model.sectionId != nil {
+                        Button { Task { await model.chooseSection(nil) } } label: {
+                            Label("All sections", systemImage: "chevron.left").font(ETGFont.subheadline.weight(.semibold))
+                        }
+                        .foregroundStyle(ETGColor.ink)
+                    }
+                    Text((map.focal?.label ?? "SCREEN").uppercased()).font(ETGFont.eyebrow).tracking(2).foregroundStyle(ETGColor.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                         .overlay(alignment: .bottom) { Capsule().fill(ETGColor.ruleStrong).frame(height: 3) }
@@ -427,26 +525,24 @@ struct SeatPicker: View {
                                     HStack(spacing: 6) {
                                         Text(row.label).font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.muted)
                                             .frame(width: 16)
-                                        ForEach(row.seats) { seat in seatButton(seat, row: row.label, map: map) }
+                                        ForEach(row.seats) { seat in seatButton(seat, row: row, section: section, map: map) }
                                     }
                                 }
                             }
                         }
                     }
                     legend(map)
-                    if map.sections.contains(where: { $0.rows == nil }) {
-                        Text("This venue lists seats by section. Section choice arrives in a later release.")
+                    if map.sections.contains(where: { $0.soldWhole == true }) {
+                        Text("Boxes and tables are sold whole: tapping one seat selects them all.")
                             .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
                     }
                 }
-            }
-        }
     }
 
-    private func seatButton(_ seat: SeatMap.Seat, row: String, map: SeatMap) -> some View {
+    private func seatButton(_ seat: SeatMap.Seat, row: SeatMap.Row, section: SeatMap.Section, map: SeatMap) -> some View {
         let selected = model.isSelected(seat)
         let premium = map.categories?.first { $0.id == seat.categoryId }?.colorHex != nil
-        return Button { model.toggle(seat) } label: {
+        return Button { model.toggle(seat, row: row, section: section) } label: {
             RoundedRectangle(cornerRadius: 5)
                 .fill(selected ? ETGColor.gold : seat.isSelectable ? (premium ? ETGColor.sunken : ETGColor.surface) : ETGColor.rule)
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(seat.isSelectable ? ETGColor.ruleStrong : .clear))
@@ -455,7 +551,7 @@ struct SeatPicker: View {
         }
         .buttonStyle(.plain)
         .disabled(!seat.isSelectable)
-        .accessibilityLabel("Row \(row), seat \(seat.label)")
+        .accessibilityLabel("Row \(row.label), seat \(seat.label)")
         .accessibilityValue(selected ? "Selected" : seat.isSelectable ? "Available" : "Unavailable")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

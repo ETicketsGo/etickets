@@ -286,7 +286,8 @@ struct TicketDetailView: View {
     }
 
     nonisolated static func place(_ ticket: Ticket) -> String {
-        [ticket.cinemaName ?? ticket.venueName, ticket.screenName].compactMap { $0 }.joined(separator: " · ")
+        if ticket.attendanceMode?.uppercased() == "ONLINE" { return "Online event" }
+        return [ticket.cinemaName ?? ticket.venueName, ticket.screenName].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Decodes `data:image/png;base64,...`. Returns nil for anything else.
@@ -329,6 +330,7 @@ struct TicketCodeView: View {
         default: break
         }
         guard ticket.isPresentable else { return .transferred }
+        // Tickets carry no end time (tickets.service.ts), so "ended" is a generous window after the start.
         if ticket.startsAt < now.addingTimeInterval(-OfflineTicketPolicy.graceAfterStart) { return .ended }
         if TicketDetailView.image(fromDataURL: ticket.qrDataUrl) != nil { return .code }
         if ticket.vendorBarcode != nil, (ticket.vendorBarcodeFormat ?? "QR") != "QR" { return .vendorCode }

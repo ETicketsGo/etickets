@@ -27,8 +27,10 @@ protocol OfflineTicketStore: Sendable {
 
 enum OfflineTicketPolicy {
     static let maxAge: TimeInterval = 7 * 24 * 3600
-    /// A ticket stays "upcoming" until a few hours after it starts — it is needed at the door.
-    static let graceAfterStart: TimeInterval = 6 * 3600
+    /// A ticket stays "upcoming" until well after it starts — it is needed at the door, and an
+    /// event that sells while it runs can be entered hours after its start. Tickets carry no end
+    /// time, so this errs long.
+    static let graceAfterStart: TimeInterval = 12 * 3600
 
     static func keep(_ tickets: [Ticket], now: Date) -> [Ticket] {
         tickets.filter { $0.startsAt >= now.addingTimeInterval(-graceAfterStart) }.map { $0.offlineCopy() }

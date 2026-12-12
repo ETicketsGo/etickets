@@ -29,8 +29,9 @@ final class EventDetailViewModel {
             .map { ($0.priceMinor, $0.currency) }
     }
 
+    /// Dates still on sale: not yet started, or running with sales open (sell during the event).
     nonisolated static func upcomingSessions(_ event: EventDetail, now: Date = .now) -> [EventSession] {
-        event.sessions.filter { $0.endsAt > now }.sorted { $0.startsAt < $1.startsAt }
+        event.sessions.filter { $0.salesOpen(now: now) }.sorted { $0.startsAt < $1.startsAt }
     }
 }
 
@@ -72,17 +73,24 @@ struct EventDetailView: View {
                     Eyebrow(text: Formatters.category(event.category))
                     Text(event.title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Label("\(event.venue.name), \(event.venue.city)", systemImage: "mappin.and.ellipse")
-                    if let address = event.venue.address {
+                    if event.isOnline {
+                        Label("Online event", systemImage: "globe")
+                    } else {
+                        Label("\(event.venue.name), \(event.venue.city)", systemImage: "mappin.and.ellipse")
+                    }
+                    if !event.isOnline, let address = event.venue.address {
                         Text(address).padding(.leading, 28)
                     }
-                    if let maps = Self.mapsURL(event) {
+                    if !event.isOnline, let maps = Self.mapsURL(event) {
                         Link(destination: maps) {
                             Text("Open in Maps").font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink).underline()
                         }
                         .padding(.leading, 28)
                     }
                     Label("By \(event.organizer.name)", systemImage: "person.2")
+                    if let seller = event.organizer.seller {
+                        Text("Sold by \(seller.line)").font(ETGFont.caption).padding(.leading, 28)
+                    }
                 }
                 .font(ETGFont.subheadline)
                 .foregroundStyle(ETGColor.inkSecondary)
@@ -93,11 +101,19 @@ struct EventDetailView: View {
                     }
                 }
 
+                if event.ended == true {
+                    StatusCard(symbol: "calendar.badge.checkmark", title: "This event has ended",
+                               message: event.endedAt.map { "It ended on \(Formatters.dayAndTime($0, timeZone: event.timeZone).day). Browse what's on next." }
+                                   ?? "Browse what's on next.")
+                } else if event.paidSalesBlocked {
+                    StatusCard(symbol: "creditcard", title: Self.paidNotOnSaleTitle, message: Self.paidNotOnSaleMessage)
+                }
+
                 detailSection("Dates and tickets") {
                     if sessions.isEmpty {
-                        Text("No upcoming dates.").font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                        Text(event.ended == true ? "This event has ended." : "No upcoming dates.").font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                     }
-                    ForEach(sessions) { session in SessionCard(session: session, timeZone: session.timeZone ?? event.timeZone) }
+                    ForEach(sessions) { session in SessionCard(session: session, timeZone: session.timeZone ?? event.timeZone, event: event) }
                 }
 
                 if let policy = event.refundPolicy, !policy.isEmpty {
@@ -121,8 +137,9 @@ struct EventDetailView: View {
                let price = Formatters.fromPrice(minor: lowest.minor, currency: lowest.currency) {
                 Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
             }
-            if sessions.isEmpty || sessions.allSatisfy({ $0.ticketTypes.allSatisfy { $0.available == 0 } }) {
-                Button(sessions.isEmpty ? "No upcoming dates" : "Sold out") {}
+            if sessions.isEmpty || sessions.allSatisfy({ $0.ticketTypes.allSatisfy { !Self.buyable($0, event) } }) {
+                Button(event.ended == true ? "Event ended" : sessions.isEmpty ? "No upcoming dates"
+                       : sessions.allSatisfy({ $0.ticketTypes.allSatisfy { $0.available == 0 } }) ? "Sold out" : "Not on sale") {}
                     .buttonStyle(.etgPrimary)
                     .disabled(true)
             } else {
@@ -155,9 +172,42 @@ struct EventDetailView: View {
     }
 }
 
+extension EventDetailView {
+    /// Said before anybody pays, as on web and Android (sales-window.ts STARTED_NO_REFUND).
+    nonisolated static let startedNoRefund =
+        "This event has already started. Tickets bought now cannot be cancelled for a refund."
+    nonisolated static let paidNotOnSaleTitle = "Paid tickets are not on sale yet"
+    nonisolated static let paidNotOnSaleMessage =
+        "The organizer is finishing payment setup. Check back soon. Free tickets, if any, can still be booked."
+
+    /// A tier that can be put in the basket now: on sale, not sold out, and (for paid tiers)
+    /// payable — the server refuses the rest, so they aren't offered.
+    nonisolated static func buyable(_ type: TicketTypeOption, _ event: EventDetail) -> Bool {
+        type.available > 0 && type.isOnSale && !(type.priceMinor > 0 && event.paidSalesBlocked)
+    }
+
+    /// Why a tier can't be bought, or nil when it can.
+    nonisolated static func unavailableReason(_ type: TicketTypeOption, _ event: EventDetail, timeZone: String?) -> String? {
+        switch type.saleState?.uppercased() {
+        case "NOT_YET":
+            if let start = type.salesStartAt {
+                let when = Formatters.dayAndTime(start, timeZone: timeZone)
+                return "On sale \(when.day), \(when.time)"
+            }
+            return "Not on sale yet"
+        case "CLOSED": return "Sales closed"
+        default: break
+        }
+        if type.available == 0 { return "Sold out" }
+        if type.priceMinor > 0, event.paidSalesBlocked { return "Not on sale yet" }
+        return nil
+    }
+}
+
 struct SessionCard: View {
     let session: EventSession
     var timeZone: String?
+    var event: EventDetail?
 
     var body: some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
@@ -169,12 +219,17 @@ struct SessionCard: View {
                 if session.seatBased == true { Pill(text: "Reserved seating") }
             }
             .foregroundStyle(ETGColor.ink)
+            if session.isRunningOnSale(), let close = session.salesCloseAt {
+                Text("Started at \(Formatters.time(session.startsAt, timeZone: timeZone)) · tickets on sale until \(Formatters.time(close, timeZone: timeZone))")
+                    .font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.goldText)
+            }
             ForEach(session.ticketTypes) { type in
                 HStack {
                     Text(type.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
                     Spacer()
-                    if type.available == 0 {
-                        Text("Sold out").font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.critical)
+                    if let reason = event.flatMap({ EventDetailView.unavailableReason(type, $0, timeZone: timeZone) })
+                        ?? (type.available == 0 ? "Sold out" : nil) {
+                        Text(reason).font(ETGFont.caption.weight(.semibold)).foregroundStyle(type.available == 0 ? ETGColor.critical : ETGColor.muted)
                     } else {
                         Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
                             .font(ETGFont.subheadline.weight(.semibold))
