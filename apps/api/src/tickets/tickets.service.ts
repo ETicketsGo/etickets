@@ -27,6 +27,8 @@ const TICKET_INCLUDE = {
   eventSession: {
     select: {
       startsAt: true,
+      // When the session ends: lets a wallet keep a long or still-selling session current.
+      endsAt: true,
       screen: {
         select: {
           name: true,
@@ -231,6 +233,7 @@ export class TicketsService {
       ticketType: { name: string };
       eventSession: {
         startsAt: Date;
+        endsAt?: Date | null;
         screen: { name: string; cinema: { name: string; timezone: string | null } | null } | null;
         event: {
           title: string;
@@ -315,6 +318,15 @@ export class TicketsService {
       ticketType: ticket.ticketType.name,
       event: { title: event.title, slug: event.slug },
       startsAt: ticket.eventSession.startsAt,
+      /*
+        ── WHEN THE SESSION ENDS ─────────────────────────────────────────────────────
+        Clients guessed "over" as a fixed number of hours after the start. A session that
+        sells while it is running (`sales-window.ts`) can run for a day, so a ticket bought at
+        the door in hour thirteen landed straight in "past" and dropped out of the offline
+        wallet. Additive and nullable: a client that predates it ignores it, and a client
+        reading it falls back to its own rule when it is absent.
+      */
+      endsAt: ticket.eventSession.endsAt ?? null,
       // Null when this viewer may see the ticket but not present it (see above).
       qrToken: token,
       qrDataUrl,
