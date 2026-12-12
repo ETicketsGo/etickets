@@ -193,6 +193,30 @@ struct MockTicketsRepository: TicketsRepository {
         try await refundStore.request(bookingId: bookingId, reason: reason)
     }
 
+    /// One sample receipt for a confirmed paid booking, as the server issues on confirmation.
+    func receipts(bookingId: String) async throws -> [ReceiptSummary] {
+        let booking = try await booking(id: bookingId)
+        guard booking.status.uppercased() == "CONFIRMED", booking.totalMinor > 0 else { return [] }
+        return [ReceiptSummary(id: "rcp-\(booking.id)", number: "SAMPLE-\(booking.reference ?? booking.id)",
+                               kind: booking.currency == "INR" ? "TAX_INVOICE" : "RECEIPT",
+                               issuedAt: booking.confirmedAt ?? booking.createdAt, currency: booking.currency,
+                               totalMinor: booking.totalMinor, taxMinor: booking.taxMinor)]
+    }
+
+    /// A plain page that says it is a sample, so it can't be mistaken for a real document.
+    func receiptHTML(id: String) async throws -> String {
+        try await signedIn()
+        let bookingId = String(id.dropFirst("rcp-".count))
+        let booking = try await booking(id: bookingId)
+        let total = Formatters.money(minor: booking.totalMinor, currency: booking.currency)
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+        <title>Sample receipt</title></head><body style="font-family:-apple-system;padding:24px">
+        <p><strong>SAMPLE - not a real document</strong></p><h1>\(booking.event.title)</h1>
+        <p>Booking \(booking.reference ?? booking.id)</p><p>Total \(total)</p></body></html>
+        """
+    }
+
     private func signedIn() async throws {
         try await simulatedLatency(latency)
         guard await session.accessToken() != nil else { throw APIError.unauthorized }

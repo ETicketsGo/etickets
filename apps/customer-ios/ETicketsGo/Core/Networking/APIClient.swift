@@ -46,6 +46,13 @@ struct IgnoredResponse: Decodable, Sendable {
     init(from decoder: Decoder) throws {}
 }
 
+/// A body that is a page, not JSON (GET /receipts/:id/html). The client hands it over as text.
+struct HTMLDocument: Decodable, Sendable, Equatable {
+    let html: String
+    init(html: String) { self.html = html }
+    init(from decoder: Decoder) throws { html = try decoder.singleValueContainer().decode(String.self) }
+}
+
 enum APIError: Error, Equatable, Sendable {
     case notConfigured
     case mutationBlocked(AppEnvironment)
@@ -219,6 +226,9 @@ final class APIClient: Sendable {
     private func decode<Response>(_ endpoint: Endpoint<Response>, data: Data, http: HTTPURLResponse) throws -> Response {
         switch http.statusCode {
         case 200..<300:
+            if Response.self == HTMLDocument.self, let page = HTMLDocument(html: String(decoding: data, as: UTF8.self)) as? Response {
+                return page
+            }
             do {
                 return try JSONDecoder.etg.decode(Response.self, from: data)
             } catch {

@@ -61,6 +61,17 @@ enum CustomerAPI {
                  body: try? JSONEncoder.etg.encode(RefundRequestBody(bookingId: bookingId, reason: reason)), requiresAuth: true)
     }
 
+    /// GET /receipts/booking/:bookingId (receipts.controller.ts) - the documents issued for one of
+    /// the buyer's bookings: receipts, tax invoices and credit notes, oldest first.
+    static func receipts(bookingId: String) -> Endpoint<[ReceiptSummary]> {
+        Endpoint(path: "/receipts/booking/\(escaped(bookingId))", requiresAuth: true)
+    }
+
+    /// GET /receipts/:id/html - one document as the printable page the website opens.
+    static func receiptHTML(id: String) -> Endpoint<HTMLDocument> {
+        Endpoint(path: "/receipts/\(escaped(id))/html", requiresAuth: true)
+    }
+
     /// GET /auth/me (bearer)
     static func me() -> Endpoint<AuthenticatedUser> {
         Endpoint(path: "/auth/me", requiresAuth: true)

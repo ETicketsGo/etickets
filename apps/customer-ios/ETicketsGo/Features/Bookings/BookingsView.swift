@@ -57,7 +57,7 @@ struct BookingRow: View {
     let booking: Booking
 
     var body: some View {
-        HStack(alignment: .top, spacing: ETGSpace.md) {
+        AdaptiveStack(spacing: ETGSpace.md) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(booking.event.title).font(ETGFont.headline).foregroundStyle(ETGColor.ink).lineLimit(2)
                 Text(Formatters.dayAndTime(booking.eventSession.startsAt, timeZone: booking.timeZone).day)
@@ -110,6 +110,10 @@ final class BookingDetailViewModel {
     /// True while a refund request is in flight: a second tap sends nothing.
     private(set) var isRequestingRefund = false
     private(set) var refundError: String?
+    private(set) var receipts: Loadable<[ReceiptSummary]> = .idle
+    /// The document being fetched to open; one at a time.
+    private(set) var openingReceipt: String?
+    private(set) var receiptError: String?
     private let repository: any TicketsRepository
 
     init(booking: Booking, repository: any TicketsRepository) {
@@ -159,6 +163,33 @@ final class BookingDetailViewModel {
         }
     }
 
+    /// Receipts, tax invoices and credit notes exist only once a booking is past payment.
+    var showsReceipts: Bool { !["PENDING_PAYMENT", "CANCELLED", "EXPIRED"].contains(booking.status.uppercased()) || receipts.value?.isEmpty == false }
+
+    func loadReceipts() async {
+        if receipts.value == nil { receipts = .loading }
+        do {
+            receipts = .loaded(try await repository.receipts(bookingId: booking.id))
+        } catch {
+            if receipts.value == nil { receipts = .failed(error.userMessage) }
+        }
+    }
+
+    /// Fetches the server's rendering and writes it to a private file for the preview.
+    func openReceipt(_ receipt: ReceiptSummary) async -> ReceiptFile? {
+        guard openingReceipt == nil else { return nil }
+        openingReceipt = receipt.id
+        receiptError = nil
+        defer { openingReceipt = nil }
+        do {
+            let html = try await repository.receiptHTML(id: receipt.id)
+            return try ReceiptFile.write(html: html, number: receipt.number)
+        } catch {
+            receiptError = error.userMessage
+            return nil
+        }
+    }
+
     func load() async {
         if tickets.value == nil { tickets = .loading }
         if let fresh = try? await repository.booking(id: booking.id) { booking = fresh }
@@ -199,6 +230,10 @@ struct BookingDetailView: View {
                             .buttonStyle(.etgPrimary)
                             .padding(.top, ETGSpace.sm)
                             .accessibilityIdentifier("booking.resume")
+                    } else if Self.paymentWithheld(booking) {
+                        Text(InAppPurchasePolicy.onlinePaymentUnavailable)
+                            .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                            .accessibilityIdentifier("booking.onlinePaymentWithheld")
                     }
                     if let reference = booking.reference {
                         Text("Reference \(reference)").font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.inkSecondary)
@@ -219,6 +254,10 @@ struct BookingDetailView: View {
 
                 if let model, booking.status != "PENDING_PAYMENT" {
                     RefundSection(model: model, askingRefund: $askingRefund)
+                }
+
+                if let model, model.showsReceipts {
+                    ReceiptsSection(model: model)
                 }
 
                 VStack(alignment: .leading, spacing: ETGSpace.md) {
@@ -261,8 +300,16 @@ struct BookingDetailView: View {
 
     /// An interrupted checkout: still pending and the server's hold has time left.
     /// A pay-at-venue reservation is also PENDING_PAYMENT, but there is nothing to finish online.
+    /// Not for an online event: the app may not take payment for one (InAppPurchasePolicy).
     static func canResume(_ booking: Booking, now: Date = .now) -> Bool {
         booking.status == "PENDING_PAYMENT" && !booking.isPayAtVenue && (booking.holdExpiresAt.map { $0 > now } ?? false)
+            && InAppPurchasePolicy.mayPayInApp(booking)
+    }
+
+    /// A pending online-event booking: say plainly that it can't be paid here, and nothing more.
+    static func paymentWithheld(_ booking: Booking, now: Date = .now) -> Bool {
+        booking.status == "PENDING_PAYMENT" && !booking.isPayAtVenue && (booking.holdExpiresAt.map { $0 > now } ?? false)
+            && !InAppPurchasePolicy.mayPayInApp(booking)
     }
 
     /// The checkout screen's input, from the booking's own server-side amounts.

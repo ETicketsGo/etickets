@@ -18,6 +18,14 @@ protocol TicketsRepository: Sendable {
     func booking(id: String) async throws -> Booking
     func refunds(bookingId: String) async throws -> [Refund]
     func requestRefund(bookingId: String, reason: String) async throws
+    func receipts(bookingId: String) async throws -> [ReceiptSummary]
+    func receiptHTML(id: String) async throws -> String
+}
+
+extension TicketsRepository {
+    /// Defaults for repositories that issue no documents (test doubles).
+    func receipts(bookingId: String) async throws -> [ReceiptSummary] { [] }
+    func receiptHTML(id: String) async throws -> String { throw APIError.notConfigured }
 }
 
 // MARK: - Remote (QA / PROD)
@@ -59,6 +67,10 @@ struct RemoteTicketsRepository: TicketsRepository {
         guard client.configuration.bookingWritesPermitted else { throw BookingError.writesDisabled }
         _ = try await client.send(CustomerAPI.requestRefund(bookingId: bookingId, reason: reason))
     }
+    func receipts(bookingId: String) async throws -> [ReceiptSummary] {
+        try await client.send(CustomerAPI.receipts(bookingId: bookingId))
+    }
+    func receiptHTML(id: String) async throws -> String { try await client.send(CustomerAPI.receiptHTML(id: id)).html }
 }
 
 extension CatalogRepository {
