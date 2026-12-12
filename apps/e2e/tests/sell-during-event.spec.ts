@@ -27,6 +27,9 @@ interface Fixture {
   slug: string;
   sessionId: string;
   ticketTypeId: string;
+  organizationId: string;
+  title: string;
+  futureSessionId: string;
   org: { Authorization: string };
   orgTokens: { accessToken: string; refreshToken: string };
 }
@@ -103,6 +106,27 @@ async function runningEvent(request: APIRequestContext): Promise<Fixture> {
     })
   ).json();
   expect(tt.id, `ticket type failed: ${JSON.stringify(tt)}`).toBeTruthy();
+  // A second showtime tomorrow: it must stay a normal upcoming date while the first one runs.
+  const future = await (
+    await request.post(`${API}/events/${event.id}/sessions`, {
+      headers: org,
+      data: {
+        startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+        endsAt: new Date(Date.now() + 86_400_000 + 7_200_000).toISOString(),
+      },
+    })
+  ).json();
+  expect(future.id, `second session failed: ${JSON.stringify(future)}`).toBeTruthy();
+  await request.post(`${API}/events/ticket-types`, {
+    headers: org,
+    data: {
+      eventSessionId: future.id,
+      name: 'Walk-up entry',
+      priceMinor: 0,
+      quantityTotal: 100,
+      maxPerOrder: 4,
+    },
+  });
   await publish(request, event.id, org);
 
   const wait = startsAt.getTime() + 5_000 - Date.now();
@@ -112,6 +136,9 @@ async function runningEvent(request: APIRequestContext): Promise<Fixture> {
     slug: event.slug,
     sessionId: session.id,
     ticketTypeId: tt.id,
+    organizationId,
+    title: event.title,
+    futureSessionId: future.id,
     org,
     orgTokens,
   };
@@ -157,6 +184,21 @@ test.describe('selling while the event is running', () => {
     expect(new Date(s.salesCloseAt).getTime()).toBeGreaterThan(Date.now() + 2 * 3_600_000);
   });
 
+  test('1b: the second showtime stays an ordinary upcoming date', async ({ request }) => {
+    const ev = await (await request.get(`${API}/public/events/${fx.slug}`)).json();
+    const f = (ev.sessions ?? []).find((x: { id: string }) => x.id === fx.futureSessionId);
+    expect(f, 'future session missing').toBeTruthy();
+    expect(f.started).toBe(false);
+  });
+
+  test('1c: the running event is found by search', async ({ request }) => {
+    const res = await (
+      await request.get(`${API}/public/events?q=${encodeURIComponent(fx.title)}`)
+    ).json();
+    const list = Array.isArray(res) ? res : (res.data ?? res.items ?? []);
+    expect(list.map((e: { slug: string }) => e.slug)).toContain(fx.slug);
+  });
+
   test('2: the storefront event page offers it with "Started at"', async ({ page, context }) => {
     await seedBrowserAuth(context, buyerTokens);
     await page.goto(`${CUSTOMER}/events/${fx.slug}`);
@@ -167,6 +209,33 @@ test.describe('selling while the event is running', () => {
   test('3: a buyer can still book after the start', async ({ request }) => {
     const res = await book(request);
     expect(res.status(), await res.text()).toBeLessThan(300);
+  });
+
+  test('3b: the new ticket has a QR at once and checks in', async ({ request }) => {
+    const wallet = await (await request.get(`${API}/tickets`, { headers: buyer })).json();
+    const mine = (Array.isArray(wallet) ? wallet : wallet.data).filter(
+      (t: { eventSessionId?: string; sessionId?: string; qrToken?: string }) => t.qrToken,
+    );
+    expect(mine.length).toBeGreaterThan(0);
+    const scan = await request.post(`${API}/checkins`, {
+      headers: fx.org,
+      data: { token: mine[0].qrToken, expectedSessionId: fx.sessionId },
+    });
+    expect(scan.ok(), await scan.text()).toBe(true);
+    expect((await scan.json()).result).toBe('SUCCESS');
+  });
+
+  test('3c: the counter sells after the start, tickets issued at once', async ({ request }) => {
+    const res = await request.post(`${API}/organizations/${fx.organizationId}/counter-sales`, {
+      headers: fx.org,
+      data: {
+        eventSessionId: fx.sessionId,
+        items: [{ ticketTypeId: fx.ticketTypeId, quantity: 1 }],
+        buyerName: 'Counter Walk Up',
+      },
+    });
+    expect(res.status(), await res.text()).toBeLessThan(300);
+    expect((await res.json()).ticketCount).toBe(1);
   });
 
   test('4: the counter lists it as "On now"', async ({ page, context }) => {
