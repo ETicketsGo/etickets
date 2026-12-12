@@ -34,10 +34,16 @@ final class CheckoutViewModel {
     private(set) var phase: Phase = .held
     private(set) var error: String?
     private(set) var isCancelling = false
+    /// The server's word on a payment that arrived after this booking ended (restored or refunded).
+    private(set) var latePayment: LatePayment?
+    /// Razorpay Checkout said the buyer paid. Not a confirmation — it only changes what an ended
+    /// booking says: never "nothing was charged" to somebody whose payment app says they paid.
+    private(set) var providerReportedPayment = false
 
     private let repository: any BookingRepository
     private let environment: AppEnvironment
     private let nativeCheckout: Bool
+    private let razorpay: (any RazorpayCheckoutPresenting)?
     /// Told when payment starts and when the booking reaches a final state, so an interrupted
     /// checkout can be resumed after the app is terminated.
     var onPaymentStarted: () -> Void = {}
@@ -45,8 +51,12 @@ final class CheckoutViewModel {
     /// Seconds between polls: quick at first (webhooks usually land in seconds), then slower,
     /// for about three minutes in total.
     static let pollSchedule: [Double] = Array(repeating: 2, count: 15) + Array(repeating: 5, count: 30)
+    /// The schedules this checkout uses after a provider closes; tests shorten them.
+    var successPollSchedule = CheckoutViewModel.pollSchedule
+    var cancelPollSchedule = CheckoutViewModel.cancelSchedule
 
-    init(created: CreatedBooking, repository: any BookingRepository, environment: AppEnvironment, nativeCheckout: Bool = true) {
+    init(created: CreatedBooking, repository: any BookingRepository, environment: AppEnvironment, nativeCheckout: Bool = true,
+         razorpay: (any RazorpayCheckoutPresenting)? = nil) {
         bookingId = created.id
         fees = created.fees
         paymentMethod = created.paymentMethod
@@ -54,6 +64,7 @@ final class CheckoutViewModel {
         self.repository = repository
         self.environment = environment
         self.nativeCheckout = nativeCheckout
+        self.razorpay = razorpay
         if created.status == "CONFIRMED" { phase = .confirmed(reference: nil) }
     }
 
@@ -75,18 +86,52 @@ final class CheckoutViewModel {
         do {
             let start = try await repository.startPayment(bookingId: bookingId)
             let handoff = PaymentHandoff.from(start, bookingId: bookingId, environment: environment, nativeCheckout: nativeCheckout)
-            if case let .unsupported(reason) = handoff {
+            switch handoff {
+            case let .unsupported(reason):
                 phase = .unsupported(reason)
-            } else {
+            case let .razorpay(request):
+                guard let razorpay else {
+                    phase = .unsupported("Paying with UPI or cards isn't available in this build. Your tickets are held — you can complete payment on eticketsgo.com.")
+                    return
+                }
+                onPaymentStarted()
+                phase = .awaitingProvider(handoff)
+                // The view model drives Checkout itself, so a second tap can't open a second one:
+                // `pay()` refuses while the phase is anything but held/not completed.
+                let result = await razorpay.present(request)
+                await razorpayFinished(result)
+            default:
                 onPaymentStarted()
                 phase = .awaitingProvider(handoff)
             }
-        } catch let APIError.server(_, code, message, _) where code == "BOOKING_NOT_PAYABLE" {
+        } catch let APIError.server(_, code, message, _) where code == "BOOKING_NOT_PAYABLE" || code == "BOOKING_EXPIRED" {
             error = message
             await refresh()
+            if phase == .startingPayment { phase = .held }
         } catch {
             self.error = error.userMessage
             phase = .held
+        }
+    }
+
+    /// Razorpay Checkout closed. Mirrors the Android app (customer-mobile checkout/api.ts
+    /// `followPaymentAction`): a signed success goes to the server's verify endpoint — an
+    /// integrity check that records the attempt and never issues tickets — and then the booking
+    /// is polled, because only the signed webhook confirms it. A verify failure is not a failed
+    /// payment either: the webhook may still land, so the poll decides. A closed or failed
+    /// Checkout gets the short check and then "Payment not completed".
+    func razorpayFinished(_ result: RazorpayCheckoutResult) async {
+        switch result {
+        case let .paid(proof):
+            providerReportedPayment = true
+            phase = .confirming(attempt: 0)
+            _ = try? await repository.verifyRazorpay(bookingId: bookingId, proof: proof)
+            await poll(schedule: successPollSchedule)
+        case .dismissed:
+            await providerFinished(cancelled: true)
+        case let .failed(reason):
+            await providerFinished(cancelled: true)
+            if phase == .paymentNotCompleted, let reason { error = "The payment didn't go through: \(reason)" }
         }
     }
 
@@ -96,10 +141,10 @@ final class CheckoutViewModel {
     /// three-minute wait, and never a confirmation the server hasn't given.
     func providerFinished(cancelled: Bool = false) async {
         if cancelled {
-            await poll(schedule: Self.cancelSchedule)
+            await poll(schedule: cancelPollSchedule)
             if phase == .stillPending { phase = .paymentNotCompleted }
         } else {
-            await poll()
+            await poll(schedule: successPollSchedule)
         }
     }
 
@@ -121,6 +166,7 @@ final class CheckoutViewModel {
         do {
             let booking = try await repository.booking(id: bookingId)
             holdExpiresAt = booking.holdExpiresAt
+            latePayment = booking.latePayment
             switch booking.status {
             case "CONFIRMED": phase = .confirmed(reference: booking.reference); onFinal(); return true
             case "EXPIRED": phase = .expired; onFinal(); return true
@@ -181,7 +227,8 @@ struct CheckoutView: View {
             if model == nil {
                 let model = CheckoutViewModel(created: created, repository: container.booking,
                                               environment: container.configuration.environment,
-                                              nativeCheckout: container.configuration.nativeCheckoutPermitted)
+                                              nativeCheckout: container.configuration.nativeCheckoutPermitted,
+                                              razorpay: container.razorpayCheckout)
                 let store = container.pendingCheckout, bookingId = created.id
                 model.onPaymentStarted = { store.markPaymentStarted(bookingId: bookingId) }
                 model.onFinal = { store.clear(bookingId: bookingId) }
@@ -229,7 +276,7 @@ struct CheckoutView: View {
             switch handoff {
             case .simulated: presentingSimulatedProvider = true
             case let .hostedPage(url): Task { await openHosted(url, model) }
-            case .unsupported: break
+            case .razorpay, .unsupported: break   // Razorpay Checkout is opened by the model itself
             }
         }
         .sheet(isPresented: $presentingSimulatedProvider, onDismiss: { Task { await model.providerFinished(cancelled: !simulatedApproved) } }) {
@@ -294,12 +341,24 @@ struct CheckoutView: View {
         case let .confirmed(reference):
             StatusCard(symbol: "checkmark.seal.fill", title: "You're going!",
                        message: reference.map { "Booking \($0). Your tickets are in My Tickets." } ?? "Your tickets are in My Tickets.", tint: ETGColor.success)
-        case .expired:
-            StatusCard(symbol: "timer", title: "Your hold has ended",
-                       message: "The tickets went back on sale. If a payment arrives after this, it's refunded automatically. You can choose again.", tint: ETGColor.critical)
-        case .cancelled:
-            StatusCard(symbol: "xmark.circle", title: "Tickets released",
-                       message: model.paymentMethod == .cash ? "Your reservation was released." : "The tickets went back on sale. If a payment arrives after this, it's refunded automatically.")
+        case .expired, .cancelled:
+            if let late = model.latePayment {
+                // The server's account of money that arrived after the booking ended.
+                StatusCard(symbol: late.stage == .confirmed ? "checkmark.seal.fill" : "arrow.uturn.backward.circle",
+                           title: late.title, message: late.message,
+                           tint: late.stage == .refundDelayed ? ETGColor.critical : ETGColor.goldText)
+                    .accessibilityIdentifier("checkout.latePayment")
+            } else if model.providerReportedPayment {
+                StatusCard(symbol: "hourglass", title: "Checking your payment",
+                           message: "Your payment app says you paid, but your hold ended before we heard from the payment provider. If the money left your account, it is safe: it will be refunded in full, or your booking restored. Please do not pay again.")
+                    .accessibilityIdentifier("checkout.latePayment")
+            } else if model.phase == .expired {
+                StatusCard(symbol: "timer", title: "Your hold has ended",
+                           message: "The tickets went back on sale. If a payment arrives after this, it's refunded automatically. You can choose again.", tint: ETGColor.critical)
+            } else {
+                StatusCard(symbol: "xmark.circle", title: "Tickets released",
+                           message: model.paymentMethod == .cash ? "Your reservation was released." : "The tickets went back on sale. If a payment arrives after this, it's refunded automatically.")
+            }
         case let .unsupported(reason):
             StatusCard(symbol: "creditcard", title: "Pay on the website", message: reason)
         }
@@ -341,7 +400,13 @@ struct CheckoutView: View {
             case .confirmed:
                 Button("View my tickets") { close() }.buttonStyle(.etgPrimary).accessibilityIdentifier("checkout.viewTickets")
             case .expired, .cancelled, .unsupported:
-                Button("Back to tickets") { close() }.buttonStyle(.etgPrimary)
+                if model.providerReportedPayment, model.latePayment == nil {
+                    Button("Check again") { Task { await model.refresh() } }.buttonStyle(.etgPrimary)
+                        .accessibilityIdentifier("checkout.checkLatePayment")
+                    Button("Back to tickets") { close() }.buttonStyle(.etgSecondary)
+                } else {
+                    Button("Back to tickets") { close() }.buttonStyle(.etgPrimary)
+                }
             case .awaitingProvider, .confirming:
                 EmptyView()
             }

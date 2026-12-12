@@ -19,6 +19,9 @@ final class AppContainer {
     let notificationSettings: any NotificationSettingsService
     /// Push groundwork; inert while PUSH_ENABLED = NO.
     let push: PushRegistration
+    /// Opens Razorpay Checkout for an INR order: the official SDK in QA and PROD, a simulation in
+    /// MOCK. Used only when the server sends a Razorpay order and native checkout is switched on.
+    let razorpayCheckout: (any RazorpayCheckoutPresenting)?
 
     init(
         configuration: AppConfiguration,
@@ -29,7 +32,8 @@ final class AppContainer {
         booking: any BookingRepository,
         mockCommerce: MockCommerceServer? = nil,
         notificationSettings: any NotificationSettingsService = MockNotificationSettingsService(),
-        push: PushRegistration? = nil
+        push: PushRegistration? = nil,
+        razorpayCheckout: (any RazorpayCheckoutPresenting)? = nil
     ) {
         self.configuration = configuration
         self.catalog = catalog
@@ -48,6 +52,7 @@ final class AppContainer {
         // session ends, however it ends.
         auth.willSignOut = { [weak push] in await push?.deregister() }
         auth.didEndSession = { [weak push] in push?.forgetLocally() }
+        self.razorpayCheckout = razorpayCheckout
     }
 
     static func make(for configuration: AppConfiguration) -> AppContainer {
@@ -93,7 +98,8 @@ final class AppContainer {
                 push: PushRegistration(
                     enabledInBuild: configuration.pushEnabled, permission: SystemNotificationPermission(),
                     registrar: SystemRemoteNotificationRegistrar(), api: RemotePushDeviceAPI(client: client),
-                    store: UserDefaultsPushDeviceStore(environment: configuration.environment)))
+                    store: UserDefaultsPushDeviceStore(environment: configuration.environment)),
+                razorpayCheckout: sdkRazorpayCheckout())
         }
     }
 
@@ -113,17 +119,21 @@ final class AppContainer {
         let holdSeconds = arguments.firstIndex(of: "-ETGMockHoldSeconds").flatMap { i in
             arguments.indices.contains(i + 1) ? TimeInterval(arguments[i + 1]) : nil } ?? 600
         let failFirst = arguments.contains("-ETGMockFailFirst")
+        // `-ETGMockRazorpayOff`: an API without Razorpay keys, which answers every booking with
+        // the hosted (mock) page instead of a Razorpay order.
+        let razorpayOff = arguments.contains("-ETGMockRazorpayOff")
         // `-ETGMockOfflineAfterFirstLoad`: the wallet loads once, then the "network" drops.
         let offlineAfter: Int? = arguments.contains("-ETGMockOfflineAfterFirstLoad") ? 1 : nil
         #else
         let offlineAfter: Int? = nil
         let holdSeconds: TimeInterval = 600
         let failFirst = false
+        let razorpayOff = false
         #endif
         // The running app keeps its simulated bookings across launches, so an interrupted
         // checkout can be resumed after the app is terminated; tests and previews don't.
         let commerce = MockCommerceServer(holdDuration: holdSeconds, confirmationDelay: latency == .zero ? .milliseconds(10) : .seconds(3),
-                                          persists: latency != .zero)
+                                          persists: latency != .zero, razorpayConfigured: !razorpayOff)
         return AppContainer(
             configuration: configuration,
             catalog: MockCatalogRepository(latency: latency, failOnce: FailOnce(armed: failFirst)),
@@ -132,7 +142,16 @@ final class AppContainer {
             auth: AuthStore(service: MockAuthService(session: session, latency: latency), session: session, offlineTickets: offline),
             booking: MockBookingRepository(server: commerce, session: session, latency: latency),
             mockCommerce: commerce,
-            notificationSettings: MockNotificationSettingsService(latency: latency))
+            notificationSettings: MockNotificationSettingsService(latency: latency),
+            razorpayCheckout: SimulatedRazorpayPresenter(server: commerce))
+    }
+
+    private static func sdkRazorpayCheckout() -> (any RazorpayCheckoutPresenting)? {
+        #if canImport(Razorpay)
+        RazorpaySDKPresenter()
+        #else
+        nil
+        #endif
     }
 
     /// For SwiftUI previews: fixtures, no delay, signed out.

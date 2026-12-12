@@ -17,6 +17,17 @@ actor MockCommerceServer {
         let items: [BookingItem]
         let fees: FeeBreakdown
         var paymentStarted = false
+        /// The simulated Razorpay order, created once per booking and reused on every retry —
+        /// as `RazorpayOrderService.createOrder` returns the pending order rather than a second one.
+        var razorpayOrderId: String?
+    }
+
+    /// The simulated Razorpay account's PUBLIC test key id. Not a real key.
+    static let razorpayTestKeyId = "rzp_test_mockETicketsGo"
+    /// Stands in for Razorpay's HMAC: what the simulated Checkout signs and the simulated server
+    /// checks. Not a real signature scheme.
+    static func mockSignature(orderId: String, paymentId: String) -> String {
+        "mock_sig_" + Data("\(orderId)|\(paymentId)".utf8).base64EncodedString()
     }
 
     private let fixtures: FixtureStore
@@ -31,6 +42,13 @@ actor MockCommerceServer {
     private(set) var issuedTickets: [Ticket] = []
     private var sequence = 0
     private let persists: Bool
+    /// Like the real API with `RAZORPAY_KEY_ID` set: INR bookings are paid through Razorpay
+    /// Checkout. Off (the API without Razorpay keys), every booking gets the hosted mock page.
+    private let razorpayConfigured: Bool
+    /// Razorpay orders created, for tests: retries must reuse the booking's order.
+    private(set) var razorpayOrdersCreated = 0
+    /// Signatures the simulated server accepted, by booking id, for tests.
+    private(set) var razorpayVerified: [String] = []
 
     /// What survives an app relaunch (MOCK only, in Caches; never in QA or PROD).
     private struct SavedState: Codable {
@@ -50,11 +68,13 @@ actor MockCommerceServer {
         try? FileManager.default.removeItem(at: stateURL)
     }
 
-    init(fixtures: FixtureStore = FixtureStore(), holdDuration: TimeInterval = 600, confirmationDelay: Duration = .seconds(3), persists: Bool = false) {
+    init(fixtures: FixtureStore = FixtureStore(), holdDuration: TimeInterval = 600, confirmationDelay: Duration = .seconds(3),
+         persists: Bool = false, razorpayConfigured: Bool = false) {
         self.fixtures = fixtures
         self.holdDuration = holdDuration
         self.confirmationDelay = confirmationDelay
         self.persists = persists
+        self.razorpayConfigured = razorpayConfigured
         if persists, let data = try? Data(contentsOf: Self.stateURL),
            let saved = try? JSONDecoder().decode(SavedState.self, from: data) {
             heldSeats = saved.heldSeats
@@ -232,10 +252,70 @@ actor MockCommerceServer {
             throw APIError.server(status: 409, code: "BOOKING_NOT_PAYABLE",
                                   message: booking.status == "EXPIRED" ? "Your hold has ended." : "This booking can't be paid.")
         }
+        // The provider follows the booking's currency (`routeProviderForBooking`), never the device.
+        if razorpayConfigured, booking.currency.uppercased() == "INR" {
+            return try startRazorpay(booking, now: now)
+        }
         bookings[bookingId]?.paymentStarted = true
         save()
         return PaymentStart(providerRef: "mock_\(bookingId)", clientActionUrl: "mock://checkout/\(bookingId)",
                             status: "REQUIRES_PAYMENT", provider: "mock", razorpay: nil)
+    }
+
+    /// `RazorpayOrderService.createOrder`: refuse when too little hold is left to pay
+    /// (checkout-window.ts), reuse the booking's pending order, and send Checkout's timeout.
+    private func startRazorpay(_ booking: Booking, now: Date) throws -> PaymentStart {
+        var timeout: Int?
+        if let expiry = booking.holdExpiresAt {
+            let left = Int((expiry.timeIntervalSince(now)).rounded(.down)) - 30
+            guard left >= 60 else {
+                throw APIError.server(status: 409, code: "BOOKING_EXPIRED",
+                                      message: "Your seats are held for less than 60 more seconds, which is not enough time to pay. Please start again to hold them afresh.")
+            }
+            timeout = left
+        }
+        let orderId: String
+        if let existing = bookings[booking.id]?.razorpayOrderId {
+            orderId = existing
+        } else {
+            razorpayOrdersCreated += 1
+            orderId = "order_mock\(razorpayOrdersCreated)_\(booking.id)"
+            bookings[booking.id]?.razorpayOrderId = orderId
+        }
+        bookings[booking.id]?.paymentStarted = true
+        save()
+        let order = PaymentStart.Razorpay(
+            keyId: Self.razorpayTestKeyId, orderId: orderId, amountMinor: booking.totalMinor, currency: booking.currency,
+            name: "ETicketsGo", description: booking.event.title,
+            prefill: .init(name: booking.buyerName, email: booking.buyerEmail, contact: nil), timeoutSeconds: timeout)
+        return PaymentStart(providerRef: orderId, clientActionUrl: orderId, status: "REQUIRES_PAYMENT", provider: "razorpay", razorpay: order)
+    }
+
+    /// The simulated Razorpay webhook (`payment.captured`), a moment after the buyer approves in
+    /// the simulated Checkout. Confirms a booking still awaiting payment; a capture for a booking
+    /// that already ended is recorded as a late payment, as LateCaptureService does.
+    func razorpayCaptured(orderId: String, paymentId: String) {
+        guard let bookingId = bookings.first(where: { $0.value.razorpayOrderId == orderId })?.key else { return }
+        let delay = confirmationDelay
+        Task {
+            try? await Task.sleep(for: delay)
+            try? await self.confirm(bookingId: bookingId, lateCaptureIfEnded: true)
+        }
+    }
+
+    /// POST /bookings/:id/payments/razorpay/verify: the order must be this booking's, and the
+    /// signature must check out. Records the attempt; never confirms or issues tickets.
+    func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof, now: Date = .now) throws -> RazorpayVerification {
+        let booking = try booking(id: bookingId, now: now)
+        if booking.status == "CONFIRMED" { return RazorpayVerification(status: "confirmed", bookingId: bookingId) }
+        guard let order = bookings[bookingId]?.razorpayOrderId, order == proof.orderId else {
+            throw APIError.server(status: 400, code: "PAYMENT_WEBHOOK_INVALID", message: "Razorpay order id does not match the stored order.")
+        }
+        guard proof.signature == Self.mockSignature(orderId: proof.orderId, paymentId: proof.paymentId) else {
+            throw APIError.server(status: 400, code: "PAYMENT_WEBHOOK_INVALID", message: "Invalid Razorpay payment signature.")
+        }
+        razorpayVerified.append(bookingId)
+        return RazorpayVerification(status: "processing", bookingId: bookingId)
     }
 
     /// The simulated provider's "payment approved". Like a real provider, the result reaches the
@@ -246,6 +326,14 @@ actor MockCommerceServer {
             try? await Task.sleep(for: delay)
             try? await self.confirm(bookingId: bookingId)
         }
+    }
+
+    /// The hold lapses now, as the expiry worker would at `holdExpiresAt` (tests and demos).
+    func simulateHoldLapse(bookingId: String) {
+        guard bookings[bookingId]?.booking.status == "PENDING_PAYMENT" else { return }
+        setStatus(bookingId, "EXPIRED", cancelledAt: nil)
+        release(bookingId)
+        save()
     }
 
     func cancel(bookingId: String, now: Date = .now) throws {
@@ -260,9 +348,17 @@ actor MockCommerceServer {
 
     // MARK: Server-side transitions
 
-    private func confirm(bookingId: String, now: Date = .now) throws {
+    private func confirm(bookingId: String, lateCaptureIfEnded: Bool = false, now: Date = .now) throws {
         expireHolds(now: now)
-        guard let held = bookings[bookingId], held.booking.status == "PENDING_PAYMENT" else { return }
+        guard let held = bookings[bookingId] else { return }
+        if lateCaptureIfEnded, ["EXPIRED", "CANCELLED"].contains(held.booking.status), held.booking.latePayment == nil {
+            // Money arrived for seats already released: no tickets, and the buyer is told it is safe.
+            bookings[bookingId]?.booking.latePayment = LatePayment(
+                stage: .received, amountMinor: held.booking.totalMinor, currency: held.booking.currency)
+            save()
+            return
+        }
+        guard held.booking.status == "PENDING_PAYMENT" else { return }
         for item in held.items {
             soldByType[item.ticketTypeId, default: 0] += item.quantity
             for seat in item.seatIds ?? [] { soldSeats.insert(seat); heldSeats[seat] = nil }
@@ -328,7 +424,7 @@ actor MockCommerceServer {
             bookingFeeMinor: b.bookingFeeMinor, paymentFeeMinor: b.paymentFeeMinor, discountMinor: b.discountMinor,
             customerFeeMinor: b.customerFeeMinor, totalMinor: b.totalMinor, holdExpiresAt: b.holdExpiresAt,
             confirmedAt: b.confirmedAt, cancelledAt: cancelledAt, createdAt: b.createdAt, event: b.event,
-            eventSession: b.eventSession, counts: b.counts)
+            eventSession: b.eventSession, counts: b.counts, latePayment: b.latePayment)
     }
 
     private func reference() -> String {
@@ -377,6 +473,11 @@ struct MockBookingRepository: BookingRepository {
     func startPayment(bookingId: String) async throws -> PaymentStart {
         try await signedIn()
         return try await server.startPayment(bookingId: bookingId)
+    }
+
+    func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof) async throws -> RazorpayVerification {
+        try await signedIn()
+        return try await server.verifyRazorpay(bookingId: bookingId, proof: proof)
     }
 
     func booking(id: String) async throws -> Booking {

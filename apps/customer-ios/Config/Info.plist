@@ -20,6 +20,34 @@
 	<string>$(QA_TEST_ACCOUNTS)</string>
 	<key>ETGPushEnabled</key>
 	<string>$(PUSH_ENABLED)</string>
+	<!-- UPI apps Razorpay Checkout may hand an INR payment to (UPI intent). The SDK checks which
+	     are installed with canOpenURL, which iOS allows only for schemes listed here; the list is
+	     the RazorpayStandard 1.5.9 binary's own. Without it Checkout falls back to UPI ID / QR. -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tez</string>
+		<string>phonepe</string>
+		<string>paytmmp</string>
+		<string>credpay</string>
+		<string>bhim</string>
+		<string>amazonpay</string>
+		<string>mobikwik</string>
+		<string>in.fampay.app</string>
+		<string>myjio</string>
+		<string>kiwi</string>
+		<string>navi</string>
+		<string>popclubapp</string>
+		<string>sbiyono</string>
+		<string>jupiter</string>
+		<string>freecharge</string>
+		<string>payzapp</string>
+		<string>whatsapp</string>
+		<string>bobupi</string>
+		<string>kotakbank</string>
+		<string>indusmobile</string>
+		<string>omnicard</string>
+		<string>shriramone</string>
+	</array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

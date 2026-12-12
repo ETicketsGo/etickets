@@ -31,17 +31,19 @@ uploading, submitting and enabling production are owner decisions.
 
 ## 2. App Store Connect metadata (owner)
 
-- **Privacy "nutrition label":** must match `ETicketsGo/Resources/PrivacyInfo.xcprivacy`.
-  - Collected, linked to the user and used only for app functionality: name, email address, phone number, user ID and purchase history.
+- **Privacy "nutrition label":** must match `ETicketsGo/Resources/PrivacyInfo.xcprivacy` **plus** what the Razorpay SDK declares, because App Store labels cover third-party SDKs in the app.
+  - Collected by the app, linked to the user, for app functionality: name, email address, phone number, user ID and purchase history.
+  - Added by the Razorpay SDK (its `RazorpayStandard.framework/PrivacyInfo.xcprivacy`, 1.5.9), none used for tracking: **Payment info** (linked; app functionality, analytics, product personalization), **Device ID** (linked; analytics, personalization, app functionality), **Product interaction** (linked), **Crash data** (linked; analytics), **Other diagnostic data** (not linked; analytics), **Physical address** (linked; analytics, app functionality), and name, email and phone number again with analytics and personalization purposes. Generate Xcode's privacy report from the archive (Organizer > Generate Privacy Report) and answer from it.
+  - The SDK's manifest lists email as the string `Email address` rather than `NSPrivacyCollectedDataTypeEmailAddress`; declare email in App Store Connect anyway (the app already does).
   - No tracking.
-  - Card details are entered on the provider's page, never in the app.
+  - Card and UPI details are entered in Razorpay's Checkout (INR) or Stripe's hosted page (USD/CAD); they never reach ETicketsGo.
 - **URLs:**
   - Support: `https://eticketsgo.com/help`
   - Privacy policy: `https://eticketsgo.com/privacy`
 - **Account deletion (Guideline 5.1.1(v)):** in the app under Profile > Delete account.
 - **App Review:**
   - Provide a demo customer account. The account must have **no** organization, because deleting a sole organization owner's account is refused.
-  - Notes should say that payments are made on Stripe's hosted page.
+  - Notes should say that payments are made on Stripe's hosted page (USD/CAD) or in Razorpay Checkout (INR, UPI and cards); tickets are physical-event services, so Apple's in-app purchase rules do not apply.
 - **Export compliance:** answered in the build (`ITSAppUsesNonExemptEncryption = NO`, HTTPS only).
 - **Media:** screenshots for 6.9" and 6.5" iPhone, plus the 1024px app icon (already in the asset catalog).
 
@@ -69,7 +71,7 @@ All of these are `NO` in `Config/Prod.xcconfig`, and a unit test fails if any of
 | ------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `ALLOW_MUTATIONS` + `PROD_LAUNCH_APPROVED` | Sign-in, sign-up and account deletion for everyone | Launch approval. Both must be `YES`; either alone does nothing                       |
 | `ALLOW_BOOKING_WRITES`                     | Holds and cancellations                            | The above, plus a decision to sell                                                   |
-| `NATIVE_CHECKOUT`                          | Opening Stripe's hosted page from the app          | Live Stripe and Connect activated (docs/ops/PRODUCTION-READINESS-2026-10.md, item 8) |
+| `NATIVE_CHECKOUT`                          | Opening Stripe's hosted page, and Razorpay Checkout for INR, from the app | Live Stripe and Connect activated (docs/ops/PRODUCTION-READINESS-2026-10.md, item 8); live Razorpay keys and webhook for INR |
 
 ## 5. Owner blockers outside Apple
 
@@ -110,7 +112,7 @@ Each one is iOS-only and suits its own PR, in suggested order:
 | 1   | ~~Edit profile~~        | Done (#577)                                                                                            |
 | 2   | ~~Refund requests~~     | Done (#578, reworked 2026-12: free bookings cancel, cash refused, server defaults, writes switch)       |
 | 3   | Push notifications      | Groundwork done (2026-12): `PushRegistration`, `PUSH_ENABLED = NO`, API `PUSH_APNS_REGISTRATION_ENABLED` (off). Sending needs an APNs key and an APNs transport; see README "Push notifications" |
-| 4   | Razorpay / INR checkout | Needs a server-hosted page or the native SDK (phase-3-checkout-design.md §10-A)                        |
+| 4   | Razorpay / INR checkout | Built with the native SDK (README, "Razorpay (INR) checkout"); needs a QA run with Razorpay test keys   |
 | 5   | Become an organizer     | Android has it; low priority for the customer app                                                      |
 | 6   | Discount codes          | Android has a code field at checkout; iOS always sends `couponCode: null`. `Quote.Coupon` already decodes |
 | 7   | ~~Ticket end time~~     | Done (2026-12): tickets carry `endsAt`; current until end + 2 h, else start + 12 h on an older server |

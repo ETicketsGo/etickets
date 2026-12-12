@@ -27,6 +27,9 @@ private final class StubBookingRepository: BookingRepository, @unchecked Sendabl
         return try createResult.get()
     }
     func startPayment(bookingId: String) async throws -> PaymentStart { throw APIError.transport(.timedOut) }
+    func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof) async throws -> RazorpayVerification {
+        throw APIError.transport(.timedOut)
+    }
     func booking(id: String) async throws -> Booking {
         var json = try JSONSerialization.jsonObject(with: Data(bookingJSON.utf8)) as! [String: Any]
         json["status"] = bookingStatus

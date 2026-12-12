@@ -1,7 +1,9 @@
 # ETicketsGo — native iOS customer app (Phase 1 foundation)
 
-Native SwiftUI app (no WebView), iOS 17+, Swift 6 language mode with strict concurrency, no
-third-party packages. It sits beside the Expo app in `apps/customer-mobile`, which is unchanged.
+Native SwiftUI app (no WebView), iOS 17+, Swift 6 language mode with strict concurrency. One
+third-party package, approved by the owner: the official Razorpay iOS SDK
+(`https://github.com/razorpay/razorpay-pod`, exact version 1.5.9, product `RazorpayCheckout`), used
+only for INR checkout (see "Razorpay (INR) checkout" below). It sits beside the Expo app in `apps/customer-mobile`, which is unchanged.
 
 ## Run it
 
@@ -249,13 +251,24 @@ availability, and issues nothing.
 
 **Still missing for real checkout** (the smallest changes, none made here):
 
-1. **Razorpay (INR).** `/pay` returns an order id, not a page. Either add a server-hosted Razorpay checkout page on customer-web (with the `callbackUrl` page that doesn't exist yet), or approve the native SDK. The app shows "pay on the website" for Razorpay today.
+1. **Razorpay (INR) on QA.** The native SDK path is built (below) but has not been run against QA: it needs Razorpay **test-mode** keys on the QA API, its webhook registered, and `ALLOW_BOOKING_WRITES` + `NATIVE_CHECKOUT` turned on in a local QA build with an approved test account.
 2. **Returning to the app.** Add an `apple-app-site-association` file on customer-web, plus universal links for the Stripe success/cancel pages and the Razorpay callback, so the payment session closes itself.
 3. **Approval to write to QA:** set `ALLOW_BOOKING_WRITES` (with an approved test account) before any QA hold or payment.
+
+**Razorpay (INR) checkout** (mirrors the Android app, `apps/customer-mobile/src/features/checkout/api.ts`):
+
+1. `POST /bookings/:id/pay`. The **server** picks the provider from the booking's currency (`routeProviderForBooking`, `packages/shared-types/src/marketplace.ts`): INR goes to Razorpay when the API has `RAZORPAY_KEY_ID`, USD/CAD to Stripe. The app sends nothing about the device's locale or location.
+2. For INR the answer carries a `razorpay` order block. `PaymentHandoff.from` maps it to `.razorpay(RazorpayCheckoutRequest)`, only if the build's native-checkout switch is on.
+3. `CheckoutViewModel` opens Checkout through `RazorpayCheckoutPresenting`: the official SDK (`RazorpaySDKPresenter`) in QA and PROD, `SimulatedRazorpayPresenter` in MOCK. Options come only from the server: public key id, order id, amount, currency, prefill, and `timeout` = the server's `timeoutSeconds` (hold left less 30 s), so Checkout closes before the seats are released.
+4. On success the signed response goes to `POST /bookings/:id/payments/razorpay/verify`. That call is an integrity check that records the attempt; a failure there is not a failed payment.
+5. The booking is CONFIRMED only when `GET /bookings/:id` says so (the signed webhook). A closed or failed Checkout gets the short check, then "Payment not completed". A payment that reaches the server after the hold ended shows the server's `latePayment` account (received, refund started, refund complete, delayed), never "Nothing was charged".
+
+The key id, order, payment id and signature are never logged; the request and proof types redact themselves when printed.
 
 **Debug-only MOCK flags:**
 
 - `-ETGMockHoldSeconds N` sets a short hold.
+- `-ETGMockRazorpayOff` simulates an API without Razorpay keys: INR bookings get the hosted mock page instead of Razorpay Checkout.
 - `-ETGMockFailFirst` makes the first catalog call fail.
 - `-ETGMockOfflineAfterFirstLoad` simulates the wallet going offline.
 
