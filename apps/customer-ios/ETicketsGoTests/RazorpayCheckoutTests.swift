@@ -251,13 +251,13 @@ struct RazorpayCheckoutTests {
         #expect(undefined.phase == .paymentNotCompleted && undefined.error == nil)
     }
 
-    @Test("SDK error codes: 2 is the buyer closing; others are failures with a cleaned-up reason")
+    @Test("SDK error codes: 2 is the buyer closing; 0 (network) is uncertain; others are failures with a cleaned-up reason")
     func sdkErrorMapping() {
         #expect(RazorpayCheckoutResult.fromSDKError(code: 2, description: "Payment cancelled by user") == .dismissed)
-        #expect(RazorpayCheckoutResult.fromSDKError(code: 0, description: "Network error") == .failed(reason: "Network error"))
+        #expect(RazorpayCheckoutResult.fromSDKError(code: 0, description: "Network error") == .uncertain)
         #expect(RazorpayCheckoutResult.fromSDKError(code: 1, description: #"{"error":{"description":"Card declined"}}"#) == .failed(reason: "Card declined"))
         #expect(RazorpayCheckoutResult.fromSDKError(code: 5, description: #"{"error":{"description":"undefined"}}"#) == .failed(reason: nil))
-        #expect(RazorpayCheckoutResult.fromSDKError(code: 0, description: "  null ") == .failed(reason: nil))
+        #expect(RazorpayCheckoutResult.fromSDKError(code: 3, description: "  null ") == .failed(reason: nil))
     }
 
     @Test("SDK success data maps to a proof; a success with no signature is not one")

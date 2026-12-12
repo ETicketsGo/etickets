@@ -13,10 +13,15 @@ final class RazorpaySDKPresenter: NSObject, RazorpayCheckoutPresenting {
     private var checkout: RazorpayCheckout?
     private var host: UIViewController?
     private var pending: CheckedContinuation<RazorpayCheckoutResult, Never>?
+    /// Set from the first line of `present`, before any await, so a concurrent second call is
+    /// refused even while the host controller is still being presented.
+    private var isPresenting = false
 
     func present(_ request: RazorpayCheckoutRequest) async -> RazorpayCheckoutResult {
         // One Checkout at a time: a second request while one is open is refused, not stacked.
-        guard pending == nil else { return .failed(reason: "A payment is already open.") }
+        guard pending == nil, !isPresenting else { return .failed(reason: "A payment is already open.") }
+        isPresenting = true
+        defer { isPresenting = false }
         guard let host = await PaymentPresentationAnchor.presentHost() else {
             return .failed(reason: "The payment screen couldn't be opened. Please try again.")
         }
@@ -48,7 +53,7 @@ extension RazorpaySDKPresenter: RazorpayPaymentCompletionProtocolWithData {
         Task { @MainActor in
             // Success with no signature can't be verified; the webhook may still confirm it, which
             // is why the checkout re-reads the booking either way.
-            self.finish(proof.map(RazorpayCheckoutResult.paid) ?? .dismissed)
+            self.finish(proof.map(RazorpayCheckoutResult.paid) ?? .uncertain)
         }
     }
 

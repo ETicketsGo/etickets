@@ -165,6 +165,13 @@ actor AuthSession: AccessTokenProviding {
                     }
                 }
                 // No answer, or a 5xx: unknown whether the token was spent. Ask again in the window.
+                if case let .transport(code) = error, Self.neverLeftDevice.contains(code) {
+                    // Offline, no route, no DNS: the request never reached the server, so the
+                    // token is exactly as good as before. Don't let this count as "maybe spent".
+                    if Task.isCancelled { return clearPendingIfUnspent(presented, mayBeSpent) }
+                    await pause(.milliseconds(750))
+                    continue
+                }
             } catch {
                 // Same: unknown.
             }
@@ -173,7 +180,23 @@ actor AuthSession: AccessTokenProviding {
             await pause(.milliseconds(750))
         }
         // Unresolved inside the window: keep the session for now; the next attempt applies the rule.
-        return .unresolved
+        return clearPendingIfUnspent(presented, mayBeSpent)
+    }
+
+    /// Errors after which the refresh request certainly never reached the server.
+    static let neverLeftDevice: Set<URLError.Code> = [
+        .notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+        .internationalRoamingOff, .dataNotAllowed,
+    ]
+
+    /// No attempt could have spent the token: forget the pending mark, so being offline never
+    /// turns into a sign-out later.
+    private func clearPendingIfUnspent(_ presented: String, _ mayBeSpent: Bool) -> RefreshOutcome {
+        if !mayBeSpent, var latest = store.read(), latest.tokens.refreshToken == presented {
+            latest.refreshPendingSince = nil
+            try? store.save(latest)
+        }
+        return store.read() == nil ? .ended : .unresolved
     }
 
     /// End the session this request presented, and only that one.

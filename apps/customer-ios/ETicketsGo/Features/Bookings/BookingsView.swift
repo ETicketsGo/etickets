@@ -309,7 +309,7 @@ struct BookingDetailView: View {
     /// A pending online-event booking: say plainly that it can't be paid here, and nothing more.
     static func paymentWithheld(_ booking: Booking, now: Date = .now) -> Bool {
         booking.status == "PENDING_PAYMENT" && !booking.isPayAtVenue && (booking.holdExpiresAt.map { $0 > now } ?? false)
-            && !InAppPurchasePolicy.mayPayInApp(booking)
+            && booking.totalMinor > 0 && InAppPurchasePolicy.knownOnline(booking)
     }
 
     /// The checkout screen's input, from the booking's own server-side amounts.

@@ -14,6 +14,7 @@ private final class StubBookingRepository: BookingRepository, @unchecked Sendabl
     var cancelError: Error?
     var bookingStatus = "PENDING_PAYMENT"
     var keys: [String] = []
+    var bodies: [Data] = []
 
     func cities() async throws -> [City] { [] }
     func seatMap(sessionId: String, section: String?) async throws -> SeatMap {
@@ -24,6 +25,7 @@ private final class StubBookingRepository: BookingRepository, @unchecked Sendabl
     func quote(_ body: QuoteBody) async throws -> Quote { throw APIError.transport(.timedOut) }
     func createBooking(_ body: CreateBookingBody, idempotencyKey: String) async throws -> CreatedBooking {
         keys.append(idempotencyKey)
+        bodies.append((try? { let e = JSONEncoder(); e.outputFormatting = .sortedKeys; return try e.encode(body) }()) ?? Data())
         return try createResult.get()
     }
     func startPayment(bookingId: String) async throws -> PaymentStart { throw APIError.transport(.timedOut) }
@@ -91,8 +93,9 @@ struct ReleaseBookingTests {
 
     @Test("A pay-at-venue reservation is never offered as an unfinished online checkout")
     func cashNotResumable() throws {
-        let online = try decodeBooking([:])
-        let cash = try decodeBooking(["paymentMethod": "CASH"])
+        let inPerson: [String: Any] = ["title": "T", "slug": "t", "attendanceMode": "IN_PERSON"]
+        let online = try decodeBooking(["event": inPerson])
+        let cash = try decodeBooking(["paymentMethod": "CASH", "event": inPerson])
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(BookingDetailView.canResume(online, now: now))
         #expect(!BookingDetailView.canResume(cash, now: now))
@@ -113,7 +116,7 @@ struct ReleaseBookingTests {
         let repo = StubBookingRepository()
         repo.cancelError = APIError.server(status: 409, code: "BOOKING_PAYMENT_RECEIVED", message: "Your payment has been received.")
         repo.bookingStatus = "CONFIRMED"
-        let created = BookingDetailView.resumable(try decodeBooking([:]))
+        let created = BookingDetailView.resumable(try decodeBooking(["event": ["title": "T", "slug": "t", "attendanceMode": "IN_PERSON"]]))
         let model = CheckoutViewModel(created: created, repository: repo, environment: .mock)
         await model.cancel()
         #expect(model.phase == .confirmed(reference: "ETG-1"))
@@ -285,4 +288,60 @@ struct ReleaseSeatTests {
         await model.reserve(buyer: buyer)
         #expect((model.reserved?.fees.discountMinor ?? 0) > 0)
     }
+
+    @Test("A retry after a lost reply resends the identical request, even if the quote changed meanwhile")
+    func pinnedRetry() async throws {
+        let repo = StubBookingRepository()
+        let event = try jazz()
+        let model = TicketSelectionViewModel(event: event, repository: repo, configuration: .mock)
+        let type = try #require(model.session?.ticketTypes.first { model.cap($0) > 0 })
+        model.setQuantity(type, 1)
+        repo.createResult = .failure(APIError.transport(.timedOut))
+        await model.reserve(buyer: buyer)
+        model.couponInput = "DEMO10"      // changes what a fresh request would carry
+        await model.reserve(buyer: buyer)
+        #expect(repo.keys.count == 2 && repo.keys[0] == repo.keys[1])
+        #expect(repo.bodies[0] == repo.bodies[1])
+    }
+
+    @Test("A reused-key refusal never mints a new key (no second hold)")
+    func reusedKey() async throws {
+        let repo = StubBookingRepository()
+        let model = TicketSelectionViewModel(event: try jazz(), repository: repo, configuration: .mock)
+        let type = try #require(model.session?.ticketTypes.first { model.cap($0) > 0 })
+        model.setQuantity(type, 1)
+        repo.createResult = .failure(APIError.server(status: 409, code: "CONFLICT",
+            message: "This request key was already used for a different booking. Start the checkout again."))
+        await model.reserve(buyer: buyer)
+        #expect(model.reserveError?.contains("Booking history") == true)
+    }
 }
+
+@Suite("Release review: payment safety")
+@MainActor
+struct ReleasePaymentSafetyTests {
+    @Test("Razorpay success without a signature, or a network error, waits for the server and never offers to pay again")
+    func uncertainRazorpay() async throws {
+        let repo = StubBookingRepository()
+        let created = BookingDetailView.resumable(try decodeBooking(["event": ["title": "T", "slug": "t", "attendanceMode": "IN_PERSON"]]))
+        let model = CheckoutViewModel(created: created, repository: repo, environment: .mock)
+        model.successPollSchedule = [0, 0]
+        await model.razorpayFinished(.uncertain)
+        #expect(model.phase == .stillPending)
+        #expect(model.providerReportedPayment)
+    }
+
+    @Test("A paid booking whose attendance mode is unknown is not offered for payment (fails closed)")
+    func onlineGateFailsClosed() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let unknown = try decodeBooking([:])
+        let inPerson = try decodeBooking(["event": ["title": "T", "slug": "t", "attendanceMode": "IN_PERSON"]])
+        let online = try decodeBooking(["event": ["title": "T", "slug": "t", "attendanceMode": "ONLINE"]])
+        #expect(!BookingDetailView.canResume(unknown, now: now))
+        #expect(BookingDetailView.canResume(inPerson, now: now))
+        #expect(!BookingDetailView.canResume(online, now: now))
+        #expect(BookingDetailView.paymentWithheld(online, now: now))
+        #expect(!BookingDetailView.paymentWithheld(unknown, now: now))
+    }
+}
+

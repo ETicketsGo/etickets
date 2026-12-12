@@ -118,13 +118,18 @@ enum RazorpayCheckoutResult: Equatable, Sendable {
     case paid(RazorpayPaymentProof)
     /// The buyer closed Checkout, or Checkout's timeout closed it.
     case dismissed
-    /// Razorpay reported a failure (declined, network). `reason` is safe to show, or nil.
+    /// Razorpay reported a failure (declined). `reason` is safe to show, or nil.
     case failed(reason: String?)
+    /// The outcome isn't knowable on the phone: success without a signed response, or the SDK's
+    /// network error (code 0), which can follow a capture. The server's status decides; the
+    /// buyer is never invited to pay again on this basis.
+    case uncertain
 
     /// The SDK's failure codes (iOS docs): 0 network error, 1 initialisation failure, 2 cancelled
     /// by the user. Anything else is treated as a failure; the server's status decides either way.
     static func fromSDKError(code: Int, description: String?) -> RazorpayCheckoutResult {
         if code == 2 { return .dismissed }
+        if code == 0 { return .uncertain }
         return .failed(reason: buyerFacingReason(description))
     }
 

@@ -46,10 +46,18 @@ enum InAppPurchasePolicy {
         return !types.isEmpty && !types.contains { sellable($0, in: event) }
     }
 
-    /// An existing booking may be paid for in the app: not for an online event. Bookings whose
-    /// mode isn't known (list rows) are allowed until the detail says otherwise.
+    /// An existing booking may be paid for in the app: not for an online event. Fails closed: a
+    /// paid booking whose mode isn't known (an older list row, a detail that failed to load) is
+    /// not offered for payment, so no path can sell an online ticket in the app.
     static func mayPayInApp(_ booking: Booking) -> Bool {
-        booking.totalMinor <= 0 || paidTicketsSellable(attendanceMode: booking.event.attendanceMode)
+        guard booking.totalMinor > 0 else { return true }
+        guard let mode = booking.event.attendanceMode else { return false }
+        return paidTicketsSellable(attendanceMode: mode)
+    }
+
+    /// Known to be an online event (so the app says it can't be paid here).
+    static func knownOnline(_ booking: Booking) -> Bool {
+        booking.event.attendanceMode?.uppercased() == "ONLINE"
     }
 
     /// A card's "from" price is hidden for an online event, so no price for something that can't

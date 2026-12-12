@@ -128,7 +128,14 @@ final class PushRegistration {
         guard isEnabledInBuild, status == .registering || status == .on else { return }
         let token = Self.hex(deviceToken)
         do {
-            store.save(try await api.register(token: token))
+            let deviceId = try await api.register(token: token)
+            // Signed out (forgetLocally) while the upload was in flight: don't keep a device
+            // bound to the previous account; take it back off the server instead.
+            guard status == .registering || status == .on else {
+                try? await api.deregister(deviceId: deviceId)
+                return
+            }
+            store.save(deviceId)
             status = .on
         } catch let APIError.server(_, code, _, _) where code == "PUSH_PROVIDER_NOT_ENABLED" {
             registrar.unregister()

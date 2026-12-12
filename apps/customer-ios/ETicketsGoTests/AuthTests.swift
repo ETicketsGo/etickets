@@ -260,9 +260,10 @@ struct AuthSecurityTests {
             now: clock.now, pause: { _ in })
         let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
         await #expect(throws: APIError.sessionUnconfirmed) { _ = try await client.send(CustomerAPI.tickets()) }
-        // Same session; only the time the renewal went out is now recorded beside it.
+        // Same session, and no doubt recorded: offline, the request never reached the server, so
+        // the token is unspent and a later renewal may present it (no sign-out after 6 s).
         #expect(store.read()?.tokens == original.tokens)
-        #expect(store.read()?.refreshPendingSince != nil)
+        #expect(store.read()?.refreshPendingSince == nil)
     }
 
     // MARK: - Lost renewal replies (production 2026-11-26; docs/security/AUTH-SESSION-RENEWAL-2026-11.md)

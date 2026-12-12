@@ -27,6 +27,10 @@ final class TicketSelectionViewModel {
 
     /// One per attempt; reused on retry so a resent request cannot create a second booking.
     private var idempotencyKey = UUID().uuidString
+    /// The exact request sent under `idempotencyKey` whose outcome isn't known yet (lost reply,
+    /// or still being created). A retry resends it unchanged: the server hashes the body, so a
+    /// body that drifted (a quote landing in the background) would be refused as a reused key.
+    private var unsettledRequest: CreateBookingBody?
     private let repository: any BookingRepository
     private let configuration: AppConfiguration
 
@@ -140,7 +144,7 @@ final class TicketSelectionViewModel {
     }
 
     /// Where tickets are sent, for an account that has no email (signed up with a phone).
-    var contactEmail = "" { didSet { if oldValue != contactEmail { idempotencyKey = UUID().uuidString } } }
+    var contactEmail = "" { didSet { if oldValue != contactEmail { idempotencyKey = UUID().uuidString; unsettledRequest = nil } } }
 
     /// The account's email, or for a phone-only account the one typed at checkout. The API
     /// requires a deliverable address on every booking; this checks only that it is shaped
@@ -175,16 +179,24 @@ final class TicketSelectionViewModel {
         isReserving = true
         reserveError = nil
         defer { isReserving = false }
+        let body = unsettledRequest ?? CreateBookingBody(
+            eventSessionId: sessionId, items: items, buyerName: buyer.fullName,
+            buyerEmail: buyerEmail, paymentMethod: paymentMethod, couponCode: appliedCoupon)
         do {
-            reserved = try await repository.createBooking(
-                CreateBookingBody(eventSessionId: sessionId, items: items, buyerName: buyer.fullName,
-                                  buyerEmail: buyerEmail, paymentMethod: paymentMethod, couponCode: appliedCoupon),
-                idempotencyKey: idempotencyKey)
+            reserved = try await repository.createBooking(body, idempotencyKey: idempotencyKey)
             idempotencyKey = UUID().uuidString
+            unsettledRequest = nil
         } catch let APIError.server(status, _, message, _) where status == 409 && message?.hasPrefix("This booking is still being created") == true {
-            // The first request is still being processed: keep the key, so the retry joins it.
+            // The first request is still being processed: keep the key and body, so the retry joins it.
+            unsettledRequest = body
             reserveError = message
+        } catch let APIError.server(status, _, message, _) where status == 409 && message?.hasPrefix("This request key was already used") == true {
+            // This key already made a booking with a different body. Never mint a new key here:
+            // that would hold the tickets a second time. Send the customer to their bookings.
+            unsettledRequest = nil
+            reserveError = "Your booking may already have been made. Check Profile → Booking history before trying again."
         } catch let APIError.server(status, code, message, _) where status == 409 {
+            unsettledRequest = nil
             // Someone took a seat or the last tickets first: re-read availability.
             reserveError = message ?? "Some of those tickets were just taken. Please choose again."
             idempotencyKey = UUID().uuidString
@@ -194,9 +206,16 @@ final class TicketSelectionViewModel {
             }
             quote = .idle
         } catch let error as BookingError {
+            unsettledRequest = nil
             reserveError = error.userMessage
+        } catch let APIError.server(status, _, message, _) where (400..<500).contains(status) && status != 408 && status != 429 {
+            // A definite refusal: nothing was created, the next attempt is a new request.
+            unsettledRequest = nil
+            idempotencyKey = UUID().uuidString
+            reserveError = message ?? APIError.server(status: status, code: nil, message: nil).userMessage
         } catch {
-            // Network or server failure: keep the same key, so "Try again" cannot double-book.
+            // Network or server failure: keep the same key AND body, so "Try again" cannot double-book.
+            unsettledRequest = body
             reserveError = error.userMessage
         }
     }
@@ -205,6 +224,7 @@ final class TicketSelectionViewModel {
 
     private func selectionChanged() {
         reserveError = nil
+        unsettledRequest = nil
         idempotencyKey = UUID().uuidString
     }
 

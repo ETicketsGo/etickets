@@ -230,7 +230,7 @@ Nothing is asked or registered while `PUSH_ENABLED = NO`, which every committed 
 2. Turn on the **Push Notifications** capability for each App ID (`…native.qa`, and the production id once that's decided).
 3. Add `aps-environment` to `Config/ETicketsGo.entitlements` (`development` for QA, `production` for release). Do this in the same change that sets `PUSH_ENABLED = YES` for that configuration; a unit test currently checks that both stay off.
 4. Create an APNs auth key (.p8) and note its Key ID and Team ID. Store it only in the server's secret store, never in the repo.
-5. On the API, add an APNs transport that reads those secrets and sends to `provider = 'apns'` rows (remove the `provider: { not: 'apns' }` filter in `PushChannel`). Then set `PUSH_APNS_REGISTRATION_ENABLED=true` per environment, QA first.
+5. On the API, add an APNs transport that reads those secrets and sends to `provider = 'apns'` rows (remove the `provider: { not: 'apns' }` filter in `PushChannel`). Then set `PUSH_APNS_REGISTRATION_ENABLED=true` per environment, QA first. The transport **must delete a device row when APNs answers 410 `Unregistered`**: when a session expires the app can't call the API, so it unregisters the phone from APNs instead, and the 410 is what retires that row (otherwise the previous account's notifications would keep targeting this phone).
 
 ## Phase 3 (local): booking and checkout handoff
 

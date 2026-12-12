@@ -127,6 +127,10 @@ final class CheckoutViewModel {
             phase = .confirming(attempt: 0)
             _ = try? await repository.verifyRazorpay(bookingId: bookingId, proof: proof)
             await poll(schedule: successPollSchedule)
+        case .uncertain:
+            // Razorpay may have taken the money: wait for the server, never offer "pay again".
+            providerReportedPayment = true
+            await poll(schedule: successPollSchedule)
         case .dismissed:
             await providerFinished(cancelled: true)
         case let .failed(reason):

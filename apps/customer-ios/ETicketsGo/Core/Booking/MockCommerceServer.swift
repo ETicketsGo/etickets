@@ -220,7 +220,7 @@ actor MockCommerceServer {
             currency: fees.currency, subtotalMinor: fees.subtotalMinor, bookingFeeMinor: fees.bookingFeeMinor,
             paymentFeeMinor: fees.paymentFeeMinor, discountMinor: fees.discountMinor, customerFeeMinor: fees.customerFeeMinor,
             totalMinor: fees.totalMinor, holdExpiresAt: holdExpiresAt, confirmedAt: free ? now : nil, cancelledAt: nil,
-            createdAt: now, event: .init(title: event.title, slug: event.slug), eventSession: .init(startsAt: session.startsAt),
+            createdAt: now, event: .init(title: event.title, slug: event.slug, attendanceMode: event.attendanceMode ?? "IN_PERSON"), eventSession: .init(startsAt: session.startsAt),
             counts: .init(tickets: body.items.reduce(0) { $0 + $1.quantity }))
         bookings[id] = HeldBooking(booking: booking, sessionId: session.id, items: body.items, fees: fees)
         for seat in body.items.flatMap({ $0.seatIds ?? [] }) { heldSeats[seat] = id }
