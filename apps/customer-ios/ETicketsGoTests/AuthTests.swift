@@ -27,6 +27,14 @@ final class RoutingTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
+/// A clock the tests move by hand.
+final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_800_000_000)
+    var now: @Sendable () -> Date { { [self] in lock.withLock { current } } }
+    func advance(by seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
+}
+
 /// Counts refresh calls across concurrent callers.
 actor Counter {
     private(set) var value = 0
@@ -245,10 +253,126 @@ struct AuthSecurityTests {
         let original = StoredSession(tokens: TokenPair(accessToken: "old", refreshToken: "r"), identity: "t@qa.eticketsgo.test", user: nil)
         let store = InMemoryTokenStore(original)
         let transport = RoutingTransport { _ in (401, "{}") }
-        let session = AuthSession(store: store, configuration: qaConfig()) { _ in throw APIError.transport(.notConnectedToInternet) }
+        let clock = TestClock()
+        let session = AuthSession(
+            store: store, configuration: qaConfig(),
+            refresher: { _ in clock.advance(by: 4); throw APIError.transport(.notConnectedToInternet) },
+            now: clock.now, pause: { _ in })
         let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
         await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
-        #expect(store.read() == original)
+        // Same session; only the time the renewal went out is now recorded beside it.
+        #expect(store.read()?.tokens == original.tokens)
+        #expect(store.read()?.refreshPendingSince != nil)
+    }
+
+    // MARK: - Lost renewal replies (production 2026-11-26; docs/security/AUTH-SESSION-RENEWAL-2026-11.md)
+
+    private static let supersededJSON =
+        #"{"code":"INVALID_REFRESH_TOKEN","message":"Your session has expired. Please sign in again.","details":{"reason":"SUPERSEDED"}}"#
+
+    @Test("The lost reply: one prompt retry learns SUPERSEDED, this device signs out with a notice, nothing is presented later")
+    func lostReplySettlesInWindow() async throws {
+        let store = InMemoryTokenStore(StoredSession(
+            tokens: TokenPair(accessToken: "old", refreshToken: "spent-by-lost-reply"), identity: "t@qa.eticketsgo.test", user: nil))
+        let calls = Counter()
+        let transport = RoutingTransport { req in
+            req.url!.path().hasSuffix("/auth/refresh") ? (401, Self.supersededJSON) : (401, "{}")
+        }
+        let publicClient = APIClient(configuration: qaConfig(), transport: transport)
+        let session = AuthSession(
+            store: store, configuration: qaConfig(),
+            refresher: { token in
+                // First attempt: the server spent it, the answer was lost.
+                if await calls.increment() == 1 { throw APIError.transport(.networkConnectionLost) }
+                return try await publicClient.send(AuthAPI.refresh(token))
+            },
+            pause: { _ in })
+        let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
+        var events = session.events.makeAsyncIterator()
+
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(await calls.value == 2)
+        #expect(store.read() == nil)
+        #expect(await events.next() == .expired)
+        #expect(await session.takeEndNotice() == AuthSession.lostReplyNotice)
+        #expect(await session.takeEndNotice() == nil)
+    }
+
+    @Test("Reopened long after a renewal with no recorded answer, the token is never sent again")
+    func stalePendingRenewalIsNotPresented() async throws {
+        var stale = StoredSession(tokens: TokenPair(accessToken: "old", refreshToken: "doubtful"), identity: "t@qa.eticketsgo.test", user: nil)
+        stale.refreshPendingSince = Date().addingTimeInterval(-9 * 3600)
+        let store = InMemoryTokenStore(stale)
+        let calls = Counter()
+        let transport = RoutingTransport { _ in (401, "{}") }
+        let session = AuthSession(store: store, configuration: qaConfig()) { _ in
+            _ = await calls.increment()
+            return TokenPair(accessToken: "never", refreshToken: "never")
+        }
+        let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(await calls.value == 0)
+        #expect(store.read() == nil)
+        #expect(await session.takeEndNotice() == AuthSession.lostReplyNotice)
+    }
+
+    @Test("No answer for the whole window keeps the session; the next attempt signs out instead of presenting it")
+    func unresolvedWindowThenSignsOut() async throws {
+        let store = InMemoryTokenStore(StoredSession(
+            tokens: TokenPair(accessToken: "old", refreshToken: "unknown"), identity: "t@qa.eticketsgo.test", user: nil))
+        let calls = Counter()
+        let clock = TestClock()
+        let transport = RoutingTransport { _ in (401, "{}") }
+        let session = AuthSession(
+            store: store, configuration: qaConfig(),
+            refresher: { _ in
+                _ = await calls.increment()
+                clock.advance(by: AuthSession.safeRetryWindow + 1)
+                throw APIError.transport(.timedOut)
+            },
+            now: clock.now, pause: { _ in })
+        let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(store.read()?.tokens.refreshToken == "unknown")
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(await calls.value == 1)
+        #expect(store.read() == nil)
+    }
+
+    @Test("A genuine replay ends the session with the server's sentence")
+    func reuseDetectedUsesServerSentence() async throws {
+        let store = InMemoryTokenStore(StoredSession(
+            tokens: TokenPair(accessToken: "old", refreshToken: "stolen-copy"), identity: "t@qa.eticketsgo.test", user: nil))
+        let transport = RoutingTransport { req in
+            req.url!.path().hasSuffix("/auth/refresh")
+                ? (401, #"{"code":"INVALID_REFRESH_TOKEN","message":"For your security we signed you out on all your devices. Please sign in again.","details":{"reason":"REUSE_DETECTED"}}"#)
+                : (401, "{}")
+        }
+        let (_, session, client) = remote(qaConfig(), store: store, transport: transport)
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(store.read() == nil)
+        #expect(await session.takeEndNotice() == AuthSession.reuseNotice)
+    }
+
+    @Test("A throttled renewal keeps the session and forgets the doubt")
+    func throttledKeepsSession() async throws {
+        let store = InMemoryTokenStore(StoredSession(
+            tokens: TokenPair(accessToken: "old", refreshToken: "fine"), identity: "t@qa.eticketsgo.test", user: nil))
+        let transport = RoutingTransport { req in
+            req.url!.path().hasSuffix("/auth/refresh") ? (429, #"{"code":"RATE_LIMITED"}"#) : (401, "{}")
+        }
+        let (_, _, client) = remote(qaConfig(), store: store, transport: transport)
+        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        #expect(store.read()?.tokens.refreshToken == "fine")
+        #expect(store.read()?.refreshPendingSince == nil)
+    }
+
+    @Test("A session saved by an older build (no pending time) still decodes")
+    func oldStoredSessionDecodes() throws {
+        let json = #"{"tokens":{"accessToken":"a","refreshToken":"r"},"identity":"t@qa.eticketsgo.test"}"#
+        let decoded = try JSONDecoder().decode(StoredSession.self, from: Data(json.utf8))
+        #expect(decoded.refreshPendingSince == nil)
+        #expect(decoded.tokens.refreshToken == "r")
     }
 
     @Test("Logout revokes the refresh token and ends the local session even when the server is unreachable")

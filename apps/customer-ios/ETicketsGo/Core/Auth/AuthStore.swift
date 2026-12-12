@@ -15,6 +15,9 @@ final class AuthStore {
     private(set) var state: State = .restoring
     /// Set when the server ended the session, so the UI can say why the customer is signed out.
     private(set) var sessionExpired = false
+    /// Why it ended, when that was not the ordinary expiry (a lost renewal reply, or every
+    /// session ended for safety). Shown instead of the generic sentence.
+    private(set) var sessionEndNotice: String?
     var isPresentingSignIn = false
 
     private let service: any AuthService
@@ -48,11 +51,14 @@ final class AuthStore {
         if listener == nil {
             let events = session.events
             let offline = offlineTickets
+            let session = self.session
             listener = Task { [weak self] in
                 for await event in events where event == .expired {
                     offline.clear()
+                    let notice = await session.takeEndNotice()
                     self?.state = .signedOut
                     self?.sessionExpired = true
+                    self?.sessionEndNotice = notice
                 }
             }
         }
@@ -108,6 +114,7 @@ final class AuthStore {
 
     private func didSignIn() {
         sessionExpired = false
+        sessionEndNotice = nil
         isPresentingSignIn = false
     }
 }
