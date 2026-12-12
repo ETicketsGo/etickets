@@ -16,6 +16,9 @@ final class TicketSelectionViewModel {
     /// A different body under the same idempotency key is refused (409 IDEMPOTENCY_KEY_REUSED),
     /// so changing what would be sent starts a new attempt.
     var paymentMethod: PaymentMethod = .online { didSet { if oldValue != paymentMethod { selectionChanged() } } }
+    /// What the customer is typing in the discount field, and the code last applied to the quote.
+    var couponInput = ""
+    private(set) var couponCode: String?
     /// SECTIONED venues: the block whose seats are shown (nil = the overview).
     private(set) var sectionId: String?
     private(set) var isReserving = false
@@ -107,14 +110,28 @@ final class TicketSelectionViewModel {
         }
     }
 
+    /// The quote said the code doesn't apply to these tickets.
+    var couponRejected: Bool { couponCode != nil && quote.value?.coupon.applied == false }
+    /// Sent with the booking only when the server's quote accepted it.
+    var appliedCoupon: String? { couponCode != nil && quote.value?.coupon.applied == true ? couponCode : nil }
+
+    /// Re-quote with the typed code (upper-cased, as on Android). An empty field removes it.
+    func applyCoupon() {
+        let code = couponInput.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let next = code.isEmpty ? nil : code
+        guard next != couponCode else { return }
+        couponCode = next
+        selectionChanged()
+    }
+
     /// POST /bookings/quote for the current selection. Debounced by the caller.
     func refreshQuote() async {
-        let items = self.items
+        let items = self.items, coupon = couponCode
         guard !items.isEmpty else { quote = .idle; return }
         quote = .loading
         do {
-            let result = try await repository.quote(QuoteBody(eventSessionId: sessionId, items: items, couponCode: nil))
-            guard items == self.items else { return }   // selection moved on while we waited
+            let result = try await repository.quote(QuoteBody(eventSessionId: sessionId, items: items, couponCode: coupon))
+            guard items == self.items, coupon == couponCode else { return }   // moved on while we waited
             quote = .loaded(result)
         } catch is CancellationError {
         } catch {
@@ -149,7 +166,7 @@ final class TicketSelectionViewModel {
         do {
             reserved = try await repository.createBooking(
                 CreateBookingBody(eventSessionId: sessionId, items: items, buyerName: buyer.fullName,
-                                  buyerEmail: buyerEmail, paymentMethod: paymentMethod, couponCode: nil),
+                                  buyerEmail: buyerEmail, paymentMethod: paymentMethod, couponCode: appliedCoupon),
                 idempotencyKey: idempotencyKey)
             idempotencyKey = UUID().uuidString
         } catch let APIError.server(status, _, message, _) where status == 409 && message?.hasPrefix("This booking is still being created") == true {
@@ -246,6 +263,10 @@ struct TicketSelectionView: View {
                     }
                 }
 
+                if !model.items.isEmpty {
+                    couponField(model)
+                }
+
                 if model.acceptsCash {
                     Picker("Payment", selection: $model.paymentMethod) {
                         Text("Pay online").tag(PaymentMethod.online)
@@ -258,7 +279,7 @@ struct TicketSelectionView: View {
         }
         .safeAreaInset(edge: .bottom) { reserveBar(model) }
         // Re-quote whenever the selection changes, after the customer pauses.
-        .task(id: model.items) {
+        .task(id: "\(model.items.hashValue)|\(model.couponCode ?? "")") {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             await model.refreshQuote()
@@ -276,6 +297,32 @@ struct TicketSelectionView: View {
             }
             .environment(container)
             .environment(router)
+        }
+    }
+
+    private func couponField(_ model: TicketSelectionViewModel) -> some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: ETGSpace.xs) {
+            HStack(spacing: ETGSpace.sm) {
+                TextField("Discount code (optional)", text: $model.couponInput)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .onSubmit { model.applyCoupon() }
+                    .padding(ETGSpace.md)
+                    .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+                    .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.rule))
+                    .accessibilityIdentifier("booking.coupon")
+                Button("Apply") { model.applyCoupon() }
+                    .buttonStyle(.etgSecondary)
+                    .fixedSize()
+                    .disabled(model.couponInput.trimmingCharacters(in: .whitespaces).isEmpty && model.couponCode == nil)
+            }
+            if model.couponRejected {
+                Text("This code does not apply to these tickets.").font(ETGFont.caption).foregroundStyle(ETGColor.critical)
+            } else if let code = model.appliedCoupon {
+                Text("Code \(code) applied.").font(ETGFont.caption).foregroundStyle(ETGColor.success)
+            }
         }
     }
 

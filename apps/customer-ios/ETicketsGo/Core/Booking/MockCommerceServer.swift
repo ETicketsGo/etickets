@@ -118,11 +118,16 @@ actor MockCommerceServer {
 
     // MARK: Pricing (server stand-in)
 
+    /// The one code the simulated server honours: 10% off the tickets.
+    static let demoCoupon = "DEMO10"
+
     func quote(_ body: QuoteBody) throws -> Quote {
-        Quote(fees: try price(sessionId: body.eventSessionId, items: body.items), coupon: .init(code: body.couponCode, applied: false))
+        let applies = body.couponCode == Self.demoCoupon
+        return Quote(fees: try price(sessionId: body.eventSessionId, items: body.items, coupon: applies ? body.couponCode : nil),
+                     coupon: .init(code: body.couponCode, applied: applies))
     }
 
-    private func price(sessionId: String, items: [BookingItem]) throws -> FeeBreakdown {
+    private func price(sessionId: String, items: [BookingItem], coupon: String? = nil) throws -> FeeBreakdown {
         let (_, session) = try session(sessionId)
         var subtotal = 0, tickets = 0
         var currency = "INR"
@@ -138,17 +143,19 @@ actor MockCommerceServer {
             return FeeBreakdown(currency: currency, subtotalMinor: 0, discountMinor: 0, netSubtotalMinor: 0, bookingFeeMinor: 0,
                                 paymentFeeMinor: 0, customerFeeMinor: 0, taxLines: [], taxMinor: 0, maintenanceMinor: 0, totalMinor: 0)
         }
+        let discount = coupon == Self.demoCoupon ? subtotal / 10 : 0
+        let net = subtotal - discount
         let bookingFee = 1000 * tickets
-        let paymentFee = Int((Double(subtotal + bookingFee) * 0.02).rounded())
+        let paymentFee = Int((Double(net + bookingFee) * 0.02).rounded())
         let fees = bookingFee + paymentFee
         let gst = Int((Double(fees) * 0.18).rounded())
         let taxLines = currency == "INR"
             ? [TaxLine(label: "GST on fees (18%)", rateBasisPoints: 1800, baseMinor: fees, amountMinor: gst, basis: "FEES", inclusive: false)]
             : []
         let tax = taxLines.reduce(0) { $0 + $1.amountMinor }
-        return FeeBreakdown(currency: currency, subtotalMinor: subtotal, discountMinor: 0, netSubtotalMinor: subtotal,
+        return FeeBreakdown(currency: currency, subtotalMinor: subtotal, discountMinor: discount, netSubtotalMinor: net,
                             bookingFeeMinor: bookingFee, paymentFeeMinor: paymentFee, customerFeeMinor: fees,
-                            taxLines: taxLines, taxMinor: tax, maintenanceMinor: 0, totalMinor: subtotal + fees + tax)
+                            taxLines: taxLines, taxMinor: tax, maintenanceMinor: 0, totalMinor: net + fees + tax)
     }
 
     // MARK: Bookings
@@ -181,7 +188,8 @@ actor MockCommerceServer {
             }
         }
 
-        let fees = try price(sessionId: body.eventSessionId, items: body.items)
+        let fees = try price(sessionId: body.eventSessionId, items: body.items,
+                             coupon: body.couponCode == Self.demoCoupon ? body.couponCode : nil)
         sequence += 1
         let id = "bkg-mock-\(sequence)"
         let free = fees.totalMinor == 0

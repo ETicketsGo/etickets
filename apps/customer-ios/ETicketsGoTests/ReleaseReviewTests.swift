@@ -268,4 +268,28 @@ struct ReleaseSeatTests {
         await model.reserve(buyer: buyer)
         #expect(repo.keys[2] != repo.keys[1])
     }
+
+    @Test("A discount code is quoted, and sent with the booking only when the server accepted it")
+    func coupon() async throws {
+        let server = MockCommerceServer(confirmationDelay: .milliseconds(20))
+        let repo = MockBookingRepository(server: server, session: await signedInSession(), latency: .zero)
+        let event = try await MockCatalogRepository(latency: .zero).event(slug: "monsoon-jazz-nights-hyderabad")
+        let model = TicketSelectionViewModel(event: event, repository: repo, configuration: .mock)
+        let type = try #require(model.session?.ticketTypes.first { model.cap($0) > 0 && $0.priceMinor > 0 })
+        model.setQuantity(type, 2)
+
+        model.couponInput = "nope"
+        model.applyCoupon()
+        await model.refreshQuote()
+        #expect(model.couponRejected && model.appliedCoupon == nil)
+
+        model.couponInput = " demo10 "
+        model.applyCoupon()
+        await model.refreshQuote()
+        #expect(model.appliedCoupon == MockCommerceServer.demoCoupon)
+        #expect((model.quote.value?.fees.discountMinor ?? 0) > 0)
+
+        await model.reserve(buyer: buyer)
+        #expect((model.reserved?.fees.discountMinor ?? 0) > 0)
+    }
 }
