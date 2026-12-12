@@ -100,7 +100,7 @@ final class BookingJourneyUITests: JourneyUITestCase {
         let getTickets = app.buttons["event.getTickets"]
         waitFor(getTickets, in: app)
         getTickets.tap()
-        let available = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row' AND value == 'Available'"))
+        let available = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row' AND value BEGINSWITH 'Available'"))
         XCTAssertTrue(available.firstMatch.waitForExistence(timeout: 10))
         // Named seats: a query over "available" seats can lag one update behind a tap.
         app.buttons["Row C, seat 5"].tap()
@@ -316,5 +316,57 @@ final class ProductStateUITests: JourneyUITestCase {
         scrollTo(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch, in: app)
         XCTAssertFalse(totalLabel(in: app).isEmpty)
         snap("21-large-text-summary")
+    }
+
+    /// The largest accessibility size: the event page's new facts and the steppers are still
+    /// reachable and tappable (rows become columns instead of squeezing).
+    func testLargestTextEventAndSteppers() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "monsoon-jazz-nights-hyderabad",
+                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["event.getTickets"].waitForExistence(timeout: 10))
+        XCTAssertTrue(any("Age limit: 16+", in: app).exists)
+        snap("22-largest-text-event")
+        let terms = app.descendants(matching: .any)["event.terms"]
+        scrollTo(terms, in: app, maxSwipes: 12)
+        XCTAssertTrue(terms.exists)
+        app.buttons["event.getTickets"].tap()
+        let add = app.buttons["Add one Lawn"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        scrollTo(add, in: app)
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        snap("23-largest-text-selection")
+    }
+
+    /// App Store rules: an online event's paid tier can't be bought in the app; its free tier can.
+    func testOnlineEventPaidTicketsNotSoldInApp() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "home", "-ETGEvent", "songwriting-masterclass-online"])
+        XCTAssertTrue(app.descendants(matching: .any)["event.onlineNotSold"].waitForExistence(timeout: 10))
+        XCTAssertTrue(any("Sample event", in: app).exists)
+        XCTAssertFalse(any("999", in: app).exists, "a price for a tier the app can't sell")
+        snap("24-online-event")
+        app.buttons["event.getTickets"].tap()
+        let paid = app.buttons["Add one Full class"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 10))
+        XCTAssertFalse(paid.isEnabled)
+        XCTAssertTrue(app.buttons["Add one Opening talk"].isEnabled)
+        XCTAssertFalse(any("website", in: app).exists)
+        snap("25-online-selection")
+    }
+
+    /// The receipt row is listed and opens the server's document. Quick Look draws the document
+    /// out of process, and querying the UI tree under it times out, so the test stops at the
+    /// tap. ReceiptTests covers the fetch, the private file and its removal.
+    func testReceiptListedOnBooking() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "profile", "-ETGBookings"])
+        let booking = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Monsoon Jazz Nights'")).firstMatch
+        XCTAssertTrue(booking.waitForExistence(timeout: 10))
+        booking.tap()
+        let receipt = app.buttons["receipt.row"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        scrollTo(receipt, in: app)
+        XCTAssertTrue(receipt.label.contains("Tax invoice"))
+        XCTAssertTrue(receipt.isEnabled)
+        snap("26-receipt-row")
     }
 }

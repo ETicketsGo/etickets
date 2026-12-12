@@ -63,7 +63,7 @@ final class QALiveUITests: JourneyUITestCase {
         let getTickets = app.buttons["event.getTickets"]
         XCTAssertTrue(getTickets.waitForExistence(timeout: 15))
         getTickets.tap()
-        let seat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row' AND value == 'Available'")).firstMatch
+        let seat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Row' AND value BEGINSWITH 'Available'")).firstMatch
         XCTAssertTrue(seat.waitForExistence(timeout: 15), "no real seat map from QA")
         seat.tap()
         XCTAssertFalse(totalLabel(in: app).isEmpty, "no live quote for a seat")
