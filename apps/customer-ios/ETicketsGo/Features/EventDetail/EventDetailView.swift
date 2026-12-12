@@ -24,8 +24,11 @@ final class EventDetailViewModel {
 
     /// Cheapest ticket across the event's sessions, for the summary line. Display only —
     /// the price charged is always the server's quote.
+    /// Tiers the app may not sell (paid tiers of an online event) are left out, so no price is
+    /// shown for something that can't be bought here.
     nonisolated static func lowestPrice(_ event: EventDetail) -> (minor: Int, currency: String)? {
-        event.sessions.flatMap(\.ticketTypes).min { $0.priceMinor < $1.priceMinor }
+        event.sessions.flatMap(\.ticketTypes).filter { InAppPurchasePolicy.sellable($0, in: event) }
+            .min { $0.priceMinor < $1.priceMinor }
             .map { ($0.priceMinor, $0.currency) }
     }
 
@@ -52,6 +55,18 @@ struct EventDetailView: View {
         }
         .etgScreenBackground()
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // The event's page on the website, which also opens this screen through the app's
+            // universal link.
+            if let event = model?.state.value, let url = Self.shareURL(event, webHost: container.configuration.webHost) {
+                ToolbarItem(placement: .primaryAction) {
+                    ShareLink(item: url, subject: Text(event.title)) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("event.share")
+                }
+            }
+        }
         .task {
             if model == nil { model = EventDetailViewModel(slug: slug, catalog: container.catalog) }
             if model?.state.value == nil { await model?.load() }
@@ -70,7 +85,10 @@ struct EventDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
 
                 VStack(alignment: .leading, spacing: ETGSpace.sm) {
-                    Eyebrow(text: Formatters.category(event.category))
+                    HStack(spacing: ETGSpace.sm) {
+                        Eyebrow(text: Formatters.category(event.category))
+                        ContentLabelBadge(label: event.contentLabel)
+                    }
                     Text(event.title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
                         .accessibilityAddTraits(.isHeader)
                     if event.isOnline {
@@ -88,8 +106,16 @@ struct EventDetailView: View {
                         .padding(.leading, 28)
                     }
                     Label("By \(event.organizer.name)", systemImage: "person.2")
+                    if event.organizer.verified == true {
+                        VerifiedOrganizerBadge().padding(.leading, 28)
+                    }
                     if let seller = event.organizer.seller {
                         Text("Sold by \(seller.line)").font(ETGFont.caption).padding(.leading, 28)
+                    }
+                    if let age = event.ageLimit, age > 0 {
+                        Label(Self.ageLimitText(age), systemImage: "person.crop.circle.badge.checkmark")
+                            .accessibilityLabel("Audience: \(Self.ageLimitText(age))")
+                            .accessibilityIdentifier("event.ageLimit")
                     }
                 }
                 .font(ETGFont.subheadline)
@@ -99,6 +125,19 @@ struct EventDetailView: View {
                     detailSection("About") {
                         Text(description).font(ETGFont.body).foregroundStyle(ETGColor.inkSecondary)
                     }
+                }
+
+                if let artists = event.artists, !artists.isEmpty {
+                    detailSection("Artists") {
+                        ForEach(artists, id: \.self) { artist in ArtistRow(artist: artist) }
+                    }
+                }
+
+                if InAppPurchasePolicy.withholdsTiers(event), event.ended != true {
+                    StatusCard(symbol: "globe", title: InAppPurchasePolicy.onlineUnavailableTitle,
+                               message: InAppPurchasePolicy.nothingSellable(event)
+                                   ? InAppPurchasePolicy.onlineUnavailableMessage : InAppPurchasePolicy.onlineFreeOnlyMessage)
+                        .accessibilityIdentifier("event.onlineNotSold")
                 }
 
                 if event.ended == true {
@@ -121,6 +160,22 @@ struct EventDetailView: View {
                         Text(policy).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                     }
                 }
+
+                if !event.terms.isEmpty {
+                    detailSection("Terms and conditions") {
+                        Text("Set by \(event.organizer.name). By booking, you agree to these terms.")
+                            .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                        ForEach(Array(event.terms.enumerated()), id: \.offset) { index, term in
+                            HStack(alignment: .firstTextBaseline, spacing: ETGSpace.sm) {
+                                Text("\(index + 1).").monospacedDigit().foregroundStyle(ETGColor.muted)
+                                Text(term).foregroundStyle(ETGColor.inkSecondary)
+                            }
+                            .font(ETGFont.subheadline)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .accessibilityIdentifier("event.terms")
+                }
             }
             .padding(.horizontal, ETGSpace.gutter)
             .padding(.vertical, ETGSpace.md)
@@ -138,10 +193,10 @@ struct EventDetailView: View {
                 Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
             }
             if sessions.isEmpty || sessions.allSatisfy({ $0.ticketTypes.allSatisfy { !Self.buyable($0, event) } }) {
-                Button(event.ended == true ? "Event ended" : sessions.isEmpty ? "No upcoming dates"
-                       : sessions.allSatisfy({ $0.ticketTypes.allSatisfy { $0.available == 0 } }) ? "Sold out" : "Not on sale") {}
+                Button(Self.unavailableTitle(event, sessions: sessions)) {}
                     .buttonStyle(.etgPrimary)
                     .disabled(true)
+                    .accessibilityIdentifier("event.notBuyable")
             } else {
                 NavigationLink(value: Route.selectTickets(event, sessionId: nil)) {
                     Text("Get tickets")
@@ -180,14 +235,34 @@ extension EventDetailView {
     nonisolated static let paidNotOnSaleMessage =
         "The organizer is finishing payment setup. Check back soon. Free tickets, if any, can still be booked."
 
-    /// A tier that can be put in the basket now: on sale, not sold out, and (for paid tiers)
-    /// payable — the server refuses the rest, so they aren't offered.
+    /// A tier that can be put in the basket now: on sale, not sold out, (for paid tiers)
+    /// payable, and one the app may sell under the App Store rules (InAppPurchasePolicy).
     nonisolated static func buyable(_ type: TicketTypeOption, _ event: EventDetail) -> Bool {
         type.available > 0 && type.isOnSale && !(type.priceMinor > 0 && event.paidSalesBlocked)
+            && InAppPurchasePolicy.sellable(type, in: event)
     }
+
+    /// The disabled booking button's words when nothing can be bought.
+    nonisolated static func unavailableTitle(_ event: EventDetail, sessions: [EventSession]) -> String {
+        if event.ended == true { return "Event ended" }
+        if sessions.isEmpty { return "No upcoming dates" }
+        if InAppPurchasePolicy.nothingSellable(event) { return InAppPurchasePolicy.onlineUnavailableTitle }
+        if sessions.allSatisfy({ $0.ticketTypes.allSatisfy { $0.available == 0 } }) { return "Sold out" }
+        return "Not on sale"
+    }
+
+    /// https://<web host>/events/<slug>; the MOCK build has no web host and uses production's.
+    nonisolated static func shareURL(_ event: EventDetail, webHost: String?) -> URL? {
+        let slug = event.slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? event.slug
+        return URL(string: "https://\(webHost ?? "eticketsgo.com")/events/\(slug)")
+    }
+
+    /// "18+", as the website and Android say it.
+    nonisolated static func ageLimitText(_ age: Int) -> String { "Age limit: \(age)+" }
 
     /// Why a tier can't be bought, or nil when it can.
     nonisolated static func unavailableReason(_ type: TicketTypeOption, _ event: EventDetail, timeZone: String?) -> String? {
+        if !InAppPurchasePolicy.sellable(type, in: event) { return InAppPurchasePolicy.tierUnavailable }
         switch type.saleState?.uppercased() {
         case "NOT_YET":
             if let start = type.salesStartAt {
@@ -204,18 +279,45 @@ extension EventDetailView {
     }
 }
 
+/// One performer: initials, name, role and bio (as the website's artists card).
+struct ArtistRow: View {
+    let artist: EventDetail.Artist
+
+    var body: some View {
+        HStack(alignment: .top, spacing: ETGSpace.md) {
+            Text(ProfileFormat.initials(artist.name))
+                .font(ETGFont.subheadline.weight(.bold))
+                .foregroundStyle(ETGColor.ink)
+                .frame(width: 44, height: 44)
+                .background(ETGColor.sunken, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(artist.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                if let role = artist.role, !role.isEmpty {
+                    Text(role).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                }
+                if let bio = artist.bio, !bio.isEmpty {
+                    Text(bio).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct SessionCard: View {
     let session: EventSession
     var timeZone: String?
     var event: EventDetail?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
             let when = Formatters.dayAndTime(session.startsAt, timeZone: timeZone)
-            HStack {
+            AdaptiveStack {
                 Text(when.day).font(ETGFont.headline)
                 Text(when.time).font(ETGFont.headline.monospacedDigit()).foregroundStyle(ETGColor.muted)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if session.seatBased == true { Pill(text: "Reserved seating") }
             }
             .foregroundStyle(ETGColor.ink)
@@ -224,9 +326,9 @@ struct SessionCard: View {
                     .font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.goldText)
             }
             ForEach(session.ticketTypes) { type in
-                HStack {
+                AdaptiveStack {
                     Text(type.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
-                    Spacer()
+                    if !typeSize.isAccessibilitySize { Spacer() }
                     if let reason = event.flatMap({ EventDetailView.unavailableReason(type, $0, timeZone: timeZone) })
                         ?? (type.available == 0 ? "Sold out" : nil) {
                         Text(reason).font(ETGFont.caption.weight(.semibold)).foregroundStyle(type.available == 0 ? ETGColor.critical : ETGColor.muted)

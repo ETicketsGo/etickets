@@ -17,8 +17,15 @@
     },
     "organizer": {
       "id": "org-evt-jazz",
-      "name": "Riverside Live"
+      "name": "Riverside Live",
+      "verified": true
     },
+    "ageLimit": 16,
+    "termsAndConditions": "Entry closes 30 minutes after the start.\nOutside food and drink are not allowed.\nThe line-up may change without notice.",
+    "artists": [
+      { "name": "Meera Quartet", "role": "Headliner", "bio": "A four-piece from Mumbai playing standards and originals." },
+      { "name": "Arjun Rao", "role": "Guest vocalist", "bio": null }
+    ],
     "sessions": [
       {
         "id": "ses-jazz-1",
@@ -868,5 +875,60 @@
     ],
     "imagePath": null,
     "imageVariants": null
+  },
+  {
+    "id": "evt-online-masterclass",
+    "title": "Songwriting Masterclass (Live Online)",
+    "slug": "songwriting-masterclass-online",
+    "experienceType": "event",
+    "category": "workshop",
+    "description": "A two-hour live session on writing lyrics and melody, streamed to everyone at once. The free pass joins the opening talk; the full pass joins the whole class.",
+    "refundPolicy": null,
+    "feeMode": "ABSORB",
+    "attendanceMode": "ONLINE",
+    "contentLabel": "DEMO",
+    "venue": {
+      "id": "ven-online",
+      "name": "Online",
+      "city": "Online",
+      "country": "IN",
+      "address": null
+    },
+    "organizer": {
+      "id": "org-evt-online",
+      "name": "Studio Mitti",
+      "verified": false
+    },
+    "sessions": [
+      {
+        "id": "ses-online-1",
+        "startsAt": "2026-11-21T13:30:00.000Z",
+        "endsAt": "2026-11-21T15:30:00.000Z",
+        "status": "SCHEDULED",
+        "seatBased": false,
+        "ticketTypes": [
+          {
+            "id": "tt-online-free",
+            "name": "Opening talk",
+            "priceMinor": 0,
+            "currency": "INR",
+            "maxPerOrder": 2,
+            "available": 300
+          },
+          {
+            "id": "tt-online-full",
+            "name": "Full class",
+            "priceMinor": 99900,
+            "currency": "INR",
+            "maxPerOrder": 2,
+            "available": 80
+          }
+        ],
+        "timeZone": "Asia/Kolkata"
+      }
+    ],
+    "imagePath": null,
+    "imageVariants": null,
+    "timeZone": "Asia/Kolkata"
   }
 ]

@@ -106,5 +106,25 @@
     "currency": "INR",
     "imagePath": null,
     "imageVariants": null
+  },
+  {
+    "id": "evt-online-masterclass",
+    "title": "Songwriting Masterclass (Live Online)",
+    "slug": "songwriting-masterclass-online",
+    "category": "workshop",
+    "attendanceMode": "ONLINE",
+    "contentLabel": "DEMO",
+    "venue": {
+      "name": "Online",
+      "city": "Online",
+      "country": "India",
+      "timezone": "Asia/Kolkata"
+    },
+    "organizer": "Studio Mitti",
+    "nextSessionAt": "2026-11-21T13:30:00.000Z",
+    "fromPriceMinor": 0,
+    "currency": "INR",
+    "imagePath": null,
+    "imageVariants": null
   }
 ]

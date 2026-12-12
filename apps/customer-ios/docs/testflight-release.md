@@ -32,9 +32,10 @@ uploading, submitting and enabling production are owner decisions.
 ## 2. App Store Connect metadata (owner)
 
 - **Privacy "nutrition label":** must match `ETicketsGo/Resources/PrivacyInfo.xcprivacy` **plus** what the Razorpay SDK declares, because App Store labels cover third-party SDKs in the app.
-  - Collected by the app, linked to the user, for app functionality: name, email address, phone number, user ID and purchase history.
+  - Collected by the app, linked to the user, for app functionality: name, email address, phone number, user ID, purchase history, and customer support (the reason typed with a refund request).
   - Added by the Razorpay SDK (its `RazorpayStandard.framework/PrivacyInfo.xcprivacy`, 1.5.9), none used for tracking: **Payment info** (linked; app functionality, analytics, product personalization), **Device ID** (linked; analytics, personalization, app functionality), **Product interaction** (linked), **Crash data** (linked; analytics), **Other diagnostic data** (not linked; analytics), **Physical address** (linked; analytics, app functionality), and name, email and phone number again with analytics and personalization purposes. Generate Xcode's privacy report from the archive (Organizer > Generate Privacy Report) and answer from it.
   - The SDK's manifest lists email as the string `Email address` rather than `NSPrivacyCollectedDataTypeEmailAddress`; declare email in App Store Connect anyway (the app already does).
+  - "Country of residence" (Edit profile) is a self-declared profile choice, not device location. It was judged not to be Location data; review this if the owner disagrees.
   - No tracking.
   - Card and UPI details are entered in Razorpay's Checkout (INR) or Stripe's hosted page (USD/CAD); they never reach ETicketsGo.
 - **URLs:**
@@ -44,6 +45,9 @@ uploading, submitting and enabling production are owner decisions.
 - **App Review:**
   - Provide a demo customer account. The account must have **no** organization, because deleting a sole organization owner's account is refused.
   - Notes should say that payments are made on Stripe's hosted page (USD/CAD) or in Razorpay Checkout (INR, UPI and cards); tickets are physical-event services, so Apple's in-app purchase rules do not apply.
+  - Notes should say that tickets are for in-person events (guideline 3.1.3(e)). Paid tickets to online events aren't sold in the app, and free registration is allowed (see [app-store-payments.md](app-store-payments.md)).
+  - If the build is submitted with `ALLOW_BOOKING_WRITES = NO`, booking shows "isn't available in the app yet". Expect questions under 2.1/4.2, or enable booking for review.
+- **Compliance audit (2026-12-12):** see "App Store compliance checklist" below.
 - **Export compliance:** answered in the build (`ITSAppUsesNonExemptEncryption = NO`, HTTPS only).
 - **Media:** screenshots for 6.9" and 6.5" iPhone, plus the 1024px app icon (already in the asset catalog).
 
@@ -103,9 +107,27 @@ Run with [qa-booking-certification.md](qa-booking-certification.md). It changes 
    - The checkout return comes back into the app, and the app confirms by polling the server, not by trusting the return.
    - Universal links (`/events`, `/movies`, `/booking`) open the right screens.
 
+## App Store compliance checklist (audited 2026-12-12)
+
+| Item | Guideline | State |
+| --- | --- | --- |
+| Account deletion | 5.1.1(v) | ✅ Profile > Delete account. It explains the consequences (as Android does) and asks for "DELETE" typed to confirm. It needs no password, so phone-only accounts can delete too. It names the account being deleted |
+| Payments for in-person tickets | 3.1.3(e) | ✅ Stripe/Razorpay, no IAP |
+| Online events | 3.1.3(d), 3.1.1(a) | ✅ Paid tickets aren't sold, prices are hidden, and there's no steering link. Free tickets are allowed. HYBRID is an owner/legal decision ([app-store-payments.md](app-store-payments.md)) |
+| Sign in with Apple | 4.8 | Not required: own email/password and phone OTP only, no third-party login |
+| Privacy policy in the app | 5.1.1(i) | ✅ Profile > Support, and on the sign-in sheet (terms and privacy links) |
+| Privacy manifest | — | ✅ `PrivacyInfo.xcprivacy`: no tracking. Required-reason API: only `UserDefaults` (CA92.1, the app's own preferences). No file timestamps, system uptime or disk space APIs (grepped). Customer support added for refund reasons |
+| Usage strings | 5.1.1 | None needed: no camera, photos, location, contacts, calendar, notifications or Face ID |
+| Export compliance | — | `ITSAppUsesNonExemptEncryption = NO` (HTTPS and Keychain only) |
+| Placeholder features | 2.1 | ✅ "Soon" rows removed. Diagnostics ("Environment / Server / Writes") hidden in Prod; Prod shows the version only |
+| Other platforms and "beta/test" wording | 2.3.10 | ✅ No user-facing "Android", "beta" or "TestFlight". "Test payment provider" exists only in the MOCK build's simulated checkout. "Test event" is the API's QA-only content label (null in production). "in this build" booking messages reworded |
+| Debug features | 2.3.1 | ✅ Every `-ETG…` launch argument is inside `#if DEBUG`; the Prod configuration doesn't define `DEBUG`. MOCK sample credentials show only when `environment == .mock` |
+| Demo account | 2.1 | Owner: provide a QA/Prod customer account with no organization (a sole organizer owner can't delete) |
+| Minimum functionality | 4.2 | Native app with discovery, seat maps, tickets, offline wallet and receipts. Booking must be enabled at submission (see above) |
+
 ## 7. Feature gaps against Android
 
-Each one is iOS-only and suits its own PR, in suggested order:
+Superseded by [feature-parity.md](feature-parity.md) (Web × Android × iOS, with sizes). Edit profile and refund requests have since shipped. The original list, in suggested order:
 
 | #   | Gap                     | Notes                                                                                                  |
 | --- | ----------------------- | ------------------------------------------------------------------------------------------------------ |

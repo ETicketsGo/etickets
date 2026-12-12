@@ -65,7 +65,7 @@ enum BookingError: Error, Equatable, Sendable {
     case writesDisabled
 
     var userMessage: String {
-        "Booking is switched off in this build. Prices and seats you see are live; nothing is reserved."
+        "Booking isn't available in the app yet. Prices and seats you see are live; nothing is reserved."
     }
 }
 
