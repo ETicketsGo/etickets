@@ -21,10 +21,16 @@ final class MyTicketsViewModel {
         self.offline = offline
     }
 
-    func load(userId: String?, now: Date = .now) async {
+    /// `currentUserId` is read again after the request: a customer who signed out (or switched
+    /// account) while it was in flight must not have the tickets written back to this phone.
+    func load(userId: String?, now: Date = .now, currentUserId: (@MainActor () -> String?)? = nil) async {
         if state.value == nil { state = .loading }
         do {
             let tickets = try await repository.tickets()
+            if let currentUserId, currentUserId() != userId {
+                state = .loaded(.signedOut)
+                return
+            }
             if let userId { try? offline.save(tickets, userId: userId, now: now) }
             state = .loaded(Self.split(tickets, now: now, offlineSince: nil))
         } catch APIError.unauthorized {
@@ -86,7 +92,7 @@ struct MyTicketsView: View {
     }
 
     private func reload() async {
-        await model?.load(userId: container.auth.user?.id)
+        await model?.load(userId: container.auth.user?.id, currentUserId: { container.auth.user?.id })
     }
 
     private func list(upcoming: [Ticket], past: [Ticket], offlineSince: Date?) -> some View {

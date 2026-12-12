@@ -50,6 +50,9 @@ enum APIError: Error, Equatable, Sendable {
     case notConfigured
     case mutationBlocked(AppEnvironment)
     case unauthorized
+    /// The access token was refused and renewing it could not be settled (no answer, a 5xx, a
+    /// throttle). The session is kept: this is a connection problem, not a sign-out.
+    case sessionUnconfirmed
     case server(status: Int, code: String?, message: String?, fields: [String: [String]] = [:])
     case decoding(String)
     case transport(URLError.Code)
@@ -70,6 +73,7 @@ enum APIError: Error, Equatable, Sendable {
         case .notConfigured: return "This build has no server configured."
         case .mutationBlocked: return "This action is disabled in this build."
         case .unauthorized: return "Please sign in to continue."
+        case .sessionUnconfirmed: return "We couldn't confirm your session. Check your connection and try again."
         case let .server(status, _, message, _):
             if status == 429 { return message ?? "Too many attempts. Please wait a minute and try again." }
             return message ?? "Something went wrong. Please try again."
@@ -92,14 +96,38 @@ struct URLSessionTransport: HTTPTransport {
     }
 }
 
+/// How renewing an expired access token ended.
+enum RefreshOutcome: Sendable, Equatable {
+    /// A fresh access token is stored: retry the request.
+    case refreshed
+    /// The server refused the session; it has been ended on this device.
+    case ended
+    /// Not settled (offline, 5xx, throttled). The session is kept for a later attempt.
+    case unresolved
+}
+
+/// A per-request time limit, set by AuthSession around a renewal so a late retry can't reach
+/// the server after its grace for a rotated token has run out.
+enum RequestTimeout {
+    @TaskLocal static var current: TimeInterval?
+}
+
 /// Supplies and renews the bearer token. `AuthSession` is the real one.
 protocol AccessTokenProviding: Sendable {
     func accessToken() async -> String?
     /// Called once when a request made with `rejected` came back 401. Returns true when a
     /// fresh token is available and the request should be retried.
     func refreshAfterUnauthorized(rejected: String) async -> Bool
+    /// The same, telling an ended session apart from one that could not be renewed right now.
+    func refreshOutcome(rejected: String) async -> RefreshOutcome
     /// QA: whether the signed-in identity is an approved test account.
     func mayWriteInQA() async -> Bool
+}
+
+extension AccessTokenProviding {
+    func refreshOutcome(rejected: String) async -> RefreshOutcome {
+        await refreshAfterUnauthorized(rejected: rejected) ? .refreshed : .ended
+    }
 }
 
 struct NoAccessToken: AccessTokenProviding {
@@ -131,7 +159,11 @@ final class APIClient: Sendable {
         // requests failing together share one refresh (AuthSession is single-flight).
         if http.statusCode == 401, endpoint.requiresAuth, !endpoint.isAuthFlow,
            let used = Self.bearer(in: request) {
-            guard await tokens.refreshAfterUnauthorized(rejected: used) else { throw APIError.unauthorized }
+            switch await tokens.refreshOutcome(rejected: used) {
+            case .refreshed: break
+            case .ended: throw APIError.unauthorized
+            case .unresolved: throw APIError.sessionUnconfirmed
+            }
             let retry = try await makeRequest(endpoint)
             let (retryData, retryHTTP) = try await perform(retry)
             return try decode(endpoint, data: retryData, http: retryHTTP)
@@ -155,6 +187,7 @@ final class APIClient: Sendable {
         guard let url = components.url else { throw APIError.notConfigured }
 
         var request = URLRequest(url: url)
+        if let timeout = RequestTimeout.current { request.timeoutInterval = max(1, timeout) }
         request.httpMethod = endpoint.method.rawValue
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         // Echoed by the API's correlation-id middleware; ties a support report to server logs.

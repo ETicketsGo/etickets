@@ -120,7 +120,7 @@ struct RemoteAuthService: AuthService {
     }
 
     func logout() async {
-        if let refresh = await session.current?.tokens.refreshToken {
+        if let refresh = await session.refreshTokenForLogout() {
             // Best effort: an unreachable server must not keep someone signed in on this device.
             _ = try? await publicClient.send(AuthAPI.logout(refresh))
         }
@@ -135,7 +135,8 @@ struct RemoteAuthService: AuthService {
         do {
             _ = try await client.send(AuthAPI.deleteAccount())
         } catch APIError.unauthorized {
-            // Already deleted; the session died with it.
+            // Already deleted; the session died with it. (A renewal that merely could not be
+            // settled arrives as `.sessionUnconfirmed` and is reported as a failure below.)
         } catch let APIError.server(status, _, message, _) where status == 401 || status == 409 {
             if status == 409 { return .blocked(message ?? "Your account can't be deleted yet.") }
         } catch let error as APIError {

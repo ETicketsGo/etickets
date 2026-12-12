@@ -259,7 +259,7 @@ struct AuthSecurityTests {
             refresher: { _ in clock.advance(by: 4); throw APIError.transport(.notConnectedToInternet) },
             now: clock.now, pause: { _ in })
         let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
-        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        await #expect(throws: APIError.sessionUnconfirmed) { _ = try await client.send(CustomerAPI.tickets()) }
         // Same session; only the time the renewal went out is now recorded beside it.
         #expect(store.read()?.tokens == original.tokens)
         #expect(store.read()?.refreshPendingSince != nil)
@@ -332,7 +332,7 @@ struct AuthSecurityTests {
             },
             now: clock.now, pause: { _ in })
         let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
-        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        await #expect(throws: APIError.sessionUnconfirmed) { _ = try await client.send(CustomerAPI.tickets()) }
         #expect(store.read()?.tokens.refreshToken == "unknown")
         await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
         #expect(await calls.value == 1)
@@ -362,7 +362,7 @@ struct AuthSecurityTests {
             req.url!.path().hasSuffix("/auth/refresh") ? (429, #"{"code":"RATE_LIMITED"}"#) : (401, "{}")
         }
         let (_, _, client) = remote(qaConfig(), store: store, transport: transport)
-        await #expect(throws: APIError.unauthorized) { _ = try await client.send(CustomerAPI.tickets()) }
+        await #expect(throws: APIError.sessionUnconfirmed) { _ = try await client.send(CustomerAPI.tickets()) }
         #expect(store.read()?.tokens.refreshToken == "fine")
         #expect(store.read()?.refreshPendingSince == nil)
     }
@@ -534,6 +534,27 @@ struct AccountDeletionTests {
         #expect(store.read() == nil)
     }
 
+    @Test("A renewal that can't be settled is a failure, never 'deleted' (App Store 5.1.1(v))")
+    func unresolvedRenewalIsNotDeletion() async {
+        let store = signedIn()
+        let transport = RoutingTransport { request in
+            request.url?.path().hasSuffix("/auth/refresh") == true ? (503, "{}") : (401, #"{"code":"UNAUTHORIZED"}"#)
+        }
+        let clock = TestClock()
+        let publicClient = APIClient(configuration: qaConfig(), transport: transport)
+        let session = AuthSession(
+            store: store, configuration: qaConfig(),
+            refresher: { token in
+                clock.advance(by: AuthSession.safeRetryWindow + 1)
+                return try await publicClient.send(AuthAPI.refresh(token))
+            },
+            now: clock.now, pause: { _ in })
+        let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
+        let service = RemoteAuthService(publicClient: publicClient, client: client, session: session, configuration: qaConfig())
+        guard case .failed = await service.deleteAccount() else { Issue.record("expected failure"); return }
+        #expect(store.read() != nil)
+    }
+
     @Test("Server or network failure is reported and nothing is cleared")
     func failure() async {
         let store = signedIn()
@@ -631,5 +652,85 @@ struct EditProfileTests {
         try await container.auth.updateProfile(fullName: "Renamed Customer", countryOfResidence: "US")
         #expect(container.auth.user?.fullName == "Renamed Customer")
         #expect(try await container.auth.profile().countryOfResidence == "US")
+    }
+}
+
+// MARK: - Renewal edge cases found in the December 2026 release review
+
+@Suite("Auth renewal edge cases")
+struct AuthRenewalEdgeCaseTests {
+    private func store(user: AuthenticatedUser? = nil) -> InMemoryTokenStore {
+        InMemoryTokenStore(StoredSession(
+            tokens: TokenPair(accessToken: "old", refreshToken: "r"), identity: "t@qa.eticketsgo.test", user: user))
+    }
+
+    @Test("At launch, a renewal that can't be settled keeps the customer signed in")
+    func restoreKeepsSessionWhenRenewalUnresolved() async throws {
+        let user = try FixtureStore().load("me", as: AuthenticatedUser.self)
+        let store = store(user: user)
+        let transport = RoutingTransport { request in
+            request.url?.path().hasSuffix("/auth/refresh") == true ? (502, "{}") : (401, "{}")
+        }
+        let clock = TestClock()
+        let publicClient = APIClient(configuration: qaConfig(), transport: transport)
+        let session = AuthSession(
+            store: store, configuration: qaConfig(),
+            refresher: { token in
+                clock.advance(by: 2)
+                return try await publicClient.send(AuthAPI.refresh(token))
+            },
+            now: clock.now, pause: { _ in })
+        let client = APIClient(configuration: qaConfig(), transport: transport, tokens: session)
+        let service = RemoteAuthService(publicClient: publicClient, client: client, session: session, configuration: qaConfig())
+        let restored = await service.restore()
+        #expect(restored == user)
+        #expect(store.read() != nil)
+    }
+
+    @Test("A renewal reply that arrives after sign-out is not saved")
+    func replyAfterSignOutIsDropped() async {
+        let store = store()
+        let session = AuthSession(store: store, configuration: qaConfig(), refresher: { _ in
+            store.clear()  // the customer signed out while the request was on its way
+            return TokenPair(accessToken: "new", refreshToken: "r2")
+        }, pause: { _ in })
+        #expect(await session.refreshOutcome(rejected: "old") == .ended)
+        #expect(store.read() == nil)
+    }
+
+    @Test("A throttle after an unanswered attempt keeps the renewal marked as pending")
+    func throttleAfterLostAttemptKeepsDoubt() async {
+        let store = store()
+        let attempts = Counter()
+        let session = AuthSession(store: store, configuration: qaConfig(), refresher: { _ in
+            if await attempts.increment() == 1 { throw APIError.transport(.timedOut) }
+            throw APIError.server(status: 429, code: "RATE_LIMITED", message: nil)
+        }, pause: { _ in })
+        #expect(await session.refreshOutcome(rejected: "old") == .unresolved)
+        #expect(store.read()?.tokens.refreshToken == "r")
+        #expect(store.read()?.refreshPendingSince != nil)
+    }
+
+    @Test("Each renewal attempt is limited to the time left in the safe window")
+    func attemptCarriesDeadline() async {
+        let store = store()
+        let seen = Box<TimeInterval?>(nil)
+        let session = AuthSession(store: store, configuration: qaConfig(), refresher: { _ in
+            seen.value = RequestTimeout.current
+            return TokenPair(accessToken: "new", refreshToken: "r2")
+        })
+        #expect(await session.refreshOutcome(rejected: "old") == .refreshed)
+        let limit = try? #require(seen.value)
+        #expect((limit ?? 99) <= AuthSession.safeRetryWindow)
+    }
+}
+
+private final class Box<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T
+    init(_ value: T) { stored = value }
+    var value: T {
+        get { lock.withLock { stored } }
+        set { lock.withLock { stored = newValue } }
     }
 }

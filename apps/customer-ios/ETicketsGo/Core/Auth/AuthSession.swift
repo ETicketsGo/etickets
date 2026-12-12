@@ -34,7 +34,7 @@ actor AuthSession: AccessTokenProviding {
     private let store: any TokenStore
     private let configuration: AppConfiguration
     private let refresher: Refresher
-    private var inFlight: Task<Bool, Never>?
+    private var inFlight: Task<RefreshOutcome, Never>?
     private let now: @Sendable () -> Date
     private let pause: Pause
     /// Why the session last ended, when it was not the ordinary expiry. Read once by AuthStore.
@@ -81,6 +81,13 @@ actor AuthSession: AccessTokenProviding {
         store.clear()
     }
 
+    /// The refresh token to revoke at logout, once any renewal in flight has finished: logging
+    /// out with the token a renewal is spending would leave its replacement live on the server.
+    func refreshTokenForLogout() async -> String? {
+        if let inFlight { _ = await inFlight.value }
+        return store.read()?.tokens.refreshToken
+    }
+
     // MARK: AccessTokenProviding
 
     func accessToken() -> String? { store.read()?.tokens.accessToken }
@@ -91,43 +98,59 @@ actor AuthSession: AccessTokenProviding {
     }
 
     func refreshAfterUnauthorized(rejected: String) async -> Bool {
+        await refreshOutcome(rejected: rejected) == .refreshed
+    }
+
+    func refreshOutcome(rejected: String) async -> RefreshOutcome {
         // Another request already refreshed while this one was in flight.
-        if let current = store.read()?.tokens.accessToken, current != rejected { return true }
+        if let current = store.read()?.tokens.accessToken, current != rejected { return .refreshed }
         if let inFlight { return await inFlight.value }
 
         let task = Task { await self.performRefresh() }
         inFlight = task
-        let refreshed = await task.value
+        let outcome = await task.value
         inFlight = nil
-        return refreshed
+        return outcome
     }
 
-    private func performRefresh() async -> Bool {
-        guard var session = store.read() else { return false }
+    private func performRefresh() async -> RefreshOutcome {
+        guard var session = store.read() else { return .ended }
         let presented = session.tokens.refreshToken
         if let since = session.refreshPendingSince, now().timeIntervalSince(since) > Self.safeRetryWindow {
             // Sent earlier, no answer recorded, too long ago to present again safely.
             return endPresented(presented, notice: Self.lostReplyNotice)
         }
         let started = session.refreshPendingSince ?? now()
+        // Whether an earlier request (this run or a previous one) may already have spent the token.
+        var mayBeSpent = session.refreshPendingSince != nil
         if session.refreshPendingSince == nil {
             session.refreshPendingSince = started
             try? store.save(session)
         }
-        while now().timeIntervalSince(started) < Self.safeRetryWindow {
+        while true {
+            let remaining = Self.safeRetryWindow - now().timeIntervalSince(started)
+            guard remaining > 0 else { break }
             do {
-                let tokens = try await refresher(presented)
-                let latest = store.read()
+                // Each attempt must finish inside the window, or a late one could arrive after the
+                // server's grace for the rotated token and be read as theft.
+                let tokens = try await RequestTimeout.$current.withValue(max(1, remaining)) {
+                    try await refresher(presented)
+                }
+                // Signed out (or replaced) while the reply was on its way: never bring it back.
+                guard let latest = store.read(), latest.tokens.refreshToken == presented else {
+                    return store.read() == nil ? .ended : .refreshed
+                }
                 // A new pair has never been sent anywhere: the pending time goes with the old one.
-                try store.save(StoredSession(tokens: tokens, identity: session.identity, user: latest?.user ?? session.user))
-                return true
+                try store.save(StoredSession(tokens: tokens, identity: session.identity, user: latest.user ?? session.user))
+                return .refreshed
             } catch let APIError.server(status, _, _, _) where status == 429 {
-                // Throttled before the token was looked at: it is exactly as good as before.
-                if var latest = store.read(), latest.tokens.refreshToken == presented {
+                // Throttled before the token was looked at. Only when no earlier attempt could
+                // have spent it is it exactly as good as before.
+                if !mayBeSpent, var latest = store.read(), latest.tokens.refreshToken == presented {
                     latest.refreshPendingSince = nil
                     try? store.save(latest)
                 }
-                return false
+                return .unresolved
             } catch let error as APIError {
                 if case let .server(status, _, message, _) = error, status == 401 || status == 400 {
                     switch error.refusalReason ?? "" {
@@ -145,20 +168,21 @@ actor AuthSession: AccessTokenProviding {
             } catch {
                 // Same: unknown.
             }
-            if Task.isCancelled { return false }
+            mayBeSpent = true
+            if Task.isCancelled { return store.read() == nil ? .ended : .unresolved }
             await pause(.milliseconds(750))
         }
         // Unresolved inside the window: keep the session for now; the next attempt applies the rule.
-        return false
+        return .unresolved
     }
 
     /// End the session this request presented, and only that one.
-    private func endPresented(_ presented: String, notice: String?) -> Bool {
-        guard let current = store.read() else { return false }
-        if current.tokens.refreshToken != presented { return true }
+    private func endPresented(_ presented: String, notice: String?) -> RefreshOutcome {
+        guard let current = store.read() else { return .ended }
+        if current.tokens.refreshToken != presented { return .refreshed }
         store.clear()
         endNotice = notice
         continuation.yield(.expired)
-        return false
+        return .ended
     }
 }
