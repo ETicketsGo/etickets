@@ -20,6 +20,9 @@ final class HomeViewModel {
     }
 }
 
+/// Home, laid out as the storefront's phone home (customer-web, DESIGN-SYSTEM.md §5): the top
+/// bar (wordmark + city, search below), a photo hero for the lead event with "Book tickets",
+/// filter chips, then "Coming up" (a featured card and list rows) and "Now showing".
 struct HomeView: View {
     @Environment(AppContainer.self) private var container
     @Environment(AppRouter.self) private var router
@@ -27,7 +30,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: ETGSpace.xl) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
                 if let model {
                     LoadableView(state: model.state, retry: { Task { await model.load() } }) { feed in
@@ -35,7 +38,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .padding(.bottom, ETGSpace.xl)
+            .padding(.bottom, ETGSpace.xxl)
         }
         .etgScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
@@ -46,118 +49,214 @@ struct HomeView: View {
         }
     }
 
+    // MARK: Top bar
+
     private var header: some View {
         VStack(alignment: .leading, spacing: ETGSpace.md) {
-            HStack {
+            HStack(spacing: ETGSpace.sm) {
                 BrandMark()
-                Spacer()
                 EnvironmentBadge(environment: container.configuration.environment)
-            }
-            Text("What's on")
-                .font(ETGFont.display)
-                .foregroundStyle(ETGColor.ink)
-                .accessibilityAddTraits(.isHeader)
-            Button { container.city.isPresentingPicker = true } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "mappin.and.ellipse")
-                    Text(container.city.selected?.city ?? "All cities")
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                Spacer(minLength: ETGSpace.sm)
+                Button { container.city.isPresentingPicker = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "mappin.and.ellipse").font(.system(size: 15, weight: .semibold))
+                        Text(container.city.selected?.city ?? "All cities").font(ETGFont.headline).lineLimit(1)
+                    }
+                    .foregroundStyle(ETGColor.ink)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(ETGColor.surface))
+                    .overlay(Capsule().strokeBorder(ETGColor.ruleStrong))
                 }
-                .font(ETGFont.subheadline.weight(.semibold))
-                .foregroundStyle(ETGColor.ink)
+                .buttonStyle(.plain)
+                .accessibilityLabel("City: \(container.city.selected?.city ?? "All cities"). Change city")
+                .accessibilityIdentifier("home.city")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("City: \(container.city.selected?.city ?? "All cities"). Change city")
-            .accessibilityIdentifier("home.city")
             Button { router.explore() } label: {
-                HStack(spacing: ETGSpace.sm) {
-                    Image(systemName: "magnifyingglass")
-                    Text("Search events, movies, venues")
-                    Spacer()
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
+                    Text("Search events, films, venues and artists").lineLimit(1)
+                    Spacer(minLength: 0)
                 }
-                .font(ETGFont.body)
+                .font(ETGFont.control)
                 .foregroundStyle(ETGColor.muted)
-                .padding(.horizontal, ETGSpace.lg)
-                .frame(minHeight: 48)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 46)
                 .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
-                .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.rule))
+                .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.field))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Search events, movies and venues")
-            .padding(.top, ETGSpace.xs)
+            .accessibilityLabel("Search events, films, venues and artists")
+            .accessibilityHint("Opens Explore")
         }
         .padding(.horizontal, ETGSpace.gutter)
         .padding(.top, ETGSpace.sm)
+        .padding(.bottom, ETGSpace.md)
+        .overlay(alignment: .bottom) { Rectangle().fill(ETGColor.rule).frame(height: 1) }
     }
+
+    // MARK: Sections
 
     @ViewBuilder
     private func sections(_ feed: DiscoveryFeed) -> some View {
         let base = container.configuration.apiBaseURL
-        if !feed.nowShowing.isEmpty {
-            shelf("Now showing", seeAll: { router.selectedTab = .movies }) {
-                ForEach(feed.nowShowing) { movie in
-                    NavigationLink(value: Route.movie(movie)) { MoviePosterCard(movie: movie) }
-                        .buttonStyle(.plain)
-                }
-            }
+        let lead = feed.trendingEvents.first ?? feed.thisWeekend.first
+        if let lead {
+            NavigationLink(value: Route.event(slug: lead.slug)) { HomeHero(event: lead, imageBase: base) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.hero")
         }
-        if !feed.trendingEvents.isEmpty {
-            shelf("Trending", seeAll: { router.explore() }) {
-                ForEach(feed.trendingEvents) { event in
-                    NavigationLink(value: Route.event(slug: event.slug)) { EventCard(event: event, imageBase: base) }
-                        .buttonStyle(.plain)
-                }
-            }
-        }
-        if !feed.thisWeekend.isEmpty {
-            shelf("This weekend", seeAll: nil) {
-                ForEach(feed.thisWeekend) { event in
-                    NavigationLink(value: Route.event(slug: event.slug)) {
-                        EventCard(event: event, imageBase: base, width: 240)
+        chips(feed)
+        let comingUp = Self.comingUp(feed, excluding: lead)
+        if !comingUp.isEmpty {
+            VStack(alignment: .leading, spacing: ETGSpace.lg) {
+                sectionTitle(container.city.selected.map { "Coming up in \($0.city)" } ?? "Coming up", seeAll: { router.explore() })
+                if let first = comingUp.first {
+                    NavigationLink(value: Route.event(slug: first.slug)) {
+                        EventCard(event: first, imageBase: base, width: nil, featured: true)
                     }
                     .buttonStyle(.plain)
+                    .padding(.horizontal, ETGSpace.gutter)
                 }
+                VStack(spacing: 0) {
+                    ForEach(comingUp.dropFirst()) { event in
+                        Rectangle().fill(ETGColor.rule).frame(height: 1)
+                        NavigationLink(value: Route.event(slug: event.slug)) { EventRow(event: event, imageBase: base) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, ETGSpace.gutter)
             }
+            .padding(.top, ETGSpace.xl)
         }
-        if !feed.categories.isEmpty {
-            VStack(alignment: .leading, spacing: ETGSpace.md) {
-                SectionHeader(title: "Browse by category")
+        if !feed.nowShowing.isEmpty {
+            VStack(alignment: .leading, spacing: ETGSpace.lg) {
+                sectionTitle("Now showing", seeAll: { router.paths[router.selectedTab, default: []].append(.movies) })
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: ETGSpace.sm) {
-                        ForEach(feed.categories, id: \.self) { category in
-                            FilterChip(title: Formatters.category(category), isSelected: false) {
-                                router.explore(category: category)
-                            }
+                    LazyHStack(alignment: .top, spacing: ETGSpace.md) {
+                        ForEach(feed.nowShowing) { movie in
+                            NavigationLink(value: Route.movie(movie)) { MoviePosterCard(movie: movie, width: 140) }
+                                .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, ETGSpace.gutter)
                 }
             }
+            .padding(.top, ETGSpace.section)
         }
-        if feed.nowShowing.isEmpty && feed.trendingEvents.isEmpty && feed.thisWeekend.isEmpty {
+        if lead == nil && feed.nowShowing.isEmpty {
             EmptyStateView(
                 systemImage: "calendar",
                 title: "Nothing on yet",
-                message: "New movies and events will appear here as organizers publish them.")
+                message: "New films and events will appear here as organizers publish them.")
+                .padding(.top, ETGSpace.xxl)
         }
     }
 
-    private func shelf<Content: View>(
-        _ title: String, seeAll: (() -> Void)?, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: ETGSpace.md) {
-            SectionHeader(title: title) {
-                if let seeAll {
-                    Button("See all", action: seeAll)
-                        .font(ETGFont.subheadline.weight(.semibold))
-                        .foregroundStyle(ETGColor.ink)
+    /// Trending then this weekend, without repeats and without the hero's event.
+    static func comingUp(_ feed: DiscoveryFeed, excluding lead: EventSummary?) -> [EventSummary] {
+        var seen = Set([lead?.id].compactMap { $0 })
+        return (feed.trendingEvents + feed.thisWeekend).filter { seen.insert($0.id).inserted }
+    }
+
+    private func chips(_ feed: DiscoveryFeed) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: ETGSpace.sm) {
+                FilterChip(title: "All", isSelected: true) { router.explore() }
+                ForEach(feed.categories, id: \.self) { category in
+                    FilterChip(title: Formatters.category(category), isSelected: false) {
+                        router.explore(category: category)
+                    }
                 }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: ETGSpace.lg) { content() }
-                    .padding(.horizontal, ETGSpace.gutter)
+            .padding(.horizontal, ETGSpace.gutter)
+        }
+        .padding(.top, ETGSpace.xl)
+        .accessibilityLabel("Categories")
+    }
+
+    private func sectionTitle(_ title: String, seeAll: (() -> Void)?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(ETGFont.section)
+                .foregroundStyle(ETGColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: ETGSpace.sm)
+            if let seeAll {
+                Button("See all", action: seeAll)
+                    .font(ETGFont.headline)
+                    .foregroundStyle(ETGColor.ink)
+                    .underline()
             }
         }
+        .padding(.horizontal, ETGSpace.gutter)
+    }
+}
+
+/// The lead event on a stage band: the photo under a scrim, the category as a gold eyebrow,
+/// the title in the hero face, date, place and organizer, then "Book tickets" and the price.
+struct HomeHero: View {
+    let event: EventSummary
+    var imageBase: URL?
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            ArtworkView(url: event.imageURL(for: .banner, base: imageBase), title: "", category: nil, compact: true)
+                .frame(maxWidth: .infinity)
+                .frame(height: 500)
+            LinearGradient(
+                stops: [.init(color: ETGStage.canvas.opacity(0.15), location: 0),
+                        .init(color: ETGStage.canvas.opacity(0.55), location: 0.45),
+                        .init(color: ETGStage.canvas.opacity(0.95), location: 1)],
+                startPoint: .top, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: ETGSpace.md) {
+                HStack(spacing: ETGSpace.sm) {
+                    Eyebrow(text: [Formatters.category(event.category), event.isOnline ? nil : event.venue.city]
+                        .compactMap { $0 }.joined(separator: " / "), onStage: true)
+                    if let label = ContentLabelBadge.text(for: event.contentLabel) {
+                        Text(label).font(ETGFont.eyebrow).foregroundStyle(ETGStage.inkSecondary)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .overlay(Capsule().strokeBorder(ETGStage.rule))
+                    }
+                }
+                Text(event.title)
+                    .font(ETGFont.hero)
+                    .foregroundStyle(ETGStage.ink)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let date = event.nextSessionAt {
+                        let when = Formatters.dayAndTime(date, timeZone: event.venue.timezone)
+                        (Text(when.day).font(ETGFont.headline) + Text("  " + when.time).font(ETGFont.body))
+                            .foregroundStyle(ETGStage.ink)
+                    }
+                    if event.isOnline {
+                        Text("Online").font(ETGFont.headline).foregroundStyle(ETGStage.ink)
+                    } else {
+                        (Text(event.venue.name).font(ETGFont.headline).foregroundStyle(ETGStage.ink)
+                            + Text("  " + event.venue.city).font(ETGFont.body).foregroundStyle(ETGStage.inkSecondary))
+                    }
+                    Text("By \(event.organizer)").font(ETGFont.body).foregroundStyle(ETGStage.muted)
+                }
+                HStack(spacing: ETGSpace.lg) {
+                    Text("Book tickets")
+                        .font(ETGFont.headline)
+                        .padding(.horizontal, ETGSpace.xl)
+                        .frame(minHeight: 48)
+                        .foregroundStyle(ETGStage.onAction)
+                        .background(ETGStage.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+                    if InAppPurchasePolicy.showsPrice(event), let minor = event.fromPriceMinor {
+                        FromPrice(minor: minor, currency: event.currency, onStage: true)
+                    }
+                }
+                .padding(.top, ETGSpace.sm)
+            }
+            .padding(.horizontal, ETGSpace.gutter)
+            .padding(.bottom, ETGSpace.xl)
+        }
+        .clipped()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Opens event details")
     }
 }
 

@@ -1,8 +1,10 @@
 import SwiftUI
 import Observation
 
+/// The storefront's phone tabs (DESIGN-SYSTEM.md §5): Home, Explore, Tickets, Account. Films
+/// are reached from Home ("Now showing") and Explore, as on the website.
 enum AppTab: String, Hashable {
-    case home, explore, movies, tickets, profile
+    case home, explore, tickets, profile
 }
 
 /// Pushed destinations, shared by every tab's NavigationStack.
@@ -11,6 +13,8 @@ enum Route: Hashable {
     case movie(MovieSummary)
     /// A shared movie link: only the slug is known until the movie loads.
     case movieLink(slug: String)
+    /// Every film showing ("Now showing" → See all).
+    case movies
     case ticket(Ticket)
     case bookings
     case booking(Booking)
@@ -58,8 +62,8 @@ final class AppRouter {
             selectedTab = .home
             paths[.home] = [.event(slug: slug)]
         case let .movie(slug):
-            selectedTab = .movies
-            paths[.movies] = [.movieLink(slug: slug)]
+            selectedTab = .home
+            paths[.home] = [.movieLink(slug: slug)]
         case .booking:
             selectedTab = .profile
             paths[.profile] = [.bookings]
@@ -89,14 +93,15 @@ struct RootTabView: View {
             CheckoutRecoveryBanner()
             TabView(selection: $router.selectedTab) {
                 tab(.home, "Home", "house") { HomeView() }
-                tab(.explore, "Explore", "magnifyingglass") { ExploreView() }
-                tab(.movies, "Movies", "film") { MoviesView() }
+                tab(.explore, "Explore", "safari") { ExploreView() }
                 tab(.tickets, "Tickets", "ticket") { MyTicketsView() }
-                tab(.profile, "Profile", "person.crop.circle") { ProfileView() }
+                tab(.profile, "Account", "person") { ProfileView() }
             }
         }
         .background(ETGColor.canvas.ignoresSafeArea())
         .tint(ETGColor.ink)
+        // The storefront is light only, as on the website and Android (DESIGN-SYSTEM.md §1).
+        .preferredColorScheme(.light)
         .sheet(isPresented: $auth.isPresentingSignIn) { SignInView() }
         .alert("Signed in", isPresented: Binding(
             get: { container.auth.signInNotice != nil && !container.auth.isPresentingSignIn },
@@ -143,6 +148,7 @@ struct RouteDestination: View {
         case let .event(slug): EventDetailView(slug: slug)
         case let .movie(movie): MovieDetailView(movie: movie)
         case let .movieLink(slug): MovieLinkView(slug: slug)
+        case .movies: MoviesView()
         case let .ticket(ticket): TicketDetailView(ticket: ticket)
         case .bookings: BookingsView()
         case let .booking(booking): BookingDetailView(booking: booking)

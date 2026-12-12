@@ -188,7 +188,7 @@ struct SharedLinkTests {
         router.open(.booking(id: "b"))
         #expect(router.selectedTab == .profile && router.paths[.profile] == [.bookings])
         router.open(.movie(slug: "m"))
-        #expect(router.selectedTab == .movies && router.paths[.movies] == [.movieLink(slug: "m")])
+        #expect(router.selectedTab == .home && router.paths[.home] == [.movieLink(slug: "m")])
     }
 }
 

@@ -89,7 +89,7 @@ struct EventDetailView: View {
                         Eyebrow(text: Formatters.category(event.category))
                         ContentLabelBadge(label: event.contentLabel)
                     }
-                    Text(event.title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
+                    Text(event.title).font(ETGFont.display).foregroundStyle(ETGColor.ink)
                         .accessibilityAddTraits(.isHeader)
                     if event.isOnline {
                         Label("Online event", systemImage: "globe")
@@ -199,7 +199,7 @@ struct EventDetailView: View {
                     .accessibilityIdentifier("event.notBuyable")
             } else {
                 NavigationLink(value: Route.selectTickets(event, sessionId: nil)) {
-                    Text("Get tickets")
+                    Text("Book tickets")
                 }
                 .buttonStyle(.etgPrimary)
                 .accessibilityIdentifier("event.getTickets")

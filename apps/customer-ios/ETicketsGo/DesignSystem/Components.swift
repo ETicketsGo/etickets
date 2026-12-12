@@ -2,14 +2,14 @@ import SwiftUI
 
 // MARK: - Buttons
 
-/// Filled ink button — the one primary action on a screen.
+/// Filled ink button — the one primary action on a screen (`BrandButton` primary, 48pt).
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(ETGFont.headline)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, ETGSpace.lg)
             .foregroundStyle(ETGColor.onAction)
             .background(ETGColor.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
@@ -17,20 +17,41 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// Ink outline on paper — secondary actions.
+/// Hairline on paper — secondary actions (`BrandButton` secondary).
 struct SecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(ETGFont.headline)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .padding(.horizontal, ETGSpace.lg)
             .foregroundStyle(ETGColor.ink)
-            .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.ink, lineWidth: 1))
+            .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.ruleStrong, lineWidth: 1))
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
+}
+
+/// The single "Book tickets" moment: gold with ink text, hugging its label (on a stage band,
+/// and the event page's buy button).
+struct GoldButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(ETGFont.headline)
+            .padding(.horizontal, ETGSpace.xl)
+            .frame(minHeight: 48)
+            .foregroundStyle(ETGStage.onAction)
+            .background(ETGStage.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
+    }
+}
+
+extension ButtonStyle where Self == GoldButtonStyle {
+    static var etgGold: GoldButtonStyle { GoldButtonStyle() }
 }
 
 extension ButtonStyle where Self == PrimaryButtonStyle {
@@ -52,12 +73,12 @@ struct FilterChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(ETGFont.subheadline.weight(.medium))
-                .padding(.horizontal, 14)
+                .font(ETGFont.control)
+                .padding(.horizontal, ETGSpace.lg)
                 .frame(minHeight: 44)
                 .foregroundStyle(isSelected ? ETGColor.onAction : ETGColor.ink)
-                .background(Capsule().fill(isSelected ? ETGColor.action : .clear))
-                .overlay(Capsule().strokeBorder(isSelected ? .clear : ETGColor.rule, lineWidth: 1))
+                .background(Capsule().fill(isSelected ? ETGColor.action : ETGColor.surface))
+                .overlay(Capsule().strokeBorder(isSelected ? .clear : ETGColor.ruleStrong, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -133,15 +154,16 @@ struct AdaptiveStack<Content: View>: View {
     }
 }
 
-/// Uppercase gold label above a title.
+/// Uppercase gold label above a title (category / city).
 struct Eyebrow: View {
     let text: String
+    var onStage = false
 
     var body: some View {
         Text(text.uppercased())
             .font(ETGFont.eyebrow)
-            .tracking(0.8)
-            .foregroundStyle(ETGColor.goldText)
+            .tracking(1)
+            .foregroundStyle(onStage ? ETGStage.action : ETGColor.goldText)
     }
 }
 
@@ -172,17 +194,20 @@ extension SectionHeader where Trailing == EmptyView {
 
 // MARK: - Brand
 
-/// The storefront's "E." mark beside the ETicketsGo wordmark (apps/customer-web/public/icon.svg).
+/// The storefront's wordmark: "ETicketsGo" in the display face with a gold full stop, as in the
+/// website header and the Android app (customer-mobile brand-mark.tsx).
 struct BrandMark: View {
+    var onStage = false
+
     var body: some View {
-        HStack(alignment: .lastTextBaseline, spacing: ETGSpace.sm) {
-            HStack(alignment: .lastTextBaseline, spacing: 1) {
-                Text("E").font(.system(size: 28, weight: .black))
-                Circle().fill(ETGColor.gold).frame(width: 7, height: 7)
-            }
-            Text("ETicketsGo").font(.system(.title3, weight: .bold))
+        HStack(alignment: .lastTextBaseline, spacing: 1) {
+            Text("ETicketsGo")
+                .font(ETGFont.wordmark)
+                .tracking(-0.6)
+                .foregroundStyle(onStage ? ETGStage.ink : ETGColor.ink)
+            Circle().fill(ETGColor.gold).frame(width: 6, height: 6)
+                .alignmentGuide(.lastTextBaseline) { d in d[.bottom] + 1 }
         }
-        .foregroundStyle(ETGColor.ink)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("ETicketsGo")
         .accessibilityAddTraits(.isHeader)
@@ -196,7 +221,7 @@ struct EnvironmentBadge: View {
     var body: some View {
         if environment != .prod {
             Text(environment.displayName)
-                .font(.system(.caption2, weight: .bold))
+                .font(ETGFont.text(11, .bold, relativeTo: .caption2))
                 .tracking(1)
                 .foregroundStyle(ETGColor.goldText)
                 .padding(.horizontal, 8)

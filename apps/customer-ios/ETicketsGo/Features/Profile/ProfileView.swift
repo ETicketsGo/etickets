@@ -103,8 +103,9 @@ struct ProfileView: View {
             Text("Your tickets stay in your account. You'll need to sign in again to see them.")
         }
         .scrollContentBackground(.hidden)
+        .font(ETGFont.body)
         .etgScreenBackground()
-        .navigationTitle("Profile")
+        .navigationTitle("Account")
 
     }
 
