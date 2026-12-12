@@ -102,11 +102,30 @@ struct CreatedBooking: Codable, Hashable, Sendable {
 /// POST /bookings/:id/pay. `clientActionUrl` is a hosted checkout URL (Stripe, PayPal, Square),
 /// a relative mock path, or — for Razorpay — the order id, with the details in `razorpay`.
 struct PaymentStart: Codable, Hashable, Sendable {
-    struct Razorpay: Codable, Hashable, Sendable {
+    /// `RazorpayCheckoutPayload.razorpay` (apps/api payments/razorpay/razorpay-order.service.ts).
+    /// The server has already created the ORDER — amount, currency, who is paid — so nothing the
+    /// app passes to Checkout can change what is charged. `keyId` is Razorpay's PUBLIC key id;
+    /// the secret never leaves the server.
+    struct Razorpay: Codable, Hashable, Sendable, CustomDebugStringConvertible {
+        struct Prefill: Codable, Hashable, Sendable {
+            var name: String?
+            var email: String?
+            var contact: String?
+        }
+
         let keyId: String
         let orderId: String
         let amountMinor: Int
         let currency: String
+        var name: String?
+        var description: String?
+        var prefill: Prefill?
+        /// Seconds Checkout may stay open: the hold time left less a 30 s margin
+        /// (payments/razorpay/checkout-window.ts). An older API sends none.
+        var timeoutSeconds: Int?
+
+        /// Never the key id or the buyer's details, wherever this value ends up printed.
+        var debugDescription: String { "Razorpay(order: \(orderId), \(amountMinor) \(currency))" }
     }
 
     let providerRef: String?
@@ -116,31 +135,96 @@ struct PaymentStart: Codable, Hashable, Sendable {
     let razorpay: Razorpay?
 }
 
-/// What the app can do with a PaymentStart. Decided from the server's response alone.
+/// What the app can do with a PaymentStart. Decided from the server's response alone: the server
+/// picks the provider from the booking's currency (INR → Razorpay, USD/CAD → Stripe), and the app
+/// never looks at the device's locale or location.
 enum PaymentHandoff: Equatable, Sendable {
     /// A provider-hosted page, opened in an authentication session.
     case hostedPage(URL)
     /// MOCK only: the in-app simulated provider page.
     case simulated(bookingId: String)
-    /// Razorpay Standard Checkout needs the native SDK or a server-hosted page; neither exists
-    /// for the app yet (see docs/phase-3-checkout-design.md §10-A).
+    /// Razorpay Standard Checkout through the official iOS SDK (docs/phase-3-checkout-design.md
+    /// §10-A, option 1), fed only from the server's order.
+    case razorpay(RazorpayCheckoutRequest)
     case unsupported(reason: String)
 
+    static let switchedOffReason = "Checkout in the app isn't switched on yet. Your tickets are held — you can complete payment on eticketsgo.com."
+
     static func from(_ start: PaymentStart, bookingId: String, environment: AppEnvironment, nativeCheckout: Bool = true) -> PaymentHandoff {
-        if start.razorpay != nil || start.provider == "razorpay" {
-            return .unsupported(reason: "Paying with UPI or cards in India from the app is coming soon. Your seats are held — you can complete payment on eticketsgo.com.")
+        // Checked before the URL: in a Razorpay response `clientActionUrl` is the order id, which
+        // the checks below would refuse.
+        if let order = start.razorpay {
+            guard nativeCheckout else { return .unsupported(reason: switchedOffReason) }
+            guard let request = RazorpayCheckoutRequest(order) else {
+                return .unsupported(reason: "The payment provider sent an order the app can't open.")
+            }
+            return .razorpay(request)
+        }
+        if start.provider == "razorpay" {
+            return .unsupported(reason: "The payment provider didn't return checkout details.")
         }
         guard let action = start.clientActionUrl else {
             return .unsupported(reason: "The payment provider didn't return a checkout page.")
         }
         if environment == .mock, action.hasPrefix("mock://") { return .simulated(bookingId: bookingId) }
         if let url = URL(string: action), url.scheme == "https" {
-            guard nativeCheckout else {
-                return .unsupported(reason: "Checkout in the app isn't switched on yet. Your tickets are held — you can complete payment on eticketsgo.com.")
-            }
+            guard nativeCheckout else { return .unsupported(reason: switchedOffReason) }
             return .hostedPage(url)
         }
         return .unsupported(reason: "This payment method isn't available in the app yet.")
+    }
+}
+
+/// POST /bookings/:id/payments/razorpay/verify → `{ status, bookingId }`. `processing` means the
+/// signature checked out and the attempt was recorded. It does NOT confirm the booking or issue
+/// tickets — only the signed webhook does, and the app learns of that from GET /bookings/:id.
+struct RazorpayVerification: Codable, Hashable, Sendable {
+    let status: String
+    let bookingId: String
+}
+
+/// `latePayment` on the booking views (apps/api payments/recovery/late-capture-record.ts): a
+/// payment that reached the server after this booking ended, and what became of it.
+struct LatePayment: Codable, Hashable, Sendable {
+    enum Stage: String, Codable, Sendable {
+        case received = "RECEIVED"
+        case confirmed = "CONFIRMED"
+        case refundInitiated = "REFUND_INITIATED"
+        case refundCompleted = "REFUND_COMPLETED"
+        case refundDelayed = "REFUND_DELAYED"
+    }
+
+    let stage: Stage
+    let amountMinor: Int
+    let currency: String
+    var refundId: String?
+
+    /// The storefront's wording (packages/i18n storefront.latePayment), so web and app agree.
+    var title: String {
+        switch stage {
+        case .received: "We received your payment"
+        case .confirmed: "Your booking is confirmed"
+        case .refundInitiated: "Your refund has started"
+        case .refundCompleted: "Your refund is complete"
+        case .refundDelayed: "Your refund needs our attention"
+        }
+    }
+
+    var message: String {
+        let amount = Formatters.money(minor: amountMinor, currency: currency)
+        let body = switch stage {
+        case .received:
+            "Your payment of \(amount) reached us after your booking had ended, so no tickets were issued. Your money is safe. We are refunding the full amount, including all fees, and will email you when the refund is on its way. You do not need to do anything."
+        case .confirmed:
+            "Your payment of \(amount) arrived after your hold ended, and your tickets were still available, so your booking has been confirmed."
+        case .refundInitiated:
+            "Your payment of \(amount) reached us after your booking had ended, so no tickets were issued. We have refunded the full amount, including all fees. Refunds to UPI usually arrive within 5 to 7 working days, and to cards within 5 to 10."
+        case .refundCompleted:
+            "Your refund of \(amount) has been processed. If you do not see it within a few working days, your bank can trace it with the reference below."
+        case .refundDelayed:
+            "Your refund of \(amount) is taking longer than it should. Our team has been told and is sorting it out. Contact support if you have any questions, quoting the reference below."
+        }
+        return refundId.map { "\(body) Refund reference: \($0)" } ?? body
     }
 }
 
