@@ -54,7 +54,7 @@ struct FilterChip: View {
             Text(title)
                 .font(ETGFont.subheadline.weight(.medium))
                 .padding(.horizontal, 14)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
                 .foregroundStyle(isSelected ? ETGColor.onAction : ETGColor.ink)
                 .background(Capsule().fill(isSelected ? ETGColor.action : .clear))
                 .overlay(Capsule().strokeBorder(isSelected ? .clear : ETGColor.rule, lineWidth: 1))
@@ -76,6 +76,60 @@ struct Pill: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .overlay(Capsule().strokeBorder(tint.opacity(0.6), lineWidth: 1))
+    }
+}
+
+/// "Sample event" / "Test event" for a listing the API labels DEMO or TEST. The API sends the
+/// label only outside production (common/content-label.ts), so production shows nothing. The
+/// wording matches the website and Android (packages/i18n common.json `contentLabel`).
+struct ContentLabelBadge: View {
+    let label: String?
+
+    static func text(for label: String?) -> String? {
+        switch label?.uppercased() {
+        case "DEMO": "Sample event"
+        case "TEST": "Test event"
+        default: nil
+        }
+    }
+
+    var body: some View {
+        if let text = Self.text(for: label) {
+            Text(text)
+                .font(ETGFont.caption.weight(.semibold))
+                .foregroundStyle(ETGColor.inkSecondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .overlay(Capsule().strokeBorder(ETGColor.ruleStrong,
+                                                style: StrokeStyle(lineWidth: 1, dash: label?.uppercased() == "TEST" ? [3, 2] : [])))
+                .accessibilityIdentifier("contentLabel")
+        }
+    }
+}
+
+/// The checked seal shown beside an organizer ETicketsGo has verified, with its words for
+/// VoiceOver and for anyone who can't tell what the icon means.
+struct VerifiedOrganizerBadge: View {
+    var body: some View {
+        Label("Verified organizer", systemImage: "checkmark.seal.fill")
+            .font(ETGFont.caption.weight(.semibold))
+            .foregroundStyle(ETGColor.success)
+            .accessibilityIdentifier("event.verifiedOrganizer")
+    }
+}
+
+/// A row that becomes a column at accessibility text sizes, so long text wraps instead of
+/// being squeezed or cut off beside a control.
+struct AdaptiveStack<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var spacing: CGFloat = ETGSpace.sm
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: spacing))
+        layout { content() }
     }
 }
 

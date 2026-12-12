@@ -66,6 +66,8 @@ struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let imageVariants: EventImageVariants?
     /// IN_PERSON, ONLINE or HYBRID. An ONLINE event's venue is a placeholder.
     var attendanceMode: String? = nil
+    /// DEMO or TEST outside production (common/content-label.ts); always null in production.
+    var contentLabel: String? = nil
 
     var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
 }
@@ -153,8 +155,17 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     struct Organizer: Codable, Hashable, Sendable {
         let id: String
         let name: String
+        /// Set by ETicketsGo after checking the organizer (organization.verified).
+        var verified: Bool? = nil
         /// The legal seller, shown before payment. Nil until the organizer is approved with a legal name.
         var seller: Seller? = nil
+    }
+
+    /// A performer as the page lists them (public-events.service.ts `publicArtists`).
+    struct Artist: Codable, Hashable, Sendable {
+        let name: String
+        var role: String? = nil
+        var bio: String? = nil
     }
 
     struct Seller: Codable, Hashable, Sendable {
@@ -191,9 +202,26 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     /// True for an event whose dates are all over; `sessions` is then empty.
     var ended: Bool? = nil
     var endedAt: Date? = nil
+    /// DEMO or TEST outside production (common/content-label.ts); always null in production.
+    var contentLabel: String? = nil
+    /// The youngest age admitted, in years: 16 means "16+". Null when the organizer hasn't said.
+    var ageLimit: Int? = nil
+    /// The organizer's terms, one per line (shown as a numbered list, as on the website).
+    var termsAndConditions: String? = nil
+    var artists: [Artist]? = nil
 
     var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
     var paidSalesBlocked: Bool { paidSalesReady == false }
+
+    /// The terms as separate points: blank lines dropped, leading list markers ("1.", "-", "•")
+    /// removed, since the screen numbers them itself.
+    var terms: [String] {
+        (termsAndConditions ?? "").split(whereSeparator: \.isNewline).map { line in
+            line.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: #"^(\d+[.)]|[-•*])\s*"#, with: "", options: .regularExpression)
+        }
+        .filter { !$0.isEmpty }
+    }
 }
 
 struct Movie: Codable, Hashable, Identifiable, Sendable {
@@ -400,6 +428,28 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
         if let payment { return moved.contains(payment.status.uppercased()) ? "Total paid" : "Total" }
         if isPayAtVenue { return "To pay at the venue" }
         return ["CONFIRMED", "REFUNDED", "PARTIALLY_REFUNDED"].contains(status.uppercased()) ? "Total paid" : "Total"
+    }
+}
+
+/// One issued document for a booking (GET /receipts/booking/:id; receipts.service.ts
+/// `listForBooking`). The amounts are the frozen document's, never recomputed.
+struct ReceiptSummary: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let number: String
+    /// RECEIPT, TAX_INVOICE or CREDIT_NOTE (Prisma `ReceiptKind`).
+    let kind: String
+    let issuedAt: Date
+    let currency: String
+    let totalMinor: Int
+    var taxMinor: Int? = nil
+
+    var kindLabel: String {
+        switch kind.uppercased() {
+        case "RECEIPT": "Receipt"
+        case "TAX_INVOICE", "INVOICE": "Tax invoice"
+        case "CREDIT_NOTE": "Credit note"
+        default: Formatters.category(kind.lowercased())
+        }
     }
 }
 

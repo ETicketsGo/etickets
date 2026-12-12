@@ -59,6 +59,7 @@ struct EventCard: View {
     let event: EventSummary
     var imageBase: URL?
     var width: CGFloat? = 280
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
@@ -68,11 +69,14 @@ struct EventCard: View {
                 systemImage: CategorySymbol.name(for: event.category))
                 .aspectRatio(16 / 10, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
-            Eyebrow(text: Formatters.category(event.category))
+            HStack(spacing: ETGSpace.sm) {
+                Eyebrow(text: Formatters.category(event.category))
+                ContentLabelBadge(label: event.contentLabel)
+            }
             Text(event.title)
                 .font(ETGFont.headline)
                 .foregroundStyle(ETGColor.ink)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
             VStack(alignment: .leading, spacing: 2) {
                 if let date = event.nextSessionAt {
                     Text(Formatters.eventDate(date, timeZone: event.venue.timezone))
@@ -81,8 +85,9 @@ struct EventCard: View {
             }
             .font(ETGFont.subheadline)
             .foregroundStyle(ETGColor.muted)
-            .lineLimit(1)
-            if let price = Formatters.fromPrice(minor: event.fromPriceMinor, currency: event.currency) {
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            if InAppPurchasePolicy.showsPrice(event),
+               let price = Formatters.fromPrice(minor: event.fromPriceMinor, currency: event.currency) {
                 Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
             }
         }
@@ -99,7 +104,7 @@ struct EventRow: View {
     var imageBase: URL?
 
     var body: some View {
-        HStack(spacing: ETGSpace.md) {
+        AdaptiveStack(spacing: ETGSpace.md) {
             ArtworkView(
                 url: event.imageURL(for: .thumb, base: imageBase),
                 title: event.title,
@@ -107,12 +112,15 @@ struct EventRow: View {
                 .frame(width: 84, height: 84)
                 .clipShape(RoundedRectangle(cornerRadius: ETGRadius.control))
             VStack(alignment: .leading, spacing: 3) {
-                Eyebrow(text: Formatters.category(event.category))
+                HStack(spacing: ETGSpace.sm) {
+                    Eyebrow(text: Formatters.category(event.category))
+                    ContentLabelBadge(label: event.contentLabel)
+                }
                 Text(event.title).font(ETGFont.headline).foregroundStyle(ETGColor.ink).lineLimit(2)
                 if let date = event.nextSessionAt {
                     Text(Formatters.eventDate(date, timeZone: event.venue.timezone)).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 }
-                Text(event.isOnline ? "Online" : event.venue.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted).lineLimit(1)
+                Text(event.isOnline ? "Online" : event.venue.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted).lineLimit(2)
             }
             Spacer(minLength: 0)
         }

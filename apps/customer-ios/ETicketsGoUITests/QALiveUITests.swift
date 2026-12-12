@@ -44,7 +44,7 @@ final class QALiveUITests: JourneyUITestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
         XCTAssertFalse(totalLabel(in: app).isEmpty, "no live quote from QA")
-        XCTAssertTrue(any("Booking is switched off", in: app).exists)
+        XCTAssertTrue(any("Booking isn't available in the app", in: app).exists)
         XCTAssertTrue(app.buttons["Reserve tickets"].exists)
         XCTAssertFalse(app.buttons["Reserve tickets"].isEnabled)
         snap("qa-06-live-quote")

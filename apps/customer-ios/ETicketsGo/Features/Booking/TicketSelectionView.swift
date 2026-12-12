@@ -154,8 +154,20 @@ final class TicketSelectionViewModel {
 
     /// POST /bookings. Disabled while in flight, so a double tap cannot send twice; the
     /// idempotency key makes a network retry safe as well.
+    /// Every chosen tier may be sold in the app (InAppPurchasePolicy). The steppers already stop
+    /// at zero for the others; this also covers seats, whose tier comes from the seat map.
+    var selectionSellable: Bool {
+        let types = Dictionary(event.sessions.flatMap(\.ticketTypes).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return items.allSatisfy { item in types[item.ticketTypeId].map { InAppPurchasePolicy.sellable($0, in: event) }
+            ?? InAppPurchasePolicy.paidTicketsSellable(attendanceMode: event.attendanceMode) }
+    }
+
     func reserve(buyer: AuthenticatedUser) async {
         guard !isReserving, !items.isEmpty else { return }
+        guard selectionSellable else {
+            reserveError = InAppPurchasePolicy.onlineUnavailableMessage
+            return
+        }
         guard let buyerEmail = Self.ticketEmail(account: buyer.email, entered: contactEmail) else {
             reserveError = "Add an email address for your tickets."
             return
@@ -247,6 +259,12 @@ struct TicketSelectionView: View {
                 if event.paidSalesBlocked {
                     StatusCard(symbol: "creditcard", title: EventDetailView.paidNotOnSaleTitle, message: EventDetailView.paidNotOnSaleMessage)
                 }
+                if InAppPurchasePolicy.withholdsTiers(event) {
+                    StatusCard(symbol: "globe", title: InAppPurchasePolicy.onlineUnavailableTitle,
+                               message: InAppPurchasePolicy.nothingSellable(event)
+                                   ? InAppPurchasePolicy.onlineUnavailableMessage : InAppPurchasePolicy.onlineFreeOnlyMessage)
+                        .accessibilityIdentifier("booking.onlineNotSold")
+                }
 
                 if model.isSeated {
                     SeatPicker(model: model, currency: model.session?.ticketTypes.first?.currency ?? "INR")
@@ -311,12 +329,22 @@ struct TicketSelectionView: View {
                     .onSubmit { model.applyCoupon() }
                     .padding(ETGSpace.md)
                     .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
-                    .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.rule))
+                    .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.muted))
+                    .accessibilityLabel("Discount code")
+                    .accessibilityHint("Optional. Type a code, then choose Apply.")
                     .accessibilityIdentifier("booking.coupon")
                 Button("Apply") { model.applyCoupon() }
                     .buttonStyle(.etgSecondary)
                     .fixedSize()
                     .disabled(model.couponInput.trimmingCharacters(in: .whitespaces).isEmpty && model.couponCode == nil)
+                    .accessibilityLabel("Apply discount code")
+            }
+            .onChange(of: model.couponRejected || model.appliedCoupon != nil) { _, decided in
+                // The verdict appears below the field; say it too, so VoiceOver users hear it.
+                guard decided else { return }
+                let message = model.couponRejected ? "This code does not apply to these tickets."
+                    : model.appliedCoupon.map { "Code \($0) applied." } ?? ""
+                if !message.isEmpty { AccessibilityNotification.Announcement(message).post() }
             }
             if model.couponRejected {
                 Text("This code does not apply to these tickets.").font(ETGFont.caption).foregroundStyle(ETGColor.critical)
@@ -347,11 +375,14 @@ struct TicketSelectionView: View {
         VStack(alignment: .leading, spacing: ETGSpace.md) {
             Text("Tickets").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
             ForEach(model.session?.ticketTypes ?? []) { type in
-                HStack {
+                AdaptiveStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(type.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
-                        Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
-                            .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                        // A tier the app may not sell shows no price, only why (InAppPurchasePolicy).
+                        if InAppPurchasePolicy.sellable(type, in: event) {
+                            Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
+                                .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                        }
                         if let reason = EventDetailView.unavailableReason(type, event, timeZone: model.session?.timeZone ?? event.timeZone) {
                             Text(reason).font(ETGFont.caption.weight(.semibold))
                                 .foregroundStyle(type.available == 0 ? ETGColor.critical : ETGColor.muted)
@@ -359,7 +390,7 @@ struct TicketSelectionView: View {
                             Text("Only \(type.available) left").font(ETGFont.caption).foregroundStyle(ETGColor.goldText)
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     QuantityStepper(value: model.quantity(type), maximum: model.cap(type), label: type.name) {
                         model.setQuantity(type, $0)
                     }
@@ -380,7 +411,7 @@ struct TicketSelectionView: View {
             // Booking switched off for this build comes first: asking someone to sign in to do
             // something the build can't do anyway leads nowhere.
             if !model.bookingEnabled {
-                Text("Booking is switched off in this build. Prices and availability shown are live.")
+                Text("Booking isn't available in the app yet. Prices and availability shown are live.")
                     .font(ETGFont.caption).foregroundStyle(ETGColor.muted).multilineTextAlignment(.center)
                 Button("Reserve tickets") {}.buttonStyle(.etgPrimary).disabled(true)
             } else if container.auth.user == nil {
@@ -395,6 +426,8 @@ struct TicketSelectionView: View {
                         .autocorrectionDisabled()
                         .padding(ETGSpace.md)
                         .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ETGColor.muted))
+                        .accessibilityLabel("Email for your tickets")
                         .accessibilityIdentifier("booking.contactEmail")
                 }
                 Button {
@@ -446,9 +479,10 @@ struct QuantityStepper: View {
     private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(.body, weight: .semibold))
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .foregroundStyle(enabled ? ETGColor.ink : ETGColor.ruleStrong)
                 .overlay(Circle().strokeBorder(enabled ? ETGColor.ink : ETGColor.rule))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -590,16 +624,27 @@ struct SeatPicker: View {
         let selected = model.isSelected(seat)
         let premium = map.categories?.first { $0.id == seat.categoryId }?.colorHex != nil
         return Button { model.toggle(seat, row: row, section: section) } label: {
+            // Outlines at 3:1 or better (muted / ink), and a mark on taken and chosen seats, so
+            // the map doesn't rely on colour alone.
             RoundedRectangle(cornerRadius: 5)
                 .fill(selected ? ETGColor.gold : seat.isSelectable ? (premium ? ETGColor.sunken : ETGColor.surface) : ETGColor.rule)
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(seat.isSelectable ? ETGColor.ruleStrong : .clear))
-                .overlay(seat.isSelectable ? nil : Image(systemName: "xmark").font(.system(size: 8)).foregroundStyle(ETGColor.muted))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? ETGColor.ink : seat.isSelectable ? ETGColor.muted : .clear))
+                .overlay {
+                    if selected {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(ETGColor.imageFallback)
+                    } else if !seat.isSelectable {
+                        Image(systemName: "xmark").font(.system(size: 8)).foregroundStyle(ETGColor.muted)
+                    }
+                }
                 .frame(width: 26, height: 26)
         }
         .buttonStyle(.plain)
         .disabled(!seat.isSelectable)
         .accessibilityLabel("Row \(row.label), seat \(seat.label)")
-        .accessibilityValue(selected ? "Selected" : seat.isSelectable ? "Available" : "Unavailable")
+        .accessibilityValue([selected ? "Selected" : seat.isSelectable ? "Available" : "Unavailable",
+                             map.categories?.first { $0.id == seat.categoryId }
+                                .map { "\($0.name), \(Formatters.money(minor: $0.priceMinor, currency: currency))" }]
+                                .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -621,7 +666,8 @@ struct SeatPicker: View {
     private func swatch(_ color: Color, _ label: String) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 12, height: 12)
-                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(ETGColor.ruleStrong))
+                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(ETGColor.muted))
+                .accessibilityHidden(true)
             Text(label).foregroundStyle(ETGColor.muted)
         }
     }
