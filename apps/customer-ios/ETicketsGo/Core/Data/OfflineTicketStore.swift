@@ -27,13 +27,31 @@ protocol OfflineTicketStore: Sendable {
 
 enum OfflineTicketPolicy {
     static let maxAge: TimeInterval = 7 * 24 * 3600
-    /// A ticket stays "upcoming" until well after it starts — it is needed at the door, and an
-    /// event that sells while it runs can be entered hours after its start. Tickets carry no end
-    /// time, so this errs long.
+    /// How long after the session's END a ticket stays current: the customer may still be in
+    /// the building, or want the code for re-entry or a question at the exit.
+    static let graceAfterEnd: TimeInterval = 2 * 3600
+    /// The fallback when a ticket has no end (a server older than `endsAt`, or an offline copy
+    /// saved before it): "upcoming" until well after the start. It errs long because an event
+    /// that sells while it runs can be entered hours after its start.
     static let graceAfterStart: TimeInterval = 12 * 3600
 
+    /// The moment a ticket stops being current — the end of "Upcoming", of showing its code,
+    /// and of being kept offline. `endsAt` + 2 h when the server sent a usable end, otherwise
+    /// `startsAt` + 12 h. An end before the start is not believed.
+    static func currentUntil(_ ticket: Ticket) -> Date {
+        if let endsAt = ticket.endsAt, endsAt >= ticket.startsAt {
+            return endsAt.addingTimeInterval(graceAfterEnd)
+        }
+        return ticket.startsAt.addingTimeInterval(graceAfterStart)
+    }
+
+    /// Whether the ticket is still upcoming or in progress at `now`.
+    static func isCurrent(_ ticket: Ticket, now: Date) -> Bool {
+        now <= currentUntil(ticket)
+    }
+
     static func keep(_ tickets: [Ticket], now: Date) -> [Ticket] {
-        tickets.filter { $0.startsAt >= now.addingTimeInterval(-graceAfterStart) }.map { $0.offlineCopy() }
+        tickets.filter { isCurrent($0, now: now) }.map { $0.offlineCopy() }
     }
 
     static func isUsable(_ wallet: CachedWallet, userId: String, now: Date) -> Bool {

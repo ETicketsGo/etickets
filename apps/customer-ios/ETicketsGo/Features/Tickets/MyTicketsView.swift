@@ -45,12 +45,12 @@ final class MyTicketsViewModel {
         }
     }
 
-    /// Upcoming soonest-first, past most-recent-first. A ticket counts as upcoming until a
-    /// few hours after it starts, so it stays at the top while the customer is at the door.
+    /// Upcoming soonest-first, past most-recent-first. A ticket counts as upcoming until shortly
+    /// after its session ends (or, from an older server with no end, a generous window after the
+    /// start), so it stays at the top while the customer is at the door or inside.
     nonisolated static func split(_ tickets: [Ticket], now: Date, offlineSince: Date? = nil) -> Content {
-        let cutoff = now.addingTimeInterval(-OfflineTicketPolicy.graceAfterStart)
-        let upcoming = tickets.filter { $0.startsAt >= cutoff }.sorted { $0.startsAt < $1.startsAt }
-        let past = tickets.filter { $0.startsAt < cutoff }.sorted { $0.startsAt > $1.startsAt }
+        let upcoming = tickets.filter { OfflineTicketPolicy.isCurrent($0, now: now) }.sorted { $0.startsAt < $1.startsAt }
+        let past = tickets.filter { !OfflineTicketPolicy.isCurrent($0, now: now) }.sorted { $0.startsAt > $1.startsAt }
         return .tickets(upcoming: upcoming, past: past, offlineSince: offlineSince)
     }
 }
@@ -330,8 +330,9 @@ struct TicketCodeView: View {
         default: break
         }
         guard ticket.isPresentable else { return .transferred }
-        // Tickets carry no end time (tickets.service.ts), so "ended" is a generous window after the start.
-        if ticket.startsAt < now.addingTimeInterval(-OfflineTicketPolicy.graceAfterStart) { return .ended }
+        // "Ended" is shortly after the session's end, or a generous window after the start when
+        // the server sent no end (OfflineTicketPolicy.currentUntil).
+        if !OfflineTicketPolicy.isCurrent(ticket, now: now) { return .ended }
         if TicketDetailView.image(fromDataURL: ticket.qrDataUrl) != nil { return .code }
         if ticket.vendorBarcode != nil, (ticket.vendorBarcodeFormat ?? "QR") != "QR" { return .vendorCode }
         return .unavailable
