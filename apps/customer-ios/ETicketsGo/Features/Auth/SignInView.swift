@@ -127,6 +127,14 @@ struct SignInView: View {
         }
     }
 
+    /// "By continuing, you agree to the Terms of Service and Privacy Policy", with both as links
+    /// to the website's pages (the MOCK build has no web host and links to production).
+    static func legalNotice(webHost: String?) -> AttributedString {
+        let host = webHost ?? "eticketsgo.com"
+        let markdown = "By continuing, you agree to the [Terms of Service](https://\(host)/terms) and acknowledge the [Privacy Policy](https://\(host)/privacy)."
+        return (try? AttributedString(markdown: markdown)) ?? AttributedString(markdown)
+    }
+
     private var title: String {
         guard let model else { return "Sign in" }
         return model.method == .email && model.emailMode == .signUp ? "Create account" : "Sign in"
@@ -185,6 +193,16 @@ struct SignInView: View {
                 }
             }
 
+            // The terms and privacy policy, reachable before an account is made (App Review 5.1.1(i)).
+            Section {
+                Text(Self.legalNotice(webHost: container.configuration.webHost))
+                    .font(ETGFont.caption)
+                    .foregroundStyle(ETGColor.muted)
+                    .tint(ETGColor.ink)
+                    .accessibilityIdentifier("signIn.legal")
+            }
+            .listRowBackground(Color.clear)
+
             if container.configuration.environment == .mock {
                 Section("Sample data") {
                     Text("Email \(MockAuthService.demoEmail), password \(MockAuthService.demoPassword). Mobile code \(MockAuthService.demoOTP).")
@@ -228,6 +246,15 @@ struct SignInView: View {
                     .submitLabel(.go)
                     .focused($focus, equals: .password)
                     .onSubmit { if model.canSubmit { Task { await model.submit() } } }
+            }
+            // Reset happens on the website, as on Android (login.tsx): the emailed link opens there.
+            if model.emailMode == .signIn,
+               let reset = URL(string: "https://\(container.configuration.webHost ?? "eticketsgo.com")/forgot-password") {
+                Link("Forgot your password?", destination: reset)
+                    .font(ETGFont.subheadline.weight(.semibold))
+                    .foregroundStyle(ETGColor.ink)
+                    .accessibilityHint("Opens in your browser")
+                    .accessibilityIdentifier("signIn.forgotPassword")
             }
         }
     }
