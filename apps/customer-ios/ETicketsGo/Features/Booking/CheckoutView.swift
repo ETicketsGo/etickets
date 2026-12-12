@@ -94,13 +94,6 @@ final class CheckoutViewModel {
     /// provider's success path polls the full schedule; a page the customer cancelled gets a short
     /// check (a payment may still land), then a clear "not completed" state — never a silent
     /// three-minute wait, and never a confirmation the server hasn't given.
-    /// Recovery (relaunch or return link). A short check; after a success return an unanswered
-    /// check stays "still confirming" rather than inviting a second payment.
-    func resume(afterSuccessReturn: Bool) async {
-        await poll(schedule: Self.cancelSchedule)
-        if phase == .stillPending, !afterSuccessReturn { phase = .paymentNotCompleted }
-    }
-
     func providerFinished(cancelled: Bool = false) async {
         if cancelled {
             await poll(schedule: Self.cancelSchedule)
@@ -170,8 +163,6 @@ struct CheckoutView: View {
     let title: String
     /// Recovery after a payment return or app relaunch: start by asking the server.
     var resumePolling = false
-    /// The resume came from the provider's success return link.
-    var resumeAfterSuccess = false
     let onFinish: (CheckoutViewModel.Outcome) -> Void
 
     var body: some View {
@@ -204,7 +195,7 @@ struct CheckoutView: View {
                 self.model = model
                 // Resumed after a return link or a relaunch: a short server check, then either the
                 // server's answer or an honest "not completed" — the link itself proves nothing.
-                if resumePolling { await model.resume(afterSuccessReturn: resumeAfterSuccess) }
+                if resumePolling { await model.providerFinished(cancelled: true) }
             }
         }
     }

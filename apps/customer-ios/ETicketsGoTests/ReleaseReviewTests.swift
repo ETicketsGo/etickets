@@ -116,16 +116,6 @@ struct ReleaseBookingTests {
         #expect(model.phase == .confirmed(reference: "ETG-1"))
         #expect(model.error == nil)
     }
-
-    @MainActor
-    @Test("Resumed after a success return, an unanswered check stays 'still confirming'")
-    func resumeAfterSuccess() async throws {
-        let repo = StubBookingRepository()
-        let created = BookingDetailView.resumable(try decodeBooking([:]))
-        let afterSuccess = CheckoutViewModel(created: created, repository: repo, environment: .mock)
-        await afterSuccess.resume(afterSuccessReturn: true)
-        #expect(afterSuccess.phase == .stillPending)
-    }
 }
 
 @Suite("Release review: events")

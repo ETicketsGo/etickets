@@ -9,7 +9,6 @@ struct CheckoutRecoveryBanner: View {
     @State private var booking: Booking?
     @State private var resuming: ReservedBooking?
     @State private var resumePolling = false
-    @State private var resumeAfterSuccess = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -24,7 +23,6 @@ struct CheckoutRecoveryBanner: View {
                         router.selectedTab = .tickets
                     } else {
                         resumePolling = container.pendingCheckout.current?.paymentStartedAt != nil || router.paymentReturn != nil
-                        resumeAfterSuccess = router.paymentReturn?.kind == .success
                         resuming = ReservedBooking(booking: BookingDetailView.resumable(booking))
                     }
                 } label: {
@@ -58,7 +56,7 @@ struct CheckoutRecoveryBanner: View {
         }
         .fullScreenCover(item: $resuming, onDismiss: { router.paymentReturn = nil; Task { await check() } }) { reserved in
             NavigationStack {
-                CheckoutView(created: reserved.booking, title: booking?.event.title ?? "Your booking", resumePolling: resumePolling, resumeAfterSuccess: resumeAfterSuccess) { outcome in
+                CheckoutView(created: reserved.booking, title: booking?.event.title ?? "Your booking", resumePolling: resumePolling) { outcome in
                     if outcome == .confirmed { router.paths[router.selectedTab] = []; router.selectedTab = .tickets }
                 }
             }
@@ -79,7 +77,6 @@ struct CheckoutRecoveryBanner: View {
                 // A return link opens the checkout straight away, polling the server.
                 if router.paymentReturn != nil, latest.status == "PENDING_PAYMENT", resuming == nil {
                     resumePolling = true
-                    resumeAfterSuccess = router.paymentReturn?.kind == .success
                     resuming = ReservedBooking(booking: BookingDetailView.resumable(latest))
                 }
             default:
