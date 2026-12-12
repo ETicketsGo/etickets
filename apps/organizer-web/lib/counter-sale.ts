@@ -10,6 +10,18 @@ export type CounterTicketType = CounterShow['ticketTypes'][number];
 
 export type Quantities = Record<string, number>;
 
+/**
+ * The show's line in the counter's picker. A running show of an event that keeps selling while
+ * it runs leads with "On now", so the person at the counter sees it is the one happening.
+ */
+export function counterShowLabel(show: CounterShow, when: string): string {
+  return [
+    show.started ? `On now: ${show.eventTitle}` : show.eventTitle,
+    when,
+    ...(show.venueName ? [show.venueName] : []),
+  ].join(' - ');
+}
+
 /** Total of the tickets chosen, in minor units. Fees are the server's; this is the face value. */
 export function cartSubtotal(show: CounterShow | undefined, qty: Quantities): number {
   if (!show) return 0;

@@ -140,6 +140,8 @@
     "sessionNumber": "Séance {n}",
     "sessionAvailable": "Disponible",
     "sessionStarted": "Commencée",
+    "sessionOnNow": "Commencé à {start} - billets en vente jusqu'à {close}",
+    "startedNoRefund": "Cet événement a déjà commencé. Les billets achetés maintenant ne peuvent pas être annulés pour un remboursement.",
     "sessionCancelled": "Annulée",
     "sessionSelected": "Choisie",
     "sessionTime": "{start} à {end} {zone}",

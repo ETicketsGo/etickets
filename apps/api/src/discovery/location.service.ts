@@ -11,6 +11,7 @@ import {
   REVERSE_GEOCODER,
   type ReverseGeocoder,
 } from './geocoding/reverse-geocoder';
+import { sessionMayBeOnSaleWhere } from '../events/sales-window';
 import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 /**
@@ -337,7 +338,8 @@ export class LocationService {
         // picking it would open an empty page. See organizations/public-organizer.ts.
         organization: PUBLIC_ORGANIZER,
         attendanceMode: { not: AttendanceMode.ONLINE },
-        sessions: { some: { startsAt: { gte: new Date() } } },
+        // Or running and still on sale (events/sales-window.ts).
+        sessions: { some: sessionMayBeOnSaleWhere(new Date()) },
       };
       const venues = await this.prisma.venue.findMany({
         where: { events: { some: live } },

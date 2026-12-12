@@ -93,3 +93,32 @@ describe('the organizer owns the refund policy', () => {
     expect(out.eligible).toBe(false);
   });
 });
+
+/*
+  An event that keeps selling while it runs takes bookings after the start. A ticket bought
+  then is past every cut-off, even one of 0 hours ("up to start time"), so the buyer cannot
+  cancel it for a refund. The organizer's own refunds and a cancelled show are unaffected.
+*/
+describe('a ticket bought after the session started', () => {
+  const during = new Date('2026-08-01T19:00:00Z');
+
+  it('cannot be cancelled by the buyer for a refund, even with a 0-hour cut-off', () => {
+    const out = checkRefundEligibility({
+      ...base,
+      now: during,
+      policyHours: 0,
+      refundsEnabled: true,
+    });
+    expect(out.eligible).toBe(false);
+  });
+
+  it('is still refunded when the show is cancelled', () => {
+    const out = checkRefundEligibility({
+      ...base,
+      now: during,
+      policyHours: 0,
+      sessionCancelled: true,
+    });
+    expect(out.eligible).toBe(true);
+  });
+});

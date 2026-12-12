@@ -29,6 +29,10 @@ function coupon(organizationId: string | null) {
 function setup(
   over: {
     startsAt?: Date;
+    endsAt?: Date;
+    sellDuringEvent?: boolean;
+    sellDuringEventStopMinutes?: number;
+    experienceType?: string;
     ticketStatus?: string;
     coupon?: unknown;
     organizationStatus?: string;
@@ -39,12 +43,15 @@ function setup(
     eventId: 'ev-1',
     screenId: null,
     startsAt: over.startsAt ?? IN_THREE_DAYS(),
+    endsAt: over.endsAt ?? new Date((over.startsAt ?? IN_THREE_DAYS()).getTime() + 3 * 3_600_000),
     status: 'SCHEDULED',
     event: {
       id: 'ev-1',
       organizationId: 'org-1',
       status: 'PUBLISHED',
-      experienceType: 'EVENT',
+      experienceType: over.experienceType ?? 'EVENT',
+      sellDuringEvent: over.sellDuringEvent ?? false,
+      sellDuringEventStopMinutes: over.sellDuringEventStopMinutes ?? 0,
       feeMode: 'CUSTOMER_PAYS',
       isFree: false,
       category: 'Music',
@@ -159,6 +166,85 @@ describe('a session that has already started', () => {
   it('a future session still quotes', async () => {
     const { service } = setup();
     await expect(service.quote(cart())).resolves.toMatchObject({ fees: { totalMinor: 100_000 } });
+  });
+});
+
+describe('an event that keeps selling while it runs', () => {
+  const STARTED_AN_HOUR_AGO = () => new Date(Date.now() - 60 * 60 * 1000);
+  const ENDS_IN_TWO_HOURS = () => new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const running = (over: Record<string, unknown> = {}) =>
+    setup({
+      startsAt: STARTED_AN_HOUR_AGO(),
+      endsAt: ENDS_IN_TWO_HOURS(),
+      sellDuringEvent: true,
+      ...over,
+    });
+
+  it('quotes a running session while sales are open', async () => {
+    const { service } = running();
+    await expect(service.quote(cart())).resolves.toMatchObject({ fees: { totalMinor: 100_000 } });
+  });
+
+  it('lets a running session be booked while sales are open', async () => {
+    const { service, prisma } = running();
+    // Past the gate: it goes on to read the ticket types. What the mocks do after that is
+    // not this test's business, only that the refusal is not the sales gate's.
+    const err = await service.create(null, cart()).catch((e: Error) => e);
+    expect(prisma.ticketType.findMany).toHaveBeenCalled();
+    expect(String((err as Error | undefined)?.message ?? '')).not.toMatch(
+      /already started|sales for this show have closed/,
+    );
+  });
+
+  it('refuses once the stop-before-end minutes are reached', async () => {
+    const { service, prisma, pricing } = running({ sellDuringEventStopMinutes: 150 });
+    await expect(service.create(null, cart())).rejects.toThrow(
+      /Ticket sales for this show have closed/,
+    );
+    await expect(service.quote(cart())).rejects.toThrow(/Ticket sales for this show have closed/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(pricing.quote).not.toHaveBeenCalled();
+  });
+
+  it('refuses after the end', async () => {
+    const { service } = running({
+      startsAt: new Date(Date.now() - 3 * 3_600_000),
+      endsAt: A_MINUTE_AGO(),
+    });
+    await expect(service.quote(cart())).rejects.toThrow(/Ticket sales for this show have closed/);
+  });
+
+  it('still closes at the start when the setting is off', async () => {
+    const { service } = running({ sellDuringEvent: false });
+    await expect(service.create(null, cart())).rejects.toThrow(/already started/);
+    await expect(service.quote(cart())).rejects.toThrow(/already started/);
+  });
+
+  it('a counter sale follows the same rule', async () => {
+    const staff = { id: 'staff-1' } as never;
+    const counter = (over: Record<string, unknown>) => {
+      const { service, prisma } = running(over);
+      return {
+        prisma,
+        sell: () =>
+          service.create(staff, cart(), undefined, undefined, { counterSale: true } as never),
+      };
+    };
+    const off = counter({ sellDuringEvent: false });
+    await expect(off.sell()).rejects.toThrow(/already started/);
+    const closed = counter({ sellDuringEventStopMinutes: 150 });
+    await expect(closed.sell()).rejects.toThrow(/Ticket sales for this show have closed/);
+    const open = counter({});
+    const err = await open.sell().catch((e: Error) => e);
+    expect(open.prisma.ticketType.findMany).toHaveBeenCalled();
+    expect(String((err as Error | undefined)?.message ?? '')).not.toMatch(
+      /already started|sales for this show have closed/,
+    );
+  });
+
+  it('ignores the setting for a cinema showtime', async () => {
+    const { service } = running({ experienceType: 'MOVIE' });
+    await expect(service.quote(cart())).rejects.toThrow(/already started/);
   });
 });
 

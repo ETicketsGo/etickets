@@ -11,6 +11,9 @@ import {
   PaymentStatus,
   SessionStatus,
   priceBundle,
+  salesCloseAt,
+  sellsDuringEvent,
+  type SalesWindowEvent,
 } from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
@@ -383,8 +386,11 @@ export class BookingsService {
       past dates SCHEDULED — and a stale page or a direct POST to /bookings/guest could book
       last Tuesday's show. A cash reservation would have been held "until the show starts",
       which is already in the past.
+
+      An event that keeps selling while it runs closes later: `salesCloseAt` decides, the same
+      rule the listings, the counter and the apps read.
     */
-    this.assertSessionNotStarted(session.startsAt);
+    this.assertSessionOnSale(session, session.event);
 
     // Release any expired holds for this session so freed stock is bookable.
     await this.releaseExpiredHolds(input.eventSessionId);
@@ -761,10 +767,15 @@ export class BookingsService {
       cinema already does with a telephone booking — and why the organizer can cancel one
       from the console to put the seats back.
     */
+    /*
+      A pay-at-the-venue reservation is held until ticket sales close. That is the start, as
+      before, unless the event keeps selling while it runs; then it is when sales close, so a
+      walk-up who reserved just before the start does not lose the seat while sales are open.
+    */
     // A counter sale is collected the moment it is made, so it holds only as long as any sale.
     const holdExpiresAt =
       wantsCash && !opts?.counterSale
-        ? session.startsAt
+        ? salesCloseAt(session, session.event)
         : new Date(now.getTime() + this.holdMinutes * 60 * 1000);
 
     /*
@@ -1475,7 +1486,7 @@ export class BookingsService {
       selling. Both paths read the same guard so they cannot drift apart.
     */
     this.assertOrganizerSelling(session.event.organization);
-    this.assertSessionNotStarted(session.startsAt);
+    this.assertSessionOnSale(session, session.event);
 
     const ticketTypes = await this.prisma.ticketType.findMany({
       where: {
@@ -2676,13 +2687,22 @@ export class BookingsService {
     );
   }
 
-  private assertSessionNotStarted(startsAt: Date) {
-    if (startsAt <= new Date()) {
+  /**
+   * Refuse a session whose ticket sales have closed.
+   *
+   * Sales close at the start, unless the event keeps selling while it runs; then they close
+   * when `salesCloseAt` says. The message for the usual case is unchanged.
+   */
+  private assertSessionOnSale(session: { startsAt: Date; endsAt: Date }, event: SalesWindowEvent) {
+    const closeAt = salesCloseAt(session, event);
+    if (closeAt <= new Date()) {
       throw new AppException(
         ErrorCodes.CONFLICT,
-        'This show has already started, so it can no longer be booked.',
+        sellsDuringEvent(event)
+          ? 'Ticket sales for this show have closed.'
+          : 'This show has already started, so it can no longer be booked.',
         HttpStatus.CONFLICT,
-        { startsAt: startsAt.toISOString() },
+        { startsAt: session.startsAt.toISOString(), salesCloseAt: closeAt.toISOString() },
       );
     }
   }

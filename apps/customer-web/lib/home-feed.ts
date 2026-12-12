@@ -3,6 +3,8 @@
   None of them changes WHAT is listed - the API decides that - only which listing leads.
 */
 
+import { sessionOnSale } from '@eticketsgo/web-kit';
+
 type Listing = {
   /** Outside production: DEMO sample content or TEST data. Null/absent in production. */
   contentLabel?: 'DEMO' | 'TEST' | null;
@@ -42,6 +44,8 @@ export type Buyability = 'BUYABLE' | 'SOLD_OUT' | 'NOT_YET' | 'CLOSED';
 
 type SaleSession = {
   startsAt: string;
+  /** When sales close: the start, or later for an event that sells while it runs. */
+  salesCloseAt?: string;
   status: string;
   ticketTypes: { available: number; saleState?: 'ON_SALE' | 'NOT_YET' | 'CLOSED' }[];
 };
@@ -51,12 +55,12 @@ type SaleSession = {
  * sales window (`saleState`). The listing endpoint carries neither, which is why the home
  * page asks for the few events it promotes rather than trusting the card.
  *
- * Only sessions that have not started and are SCHEDULED count (a paused session cannot be
+ * Only sessions still on sale (`salesCloseAt`) and SCHEDULED count (a paused session cannot be
  * bought). An older API without `saleState` is treated as on sale, which is what it meant.
  */
 export function buyability(event: { sessions: SaleSession[] }, now: Date = new Date()): Buyability {
   const types = event.sessions
-    .filter((s) => s.status === 'SCHEDULED' && new Date(s.startsAt) > now)
+    .filter((s) => s.status === 'SCHEDULED' && sessionOnSale(s, now.getTime()))
     .flatMap((s) => s.ticketTypes);
   const onSale = types.filter((t) => (t.saleState ?? 'ON_SALE') === 'ON_SALE');
   if (onSale.some((t) => t.available > 0)) return 'BUYABLE';

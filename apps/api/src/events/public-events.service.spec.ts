@@ -222,7 +222,7 @@ describe('PublicEventsService.list only offers what can still be attended', () =
 
     await service.list({ page: 1, pageSize: 10 });
 
-    const gte = count.mock.calls[0][0].where.sessions.some.startsAt.gte as Date;
+    const gte = count.mock.calls[0][0].where.sessions.some.OR[0].startsAt.gte as Date;
     expect(gte.getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
   });
 
@@ -240,7 +240,7 @@ describe('PublicEventsService.list only offers what can still be attended', () =
 
     const sessions = findMany.mock.calls[0][0].include.sessions;
     expect(sessions.orderBy).toEqual({ startsAt: 'asc' });
-    expect((sessions.where.startsAt.gte as Date).getTime()).toBeGreaterThanOrEqual(
+    expect((sessions.where.OR[0].startsAt.gte as Date).getTime()).toBeGreaterThanOrEqual(
       before.getTime() - 1000,
     );
   });
@@ -252,7 +252,7 @@ describe('PublicEventsService.list only offers what can still be attended', () =
 
     await service.list({ dateFrom: lastYear, page: 1, pageSize: 10 });
 
-    const gte = count.mock.calls[0][0].where.sessions.some.startsAt.gte as Date;
+    const gte = count.mock.calls[0][0].where.sessions.some.OR[0].startsAt.gte as Date;
     expect(gte.getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
   });
 
@@ -262,7 +262,7 @@ describe('PublicEventsService.list only offers what can still be attended', () =
 
     await service.list({ dateFrom: nextMonth, page: 1, pageSize: 10 });
 
-    expect(count.mock.calls[0][0].where.sessions.some.startsAt.gte).toEqual(nextMonth);
+    expect(count.mock.calls[0][0].where.sessions.some.OR[0].startsAt.gte).toEqual(nextMonth);
   });
 
   it('filters free events on the declared flag rather than on a zero price', async () => {
@@ -327,7 +327,7 @@ describe('PublicEventsService only lists dates that are still on', () => {
     await service.organizer('o1');
     const sessions = findMany.mock.calls[0][0].include.sessions;
     expect(sessions.where.status).toEqual({ in: ['SCHEDULED', 'PAUSED'] });
-    expect(sessions.where.startsAt.gte).toBeInstanceOf(Date);
+    expect(sessions.where.OR[0].startsAt.gte).toBeInstanceOf(Date);
     expect(sessions.include.ticketTypes.where).toEqual({ status: 'ACTIVE' });
   });
 });
@@ -391,7 +391,9 @@ describe('PublicEventsService.getBySlug', () => {
 
     const where = findUnique.mock.calls[0][0].include.sessions.where;
     expect(where.status).toEqual({ in: ['SCHEDULED', 'PAUSED'] });
-    expect((where.startsAt.gte as Date).getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
+    expect((where.OR[0].startsAt.gte as Date).getTime()).toBeGreaterThanOrEqual(
+      before.getTime() - 1000,
+    );
   });
 
   describe('the zone each time is printed in', () => {
@@ -724,7 +726,7 @@ describe('PublicEventsService.list by id', () => {
     const where = count.mock.calls[0][0].where;
     expect(where.status).toBe('PUBLISHED');
     expect(where.experienceType).toBe('EVENT');
-    expect(where.sessions.some.startsAt.gte).toBeInstanceOf(Date);
+    expect(where.sessions.some.OR[0].startsAt.gte).toBeInstanceOf(Date);
     expect(where.sessions.some.status).toEqual({ in: ['SCHEDULED', 'PAUSED'] });
   });
 });
@@ -867,5 +869,111 @@ describe('PublicEventsService.list and categories: only approved organizers', ()
     const { service, groupBy } = makeService();
     await service.categoriesWithCounts();
     expect(groupBy.mock.calls[0][0].where.organization).toEqual({ status: 'APPROVED' });
+  });
+});
+
+/*
+  An event that keeps selling while it runs (events/sales-window.ts): its running date stays
+  listed and offered while sales are open, with when they close. Every other event is listed
+  exactly as before: the running branch matches only events with the setting on.
+*/
+describe('PublicEventsService and an event that sells while it runs', () => {
+  const HOUR = 3_600_000;
+  function listService() {
+    const count = jest.fn().mockReturnValue(0);
+    const findMany = jest.fn().mockReturnValue([]);
+    const prisma = {
+      event: { count, findMany },
+      $transaction: jest.fn().mockResolvedValue([0, []]),
+    };
+    return { service: new PublicEventsService(prisma as never, advertised), count, findMany };
+  }
+
+  it('lists a running date only for an event with the setting on', async () => {
+    const { service, count, findMany } = listService();
+    await service.list({ page: 1, pageSize: 10 });
+    expect(count.mock.calls[0][0].where.sessions.some.OR[1]).toMatchObject({
+      startsAt: { lte: expect.any(Date) },
+      endsAt: { gt: expect.any(Date) },
+      event: { sellDuringEvent: true, experienceType: { not: 'MOVIE' } },
+    });
+    // The card's date can be the running one.
+    expect(findMany.mock.calls[0][0].include.sessions.where.OR[1]).toMatchObject({
+      event: { sellDuringEvent: true },
+    });
+  });
+
+  it('adds no running date when the requested dates start in the future', async () => {
+    const { service, count } = listService();
+    await service.list({
+      dateFrom: new Date(Date.now() + 30 * 24 * HOUR),
+      page: 1,
+      pageSize: 10,
+    });
+    expect(count.mock.calls[0][0].where.sessions.some.OR).toHaveLength(1);
+  });
+
+  function detailService(event: Record<string, unknown>, sessions: unknown[]) {
+    const findUnique = jest.fn().mockResolvedValue({
+      id: 'e1',
+      slug: 'e1',
+      title: 'Gig',
+      status: 'PUBLISHED',
+      experienceType: 'EVENT',
+      isFree: false,
+      images: [],
+      venue: null,
+      organization: { id: 'o1', name: 'Org', cashPaymentsEnabled: false, status: 'APPROVED' },
+      sessions,
+      ...event,
+    });
+    return new PublicEventsService(
+      {
+        event: { findUnique },
+        eventSession: { findFirst: jest.fn().mockResolvedValue(null) },
+      } as never,
+      advertised,
+    );
+  }
+  const session = (id: string, startsInHours: number) => {
+    const startsAt = new Date(Date.now() + startsInHours * HOUR);
+    return {
+      id,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 3 * HOUR),
+      status: 'SCHEDULED',
+      screenId: null,
+      screen: null,
+      ticketTypes: [],
+      showZones: [],
+    };
+  };
+
+  it('offers a running date while sales are open, saying it started and when sales close', async () => {
+    const service = detailService({ sellDuringEvent: true, sellDuringEventStopMinutes: 30 }, [
+      session('running', -1),
+      session('later', 24),
+    ]);
+    const event = await service.getBySlug('e1');
+    expect(event.sessions.map((s) => [s.id, s.started])).toEqual([
+      ['running', true],
+      ['later', false],
+    ]);
+    const running = event.sessions[0];
+    // 3h session that began an hour ago, stopping 30 minutes before its end.
+    expect(running.salesCloseAt.getTime()).toBe(running.endsAt.getTime() - 30 * 60_000);
+    // A date to come keeps selling into its run too, by the same rule.
+    expect(event.sessions[1].salesCloseAt.getTime()).toBe(
+      event.sessions[1].endsAt.getTime() - 30 * 60_000,
+    );
+  });
+
+  it('drops a running date once its sales have closed', async () => {
+    const service = detailService({ sellDuringEvent: true, sellDuringEventStopMinutes: 150 }, [
+      session('running', -1),
+      session('later', 24),
+    ]);
+    const event = await service.getBySlug('e1');
+    expect(event.sessions.map((s) => s.id)).toEqual(['later']);
   });
 });

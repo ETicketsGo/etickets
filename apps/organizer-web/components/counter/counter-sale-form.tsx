@@ -17,6 +17,7 @@ import {
 import { timeAtVenue } from '@/components/events/event-list-model';
 import {
   bestSeats,
+  counterShowLabel,
   maxFor,
   ticketCount,
   type CounterShow,
@@ -233,8 +234,8 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
           </p>
         ) : !showsQ.isLoading && shows.length === 0 ? (
           <p className="text-brand-control text-text-secondary">
-            Nothing is on sale right now. Only published events with a date still to come can be
-            sold here.
+            Nothing is on sale right now. Only published events with a date still to come, or one
+            running now that keeps selling until it ends, can be sold here.
           </p>
         ) : (
           <Select
@@ -246,8 +247,7 @@ export function CounterSaleForm({ organizationId }: { organizationId: string }) 
             <option value="">{showsQ.isLoading ? 'Loading...' : 'Choose a show...'}</option>
             {shows.map((s) => (
               <option key={s.sessionId} value={s.sessionId}>
-                {s.eventTitle} - {when(s)}
-                {s.venueName ? ` - ${s.venueName}` : ''}
+                {counterShowLabel(s, when(s))}
               </option>
             ))}
           </Select>

@@ -9,6 +9,7 @@ import {
   ArrowRight,
   CalendarClock,
   CircleCheck,
+  Clock,
   ImagePlus,
   Info,
   MapPin,
@@ -42,6 +43,7 @@ import {
 } from '@eticketsgo/web-kit';
 import { useOrg } from '@/components/org-context';
 import { EditStateNote } from '@/components/events/edit-state-note';
+import { SellDuringEventSettings } from '@/components/events/sell-during-event-settings';
 import {
   canEditEvents,
   datesSummary,
@@ -506,12 +508,22 @@ export default function EditEvent() {
       `${ticketTypeCount} ${ticketTypeCount === 1 ? 'ticket type' : 'ticket types'}`,
     ],
   ];
+  /*
+    Selling after the start. Not for cinema showtimes, and saved on its own: it stays
+    changeable while the event is on sale, until the event is over or cancelled.
+  */
+  const sellsSettingShown = (event as { experienceType?: string }).experienceType !== 'MOVIE';
+  const sellingState: EditKind =
+    canEdit && event.status !== 'CANCELLED' && event.status !== 'COMPLETED' ? 'editable' : 'locked';
   const sections: readonly [string, string][] = [
     ['edit-details', 'Details'],
     ['edit-dates', 'Dates and sessions'],
     ['edit-tickets', 'Tickets and prices'],
     ['edit-venue', 'Venue'],
     ['edit-policies', 'Policies'],
+    ...(sellsSettingShown
+      ? [['edit-selling', 'Selling during the event'] as [string, string]]
+      : []),
   ];
 
   return (
@@ -869,6 +881,24 @@ export default function EditEvent() {
               />
             </fieldset>
           </Section>
+
+          {sellsSettingShown ? (
+            <Section
+              id="edit-selling"
+              icon={Clock}
+              tone="teal"
+              title="Selling during the event"
+              intro="Saved on its own, and can change while the event is on sale."
+              kind={sellingState}
+            >
+              <SellDuringEventSettings
+                eventId={id}
+                sellDuringEvent={event.sellDuringEvent}
+                sellDuringEventStopMinutes={event.sellDuringEventStopMinutes}
+                disabled={sellingState === 'locked'}
+              />
+            </Section>
+          ) : null}
 
           {/* Save stays on screen, as Continue does while creating. One primary action. */}
           <div className="sticky bottom-0 z-20 -mx-4 border-t border-border bg-background-surface/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background-surface/85 sm:mx-0 sm:rounded-lg sm:border sm:shadow-md">

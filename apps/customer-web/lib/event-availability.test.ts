@@ -46,4 +46,13 @@ describe('eventIsSoldOut', () => {
     expect(eventIsSoldOut([{ startsAt: past, ticketTypes: [{ available: 0 }] }], NOW)).toBe(false);
     expect(eventIsSoldOut([], NOW)).toBe(false);
   });
+
+  it('counts a running date that is still on sale (an event that sells while it runs)', () => {
+    const closesLater = new Date(NOW + 60 * 60 * 1000).toISOString();
+    const shows = [
+      { startsAt: past, salesCloseAt: closesLater, ticketTypes: [{ available: 5 }] },
+      { startsAt: future, ticketTypes: [{ available: 0 }] },
+    ];
+    expect(eventIsSoldOut(shows, NOW)).toBe(false);
+  });
 });

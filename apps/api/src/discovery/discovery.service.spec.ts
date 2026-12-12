@@ -144,7 +144,12 @@ describe('DiscoveryService.get', () => {
       await service.get({ country: 'IN' });
 
       const where = prisma.event.findMany.mock.calls[0][0].where;
-      expect(where.sessions.some.startsAt.gte).toBeInstanceOf(Date);
+      expect(where.sessions.some.OR[0].startsAt.gt).toBeInstanceOf(Date);
+      // Or running and still on sale, for an event that keeps selling while it runs.
+      expect(where.sessions.some.OR[1]).toMatchObject({
+        endsAt: { gt: expect.any(Date) },
+        event: { sellDuringEvent: true, experienceType: { not: 'MOVIE' } },
+      });
     });
 
     it('lets a chosen city win over the country', async () => {

@@ -140,6 +140,8 @@
     "sessionNumber": "Session {n}",
     "sessionAvailable": "Available",
     "sessionStarted": "Started",
+    "sessionOnNow": "Started at {start} - tickets on sale until {close}",
+    "startedNoRefund": "This event has already started. Tickets bought now cannot be cancelled for a refund.",
     "sessionCancelled": "Cancelled",
     "sessionSelected": "Selected",
     "sessionTime": "{start} to {end} {zone}",

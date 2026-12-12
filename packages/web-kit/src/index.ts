@@ -76,6 +76,7 @@ export * from './printable-tickets';
 export * from './event-details';
 export * from './safe-next';
 export * from './showtimes';
+export * from './sales-window';
 export * from './ratings';
 export * from './business-details';
 export * from './action-centre';

@@ -20,6 +20,13 @@ import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-org
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
 import { availableSeatsByTicketType, canQueryRaw } from '../inventory/seated-availability';
 import {
+  hasSessionStarted,
+  isSessionOnSale,
+  salesCloseAt,
+  sellsDuringEvent,
+  sessionRunningOnSaleWhere,
+} from './sales-window';
+import {
   EVENT_IMAGE_URL_SELECT,
   coverImagePath,
   coverImageVariants,
@@ -317,13 +324,25 @@ export class PublicEventsService {
         its next show. PAUSED stays in, as the movie catalogue keeps it: "sales are paused" is
         something a customer can act on, and a show that vanished looks like a fault.
       */
+      /*
+        Or running now and still on sale, for an event that keeps selling while it runs
+        (events/sales-window.ts) - only when the requested dates include today.
+      */
       sessions: {
         some: {
           status: { in: [SessionStatus.SCHEDULED, SessionStatus.PAUSED] },
-          startsAt: {
-            gte: filters.dateFrom && filters.dateFrom > now ? filters.dateFrom : now,
-            ...(filters.dateTo ? { lte: filters.dateTo } : {}),
-          },
+          OR: [
+            {
+              startsAt: {
+                gte: filters.dateFrom && filters.dateFrom > now ? filters.dateFrom : now,
+                ...(filters.dateTo ? { lte: filters.dateTo } : {}),
+              },
+            },
+            ...((filters.dateFrom && filters.dateFrom > now) ||
+            (filters.dateTo && filters.dateTo < now)
+              ? []
+              : [sessionRunningOnSaleWhere(now)]),
+          ],
         },
       },
     };
@@ -385,7 +404,8 @@ export class PublicEventsService {
             // The same "still on" rule as the filter above, so the date on the card is one
             // that is actually happening.
             where: {
-              startsAt: { gte: now },
+              // Or running and still on sale, for an event that keeps selling while it runs.
+              OR: [{ startsAt: { gte: now } }, sessionRunningOnSaleWhere(now)],
               status: { in: [SessionStatus.SCHEDULED, SessionStatus.PAUSED] },
             },
             orderBy: { startsAt: 'asc' },
@@ -536,8 +556,9 @@ export class PublicEventsService {
             showed "General ₹450 · 99 left", enabled "Continue to payment", and the quote
             answered 409. A date you cannot attend is not something to offer.
           */
+          // Or running and still on sale, for an event that keeps selling while it runs.
           where: {
-            startsAt: { gte: new Date() },
+            OR: [{ startsAt: { gte: new Date() } }, sessionRunningOnSaleWhere(new Date())],
             status: { in: [SessionStatus.SCHEDULED, SessionStatus.PAUSED] },
           },
           orderBy: { startsAt: 'asc' },
@@ -601,8 +622,18 @@ export class PublicEventsService {
         HttpStatus.NOT_FOUND,
       );
     }
-    // Nothing is offered for an ended event, whatever the sessions query found.
-    const sessions = ended ? [] : event.sessions;
+    // Nothing is offered for an ended event, whatever the sessions query found. A running
+    // session of an event that sells while it runs is offered only while its sales are open
+    // (the query cannot apply the stop-before-end minutes); every other date is as queried.
+    const sessionsNow = new Date();
+    const sessions = ended
+      ? []
+      : event.sessions.filter(
+          (s) =>
+            !sellsDuringEvent(event) ||
+            !hasSessionStarted(s, sessionsNow) ||
+            isSessionOnSale(s, event, sessionsNow),
+        );
     const seatsFree = canQueryRaw(this.prisma)
       ? await availableSeatsByTicketType(
           this.prisma,
@@ -674,6 +705,13 @@ export class PublicEventsService {
         startsAt: s.startsAt,
         endsAt: s.endsAt,
         status: s.status,
+        /*
+          When ticket sales for this session close, and whether it is already running. The
+          same rule the booking gate reads, so a page can say "Started at 6:00 PM, tickets on
+          sale until 9:00 PM" for an event that keeps selling while it runs.
+        */
+        salesCloseAt: salesCloseAt(s, event),
+        started: hasSessionStarted(s, sessionsNow),
         /*
           The zone THIS session is printed in - the same answer the booking confirmation, the
           ticket and the reminder give (`showTimezone`). A show in a cinema's screen is on the
@@ -792,7 +830,8 @@ export class PublicEventsService {
         */
         sessions: {
           where: {
-            startsAt: { gte: now },
+            // Or running and still on sale, for an event that keeps selling while it runs.
+            OR: [{ startsAt: { gte: now } }, sessionRunningOnSaleWhere(now)],
             status: { in: [SessionStatus.SCHEDULED, SessionStatus.PAUSED] },
           },
           orderBy: { startsAt: 'asc' },

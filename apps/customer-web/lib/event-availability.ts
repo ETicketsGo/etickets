@@ -12,8 +12,10 @@
  * not "sold out" either: nothing was ever for sale.
  */
 
+import { sessionOnSale } from '@eticketsgo/web-kit';
+
 type Stock = { available: number };
-type Show = { startsAt: string; ticketTypes: Stock[] };
+type Show = { startsAt: string; salesCloseAt?: string; ticketTypes: Stock[] };
 
 /** True when the show has ticket types and every one of them is out of stock. */
 export function showIsSoldOut(show: { ticketTypes: Stock[] } | undefined): boolean {
@@ -23,10 +25,11 @@ export function showIsSoldOut(show: { ticketTypes: Stock[] } | undefined): boole
 }
 
 /**
- * True when every date that has not started is sold out, so a different date will not help.
- * Dates that have started are not for sale and are ignored.
+ * True when every date still on sale is sold out, so a different date will not help. Dates
+ * whose sales have closed (at the start, or later for an event that sells while it runs) are
+ * not for sale and are ignored.
  */
 export function eventIsSoldOut(shows: Show[], now: number = Date.now()): boolean {
-  const upcoming = shows.filter((show) => new Date(show.startsAt).getTime() > now);
+  const upcoming = shows.filter((show) => sessionOnSale(show, now));
   return upcoming.length > 0 && upcoming.every((show) => showIsSoldOut(show));
 }

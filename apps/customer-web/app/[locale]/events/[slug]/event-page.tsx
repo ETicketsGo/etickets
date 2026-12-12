@@ -19,6 +19,8 @@ import {
   brandButtonClasses,
   eventImageSource,
   publishedDetail,
+  sessionOnSale,
+  sessionRunningOnSale,
   showDurationMinutes,
   useToast,
   errorMessage,
@@ -219,11 +221,16 @@ export function EventDetailPage() {
   const session = useMemo(
     () =>
       event?.sessions.find((s) => s.id === sessionId) ??
-      event?.sessions.find((s) => new Date(s.startsAt).getTime() > Date.now()),
+      event?.sessions.find((s) => sessionOnSale(s)),
     [event, sessionId],
   );
-  // Whichever way a session came to be selected, one that has started is not for sale.
-  const sessionStarted = session ? new Date(session.startsAt).getTime() <= Date.now() : false;
+  /*
+    Whichever way a session came to be selected, one whose sales have closed is not for sale.
+    That is its start, unless the event keeps selling while it runs: then the API's
+    `salesCloseAt` says until when, and a running session stays on offer ("on now").
+  */
+  const salesClosed = session ? !sessionOnSale(session) : false;
+  const sessionOnNow = session ? sessionRunningOnSale(session) : false;
   const zoneTicketTypes = (session?.ticketTypes ?? []).filter(
     (ticketType) => ticketType.inventoryKind === 'ZONE',
   );
@@ -316,7 +323,7 @@ export function EventDetailPage() {
     // A free event has no fees to quote, and a seated one is priced on the seat map.
     enabled:
       Boolean(session) &&
-      !sessionStarted &&
+      !salesClosed &&
       (!session?.seatBased ||
         quoteItems.every((item) =>
           zoneTicketTypes.some((ticketType) => ticketType.id === item.ticketTypeId),
@@ -394,12 +401,7 @@ export function EventDetailPage() {
         qty: Record<string, number>;
       } | null;
       // Never restores a selection whose session has started since it was saved.
-      if (
-        saved &&
-        event.sessions.some(
-          (s) => s.id === saved.sessionId && new Date(s.startsAt).getTime() > Date.now(),
-        )
-      ) {
+      if (saved && event.sessions.some((s) => s.id === saved.sessionId && sessionOnSale(s))) {
         setSessionId(saved.sessionId);
         setQty(saved.qty);
       }
@@ -421,7 +423,7 @@ export function EventDetailPage() {
 
   const book = useMutation({
     mutationFn: async () => {
-      if (!session || sessionStarted) throw new Error('No session selected');
+      if (!session || salesClosed) throw new Error('No session selected');
       const order = {
         eventSessionId: session.id,
         // Only sent when the buyer chose it. The server refuses CASH unless the organizer
@@ -653,7 +655,8 @@ export function EventDetailPage() {
     : cheapest
       ? money(cheapest.priceMinor, cheapest.currency)
       : null;
-  const futureSessions = event.sessions.filter((s) => new Date(s.startsAt).getTime() > Date.now());
+  // Dates still on sale: to come, or running for an event that sells while it runs.
+  const futureSessions = event.sessions.filter((s) => sessionOnSale(s));
   const supportEmail = publishedDetail(BUSINESS_DETAILS.supportEmail);
   const minutes = session ? showDurationMinutes(session.startsAt, session.endsAt) : null;
   const duration = minutes ? durationText(minutes) : null;
@@ -1371,8 +1374,10 @@ export function EventDetailPage() {
                         )
                         .map((s, i) => {
                           const active = session?.id === s.id;
-                          // Only from a page left open past the start: the API no longer sends these.
-                          const started = new Date(s.startsAt).getTime() <= Date.now();
+                          // Only from a page left open past the close: the API no longer sends these.
+                          const started = !sessionOnSale(s);
+                          // Running, and its event keeps selling until `salesCloseAt`.
+                          const onNow = sessionRunningOnSale(s);
                           const cancelled = s.status === 'CANCELLED';
                           const soldOut =
                             !s.seatBased &&
@@ -1388,7 +1393,12 @@ export function EventDetailPage() {
                               ? sf('event.sessionStarted')
                               : soldOut
                                 ? tx('state.soldOut')
-                                : sf('event.sessionAvailable');
+                                : onNow
+                                  ? sf('event.sessionOnNow', {
+                                      start: when.time,
+                                      close: venueWhen(s.salesCloseAt ?? s.startsAt, zone).time,
+                                    })
+                                  : sf('event.sessionAvailable');
                           return (
                             <li key={s.id}>
                               <label
@@ -1442,6 +1452,32 @@ export function EventDetailPage() {
                   </p>
                 ) : null}
 
+                {/*
+                  A running session of an event that keeps selling while it runs: say so, and
+                  that a ticket bought now cannot be cancelled for a refund, before anybody
+                  pays. Refunds close at the start whatever the organizer's cut-off.
+                */}
+                {session && sessionOnNow && !dateSoldOut ? (
+                  <div
+                    role="status"
+                    data-testid="event-on-now"
+                    className="mt-5 bg-brand-sunken px-4 py-3"
+                  >
+                    <p className="text-brand-ui font-semibold text-brand-ink">
+                      {sf('event.sessionOnNow', {
+                        start: venueWhen(session.startsAt, sessionZone(session, event)).time,
+                        close: venueWhen(
+                          session.salesCloseAt ?? session.startsAt,
+                          sessionZone(session, event),
+                        ).time,
+                      })}
+                    </p>
+                    <p className="mt-1 text-brand-meta text-brand-ink-2">
+                      {sf('event.startedNoRefund')}
+                    </p>
+                  </div>
+                ) : null}
+
                 {paidNotOnSale && !dateSoldOut && (
                   <div
                     role="status"
@@ -1486,7 +1522,7 @@ export function EventDetailPage() {
                 can differ, one in a seated theatre and one in a standing room.
               */}
                 {session?.seatBased ? (
-                  sessionStarted ? null : (
+                  salesClosed ? null : (
                     <div className="mt-5 space-y-5">
                       {hasReservedTickets && (
                         <>
@@ -1734,7 +1770,7 @@ export function EventDetailPage() {
                           className="w-full uppercase tracking-caps"
                           aria-busy={(book.isPending && !payWithCash) || undefined}
                           disabled={
-                            totalQty === 0 || book.isPending || sessionStarted || blockedByPayments
+                            totalQty === 0 || book.isPending || salesClosed || blockedByPayments
                           }
                           onClick={() => startBooking(false)}
                         >
@@ -1756,7 +1792,7 @@ export function EventDetailPage() {
                           size="lg"
                           className="mt-3 w-full"
                           aria-busy={(book.isPending && payWithCash) || undefined}
-                          disabled={totalQty === 0 || book.isPending || sessionStarted}
+                          disabled={totalQty === 0 || book.isPending || salesClosed}
                           onClick={() => startBooking(true)}
                         >
                           {b('payAtVenue')}
@@ -1768,7 +1804,7 @@ export function EventDetailPage() {
                     )}
                   </>
                 )}
-                {terms.hasTerms && !sessionStarted && <TermsAgreeNote onOpen={terms.open} />}
+                {terms.hasTerms && !salesClosed && <TermsAgreeNote onOpen={terms.open} />}
               </section>
             )}
           </div>
@@ -1779,7 +1815,7 @@ export function EventDetailPage() {
         mode={
           event.ended
             ? 'hidden'
-            : !session?.seatBased && !sessionStarted && !dateSoldOut && totalQty > 0
+            : !session?.seatBased && !salesClosed && !dateSoldOut && totalQty > 0
               ? 'continue'
               : !eventSoldOut && futureSessions.length > 0
                 ? 'jump'

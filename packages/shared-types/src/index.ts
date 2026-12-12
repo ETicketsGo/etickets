@@ -57,3 +57,4 @@ export * from './entitlements';
 export * from './organizer-contact';
 export * from './bank-ownership';
 export * from './payment-outcome';
+export * from './sales-window';
