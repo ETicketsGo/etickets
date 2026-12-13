@@ -87,3 +87,17 @@ describe('personal data never reaches the error log', () => {
     expect(line).toContain('payment_failed');
   });
 });
+
+describe('second-factor material never reaches the error log', () => {
+  it('redacts recovery codes, TOTP secrets and challenge tokens, keeping the error code', () => {
+    const line = describeThrown({
+      code: 'MFA_INVALID_CODE',
+      recoveryCodes: ['abcd-efgh-1234', 'ijkl-mnop-5678'],
+      totpSecret: 'JBSWY3DPEHPK3PXP',
+      otpauthUri: 'otpauth://totp/ETicketsGo:a?secret=JBSWY3DPEHPK3PXP',
+      challengeToken: 'challenge-0000',
+    });
+    expect(line).not.toMatch(/abcd-efgh|ijkl-mnop|JBSWY3DPEHPK3PXP|challenge-0000/);
+    expect(line).toContain('MFA_INVALID_CODE');
+  });
+});
