@@ -25,6 +25,10 @@ export interface FinanceOverviewCurrency {
   discountMinor: number;
   buyerFeesMinor: number;
   organizerFeesMinor: number;
+  /** ETicketsGo's booking fees, whoever paid them. Platform income. */
+  bookingFeesMinor: number;
+  /** Payment processing, passed through to Razorpay / Stripe. Never platform income. */
+  paymentFeesMinor: number;
   taxMinor: number;
   collectedMinor: number;
   capturedPayments: number;
@@ -85,6 +89,8 @@ export class FinanceOverviewService {
           discountMinor: true,
           customerFeeMinor: true,
           organizerFeeMinor: true,
+          bookingFeeMinor: true,
+          paymentFeeMinor: true,
           taxMinor: true,
         },
       }),
@@ -137,6 +143,8 @@ export class FinanceOverviewService {
       discountMinor: 0,
       buyerFeesMinor: 0,
       organizerFeesMinor: 0,
+      bookingFeesMinor: 0,
+      paymentFeesMinor: 0,
       taxMinor: 0,
       collectedMinor: 0,
       capturedPayments: 0,
@@ -173,6 +181,8 @@ export class FinanceOverviewService {
       c.discountMinor += s.discountMinor ?? 0;
       c.buyerFeesMinor += s.customerFeeMinor ?? 0;
       c.organizerFeesMinor += s.organizerFeeMinor ?? 0;
+      c.bookingFeesMinor += s.bookingFeeMinor ?? 0;
+      c.paymentFeesMinor += s.paymentFeeMinor ?? 0;
       c.taxMinor += s.taxMinor ?? 0;
       orgRow(b.organizationId, b.currency).earned +=
         (s.subtotalMinor ?? 0) - (s.discountMinor ?? 0) - (s.organizerFeeMinor ?? 0);

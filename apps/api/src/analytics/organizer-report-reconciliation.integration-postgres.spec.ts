@@ -120,6 +120,33 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     await refund(multi.id, 10_300, 300, 'PARTIALLY_REFUNDED');
     // A coupon sale, no refund.
     await saleWithFees(w.a2, { subtotalMinor: 15_000, discountMinor: 1_500 });
+    // A coupon sale refunded in full: Rs 100 ticket, Rs 10 coupon, Rs 90 back. Nets to zero.
+    const coupon = await saleWithFees(w.a2, { subtotalMinor: 10_000, discountMinor: 1_000 });
+    await refund(coupon.id, 9_000, 0, 'REFUNDED');
+    /*
+      A refund asked for two days ago and completed now. Payouts date refunds by updatedAt, so
+      this belongs to the range; dated by createdAt it fell outside it.
+    */
+    const late = await saleWithFees(w.a1, { subtotalMinor: 12_000 });
+    await db.refund.create({
+      data: {
+        bookingId: late.id,
+        organizationId: w.orgA,
+        amountMinor: 12_000,
+        status: 'COMPLETED',
+        reason: 'pr1-report-itest',
+        createdAt: new Date(Date.now() - 2 * 86_400_000),
+      },
+    });
+    await db.booking.update({ where: { id: late.id }, data: { status: 'REFUNDED' } });
+    // Cash at the counter: never paid out, so beside the figures. One kept, one handed back.
+    const kept = await sell(db, w, w.orgA, w.a1, { subtotalMinor: 7_000 }, { payment: false });
+    await db.booking.update({ where: { id: kept.id }, data: { paymentMethod: 'CASH' } });
+    const returned = await sell(db, w, w.orgA, w.a1, { subtotalMinor: 4_000 }, { payment: false });
+    await db.booking.update({
+      where: { id: returned.id },
+      data: { paymentMethod: 'CASH', status: 'CANCELLED', cashReturnedAt: new Date() },
+    });
     // Another organization's sale and refund must not leak in.
     const other = await sell(db, w, w.orgB, w.b1, { subtotalMinor: 44_000 });
     await db.refund.create({
@@ -138,8 +165,11 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     await db?.$disconnect();
   });
 
-  // gross 74 900 - discount 1 500 - organizer fee 600 - ticket refunds (9 900 + 5 000 + 20 000).
-  const EXPECTED_NET = 74_900 - 1_500 - 600 - 34_900;
+  /*
+    Online gross 96 900 (9 900 + 20 000 + 30 000 + 15 000 + 10 000 + 12 000), discounts 2 500,
+    organizer fee 600, ticket refunds 55 900 (9 900 + 5 000 + 10 000 + 10 000 + 9 000 + 12 000).
+  */
+  const EXPECTED_NET = 96_900 - 2_500 - 600 - 55_900;
 
   it('By organizer: net, refund split and fees, by hand', async () => {
     if (!guard()) return;
@@ -147,23 +177,26 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     const row = organizers.find((o) => o.organizationId === world!.orgA && o.currency === 'INR');
 
     expect(row).toMatchObject({
-      grossMinor: 74_900,
-      discountMinor: 1_500,
+      grossMinor: 96_900,
+      discountMinor: 2_500,
       organizerFeeMinor: 600,
       bookingFeesMinor: 198 + 900,
       paymentFeesMinor: 0,
-      ticketRefundsMinor: 34_900,
-      feeRefundsMinor: 198 + 300,
-      refundedToBuyersMinor: 10_098 + 5_000 + 10_000 + 10_300,
+      ticketRefundsMinor: 55_900,
+      feesGivenBackMinor: 198 + 300,
+      taxGivenBackMinor: 0,
+      refundedToBuyersMinor: 10_098 + 5_000 + 10_000 + 10_300 + 9_000 + 12_000,
       netMinor: EXPECTED_NET,
-      bookings: 4,
+      bookings: 6,
+      cashCollectedMinor: 7_000,
+      cashBookings: 1,
     });
   });
 
   it('By organizer net equals calculateCurrencySettlement over the same rows', async () => {
     if (!guard()) return;
     const bookings = await db!.booking.findMany({
-      where: { organizationId: world!.orgA, confirmedAt: { not: null } },
+      where: { organizationId: world!.orgA, confirmedAt: { not: null }, paymentMethod: 'ONLINE' },
     });
     const refunds = await db!.refund.findMany({
       where: { organizationId: world!.orgA, status: 'COMPLETED' },
@@ -203,9 +236,12 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     const { markets } = await reports.marketRevenue(from, new Date(Date.now() + 60_000));
     const india = markets.find((m) => m.code === 'IN' && m.currency === 'INR')!;
 
-    expect(india.netMinor).toBe(india.grossMinor - india.ticketRefundsMinor);
-    expect(india.refundedToBuyersMinor).toBe(india.ticketRefundsMinor + india.feeRefundsMinor);
+    expect(india.netMinor).toBe(india.grossMinor - india.discountMinor - india.ticketRefundsMinor);
+    expect(india.refundedToBuyersMinor).toBe(
+      india.ticketRefundsMinor + india.feesGivenBackMinor + india.taxGivenBackMinor,
+    );
     // At least this world's fees returned are in the fee part, never in the ticket part.
-    expect(india.feeRefundsMinor).toBeGreaterThanOrEqual(198 + 300);
+    expect(india.feesGivenBackMinor).toBeGreaterThanOrEqual(198 + 300);
+    expect(india.cashCollectedMinor).toBeGreaterThanOrEqual(7_000);
   });
 });

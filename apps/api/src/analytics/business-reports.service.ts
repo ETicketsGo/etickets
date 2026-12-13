@@ -75,16 +75,36 @@ export { toCsv };
  * Razorpay or Stripe charge, passed through. Shown together under "Platform fees" they read as
  * platform income, which processing never is.
  *
- *   netMinor = grossMinor - ticketRefundsMinor
+ * Online sales only, like a payout. Cash taken at the counter or at the venue never reached the
+ * platform and is never paid out, so it is reported beside the online figures
+ * (`cashCollectedMinor`), never inside them. A cash booking cancelled with its cash handed back
+ * (`cashReturnedAt`) is not counted at all: no `Refund` row is written for it.
+ *
+ *   netMinor = grossMinor - discountMinor - ticketRefundsMinor
+ *
+ * Gross is the ticket price before a coupon; a refund returns what was paid after it. Leaving
+ * the discount in net made a fully refunded Rs 1,000 ticket with a Rs 100 coupon show +Rs 100.
  */
 export interface SalesFigures extends RefundSplit {
+  /** Online ticket face value, before coupons. Fees not included. */
   grossMinor: number;
-  /** ETicketsGo's booking fee, paid by the buyer on top of the ticket price. */
+  /** Coupon discounts on those sales. */
+  discountMinor: number;
+  /** ETicketsGo's booking fee, whoever paid it (see `organizerFeeMinor`). */
   bookingFeesMinor: number;
   /** Payment processing (Razorpay / Stripe), passed through. Never platform income. */
   paymentFeesMinor: number;
+  /**
+   * The part of the two fees above the ORGANIZER paid (fee mode ORGANIZER_PAYS or SHARED). The
+   * fee columns hold the whole fee whatever the mode, so "paid by buyers" would not be true.
+   */
+  organizerFeeMinor: number;
   netMinor: number;
+  /** Online bookings. */
   bookings: number;
+  /** Cash collected at the counter or venue: never paid out by the platform. */
+  cashCollectedMinor: number;
+  cashBookings: number;
 }
 
 export interface DailyRevenuePoint extends SalesFigures {
@@ -93,41 +113,151 @@ export interface DailyRevenuePoint extends SalesFigures {
 
 const emptySales = (): SalesFigures => ({
   grossMinor: 0,
+  discountMinor: 0,
   bookingFeesMinor: 0,
   paymentFeesMinor: 0,
+  organizerFeeMinor: 0,
   ...emptyRefundSplit(),
   netMinor: 0,
   bookings: 0,
+  cashCollectedMinor: 0,
+  cashBookings: 0,
 });
 
+/** The keys of `SalesFigures` that are summed; `netMinor` is derived (`withNet`). */
+const SUMMED_SALES_KEYS = [
+  'grossMinor',
+  'discountMinor',
+  'bookingFeesMinor',
+  'paymentFeesMinor',
+  'organizerFeeMinor',
+  'ticketRefundsMinor',
+  'feesGivenBackMinor',
+  'taxGivenBackMinor',
+  'refundedToBuyersMinor',
+  'bookings',
+  'cashCollectedMinor',
+  'cashBookings',
+] as const;
+
+function addSales(into: SalesFigures, from: SalesFigures): void {
+  for (const k of SUMMED_SALES_KEYS) into[k] += from[k];
+}
+
 /**
- * The money columns every sales CSV carries, in the page's order. Fees and refunds are two
- * columns each for the reason they are two figures on screen (`SalesFigures`).
+ * One grouped booking row from the report SQL: online sums and cash sums side by side (FILTER
+ * clauses), with cancelled-and-returned cash bookings already left out by `SALES_BOOKINGS`.
+ */
+interface SalesSqlRow {
+  gross: bigint | null;
+  discount: bigint | null;
+  bookingfee: bigint | null;
+  paymentfee: bigint | null;
+  organizerfee: bigint | null;
+  bookings: bigint | null;
+  cash: bigint | null;
+  cashbookings: bigint | null;
+}
+
+function addSalesRow(into: SalesFigures, r: SalesSqlRow): void {
+  into.grossMinor += Number(r.gross ?? 0);
+  into.discountMinor += Number(r.discount ?? 0);
+  into.bookingFeesMinor += Number(r.bookingfee ?? 0);
+  into.paymentFeesMinor += Number(r.paymentfee ?? 0);
+  into.organizerFeeMinor += Number(r.organizerfee ?? 0);
+  into.bookings += Number(r.bookings ?? 0);
+  into.cashCollectedMinor += Number(r.cash ?? 0);
+  into.cashBookings += Number(r.cashbookings ?? 0);
+}
+
+/*
+  The booking columns every sales query selects, written once. Online money in the FILTERed sums,
+  cash beside it. Postgres compares the enum column to a text literal, as `organizerDeductions`
+  in AnalyticsService does.
+*/
+const SALES_COLUMNS = Prisma.sql`
+  COALESCE(SUM(b."subtotalMinor") FILTER (WHERE b."paymentMethod" = 'ONLINE'), 0)::bigint AS gross,
+  COALESCE(SUM(b."discountMinor") FILTER (WHERE b."paymentMethod" = 'ONLINE'), 0)::bigint AS discount,
+  COALESCE(SUM(b."bookingFeeMinor") FILTER (WHERE b."paymentMethod" = 'ONLINE'), 0)::bigint AS bookingfee,
+  COALESCE(SUM(b."paymentFeeMinor") FILTER (WHERE b."paymentMethod" = 'ONLINE'), 0)::bigint AS paymentfee,
+  COALESCE(SUM(b."organizerFeeMinor") FILTER (WHERE b."paymentMethod" = 'ONLINE'), 0)::bigint AS organizerfee,
+  COUNT(*) FILTER (WHERE b."paymentMethod" = 'ONLINE')::bigint AS bookings,
+  COALESCE(SUM(b."totalMinor") FILTER (WHERE b."paymentMethod" = 'CASH'), 0)::bigint AS cash,
+  COUNT(*) FILTER (WHERE b."paymentMethod" = 'CASH')::bigint AS cashbookings
+`;
+
+/** Confirmed in the range, less cash bookings cancelled with the cash handed back. */
+function salesBookings(from: Date, to: Date): Prisma.Sql {
+  return Prisma.sql`
+    b."confirmedAt" IS NOT NULL AND b."confirmedAt" >= ${from} AND b."confirmedAt" <= ${to}
+    AND NOT (b."paymentMethod" = 'CASH' AND b."status" = 'CANCELLED' AND b."cashReturnedAt" IS NOT NULL)
+  `;
+}
+
+/**
+ * The refunds a sales report counts: COMPLETED refunds of ONLINE bookings, dated by `updatedAt`.
+ *
+ * The same population and date basis as the payout ledger's refund windows. `Refund` has no
+ * completed-at column; the ledger reads `updatedAt` (the last change, which for a completed refund
+ * is its completion). `createdAt` is when the refund was asked for, which can be another month.
+ */
+function reportRefunds(from: Date, to: Date): Prisma.Sql {
+  return Prisma.sql`
+    r."status" = 'COMPLETED' AND b."paymentMethod" = 'ONLINE'
+    AND r."updatedAt" >= ${from} AND r."updatedAt" <= ${to}
+  `;
+}
+
+const REFUND_COLUMNS = Prisma.sql`
+  r."amountMinor"::bigint AS amount,
+  r."taxAddedMinor"::bigint AS taxadded,
+  r."platformFeeRefundedMinor"::bigint AS feesreturned,
+  COUNT(*)::bigint AS refunds
+`;
+
+/**
+ * The money columns every sales CSV carries, in the page's order. Fees and refunds are separate
+ * columns for the reason they are separate figures on screen (`SalesFigures`).
  */
 const SALES_CSV_HEADERS = [
   'grossMinor',
+  'discountMinor',
   'bookingFeesMinor',
   'paymentProcessingMinor',
+  'organizerPaidFeesMinor',
   'ticketRefundsMinor',
-  'feeRefundsMinor',
+  'feesGivenBackMinor',
+  'taxGivenBackMinor',
   'refundedToBuyersMinor',
   'netMinor',
+  'bookings',
+  'cashCollectedNotPaidOutMinor',
+  'cashBookings',
 ] as const;
 function salesCsvCells(f: SalesFigures): number[] {
   return [
     f.grossMinor,
+    f.discountMinor,
     f.bookingFeesMinor,
     f.paymentFeesMinor,
+    f.organizerFeeMinor,
     f.ticketRefundsMinor,
-    f.feeRefundsMinor,
+    f.feesGivenBackMinor,
+    f.taxGivenBackMinor,
     f.refundedToBuyersMinor,
     f.netMinor,
+    f.bookings,
+    f.cashCollectedMinor,
+    f.cashBookings,
   ];
 }
 
 /** Net is computed in one place so no report can drift to a different rule. */
 function withNet<T extends SalesFigures>(figures: T): T {
-  return { ...figures, netMinor: figures.grossMinor - figures.ticketRefundsMinor };
+  return {
+    ...figures,
+    netMinor: figures.grossMinor - figures.discountMinor - figures.ticketRefundsMinor,
+  };
 }
 
 /**
@@ -205,34 +335,28 @@ export interface MarketRevenueReport {
 /**
  * One organization's sales in one currency, with net stated as a payout would settle it.
  *
- * The money is `calculateCurrencySettlement` run over the organization's bookings and completed
- * refunds in the range - the function the payout ledger uses - so this row and a payout over the
- * same rows cannot disagree:
+ * The money is `calculateCurrencySettlement` - the payout ledger's own arithmetic - run over the
+ * organization's ONLINE bookings confirmed in the range and its completed refunds dated in the
+ * range (by `updatedAt`, the ledger's basis):
  *
  *   netMinor = grossMinor - discountMinor - organizerFeeMinor - ticketRefundsMinor
  *
- * `ticketRefundsMinor` is the organizer's share of the refunds (`organizerShareOfRefund`); the
- * fees a cancellation returned are in `feeRefundsMinor` and never come off the organizer.
+ * This is settlement arithmetic over the range, not a payout forecast: which bookings a payout
+ * takes (hold period, events a provider transfer claimed, events not yet completed, revenue
+ * already paid) is not modelled. `ticketRefundsMinor` is `organizerShareOfRefund`; fees and added
+ * tax a cancellation returned are reported apart and never come off the organizer. Cash is
+ * beside it in `cashCollectedMinor` and never in net.
  */
-export interface OrganizerRevenueRow extends RefundSplit {
+export interface OrganizerRevenueRow extends SalesFigures {
   organizationId: string;
   organizationName: string;
   /**
    * The organization's public contact email, so two organizations with the same name can be
-   * told apart. Names are not unique (see the report on "The Chaos Club").
+   * told apart. Names are not unique.
    */
   organizationContactEmail: string | null;
   /** An organization selling in two currencies appears once per currency. */
   currency: string;
-  grossMinor: number;
-  /** Coupon discounts: they come out of the organizer's ticket revenue. */
-  discountMinor: number;
-  /** The fee the organizer bears (absorb-fees mode). Deducted, as a payout deducts it. */
-  organizerFeeMinor: number;
-  bookingFeesMinor: number;
-  paymentFeesMinor: number;
-  netMinor: number;
-  bookings: number;
 }
 
 export interface SettlementOrgRow {
@@ -311,7 +435,10 @@ export interface CurrencyTaxReport {
   bookingFeesMinor: number;
   /** Payment processing on those bookings, passed through to Razorpay / Stripe. */
   paymentFeesMinor: number;
-  /** Ticket sales plus both fees: what buyers paid, before refunds. */
+  /**
+   * Ticket sales plus both fees charged, before refunds. NOT what buyers paid: where the
+   * organizer absorbed fees, part of the fees was paid by the organizer.
+   */
   taxableBaseMinor: number;
 }
 
@@ -382,37 +509,22 @@ export class BusinessReportsService {
       the days cannot disagree. Refunds are read with the three amounts that decide whose money
       they returned (see `ReportRefundRow`) and split by `organizerShareOfRefund`.
     */
-    const [grossByDay, refundByDay] = await Promise.all([
-      this.prisma.$queryRaw<
-        {
-          day: Date;
-          currency: string;
-          gross: bigint;
-          bookingfee: bigint;
-          paymentfee: bigint;
-          bookings: bigint;
-        }[]
-      >`
-        SELECT date_trunc('day', "confirmedAt") AS day,
-               "currency" AS currency,
-               SUM("subtotalMinor")::bigint AS gross,
-               SUM("bookingFeeMinor")::bigint AS bookingfee,
-               SUM("paymentFeeMinor")::bigint AS paymentfee,
-               COUNT(*)::bigint AS bookings
-        FROM "Booking"
-        WHERE "confirmedAt" IS NOT NULL AND "confirmedAt" >= ${from} AND "confirmedAt" <= ${to}
+    const [salesByDay, refundByDay] = await Promise.all([
+      this.prisma.$queryRaw<({ day: Date; currency: string } & SalesSqlRow)[]>`
+        SELECT date_trunc('day', b."confirmedAt") AS day,
+               b."currency" AS currency,
+               ${SALES_COLUMNS}
+        FROM "Booking" b
+        WHERE ${salesBookings(from, to)}
         GROUP BY 1, 2 ORDER BY 1 ASC
       `,
       this.prisma.$queryRaw<({ day: Date; currency: string } & ReportRefundRow)[]>`
-        SELECT date_trunc('day', r."createdAt") AS day,
+        SELECT date_trunc('day', r."updatedAt") AS day,
                b."currency" AS currency,
-               r."amountMinor"::bigint AS amount,
-               r."taxAddedMinor"::bigint AS taxadded,
-               r."platformFeeRefundedMinor"::bigint AS feesreturned,
-               COUNT(*)::bigint AS refunds
+               ${REFUND_COLUMNS}
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
-        WHERE r."status" = 'COMPLETED' AND r."createdAt" >= ${from} AND r."createdAt" <= ${to}
+        WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2, 3, 4, 5 ORDER BY 1 ASC
       `,
     ]);
@@ -424,28 +536,14 @@ export class BusinessReportsService {
       return blockFor(days, key, () => ({ day: key, ...emptySales() }));
     };
 
-    for (const r of grossByDay) {
-      const p = point(r.currency, dayKey(r.day));
-      p.grossMinor += Number(r.gross);
-      p.bookingFeesMinor += Number(r.bookingfee);
-      p.paymentFeesMinor += Number(r.paymentfee);
-      p.bookings += Number(r.bookings);
-    }
+    for (const r of salesByDay) addSalesRow(point(r.currency, dayKey(r.day)), r);
     // A currency with refunds but no sales in the window still gets a block: money moved.
     for (const r of refundByDay) addRefund(point(r.currency, dayKey(r.day)), r);
 
     const reports: CurrencyRevenueReport[] = [...byCurrency.entries()].map(([currency, days]) => {
       const series = [...days.values()].sort((a, b) => a.day.localeCompare(b.day)).map(withNet);
       const totals = emptySales();
-      for (const p of series) {
-        totals.grossMinor += p.grossMinor;
-        totals.bookingFeesMinor += p.bookingFeesMinor;
-        totals.paymentFeesMinor += p.paymentFeesMinor;
-        totals.ticketRefundsMinor += p.ticketRefundsMinor;
-        totals.feeRefundsMinor += p.feeRefundsMinor;
-        totals.refundedToBuyersMinor += p.refundedToBuyersMinor;
-        totals.bookings += p.bookings;
-      }
+      for (const p of series) addSales(totals, p);
       return { currency, totals: withNet(totals), series };
     });
 
@@ -461,7 +559,7 @@ export class BusinessReportsService {
   // ─────────────────────── 2. Organizer revenue (Top Organizers) ───────────────────────
 
   async organizerRevenue(from: Date, to: Date, limit?: number) {
-    const [grouped, refundGroups] = await Promise.all([
+    const [salesRows, refundGroups] = await Promise.all([
       /*
         Grouped by organization AND currency.
 
@@ -470,112 +568,87 @@ export class BusinessReportsService {
         rupee and a dollar is not a quantity, and a "Top Organizers" table ordered on it ranks
         by an accident of exchange rates nobody applied.
       */
-      this.prisma.booking.groupBy({
-        by: ['organizationId', 'currency'],
-        where: { confirmedAt: { gte: from, lte: to } },
-        _sum: {
-          subtotalMinor: true,
-          discountMinor: true,
-          organizerFeeMinor: true,
-          bookingFeeMinor: true,
-          paymentFeeMinor: true,
-        },
-        _count: { _all: true },
-      }),
+      this.prisma.$queryRaw<({ organizationid: string; currency: string } & SalesSqlRow)[]>`
+        SELECT b."organizationId" AS organizationid,
+               b."currency" AS currency,
+               ${SALES_COLUMNS}
+        FROM "Booking" b
+        WHERE ${salesBookings(from, to)}
+        GROUP BY 1, 2
+      `,
       // Refunds carry no currency of their own; the booking they returned money from does.
       this.prisma.$queryRaw<({ organizationid: string; currency: string } & ReportRefundRow)[]>`
         SELECT r."organizationId" AS organizationid,
                b."currency" AS currency,
-               r."amountMinor"::bigint AS amount,
-               r."taxAddedMinor"::bigint AS taxadded,
-               r."platformFeeRefundedMinor"::bigint AS feesreturned,
-               COUNT(*)::bigint AS refunds
+               ${REFUND_COLUMNS}
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
-        WHERE r."status" = 'COMPLETED' AND r."createdAt" >= ${from} AND r."createdAt" <= ${to}
+        WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2, 3, 4, 5
       `,
     ]);
 
     const key = (organizationId: string, currency: string) => `${organizationId}|${currency}`;
-    const refundsByOrg = new Map<string, ReportRefundRow[]>();
-    for (const g of refundGroups) {
-      blockFor(refundsByOrg, key(g.organizationid, g.currency), () => []).push(g);
-    }
     /*
-      An organization whose only activity in the range is a refund (the sale was earlier) still
-      gets a row: money moved, and a payout over the same rows would claw it back.
+      Sales and refunds folded per organization and currency. An organization whose only activity
+      in the range is a refund (the sale was earlier) still gets a row: money moved, and a payout
+      over the same rows would claw it back.
     */
-    type MoneyColumn =
-      | 'subtotalMinor'
-      | 'discountMinor'
-      | 'organizerFeeMinor'
-      | 'bookingFeeMinor'
-      | 'paymentFeeMinor';
-    type Row = {
-      organizationId: string;
-      currency: string;
-      _sum: Partial<Record<MoneyColumn, number | null>>;
-      _count: { _all: number };
-    };
-    const sold = new Set(grouped.map((g) => key(g.organizationId, g.currency)));
-    const refundOnly = new Map<string, Row>();
-    for (const g of refundGroups) {
-      const k = key(g.organizationid, g.currency);
-      if (sold.has(k)) continue;
-      refundOnly.set(k, {
-        organizationId: g.organizationid,
-        currency: g.currency,
-        _sum: {},
-        _count: { _all: 0 },
-      });
+    const groups = new Map<
+      string,
+      { organizationId: string; currency: string; sales: SalesFigures; refunds: ReportRefundRow[] }
+    >();
+    const group = (organizationId: string, currency: string) =>
+      blockFor(groups, key(organizationId, currency), () => ({
+        organizationId,
+        currency,
+        sales: emptySales(),
+        refunds: [],
+      }));
+    for (const r of salesRows) addSalesRow(group(r.organizationid, r.currency).sales, r);
+    for (const r of refundGroups) {
+      const g = group(r.organizationid, r.currency);
+      g.refunds.push(r);
+      addRefund(g.sales, r);
     }
-    const rows: Row[] = [...grouped, ...refundOnly.values()];
+
     const orgs = await this.prisma.organization.findMany({
-      where: { id: { in: [...new Set(rows.map((g) => g.organizationId))] } },
+      where: { id: { in: [...new Set([...groups.values()].map((g) => g.organizationId))] } },
       select: { id: true, name: true, contactEmail: true },
     });
     const orgById = new Map(orgs.map((o) => [o.id, o]));
 
-    let organizers: OrganizerRevenueRow[] = rows.map((g) => {
-      const refunds = refundsByOrg.get(key(g.organizationId, g.currency)) ?? [];
+    let organizers: OrganizerRevenueRow[] = [...groups.values()].map((g) => {
+      const f = g.sales;
       /*
-        The payout ledger's own arithmetic, over this organization's rows in the range. Not a
-        copy of it: a report that re-derives settlement math is how the report and the payout
-        came to disagree by the fees a cancellation returned.
+        The payout ledger's own arithmetic over this organization's online rows in the range. Not
+        a copy of it: a report that re-derives settlement math is how the report and the payout
+        came to disagree by the fees a cancellation returned. WHICH rows a payout takes (hold
+        period, events a provider transfer claimed, events not yet completed) is not modelled.
       */
       const [settled] = calculateCurrencySettlement({
         revenue: [
           {
             currency: g.currency,
-            subtotalMinor: g._sum.subtotalMinor ?? 0,
-            discountMinor: g._sum.discountMinor ?? 0,
-            bookingFeeMinor: g._sum.bookingFeeMinor ?? 0,
-            paymentFeeMinor: g._sum.paymentFeeMinor ?? 0,
-            organizerFeeMinor: g._sum.organizerFeeMinor ?? 0,
+            subtotalMinor: f.grossMinor,
+            discountMinor: f.discountMinor,
+            bookingFeeMinor: f.bookingFeesMinor,
+            paymentFeeMinor: f.paymentFeesMinor,
+            organizerFeeMinor: f.organizerFeeMinor,
           },
         ],
-        refunds: refunds.map((r) => toSettlementRefundRow(g.currency, r)),
+        refunds: g.refunds.map((r) => toSettlementRefundRow(g.currency, r)),
       });
-      const split = emptyRefundSplit();
-      for (const r of refunds) addRefund(split, r);
       const org = orgById.get(g.organizationId);
       return {
+        ...f,
         organizationId: g.organizationId,
         organizationName: org?.name ?? g.organizationId,
         organizationContactEmail: org?.contactEmail ?? null,
         currency: g.currency,
-        grossMinor: settled.gross,
-        discountMinor: settled.discount,
-        organizerFeeMinor: settled.organizerFee,
-        bookingFeesMinor: settled.bookingFee,
-        paymentFeesMinor: settled.paymentFee,
-        // The calculator's refund IS the organizer share; the split adds what went to buyers.
+        // The calculator's refund IS the organizer share (`organizerShareOfRefund`).
         ticketRefundsMinor: settled.refund,
-        feeRefundsMinor: split.refundedToBuyersMinor - settled.refund,
-        refundedToBuyersMinor: split.refundedToBuyersMinor,
         netMinor: settled.net,
-        bookings: g._count._all,
       };
     });
     /*
@@ -665,45 +738,33 @@ export class BusinessReportsService {
   async marketRevenue(from: Date, to: Date): Promise<MarketRevenueReport> {
     const [sales, refunds] = await Promise.all([
       this.prisma.$queryRaw<
-        {
+        ({
           country: string | null;
           currency: string;
-          gross: bigint;
-          bookingfee: bigint;
-          paymentfee: bigint;
-          bookings: bigint;
           organizers: bigint;
           events: bigint;
-        }[]
+        } & SalesSqlRow)[]
       >`
         SELECT v."country" AS country,
                b."currency" AS currency,
-               SUM(b."subtotalMinor")::bigint AS gross,
-               SUM(b."bookingFeeMinor")::bigint AS bookingfee,
-               SUM(b."paymentFeeMinor")::bigint AS paymentfee,
-               COUNT(*)::bigint AS bookings,
+               ${SALES_COLUMNS},
                COUNT(DISTINCT b."organizationId")::bigint AS organizers,
                COUNT(DISTINCT b."eventId")::bigint AS events
         FROM "Booking" b
         JOIN "Event" e ON e."id" = b."eventId"
         JOIN "Venue" v ON v."id" = e."venueId"
-        WHERE b."confirmedAt" IS NOT NULL
-          AND b."confirmedAt" >= ${from} AND b."confirmedAt" <= ${to}
+        WHERE ${salesBookings(from, to)}
         GROUP BY 1, 2
       `,
       this.prisma.$queryRaw<({ country: string | null; currency: string } & ReportRefundRow)[]>`
         SELECT v."country" AS country,
                b."currency" AS currency,
-               r."amountMinor"::bigint AS amount,
-               r."taxAddedMinor"::bigint AS taxadded,
-               r."platformFeeRefundedMinor"::bigint AS feesreturned,
-               COUNT(*)::bigint AS refunds
+               ${REFUND_COLUMNS}
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
         JOIN "Event" e ON e."id" = b."eventId"
         JOIN "Venue" v ON v."id" = e."venueId"
-        WHERE r."status" = 'COMPLETED'
-          AND r."createdAt" >= ${from} AND r."createdAt" <= ${to}
+        WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2, 3, 4, 5
       `,
     ]);
@@ -731,10 +792,7 @@ export class BusinessReportsService {
 
     for (const r of sales) {
       const row = rowFor(r.country, r.currency);
-      row.grossMinor += Number(r.gross);
-      row.bookingFeesMinor += Number(r.bookingfee);
-      row.paymentFeesMinor += Number(r.paymentfee);
-      row.bookings += Number(r.bookings);
+      addSalesRow(row, r);
       /*
         Summed, not assigned. Two spellings of the same country - "India" and "IN" - fold into
         one row here, and each brought its own organizer and event counts. The counts are an
@@ -784,7 +842,6 @@ export class BusinessReportsService {
         'currency',
         'configuredMarket',
         ...SALES_CSV_HEADERS,
-        'bookings',
         'organizers',
         'events',
       ],
@@ -794,7 +851,6 @@ export class BusinessReportsService {
         m.currency,
         m.configured ? 'yes' : 'no',
         ...salesCsvCells(m),
-        m.bookings,
         m.organizers,
         m.events,
       ]),
@@ -896,8 +952,10 @@ export class BusinessReportsService {
         totals: {
           bookingFeesMinor: c.totals.bookingFeesMinor,
           paymentFeesMinor: c.totals.paymentFeesMinor,
-          // Fees (and any tax added on top) a cancellation gave back to buyers.
-          feeRefundsMinor: c.totals.feeRefundsMinor,
+          // The part of the two fees above organizers paid (fee mode), not buyers.
+          organizerFeeMinor: c.totals.organizerFeeMinor,
+          // Booking fees and processing a cancellation gave back to buyers.
+          feesGivenBackMinor: c.totals.feesGivenBackMinor,
         },
         series: c.series.map((s) => ({
           day: s.day,
@@ -1234,10 +1292,8 @@ export class BusinessReportsService {
       two of the rows are in a different unit.
     */
     return toCsv(
-      ['currency', 'day', ...SALES_CSV_HEADERS, 'bookings'],
-      r.byCurrency.flatMap((c) =>
-        c.series.map((s) => [c.currency, s.day, ...salesCsvCells(s), s.bookings]),
-      ),
+      ['currency', 'day', ...SALES_CSV_HEADERS],
+      r.byCurrency.flatMap((c) => c.series.map((s) => [c.currency, s.day, ...salesCsvCells(s)])),
     );
   }
 
@@ -1246,35 +1302,12 @@ export class BusinessReportsService {
     // `currency` leads, as in the daily revenue export: a column of mixed units is summed in a
     // spreadsheet the moment it is opened.
     return toCsv(
-      [
-        'currency',
-        'organizationId',
-        'organizationName',
-        'grossMinor',
-        'discountMinor',
-        'organizerFeeMinor',
-        'bookingFeesMinor',
-        'paymentProcessingMinor',
-        'ticketRefundsMinor',
-        'feeRefundsMinor',
-        'refundedToBuyersMinor',
-        'netMinor',
-        'bookings',
-      ],
+      ['currency', 'organizationId', 'organizationName', ...SALES_CSV_HEADERS],
       r.organizers.map((o) => [
         o.currency,
         o.organizationId,
         o.organizationName,
-        o.grossMinor,
-        o.discountMinor,
-        o.organizerFeeMinor,
-        o.bookingFeesMinor,
-        o.paymentFeesMinor,
-        o.ticketRefundsMinor,
-        o.feeRefundsMinor,
-        o.refundedToBuyersMinor,
-        o.netMinor,
-        o.bookings,
+        ...salesCsvCells(o),
       ]),
     );
   }

@@ -58,29 +58,30 @@ function groupedRefundRows(orgId: string, currency: string, refunds: Refund[]) {
 }
 
 async function reportRow(bookings: Booking[], refunds: Refund[], currency = 'INR') {
-  const sum = (k: keyof Booking) => bookings.reduce((t, b) => t + (b[k] ?? 0), 0);
+  const sum = (k: keyof Booking) => BigInt(bookings.reduce((t, b) => t + (b[k] ?? 0), 0));
+  const sales =
+    bookings.length === 0
+      ? []
+      : [
+          {
+            organizationid: 'org-1',
+            currency,
+            gross: sum('subtotalMinor'),
+            discount: sum('discountMinor'),
+            bookingfee: sum('bookingFeeMinor'),
+            paymentfee: sum('paymentFeeMinor'),
+            organizerfee: sum('organizerFeeMinor'),
+            bookings: BigInt(bookings.length),
+            cash: 0n,
+            cashbookings: 0n,
+          },
+        ];
+  const refundRows = groupedRefundRows('org-1', currency, refunds);
   const prisma = {
-    booking: {
-      groupBy: jest.fn().mockResolvedValue(
-        bookings.length === 0
-          ? []
-          : [
-              {
-                organizationId: 'org-1',
-                currency,
-                _sum: {
-                  subtotalMinor: sum('subtotalMinor'),
-                  discountMinor: sum('discountMinor'),
-                  bookingFeeMinor: sum('bookingFeeMinor'),
-                  paymentFeeMinor: sum('paymentFeeMinor'),
-                  organizerFeeMinor: sum('organizerFeeMinor'),
-                },
-                _count: { _all: bookings.length },
-              },
-            ],
-      ),
-    },
-    $queryRaw: jest.fn().mockResolvedValue(groupedRefundRows('org-1', currency, refunds)),
+    // Answered by what each query reads: the two run in parallel.
+    $queryRaw: jest.fn((strings: TemplateStringsArray) =>
+      Promise.resolve(strings.join('?').includes('FROM "Refund"') ? refundRows : sales),
+    ),
     organization: {
       findMany: jest
         .fn()
@@ -127,7 +128,9 @@ async function expectReconciles(
   expect(row.netMinor).toBe(expected.net);
   expect(row.ticketRefundsMinor).toBe(expected.ticketRefunds);
   expect(row.refundedToBuyersMinor).toBe(expected.refundedToBuyers);
-  expect(row.ticketRefundsMinor + row.feeRefundsMinor).toBe(row.refundedToBuyersMinor);
+  expect(row.ticketRefundsMinor + row.feesGivenBackMinor + row.taxGivenBackMinor).toBe(
+    row.refundedToBuyersMinor,
+  );
   return row;
 }
 
@@ -138,7 +141,12 @@ describe('By organizer report reconciles with the payout settlement', () => {
       [{ amountMinor: 10_098, platformFeeRefundedMinor: 198 }],
       { net: 0, ticketRefunds: 9_900, refundedToBuyers: 10_098 },
     );
-    expect(row).toMatchObject({ grossMinor: 9_900, bookingFeesMinor: 198, feeRefundsMinor: 198 });
+    expect(row).toMatchObject({
+      grossMinor: 9_900,
+      bookingFeesMinor: 198,
+      feesGivenBackMinor: 198,
+      taxGivenBackMinor: 0,
+    });
   });
 
   it('a buyer-requested refund comes off in full', async () => {
@@ -181,11 +189,20 @@ describe('By organizer report reconciles with the payout settlement', () => {
   });
 
   it('tax added on top is returned to the buyer, not charged to the organizer (US)', async () => {
-    await expectReconciles(
+    const row = await expectReconciles(
       [{ subtotalMinor: 10_000, bookingFeeMinor: 300 }],
       [{ amountMinor: 11_125, taxAddedMinor: 825, platformFeeRefundedMinor: 300 }],
       { net: 0, ticketRefunds: 10_000, refundedToBuyers: 11_125 },
       'USD',
+    );
+    expect(row).toMatchObject({ feesGivenBackMinor: 300, taxGivenBackMinor: 825 });
+  });
+
+  it('a fully refunded coupon sale nets to zero', async () => {
+    await expectReconciles(
+      [{ subtotalMinor: 100_000, discountMinor: 10_000 }],
+      [{ amountMinor: 90_000 }],
+      { net: 0, ticketRefunds: 90_000, refundedToBuyers: 90_000 },
     );
   });
 

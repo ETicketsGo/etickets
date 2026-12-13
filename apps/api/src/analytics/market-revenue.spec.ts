@@ -119,7 +119,7 @@ describe('business reports: by market', () => {
       bookingFeesMinor: 198,
       paymentFeesMinor: 0,
       ticketRefundsMinor: 9_900,
-      feeRefundsMinor: 198,
+      feesGivenBackMinor: 198,
       refundedToBuyersMinor: 10_098,
       netMinor: 0,
     });
@@ -146,10 +146,60 @@ describe('business reports: by market', () => {
 
     expect(india).toMatchObject({
       ticketRefundsMinor: 3_000,
-      feeRefundsMinor: 150,
+      feesGivenBackMinor: 150,
       refundedToBuyersMinor: 3_150,
       netMinor: 97_000,
     });
+  });
+
+  it('takes coupon discounts off net (full refund of a discounted ticket nets to zero)', async () => {
+    const service = makeService(
+      [sale('India', 'INR', { gross: 100_000n, discount: 10_000n, bookings: 1n })],
+      [refund(90_000n)],
+    );
+
+    const india = (await service.marketRevenue(FROM, TO)).markets.find(
+      (m) => m.country === 'India',
+    );
+
+    expect(india).toMatchObject({ discountMinor: 10_000, ticketRefundsMinor: 90_000, netMinor: 0 });
+  });
+
+  it('reports cash collected at the venue beside the online figures, never inside them', async () => {
+    const service = makeService([sale('India', 'INR', { cash: 25_000n, cashbookings: 2n })], []);
+
+    const india = (await service.marketRevenue(FROM, TO)).markets.find(
+      (m) => m.country === 'India',
+    );
+
+    expect(india).toMatchObject({
+      grossMinor: 100_000,
+      netMinor: 100_000,
+      cashCollectedMinor: 25_000,
+      cashBookings: 2,
+    });
+  });
+
+  it('lists a market whose only sales were cash', async () => {
+    const service = makeService(
+      [
+        sale('India', 'INR', {
+          gross: 0n,
+          bookingfee: 0n,
+          paymentfee: 0n,
+          bookings: 0n,
+          cash: 5_000n,
+          cashbookings: 1n,
+        }),
+      ],
+      [],
+    );
+
+    const india = (await service.marketRevenue(FROM, TO)).markets.find(
+      (m) => m.country === 'India',
+    );
+
+    expect(india).toMatchObject({ bookings: 0, cashBookings: 1, cashCollectedMinor: 5_000 });
   });
 
   it('exports the split fee and refund columns', async () => {
@@ -158,12 +208,14 @@ describe('business reports: by market', () => {
     const [header, row] = (await service.marketRevenueCsv(FROM, TO)).split('\r\n');
 
     expect(header).toBe(
-      '"country","countryCode","currency","configuredMarket","grossMinor","bookingFeesMinor",' +
-        '"paymentProcessingMinor","ticketRefundsMinor","feeRefundsMinor","refundedToBuyersMinor",' +
-        '"netMinor","bookings","organizers","events"',
+      '"country","countryCode","currency","configuredMarket","grossMinor","discountMinor",' +
+        '"bookingFeesMinor","paymentProcessingMinor","organizerPaidFeesMinor","ticketRefundsMinor",' +
+        '"feesGivenBackMinor","taxGivenBackMinor","refundedToBuyersMinor","netMinor","bookings",' +
+        '"cashCollectedNotPaidOutMinor","cashBookings","organizers","events"',
     );
     expect(row).toBe(
-      '"India","IN","INR","yes","100000","5000","2000","9900","198","10098","90100","4","2","3"',
+      '"India","IN","INR","yes","100000","0","5000","2000","0","9900","198","0","10098","90100",' +
+        '"4","0","0","2","3"',
     );
   });
 

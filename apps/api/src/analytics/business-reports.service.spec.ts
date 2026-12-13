@@ -129,7 +129,12 @@ describe('BusinessReportsService.dailyRevenue', () => {
       bookingFeesMinor: 3000,
       paymentFeesMinor: 1000,
       ticketRefundsMinor: 0,
-      feeRefundsMinor: 0,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      feesGivenBackMinor: 0,
+      taxGivenBackMinor: 0,
+      cashCollectedMinor: 0,
+      cashBookings: 0,
       refundedToBuyersMinor: 0,
       netMinor: 60000,
       bookings: 6,
@@ -140,7 +145,12 @@ describe('BusinessReportsService.dailyRevenue', () => {
       bookingFeesMinor: 2000,
       paymentFeesMinor: 1000,
       ticketRefundsMinor: 8000,
-      feeRefundsMinor: 0,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      feesGivenBackMinor: 0,
+      taxGivenBackMinor: 0,
+      cashCollectedMinor: 0,
+      cashBookings: 0,
       refundedToBuyersMinor: 8000,
       netMinor: 32000,
       bookings: 4,
@@ -150,7 +160,12 @@ describe('BusinessReportsService.dailyRevenue', () => {
       bookingFeesMinor: 5000,
       paymentFeesMinor: 2000,
       ticketRefundsMinor: 8000,
-      feeRefundsMinor: 0,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      feesGivenBackMinor: 0,
+      taxGivenBackMinor: 0,
+      cashCollectedMinor: 0,
+      cashBookings: 0,
       refundedToBuyersMinor: 8000,
       netMinor: 92000,
       bookings: 10,
@@ -195,7 +210,8 @@ describe('BusinessReportsService.dailyRevenue', () => {
       grossMinor: 9900,
       bookingFeesMinor: 198,
       ticketRefundsMinor: 9900,
-      feeRefundsMinor: 198,
+      feesGivenBackMinor: 198,
+      taxGivenBackMinor: 0,
       refundedToBuyersMinor: 10098,
       netMinor: 0,
     });
@@ -226,49 +242,189 @@ describe('BusinessReportsService.dailyRevenue', () => {
       r.byCurrency.map((c) => [c.currency, c.totals.ticketRefundsMinor, c.totals.netMinor]),
     ).toEqual([['USD', 1400, -1400]]);
   });
+  /*
+    Gross is the ticket price before the coupon; a refund returns what was paid after it. Without
+    the discount in net, a fully refunded Rs 1,000 ticket with a Rs 100 coupon showed +Rs 100.
+  */
+  it('takes coupon discounts off net', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-01'),
+              currency: 'INR',
+              gross: 100000n,
+              discount: 10000n,
+              bookings: 1n,
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-02'),
+              currency: 'INR',
+              amount: 90000n,
+              taxadded: 0n,
+              feesreturned: 0n,
+              refunds: 1n,
+            },
+          ]),
+      },
+    });
+
+    const { totals } = (await service.dailyRevenue(FROM, TO)).byCurrency[0];
+
+    expect(totals).toMatchObject({
+      grossMinor: 100000,
+      discountMinor: 10000,
+      ticketRefundsMinor: 90000,
+      netMinor: 0,
+    });
+  });
+
+  /*
+    Payouts settle ONLINE bookings only. Cash taken at the counter or venue is reported beside
+    the online figures and never inside gross, fees or net.
+  */
+  it('keeps cash collected at the venue out of gross and net', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-01'),
+              currency: 'INR',
+              gross: 50000n,
+              bookings: 2n,
+              cash: 30000n,
+              cashbookings: 3n,
+            },
+          ])
+          .mockResolvedValueOnce([]),
+      },
+    });
+
+    const { totals } = (await service.dailyRevenue(FROM, TO)).byCurrency[0];
+
+    expect(totals).toMatchObject({
+      grossMinor: 50000,
+      netMinor: 50000,
+      bookings: 2,
+      cashCollectedMinor: 30000,
+      cashBookings: 3,
+    });
+  });
+
+  it('splits what a refund gave back beyond the ticket into fees and added tax', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-01'),
+              currency: 'USD',
+              gross: 10000n,
+              bookingfee: 300n,
+              bookings: 1n,
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-02'),
+              currency: 'USD',
+              amount: 11125n,
+              taxadded: 825n,
+              feesreturned: 300n,
+              refunds: 1n,
+            },
+          ]),
+      },
+    });
+
+    const { totals } = (await service.dailyRevenue(FROM, TO)).byCurrency[0];
+
+    expect(totals).toMatchObject({
+      ticketRefundsMinor: 10000,
+      feesGivenBackMinor: 300,
+      taxGivenBackMinor: 825,
+      refundedToBuyersMinor: 11125,
+      netMinor: 0,
+    });
+  });
+
+  /*
+    The same population and date basis as the payout ledger's refund windows: completed refunds
+    of ONLINE bookings, dated by updatedAt (Refund has no completed-at column). Sales: confirmed
+    bookings, less cash cancelled with the cash handed back.
+  */
+  it('reads refunds and sales on the payout ledger basis', async () => {
+    const { service, prisma } = makeService();
+    await service.dailyRevenue(FROM, TO);
+    const sql = (call: number) =>
+      (prisma.$queryRaw as jest.Mock).mock.calls[call][0].join('?') +
+      (prisma.$queryRaw as jest.Mock).mock.calls[call]
+        .slice(1)
+        .map((v: unknown) =>
+          v && typeof v === 'object' && 'strings' in v
+            ? (v as { strings: string[] }).strings.join('?')
+            : '',
+        )
+        .join(' ');
+    const [sales, refunds] = [sql(0), sql(1)];
+    expect(refunds).toMatch(/r\."updatedAt" >= /);
+    expect(refunds).not.toMatch(/r\."createdAt"/);
+    expect(refunds).toMatch(/b\."paymentMethod" = 'ONLINE'/);
+    expect(sales).toMatch(/FILTER \(WHERE b\."paymentMethod" = 'ONLINE'\)/);
+    expect(sales).toMatch(/b\."cashReturnedAt" IS NOT NULL/);
+  });
 });
+
+/** A `$queryRaw` that answers the organizer report's two queries by what they read. */
+function organizerRaw(sales: unknown[], refunds: unknown[] = []) {
+  return jest.fn((strings: TemplateStringsArray) =>
+    Promise.resolve(strings.join('?').includes('FROM "Refund"') ? refunds : sales),
+  );
+}
 
 describe('BusinessReportsService.organizerRevenue', () => {
   it('composes per-org gross/net/refunds sorted by gross desc (net mirrors payout math)', async () => {
     const { service } = makeService({
       prisma: {
-        booking: {
-          groupBy: jest.fn().mockResolvedValue([
+        $queryRaw: organizerRaw(
+          [
             {
-              organizationId: 'o2',
+              organizationid: 'o2',
               currency: 'INR',
-              _sum: {
-                subtotalMinor: 50000,
-                organizerFeeMinor: 1000,
-                bookingFeeMinor: 2000,
-                paymentFeeMinor: 1000,
-              },
-              _count: { _all: 5 },
+              gross: 50000n,
+              organizerfee: 1000n,
+              bookingfee: 2000n,
+              paymentfee: 1000n,
+              bookings: 5n,
             },
             {
-              organizationId: 'o1',
+              organizationid: 'o1',
               currency: 'INR',
-              _sum: {
-                subtotalMinor: 100000,
-                organizerFeeMinor: 3000,
-                bookingFeeMinor: 5000,
-                paymentFeeMinor: 2000,
-              },
-              _count: { _all: 10 },
+              gross: 100000n,
+              organizerfee: 3000n,
+              bookingfee: 5000n,
+              paymentfee: 2000n,
+              bookings: 10n,
             },
-          ]),
-        },
-        // Refunds are joined to Booking for their currency, so this is a raw query now.
-        $queryRaw: jest.fn().mockResolvedValue([
-          {
-            organizationid: 'o1',
-            currency: 'INR',
-            amount: 8000n,
-            taxadded: 0n,
-            feesreturned: 0n,
-            refunds: 1n,
-          },
-        ]),
+          ],
+          [
+            {
+              organizationid: 'o1',
+              currency: 'INR',
+              amount: 8000n,
+              taxadded: 0n,
+              feesreturned: 0n,
+              refunds: 1n,
+            },
+          ],
+        ),
         organization: {
           findMany: jest.fn().mockResolvedValue([
             { id: 'o1', name: 'Alpha', contactEmail: 'alpha@example.com' },
@@ -291,33 +447,49 @@ describe('BusinessReportsService.organizerRevenue', () => {
       bookingFeesMinor: 5000,
       paymentFeesMinor: 2000,
       ticketRefundsMinor: 8000,
-      feeRefundsMinor: 0,
+      feesGivenBackMinor: 0,
+      taxGivenBackMinor: 0,
       refundedToBuyersMinor: 8000,
       netMinor: 89000, // 100000 - 3000 organizer fee - 8000 refunds
       bookings: 10,
+      cashCollectedMinor: 0,
+      cashBookings: 0,
     });
     expect(r.organizers[1].netMinor).toBe(49000); // 50000 - 1000 - 0
+  });
+
+  it('keeps cash collected at the venue out of the organizer net', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: organizerRaw([
+          {
+            organizationid: 'o1',
+            currency: 'INR',
+            gross: 20000n,
+            bookings: 1n,
+            cash: 45000n,
+            cashbookings: 3n,
+          },
+        ]),
+        organization: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    const [row] = (await service.organizerRevenue(FROM, TO)).organizers;
+    expect(row).toMatchObject({
+      grossMinor: 20000,
+      netMinor: 20000,
+      cashCollectedMinor: 45000,
+      cashBookings: 3,
+    });
   });
 
   it('applies a top-N limit', async () => {
     const { service } = makeService({
       prisma: {
-        booking: {
-          groupBy: jest.fn().mockResolvedValue([
-            {
-              organizationId: 'o1',
-              currency: 'INR',
-              _sum: { subtotalMinor: 100 },
-              _count: { _all: 1 },
-            },
-            {
-              organizationId: 'o2',
-              currency: 'INR',
-              _sum: { subtotalMinor: 50 },
-              _count: { _all: 1 },
-            },
-          ]),
-        },
+        $queryRaw: organizerRaw([
+          { organizationid: 'o1', currency: 'INR', gross: 100n, bookings: 1n },
+          { organizationid: 'o2', currency: 'INR', gross: 50n, bookings: 1n },
+        ]),
       },
     });
     const r = await service.organizerRevenue(FROM, TO, 1);
@@ -334,28 +506,11 @@ describe('BusinessReportsService.organizerRevenue', () => {
   it('applies the top-N limit within each currency, not across them', async () => {
     const { service } = makeService({
       prisma: {
-        booking: {
-          groupBy: jest.fn().mockResolvedValue([
-            {
-              organizationId: 'in1',
-              currency: 'INR',
-              _sum: { subtotalMinor: 100000 },
-              _count: { _all: 9 },
-            },
-            {
-              organizationId: 'in2',
-              currency: 'INR',
-              _sum: { subtotalMinor: 90000 },
-              _count: { _all: 8 },
-            },
-            {
-              organizationId: 'us1',
-              currency: 'USD',
-              _sum: { subtotalMinor: 2000 },
-              _count: { _all: 1 },
-            },
-          ]),
-        },
+        $queryRaw: organizerRaw([
+          { organizationid: 'in1', currency: 'INR', gross: 100000n, bookings: 9n },
+          { organizationid: 'in2', currency: 'INR', gross: 90000n, bookings: 8n },
+          { organizationid: 'us1', currency: 'USD', gross: 2000n, bookings: 1n },
+        ]),
       },
     });
     const r = await service.organizerRevenue(FROM, TO, 1);
@@ -502,7 +657,8 @@ describe('BusinessReportsService.platformFees', () => {
     expect(r.byCurrency[0].totals).toEqual({
       bookingFeesMinor: 3000,
       paymentFeesMinor: 1000,
-      feeRefundsMinor: 0,
+      organizerFeeMinor: 0,
+      feesGivenBackMinor: 0,
     });
     expect(r.byCurrency[0].series).toEqual([
       { day: '2026-07-01', bookingFeesMinor: 3000, paymentFeesMinor: 1000 },
@@ -903,8 +1059,9 @@ describe('toCsv (injection-safe)', () => {
       two of the rows are in a different unit.
     */
     expect(lines[0]).toBe(
-      '"currency","day","grossMinor","bookingFeesMinor","paymentProcessingMinor",' +
-        '"ticketRefundsMinor","feeRefundsMinor","refundedToBuyersMinor","netMinor","bookings"',
+      '"currency","day","grossMinor","discountMinor","bookingFeesMinor","paymentProcessingMinor",' +
+        '"organizerPaidFeesMinor","ticketRefundsMinor","feesGivenBackMinor","taxGivenBackMinor",' +
+        '"refundedToBuyersMinor","netMinor","bookings","cashCollectedNotPaidOutMinor","cashBookings"',
     );
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('"INR"');

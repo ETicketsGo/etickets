@@ -29,17 +29,24 @@ export interface RefundSplit {
    */
   ticketRefundsMinor: number;
   /**
-   * The rest: booking fees, payment processing and any tax added on top, returned to the buyer on
-   * a cancellation. None of it was ever in gross sales, so none of it comes off net.
+   * Booking fees and payment processing returned to the buyer on a cancellation
+   * (`platformFeeRefundedMinor`). Never in gross sales, so never taken off net. Any tax charged
+   * on those fees is inside this figure: the refund row does not record it separately.
    */
-  feeRefundsMinor: number;
-  /** Everything returned to buyers. Always `ticketRefundsMinor + feeRefundsMinor`. */
+  feesGivenBackMinor: number;
+  /** Tax that was ADDED on top of the price (US sales tax) and returned (`taxAddedMinor`). */
+  taxGivenBackMinor: number;
+  /**
+   * Everything returned to buyers. Equals ticket + fees + tax given back, except for a refund
+   * recorded as more tax and fees than money, which `organizerShareOfRefund` clamps at zero.
+   */
   refundedToBuyersMinor: number;
 }
 
 export const emptyRefundSplit = (): RefundSplit => ({
   ticketRefundsMinor: 0,
-  feeRefundsMinor: 0,
+  feesGivenBackMinor: 0,
+  taxGivenBackMinor: 0,
   refundedToBuyersMinor: 0,
 });
 
@@ -62,8 +69,8 @@ export function toSettlementRefundRow(currency: string, row: ReportRefundRow): S
 /** Add one grouped refund row to a running split. */
 export function addRefund(split: RefundSplit, row: ReportRefundRow): void {
   const settlementRow = toSettlementRefundRow('', row);
-  const ticket = organizerShareOfRefund(settlementRow);
-  split.ticketRefundsMinor += ticket;
-  split.feeRefundsMinor += settlementRow.amountMinor - ticket;
+  split.ticketRefundsMinor += organizerShareOfRefund(settlementRow);
+  split.feesGivenBackMinor += settlementRow.platformFeeRefundedMinor ?? 0;
+  split.taxGivenBackMinor += settlementRow.taxAddedMinor ?? 0;
   split.refundedToBuyersMinor += settlementRow.amountMinor;
 }
