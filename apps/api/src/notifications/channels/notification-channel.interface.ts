@@ -26,6 +26,11 @@ export interface RenderedNotification {
    */
   html?: string | null;
   /**
+   * The plain-text alternative for email, built from the same facts as `html` (dates, rows,
+   * link). Absent means the transport sends `body`, as it always did.
+   */
+  text?: string | null;
+  /**
    * The Reply-To address, for email only, and only for the types allowed one.
    *
    * Set by the email channel from `reply-to.ts`, never by a producer directly: it is the one

@@ -4,6 +4,7 @@ import { isReservedEmail } from '@eticketsgo/shared-types';
 import { redirectUrl } from '../../common/console-urls';
 import { buildEmailView } from '../templates/email-view';
 import { renderEmailHtml } from '../templates/email-html';
+import { renderEmailText } from '../templates/email-text';
 import {
   ChannelKey,
   DeliveryOutcome,
@@ -67,32 +68,39 @@ export class EmailChannel implements NotificationChannel {
     */
     return this.transport.send({
       ...msg,
-      html: this.htmlFor(msg),
+      ...this.partsFor(msg),
       replyTo: replyToFor(msg.type, msg.payload),
     });
   }
 
-  private htmlFor(msg: RenderedNotification): string | null {
+  private partsFor(msg: RenderedNotification): { html: string | null; text: string | null } {
     try {
-      return renderEmailHtml(
-        buildEmailView({
-          type: msg.type,
-          locale: msg.locale,
-          subject: msg.subject,
-          body: msg.body,
-          payload: msg.payload ?? {},
-          helpUrl: this.config
-            ? redirectUrl(this.config, { site: 'customer', path: '/help', purpose: 'email footer' })
-            : null,
-        }),
-      );
+      const view = buildEmailView({
+        type: msg.type,
+        locale: msg.locale,
+        subject: msg.subject,
+        body: msg.body,
+        payload: msg.payload ?? {},
+        helpUrl: this.config
+          ? redirectUrl(this.config, { site: 'customer', path: '/help', purpose: 'email footer' })
+          : null,
+      });
+      const html = renderEmailHtml(view);
+      let text: string | null = null;
+      try {
+        text = renderEmailText(view);
+      } catch {
+        // The text part is an extra; failing it must never cost the branded HTML.
+        text = null;
+      }
+      return { html, text };
     } catch {
       /*
         A message is owed to the reader whatever the layout does. A missing catalogue key or
         an unresolvable site URL must cost the branding, not the ticket, so the send falls
         back to the plain text that has always worked.
       */
-      return null;
+      return { html: null, text: null };
     }
   }
 }
