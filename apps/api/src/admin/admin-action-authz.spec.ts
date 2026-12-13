@@ -337,11 +337,29 @@ const ACTION_ROUTES: ActionRoute[] = [
   // CancellationCostAdminController (class FINANCE_READ): settling a cost moves a payout.
   {
     method: 'POST',
-    path: '/admin/payments/cancellation-costs/cc1/resolve',
-    template: 'POST admin/payments/cancellation-costs/:id/resolve',
+    path: '/admin/payments/cancellation-costs/cc1/fee',
+    template: 'POST admin/payments/cancellation-costs/:id/fee',
     inherited: AdminPermission.FINANCE_READ,
     needs: AdminPermission.FINANCE_RESOLVE,
-    body: { action: 'WAIVE', reason: 'provider never stated the fee' },
+    body: { amountMinor: 236, evidenceRef: 'pay_ABC dashboard', reason: 'read off the dashboard' },
+    forwardsActor: true,
+  },
+  {
+    method: 'POST',
+    path: '/admin/payments/cancellation-costs/cc1/decide',
+    template: 'POST admin/payments/cancellation-costs/:id/decide',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    body: { costBearer: 'PLATFORM', reason: 'venue closed by the city' },
+    forwardsActor: true,
+  },
+  {
+    method: 'POST',
+    path: '/admin/payments/cancellation-costs/cc1/waive',
+    template: 'POST admin/payments/cancellation-costs/:id/waive',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    body: { reason: 'provider never stated the fee' },
     forwardsActor: true,
   },
   // AdminSupportController (class BOOKING_READ)
@@ -376,6 +394,7 @@ const READ_ROUTES: { path: string; needs: AdminPermission }[] = [
   { path: '/admin/payments/late-captures', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/payments/late-captures/by-discrepancy/d1', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/payments/cancellation-costs/pending', needs: AdminPermission.FINANCE_READ },
+  { path: '/admin/payments/cancellation-costs', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/support', needs: AdminPermission.BOOKING_READ },
 ];
 

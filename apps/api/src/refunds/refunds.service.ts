@@ -539,8 +539,9 @@ export class RefundsService {
         The organizer's OWN fee on these tickets goes back to them on a cancellation.
 
         In ORGANIZER_PAYS and SHARED the organizer paid (part of) the platform fee out of their
-        ticket money (`organizerFeeMinor`). When they cancel, the platform gives up its fee whoever
-        was paying it, so the organizer is not left down that fee as well as the processing cost.
+        ticket money (`organizerFeeMinor`). On any show or event cancellation - theirs or an
+        admin's - the platform gives up its fee whoever was paying it, so the organizer is never
+        left down that fee as well (nor as well as the processing cost, when they bear it).
         It rides on the refund and comes off their share (`organizerShareOfRefund`), so the payout,
         allocations and reports take it from one rule.
 
@@ -552,7 +553,7 @@ export class RefundsService {
       */
       let organizerFeeReturnedMinor = 0;
       if (cancellation && booking.organizerFeeMinor > 0 && bookingTicketsMinor > 0) {
-        const priorCancelled = priorRefunds.filter((r) => r.cancelledByOrganizer);
+        const priorCancelled = priorRefunds.filter((r) => r.sessionCancelled);
         const priorCancelledTicketsMinor = priorCancelled.reduce(
           (s, r) => s + r.ticketIds.reduce((t, id) => t + (netByTicket.get(id) ?? 0), 0),
           0,
@@ -593,11 +594,13 @@ export class RefundsService {
           taxAddedMinor: tax.addedMinor,
           platformFeeRefundedMinor,
           /*
-            Who cancelled decides who bears the processing fee the provider keeps on this refund:
-            on an organizer cancellation the organizer does, charged once per payment after the
-            refund completes (`CancellationCostService`). A buyer's own refund never carries it.
+            A show or event cancellation refund: the buyer gets everything back and the organizer's
+            own fee comes back to them, whoever cancelled. WHO bears the processing fee the provider
+            keeps is the cancellation's recorded decision (`EventSession.cancellationCostBearer`),
+            read when the refund completes (`CancellationCostService`), charged to an organizer
+            once per payment. A buyer's own refund never carries a cost.
           */
-          cancelledByOrganizer: cancellation,
+          sessionCancelled: cancellation,
           organizerFeeReturnedMinor,
           reason: input.reason,
           status: RefundStatus.REQUESTED,

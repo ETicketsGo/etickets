@@ -25,6 +25,7 @@ import {
 import { StatusBadge } from '@/components/status-badge';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { RecordHistory } from '@/components/record-history';
+import { AdminCancelEventDialog } from '@/components/admin-cancel-event-dialog';
 import { EventChangesPanel } from '@/components/event-changes-panel';
 import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
 import { bookingAvailability } from '@/lib/booking-availability';
@@ -134,12 +135,9 @@ export default function AdminEventDetail() {
           ? 'Paused. Tickets stop selling now and the organizer has been told why.'
           : status === 'PUBLISHED'
             ? 'Back on sale. Buyers can book again.'
-            : status === 'CANCELLED'
-              ? 'Cancelled. Nothing more can be sold. Existing bookings were not refunded.'
-              : `Now ${statusWords(status).toLowerCase()}.`,
+            : `Now ${statusWords(status).toLowerCase()}.`,
         'success',
       );
-      setConfirmCancel(false);
       setPausing(false);
       setPauseReason('');
       invalidate();
@@ -613,30 +611,16 @@ export default function AdminEventDetail() {
 
       <RecordHistory subjects={[`Event:${event.id}`]} title="What happened to this event" />
 
-      <Dialog
+      <AdminCancelEventDialog
         open={confirmCancel}
         onClose={() => setConfirmCancel(false)}
-        title="Cancel this event?"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setConfirmCancel(false)}>
-              Keep event
-            </Button>
-            <Button
-              variant="danger"
-              loading={setStatus.isPending}
-              onClick={() => setStatus.mutate({ status: 'CANCELLED' })}
-            >
-              Cancel event
-            </Button>
-          </>
-        }
-      >
-        <p className="text-brand-ui text-text-secondary">
-          Nothing more can be sold and the event cannot be put back on sale. Bookings already made
-          are not refunded by this: refund them from Refunds, or ask the organizer to.
-        </p>
-      </Dialog>
+        eventId={event.id}
+        eventTitle={event.title}
+        onDone={() => {
+          setConfirmCancel(false);
+          invalidate();
+        }}
+      />
 
       <Dialog
         open={pausing}

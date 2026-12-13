@@ -219,12 +219,12 @@ export const OPS_ALERT_COPY: Record<OpsAlertKind, OpsAlertCopy> = {
     consoleLabel: 'Open operations',
   },
   CANCELLATION_COST_PENDING: {
-    title: 'Cancellation Processing Cost Still Unknown',
+    title: 'Cancellation Processing Cost Not Settled',
     severity: 'medium',
     category: 'Payouts',
     action: 'today',
-    consolePath: '/admin/payouts',
-    consoleLabel: 'Open payouts',
+    consolePath: '/admin/cancellation-costs',
+    consoleLabel: 'Open cancellation costs',
   },
 };
 

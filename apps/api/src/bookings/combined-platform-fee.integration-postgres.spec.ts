@@ -431,7 +431,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     type RefundRow = {
       amountMinor: number;
       platformFeeRefundedMinor: number;
-      cancelledByOrganizer: boolean;
+      sessionCancelled: boolean;
     };
     const one = (await refunds.requestAsGuest({
       bookingId: partial.id,
@@ -441,7 +441,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     expect(one.amountMinor).toBe(RS(1_000));
     expect(one.platformFeeRefundedMinor).toBe(0);
     // A buyer's own refund never makes the organizer bear the processing fee.
-    expect(one.cancelledByOrganizer).toBe(false);
+    expect(one.sessionCancelled).toBe(false);
 
     // The show is cancelled: everything comes back, and the fee part is recorded as ours.
     const whole = await book(input(e, [3]));
@@ -455,7 +455,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     expect(cancelled.amountMinor).toBe(row.totalMinor);
     expect(cancelled.platformFeeRefundedMinor).toBe(row.bookingFeeMinor + row.paymentFeeMinor);
     // The organizer cancelled: the processing fee the provider keeps is theirs to bear.
-    expect(cancelled.cancelledByOrganizer).toBe(true);
+    expect(cancelled.sessionCancelled).toBe(true);
     // CUSTOMER_PAYS: the organizer paid no fee, so none comes back to them.
     expect(
       (cancelled as unknown as { organizerFeeReturnedMinor: number }).organizerFeeReturnedMinor,
@@ -470,7 +470,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
         amountMinor: number;
         platformFeeRefundedMinor: number;
         organizerFeeReturnedMinor: number;
-        cancelledByOrganizer: boolean;
+        sessionCancelled: boolean;
       };
 
       // ORGANIZER_PAYS, three Rs 1,000 tickets; the buyer hands one back first (fee kept).
@@ -531,7 +531,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
           status: 'COMPLETED',
           reason: 'earlier cancellation pass',
           ticketIds: [tt[1]],
-          cancelledByOrganizer: true,
+          sessionCancelled: true,
           organizerFeeReturnedMinor: Math.round(f / 3),
         },
       });
@@ -541,7 +541,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
       )) as unknown as Row;
       expect(third.organizerFeeReturnedMinor).toBe(Math.round((2 * f) / 3) - Math.round(f / 3));
       const cancelRefunds = await db!.refund.findMany({
-        where: { bookingId: twice.id, cancelledByOrganizer: true },
+        where: { bookingId: twice.id, sessionCancelled: true },
       });
       // Two of three tickets cancelled: two thirds of the fee in all, never the whole fee.
       expect(
@@ -565,7 +565,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
       )) as unknown as Row;
       expect(scancel.amountMinor).toBe(srow.totalMinor);
       expect(scancel.organizerFeeReturnedMinor).toBe(srow.organizerFeeMinor);
-      expect(scancel.cancelledByOrganizer).toBe(true);
+      expect(scancel.sessionCancelled).toBe(true);
     },
   );
 });

@@ -152,7 +152,7 @@ function CurrencyBlock({
   row: PayoutSummaryCurrency;
   analytics: OrganizerAnalytics | undefined;
   providerSettledEvents: number;
-  /** Payment processing on bookings of shows this organizer cancelled, in this currency. */
+  /** Payment processing this organizer bears on cancelled bookings, in this currency. */
   cancellationCost?: { chargedMinor: number; pending: number };
 }) {
   const bridge = overviewBridge(analytics, row);
@@ -265,9 +265,10 @@ function CurrencyBlock({
             This line says where the rest went.
           */}
           {/*
-            Named on its own (owner policy 2026-12-12): when YOU cancel a show, buyers get
-            everything back and the payment provider keeps its processing fee, which you pay. It is
-            inside "Less refunds" above and in your payouts; this line says how much of it there is.
+            Named on its own (owner rules 2026-12-12/13): when YOU cancel a show, or ETicketsGo
+            cancels it because of you, buyers get everything back and the payment provider keeps
+            its processing fee, which you pay. It is inside "Less refunds" above and in your
+            payouts; this line says how much of it there is.
           */}
           {cancellationCost &&
           (cancellationCost.chargedMinor > 0 || cancellationCost.pending > 0) ? (
@@ -289,11 +290,12 @@ function CurrencyBlock({
                 </span>
               </div>
               <p className="mt-1 text-brand-meta text-text-muted">
-                The fee the payment provider keeps when you cancel a paid show. Buyers get
-                everything back. It is included in refunds and comes off your payouts, or you owe it
-                if there is not enough.
+                The fee the payment provider keeps on each refund when you cancel a paid show, or
+                when ETicketsGo cancels it because of you. Buyers get everything back. It is
+                included in refunds and comes off your payouts, or you owe it if there is not
+                enough. When ETicketsGo cancels because of its own mistake, ETicketsGo pays it.
                 {cancellationCost.pending > 0
-                  ? ` ${cancellationCost.pending} cancelled ${cancellationCost.pending === 1 ? 'booking is' : 'bookings are'} waiting for the provider's exact fee and held from payouts until then.`
+                  ? ` ${cancellationCost.pending} cancelled ${cancellationCost.pending === 1 ? 'booking is' : 'bookings are'} held from payouts until the provider's exact fee is known or ETicketsGo decides who pays it.`
                   : ''}
               </p>
             </div>

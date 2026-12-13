@@ -172,7 +172,7 @@ export function feeBackFacts(
   refunds: {
     amountMinor: number;
     taxAddedMinor: number | null;
-    cancelledByOrganizer: boolean;
+    sessionCancelled: boolean;
     organizerFeeReturnedMinor: number;
   }[],
 ): Pick<
@@ -183,7 +183,7 @@ export function feeBackFacts(
     ticketsMinor: Math.max(0, subtotalMinor - discountMinor),
     // A buyer refund returns ticket money and its added tax; the fees stay with it.
     buyerRefundedTicketsMinor: refunds
-      .filter((r) => !r.cancelledByOrganizer)
+      .filter((r) => !r.sessionCancelled)
       .reduce((t, r) => t + Math.max(0, r.amountMinor - (r.taxAddedMinor ?? 0)), 0),
     organizerFeeReturnedMinor: refunds.reduce((t, r) => t + r.organizerFeeReturnedMinor, 0),
   };

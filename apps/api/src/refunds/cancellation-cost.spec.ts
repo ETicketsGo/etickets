@@ -11,6 +11,14 @@ import {
   stripeProcessingFee,
 } from '../payments/provider/processing-fee';
 import { decideCancellationCost } from './cancellation-cost.service';
+import { holdsBooking, statusFor } from './cancellation-cost-rules';
+import {
+  adminCancelEventSchema,
+  adminDecision,
+  costBearerFor,
+  organizerDecision,
+} from './cancellation-responsibility';
+import { cancelShowSchema } from '@eticketsgo/validation';
 
 /**
  * The rule (owner policy 2026-12-12): on an ORGANIZER cancellation the buyer gets everything back,
@@ -89,10 +97,11 @@ describe('organizerShareOfRefund with an organizer processing cost', () => {
     expect(organizerShareOfRefund({ ...cancellation, organizerCostMinor: -50 })).toBe(10_000);
   });
 
-  it('only a CHARGED cost counts: PENDING and WAIVED read as zero', () => {
+  it('only a CHARGED cost counts: PENDING, UNDECIDED and ABSORBED read as zero', () => {
     expect(organizerCostOf({ processingCost: { status: 'CHARGED', amountMinor: 236 } })).toBe(236);
     expect(organizerCostOf({ processingCost: { status: 'PENDING', amountMinor: null } })).toBe(0);
-    expect(organizerCostOf({ processingCost: { status: 'WAIVED', amountMinor: 999 } })).toBe(0);
+    expect(organizerCostOf({ processingCost: { status: 'UNDECIDED', amountMinor: 236 } })).toBe(0);
+    expect(organizerCostOf({ processingCost: { status: 'ABSORBED', amountMinor: 236 } })).toBe(0);
     expect(organizerCostOf({ processingCost: null })).toBe(0);
     expect(organizerCostOf({})).toBe(0);
   });
@@ -124,44 +133,159 @@ describe('organizerShareOfRefund with an organizer processing cost', () => {
   });
 });
 
-describe('decideCancellationCost', () => {
-  const paid = { amountMinor: 10_300, processingFeeMinor: null };
+describe('decideCancellationCost: the bearer the cancellation recorded', () => {
+  const unknown = { amountMinor: 10_300, processingFeeMinor: null };
+  const known = { amountMinor: 10_300, processingFeeMinor: 243 };
+  const facts = (
+    payment: { amountMinor: number; processingFeeMinor: number | null },
+    costBearer: 'ORGANIZER' | 'PLATFORM' | null,
+  ) => ({
+    paymentMethod: 'ONLINE',
+    payment,
+    costBearer,
+  });
 
-  it('online, buyer bore the fees, fee not recorded yet: PENDING (never an estimate)', () => {
-    expect(decideCancellationCost({ paymentMethod: 'ONLINE', payment: paid })).toMatchObject({
-      kind: 'PENDING',
+  it('organizer bears it, fee known: CHARGED at the recorded figure', () => {
+    expect(decideCancellationCost(facts(known, 'ORGANIZER'))).toMatchObject({
+      kind: 'RECORD',
+      status: 'CHARGED',
+      costBearer: 'ORGANIZER',
+      amountMinor: 243,
+      source: 'payment_record',
     });
   });
 
-  it('the fee recorded on the payment is charged as it is', () => {
-    expect(
-      decideCancellationCost({
-        paymentMethod: 'ONLINE',
-
-        payment: { amountMinor: 10_300, processingFeeMinor: 243 },
-      }),
-    ).toEqual({ kind: 'CHARGED', amountMinor: 243, source: 'payment_record' });
+  it('ETicketsGo bears it, fee known: ABSORBED, the figure still recorded', () => {
+    expect(decideCancellationCost(facts(known, 'PLATFORM'))).toMatchObject({
+      kind: 'RECORD',
+      status: 'ABSORBED',
+      costBearer: 'PLATFORM',
+      amountMinor: 243,
+    });
   });
 
-  it('cash, counter and free bookings: nothing to charge', () => {
-    expect(decideCancellationCost({ paymentMethod: 'CASH', payment: null }).kind).toBe('NONE');
-    expect(decideCancellationCost({ paymentMethod: 'ONLINE', payment: null }).kind).toBe('NONE');
-    expect(
-      decideCancellationCost({
-        paymentMethod: 'ONLINE',
+  it('fee not recorded yet: PENDING with the bearer (never an estimate)', () => {
+    expect(decideCancellationCost(facts(unknown, 'ORGANIZER'))).toMatchObject({
+      status: 'PENDING',
+      costBearer: 'ORGANIZER',
+      amountMinor: null,
+    });
+    expect(decideCancellationCost(facts(unknown, 'PLATFORM'))).toMatchObject({
+      status: 'PENDING',
+      costBearer: 'PLATFORM',
+    });
+  });
 
-        payment: { amountMinor: 0, processingFeeMinor: null },
-      }).kind,
+  it('nobody decided: UNDECIDED, never charged, the figure kept when known', () => {
+    expect(decideCancellationCost(facts(known, null))).toMatchObject({
+      status: 'UNDECIDED',
+      costBearer: null,
+      amountMinor: 243,
+    });
+    expect(decideCancellationCost(facts(unknown, null))).toMatchObject({
+      status: 'UNDECIDED',
+      amountMinor: null,
+    });
+  });
+
+  it('cash, counter and free bookings: nothing to record', () => {
+    expect(
+      decideCancellationCost({ paymentMethod: 'CASH', payment: null, costBearer: 'ORGANIZER' })
+        .kind,
+    ).toBe('NONE');
+    expect(
+      decideCancellationCost({ paymentMethod: 'ONLINE', payment: null, costBearer: 'ORGANIZER' })
+        .kind,
+    ).toBe('NONE');
+    expect(
+      decideCancellationCost(facts({ amountMinor: 0, processingFeeMinor: null }, 'ORGANIZER')).kind,
     ).toBe('NONE');
   });
+});
 
-  it('no fee-mode exception: the actual fee is charged whoever paid the platform fee', () => {
+describe('who bears it (owner rules 2026-12-13)', () => {
+  it('a) organizer cancels and b) admin, organizer fault: the organizer', () => {
+    expect(costBearerFor('ORGANIZER_CANCELLED')).toBe('ORGANIZER');
+    expect(costBearerFor('ADMIN_ORGANIZER_FAULT')).toBe('ORGANIZER');
+  });
+
+  it('c) admin, ETicketsGo fault: the platform', () => {
+    expect(costBearerFor('ADMIN_PLATFORM_FAULT')).toBe('PLATFORM');
+  });
+
+  it('d) another reason: exactly the admin choice, and a choice is required', () => {
+    expect(costBearerFor('ADMIN_OTHER', 'ORGANIZER')).toBe('ORGANIZER');
+    expect(costBearerFor('ADMIN_OTHER', 'PLATFORM')).toBe('PLATFORM');
+    expect(() => costBearerFor('ADMIN_OTHER')).toThrow(/Choose who bears/);
+    expect(() => costBearerFor('ADMIN_OTHER', null)).toThrow(/Choose who bears/);
+  });
+
+  it('a fixed responsibility refuses a contradicting choice', () => {
+    expect(() => costBearerFor('ADMIN_PLATFORM_FAULT', 'ORGANIZER')).toThrow();
+    expect(() => costBearerFor('ADMIN_ORGANIZER_FAULT', 'PLATFORM')).toThrow();
+    expect(() => costBearerFor('ORGANIZER_CANCELLED', 'PLATFORM')).toThrow();
+  });
+
+  it('an organizer cancel always records (a); the organizer form cannot carry a bearer', () => {
+    expect(organizerDecision('u1', 'rain')).toEqual({
+      responsibility: 'ORGANIZER_CANCELLED',
+      costBearer: 'ORGANIZER',
+      reason: 'rain',
+      actorUserId: 'u1',
+    });
+    const parsed = cancelShowSchema.parse({
+      reason: 'Artist unwell',
+      responsibility: 'ADMIN_PLATFORM_FAULT',
+      costBearer: 'PLATFORM',
+    }) as Record<string, unknown>;
+    expect(parsed.responsibility).toBeUndefined();
+    expect(parsed.costBearer).toBeUndefined();
+  });
+
+  it('the admin cancel form: a choice from (b)/(c)/(d), a reason, a bearer only for (d)', () => {
+    const ok = (v: unknown) => adminCancelEventSchema.safeParse(v).success;
+    expect(ok({ responsibility: 'ADMIN_PLATFORM_FAULT', reason: 'Our checkout outage' })).toBe(
+      true,
+    );
     expect(
-      decideCancellationCost({
-        paymentMethod: 'ONLINE',
-        payment: { amountMinor: 10_000, processingFeeMinor: 236 },
+      ok({
+        responsibility: 'ADMIN_OTHER',
+        costBearer: 'PLATFORM',
+        reason: 'Venue flooded by rain',
       }),
-    ).toEqual({ kind: 'CHARGED', amountMinor: 236, source: 'payment_record' });
+    ).toBe(true);
+    // No choice, (a) offered to an admin, a short reason, (d) without a bearer, a bearer on (c).
+    expect(ok({ reason: 'Our checkout outage' })).toBe(false);
+    expect(ok({ responsibility: 'ORGANIZER_CANCELLED', reason: 'Our checkout outage' })).toBe(
+      false,
+    );
+    expect(ok({ responsibility: 'ADMIN_PLATFORM_FAULT', reason: 'short' })).toBe(false);
+    expect(ok({ responsibility: 'ADMIN_OTHER', reason: 'Venue flooded by rain' })).toBe(false);
+    expect(
+      ok({
+        responsibility: 'ADMIN_PLATFORM_FAULT',
+        costBearer: 'ORGANIZER',
+        reason: 'Our checkout outage',
+      }),
+    ).toBe(false);
+    expect(
+      adminDecision(
+        { responsibility: 'ADMIN_ORGANIZER_FAULT', reason: 'Organizer no-show' },
+        'admin1',
+      ),
+    ).toMatchObject({ responsibility: 'ADMIN_ORGANIZER_FAULT', costBearer: 'ORGANIZER' });
+  });
+
+  it('status and hold: only an organizer-borne or undecided cost holds the booking', () => {
+    expect(statusFor('ORGANIZER', true)).toBe('CHARGED');
+    expect(statusFor('PLATFORM', true)).toBe('ABSORBED');
+    expect(statusFor('ORGANIZER', false)).toBe('PENDING');
+    expect(statusFor(null, true)).toBe('UNDECIDED');
+    expect(holdsBooking({ status: 'UNDECIDED', costBearer: null })).toBe(true);
+    expect(holdsBooking({ status: 'PENDING', costBearer: 'ORGANIZER' })).toBe(true);
+    expect(holdsBooking({ status: 'PENDING', costBearer: 'PLATFORM' })).toBe(false);
+    expect(holdsBooking({ status: 'CHARGED', costBearer: 'ORGANIZER' })).toBe(false);
+    expect(holdsBooking({ status: 'ABSORBED', costBearer: 'PLATFORM' })).toBe(false);
   });
 });
 

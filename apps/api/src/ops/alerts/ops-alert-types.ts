@@ -62,8 +62,9 @@ export type OpsAlertKind =
   /** This environment's Redis holds keys under another environment's namespace. */
   | 'REDIS_FOREIGN_NAMESPACE'
   /**
-   * An organizer-cancellation processing cost has waited for the provider's actual fee for more
-   * than a day. The booking is held out of payouts until a person enters the fee or waives it.
+   * A cancellation processing cost has held its booking out of payouts for more than a day:
+   * waiting for the provider's actual fee (the organizer bears it), or for an admin to decide who
+   * bears it (UNDECIDED). A person decides, enters the fee or waives it on Cancellation costs.
    */
   | 'CANCELLATION_COST_PENDING';
 

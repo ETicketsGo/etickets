@@ -132,7 +132,40 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     return updated;
   }
 
-  /** A refund as `RefundsService` writes it: a cancellation returns everything and is flagged. */
+  type Decision = {
+    responsibility:
+      'ORGANIZER_CANCELLED' | 'ADMIN_ORGANIZER_FAULT' | 'ADMIN_PLATFORM_FAULT' | 'ADMIN_OTHER';
+    costBearer: 'ORGANIZER' | 'PLATFORM';
+  };
+  const ORGANIZER_CANCELLED: Decision = {
+    responsibility: 'ORGANIZER_CANCELLED',
+    costBearer: 'ORGANIZER',
+  };
+
+  /**
+   * Record on the booking's show who answered for its cancellation, as `ShowsService.cancelShow`
+   * does in the cancelling write. 'UNDECIDED' leaves it unrecorded (a legacy cancellation).
+   */
+  async function decideShow(bookingId: string, decision: Decision | 'UNDECIDED') {
+    if (decision === 'UNDECIDED') return;
+    const b = await db!.booking.findUniqueOrThrow({ where: { id: bookingId } });
+    if (!b.eventSessionId) throw new Error('booking without a show');
+    await db!.eventSession.updateMany({
+      where: { id: b.eventSessionId, cancellationResponsibility: null },
+      data: {
+        cancellationResponsibility: decision.responsibility,
+        cancellationCostBearer: decision.costBearer,
+        cancellationReason: 'cost-itest',
+        cancelledAt: new Date(),
+      },
+    });
+  }
+
+  /**
+   * A refund as `RefundsService` writes it: a cancellation returns everything and is flagged. A
+   * cancellation refund (`byOrganizer`, kept for the earlier cases) records its show's decision,
+   * the organizer's own unless `decision` says otherwise.
+   */
   async function refund(
     w: World,
     bookingId: string,
@@ -141,9 +174,11 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
       platformFeeRefundedMinor?: number;
       organizerFeeReturnedMinor?: number;
       byOrganizer?: boolean;
+      decision?: Decision | 'UNDECIDED';
       status?: 'COMPLETED' | 'PROCESSING' | 'REQUESTED';
     } = {},
   ) {
+    if (opts.byOrganizer) await decideShow(bookingId, opts.decision ?? ORGANIZER_CANCELLED);
     return db!.refund.create({
       data: {
         bookingId,
@@ -151,7 +186,7 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
         amountMinor,
         platformFeeRefundedMinor: opts.platformFeeRefundedMinor ?? 0,
         organizerFeeReturnedMinor: opts.organizerFeeReturnedMinor ?? 0,
-        cancelledByOrganizer: opts.byOrganizer ?? false,
+        sessionCancelled: opts.byOrganizer ?? false,
         status: opts.status ?? 'COMPLETED',
         reason: 'cost-itest',
       },
@@ -784,18 +819,13 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
 
     // A reason is required; a fee above the payment is refused.
     const actor = financeUserId;
+    await expect(costs.waiveByHand(row.id, { reason: 'short' }, actor)).rejects.toMatchObject({
+      status: 400,
+    });
     await expect(
-      costs.resolveByHand(row.id, { action: 'WAIVE', reason: 'short' }, actor),
-    ).rejects.toMatchObject({ status: 400 });
-    await expect(
-      costs.resolveByHand(
+      costs.enterFeeByHand(
         row.id,
-        {
-          action: 'SET_FEE',
-          amountMinor: 10_000_000,
-          evidenceRef: 'pay_X',
-          reason: 'read off the dashboard',
-        },
+        { amountMinor: 10_000_000, evidenceRef: 'pay_X', reason: 'read off the dashboard' },
         actor,
       ),
     ).rejects.toMatchObject({ status: 400 });
@@ -815,11 +845,7 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
       data: { organizationId: w.orgA, userId: memberUserId, role: 'ORGANIZER_OWNER' },
     });
     await expect(
-      costs.resolveByHand(
-        row.id,
-        { action: 'WAIVE', reason: 'my own organization, waive it' },
-        memberUserId,
-      ),
+      costs.waiveByHand(row.id, { reason: 'my own organization, waive it' }, memberUserId),
     ).rejects.toMatchObject({ status: 403 });
     expect((await costRows(w))[0].status).toBe('PENDING');
     expect(
@@ -829,10 +855,9 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     ).toBe(1);
 
     // Entered from the dashboard: charged with its evidence, and audited.
-    await costs.resolveByHand(
+    await costs.enterFeeByHand(
       row.id,
       {
-        action: 'SET_FEE',
         amountMinor: 240,
         evidenceRef: 'Razorpay pay_ABC fee 2.40',
         reason: 'Read the fee off the Razorpay dashboard',
@@ -857,7 +882,14 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
 
     // Never twice: a second settlement, either kind, is refused and changes nothing.
     await expect(
-      costs.resolveByHand(row.id, { action: 'WAIVE', reason: 'changed my mind about it' }, actor),
+      costs.waiveByHand(row.id, { reason: 'changed my mind about it' }, actor),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      costs.enterFeeByHand(
+        row.id,
+        { amountMinor: 1, evidenceRef: 'pay_ABC again', reason: 'entering it a second time' },
+        actor,
+      ),
     ).rejects.toMatchObject({ status: 409 });
     expect((await costRows(w))[0].amountMinor).toBe(240);
 
@@ -876,14 +908,62 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     await refund(w, lost.id, 10_300, { platformFeeRefundedMinor: 300, byOrganizer: true });
     await costs.sweep();
     const [row] = await costRows(w);
-    await costs.resolveByHand(
+    await costs.waiveByHand(
       row.id,
-      { action: 'WAIVE', reason: 'Provider never stated it; platform absorbs' },
+      { reason: 'Provider never stated it; platform absorbs' },
       financeUserId,
     );
-    expect((await costRows(w))[0]).toMatchObject({ status: 'WAIVED', amountMinor: null });
+    expect((await costRows(w))[0]).toMatchObject({
+      status: 'ABSORBED',
+      costBearer: 'PLATFORM',
+      amountMinor: null,
+    });
     await payouts.generate(owner, w.orgA);
     const [payout] = await payoutRows(w);
     expect(payout.netMinor).toBe(50_000 + 10_000 - 10_000);
+  });
+  /*
+    The payout ledger lets ONE kind of negative outstanding through: a booking whose cancellation
+    refund handed the organizer's own fee back (a fee larger than the ticket, case i3). Any other
+    negative - here a chargeback taken off a payout and later won back - must never be paid back
+    by the ledger: the guard in `settle` (`outstanding < 0 && !feeReturned.has(id)`). Remove it and
+    the third generate below pays the organizer a Rs 70 credit this path must never pay.
+  */
+  it('(p) a negative outstanding with no organizer fee returned is never paid back (lost dispute later won)', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const bk = await sellWithFees(w, w.a1, 10_000, { buyerFeesMinor: 0 });
+    const markAllPaid = () =>
+      db!.payout.updateMany({
+        where: { organizationId: w.orgA, status: { not: 'PAID' } },
+        data: { status: 'PAID', paidAt: new Date() },
+      });
+    await payouts.generate(owner, w.orgA);
+    await markAllPaid();
+    const pay = await db!.payment.findUniqueOrThrow({ where: { bookingId: bk.id } });
+    const dispute = await db!.dispute.create({
+      data: {
+        provider: 'razorpay',
+        providerDisputeId: `disp-${stamp}-${seq}`,
+        paymentId: pay.id,
+        bookingId: bk.id,
+        organizationId: w.orgA,
+        amountMinor: 10_000,
+        currency: 'INR',
+        status: 'LOST',
+      },
+    });
+    await payouts.generate(owner, w.orgA);
+    await markAllPaid();
+    expect((await payoutRows(w)).map((p) => p.netMinor)).toEqual([10_000, -10_000]);
+
+    // Won on appeal, and the buyer later refunded Rs 30 of it: Rs 100 already deducted against
+    // Rs 30 owed, an outstanding of -Rs 70 with no organizer fee returned. Not paid back here.
+    await db!.dispute.update({ where: { id: dispute.id }, data: { status: 'WON' } });
+    await refund(w, bk.id, 3_000);
+    // A new Rs 500 sale funds the next payout, so only the ledger rule decides its figure.
+    await sellWithFees(w, w.a2, 50_000, { buyerFeesMinor: 0 });
+    await payouts.generate(owner, w.orgA);
+    expect((await payoutRows(w)).map((p) => p.netMinor)).toEqual([10_000, -10_000, 50_000]);
   });
 });

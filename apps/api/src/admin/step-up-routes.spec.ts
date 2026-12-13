@@ -12,6 +12,8 @@ import { AdminBillingController } from '../billing/billing-admin.controller';
 import { AdminCampaignsController } from '../campaigns/campaigns.controller';
 import { PlatformFeePoliciesController } from './platform-fee-policies.controller';
 import { FeeSchedulesController } from './fee-schedules.controller';
+import { AdminEventsController } from '../events/events.controller';
+import { CancellationCostAdminController } from '../refunds/cancellation-cost.controller';
 
 /*
   The staff writes that now also need a fresh second-factor check, beside the ones listed in
@@ -106,11 +108,16 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
   ],
   // Stopping, or releasing, an organizer's campaign: mail going out under the platform's name.
   ['organizer campaigns', AdminCampaignsController, ['pause', 'release']],
+  // Cancelling an event refunds every buyer and decides who bears the processing fee.
+  ['admin event cancellation', AdminEventsController, ['cancel']],
+  // Deciding, entering or waiving a cancellation processing cost moves an organizer's payout.
+  ['cancellation costs', CancellationCostAdminController, ['enterFee', 'decide', 'waive']],
 ];
 
 /** Reads on the same controllers: a fresh code must NOT be demanded to look. */
 const NOT_STEP_UP: Array<[new (...a: never[]) => unknown, string[]]> = [
   [AdminController, ['feeRules', 'taxRules', 'cinemaPricingPolicies']],
+  [CancellationCostAdminController, ['list', 'pending']],
   // Rejecting or withdrawing changes no price; only an approval (or the emergency path) does.
   [
     PlatformFeePoliciesController,

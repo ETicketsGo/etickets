@@ -63,6 +63,7 @@ class FundsRefreshNeeded extends Error {
     super('provider funds need a refresh');
   }
 }
+import { HOLDS_BOOKING_WHERE } from '../refunds/cancellation-cost-rules';
 import {
   calculateCurrencySettlement,
   organizerShareOfRefund,
@@ -213,9 +214,10 @@ export interface PayoutSummary {
   };
   /**
    * Payment processing on cancelled bookings, per currency: the provider's actual fee on payments
-   * whose show THIS organizer cancelled. `chargedMinor` is already inside `refund` and the payouts
-   * (one rule, `organizerShareOfRefund`); `pending` bookings wait for the provider's figure and
-   * are held out of payouts until it arrives.
+   * whose cancellation THIS organizer bears (they cancelled, or an admin cancelled because of
+   * them). `chargedMinor` is already inside `refund` and the payouts (one rule,
+   * `organizerShareOfRefund`); `pending` bookings are held out of payouts until the provider's
+   * figure arrives or an admin decides who bears it.
    */
   cancellationCosts: { currency: string; chargedMinor: number; pending: number }[];
   heldRevenue: {
@@ -1197,8 +1199,9 @@ export class PayoutsService {
   /**
    * Payment processing on cancelled bookings, per currency: what has been charged to this
    * organizer (already inside `refund` and the payouts above, through `organizerShareOfRefund`)
-   * and how many are still waiting for the provider's actual fee. Stated on its own so the
-   * Finance page can name it.
+   * and how many are held (the provider's fee not known yet, or nobody decided who bears it).
+   * Costs ETicketsGo absorbs are not the organizer's and are not counted. Stated on its own so
+   * the Finance page can name it.
    */
   private async cancellationCostTotals(
     client: Prisma.TransactionClient,
@@ -1206,10 +1209,10 @@ export class PayoutsService {
     eventId: string | undefined,
   ): Promise<PayoutSummary['cancellationCosts']> {
     const rows = await client.cancellationProcessingCost.groupBy({
-      by: ['currency', 'status'],
+      by: ['currency', 'status', 'costBearer'],
       where: {
         organizationId,
-        status: { in: ['CHARGED', 'PENDING'] },
+        OR: [{ status: 'CHARGED' }, ...HOLDS_BOOKING_WHERE.OR],
         ...(eventId ? { booking: { eventId } } : {}),
       },
       _count: { _all: true },
@@ -1219,6 +1222,7 @@ export class PayoutsService {
     for (const r of rows) {
       const currency = r.currency.toUpperCase();
       const cur = by.get(currency) ?? { currency, chargedMinor: 0, pending: 0 };
+      // Only the organizer's charged costs; a held one is PENDING on them or UNDECIDED.
       if (r.status === 'CHARGED') cur.chargedMinor += r._sum.amountMinor ?? 0;
       else cur.pending += r._count._all;
       by.set(currency, cur);
@@ -1227,15 +1231,17 @@ export class PayoutsService {
   }
 
   /**
-   * Bookings whose organizer-cancellation processing cost is still PENDING: the provider has not
-   * yet told us its actual fee. `settle` holds them out of a payout until it has.
+   * Bookings whose cancellation processing cost may still be the organizer's and is not settled:
+   * PENDING on the organizer (the provider has not told us its fee yet) or UNDECIDED (nobody has
+   * decided who bears it). `settle` holds them out of a payout until it is. A cost ETicketsGo
+   * bears never holds the organizer's money (`holdsBooking`).
    */
   private async pendingCancellationCosts(
     client: Prisma.TransactionClient,
     organizationId: string,
   ): Promise<Set<string>> {
     const rows = await client.cancellationProcessingCost.findMany({
-      where: { organizationId, status: 'PENDING' },
+      where: { organizationId, ...HOLDS_BOOKING_WHERE },
       select: { bookingId: true },
     });
     return new Set(rows.map((r) => r.bookingId));

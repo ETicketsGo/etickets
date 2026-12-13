@@ -42,6 +42,15 @@ import { EventSellabilityService } from './event-sellability.service';
 import { ShowsService } from '../shows/shows.service';
 import { CancellationRefundsService } from '../refunds/cancellation-refunds.service';
 import { cancelImpact, feeBackFacts, totalsByCurrency } from './event-cancel-impact';
+import {
+  UNDECIDED_DECISION,
+  adminDecision,
+  cancellationColumns,
+  organizerDecision,
+  type AdminCancelEventInput,
+  type CancellationDecision,
+} from '../refunds/cancellation-responsibility';
+import { independenceFailure } from '../payouts/payout-account-safety';
 import type { RequestUser } from '../common/decorators';
 import { isUniqueViolation } from './request-key';
 import { EventModerationService, type ReviewKind } from './moderation/event-moderation.service';
@@ -2306,9 +2315,94 @@ export class EventsService {
    * does, and the owner approves them (singly or all at once) on the event's refunds page.
    *
    * OWNER only. It refunds everyone and cannot be undone; the same role approves refunds.
+   *
+   * ── WHO BEARS THE PROCESSING FEE ─────────────────────────────────────────────────────
+   * The organizer's own cancellation is rule (a): they bear it, recorded on the event and on
+   * every date it cancels (`cancellation-responsibility.ts`). They cannot choose otherwise. A
+   * retry on an event that is already CANCELLED keeps that event's recorded decision, or records
+   * none (UNDECIDED, an admin decides) on an event cancelled before decisions were recorded.
    */
   async cancelEvent(user: RequestUser, id: string, reason: string) {
     const event = await this.loadOwnedEvent(user, id, [Role.ORGANIZER_OWNER]);
+    const decision =
+      event.status === EventStatus.CANCELLED
+        ? recordedDecision(event)
+        : organizerDecision(user.id, reason);
+    return this.runEventCancellation(user, event, reason, decision, 'ORGANIZER');
+  }
+
+  /**
+   * An admin cancelling a whole event: the same cancellation as the organizer's (every date still
+   * to come is cancelled, every paid booking gets a 100% refund request, every buyer is told),
+   * with the admin's decision of who bears the processing fee: (b) the organizer's fault, (c)
+   * ETicketsGo's fault, or (d) another reason with the bearer chosen. Reason mandatory.
+   *
+   * It replaced `adminSetStatus(CANCELLED)`, which marked the event cancelled and did nothing
+   * else: its dates stayed on, nobody was refunded ("Existing bookings were not refunded"), and
+   * the buyers were not told. The owner's rule is that in every cancellation the buyer gets 100%.
+   *
+   * Recent MFA and EVENT_REVIEW at the route. A member of the event's organization may not use it
+   * (they cancel in the organizer console, where the cost is theirs): otherwise a member could
+   * move their own organization's cost onto ETicketsGo. The refusal is audited.
+   */
+  async adminCancelEvent(admin: RequestUser, id: string, input: AdminCancelEventInput) {
+    const event = await this.prisma.event.findUnique({ where: { id } });
+    if (!event)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    const memberships = await this.prisma.organizationMember.count({
+      where: { organizationId: event.organizationId, userId: admin.id },
+    });
+    const failure = independenceFailure({
+      actorUserId: admin.id,
+      savedByUserId: null,
+      actorIsMember: memberships > 0,
+    });
+    if (failure) {
+      await this.audit.record({
+        actorUserId: admin.id,
+        organizationId: event.organizationId,
+        action: 'EVENT_CANCEL_REFUSED',
+        entityType: 'Event',
+        entityId: id,
+        metadata: { reasonCode: failure },
+      });
+      throw new AppException(
+        ErrorCodes.SEPARATION_OF_DUTIES,
+        'You belong to this organization, so cancel the event from the organizer console, or ask another admin.',
+        HttpStatus.FORBIDDEN,
+        { hold: failure, rule: 'ADMIN_CANCEL_INDEPENDENT', reason: failure },
+      );
+    }
+    const decision = adminDecision(input, admin.id);
+    if (event.status === EventStatus.CANCELLED && event.cancellationResponsibility) {
+      /*
+        Decided once. A retry with the same decision finishes any dates a failed run did not
+        reach; a different one is refused rather than re-deciding who pays.
+      */
+      if (
+        event.cancellationResponsibility !== decision.responsibility ||
+        event.cancellationCostBearer !== decision.costBearer
+      ) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'This event was already cancelled with a different decision about who bears the processing fee. It cannot be decided twice.',
+          HttpStatus.CONFLICT,
+          { responsibility: event.cancellationResponsibility },
+        );
+      }
+    }
+    return this.runEventCancellation(admin, event, input.reason.trim(), decision, 'PLATFORM');
+  }
+
+  /** The one cancellation both doors share. See `cancelEvent`. */
+  private async runEventCancellation(
+    user: RequestUser,
+    event: Prisma.EventGetPayload<object>,
+    reason: string,
+    decision: CancellationDecision,
+    by: 'ORGANIZER' | 'PLATFORM',
+  ) {
+    const id = event.id;
     if (event.status === EventStatus.COMPLETED || event.status === EventStatus.ARCHIVED) {
       throw new AppException(
         ErrorCodes.CONFLICT,
@@ -2319,7 +2413,23 @@ export class EventsService {
 
     const now = new Date();
     if (event.status !== EventStatus.CANCELLED) {
-      await this.prisma.event.update({ where: { id }, data: { status: EventStatus.CANCELLED } });
+      // Conditional: two cancels racing record one decision, and the loser's is not written.
+      await this.prisma.event.updateMany({
+        where: { id, status: { not: EventStatus.CANCELLED } },
+        data: {
+          status: EventStatus.CANCELLED,
+          pausedByAdminAt: null,
+          pausedByAdminReason: null,
+          ...cancellationColumns(decision, now),
+        },
+      });
+    } else if (!event.cancellationResponsibility && decision.responsibility) {
+      // An event cancelled before decisions were recorded: the admin's decision covers the dates
+      // still to come. Dates cancelled back then stay UNDECIDED, one cost at a time.
+      await this.prisma.event.updateMany({
+        where: { id, cancellationResponsibility: null },
+        data: cancellationColumns(decision, now),
+      });
     }
 
     // Every date still to come. A second run (a retry after a failure part-way) finds only the
@@ -2335,7 +2445,10 @@ export class EventsService {
     });
     const bookingsRequiringRefund: string[] = [];
     for (const session of sessions) {
-      const result = await this.shows.cancelShow(user, session.id, reason);
+      const result =
+        by === 'PLATFORM'
+          ? await this.shows.cancelShowAsPlatform(user, session.id, reason, decision)
+          : await this.shows.cancelShow(user, session.id, reason, decision);
       bookingsRequiringRefund.push(...result.bookingsRequiringRefund);
       /*
         The refunds, opened now rather than on the next sweep: the organizer is about to be
@@ -2369,6 +2482,9 @@ export class EventsService {
       metadata: {
         from: event.status,
         reason,
+        by,
+        responsibility: decision.responsibility,
+        costBearer: decision.costBearer,
         datesCancelled: sessions.length,
         bookingsRequiringRefund: bookingsRequiringRefund.length,
         cashToReturn,
@@ -2423,7 +2539,7 @@ export class EventsService {
           select: {
             amountMinor: true,
             taxAddedMinor: true,
-            cancelledByOrganizer: true,
+            sessionCancelled: true,
             organizerFeeReturnedMinor: true,
           },
         },
@@ -3036,6 +3152,19 @@ export class EventsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
     const note = reason?.trim() || null;
     /*
+      Not a cancellation. Marking an event CANCELLED here used to stop sales and nothing else: its
+      dates stayed on, nobody was refunded and nobody was told. A cancellation refunds every buyer
+      in full and records who bears the processing fee, so it has its own action
+      (`adminCancelEvent`, POST /admin/events/:id/cancel), with the decision and a reason.
+    */
+    if (status === EventStatus.CANCELLED) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Cancel an event with the Cancel event action: it refunds the buyers and records who bears the processing fee.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    /*
       Who paused it decides who may resume it, so an admin pause is recorded. Moving the event
       anywhere else lifts the marker — and settles any edits made while paused, because an
       admin putting it back on sale has looked at it, which is what review was for.
@@ -3168,4 +3297,20 @@ export class EventsService {
     }
     return finished.length;
   }
+}
+
+/** The decision an already-cancelled event recorded, or none (cancelled before decisions existed). */
+function recordedDecision(event: {
+  cancellationResponsibility: CancellationDecision['responsibility'];
+  cancellationCostBearer: CancellationDecision['costBearer'];
+  cancellationReason: string | null;
+  cancelledByUserId: string | null;
+}): CancellationDecision {
+  if (!event.cancellationResponsibility) return UNDECIDED_DECISION;
+  return {
+    responsibility: event.cancellationResponsibility,
+    costBearer: event.cancellationCostBearer,
+    reason: event.cancellationReason,
+    actorUserId: event.cancelledByUserId,
+  };
 }

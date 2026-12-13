@@ -336,6 +336,19 @@ export const ADMIN_NAV: AdminNavGroup[] = [
             needs: 'PLATFORM_CONFIG_READ',
             keywords: ['fee waiver', 'waive fee', 'fee override', 'promotion', 'finance'],
           },
+          /*
+            The processing fee the provider keeps on each refund of a cancelled show, and who bears
+            it (owner rules 2026-12-13). A page of this section for the same 768px reason.
+            GET /admin/payments/cancellation-costs needs FINANCE_READ; deciding, entering a fee and
+            waiving need FINANCE_RESOLVE and a fresh MFA code.
+          */
+          {
+            label: 'Cancellation costs',
+            href: '/admin/cancellation-costs',
+            icon: ReceiptText,
+            needs: 'FINANCE_READ',
+            keywords: ['processing fee', 'cancellation', 'cancelled show', 'absorbed', 'undecided'],
+          },
         ],
       },
       /*

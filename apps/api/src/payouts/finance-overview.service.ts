@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { holdsBooking } from '../refunds/cancellation-cost-rules';
 import {
   organizerCostOf,
   organizerShareOfRefund,
@@ -42,13 +43,26 @@ export interface FinanceOverviewCurrency {
   refundedToBuyersMinor: number;
   organizerRefundShareMinor: number;
   /**
-   * Payment processing on cancelled bookings: the provider's actual fee on payments whose show
-   * the ORGANIZER cancelled, charged to the organizer. Already inside `organizerRefundShareMinor`
+   * Payment processing on cancelled bookings: the provider's actual fee on payments whose
+   * cancellation the ORGANIZER bears, charged to the organizer. Already inside `organizerRefundShareMinor`
    * (one rule, `organizerShareOfRefund`); stated on its own so it can be named on screen.
    */
   cancellationProcessingMinor: number;
-  /** Organizer cancellations whose provider fee is not known yet: held out of payouts. */
+  /**
+   * Cancelled bookings held out of payouts over their processing cost: the organizer bears it and
+   * the provider's fee is not known yet, or nobody has decided who bears it (UNDECIDED).
+   */
   cancellationProcessingPending: number;
+  /** Of those, the ones waiting for an admin to decide who bears the cost. */
+  cancellationProcessingUndecided: number;
+  /**
+   * Cancellation processing cost absorbed by ETicketsGo: the provider's actual fee on cancellations
+   * an admin put on the platform (its fault, or chosen, or waived). Never charged to an organizer
+   * and not inside any organizer figure: the platform's own cost.
+   */
+  cancellationProcessingAbsorbedMinor: number;
+  /** Absorbed costs whose figure is not known (waived before the provider stated it). */
+  cancellationProcessingAbsorbedUnknown: number;
   organizerEarningsMinor: number;
   paidMinor: number;
   inPayoutMinor: number;
@@ -148,9 +162,10 @@ export class FinanceOverviewService {
           _count: { _all: true },
         }),
         this.prisma.cancellationProcessingCost.groupBy({
-          by: ['currency'],
-          where: { status: 'PENDING', ...orgs },
-          _count: { _all: true },
+          by: ['currency', 'status', 'costBearer'],
+          where: { status: { in: ['PENDING', 'UNDECIDED', 'ABSORBED'] }, ...orgs },
+          _count: { _all: true, amountMinor: true },
+          _sum: { amountMinor: true },
         }),
       ]);
 
@@ -173,6 +188,9 @@ export class FinanceOverviewService {
       organizerRefundShareMinor: 0,
       cancellationProcessingMinor: 0,
       cancellationProcessingPending: 0,
+      cancellationProcessingUndecided: 0,
+      cancellationProcessingAbsorbedMinor: 0,
+      cancellationProcessingAbsorbedUnknown: 0,
       organizerEarningsMinor: 0,
       paidMinor: 0,
       inPayoutMinor: 0,
@@ -242,7 +260,17 @@ export class FinanceOverviewService {
       }
     }
     for (const d of disputes) cur(d.currency).openDisputes += d._count._all;
-    for (const p of pendingCosts) cur(p.currency).cancellationProcessingPending += p._count._all;
+    for (const p of pendingCosts) {
+      const c = cur(p.currency);
+      if (p.status === 'ABSORBED') {
+        // `_count.amountMinor` counts the rows WITH a figure; the rest were waived unknown.
+        c.cancellationProcessingAbsorbedMinor += p._sum.amountMinor ?? 0;
+        c.cancellationProcessingAbsorbedUnknown += p._count._all - p._count.amountMinor;
+      } else if (holdsBooking({ status: p.status, costBearer: p.costBearer })) {
+        c.cancellationProcessingPending += p._count._all;
+        if (p.status === 'UNDECIDED') c.cancellationProcessingUndecided += p._count._all;
+      }
+    }
     for (const c of byCur.values()) {
       c.organizerEarningsMinor =
         c.ticketSalesMinor - c.discountMinor - c.organizerFeesMinor - c.organizerRefundShareMinor;

@@ -52,7 +52,18 @@ import {
   type UploadedImageFile,
 } from './event-image.service';
 import { EVENT_IMAGE_MAX_BYTES, EVENT_IMAGE_MAX_COUNT, eventImageVersion } from './event-image';
-import { RequiresAdmin, CurrentUser, Public, Roles, type RequestUser } from '../common/decorators';
+import {
+  RequiresAdmin,
+  RequiresRecentMfa,
+  CurrentUser,
+  Public,
+  Roles,
+  type RequestUser,
+} from '../common/decorators';
+import {
+  adminCancelEventSchema,
+  type AdminCancelEventInput,
+} from '../refunds/cancellation-responsibility';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { idField } from '../admin/list-filters';
 import {
@@ -731,5 +742,24 @@ export class AdminEventsController {
     body: { status: EventStatus; reason?: string },
   ) {
     return this.events.adminSetStatus(admin, id, body.status, body.reason);
+  }
+
+  /*
+    Cancel an event as the platform team: every date still to come is cancelled, every buyer gets
+    a 100% refund request and is told, and the admin records who bears the payment processing fee
+    the provider keeps - (b) the organizer's fault, (c) ETicketsGo's fault, (d) another reason with
+    the bearer chosen - with a mandatory reason. It decides money, so a fresh second factor.
+  */
+  @Post(':id/cancel')
+  @RequiresRecentMfa()
+  @ApiOperation({
+    summary: 'Cancel an event, refund its buyers, decide who bears the fee (admin).',
+  })
+  cancel(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(adminCancelEventSchema)) body: AdminCancelEventInput,
+  ) {
+    return this.events.adminCancelEvent(admin, id, body);
   }
 }

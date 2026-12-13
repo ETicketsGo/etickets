@@ -653,8 +653,8 @@ ALERTS.push(
         effect: 'The booking is held out of payouts until the cost is known, entered or waived.',
       },
       where:
-        'Admin API POST /admin/payments/cancellation-costs/:id/resolve (FINANCE_RESOLVE, recent ' +
-        "MFA): enter the provider dashboard's fee with its reference, or waive it.",
+        'Admin console, Payouts & reconciliation > Cancellation costs (FINANCE_RESOLVE, recent ' +
+        "MFA): decide who bears it, enter the provider dashboard's fee with its reference, or waive it.",
     },
     null,
     'PRODUCTION',

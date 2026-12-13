@@ -3601,6 +3601,38 @@ export const api = {
     /** What changed since the event was last approved, and the revision a decision must name. */
     eventChanges: (id: string) =>
       request<EventReviewState>(`/admin/events/${encodeURIComponent(id)}/changes`),
+    /**
+     * Cancel an event as the platform team: every date still to come is cancelled, every buyer
+     * gets a 100% refund request, and who bears the payment processing fee is recorded. Needs a
+     * fresh second factor (the shared client asks for it).
+     */
+    cancelEvent: (id: string, body: AdminCancelEventBody) =>
+      request<{ eventId: string; datesCancelled: number; refundsAwaiting?: unknown }>(
+        `/admin/events/${encodeURIComponent(id)}/cancel`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    /** Cancellation processing costs: the admin Cancellation costs page. */
+    cancellationCosts: {
+      list: (params: CancellationCostQuery = {}) =>
+        request<CancellationCostPage>(
+          `/admin/payments/cancellation-costs${qs(params as Record<string, unknown>)}`,
+        ),
+      enterFee: (id: string, body: { amountMinor: number; evidenceRef: string; reason: string }) =>
+        request<CancellationCostRow>(
+          `/admin/payments/cancellation-costs/${encodeURIComponent(id)}/fee`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      decide: (id: string, body: { costBearer: CancellationCostBearer; reason: string }) =>
+        request<CancellationCostRow>(
+          `/admin/payments/cancellation-costs/${encodeURIComponent(id)}/decide`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      waive: (id: string, body: { reason: string }) =>
+        request<CancellationCostRow>(
+          `/admin/payments/cancellation-costs/${encodeURIComponent(id)}/waive`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+    },
     /** `reason` is recorded in the audit log beside the change. */
     setEventStatus: (id: string, status: string, reason?: string) =>
       request<OrgEventDetail>(`/admin/events/${id}/status`, {
@@ -7797,8 +7829,9 @@ export interface PayoutSummary {
   excluded: { providerSettledEvents: number };
   /**
    * Payment processing on cancelled bookings, per currency: the provider's fee on payments whose
-   * show this organizer cancelled. `chargedMinor` is already inside `refund` and the payouts;
-   * `pending` bookings wait for the provider's figure and are held out of payouts meanwhile.
+   * cancellation this organizer bears (they cancelled, or an admin cancelled because of them).
+   * `chargedMinor` is already inside `refund` and the payouts; `pending` bookings wait for the
+   * provider's figure or an admin's decision and are held out of payouts meanwhile.
    * Absent from an older API.
    */
   cancellationCosts?: { currency: string; chargedMinor: number; pending: number }[];
@@ -8215,12 +8248,22 @@ export interface FinanceOverview {
     refundedToBuyersMinor: number;
     organizerRefundShareMinor: number;
     /**
-     * Payment processing on cancelled bookings, charged to organizers who cancelled. Already
-     * inside `organizerRefundShareMinor`; given on its own so it is named on screen.
+     * Payment processing on cancelled bookings, charged to the organizers who bear it (they
+     * cancelled, or an admin cancelled because of them). Already inside
+     * `organizerRefundShareMinor`; given on its own so it is named on screen.
      */
     cancellationProcessingMinor?: number;
-    /** Organizer cancellations whose provider fee is not known yet (held out of payouts). */
+    /**
+     * Cancelled bookings held out of payouts over their processing cost: the organizer bears it
+     * and the provider's fee is not known yet, or nobody has decided who bears it.
+     */
     cancellationProcessingPending?: number;
+    /** Of those, waiting for an admin to decide who bears the cost. */
+    cancellationProcessingUndecided?: number;
+    /** Cancellation processing cost absorbed by ETicketsGo (never charged to an organizer). */
+    cancellationProcessingAbsorbedMinor?: number;
+    /** Absorbed costs whose figure is not known (waived before the provider stated it). */
+    cancellationProcessingAbsorbedUnknown?: number;
     organizerEarningsMinor: number;
     paidMinor: number;
     inPayoutMinor: number;
@@ -10655,4 +10698,70 @@ export interface PilotReadinessReport {
   warnings: number;
   sections: { section: string; level: PilotReadinessLevel; checks: PilotReadinessCheck[] }[];
   evaluatedAt: string;
+}
+
+/** Who bears the payment processing fee the provider keeps on a cancellation refund. */
+export type CancellationCostBearer = 'ORGANIZER' | 'PLATFORM';
+/** Who answered for a show or event cancellation (owner rules 2026-12-13). */
+export type CancellationResponsibility =
+  'ORGANIZER_CANCELLED' | 'ADMIN_ORGANIZER_FAULT' | 'ADMIN_PLATFORM_FAULT' | 'ADMIN_OTHER';
+export type CancellationCostStatus = 'PENDING' | 'UNDECIDED' | 'CHARGED' | 'ABSORBED';
+
+/** What an admin sends to cancel an event: (b), (c) or (d), a reason, a bearer only for (d). */
+export interface AdminCancelEventBody {
+  responsibility: Exclude<CancellationResponsibility, 'ORGANIZER_CANCELLED'>;
+  costBearer?: CancellationCostBearer;
+  reason: string;
+}
+
+export interface CancellationCostQuery {
+  status?: CancellationCostStatus;
+  currency?: string;
+  organizationId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+/** One cancellation processing cost, as the admin Cancellation costs page lists it. */
+export interface CancellationCostRow {
+  id: string;
+  status: CancellationCostStatus;
+  costBearer: CancellationCostBearer | null;
+  responsibility: CancellationResponsibility | null;
+  currency: string;
+  amountMinor: number | null;
+  providerTaxMinor?: number | null;
+  source: string | null;
+  note: string | null;
+  attempts: number;
+  lastAttemptAt?: string | null;
+  nextAttemptAt?: string | null;
+  resolvedAt?: string | null;
+  resolutionReason?: string | null;
+  evidenceRef?: string | null;
+  decidedAt?: string | null;
+  decisionReason?: string | null;
+  createdAt: string;
+  refundId: string;
+  organizationId: string;
+  organization?: { name: string } | null;
+  booking?: {
+    id: string;
+    reference: string | null;
+    event?: { id: string; title: string } | null;
+    eventSession?: {
+      startsAt: string;
+      cancellationReason: string | null;
+      cancelledAt: string | null;
+    } | null;
+  } | null;
+  payment?: { provider: string; providerRef: string | null; amountMinor: number } | null;
+  /** True while the organizer's payout is held over this cost (PENDING on them, or UNDECIDED). */
+  holdsBooking?: boolean;
+}
+
+export interface CancellationCostPage {
+  data: CancellationCostRow[];
+  counts: Record<CancellationCostStatus, number>;
+  meta: { page: number; pageSize: number; total: number; totalPages: number };
 }

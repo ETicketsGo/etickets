@@ -422,8 +422,8 @@ export function overviewBridge(
     },
   ];
   /*
-    The provider's fee on payments whose show the organizer cancelled: the buyer got everything
-    back, the provider kept its fee, and the organizer who cancelled pays it. Named on its own so
+    The provider's fee on payments whose cancellation the organizer bears (they cancelled, or an
+    admin cancelled because of them): the buyer got everything back and the provider kept its fee. Named on its own so
     it is never read as ticket money or as our platform fee. Absent from an older API: zero.
   */
   if ((revenue.cancellationProcessingMinor ?? 0) !== 0) {
