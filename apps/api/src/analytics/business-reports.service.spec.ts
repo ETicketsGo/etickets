@@ -899,19 +899,33 @@ describe('BusinessReportsService.tax', () => {
 });
 
 describe('BusinessReportsService.topExperiences', () => {
-  it('ranks events by bookings and joins the title', async () => {
-    const { service, prisma } = makeService({
-      prisma: {
-        booking: {
-          groupBy: jest.fn().mockResolvedValue([
-            {
-              eventId: 'e1',
-              currency: 'INR',
-              _sum: { subtotalMinor: 60000 },
-              _count: { _all: 6 },
-            },
-          ]),
+  it('ranks by every booking but splits the amount into online sales and cash at the venue', async () => {
+    const groupBy = jest
+      .fn()
+      // 1. the ranking: every confirmed booking, however it was paid
+      .mockResolvedValueOnce([
+        { eventId: 'e1', currency: 'INR', _sum: { subtotalMinor: 60000 }, _count: { _all: 6 } },
+      ])
+      // 2. the split by payment method, for the ranked events only
+      .mockResolvedValueOnce([
+        {
+          eventId: 'e1',
+          currency: 'INR',
+          paymentMethod: 'ONLINE',
+          _sum: { subtotalMinor: 40000 },
+          _count: { _all: 4 },
         },
+        {
+          eventId: 'e1',
+          currency: 'INR',
+          paymentMethod: 'CASH',
+          _sum: { subtotalMinor: 20000 },
+          _count: { _all: 2 },
+        },
+      ]);
+    const { service } = makeService({
+      prisma: {
+        booking: { groupBy },
         event: {
           findMany: jest
             .fn()
@@ -922,9 +936,15 @@ describe('BusinessReportsService.topExperiences', () => {
       },
     });
     const r = await service.topExperiences(FROM, TO, 5);
-    // Gross is grouped per currency, never summed across them.
-    expect(prisma.booking.groupBy).toHaveBeenCalledWith(
+    // Ranked per event and currency, never summed across currencies.
+    expect(groupBy.mock.calls[0][0]).toEqual(
       expect.objectContaining({ by: ['eventId', 'currency'] }),
+    );
+    expect(groupBy.mock.calls[1][0]).toEqual(
+      expect.objectContaining({
+        by: ['eventId', 'currency', 'paymentMethod'],
+        where: expect.objectContaining({ eventId: { in: ['e1'] } }),
+      }),
     );
     expect(r.experiences[0]).toEqual({
       eventId: 'e1',
@@ -933,7 +953,42 @@ describe('BusinessReportsService.topExperiences', () => {
       experienceType: 'EVENT',
       movieTitle: null,
       bookings: 6,
-      grossMinor: 60000,
+      onlineBookings: 4,
+      venueBookings: 2,
+      onlineSalesMinor: 40000,
+      collectedAtVenueMinor: 20000,
+    });
+    // Cash is never presented as payout money.
+    expect(r.experiences[0]).not.toHaveProperty('grossMinor');
+    expect(r.note).toMatch(/not paid out/);
+  });
+
+  it('an event with only online sales shows nothing collected at the venue', async () => {
+    const groupBy = jest
+      .fn()
+      .mockResolvedValueOnce([
+        { eventId: 'e2', currency: 'USD', _sum: { subtotalMinor: 5000 }, _count: { _all: 1 } },
+      ])
+      .mockResolvedValueOnce([
+        {
+          eventId: 'e2',
+          currency: 'USD',
+          paymentMethod: 'ONLINE',
+          _sum: { subtotalMinor: 5000 },
+          _count: { _all: 1 },
+        },
+      ]);
+    const { service } = makeService({
+      prisma: {
+        booking: { groupBy },
+        event: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    const [row] = (await service.topExperiences(FROM, TO, 5)).experiences;
+    expect(row).toMatchObject({
+      onlineSalesMinor: 5000,
+      collectedAtVenueMinor: 0,
+      venueBookings: 0,
     });
   });
 });

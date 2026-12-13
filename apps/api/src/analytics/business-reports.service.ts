@@ -1163,29 +1163,57 @@ export class BusinessReportsService {
 
   // ─────────────────────── 7. Top experiences ───────────────────────
 
+  /**
+   * What sold most: a popularity ranking, not a money report.
+   *
+   * Ranked by every booking confirmed in the range (online, at the counter and pay-at-the-venue),
+   * before refunds - demand is demand however it was paid. The amount is split by how it was
+   * paid, because the two are different money: online sales go through the provider and are
+   * settled in payouts; cash collected at the venue stays with the organizer and is never paid
+   * out. Summing them into one "gross" read as payout money it was not.
+   */
   async topExperiences(from: Date, to: Date, limit = 10) {
-    // Ranked in SQL (group + order + take), then one title lookup — mirrors the
-    // topTicketType pattern; no per-event fan-out. Grouped by currency too, so a row's gross is
-    // one currency and says which: it was summed across currencies and printed as rupees.
-    // The ranking is by booking count, which has no unit.
+    // Ranked in SQL (group + order + take), then one title lookup and one split by payment
+    // method for just those events. Grouped by currency too, so an amount is one currency and
+    // says which. The ranking is by booking count, which has no unit.
+    const where = { confirmedAt: { gte: from, lte: to } };
     const grouped = await this.prisma.booking.groupBy({
       by: ['eventId', 'currency'],
-      where: { confirmedAt: { gte: from, lte: to } },
+      where,
       _sum: { subtotalMinor: true },
       _count: { _all: true },
       orderBy: { _count: { eventId: 'desc' } },
       take: limit,
     });
-    const events = await this.prisma.event.findMany({
-      where: { id: { in: grouped.map((g) => g.eventId) } },
-      select: { id: true, title: true, experienceType: true, movie: { select: { title: true } } },
-    });
+    const eventIds = grouped.map((g) => g.eventId);
+    const [events, byMethod] = await Promise.all([
+      this.prisma.event.findMany({
+        where: { id: { in: eventIds } },
+        select: { id: true, title: true, experienceType: true, movie: { select: { title: true } } },
+      }),
+      this.prisma.booking.groupBy({
+        by: ['eventId', 'currency', 'paymentMethod'],
+        where: { ...where, eventId: { in: eventIds } },
+        _sum: { subtotalMinor: true },
+        _count: { _all: true },
+      }),
+    ]);
     const eventById = new Map(events.map((e) => [e.id, e]));
+    const split = (eventId: string, currency: string, method: 'ONLINE' | 'CASH') =>
+      byMethod.find(
+        (m) => m.eventId === eventId && m.currency === currency && m.paymentMethod === method,
+      );
     return {
       from,
       to,
+      note:
+        'Ranked by bookings confirmed in this range, before refunds, however they were paid. ' +
+        'Online sales are settled in payouts; cash collected at the venue stays with the ' +
+        'organizer and is not paid out. For money figures use By market or By organizer.',
       experiences: grouped.map((g) => {
         const e = eventById.get(g.eventId);
+        const online = split(g.eventId, g.currency, 'ONLINE');
+        const cash = split(g.eventId, g.currency, 'CASH');
         return {
           eventId: g.eventId,
           currency: g.currency,
@@ -1193,7 +1221,10 @@ export class BusinessReportsService {
           experienceType: e?.experienceType ?? ExperienceType.EVENT,
           movieTitle: e?.movie?.title ?? null,
           bookings: g._count._all,
-          grossMinor: g._sum.subtotalMinor ?? 0,
+          onlineBookings: online?._count._all ?? 0,
+          venueBookings: cash?._count._all ?? 0,
+          onlineSalesMinor: online?._sum.subtotalMinor ?? 0,
+          collectedAtVenueMinor: cash?._sum.subtotalMinor ?? 0,
         };
       }),
     };

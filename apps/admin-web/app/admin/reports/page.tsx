@@ -1088,25 +1088,47 @@ function TopExperiencesSection({ range }: { range: ReportRange }) {
       key: 'bookings',
       header: 'Bookings',
       className: 'tabular-nums',
-      render: (e) => e.bookings.toLocaleString(),
+      render: (e) => (
+        <div className="space-y-0.5">
+          <p>{e.bookings.toLocaleString()}</p>
+          {e.venueBookings > 0 && (
+            <p className="text-brand-meta text-text-muted">
+              {e.onlineBookings.toLocaleString()} online, {e.venueBookings.toLocaleString()} at the
+              venue
+            </p>
+          )}
+        </div>
+      ),
       sortable: true,
       sortValue: (e) => e.bookings,
     },
     // The currency is in the amount, as in Organizer Revenue: rows in two currencies never add.
     {
-      key: 'gross',
+      key: 'online',
       numeric: true,
-      header: 'Gross sales',
+      header: 'Online sales',
       className: 'whitespace-nowrap tabular-nums',
-      render: (e) => <span className="font-semibold">{money(e.grossMinor, e.currency)}</span>,
+      render: (e) => <span className="font-semibold">{money(e.onlineSalesMinor, e.currency)}</span>,
       sortable: true,
-      sortValue: (e) => e.grossMinor,
+      sortValue: (e) => e.onlineSalesMinor,
+    },
+    {
+      key: 'venue',
+      numeric: true,
+      header: 'Collected at the venue',
+      className: 'whitespace-nowrap tabular-nums',
+      render: (e) => money(e.collectedAtVenueMinor, e.currency),
+      sortable: true,
+      sortValue: (e) => e.collectedAtVenueMinor,
     },
   ];
   return (
     <Section query={query} isEmpty={(d) => d.experiences.length === 0}>
       {(d) => (
         <Card title="Top experiences">
+          <p className="mb-4 text-brand-ui text-text-secondary" data-testid="top-experiences-note">
+            {d.note}
+          </p>
           <DataTable
             caption="Top experiences"
             columns={columns}

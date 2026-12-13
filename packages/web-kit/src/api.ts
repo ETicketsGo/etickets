@@ -10220,12 +10220,20 @@ export interface TopExperienceRow {
   title: string;
   experienceType: string;
   movieTitle: string | null;
+  /** Every booking confirmed in the range, before refunds, however it was paid. */
   bookings: number;
-  grossMinor: number;
+  onlineBookings: number;
+  venueBookings: number;
+  /** Ticket value of online sales: settled in payouts. */
+  onlineSalesMinor: number;
+  /** Ticket value collected in cash at the venue: stays with the organizer, never paid out. */
+  collectedAtVenueMinor: number;
 }
 export interface TopExperiencesReport {
   from: string;
   to: string;
+  /** What the ranking counts and what it is not (a money report). Shown above the table. */
+  note: string;
   experiences: TopExperienceRow[];
 }
 export interface GrowthReport {
