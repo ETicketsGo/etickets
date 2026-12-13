@@ -515,36 +515,52 @@ export class BusinessReportsService {
   // ─────────────────────── 1. Daily revenue (time series) ───────────────────────
 
   /**
-   * Lost chargebacks on the online bookings confirmed in the range, one row per booking.
+   * Lost chargebacks, counted in the period the dispute was LOST, one row per booking.
    *
-   * The same rows and the same amount the payout ledger deducts (`PayoutsService` with
-   * `disputesByBooking`): LOST disputes, attached to their booking directly or through the
-   * payment, capped per booking by `organizerShareOfLostDispute` against the sale less the
-   * organizer share of its completed refunds. Dated like the payout: with the booking's sale,
-   * because the ledger takes the deduction with (or after) that booking's revenue.
+   * The same disputes and the same amount the payout ledger deducts (`PayoutsService` with
+   * `disputesByBooking`): LOST disputes on ONLINE bookings, attached to their booking directly or
+   * through the payment, capped per booking by `organizerShareOfLostDispute` against the sale
+   * less the organizer share of its completed refunds. The ledger takes a lost dispute once,
+   * whenever it is lost, so a period report dates it by when it was lost (`resolvedAt`, or
+   * `updatedAt` for a row without one) - not by the sale, which would rewrite a closed period.
+   *
+   * The cap is per booking across all its disputes, so a range gets the capped total lost by its
+   * end less the capped total lost before its start. Consecutive ranges therefore add up to
+   * exactly what the ledger deducts.
    */
   private async lostChargebacks(from: Date, to: Date) {
     const disputes = await this.prisma.dispute.findMany({
       where: { status: 'LOST' },
-      select: { amountMinor: true, bookingId: true, payment: { select: { bookingId: true } } },
+      select: {
+        amountMinor: true,
+        bookingId: true,
+        resolvedAt: true,
+        updatedAt: true,
+        payment: { select: { bookingId: true } },
+      },
     });
-    const lostBy = new Map<string, number>();
+    type Lost = { before: number; through: number; lastLostAt: Date | null };
+    const lostBy = new Map<string, Lost>();
     for (const d of disputes) {
       const id = d.bookingId ?? d.payment?.bookingId;
-      if (id) lostBy.set(id, (lostBy.get(id) ?? 0) + d.amountMinor);
+      if (!id) continue;
+      const lostAt = d.resolvedAt ?? d.updatedAt;
+      if (lostAt > to) continue;
+      const row = lostBy.get(id) ?? { before: 0, through: 0, lastLostAt: null };
+      row.through += d.amountMinor;
+      if (lostAt < from) row.before += d.amountMinor;
+      else if (!row.lastLostAt || lostAt > row.lastLostAt) row.lastLostAt = lostAt;
+      lostBy.set(id, row);
     }
-    if (lostBy.size === 0) return [];
+    // Only bookings with a dispute lost inside the range can contribute to it.
+    const inRange = [...lostBy.entries()].filter(([, l]) => l.lastLostAt);
+    if (inRange.length === 0) return [];
     const bookings = await this.prisma.booking.findMany({
-      where: {
-        id: { in: [...lostBy.keys()] },
-        paymentMethod: 'ONLINE',
-        confirmedAt: { gte: from, lte: to },
-      },
+      where: { id: { in: inRange.map(([id]) => id) }, paymentMethod: 'ONLINE' },
       select: {
         id: true,
         organizationId: true,
         currency: true,
-        confirmedAt: true,
         subtotalMinor: true,
         discountMinor: true,
         organizerFeeMinor: true,
@@ -557,20 +573,20 @@ export class BusinessReportsService {
     });
     return bookings
       .map((b) => {
+        const lost = lostBy.get(b.id)!;
         const refundShare = b.refunds.reduce(
           (t, r) => t + organizerShareOfRefund({ currency: b.currency, ...r }),
           0,
         );
+        const saleNet = b.subtotalMinor - b.discountMinor - b.organizerFeeMinor;
         return {
           organizationId: b.organizationId,
           currency: b.currency,
-          day: dayKey(b.confirmedAt!),
+          day: dayKey(lost.lastLostAt!),
           country: b.event?.venue?.country ?? null,
-          lostMinor: organizerShareOfLostDispute(
-            b.subtotalMinor - b.discountMinor - b.organizerFeeMinor,
-            refundShare,
-            lostBy.get(b.id) ?? 0,
-          ),
+          lostMinor:
+            organizerShareOfLostDispute(saleNet, refundShare, lost.through) -
+            organizerShareOfLostDispute(saleNet, refundShare, lost.before),
         };
       })
       .filter((r) => r.lostMinor > 0);
@@ -1314,8 +1330,9 @@ export class BusinessReportsService {
       to,
       note:
         'Ranked by bookings confirmed in this range, before refunds, however they were paid. ' +
-        'Online sales are settled in payouts; cash collected at the venue stays with the ' +
-        'organizer and is not paid out. For money figures use By market or By organizer.',
+        'Both amounts are ticket value before coupons. Online sales are settled in payouts; ' +
+        'sales paid at the venue stay with the organizer and are not paid out. For money ' +
+        'figures use By market or By organizer.',
       experiences: grouped.map((g) => {
         const e = eventById.get(g.eventId);
         const online = split(g.eventId, g.currency, 'ONLINE');
@@ -1330,7 +1347,7 @@ export class BusinessReportsService {
           onlineBookings: online?._count._all ?? 0,
           venueBookings: cash?._count._all ?? 0,
           onlineSalesMinor: online?._sum.subtotalMinor ?? 0,
-          collectedAtVenueMinor: cash?._sum.subtotalMinor ?? 0,
+          venueSalesMinor: cash?._sum.subtotalMinor ?? 0,
         };
       }),
     };

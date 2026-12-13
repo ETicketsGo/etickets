@@ -1145,11 +1145,11 @@ function TopExperiencesSection({ range }: { range: ReportRange }) {
     {
       key: 'venue',
       numeric: true,
-      header: 'Collected at the venue',
+      header: 'Sold at the venue',
       className: 'whitespace-nowrap tabular-nums',
-      render: (e) => money(e.collectedAtVenueMinor, e.currency),
+      render: (e) => money(e.venueSalesMinor, e.currency),
       sortable: true,
-      sortValue: (e) => e.collectedAtVenueMinor,
+      sortValue: (e) => e.venueSalesMinor,
     },
   ];
   return (

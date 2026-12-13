@@ -6,6 +6,7 @@ import { ROLES_KEY } from '../common/decorators';
 
 const FROM = new Date('2026-07-01T00:00:00.000Z');
 const TO = new Date('2026-07-31T23:59:59.999Z');
+const LOST_IN = new Date('2026-07-10T00:00:00.000Z');
 
 function makeService(
   overrides: {
@@ -499,8 +500,20 @@ describe('BusinessReportsService.organizerRevenue', () => {
         ),
         dispute: {
           findMany: jest.fn().mockResolvedValue([
-            { amountMinor: 2490, bookingId: 'b1', payment: null },
-            { amountMinor: 2490, bookingId: null, payment: { bookingId: 'b2' } },
+            {
+              amountMinor: 2490,
+              bookingId: 'b1',
+              payment: null,
+              resolvedAt: LOST_IN,
+              updatedAt: LOST_IN,
+            },
+            {
+              amountMinor: 2490,
+              bookingId: null,
+              payment: { bookingId: 'b2' },
+              resolvedAt: null,
+              updatedAt: LOST_IN,
+            },
           ]),
         },
         booking: {
@@ -515,6 +528,117 @@ describe('BusinessReportsService.organizerRevenue', () => {
     // b1: the whole 2 490. b2: only the 1 000 left after its 9 000 refund.
     expect(row.lostChargebacksMinor).toBe(3490);
     expect(row.netMinor).toBe(20000 - 9000 - 3490);
+  });
+
+  /*
+    A dispute is counted in the period it was LOST, not with the sale: the ledger takes it once,
+    whenever it is lost, so dating it with the sale would rewrite a closed period. The cap is per
+    booking, so a range gets cap(lost by its end) - cap(lost before its start).
+  */
+  it('dates lost chargebacks by when they were lost, and splits the cap across periods', async () => {
+    const booking = {
+      id: 'b1',
+      organizationId: 'o1',
+      currency: 'INR',
+      subtotalMinor: 10000,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      event: { venue: { country: 'India' } },
+      // Rs 70 refunded: Rs 30 of the sale is left for chargebacks to take.
+      refunds: [{ amountMinor: 7000, taxAddedMinor: 0, platformFeeRefundedMinor: 0 }],
+    };
+    const before = new Date(FROM.getTime() - 86_400_000);
+    const after = new Date(TO.getTime() + 86_400_000);
+    const bookingFind = jest.fn().mockResolvedValue([booking]);
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: organizerRaw(
+          [{ organizationid: 'o1', currency: 'INR', gross: 0n, bookings: 0n }],
+          [],
+        ),
+        dispute: {
+          findMany: jest.fn().mockResolvedValue([
+            // Rs 20 lost before the range: already counted in an earlier period.
+            {
+              amountMinor: 2000,
+              bookingId: 'b1',
+              payment: null,
+              resolvedAt: before,
+              updatedAt: before,
+            },
+            // Rs 20 lost in the range: only Rs 10 of the cap is left.
+            {
+              amountMinor: 2000,
+              bookingId: 'b1',
+              payment: null,
+              resolvedAt: LOST_IN,
+              updatedAt: LOST_IN,
+            },
+            // Lost after the range: belongs to a later period.
+            {
+              amountMinor: 2000,
+              bookingId: 'b1',
+              payment: null,
+              resolvedAt: after,
+              updatedAt: after,
+            },
+          ]),
+        },
+        booking: { findMany: bookingFind },
+        organization: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    const [row] = (await service.organizerRevenue(FROM, TO)).organizers;
+    expect(row.lostChargebacksMinor).toBe(1000);
+    // Found by the dispute's date, not the sale's.
+    expect(bookingFind.mock.calls.at(-1)[0].where).not.toHaveProperty('confirmedAt');
+  });
+
+  it('leaves a dispute lost after the range out of it, even when the cap has room', async () => {
+    const after = new Date(TO.getTime() + 86_400_000);
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: organizerRaw(
+          [{ organizationid: 'o1', currency: 'INR', gross: 0n, bookings: 0n }],
+          [],
+        ),
+        dispute: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              amountMinor: 2000,
+              bookingId: 'b1',
+              payment: null,
+              resolvedAt: LOST_IN,
+              updatedAt: LOST_IN,
+            },
+            {
+              amountMinor: 2000,
+              bookingId: 'b1',
+              payment: null,
+              resolvedAt: after,
+              updatedAt: after,
+            },
+          ]),
+        },
+        booking: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'b1',
+              organizationId: 'o1',
+              currency: 'INR',
+              subtotalMinor: 10000,
+              discountMinor: 0,
+              organizerFeeMinor: 0,
+              event: { venue: { country: 'India' } },
+              refunds: [],
+            },
+          ]),
+        },
+        organization: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    const [row] = (await service.organizerRevenue(FROM, TO)).organizers;
+    expect(row.lostChargebacksMinor).toBe(2000);
   });
 
   it('keeps cash collected at the venue out of the organizer net', async () => {
@@ -1046,7 +1170,7 @@ describe('BusinessReportsService.topExperiences', () => {
       onlineBookings: 4,
       venueBookings: 2,
       onlineSalesMinor: 40000,
-      collectedAtVenueMinor: 20000,
+      venueSalesMinor: 20000,
     });
     // Cash is never presented as payout money.
     expect(r.experiences[0]).not.toHaveProperty('grossMinor');
@@ -1088,7 +1212,7 @@ describe('BusinessReportsService.topExperiences', () => {
     const [row] = (await service.topExperiences(FROM, TO, 5)).experiences;
     expect(row).toMatchObject({
       onlineSalesMinor: 5000,
-      collectedAtVenueMinor: 0,
+      venueSalesMinor: 0,
       venueBookings: 0,
     });
   });

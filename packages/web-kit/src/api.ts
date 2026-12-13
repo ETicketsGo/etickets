@@ -10230,8 +10230,12 @@ export interface TopExperienceRow {
   venueBookings: number;
   /** Ticket value of online sales: settled in payouts. */
   onlineSalesMinor: number;
-  /** Ticket value collected in cash at the venue: stays with the organizer, never paid out. */
-  collectedAtVenueMinor: number;
+  /**
+   * Ticket value (before coupons, like onlineSalesMinor) of sales paid at the venue: stays with
+   * the organizer, never paid out. Not By market's cashCollectedMinor, which is the full amount
+   * collected incl. fees and tax.
+   */
+  venueSalesMinor: number;
 }
 export interface TopExperiencesReport {
   from: string;
