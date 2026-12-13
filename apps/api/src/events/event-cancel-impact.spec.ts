@@ -1,6 +1,10 @@
 import { showZone } from '../refunds/cash-returns.service';
 import { cancelImpact, organizerFeeStillBack, totalsByCurrency } from './event-cancel-impact';
 
+/** A fee the provider stated, recorded on the payment. */
+const rec = (amountMinor: number) => ({ amountMinor, kind: 'RECORDED' as const });
+const NONE_ESTIMATED = { recorded: 0, lookedUp: 0, estimated: 0, noFee: 0 };
+
 const b = (over: Partial<Parameters<typeof cancelImpact>[1][number]> = {}) => ({
   paymentMethod: 'ONLINE',
   totalMinor: 10_000,
@@ -25,14 +29,16 @@ describe('what cancelling an event does to money', () => {
       alreadyInRefund: 1,
       free: 1,
       cash: { count: 1, totals: [{ currency: 'INR', amountMinor: 21_420 }] },
-      // No fee recorded and no buyer payment fee on these fixtures: three paid online bookings
-      // (the partly refunded one included), no figure, an estimate.
+      // No fee recorded on these fixtures: three paid online bookings (the partly refunded one
+      // included), each estimated at Razorpay's published rate (INR): 236 + 118 + 236 paise.
       processingCost: {
         count: 3,
-        totals: [],
+        totals: [{ currency: 'INR', amountMinor: 590 }],
         estimated: true,
         organizerFeesBack: [],
         partlyRefunded: 1,
+        basis: { recorded: 0, lookedUp: 0, estimated: 3, noFee: 0 },
+        estimateRates: ['Razorpay 2% + 18% GST'],
       },
     });
   });
@@ -81,9 +87,9 @@ describe('the zone a counter list reads a show time in', () => {
 describe('what cancelling costs the organizer in payment processing', () => {
   it('counts paid online bookings that get a full refund, per currency', () => {
     const impact = cancelImpact(1, [
-      b({ processingFeeMinor: 236 }),
-      b({ processingFeeMinor: 240 }),
-      b({ currency: 'USD', totalMinor: 5_300, processingFeeMinor: 182 }),
+      b({ providerCost: rec(236) }),
+      b({ providerCost: rec(240) }),
+      b({ currency: 'USD', totalMinor: 5_300, providerCost: rec(182) }),
     ]);
     expect(impact.processingCost).toEqual({
       count: 3,
@@ -94,23 +100,58 @@ describe('what cancelling costs the organizer in payment processing', () => {
       estimated: false,
       organizerFeesBack: [],
       partlyRefunded: 0,
+      basis: { recorded: 3, lookedUp: 0, estimated: 0, noFee: 0 },
+      estimateRates: [],
     });
   });
 
-  it('uses the buyer payment fee as an estimate where the actual fee is not recorded, and says so', () => {
-    const impact = cancelImpact(1, [b({ paymentFeeMinor: 200, processingFeeMinor: null })]);
+  it('never uses the buyer payment fee: an unrecorded fee is estimated at the published rate, and says so', () => {
+    // The buyer's fee rides along on the row the services read; the type no longer carries it.
+    const withBuyerFee = {
+      ...b({ provider: 'stripe', currency: 'USD', totalMinor: 1_000 }),
+      paymentFeeMinor: 22,
+    };
+    const impact = cancelImpact(1, [withBuyerFee]);
+    // Stripe US standard: 2.9% of $10 + 30c = 59c. Not the 22c the buyer was charged.
     expect(impact.processingCost).toEqual({
       count: 1,
-      totals: [{ currency: 'INR', amountMinor: 200 }],
+      totals: [{ currency: 'USD', amountMinor: 59 }],
       estimated: true,
       organizerFeesBack: [],
       partlyRefunded: 0,
+      basis: { recorded: 0, lookedUp: 0, estimated: 1, noFee: 0 },
+      estimateRates: ['Stripe 2.9% + 30c'],
     });
+  });
+
+  it('counts each kind: recorded, looked up, estimated, and the test gateway that charges nothing', () => {
+    const impact = cancelImpact(1, [
+      b({ providerCost: rec(236) }),
+      b({ providerCost: { amountMinor: 240, kind: 'LOOKED_UP' } }),
+      b({ providerCost: { amountMinor: 236, kind: 'ESTIMATED', rate: 'razorpay' } }),
+      b({ providerCost: { amountMinor: 0, kind: 'NO_FEE' } }),
+    ]);
+    expect(impact.processingCost).toMatchObject({
+      count: 4,
+      totals: [{ currency: 'INR', amountMinor: 712 }],
+      estimated: true,
+      basis: { recorded: 1, lookedUp: 1, estimated: 1, noFee: 1 },
+      estimateRates: ['Razorpay 2% + 18% GST'],
+    });
+  });
+
+  it('is not an estimate when every fee is actual (recorded or looked up)', () => {
+    const impact = cancelImpact(1, [
+      b({ providerCost: rec(236) }),
+      b({ providerCost: { amountMinor: 240, kind: 'LOOKED_UP' } }),
+    ]);
+    expect(impact.processingCost.estimated).toBe(false);
+    expect(impact.processingCost.estimateRates).toEqual([]);
   });
 
   it('leaves out cash and free bookings', () => {
     const impact = cancelImpact(1, [
-      b({ paymentMethod: 'CASH', cashCollectedAt: new Date(), processingFeeMinor: 1 }),
+      b({ paymentMethod: 'CASH', cashCollectedAt: new Date(), providerCost: rec(1) }),
       b({ totalMinor: 0 }),
     ]);
     expect(impact.processingCost).toEqual({
@@ -119,13 +160,15 @@ describe('what cancelling costs the organizer in payment processing', () => {
       estimated: false,
       organizerFeesBack: [],
       partlyRefunded: 0,
+      basis: NONE_ESTIMATED,
+      estimateRates: [],
     });
   });
 
   it('charges fee-absorbing bookings too, and says their own fee comes back', () => {
     const impact = cancelImpact(1, [
-      b({ organizerFeeMinor: 710, processingFeeMinor: 236 }),
-      b({ organizerFeeMinor: 355, processingFeeMinor: 236 }),
+      b({ organizerFeeMinor: 710, providerCost: rec(236) }),
+      b({ organizerFeeMinor: 355, providerCost: rec(236) }),
     ]);
     expect(impact.processingCost).toEqual({
       count: 2,
@@ -133,6 +176,8 @@ describe('what cancelling costs the organizer in payment processing', () => {
       estimated: false,
       organizerFeesBack: [{ currency: 'INR', amountMinor: 1065 }],
       partlyRefunded: 0,
+      basis: { recorded: 2, lookedUp: 0, estimated: 0, noFee: 0 },
+      estimateRates: [],
     });
   });
 
@@ -143,7 +188,7 @@ describe('what cancelling costs the organizer in payment processing', () => {
       organizerFeeMinor: 10_500,
       ticketsMinor: 300_000,
       buyerRefundedTicketsMinor: 100_000,
-      processingFeeMinor: 236,
+      providerCost: rec(236),
     });
     expect(organizerFeeStillBack(partly)).toBe(7_000);
     // An earlier cancellation pass already returned a third: only the next third is left.
@@ -156,7 +201,7 @@ describe('what cancelling costs the organizer in payment processing', () => {
   });
 
   it('counts a partly refunded booking and calls the figures an estimate', () => {
-    const impact = cancelImpact(1, [b({ refundCount: 1, processingFeeMinor: 236 })]);
+    const impact = cancelImpact(1, [b({ refundCount: 1, providerCost: rec(236) })]);
     expect(impact.processingCost).toMatchObject({
       count: 1,
       totals: [{ currency: 'INR', amountMinor: 236 }],

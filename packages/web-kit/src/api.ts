@@ -3645,6 +3645,9 @@ export const api = {
      * gets a 100% refund request, and who bears the payment processing fee is recorded. Needs a
      * fresh second factor (the shared client asks for it).
      */
+    /** What cancelling would refund and cost, before the admin confirms. Changes nothing. */
+    cancelPreview: (id: string) =>
+      request<EventCancelPreview>(`/admin/events/${encodeURIComponent(id)}/cancel-preview`),
     cancelEvent: (id: string, body: AdminCancelEventBody) =>
       request<{ eventId: string; datesCancelled: number; refundsAwaiting?: unknown }>(
         `/admin/events/${encodeURIComponent(id)}/cancel`,
@@ -6558,9 +6561,10 @@ export interface EventCancelPreview {
 }
 /**
  * The payment processing fee the provider keeps on each paid online booking a cancellation
- * refunds, which the organizer who cancels pays in every fee mode. `estimated`: some figures are
- * the payment fee the buyer was charged because the provider's own fee is not recorded yet, or a
- * booking was already partly refunded; the provider's figure is what is finally charged.
+ * refunds, which the organizer who cancels pays in every fee mode. Each fee is the provider's
+ * actual one (recorded, or read from the provider) or else an estimate at its published rate;
+ * `basis` counts which. `estimated`: some figure is an estimate, or a booking was already partly
+ * refunded; the provider's figure is what is finally charged.
  */
 export interface ProcessingCostPreview {
   count: number;
@@ -6570,6 +6574,10 @@ export interface ProcessingCostPreview {
   organizerFeesBack?: CurrencyTotal[];
   /** Of `count`, bookings already partly refunded (their figures are estimates). */
   partlyRefunded?: number;
+  /** Of `count`: fees recorded, read from the provider, estimated, or nil. Absent: older API. */
+  basis?: { recorded: number; lookedUp: number; estimated: number; noFee: number };
+  /** The published rates behind the estimated fees, one short line each. */
+  estimateRates?: string[];
 }
 /** A cancelled cash booking: the money to hand back at the counter, or handed back. */
 export interface CashReturnRow {

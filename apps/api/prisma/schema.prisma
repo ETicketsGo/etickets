@@ -2558,8 +2558,18 @@ model Payment {
   taxMinor                  Int       @default(0)
   // ETicketsGo's retained platform/convenience fee (gross margin before Stripe's fee).
   platformFeeMinor          Int       @default(0)
-  // Stripe's processing fee, when captured from the balance transaction.
+  // The provider's ACTUAL processing fee on this payment (Stripe: the charge's balance
+  // transaction; Razorpay: the captured payment's fee, GST included), in this payment's currency.
+  // Written once, after the payment succeeded, by `ProcessingFeeRecorderService`; never
+  // overwritten. Null when not known (and on every payment that succeeded before 2026-12-14).
   processingFeeMinor        Int?
+  // Whether the actual fee is still to be read from the provider. PENDING on every payment
+  // created from this release on (the column default); NULL on older payments, which are never
+  // read, so their records stay as they were. Then RECORDED, CURRENCY_MISMATCH or GAVE_UP.
+  processingFeeState        String?   @default("PENDING")
+  // How many times the provider was asked, and when last: the recorder's retry schedule.
+  processingFeeAttempts     Int?
+  processingFeeCheckedAt    DateTime?
   // What the organizer is eligible to receive (the transfer base, before reserve).
   organizerNetMinor         Int       @default(0)
   // Cumulative amount refunded so far (guards refunds against exceeding the capture).
@@ -2591,6 +2601,8 @@ model Payment {
   @@index([providerPaymentIntentId])
   @@index([connectedAccountId])
   @@index([settlementId])
+  // The processing-fee recorder's queue: PENDING payments, newest paid first.
+  @@index([processingFeeState, paidAt])
 }
 
 /// The payment provider has paid this payment out to the platform's bank account.

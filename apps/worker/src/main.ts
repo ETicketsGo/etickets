@@ -27,6 +27,7 @@ import {
   PrismaService,
   RazorpayWebhookProcessor,
   LateCaptureService,
+  ProcessingFeeRecorderService,
   StuckPaymentReconciliationService,
   CancelledCheckoutResolverService,
   SeatOverridesService,
@@ -265,6 +266,7 @@ async function main(): Promise<void> {
   const stripeWebhooks = app.get(StripeWebhookProcessor);
   const razorpayWebhooks = app.get(RazorpayWebhookProcessor);
   const lateCaptures = app.get(LateCaptureService);
+  const feeRecorder = app.get(ProcessingFeeRecorderService);
   const settlements = app.get(SettlementService);
   const reversalReconcile = app.get(ReversalReconciliationService);
   const orderAttempts = app.get(OrderAttemptReconciler);
@@ -965,7 +967,22 @@ async function main(): Promise<void> {
             error: (err as Error).message,
           });
         }
-        return { processed, lateCaptured };
+        /*
+          The provider's actual processing fee on payments that succeeded, read after the
+          confirming transaction committed (never part of it). Bounded per tick, spaced retries,
+          never throws; isolated anyway so it can never undo the work above.
+        */
+        let feesRecorded = 0;
+        try {
+          const fees = await feeRecorder.recordDue();
+          feesRecorded = fees.recorded;
+          if (fees.asked > 0) log('info', 'processing fee sweep', { ...fees });
+        } catch (err) {
+          log('warn', 'processing fee sweep failed (retried next tick)', {
+            error: (err as Error).message,
+          });
+        }
+        return { processed, lateCaptured, feesRecorded };
       }
       if (job.name !== 'expire-holds') return;
       /*

@@ -232,7 +232,7 @@ export class PaymentOrchestrator {
    */
   async getProcessingFee(
     paymentRef: string,
-    opts: { provider?: string } = {},
+    opts: { provider?: string; timeoutMs?: number; maxRetries?: number } = {},
   ): Promise<ProcessingFeeLookup> {
     const provider = opts.provider ? this.resolveNamed(opts.provider) : this.defaultProvider;
     if (typeof provider.getProcessingFee !== 'function') {
@@ -250,8 +250,9 @@ export class PaymentOrchestrator {
           DEFAULT_OPS.circuitFailureThreshold,
           DEFAULT_OPS.circuitCooldownMs,
         ),
-        timeoutMs: DEFAULT_OPS.timeoutMs,
-        maxRetries: DEFAULT_OPS.maxRetries,
+        // A preview asks with a short timeout and no retry; everyone else with the defaults.
+        timeoutMs: opts.timeoutMs ?? DEFAULT_OPS.timeoutMs,
+        maxRetries: opts.maxRetries ?? DEFAULT_OPS.maxRetries,
         retryBackoffMs: DEFAULT_OPS.retryBackoffMs,
         run: () => provider.getProcessingFee!(paymentRef),
       },

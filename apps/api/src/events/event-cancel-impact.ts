@@ -18,6 +18,9 @@
  * each online refund (`processingCostPreview`).
  */
 
+import { PROVIDER_RATES } from '../payments/processing-fee/processing-fee-rates';
+import { estimatedProviderCost, type ProviderCost } from '../payments/processing-fee/provider-cost';
+
 /** An amount in one currency. Money in two currencies is never added together. */
 export interface CurrencyTotal {
   currency: string;
@@ -35,10 +38,14 @@ export interface CancelImpactBooking {
    * Handed back to them on their cancellation (`Refund.organizerFeeReturnedMinor`).
    */
   organizerFeeMinor?: number;
-  /** The payment fee charged to the buyer: our ESTIMATE of the provider's fee. */
-  paymentFeeMinor?: number;
-  /** The provider's actual fee, when recorded on the payment. */
-  processingFeeMinor?: number | null;
+  /** The provider that took the payment, for an estimate at its published rate. */
+  provider?: string | null;
+  /**
+   * What the provider keeps on this booking and where the figure came from (recorded, looked up,
+   * estimated), as `resolveProviderCosts` found it. Absent: estimated at the published rate.
+   * Never the payment fee the BUYER was charged (`Booking.paymentFeeMinor`).
+   */
+  providerCost?: ProviderCost | null;
   /** The booking's ticket money after its discount: what the organizer fee is spread over. */
   ticketsMinor?: number;
   /** Ticket money the BUYER already handed back on their own refunds (their fee is kept). */
@@ -76,10 +83,12 @@ export function organizerFeeStillBack(b: CancelImpactBooking): number {
  * Every paid online booking is counted, including one already partly refunded: if the rest of it
  * is refunded because of the cancellation, the provider's fee on its payment is the organizer's.
  *
- * `estimated` is true when any figure is not final: the provider's actual fee is not recorded yet
- * (the payment fee the buyer was charged stands in for it), or a booking was already partly
- * refunded (whether, and how much of, its fee comes back depends on what is refunded later). What
- * is finally charged is always the provider's own figure (`CancellationCostService`).
+ * Each booking's fee is the provider's actual fee (recorded on the payment, or read from the
+ * provider for the preview) or else an ESTIMATE at the provider's published rate; `basis` counts
+ * which, and `estimateRates` names the rates behind the estimates. `estimated` is true when any
+ * figure is not final: an estimate, or a booking already partly refunded (whether, and how much
+ * of, its fee comes back depends on what is refunded later). What is finally charged is always
+ * the provider's own figure (`CancellationCostService`).
  */
 export interface ProcessingCostPreview {
   count: number;
@@ -89,22 +98,40 @@ export interface ProcessingCostPreview {
   organizerFeesBack?: CurrencyTotal[];
   /** Of `count`, bookings already partly refunded before the cancellation. */
   partlyRefunded?: number;
+  /** Of `count`: fees recorded on the payment, read from the provider, estimated, or nil. */
+  basis?: { recorded: number; lookedUp: number; estimated: number; noFee: number };
+  /** The published rates the estimated fees used, one short line each (empty: none estimated). */
+  estimateRates?: string[];
 }
 
 export function processingCostPreview(bookings: CancelImpactBooking[]): ProcessingCostPreview {
   const charged = bookings.filter((b) => b.paymentMethod !== 'CASH' && b.totalMinor > 0);
-  let estimated = false;
+  const basis = { recorded: 0, lookedUp: 0, estimated: 0, noFee: 0 };
+  const rates = new Set<string>();
   const rows = charged.map((b) => {
-    const actual = b.processingFeeMinor;
-    if (actual === null || actual === undefined) estimated = true;
-    return { currency: b.currency, amountMinor: actual ?? b.paymentFeeMinor ?? 0 };
+    const cost =
+      b.providerCost ??
+      estimatedProviderCost({
+        provider: b.provider ?? null,
+        currency: b.currency,
+        totalMinor: b.totalMinor,
+      });
+    if (cost.kind === 'RECORDED') basis.recorded += 1;
+    else if (cost.kind === 'LOOKED_UP') basis.lookedUp += 1;
+    else if (cost.kind === 'NO_FEE') basis.noFee += 1;
+    else {
+      basis.estimated += 1;
+      if (cost.rate) rates.add(PROVIDER_RATES[cost.rate].label);
+    }
+    return { currency: b.currency, amountMinor: cost.amountMinor };
   });
   const partlyRefunded = charged.filter((b) => b.refundCount > 0).length;
-  if (partlyRefunded > 0) estimated = true;
   return {
     count: charged.length,
     totals: totalsByCurrency(rows).filter((t) => t.amountMinor > 0),
-    estimated,
+    estimated: basis.estimated > 0 || partlyRefunded > 0,
+    basis,
+    estimateRates: [...rates].sort(),
     organizerFeesBack: totalsByCurrency(
       charged.map((b) => ({ currency: b.currency, amountMinor: organizerFeeStillBack(b) })),
     ).filter((t) => t.amountMinor > 0),

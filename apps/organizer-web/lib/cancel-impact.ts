@@ -1,5 +1,6 @@
 import {
   money,
+  processingCostIsEstimate,
   type CurrencyTotal,
   type EventCancelPreview,
   type ProcessingCostPreview,
@@ -71,7 +72,9 @@ export function previewLines(p: EventCancelPreview): string[] {
  */
 export function processingCostLine(cost: ProcessingCostPreview | undefined): string | null {
   if (!cost || cost.count === 0) return null;
-  const about = cost.estimated ? 'about ' : '';
+  // "about" only when a fee is an estimate; the basis is said on its own line
+  // (`processingCostBasisLine`).
+  const about = processingCostIsEstimate(cost) ? 'about ' : '';
   const amount = cost.totals.length > 0 ? totalsText(cost.totals) : money(0);
   const feesBack = cost.organizerFeesBack ?? [];
   const giveUp =
@@ -82,8 +85,5 @@ export function processingCostLine(cost: ProcessingCostPreview | undefined): str
     (cost.partlyRefunded ?? 0) > 0
       ? ` ${n(cost.partlyRefunded ?? 0, 'of these bookings was', 'of these bookings were')} already partly refunded, so ${(cost.partlyRefunded ?? 0) === 1 ? 'its' : 'their'} figures depend on what is refunded next.`
       : '';
-  const estimate = cost.estimated
-    ? ' These figures are an estimate: the exact amount is what the provider charged on each payment.'
-    : '';
-  return `Cost to you: ${about}${amount} in payment processing fees on ${n(cost.count, 'paid booking', 'paid bookings')}. Buyers get everything back, fees included. ${giveUp} The payment provider keeps its processing fee on each payment, so that is taken from your next payout, or owed by you if there is not enough.${partly}${estimate}`;
+  return `Cost to you: ${about}${amount} in payment processing fees on ${n(cost.count, 'paid booking', 'paid bookings')}. Buyers get everything back, fees included. ${giveUp} The payment provider keeps its processing fee on each payment, so that is taken from your next payout, or owed by you if there is not enough.${partly}`;
 }
