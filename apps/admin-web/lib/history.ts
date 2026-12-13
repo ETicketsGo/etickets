@@ -100,6 +100,11 @@ const SENTENCES: Record<string, string> = {
   EVENT_DELETED: 'Event deleted. It was a draft nobody had reviewed',
   EVENT_ARCHIVED:
     "Deleted, so archived instead: hidden from buyers and the organizer's list, kept here",
+  // The super admin's test-event tool.
+  EVENT_TEST_MARKED: 'Marked as a test event',
+  EVENT_TEST_UNMARKED: 'No longer marked as a test event',
+  EVENT_TEST_ARCHIVED: 'Test event archived: hidden from operations, kept in finance',
+  EVENT_TEST_DELETED: 'Test event deleted for good. A full copy is kept in the audit log',
   // Done to one of the event's dates. The line names the date.
   SHOW_CANCELLED: 'A date was cancelled',
   SESSION_RETIMED: 'A date was moved',
@@ -139,7 +144,12 @@ const ROLE_WORDS: Record<string, string> = {
 };
 
 /** Actions whose metadata records the event status before (`from`) and after (`status`). */
-const STATUS_MOVES = new Set(['EVENT_STATUS_CHANGED', 'EVENT_ARCHIVED', 'EVENT_CANCELLED']);
+const STATUS_MOVES = new Set([
+  'EVENT_STATUS_CHANGED',
+  'EVENT_ARCHIVED',
+  'EVENT_CANCELLED',
+  'EVENT_TEST_ARCHIVED',
+]);
 
 /** "29 Sept 2026, 9:00 pm IST": an instant in the venue's zone, or UTC when it is not known. */
 function atVenue(iso: unknown, timeZone?: string | null): string | null {

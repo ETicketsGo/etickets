@@ -26,6 +26,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { EventHistory, useEventHistory } from '@/components/event-history';
 import { EventChangesPanel } from '@/components/event-changes-panel';
+import { TestEventTools } from '@/components/test-event-tools';
 import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
 import { bookingAvailability } from '@/lib/booking-availability';
 import { feeModeWords, statusWords } from '@/lib/words';
@@ -652,6 +653,9 @@ export default function AdminEventDetail() {
             )}
           </div>
         </Card>
+
+        {/* Super admin only (renders nothing for anyone else): test events, archive, delete. */}
+        <TestEventTools eventId={event.id} />
       </div>
 
       <EventHistory eventId={event.id} />

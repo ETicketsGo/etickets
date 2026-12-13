@@ -46,6 +46,7 @@ import {
 } from '@eticketsgo/validation';
 import { EventsService } from './events.service';
 import { EventHistoryService } from './event-history.service';
+import { TestEventToolsService } from './test-event-tools.service';
 import { PublicEventsService } from './public-events.service';
 import {
   EventImageService,
@@ -53,7 +54,14 @@ import {
   type UploadedImageFile,
 } from './event-image.service';
 import { EVENT_IMAGE_MAX_BYTES, EVENT_IMAGE_MAX_COUNT, eventImageVersion } from './event-image';
-import { RequiresAdmin, CurrentUser, Public, Roles, type RequestUser } from '../common/decorators';
+import {
+  RequiresAdmin,
+  RequiresRecentMfa,
+  CurrentUser,
+  Public,
+  Roles,
+  type RequestUser,
+} from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { idField } from '../admin/list-filters';
 import {
@@ -651,6 +659,19 @@ export class PublicOrganizersController {
   }
 }
 
+/*
+  The test-event tool's bodies. The reason's minimum length is the service's to enforce (one
+  message, the same for every caller); here only the shape and an upper bound.
+*/
+const TEST_MARK_BODY = z.object({
+  marked: z.boolean(),
+  reason: z.string().max(500).default(''),
+});
+const TEST_ACTION_BODY = z.object({
+  confirmTitle: z.string().max(300).default(''),
+  reason: z.string().max(500).default(''),
+});
+
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN, Role.SUPER_ADMIN)
@@ -660,6 +681,7 @@ export class AdminEventsController {
   constructor(
     private readonly events: EventsService,
     private readonly history: EventHistoryService,
+    private readonly testTools: TestEventToolsService,
   ) {}
 
   /*
@@ -725,6 +747,55 @@ export class AdminEventsController {
   @ApiOperation({ summary: "An event's lifecycle history from the audit log (admin)." })
   eventHistory(@Param('id') id: string) {
     return this.history.history(id);
+  }
+
+  /*
+    ── TEST EVENTS (SUPER ADMIN ONLY) ─────────────────────────────────────────────────
+    Flag an event as a test, read what still points at it, archive it or delete it for good.
+    SUPER_ADMIN on top of the class's EVENT_REVIEW; the three writes also need a fresh second
+    factor (the console's step-up dialog opens by itself). See test-event-tools.service.ts.
+  */
+  @Get(':id/test-tools')
+  @Roles(Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'What still refers to an event, and whether it can be deleted.' })
+  testEventReport(@Param('id') id: string) {
+    return this.testTools.report(id);
+  }
+
+  @Post(':id/test-mark')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Mark or unmark an event as a test event (super admin).' })
+  testEventMark(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_MARK_BODY)) body: z.infer<typeof TEST_MARK_BODY>,
+  ) {
+    return this.testTools.setTestMark(admin, id, body.marked, body.reason);
+  }
+
+  @Post(':id/test-archive')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Archive a test event: hidden from operations, kept in finance.' })
+  testEventArchive(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_ACTION_BODY)) body: z.infer<typeof TEST_ACTION_BODY>,
+  ) {
+    return this.testTools.archive(admin, id, body);
+  }
+
+  @Post(':id/test-delete')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Permanently delete a test event nothing refers to (super admin).' })
+  testEventDelete(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_ACTION_BODY)) body: z.infer<typeof TEST_ACTION_BODY>,
+  ) {
+    return this.testTools.permanentlyDelete(admin, id, body);
   }
 
   /**

@@ -3609,6 +3609,27 @@ export const api = {
      */
     eventHistory: (id: string) =>
       request<EventHistory>(`/admin/events/${encodeURIComponent(id)}/history`),
+    /** Super admin: what still refers to an event, and whether it can be deleted or archived. */
+    testEventReport: (id: string) =>
+      request<TestEventReport>(`/admin/events/${encodeURIComponent(id)}/test-tools`),
+    /** Super admin, fresh second factor: flag or unflag an event as a test. Audited. */
+    markTestEvent: (id: string, marked: boolean, reason: string) =>
+      request<{ ok: boolean; testMarked: boolean; changed: boolean }>(
+        `/admin/events/${encodeURIComponent(id)}/test-mark`,
+        { method: 'POST', body: JSON.stringify({ marked, reason }) },
+      ),
+    /** Super admin, fresh second factor: archive a test event (typed name and reason). */
+    archiveTestEvent: (id: string, body: { confirmTitle: string; reason: string }) =>
+      request<TestEventActionResult>(`/admin/events/${encodeURIComponent(id)}/test-archive`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    /** Super admin, fresh second factor: delete a DELETABLE test event for good. */
+    deleteTestEvent: (id: string, body: { confirmTitle: string; reason: string }) =>
+      request<TestEventActionResult>(`/admin/events/${encodeURIComponent(id)}/test-delete`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
     /** What changed since the event was last approved, and the revision a decision must name. */
     eventChanges: (id: string) =>
       request<EventReviewState>(`/admin/events/${encodeURIComponent(id)}/changes`),
@@ -8780,6 +8801,40 @@ export interface AdminEventRow {
   firstSessionAt: string | null;
   lastSessionAt: string | null;
   sessionCount: number;
+  /** Set when a super admin flagged it as a test event. Absent from an older API. */
+  testMarkedAt?: string | null;
+}
+/**
+ * `GET /admin/events/:id/test-tools` (super admin): every record that still refers to the
+ * event, the verdict, and what archiving or deleting it would need. The counts and words come
+ * from `test-event-dependencies.ts` in shared-types.
+ */
+export interface TestEventReport {
+  event: {
+    id: string;
+    title: string;
+    status: string;
+    testMarkedAt: string | null;
+    testMarkedByUserId: string | null;
+    testReason: string | null;
+    archivedAt: string | null;
+    archivedByUserId: string | null;
+    archiveReason: string | null;
+  };
+  counts: Record<string, number>;
+  verdict: 'DELETABLE' | 'ARCHIVE_ONLY';
+  reasons: string[];
+  archiveBlockers: string[];
+  canArchive: boolean;
+  canDelete: boolean;
+  reasonMin: number;
+}
+/** What archiving or deleting a test event did. `alreadyDone`: a retry; nothing new happened. */
+export interface TestEventActionResult {
+  ok: boolean;
+  outcome: 'ARCHIVED' | 'DELETED';
+  eventId: string;
+  alreadyDone: boolean;
 }
 /**
  * The admin event list's filters, as the API reads them. A type alias, not an interface, for the
@@ -8797,6 +8852,8 @@ export type AdminEventListFilters = {
   city?: string;
   from?: string;
   to?: string;
+  /** `'true'`: only events a super admin flagged as a test. */
+  test?: 'true';
 };
 
 /** The orders the API can sort the event list by. Each has a natural direction if none is sent. */
