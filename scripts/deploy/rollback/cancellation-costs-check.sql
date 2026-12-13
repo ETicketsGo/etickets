@@ -5,9 +5,9 @@
 --   1. CancellationProcessingCost - the provider fee an organizer bears on a cancellation.
 --      Main DEDUCTS a CHARGED cost from the organizer, and HOLDS a booking whose cost is still
 --      PENDING or UNDECIDED out of payouts. The older release does neither.
---   2. Refund.organizerFeeReturnedMinor - the organizer's own fee handed back to the buyer on a
---      cancellation. Main takes it OFF the organizer's refund share (the organizer keeps it).
---      The older release does not, so it charges the organizer that amount too much.
+--   2. Refund.organizerFeeReturnedMinor - the platform fee ETicketsGo took from the organizer,
+--      returned to the organizer when the booking is cancelled. Main takes it OFF the organizer's
+--      refund share. The older release does not, so it charges the organizer that amount too much.
 -- Refunds themselves are safe: the older release opens a cancellation refund only for a booking
 -- with no refund at all, so nothing is refunded twice.
 --
@@ -40,7 +40,7 @@ JOIN "Organization" o ON o.id = c."organizationId"
 WHERE c.status::text IN ('PENDING', 'UNDECIDED')
 ORDER BY o.name, c.currency, c.status;
 
--- 3. ADD BACK: organizer fees returned to buyers on completed cancellation refunds.
+-- 3. ADD BACK: organizer fees returned to the organizer on completed cancellation refunds.
 SELECT o.name AS organization, b.currency, count(*) AS refunds,
        sum(r."organizerFeeReturnedMinor") AS add_back_minor
 FROM "Refund" r
