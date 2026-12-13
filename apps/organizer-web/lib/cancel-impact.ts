@@ -1,4 +1,9 @@
-import { money, type CurrencyTotal, type EventCancelPreview } from '@eticketsgo/web-kit';
+import {
+  money,
+  type CurrencyTotal,
+  type EventCancelPreview,
+  type ProcessingCostPreview,
+} from '@eticketsgo/web-kit';
 
 /**
  * The words for what cancelling an event does to money, before and after.
@@ -53,4 +58,18 @@ export function previewLines(p: EventCancelPreview): string[] {
     lines.push('Nobody has booked a date still to come, so there is nothing to refund.');
   }
   return lines;
+}
+
+/**
+ * What cancelling costs the organizer, said before they confirm (owner policy 2026-12-12).
+ *
+ * Buyers get everything back when the organizer cancels, fees included. ETicketsGo gives up its
+ * booking fee; the payment provider keeps its processing fee on each refund, and the organizer
+ * pays that. Null when nothing is charged (no paid online bookings, or an API too old to say).
+ */
+export function processingCostLine(cost: ProcessingCostPreview | undefined): string | null {
+  if (!cost || cost.count === 0) return null;
+  const about = cost.estimated ? 'about ' : '';
+  const amount = cost.totals.length > 0 ? totalsText(cost.totals) : money(0);
+  return `Cost to you: ${about}${amount} in payment processing fees on ${n(cost.count, 'paid booking', 'paid bookings')}. Buyers get everything back, fees included. ETicketsGo gives up its booking fee, but the payment provider keeps its processing fee on each refund, so that is taken from your next payout, or owed by you if there is not enough.${cost.estimated ? ' The exact amount is what the provider charged on each payment.' : ''}`;
 }

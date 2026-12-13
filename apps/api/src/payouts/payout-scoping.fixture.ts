@@ -255,6 +255,7 @@ export const organizerShare = (b: {
 
 export async function cleanWorld(db: Client, world: World) {
   const orgs = [world.orgA, world.orgB];
+  await db.cancellationProcessingCost.deleteMany({ where: { organizationId: { in: orgs } } });
   await db.refund.deleteMany({ where: { organizationId: { in: orgs } } });
   await db.payout.deleteMany({ where: { organizationId: { in: orgs } } });
   await db.settlement.deleteMany({ where: { organizationId: { in: orgs } } });

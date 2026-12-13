@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { processingCostPreview } from '../events/event-cancel-impact';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -2219,6 +2220,40 @@ export class ShowsService {
    * caller can route them into the existing refund workflow. Inventing a second refund path
    * here would be a worse outcome than an explicit handoff.
    */
+  /**
+   * What cancelling this one show will cost the organizer in payment processing, before they
+   * confirm: the fee the provider keeps on each paid online booking that gets a full refund. Same
+   * rule as the event preview (`processingCostPreview`). Reads only.
+   */
+  async cancelPreview(user: RequestUser, sessionId: string) {
+    await this.loadOwnedSession(user, sessionId);
+    const bookings = await this.prisma.booking.findMany({
+      where: {
+        eventSessionId: sessionId,
+        status: { in: [BookingStatus.CONFIRMED, BookingStatus.PARTIALLY_REFUNDED] },
+      },
+      select: {
+        paymentMethod: true,
+        totalMinor: true,
+        currency: true,
+        cashCollectedAt: true,
+        organizerFeeMinor: true,
+        paymentFeeMinor: true,
+        payment: { select: { processingFeeMinor: true } },
+        _count: { select: { refunds: true } },
+      },
+    });
+    return {
+      processingCost: processingCostPreview(
+        bookings.map(({ _count, payment, ...b }) => ({
+          ...b,
+          refundCount: _count.refunds,
+          processingFeeMinor: payment?.processingFeeMinor ?? null,
+        })),
+      ),
+    };
+  }
+
   async cancelShow(user: RequestUser, sessionId: string, reason: string) {
     const { session, commitments, idempotent } = await this.authorizeOperation(
       user,

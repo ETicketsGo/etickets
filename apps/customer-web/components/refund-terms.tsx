@@ -46,6 +46,7 @@ export function RefundTerms({
         : refundCutoffHours === 0
           ? k('refundUntilStart')
           : k('refundCutoff', { hours: refundCutoffHours });
+  const buyerCanCancel = !started && refundsEnabled !== false;
   return (
     <section
       aria-labelledby="refund-terms-heading"
@@ -61,6 +62,17 @@ export function RefundTerms({
       </h3>
       {rule && <p className="mt-1 text-brand-ui text-brand-ink-2">{rule}</p>}
       {refundPolicy && <p className="mt-1 text-brand-meta text-brand-ink-3">{refundPolicy}</p>}
+      {/*
+        What comes back, by who cancels, and why - said before paying (owner policy 2026-12-12).
+        "If you cancel" only where the buyer can cancel for a refund at all.
+      */}
+      <ul
+        data-testid="cancellation-terms"
+        className="mt-2 list-disc space-y-1 pl-5 text-brand-meta text-brand-ink-2"
+      >
+        {buyerCanCancel && <li>{k('ifYouCancel')}</li>}
+        <li>{k('ifOrganizerCancels')}</li>
+      </ul>
     </section>
   );
 }

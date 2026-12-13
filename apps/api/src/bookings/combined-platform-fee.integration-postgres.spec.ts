@@ -428,7 +428,11 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     // A buyer hands one ticket of three back: the ticket only, the fee stays.
     const partial = await book(input(e, [3]));
     const tickets = await confirmWithTickets(partial.id);
-    type RefundRow = { amountMinor: number; platformFeeRefundedMinor: number };
+    type RefundRow = {
+      amountMinor: number;
+      platformFeeRefundedMinor: number;
+      cancelledByOrganizer: boolean;
+    };
     const one = (await refunds.requestAsGuest({
       bookingId: partial.id,
       reason: 'Cannot attend with the third person',
@@ -436,6 +440,8 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     } as never)) as unknown as RefundRow;
     expect(one.amountMinor).toBe(RS(1_000));
     expect(one.platformFeeRefundedMinor).toBe(0);
+    // A buyer's own refund never makes the organizer bear the processing fee.
+    expect(one.cancelledByOrganizer).toBe(false);
 
     // The show is cancelled: everything comes back, and the fee part is recorded as ours.
     const whole = await book(input(e, [3]));
@@ -448,5 +454,7 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     )) as unknown as RefundRow;
     expect(cancelled.amountMinor).toBe(row.totalMinor);
     expect(cancelled.platformFeeRefundedMinor).toBe(row.bookingFeeMinor + row.paymentFeeMinor);
+    // The organizer cancelled: the processing fee the provider keeps is theirs to bear.
+    expect(cancelled.cancelledByOrganizer).toBe(true);
   });
 });

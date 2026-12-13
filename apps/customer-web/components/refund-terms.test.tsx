@@ -65,3 +65,23 @@ describe('RefundTerms for a show that has started', () => {
     expect(text).not.toContain('already started');
   });
 });
+
+describe('RefundTerms says what comes back by who cancels (owner policy 2026-12-12)', () => {
+  it('tells the buyer both cases, and why, when they can cancel', () => {
+    const text = render({
+      refundsEnabled: true,
+      refundCutoffHours: 0,
+      startsAt: '2026-12-21T18:00:00Z',
+      now: NOW,
+    });
+    expect(text).toContain('If you cancel: you get the ticket price and its tax back.');
+    expect(text).toContain('If the organizer cancels: you get everything back, fees included');
+    expect(text).toContain('The organizer pays the payment processing cost');
+  });
+
+  it('leaves out "if you cancel" where the buyer cannot cancel, keeps the organizer case', () => {
+    const text = render({ refundsEnabled: false, now: NOW });
+    expect(text).not.toContain('If you cancel:');
+    expect(text).toContain('If the organizer cancels: you get everything back');
+  });
+});

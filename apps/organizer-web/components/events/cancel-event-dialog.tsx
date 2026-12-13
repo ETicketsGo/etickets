@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, Button, Dialog, Skeleton, Textarea } from '@eticketsgo/web-kit';
-import { previewLines } from '@/lib/cancel-impact';
+import { previewLines, processingCostLine } from '@/lib/cancel-impact';
 
 /**
  * Cancelling a whole event, confirmed: what happens to whom, in counts and totals read from the
@@ -84,6 +84,18 @@ export function CancelEventDialog({
           )}
           <li>Every ticket holder is told by email that the show is cancelled.</li>
         </ul>
+        {/*
+          What it costs THEM, apart from the list of what happens to buyers, so it is read before
+          the tick: the processing fee the provider keeps on each refund (owner policy 2026-12-12).
+        */}
+        {processingCostLine(preview.data?.processingCost) ? (
+          <p
+            data-testid="cancel-processing-cost"
+            className="rounded-md border border-status-warning/30 bg-tint-warning p-3 text-brand-control text-text-primary"
+          >
+            {processingCostLine(preview.data?.processingCost)}
+          </p>
+        ) : null}
         <Textarea
           id="cancel-event-reason"
           label="Why (for your team's records)"

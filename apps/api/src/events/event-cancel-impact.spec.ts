@@ -25,6 +25,8 @@ describe('what cancelling an event does to money', () => {
       alreadyInRefund: 1,
       free: 1,
       cash: { count: 1, totals: [{ currency: 'INR', amountMinor: 21_420 }] },
+      // No fee recorded and no buyer payment fee on these fixtures: two bookings, nothing to say.
+      processingCost: { count: 2, totals: [], estimated: true },
     });
   });
 
@@ -66,5 +68,42 @@ describe('the zone a counter list reads a show time in', () => {
   });
   it('says nothing rather than guess for a country with several zones', () => {
     expect(showZone({ timezone: null, country: 'United States' }, null)).toBeNull();
+  });
+});
+
+describe('what cancelling costs the organizer in payment processing', () => {
+  it('counts paid online bookings that get a full refund, per currency', () => {
+    const impact = cancelImpact(1, [
+      b({ processingFeeMinor: 236 }),
+      b({ processingFeeMinor: 240 }),
+      b({ currency: 'USD', totalMinor: 5_300, processingFeeMinor: 182 }),
+    ]);
+    expect(impact.processingCost).toEqual({
+      count: 3,
+      totals: [
+        { currency: 'INR', amountMinor: 476 },
+        { currency: 'USD', amountMinor: 182 },
+      ],
+      estimated: false,
+    });
+  });
+
+  it('uses the buyer payment fee as an estimate where the actual fee is not recorded, and says so', () => {
+    const impact = cancelImpact(1, [b({ paymentFeeMinor: 200, processingFeeMinor: null })]);
+    expect(impact.processingCost).toEqual({
+      count: 1,
+      totals: [{ currency: 'INR', amountMinor: 200 }],
+      estimated: true,
+    });
+  });
+
+  it('leaves out cash, free, already-refunded and fee-absorbing bookings', () => {
+    const impact = cancelImpact(1, [
+      b({ paymentMethod: 'CASH', cashCollectedAt: new Date(), processingFeeMinor: 1 }),
+      b({ totalMinor: 0 }),
+      b({ refundCount: 1, processingFeeMinor: 1 }),
+      b({ organizerFeeMinor: 300, processingFeeMinor: 1 }),
+    ]);
+    expect(impact.processingCost).toEqual({ count: 0, totals: [], estimated: false });
   });
 });

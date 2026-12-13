@@ -42,6 +42,11 @@ function withTransaction<T extends object>(prisma: T) {
   // The ledger reads (what allocated payouts already paid, which bookings are disputed). Empty
   // unless a test models them: no earlier allocated payouts, no chargebacks.
   p.dispute ??= { findMany: jest.fn().mockResolvedValue([]) };
+  // No organizer-cancellation processing costs, pending or charged, unless a test models them.
+  p.cancellationProcessingCost ??= {
+    findMany: jest.fn().mockResolvedValue([]),
+    groupBy: jest.fn().mockResolvedValue([]),
+  };
   if (p.payoutAllocation && !p.payoutAllocation.findMany) {
     p.payoutAllocation.findMany = jest.fn().mockResolvedValue([]);
   }
@@ -314,6 +319,7 @@ describe('PayoutsService.generate — never pays the same revenue twice', () => 
   function matches(row: Row, where: Row): boolean {
     return Object.entries(where).every(([key, condition]) => {
       if (key === 'OR') return (condition as Row[]).some((branch) => matches(row, branch));
+      if (key === 'AND') return (condition as Row[]).every((branch) => matches(row, branch));
       // Prisma takes NOT as one filter or a list of them; the payout queries use both.
       if (key === 'NOT') {
         const branches = Array.isArray(condition) ? (condition as Row[]) : [condition as Row];

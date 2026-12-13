@@ -86,6 +86,8 @@ function CurrencyBlock({ c }: { c: Cur }) {
   );
   const m = (minor: number) => money(minor, c.currency, undefined, digits);
   const feesCharged = c.buyerFeesMinor + c.organizerFeesMinor;
+  const processing = c.cancellationProcessingMinor ?? 0;
+  const processingPending = c.cancellationProcessingPending ?? 0;
   return (
     <section
       aria-label={`${c.currency} finances`}
@@ -162,7 +164,22 @@ function CurrencyBlock({ c }: { c: Cur }) {
             },
             {
               label: 'Refunds (organizer share)',
-              value: c.organizerRefundShareMinor ? `− ${m(c.organizerRefundShareMinor)}` : m(0),
+              value:
+                c.organizerRefundShareMinor - processing
+                  ? `− ${m(c.organizerRefundShareMinor - processing)}`
+                  : m(0),
+            },
+            {
+              /*
+                Named on its own: the provider's actual fee on payments whose show the organizer
+                cancelled. The buyer got everything back and the provider kept its fee, so the
+                organizer who cancelled bears it (owner policy 2026-12-12).
+              */
+              label: 'Payment processing on cancelled bookings',
+              value: processing ? `− ${m(processing)}` : m(0),
+              note: processingPending
+                ? `${processingPending} cancelled booking${processingPending === 1 ? '' : 's'} still waiting for the provider's fee. Held out of payouts until it is known.`
+                : 'The payment provider keeps its fee when an organizer cancels. The organizer pays it.',
             },
             { label: 'Organizer earnings', value: m(c.organizerEarningsMinor), strong: true },
             { label: 'Paid', value: m(c.paidMinor) },

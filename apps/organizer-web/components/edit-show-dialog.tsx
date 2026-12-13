@@ -1,5 +1,6 @@
 'use client';
 
+import { CancelCostNote } from '@/components/events/cancel-cost-note';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -333,6 +334,7 @@ export function EditShowDialog({
                   A reason is required — it goes in the audit log and into what the customer is
                   told.
                 </p>
+                <CancelCostNote sessionId={sessionId} />
                 <Input
                   id="cancel-reason"
                   label="Why is it cancelled?"

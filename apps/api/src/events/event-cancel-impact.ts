@@ -13,6 +13,9 @@
  *   - online and paid, with a refund already: left with that refund, as the sweep leaves it;
  *   - free: the tickets are cancelled, nothing to pay back;
  *   - cash that was taken: the booking is voided and the cash is owed back at the counter.
+ *
+ * And what the cancellation costs the organizer: the payment processing fee the provider keeps on
+ * each online refund (`processingCostPreview`).
  */
 
 /** An amount in one currency. Money in two currencies is never added together. */
@@ -27,6 +30,46 @@ export interface CancelImpactBooking {
   currency: string;
   cashCollectedAt: Date | null;
   refundCount: number;
+  /** Fees the organizer already absorbs on this booking; such a booking is not charged again. */
+  organizerFeeMinor?: number;
+  /** The payment fee charged to the buyer: our ESTIMATE of the provider's fee. */
+  paymentFeeMinor?: number;
+  /** The provider's actual fee, when recorded on the payment. */
+  processingFeeMinor?: number | null;
+}
+
+/**
+ * What the organizer will pay in payment processing if they cancel: the fee the payment provider
+ * keeps on each paid online booking that gets a full refund. A preview, so where the provider's
+ * actual fee is not recorded yet it uses the payment fee the buyer was charged and says so
+ * (`estimated`); what is finally charged is the provider's own figure (`CancellationCostService`).
+ * Bookings whose fees the organizer already absorbs are not charged again and are left out.
+ */
+export interface ProcessingCostPreview {
+  count: number;
+  totals: CurrencyTotal[];
+  estimated: boolean;
+}
+
+export function processingCostPreview(bookings: CancelImpactBooking[]): ProcessingCostPreview {
+  const charged = bookings.filter(
+    (b) =>
+      b.paymentMethod !== 'CASH' &&
+      b.totalMinor > 0 &&
+      b.refundCount === 0 &&
+      (b.organizerFeeMinor ?? 0) === 0,
+  );
+  let estimated = false;
+  const rows = charged.map((b) => {
+    const actual = b.processingFeeMinor;
+    if (actual === null || actual === undefined) estimated = true;
+    return { currency: b.currency, amountMinor: actual ?? b.paymentFeeMinor ?? 0 };
+  });
+  return {
+    count: charged.length,
+    totals: totalsByCurrency(rows).filter((t) => t.amountMinor > 0),
+    estimated,
+  };
 }
 
 export interface CancelImpact {
@@ -40,6 +83,8 @@ export interface CancelImpact {
   free: number;
   /** Cash bookings whose money was taken: voided, and the cash is handed back. */
   cash: { count: number; totals: CurrencyTotal[] };
+  /** The payment processing the organizer pays for cancelling. See `processingCostPreview`. */
+  processingCost: ProcessingCostPreview;
 }
 
 /** Sums by currency, largest first, so the headline currency leads. */
@@ -76,5 +121,6 @@ export function cancelImpact(datesToCancel: number, bookings: CancelImpactBookin
         cash.map((b) => ({ currency: b.currency, amountMinor: b.totalMinor })),
       ),
     },
+    processingCost: processingCostPreview(bookings),
   };
 }

@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { BookingStatus, SessionStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RefundsService } from './refunds.service';
 import { CashReturnsService } from './cash-returns.service';
+import { CancellationCostService } from './cancellation-cost.service';
 
 /**
  * Every paid booking on a cancelled show gets a refund opened for it. Without exception.
@@ -58,6 +59,8 @@ export class CancellationRefundsService {
     private readonly prisma: PrismaService,
     private readonly refunds: RefundsService,
     private readonly cash: CashReturnsService,
+    /** Optional so every spec that builds this service with three arguments is unchanged. */
+    @Optional() private readonly costs?: CancellationCostService,
   ) {}
 
   /**
@@ -191,6 +194,15 @@ export class CancellationRefundsService {
           `across ${sessions.length} cancelled show(s)`,
       );
     }
+
+    /*
+      The organizer's processing cost on refunds of THEIR cancellations that have completed since
+      the last pass (`CancellationCostService`). Same sweep, because it is the same obligation one
+      step later; its own failure must not fail the refund sweep above.
+    */
+    await this.costs?.sweep().catch((err: unknown) => {
+      this.logger.error(`cancellation processing cost pass failed: ${(err as Error)?.message}`);
+    });
     return { sessions: sessions.length, opened, skipped, failed };
   }
 

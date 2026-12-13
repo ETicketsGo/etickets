@@ -8,6 +8,7 @@ import { RefundsService } from './refunds.service';
 import { CancellationRefundsService } from './cancellation-refunds.service';
 import { CancellationRefundsHandler } from './cancellation-refunds.handler';
 import { CashReturnsService } from './cash-returns.service';
+import { CancellationCostService } from './cancellation-cost.service';
 import { PaymentsModule } from '../payments/payments.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { ReceiptsModule } from '../receipts/receipts.module';
@@ -22,6 +23,7 @@ import { DomainEventType } from '../common/domain-events/catalogue/event-types';
     CancellationRefundsService,
     CancellationRefundsHandler,
     CashReturnsService,
+    CancellationCostService,
   ],
   // Exported for the guest access-link entry (`requestAsGuest`), which lives on
   // GuestBookingService so that guest authorisation stays in one place — while the refund RULES
@@ -32,6 +34,7 @@ import { DomainEventType } from '../common/domain-events/catalogue/event-types';
     CancellationRefundsService,
     CancellationRefundsHandler,
     CashReturnsService,
+    CancellationCostService,
   ],
 })
 export class RefundsModule implements OnModuleInit {

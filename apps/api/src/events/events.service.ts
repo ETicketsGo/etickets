@@ -2412,12 +2412,19 @@ export class EventsService {
         totalMinor: true,
         currency: true,
         cashCollectedAt: true,
+        organizerFeeMinor: true,
+        paymentFeeMinor: true,
+        payment: { select: { processingFeeMinor: true } },
         _count: { select: { refunds: true } },
       },
     });
     return cancelImpact(
       sessions.length,
-      bookings.map((b) => ({ ...b, refundCount: b._count.refunds })),
+      bookings.map(({ _count, payment, ...b }) => ({
+        ...b,
+        refundCount: _count.refunds,
+        processingFeeMinor: payment?.processingFeeMinor ?? null,
+      })),
     );
   }
 

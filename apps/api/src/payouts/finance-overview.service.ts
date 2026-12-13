@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { organizerShareOfRefund } from './currency-settlement.calculator';
+import {
+  organizerCostOf,
+  organizerShareOfRefund,
+  REFUND_ORGANIZER_COST_SELECT,
+} from './currency-settlement.calculator';
 
 /*
   ── THE PLATFORM'S MONEY, PER CURRENCY, IN ONE PLACE ──────────────────────────────────────
@@ -37,6 +41,14 @@ export interface FinanceOverviewCurrency {
   providerCostUnknown: number;
   refundedToBuyersMinor: number;
   organizerRefundShareMinor: number;
+  /**
+   * Payment processing on cancelled bookings: the provider's actual fee on payments whose show
+   * the ORGANIZER cancelled, charged to the organizer. Already inside `organizerRefundShareMinor`
+   * (one rule, `organizerShareOfRefund`); stated on its own so it can be named on screen.
+   */
+  cancellationProcessingMinor: number;
+  /** Organizer cancellations whose provider fee is not known yet: held out of payouts. */
+  cancellationProcessingPending: number;
   organizerEarningsMinor: number;
   paidMinor: number;
   inPayoutMinor: number;
@@ -79,61 +91,68 @@ export class FinanceOverviewService {
   ): Promise<FinanceOverview> {
     const orgs = organizationIds ? { organizationId: { in: organizationIds } } : {};
     const sold = { paymentMethod: 'ONLINE' as const, confirmedAt: { not: null }, ...orgs };
-    const [bookings, payments, unknownCost, refunds, payouts, disputes] = await Promise.all([
-      this.prisma.booking.groupBy({
-        by: ['organizationId', 'currency'],
-        where: sold,
-        _count: { _all: true },
-        _sum: {
-          subtotalMinor: true,
-          discountMinor: true,
-          customerFeeMinor: true,
-          organizerFeeMinor: true,
-          bookingFeeMinor: true,
-          paymentFeeMinor: true,
-          taxMinor: true,
-        },
-      }),
-      this.prisma.payment.groupBy({
-        by: ['currency'],
-        where: {
-          status: { in: [...CAPTURED] as never[] },
-          ...(organizationIds ? { booking: orgs } : {}),
-        },
-        _count: { _all: true },
-        _sum: { amountMinor: true, processingFeeMinor: true },
-      }),
-      this.prisma.payment.groupBy({
-        by: ['currency'],
-        where: {
-          status: { in: [...CAPTURED] as never[] },
-          processingFeeMinor: null,
-          ...(organizationIds ? { booking: orgs } : {}),
-        },
-        _count: { _all: true },
-      }),
-      this.prisma.refund.findMany({
-        where: { status: 'COMPLETED', booking: { paymentMethod: 'ONLINE' }, ...orgs },
-        select: {
-          organizationId: true,
-          amountMinor: true,
-          taxAddedMinor: true,
-          platformFeeRefundedMinor: true,
-          booking: { select: { currency: true } },
-        },
-      }),
-      this.prisma.payout.groupBy({
-        by: ['organizationId', 'currency', 'status'],
-        where: orgs,
-        _count: { _all: true },
-        _sum: { netMinor: true },
-      }),
-      this.prisma.dispute.groupBy({
-        by: ['currency'],
-        where: { status: { in: ['NEEDS_RESPONSE', 'UNDER_REVIEW'] as never[] }, ...orgs },
-        _count: { _all: true },
-      }),
-    ]);
+    const [bookings, payments, unknownCost, refunds, payouts, disputes, pendingCosts] =
+      await Promise.all([
+        this.prisma.booking.groupBy({
+          by: ['organizationId', 'currency'],
+          where: sold,
+          _count: { _all: true },
+          _sum: {
+            subtotalMinor: true,
+            discountMinor: true,
+            customerFeeMinor: true,
+            organizerFeeMinor: true,
+            bookingFeeMinor: true,
+            paymentFeeMinor: true,
+            taxMinor: true,
+          },
+        }),
+        this.prisma.payment.groupBy({
+          by: ['currency'],
+          where: {
+            status: { in: [...CAPTURED] as never[] },
+            ...(organizationIds ? { booking: orgs } : {}),
+          },
+          _count: { _all: true },
+          _sum: { amountMinor: true, processingFeeMinor: true },
+        }),
+        this.prisma.payment.groupBy({
+          by: ['currency'],
+          where: {
+            status: { in: [...CAPTURED] as never[] },
+            processingFeeMinor: null,
+            ...(organizationIds ? { booking: orgs } : {}),
+          },
+          _count: { _all: true },
+        }),
+        this.prisma.refund.findMany({
+          where: { status: 'COMPLETED', booking: { paymentMethod: 'ONLINE' }, ...orgs },
+          select: {
+            organizationId: true,
+            amountMinor: true,
+            taxAddedMinor: true,
+            platformFeeRefundedMinor: true,
+            ...REFUND_ORGANIZER_COST_SELECT,
+            booking: { select: { currency: true } },
+          },
+        }),
+        this.prisma.payout.groupBy({
+          by: ['organizationId', 'currency', 'status'],
+          where: orgs,
+          _count: { _all: true },
+          _sum: { netMinor: true },
+        }),
+        this.prisma.dispute.groupBy({
+          by: ['currency'],
+          where: { status: { in: ['NEEDS_RESPONSE', 'UNDER_REVIEW'] as never[] }, ...orgs },
+          _count: { _all: true },
+        }),
+        this.prisma.cancellationProcessingCost.groupBy({
+          by: ['currency'],
+          where: { status: 'PENDING', ...orgs },
+          _count: { _all: true },
+        }),
+      ]);
 
     const up = (c: string | null | undefined) => (c ?? 'INR').toUpperCase();
     const blank = (currency: string): FinanceOverviewCurrency => ({
@@ -152,6 +171,8 @@ export class FinanceOverviewService {
       providerCostUnknown: 0,
       refundedToBuyersMinor: 0,
       organizerRefundShareMinor: 0,
+      cancellationProcessingMinor: 0,
+      cancellationProcessingPending: 0,
       organizerEarningsMinor: 0,
       paidMinor: 0,
       inPayoutMinor: 0,
@@ -196,7 +217,13 @@ export class FinanceOverviewService {
     for (const p of unknownCost) cur(p.currency).providerCostUnknown += p._count._all;
     for (const r of refunds) {
       const c = cur(r.booking.currency);
-      const share = organizerShareOfRefund({ ...r, currency: r.booking.currency });
+      const organizerCostMinor = organizerCostOf(r);
+      const share = organizerShareOfRefund({
+        ...r,
+        organizerCostMinor,
+        currency: r.booking.currency,
+      });
+      c.cancellationProcessingMinor += organizerCostMinor;
       c.refundedToBuyersMinor += r.amountMinor;
       c.organizerRefundShareMinor += share;
       orgRow(r.organizationId, r.booking.currency).earned -= share;
@@ -215,6 +242,7 @@ export class FinanceOverviewService {
       }
     }
     for (const d of disputes) cur(d.currency).openDisputes += d._count._all;
+    for (const p of pendingCosts) cur(p.currency).cancellationProcessingPending += p._count._all;
     for (const c of byCur.values()) {
       c.organizerEarningsMinor =
         c.ticketSalesMinor - c.discountMinor - c.organizerFeesMinor - c.organizerRefundShareMinor;

@@ -368,6 +368,7 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /movies/:movieId/shows/copy': 'NONE',
   'POST /shows/:sessionId/pause': 'NONE',
   'POST /shows/:sessionId/reopen': 'NONE',
+  'GET /shows/:sessionId/cancel-preview': 'NONE',
   'POST /shows/:sessionId/cancel': 'NONE',
   'GET /shows/:sessionId/pricing': 'NONE',
   'PATCH /shows/:sessionId/pricing': 'NONE',

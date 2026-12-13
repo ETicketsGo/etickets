@@ -558,6 +558,12 @@ export class RefundsService {
           */
           taxAddedMinor: tax.addedMinor,
           platformFeeRefundedMinor,
+          /*
+            Who cancelled decides who bears the processing fee the provider keeps on this refund:
+            on an organizer cancellation the organizer does, charged once per payment after the
+            refund completes (`CancellationCostService`). A buyer's own refund never carries it.
+          */
+          cancelledByOrganizer: cancellation,
           reason: input.reason,
           status: RefundStatus.REQUESTED,
           ticketIds: targetTickets.map((t) => t.id),

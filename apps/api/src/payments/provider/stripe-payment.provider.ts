@@ -1,6 +1,7 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
+import { stripeProcessingFee, type StripeBalanceTransactionFee } from './processing-fee';
 import { AppException, ErrorCodes } from '../../common/errors';
 import { redirectUrl } from '../../common/console-urls';
 import { stripeReversalFailure } from './reversal-outcome';
@@ -18,6 +19,7 @@ import type {
   PaymentIntent,
   PaymentProvider,
   PaymentStatusResult,
+  ProcessingFeeLookup,
   ProviderRefundRecord,
   RefundInput,
   RefundResult,
@@ -490,6 +492,41 @@ export class StripePaymentProvider implements PaymentProvider {
       idempotencyKey: r.metadata?.etg_refund_key || null,
       createdAt: typeof r.created === 'number' ? new Date(r.created * 1000) : null,
     }));
+  }
+
+  /**
+   * The fee Stripe kept on a payment: the `fee` on its charge's balance transaction, which Stripe
+   * does not return on a refund. A READ, used when an organizer cancels a paid show and bears
+   * that fee. A Checkout Session ref is resolved to its PaymentIntent first.
+   */
+  async getProcessingFee(paymentRef: string): Promise<ProcessingFeeLookup> {
+    let pi = paymentRef;
+    if (paymentRef.startsWith('cs_')) {
+      const session = await this.call('read', 'retrieveCheckoutSession', (c) =>
+        c.checkout.sessions.retrieve(paymentRef),
+      );
+      const ref =
+        typeof session.payment_intent === 'string'
+          ? session.payment_intent
+          : (session.payment_intent?.id ?? null);
+      if (!ref) {
+        return {
+          kind: 'NOT_YET',
+          reason: `Checkout Session ${paymentRef} has no payment yet.`,
+        };
+      }
+      pi = ref;
+    }
+    const intent = await this.call('read', 'retrievePaymentIntentFee', (c) =>
+      c.paymentIntents.retrieve(pi, { expand: ['latest_charge.balance_transaction'] }),
+    );
+    const charge = intent.latest_charge;
+    if (!charge || typeof charge === 'string') {
+      return { kind: 'NOT_YET', reason: `PaymentIntent ${pi} has no charge yet.` };
+    }
+    return stripeProcessingFee(
+      charge.balance_transaction as StripeBalanceTransactionFee | string | null,
+    );
   }
 
   // ─── Connect (marketplace) ───

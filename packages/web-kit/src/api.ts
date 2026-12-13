@@ -2230,6 +2230,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
+    /** What cancelling this show costs the organizer in payment processing, before they confirm. */
+    cancelPreview: (sessionId: string) =>
+      request<{ processingCost: ProcessingCostPreview }>(`/shows/${sessionId}/cancel-preview`),
     cancel: (sessionId: string, reason: string) =>
       request<CancelShowResult>(`/shows/${sessionId}/cancel`, {
         method: 'POST',
@@ -6416,6 +6419,19 @@ export interface EventCancelPreview {
   alreadyInRefund: number;
   free: number;
   cash: { count: number; totals: CurrencyTotal[] };
+  /** What cancelling costs the organizer in payment processing. Absent from an older API. */
+  processingCost?: ProcessingCostPreview;
+}
+/**
+ * The payment processing fee the provider keeps on each paid online booking a cancellation
+ * refunds in full, which the organizer who cancels pays. `estimated`: some figures are the payment
+ * fee the buyer was charged because the provider's own fee is not recorded yet; the provider's
+ * figure is what is finally charged.
+ */
+export interface ProcessingCostPreview {
+  count: number;
+  totals: CurrencyTotal[];
+  estimated: boolean;
 }
 /** A cancelled cash booking: the money to hand back at the counter, or handed back. */
 export interface CashReturnRow {
@@ -7775,6 +7791,13 @@ export interface PayoutSummary {
   }[];
   /** Money these figures deliberately do not account for. See the server contract. */
   excluded: { providerSettledEvents: number };
+  /**
+   * Payment processing on cancelled bookings, per currency: the provider's fee on payments whose
+   * show this organizer cancelled. `chargedMinor` is already inside `refund` and the payouts;
+   * `pending` bookings wait for the provider's figure and are held out of payouts meanwhile.
+   * Absent from an older API.
+   */
+  cancellationCosts?: { currency: string; chargedMinor: number; pending: number }[];
 }
 
 /** The terms settlements run under, for the platform or for one organization. */
@@ -8187,6 +8210,13 @@ export interface FinanceOverview {
     providerCostUnknown: number;
     refundedToBuyersMinor: number;
     organizerRefundShareMinor: number;
+    /**
+     * Payment processing on cancelled bookings, charged to organizers who cancelled. Already
+     * inside `organizerRefundShareMinor`; given on its own so it is named on screen.
+     */
+    cancellationProcessingMinor?: number;
+    /** Organizer cancellations whose provider fee is not known yet (held out of payouts). */
+    cancellationProcessingPending?: number;
     organizerEarningsMinor: number;
     paidMinor: number;
     inPayoutMinor: number;
@@ -8539,7 +8569,8 @@ export interface AnalyticsCurrencyRevenue extends AnalyticsRevenue {
   currency: string;
   /*
     What `netMinor` takes off gross besides the fee (organizer analytics only):
-    netMinor = grossMinor - organizerFeesMinor - refundedSalesMinor - cashGivenBackMinor.
+    netMinor = grossMinor - organizerFeesMinor - refundedSalesMinor - cashGivenBackMinor
+      - cancellationProcessingMinor.
     Optional only because an API older than these fields does not send them.
   */
   /** The organizer's share of completed refunds: the ticket money that came off their sales. */
@@ -8548,6 +8579,11 @@ export interface AnalyticsCurrencyRevenue extends AnalyticsRevenue {
   refundedOutsideSalesMinor?: number;
   /** Cash handed back at the counter for cancelled cash bookings. */
   cashGivenBackMinor?: number;
+  /**
+   * Payment processing on cancelled bookings: the provider's fee on payments whose show the
+   * organizer cancelled, which the organizer pays. Also taken off `netMinor`.
+   */
+  cancellationProcessingMinor?: number;
 }
 /** One market an organization trades in, and what it took there. */
 export interface AnalyticsCountryRevenue {

@@ -194,6 +194,11 @@ export class PaymentsService {
     return this.orchestrator.findPaymentRefunds(providerRef, { provider });
   }
 
+  /** The processing fee the provider kept on a payment (a read; throws when it cannot be asked). */
+  providerProcessingFee(providerRef: string, provider?: string) {
+    return this.orchestrator.getProcessingFee(providerRef, { provider });
+  }
+
   /**
    * Whether the mock "simulate payment" path is allowed.
    *

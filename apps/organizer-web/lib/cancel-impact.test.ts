@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { previewLines, totalsText } from './cancel-impact';
+import { previewLines, processingCostLine, totalsText } from './cancel-impact';
 
 const empty = {
   datesToCancel: 1,
@@ -49,5 +49,50 @@ describe('what cancelling an event does, before confirming', () => {
       cash: { count: 1, totals: [{ currency: 'USD', amountMinor: 100 }] },
     });
     for (const l of lines) expect(l).toMatch(/^[\x20-\x7E]*$/);
+  });
+});
+
+describe('what cancelling costs the organizer (owner policy 2026-12-12)', () => {
+  it('states the processing fees, per currency, on how many paid bookings, and why', () => {
+    const line = processingCostLine({
+      count: 3,
+      totals: [
+        { currency: 'INR', amountMinor: 7080 },
+        { currency: 'USD', amountMinor: 120 },
+      ],
+      estimated: false,
+    });
+    expect(line).toContain('Cost to you:');
+    expect(line).toContain('70.80');
+    expect(line).toContain(' and ');
+    expect(line).toContain('on 3 paid bookings');
+    expect(line).toContain('Buyers get everything back, fees included');
+    expect(line).toContain('payment provider keeps its processing fee');
+    expect(line).not.toContain('about');
+  });
+
+  it('says "about" while some figures are still estimates', () => {
+    const line = processingCostLine({
+      count: 1,
+      totals: [{ currency: 'INR', amountMinor: 236 }],
+      estimated: true,
+    });
+    expect(line).toContain('about');
+    expect(line).toContain('on 1 paid booking.');
+    expect(line).toContain('exact amount is what the provider charged');
+  });
+
+  it('says nothing when nothing is charged, or the API is too old to say', () => {
+    expect(processingCostLine({ count: 0, totals: [], estimated: false })).toBeNull();
+    expect(processingCostLine(undefined)).toBeNull();
+  });
+
+  it('is plain ASCII', () => {
+    const line = processingCostLine({
+      count: 2,
+      totals: [{ currency: 'INR', amountMinor: 472 }],
+      estimated: true,
+    })!;
+    expect(line.replace(/₹/g, '')).toMatch(/^[\x20-\x7E]*$/);
   });
 });

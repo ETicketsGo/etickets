@@ -73,6 +73,33 @@ export interface SettlementRefundRow {
    * exactly as before: absent reads as zero, which is what every buyer-requested refund is.
    */
   platformFeeRefundedMinor?: number | null;
+  /**
+   * The payment processing cost the ORGANIZER bears for this refund: the provider's actual fee
+   * (its tax included) on a payment whose show the organizer cancelled. Only a CHARGED
+   * `CancellationProcessingCost` sets it, and at most one refund per payment carries one (a
+   * database guarantee). Use `organizerCostOf` to read it from a refund row.
+   *
+   * Optional and absent-means-zero, like the field above: every buyer-requested refund, every
+   * refund written before this existed, and every cost not yet known reads as zero.
+   */
+  organizerCostMinor?: number | null;
+}
+
+/**
+ * The Prisma `select` that carries a refund's organizer processing cost. Every query whose rows
+ * go through `organizerShareOfRefund` selects this and maps it with `organizerCostOf`, so a read
+ * model cannot quietly leave the cost out and disagree with the payout ledger.
+ */
+export const REFUND_ORGANIZER_COST_SELECT = {
+  processingCost: { select: { status: true, amountMinor: true } },
+} as const;
+
+/** The organizer's processing cost on one refund row: a CHARGED cost's amount, else zero. */
+export function organizerCostOf(row: {
+  processingCost?: { status: string; amountMinor: number | null } | null;
+}): number {
+  const cost = row.processingCost;
+  return cost && cost.status === 'CHARGED' ? Math.max(0, cost.amountMinor ?? 0) : 0;
 }
 
 export interface CurrencySettlementInput {
@@ -102,14 +129,20 @@ export interface CurrencySettlementInput {
  * Clamped at zero: a refund recorded as more tax than money is a data fault, and letting it go
  * negative would quietly ADD to the organizer's proceeds.
  *
+ * `organizerCostMinor` is then ADDED, outside the clamp. When the organizer cancels, the buyer gets
+ * every fee back and the platform gives up its own booking fee, but the payment provider keeps its
+ * processing fee (and its tax) on the refund. Owner policy (2026-12-12): the organizer bears that
+ * actual cost. Adding it here, rather than as a second deduction somewhere else, keeps ONE rule:
+ * the payout, its allocations, the finance reads and the reports all take the same figure off.
+ *
  * Exported because allocations have to attribute this SAME share to the individual booking a
  * refund returns. A second copy of the clamp would be a second rounding rule, and the allocation
  * sum would stop matching the payout it is supposed to explain.
  */
 export function organizerShareOfRefund(row: SettlementRefundRow): number {
-  return Math.max(
-    0,
-    row.amountMinor - (row.taxAddedMinor ?? 0) - (row.platformFeeRefundedMinor ?? 0),
+  return (
+    Math.max(0, row.amountMinor - (row.taxAddedMinor ?? 0) - (row.platformFeeRefundedMinor ?? 0)) +
+    Math.max(0, row.organizerCostMinor ?? 0)
   );
 }
 
