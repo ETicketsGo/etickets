@@ -86,22 +86,28 @@ export function processingSplitLines(
     },
     {
       label: 'Provider cost (recorded)',
-      value: m(s.providerCostMinor),
-      note: s.unknownCostPayments
-        ? `On ${plural(s.knownCostPayments, 'payment')} with the provider's own figure. ${plural(s.unknownCostPayments, 'payment')} without one: unknown, not estimated.`
-        : `On all ${plural(s.knownCostPayments, 'payment')}, the provider's own figure.`,
+      value: s.knownCostPayments ? m(s.providerCostMinor) : 'Unknown',
+      note: !s.knownCostPayments
+        ? `No payment has the provider's own figure yet (${plural(s.unknownCostPayments, 'payment')}). Not estimated.`
+        : s.unknownCostPayments
+          ? `On ${plural(s.knownCostPayments, 'payment')} with the provider's own figure. ${plural(s.unknownCostPayments, 'payment')} without one: unknown, not estimated.`
+          : `On ${s.knownCostPayments === 1 ? 'the' : 'all'} ${plural(s.knownCostPayments, 'payment')}, the provider's own figure.`,
     },
     {
       label: 'Processing fees on those payments',
-      value: m(s.processingFeesOnKnownMinor),
+      value: s.knownCostPayments ? m(s.processingFeesOnKnownMinor) : 'Unknown',
       muted: true,
     },
     {
       label: 'Difference (collected minus provider cost)',
-      value: s.differenceMinor < 0 ? `- ${m(-s.differenceMinor)}` : m(s.differenceMinor),
+      value: !s.knownCostPayments
+        ? 'Unknown'
+        : s.differenceMinor < 0
+          ? `- ${m(-s.differenceMinor)}`
+          : m(s.differenceMinor),
       note: s.knownCostPayments
         ? `Over the ${plural(s.knownCostPayments, 'payment')} with a recorded cost only.`
-        : 'No payment has a recorded provider cost yet.',
+        : 'Shown once a provider cost is recorded.',
       strong: true,
     },
   ];

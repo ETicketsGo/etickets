@@ -86,5 +86,20 @@ describe('processing fee card words and numbers', () => {
       usd,
     );
     expect(negative[3].value).toBe('- USD 0.41');
+    expect(negative[1].note).toBe("On the 1 payment, the provider's own figure.");
+    // Nothing recorded yet: the figures say Unknown, never 0.00.
+    const none = processingSplitLines(
+      {
+        payments: 3,
+        processingFeesMinor: 11_307,
+        knownCostPayments: 0,
+        unknownCostPayments: 3,
+        providerCostMinor: 0,
+        processingFeesOnKnownMinor: 0,
+        differenceMinor: 0,
+      },
+      usd,
+    );
+    expect(none.map((l) => l.value)).toEqual(['USD 113.07', 'Unknown', 'Unknown', 'Unknown']);
   });
 });
