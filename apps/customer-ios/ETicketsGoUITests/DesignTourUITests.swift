@@ -160,6 +160,78 @@ final class DesignTourUITests: XCTestCase {
         sleep(2)
         snap("41-follow-asks-to-sign-in")
     }
+
+    /// Sending a ticket (invite, transfer link), Add to Calendar, and claiming a ticket someone sent.
+    func testTransferAndCalendar() {
+        let app = launch(["-ETGMockSignedIn", "-ETGTab", "tickets", "-ETGTicket", "tkt-1"])
+        let send = app.buttons["ticket.send"]
+        for _ in 0..<3 where !(send.waitForExistence(timeout: 4) && send.isHittable) { app.swipeUp() }
+        snap("30-ticket-holder")
+        XCTAssertTrue(send.isHittable)
+        send.tap()
+        XCTAssertTrue(app.textFields["send.email"].waitForExistence(timeout: 5))
+        snap("31-send-invite")
+        let email = app.textFields["send.email"]
+        email.tap()
+        if !email.waitForKeyboardFocus() { email.tap() }
+        email.typeText("asha@example.com")
+        app.buttons["send.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Invitation sent to asha@example.com"].waitForExistence(timeout: 5))
+        snap("32-invite-sent")
+        app.buttons["send.done"].tap()
+        XCTAssertTrue(app.staticTexts["ticket.attendee"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("33-ticket-invited")
+
+        send.tap()
+        let transfer = app.segmentedControls.buttons["Transfer"]
+        XCTAssertTrue(transfer.waitForExistence(timeout: 5))
+        transfer.tap()
+        snap("34-send-transfer")
+        app.buttons["send.submit"].tap()
+        XCTAssertTrue(app.staticTexts["Transfer link ready"].waitForExistence(timeout: 5))
+        snap("35-transfer-link")
+        app.swipeUp()
+        snap("36-transfer-link-pending")
+        app.buttons["send.done"].tap()
+
+        let calendar = app.buttons["calendar.add"]
+        for _ in 0..<3 where !calendar.isHittable { app.swipeUp() }
+        XCTAssertTrue(calendar.isHittable)
+        calendar.tap()
+        // The system editor runs in its own process and can take a moment to draw.
+        _ = app.buttons["Add"].waitForExistence(timeout: 10)
+        sleep(2)
+        snap("37-add-to-calendar")
+
+        let claim = launch(["-ETGMockSignedIn", "-ETGOpenURL", "https://eticketsgo.com/share/mock-transfer-gift"])
+        XCTAssertTrue(claim.buttons["claim.accept"].waitForExistence(timeout: 10))
+        snap("38-claim-transfer")
+        claim.buttons["claim.accept"].tap()
+        XCTAssertTrue(claim.otherElements["claim.accepted"].waitForExistence(timeout: 5) || claim.staticTexts["Ticket added to your wallet"].waitForExistence(timeout: 5))
+        snap("39-claim-accepted")
+        claim.buttons["Go to my tickets"].tap()
+        sleep(2)
+        snap("40-tickets-after-claim")
+
+        let invite = launch(["-ETGMockSignedIn", "-ETGOpenURL", "https://eticketsgo.com/invite/mock-invite-gift"])
+        XCTAssertTrue(invite.buttons["claim.decline"].waitForExistence(timeout: 10))
+        snap("41-claim-invite")
+
+        let paste = launch(["-ETGMockSignedIn", "-ETGTab", "tickets"])
+        XCTAssertTrue(paste.buttons["tickets.claim"].waitForExistence(timeout: 10))
+        paste.buttons["tickets.claim"].tap()
+        XCTAssertTrue(paste.textFields["claim.link"].waitForExistence(timeout: 5))
+        snap("42-claim-paste")
+    }
+}
+
+private extension XCUIElement {
+    /// A tapped field takes focus a moment later; typing before then is dropped.
+    func waitForKeyboardFocus(timeout: TimeInterval = 3) -> Bool {
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: focused, object: self)], timeout: timeout) == .completed
+    }
 }
 
 private extension XCUIElementQuery {

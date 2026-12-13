@@ -11,6 +11,8 @@ final class AppContainer {
     let offlineTickets: any OfflineTicketStore
     let auth: AuthStore
     let booking: any BookingRepository
+    /// Assigning, inviting, transferring and claiming tickets.
+    let transfers: any TicketTransferRepository
     let city = CityStore()
     let pendingCheckout = PendingCheckoutStore()
     /// MOCK only: the in-memory commerce server, so the simulated provider page can approve.
@@ -37,6 +39,7 @@ final class AppContainer {
         offlineTickets: any OfflineTicketStore,
         auth: AuthStore,
         booking: any BookingRepository,
+        transfers: (any TicketTransferRepository)? = nil,
         mockCommerce: MockCommerceServer? = nil,
         notificationSettings: any NotificationSettingsService = MockNotificationSettingsService(),
         push: PushRegistration? = nil,
@@ -50,6 +53,7 @@ final class AppContainer {
         self.offlineTickets = offlineTickets
         self.auth = auth
         self.booking = booking
+        self.transfers = transfers ?? UnavailableTicketTransferRepository()
         self.mockCommerce = mockCommerce
         self.notificationSettings = notificationSettings
         let push = push ?? PushRegistration(
@@ -107,6 +111,7 @@ final class AppContainer {
                 offlineTickets: offline,
                 auth: AuthStore(service: service, session: session, offlineTickets: offline),
                 booking: RemoteBookingRepository(client: client),
+                transfers: RemoteTicketTransferRepository(client: client),
                 notificationSettings: RemoteNotificationSettingsService(client: client),
                 push: PushRegistration(
                     enabledInBuild: configuration.pushEnabled, permission: SystemNotificationPermission(),
@@ -148,13 +153,17 @@ final class AppContainer {
         // checkout can be resumed after the app is terminated; tests and previews don't.
         let commerce = MockCommerceServer(holdDuration: holdSeconds, confirmationDelay: latency == .zero ? .milliseconds(10) : .seconds(3),
                                           persists: latency != .zero, razorpayConfigured: !razorpayOff)
+        let transferStore = MockTransferStore()
+        let tickets = MockTicketsRepository(session: session, latency: latency, server: commerce,
+                                            network: GoesOffline(after: offlineAfter), transfers: transferStore)
         return AppContainer(
             configuration: configuration,
             catalog: MockCatalogRepository(latency: latency, failOnce: FailOnce(armed: failFirst)),
-            tickets: MockTicketsRepository(session: session, latency: latency, server: commerce, network: GoesOffline(after: offlineAfter)),
+            tickets: tickets,
             offlineTickets: offline,
             auth: AuthStore(service: MockAuthService(session: session, latency: latency), session: session, offlineTickets: offline),
             booking: MockBookingRepository(server: commerce, session: session, latency: latency),
+            transfers: MockTicketTransferRepository(tickets: tickets, store: transferStore, session: session, latency: latency),
             mockCommerce: commerce,
             notificationSettings: MockNotificationSettingsService(latency: latency),
             razorpayCheckout: SimulatedRazorpayPresenter(server: commerce),

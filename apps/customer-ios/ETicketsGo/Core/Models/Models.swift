@@ -350,7 +350,7 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let serial: String
     let status: String
-    let holderName: String?
+    var holderName: String?
     let ticketType: String
     let event: TicketEvent
     let startsAt: Date
@@ -373,10 +373,16 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     var attendanceMode: String? = nil
     let screenName: String?
     let cinemaName: String?
-    let assignmentStatus: String
-    let attendeeName: String?
-    let ownedByViewer: Bool
-    let assignedToViewer: Bool
+    /// UNASSIGNED, ASSIGNED, INVITED, ACCEPTED or DECLINED (ADR-031, attendees.service.ts).
+    var assignmentStatus: String
+    var attendeeName: String?
+    /// Whether the viewer is the ticket's CURRENT holder (tickets.service.ts `ownedByViewer`):
+    /// only they may assign, invite or transfer it.
+    var ownedByViewer: Bool
+    var assignedToViewer: Bool
+    /// True once an accepted TRANSFER moved the ticket away from its buyer (tickets.service.ts
+    /// `transferred`). Absent from an older server and from offline copies saved before it.
+    var transferred: Bool? = nil
     /// The zone the ticket's time is printed in (tickets.service.ts `showTimezone`).
     let timezone: String?
     /// A third-party gate code that replaces ours, and its symbology. When the format is not

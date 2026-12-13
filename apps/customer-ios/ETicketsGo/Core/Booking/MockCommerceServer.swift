@@ -432,7 +432,7 @@ actor MockCommerceServer {
     }
 
     /// The simulated server renders the QR image, as tickets.service.ts does with `qrcode`.
-    private static func qrDataURL(_ payload: String) -> String? {
+    static func qrDataURL(_ payload: String) -> String? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(payload.utf8)
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),

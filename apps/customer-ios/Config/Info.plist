@@ -48,6 +48,8 @@
 		<string>omnicard</string>
 		<string>shriramone</string>
 	</array>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>ETicketsGo adds the shows you book to your calendar when you ask it to.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
