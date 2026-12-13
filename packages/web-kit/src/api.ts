@@ -3749,7 +3749,13 @@ export const api = {
         body: JSON.stringify({ reason }),
       }),
     payoutSettings: () => request<PayoutSettings>('/admin/payout-settings'),
-    payoutAccounts: () => request<PayoutAccount[]>('/admin/payouts/accounts'),
+    /** Masked. With an organization id, only that organizer's accounts (one per currency). */
+    payoutAccounts: (organizationId?: string) =>
+      request<PayoutAccount[]>(
+        organizationId
+          ? `/admin/payouts/accounts?organizationId=${encodeURIComponent(organizationId)}`
+          : '/admin/payouts/accounts',
+      ),
     /** What an organizer still has to complete, as the organizer's own console shows it. */
     organizerReadiness: (id: string) =>
       request<OrganizationReadiness>(`/admin/organizers/${id}/readiness`),

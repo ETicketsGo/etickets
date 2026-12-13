@@ -480,10 +480,18 @@ export class AdminPayoutsController {
     return this.payouts.markPaid(admin, id, body);
   }
 
+  /**
+   * Every payout bank account, masked; or one organizer's, for their page in the admin console.
+   * Masked either way: the full number only ever leaves through the audited reveal below.
+   */
   @Get('accounts')
-  @ApiOperation({ summary: 'Every payout bank account, masked (admin).' })
-  accounts(@CurrentUser() admin: RequestUser) {
-    return this.accounts_.adminList(admin);
+  @ApiOperation({ summary: 'Payout bank accounts, masked, optionally for one organizer (admin).' })
+  accounts(
+    @CurrentUser() admin: RequestUser,
+    @Query(new ZodValidationPipe(z.object({ organizationId: z.string().cuid().optional() })))
+    q: { organizationId?: string },
+  ) {
+    return this.accounts_.adminList(admin, q.organizationId);
   }
 
   /**
