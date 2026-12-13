@@ -170,7 +170,7 @@ actor MockCommerceServer {
         let fees = bookingFee + paymentFee
         let gst = Int((Double(fees) * 0.18).rounded())
         let taxLines = currency == "INR"
-            ? [TaxLine(label: "GST on fees (18%)", rateBasisPoints: 1800, baseMinor: fees, amountMinor: gst, basis: "FEES", inclusive: false)]
+            ? [TaxLine(label: "IGST", rateBasisPoints: 1800, baseMinor: fees, amountMinor: gst, basis: "FEES", inclusive: false)]
             : []
         let tax = taxLines.reduce(0) { $0 + $1.amountMinor }
         return FeeBreakdown(currency: currency, subtotalMinor: subtotal, discountMinor: discount, netSubtotalMinor: net,

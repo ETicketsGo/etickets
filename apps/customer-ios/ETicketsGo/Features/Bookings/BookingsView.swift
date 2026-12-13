@@ -245,16 +245,8 @@ struct BookingDetailView: View {
                     }
                 }
 
-                VStack(spacing: ETGSpace.sm) {
-                    line("Tickets", booking.subtotalMinor, booking.currency)
-                    if booking.customerFeeMinor > 0 { line("Booking fee", booking.customerFeeMinor, booking.currency) }
-                    if booking.discountMinor > 0 { line("Discount", -booking.discountMinor, booking.currency) }
-                    if let tax = booking.taxMinor, tax > 0 { line("Taxes", tax, booking.currency) }
-                    Divider().overlay(ETGColor.rule)
-                    line(booking.amountLabel, booking.totalMinor, booking.currency, emphasised: true)
-                }
-                .padding(ETGSpace.lg)
-                .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+                // The same breakdown as checkout and the website: each fee on its own line.
+                FeeSummaryView(fees: Self.fees(booking), note: nil, showsFeeRefundRule: false, totalLabel: booking.amountLabel)
 
                 if let model, booking.status != "PENDING_PAYMENT" {
                     RefundSection(model: model, askingRefund: $askingRefund)
@@ -319,6 +311,19 @@ struct BookingDetailView: View {
     static func paymentWithheld(_ booking: Booking, now: Date = .now) -> Bool {
         booking.status == "PENDING_PAYMENT" && !booking.isPayAtVenue && (booking.holdExpiresAt.map { $0 > now } ?? false)
             && booking.totalMinor > 0 && InAppPurchasePolicy.knownOnline(booking)
+    }
+
+    /// The booking's own server amounts as a breakdown. Itemised only when its tax lines came
+    /// with it (the detail), so the rows can foot; a list row shows the total alone.
+    static func fees(_ booking: Booking) -> FeeBreakdown {
+        var fees = FeeBreakdown(currency: booking.currency, subtotalMinor: booking.subtotalMinor, discountMinor: booking.discountMinor,
+                                netSubtotalMinor: booking.subtotalMinor - booking.discountMinor, bookingFeeMinor: booking.bookingFeeMinor,
+                                paymentFeeMinor: booking.paymentFeeMinor, customerFeeMinor: booking.customerFeeMinor,
+                                taxLines: booking.taxLines ?? [], taxMinor: booking.taxMinor ?? 0, maintenanceMinor: nil,
+                                totalMinor: booking.totalMinor,
+                                isItemised: booking.taxLines != nil || (booking.taxMinor ?? 0) == 0)
+        fees.customerFeeInclusiveMinor = booking.customerFeeInclusiveMinor
+        return fees
     }
 
     /// The checkout screen's input, from the booking's own server-side amounts.

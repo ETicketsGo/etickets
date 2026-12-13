@@ -33,11 +33,30 @@ struct FeeBreakdown: Codable, Hashable, Sendable {
     /// tax lines — so the screen shows the server's total alone rather than lines that don't
     /// add up. Never sent by the API.
     var isItemised = true
+    /// The customer's fees with their tax, when the API sends it (FeeCalcResult).
+    var customerFeeInclusiveMinor: Int? = nil
+    var feeTaxRateBasisPoints: Int? = nil
+    /// ADDED_TO_TICKET_PRICE or included; decides whether a maintenance charge is a row.
+    var maintenanceTreatment: String? = nil
+    /// How the platform fee was worked out, for the "x% + y per ticket" hint.
+    var platformFeeBreakdown: PlatformFeeTerms? = nil
 
     private enum CodingKeys: String, CodingKey {
         case currency, subtotalMinor, discountMinor, netSubtotalMinor, bookingFeeMinor, paymentFeeMinor
         case customerFeeMinor, taxLines, taxMinor, maintenanceMinor, totalMinor
+        case customerFeeInclusiveMinor, feeTaxRateBasisPoints, maintenanceTreatment, platformFeeBreakdown
     }
+}
+
+/// `PlatformFeeBreakdown` (web-kit price-breakdown.ts).
+struct PlatformFeeTerms: Codable, Hashable, Sendable {
+    let type: String
+    let percentBps: Int
+    let fixedPerTicketMinor: Int
+    let ticketCount: Int
+    let percentPartMinor: Int
+    let fixedPartMinor: Int
+    var limitApplied: String? = nil
 }
 
 /// POST /bookings/quote → `{ fees, coupon }`. Public and side-effect free: holds nothing and

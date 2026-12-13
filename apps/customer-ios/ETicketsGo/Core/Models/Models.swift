@@ -465,6 +465,9 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     /// The venue's IANA zone (bookings.service.ts `bookingTimeZone`); the start time is shown in it.
     var timeZone: String? = nil
     var payment: PaymentState? = nil
+    /// The booking's stored tax lines and all-in fees (detail only), for the same breakdown as checkout.
+    var taxLines: [TaxLine]? = nil
+    var customerFeeInclusiveMinor: Int? = nil
     /// A payment that reached the server after this booking ended (restored, or refunded). Absent
     /// from an older API and from the list endpoint.
     var latePayment: LatePayment? = nil
@@ -474,7 +477,7 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
         case subtotalMinor, bookingFeeMinor, paymentFeeMinor, discountMinor, customerFeeMinor, totalMinor
         case holdExpiresAt, confirmedAt, cancelledAt, createdAt, event, eventSession, latePayment
         case counts = "_count"
-        case paymentMethod, taxMinor, timeZone, payment
+        case paymentMethod, taxMinor, timeZone, payment, taxLines, customerFeeInclusiveMinor
     }
 
     var ticketCount: Int { counts?.tickets ?? 0 }

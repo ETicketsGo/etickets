@@ -366,3 +366,66 @@ struct PhoneCountryTests {
         #expect(PhoneCountry.defaultForDevice(nil) == .us)
     }
 }
+
+/// The website's own reference cases (packages/web-kit/src/price-breakdown.spec.ts), so the app
+/// shows exactly the lines the storefront shows for the same order.
+@Suite("Price breakdown matches the website")
+struct PriceBreakdownParityTests {
+    private func fee(_ label: String, _ bps: Int, _ amount: Int) -> TaxLine {
+        TaxLine(label: label, rateBasisPoints: bps, baseMinor: 0, amountMinor: amount, basis: "FEES", inclusive: false)
+    }
+
+    private func cart(_ feeTax: [TaxLine]) -> FeeBreakdown {
+        var f = FeeBreakdown(currency: "INR", subtotalMinor: 49_900, discountMinor: 0, netSubtotalMinor: 49_900,
+                             bookingFeeMinor: 1_000, paymentFeeMinor: 1_018, customerFeeMinor: 2_018, taxLines: feeTax,
+                             taxMinor: 364, maintenanceMinor: nil, totalMinor: 52_282)
+        f.customerFeeInclusiveMinor = 2_382
+        f.feeTaxRateBasisPoints = 1_800
+        return f
+    }
+
+    @Test("The reported cart: ₹12.02 of payment processing and ₹11.80 of convenience fees, each with its own CGST and SGST")
+    func reportedCart() {
+        let b = PriceBreakdown(cart([fee("CGST", 900, 182), fee("SGST", 900, 182)]))
+        #expect(b.feeGroups == [
+            .init(kind: .paymentFee, baseMinor: 1_018,
+                  taxLines: [.init(label: "CGST", rateBasisPoints: 900, amountMinor: 92), .init(label: "SGST", rateBasisPoints: 900, amountMinor: 92)],
+                  totalMinor: 1_202),
+            .init(kind: .platformFee, baseMinor: 1_000,
+                  taxLines: [.init(label: "CGST", rateBasisPoints: 900, amountMinor: 90), .init(label: "SGST", rateBasisPoints: 900, amountMinor: 90)],
+                  totalMinor: 1_180),
+        ])
+        // The lines foot to the total.
+        #expect(b.rows.reduce(0) { $0 + $1.amountMinor } + b.feesTotalMinor == 52_282)
+        #expect(PriceBreakdown.feeTaxLabel(.init(label: "CGST", rateBasisPoints: 900, amountMinor: 92)) == "Central GST (CGST) @ 9%")
+    }
+
+    @Test("IGST is divided the same way for a buyer in another state")
+    func igst() {
+        let b = PriceBreakdown(cart([fee("IGST", 1_800, 364)]))
+        #expect(b.feeGroups.map { [$0.baseMinor, $0.totalMinor] } == [[1_018, 1_202], [1_000, 1_180]])
+    }
+
+    @Test("A US order with no tax: tickets, payment processing and convenience fees, each on its own line")
+    func usNoTax() {
+        let f = FeeBreakdown(currency: "USD", subtotalMinor: 7_500, discountMinor: 0, netSubtotalMinor: 7_500,
+                             bookingFeeMinor: 125, paymentFeeMinor: 228, customerFeeMinor: 353, taxLines: [],
+                             taxMinor: 0, maintenanceMinor: nil, totalMinor: 7_853)
+        let b = PriceBreakdown(f)
+        #expect(b.feeGroups.map(\.kind) == [.paymentFee, .platformFee])
+        #expect(b.feeGroups.map(\.totalMinor) == [228, 125])
+        #expect(b.feeGroups.allSatisfy { $0.taxLines.isEmpty })
+        #expect(b.rows.reduce(0) { $0 + $1.amountMinor } + b.feesTotalMinor == 7_853)
+    }
+
+    @Test("Tax already inside the ticket price is disclosed, never added")
+    func inclusiveTicketTax() {
+        let f = FeeBreakdown(currency: "INR", subtotalMinor: 11_800, discountMinor: 0, netSubtotalMinor: 11_800,
+                             bookingFeeMinor: 0, paymentFeeMinor: 0, customerFeeMinor: 0,
+                             taxLines: [TaxLine(label: "GST", rateBasisPoints: 1_800, baseMinor: 10_000, amountMinor: 1_800, basis: "TICKETS", inclusive: true)],
+                             taxMinor: 1_800, maintenanceMinor: nil, totalMinor: 11_800)
+        let b = PriceBreakdown(f)
+        #expect(b.rows == [.init(kind: .tickets, amountMinor: 11_800)])
+        #expect(b.includedTax.map(\.amountMinor) == [1_800])
+    }
+}

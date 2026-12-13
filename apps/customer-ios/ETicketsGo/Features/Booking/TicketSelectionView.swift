@@ -534,17 +534,31 @@ struct QuantityStepper: View {
 
 /// The server's breakdown, line for line. No arithmetic: every number shown is a field of the
 /// response.
+/// The server's breakdown, as the website shows it (PriceBreakdown): tickets, any discount or
+/// added tax, then the payment processing fee and the convenience fees each on their own line
+/// with what they are and, where taxed, the base and each GST line. No arithmetic beyond the
+/// website's own: every amount is the server's, and the lines add up to the total.
 struct FeeSummaryView: View {
     let fees: FeeBreakdown
     var note: String?
+    /// The fee-refund rule, said before paying (off on a confirmation, where money has moved).
+    var showsFeeRefundRule = true
+    var totalLabel: String? = nil
 
     var body: some View {
-        VStack(spacing: ETGSpace.sm) {
-            if fees.isItemised { itemisedLines }
+        let breakdown = PriceBreakdown(fees)
+        VStack(alignment: .leading, spacing: ETGSpace.sm) {
+            if fees.isItemised { itemisedLines(breakdown) }
             Divider().overlay(ETGColor.rule)
-            line(fees.isItemised ? "Total" : "Total (incl. fees and taxes)", fees.totalMinor, emphasised: true)
+            line(totalLabel ?? (fees.isItemised ? "Total" : "Total (incl. fees and taxes)"), fees.totalMinor, emphasised: true)
             if let note {
                 Text(note).font(ETGFont.caption).foregroundStyle(ETGColor.muted).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if showsFeeRefundRule, fees.isItemised, breakdown.feesTotalMinor > 0 {
+                Text(PriceBreakdown.feesNotRefunded)
+                    .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("fees.notRefunded")
             }
         }
         .padding(ETGSpace.lg)
@@ -553,23 +567,111 @@ struct FeeSummaryView: View {
     }
 
     @ViewBuilder
-    private var itemisedLines: some View {
-            line("Tickets", fees.subtotalMinor)
-            if fees.discountMinor > 0 { line("Discount", -fees.discountMinor) }
-            if fees.customerFeeMinor > 0 { line("Booking & payment fees", fees.customerFeeMinor) }
-            ForEach(fees.taxLines, id: \.self) { tax in line(tax.label, tax.amountMinor) }
-            if let maintenance = fees.maintenanceMinor, maintenance > 0 { line("Maintenance charge", maintenance) }
+    private func itemisedLines(_ b: PriceBreakdown) -> some View {
+        ForEach(Array(b.rows.enumerated()), id: \.offset) { _, row in
+            switch row.kind {
+            case .tickets:
+                VStack(alignment: .leading, spacing: 2) {
+                    line("Tickets", row.amountMinor)
+                    if !b.includedTax.isEmpty {
+                        let included = b.includedTax.reduce(0) { $0 + $1.amountMinor }
+                        Text(b.includedTax.allSatisfy { $0.label.uppercased().contains("GST") }
+                             ? "Includes \(money(included)) GST"
+                             : b.includedTax.map { "Includes \($0.label) (\(PriceBreakdown.percent($0.rateBasisPoints)))" }.joined(separator: " · "))
+                            .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                    }
+                    if b.includedMaintenanceMinor > 0 {
+                        Text("Includes \(money(b.includedMaintenanceMinor)) maintenance charges")
+                            .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                    }
+                }
+            case .discount: line("Discount", row.amountMinor)
+            case .maintenance: line("Maintenance charges", row.amountMinor)
+            case let .tax(label, rate): line("\(label) (\(PriceBreakdown.percent(rate)))", row.amountMinor)
+            case .fees: line(PriceBreakdown.convenienceFeesLabel, row.amountMinor)
+            }
+        }
+        ForEach(b.feeGroups, id: \.kind) { group in FeeGroupRow(group: group, currency: fees.currency, hint: hint(for: group)) }
     }
 
+    private func hint(for group: PriceBreakdown.FeeGroup) -> String? {
+        group.kind == .paymentFee ? PriceBreakdown.paymentFeeHint : PriceBreakdown.platformFeeHint(fees)
+    }
+
+    private func money(_ minor: Int) -> String { Formatters.money(minor: minor, currency: fees.currency) }
+
     private func line(_ label: String, _ minor: Int, emphasised: Bool = false) -> some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline) {
             Text(label)
             Spacer()
-            Text(minor == 0 && label == "Tickets" ? "Free" : Formatters.money(minor: minor, currency: fees.currency))
+            Text(minor == 0 && label == "Tickets" ? "Free"
+                 : minor < 0 ? "- \(money(-minor))" : money(minor))
                 .monospacedDigit()
         }
         .font(emphasised ? ETGFont.headline : ETGFont.subheadline)
         .foregroundStyle(emphasised ? ETGColor.ink : ETGColor.inkSecondary)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One fee on its own line with what it is; taxed fees open (natively) to the base amount and
+/// each GST line, open by default as on the website.
+private struct FeeGroupRow: View {
+    let group: PriceBreakdown.FeeGroup
+    let currency: String
+    let hint: String?
+    @State private var expanded = true
+
+    private var label: String {
+        group.kind == .paymentFee ? PriceBreakdown.paymentFeeLabel : PriceBreakdown.convenienceFeesLabel
+    }
+
+    var body: some View {
+        if group.taxLines.isEmpty {
+            header
+        } else {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(spacing: 4) {
+                    sub(PriceBreakdown.baseAmountLabel, group.baseMinor)
+                    ForEach(Array(group.taxLines.enumerated()), id: \.offset) { _, tax in
+                        sub(PriceBreakdown.feeTaxLabel(tax), tax.amountMinor)
+                    }
+                }
+                .padding(.top, 4)
+            } label: { header }
+            .tint(ETGColor.inkSecondary)
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                if let hint {
+                    Text(hint).font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer()
+            Text(Formatters.money(minor: group.totalMinor, currency: currency)).monospacedDigit()
+        }
+        .font(ETGFont.subheadline)
+        .foregroundStyle(ETGColor.inkSecondary)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(group.kind == .paymentFee ? "fees.payment" : "fees.convenience")
+    }
+
+    private func sub(_ label: String, _ minor: Int) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(Formatters.money(minor: minor, currency: currency)).monospacedDigit()
+        }
+        .font(ETGFont.caption)
+        .foregroundStyle(ETGColor.muted)
+        .padding(.leading, ETGSpace.md)
         .accessibilityElement(children: .combine)
     }
 }

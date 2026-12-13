@@ -28,6 +28,8 @@ struct HomeView: View {
     @Environment(AppRouter.self) private var router
     @State private var model: HomeViewModel?
 
+    @State private var viewportHeight: CGFloat = 800
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -40,6 +42,7 @@ struct HomeView: View {
             }
             .padding(.bottom, ETGSpace.xxl)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
         .etgScreenBackground()
         // The navigation bar is hidden here, so keep a paper strip behind the status bar:
         // content must not scroll visibly under the clock and Dynamic Island.
@@ -122,7 +125,9 @@ struct HomeView: View {
         let base = container.configuration.apiBaseURL
         let lead = feed.trendingEvents.first ?? feed.thisWeekend.first
         if let lead {
-            NavigationLink(value: Route.event(slug: lead.slug)) { HomeHero(event: lead, imageBase: base) }
+            NavigationLink(value: Route.event(slug: lead.slug)) {
+                HomeHero(event: lead, imageBase: base, minHeight: min(500, max(360, viewportHeight - 300)))
+            }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("home.hero")
         }
@@ -220,12 +225,15 @@ struct HomeView: View {
 struct HomeHero: View {
     let event: EventSummary
     var imageBase: URL?
+    /// At least this tall: 500pt on a modern iPhone, less on a small one so "Book tickets" is
+    /// on screen above the tab bar without scrolling (iPhone SE: 667pt tall).
+    var minHeight: CGFloat = 500
 
     var body: some View {
         // The text sets the height (at least 500pt, as the website's phone hero); the photo and
         // its scrim fill behind it, so large text grows the band instead of spilling out of it.
         content
-            .frame(maxWidth: .infinity, minHeight: 500, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .bottomLeading)
             .background {
                 ZStack {
                     ArtworkView(url: event.imageURL(for: .banner, base: imageBase), title: "", category: nil, compact: true)
