@@ -150,17 +150,18 @@ struct MockTicketsRepository: TicketsRepository {
     var server: MockCommerceServer?
     var network = GoesOffline(after: nil)
     var refundStore = MockRefundStore()
+    /// This run's assignments, invitations and accepted transfers, laid over the fixtures.
+    var transfers: MockTransferStore?
 
     func tickets() async throws -> [Ticket] {
         try await signedIn()
         try network.check()
-        let issued = await server?.issuedTickets ?? []
-        return issued + (try fixtures.load("tickets") as [Ticket])
+        return try await wallet()
     }
 
     func ticket(id: String) async throws -> Ticket {
         try await signedIn()
-        let all: [Ticket] = (await server?.issuedTickets ?? []) + (try fixtures.load("tickets") as [Ticket])
+        let all = try await wallet()
         guard let match = all.first(where: { $0.id == id }) else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Ticket not found.") }
         return match
     }
@@ -215,6 +216,12 @@ struct MockTicketsRepository: TicketsRepository {
         <p><strong>SAMPLE - not a real document</strong></p><h1>\(booking.event.title)</h1>
         <p>Booking \(booking.reference ?? booking.id)</p><p>Total \(total)</p></body></html>
         """
+    }
+
+    private func wallet() async throws -> [Ticket] {
+        let all: [Ticket] = (await server?.issuedTickets ?? []) + (try fixtures.load("tickets") as [Ticket])
+        guard let transfers else { return all }
+        return await transfers.apply(to: all)
     }
 
     private func signedIn() async throws {
