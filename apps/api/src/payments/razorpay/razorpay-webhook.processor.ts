@@ -394,7 +394,12 @@ export class RazorpayWebhookProcessor {
     const ownRow = refund.id
       ? await this.prisma.refund.findFirst({
           where: { providerRef: refund.id, status: RefundStatus.COMPLETED },
-          select: { amountMinor: true, taxAddedMinor: true, platformFeeRefundedMinor: true },
+          select: {
+            amountMinor: true,
+            taxAddedMinor: true,
+            platformFeeRefundedMinor: true,
+            organizerFeeReturnedMinor: true,
+          },
         })
       : null;
     const organizerShare = organizerShareOfProviderRefund(delta, ownRow ? [ownRow] : [], payment);

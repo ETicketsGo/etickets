@@ -5,6 +5,8 @@ export interface OwnRefundRow {
   amountMinor: number;
   taxAddedMinor: number | null;
   platformFeeRefundedMinor: number | null;
+  /** The organizer's own fee handed back on an organizer cancellation (absent reads as zero). */
+  organizerFeeReturnedMinor?: number | null;
 }
 
 /**

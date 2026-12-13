@@ -254,6 +254,39 @@ enum PaymentAttemptStatus {
   FAILED
 }
 
+/// Where the processing cost for one cancelled payment stands.
+enum CancellationCostStatus {
+  /// The bearer is known (`costBearer`), the provider's actual figure is not yet. Nothing is
+  /// charged. When the ORGANIZER bears it the booking is held out of payouts until it is known.
+  PENDING
+  /// Nobody has decided who bears it (a cancellation that recorded no decision). Nothing is
+  /// charged, the booking is held out of payouts, and an admin must decide.
+  UNDECIDED
+  /// The organizer bears it and the actual figure is known (`amountMinor`): deducted from them.
+  CHARGED
+  /// ETicketsGo bears it. Never charged to the organizer; reported as the platform's cost.
+  /// `amountMinor` is the actual figure when known (still fetched, for reporting).
+  ABSORBED
+}
+
+/// Who answered for a show or event cancellation (owner rules 2026-12-13).
+enum CancellationResponsibility {
+  /// The organizer cancelled in their own console. The organizer bears the processing fee.
+  ORGANIZER_CANCELLED
+  /// An admin cancelled because of the organizer. The organizer bears it.
+  ADMIN_ORGANIZER_FAULT
+  /// An admin cancelled because of ETicketsGo. ETicketsGo absorbs it.
+  ADMIN_PLATFORM_FAULT
+  /// An admin cancelled for another reason and chose the bearer explicitly, with a reason.
+  ADMIN_OTHER
+}
+
+/// Who bears the payment processing fee the provider keeps on a cancellation refund.
+enum CancellationCostBearer {
+  ORGANIZER
+  PLATFORM
+}
+
 enum RefundStatus {
   REQUESTED
   APPROVED
@@ -465,6 +498,9 @@ enum NotificationType {
   /// and the organizer found out from a buyer, or from a dashboard they happened to open.
   EVENT_PAUSED_BY_ADMIN
   EVENT_RESUMED_BY_ADMIN
+  /// The platform team cancelled an organizer's event (or one of its dates): who bears the
+  /// payment processing fee on the refunds, and why. Addressed to the organization's owners.
+  EVENT_CANCELLED_BY_ADMIN
 
   /// A message from a public Contact/Help form, copied to the support mailbox (Reply-To is the
   /// sender), and the plain acknowledgement sent back to the sender. Until these existed a
@@ -1117,6 +1153,7 @@ model Organization {
   payoutAccounts          OrganizerPayoutAccount[]
   images                  OrganizationImage[]
   refunds                 Refund[]
+  cancellationCosts       CancellationProcessingCost[]
   movies                  Movie[]
   cinemas                 Cinema[]
   merchantOnboardings     MerchantOnboarding[]
@@ -1738,18 +1775,29 @@ model Event {
   /// stays PAUSED while it is edited — it is still not selling — and resuming reads this to
   /// decide between going live and going to the review queue. Images do not set it: the
   /// owner decided a picture changes without review.
-  needsReviewOnResume Boolean   @default(false)
+  needsReviewOnResume        Boolean                     @default(false)
   /// Set when a platform admin paused the event; only an admin may resume it.
   ///
   /// Without it an organizer could undo a moderation decision with the same Resume button
   /// they use for their own pauses. Cleared whenever an admin moves the event out of PAUSED.
-  pausedByAdminAt     DateTime?
+  pausedByAdminAt            DateTime?
   /// The admin's reason for that pause, in their words, shown to the organizer on the event.
   ///
   /// The audit log already held it, but the organizer cannot read the audit log, so their
   /// page said only "paused by the platform team" and the first thing they did was write to
   /// support to ask why. Set and cleared together with `pausedByAdminAt`.
-  pausedByAdminReason String?
+  pausedByAdminReason        String?
+  /// Who answered for a whole-event cancellation and who bears the payment processing fee the
+  /// provider keeps on its refunds (owner rules 2026-12-13, `cancellation-responsibility.ts`).
+  /// Set once, when the event is cancelled through the organizer console (`ORGANIZER_CANCELLED`)
+  /// or the admin console (the admin's choice, with a mandatory reason). Every date the
+  /// cancellation cancels carries the same decision on the session, which is what the cost
+  /// reads. Null on every event cancelled before this existed: no past cancellation is charged.
+  cancellationResponsibility CancellationResponsibility?
+  cancellationCostBearer     CancellationCostBearer?
+  cancellationReason         String?
+  cancelledByUserId          String?
+  cancelledAt                DateTime?
 
   sessions    EventSession[]
   bookings    Booking[]
@@ -1884,9 +1932,9 @@ model Review {
 }
 
 model EventSession {
-  id              String        @id @default(cuid())
-  eventId         String
-  event           Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  id                         String                      @id @default(cuid())
+  eventId                    String
+  event                      Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
   /// The room this session happens in, when it happens in one with a seat map.
   ///
   /// Named `screen` for historical reasons — it began as "the screen a film plays on" — but
@@ -1896,15 +1944,15 @@ model EventSession {
   /// Null means general admission. That is the difference the booking path cares about, and
   /// it is a property of the ROOM rather than of the kind of event: the same concert is
   /// reserved seating in a theatre and general admission in a standing arena.
-  screenId        String?
-  screen          Screen?       @relation("SessionScreen", fields: [screenId], references: [id])
+  screenId                   String?
+  screen                     Screen?                     @relation("SessionScreen", fields: [screenId], references: [id])
   /// The seat layout VERSION this show was scheduled against, pinned at scheduling time.
   ///
   /// Recoverable from ShowSeat → Seat → seatMapId, but recording it explicitly is what lets
   /// the schedule answer "which layout will tomorrow's show use" before a single seat has
   /// moved, and makes a re-layout auditable rather than inferred.
-  seatMapId       String?
-  seatMap         SeatMap?      @relation(fields: [seatMapId], references: [id])
+  seatMapId                  String?
+  seatMap                    SeatMap?                    @relation(fields: [seatMapId], references: [id])
   /// The STANDING space a general-admission session is held in, when the organizer said so.
   ///
   /// Not `screenId`: a session with a screen is reserved seating everywhere the booking path
@@ -1912,13 +1960,31 @@ model EventSession {
   /// so its capacity can cap the tickets put on sale for the session. Booking and inventory
   /// never read it. Null - every session before this column, and any general-admission
   /// session not tied to one space - means no space-level cap, exactly as before.
-  standingSpaceId String?
-  standingSpace   Screen?       @relation("SessionStandingSpace", fields: [standingSpaceId], references: [id], onDelete: SetNull)
-  startsAt        DateTime
-  endsAt          DateTime
-  status          SessionStatus @default(SCHEDULED)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  standingSpaceId            String?
+  standingSpace              Screen?                     @relation("SessionStandingSpace", fields: [standingSpaceId], references: [id], onDelete: SetNull)
+  startsAt                   DateTime
+  endsAt                     DateTime
+  status                     SessionStatus               @default(SCHEDULED)
+  /// Who answered for this show's cancellation, and so who bears the payment processing fee the
+  /// provider keeps on each refund (`CancellationProcessingCost`). Written in the cancellation's
+  /// own transaction and never changed afterwards. Null means nobody decided (a show cancelled
+  /// before this existed, or by a path that records no decision): the cost is UNDECIDED, nothing
+  /// is charged, the booking is held from payouts and an admin decides.
+  cancellationResponsibility CancellationResponsibility?
+  /// ORGANIZER or PLATFORM, derived from the responsibility (`costBearerFor`); for ADMIN_OTHER
+  /// the admin's explicit choice. Null exactly when the responsibility is.
+  cancellationCostBearer     CancellationCostBearer?
+  cancellationReason         String?
+  cancelledByUserId          String?
+  cancelledAt                DateTime?
+  /// An admin confirmed this date TOOK PLACE although its event is CANCELLED: a date of an event
+  /// cancelled by the old admin route (which cancelled no dates), reviewed on the admin event page
+  /// (`EventsService.resolveRemainingDate`). Its bookings stand. Set once, with the reason.
+  tookPlaceConfirmedAt       DateTime?
+  tookPlaceConfirmedByUserId String?
+  tookPlaceReason            String?
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
 
   ticketTypes TicketType[]
   bookings    Booking[]
@@ -2195,11 +2261,13 @@ model Booking {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  items   BookingItem[]
-  tickets Ticket[]
-  payment Payment?
-  refunds Refund[]
-  Receipt Receipt[]
+  items            BookingItem[]
+  tickets          Ticket[]
+  payment          Payment?
+  refunds          Refund[]
+  /// The payment processing cost the provider kept when this booking's show was cancelled; at most one.
+  cancellationCost CancellationProcessingCost?
+  Receipt          Receipt[]
 
   /// Emailed links that let a buyer with no account back into this booking.
   guestAccess GuestBookingAccess[]
@@ -2489,6 +2557,8 @@ model Payment {
   /// Every request to a provider to open an order/checkout for this payment. See the model.
   orderAttempts      ProviderOrderAttempt[]
   disputes           Dispute[]
+  /// The processing cost the provider kept on this payment's cancellation refund; at most one.
+  cancellationCost   CancellationProcessingCost?
   /// The provider's own word that it has paid this payment out to the platform. See the model.
   providerSettlement PaymentProviderSettlement?
 
@@ -2660,19 +2730,19 @@ model PaymentAttempt {
 }
 
 model Refund {
-  id                       String                  @id @default(cuid())
-  bookingId                String
-  booking                  Booking                 @relation(fields: [bookingId], references: [id])
-  organizationId           String
-  organization             Organization            @relation(fields: [organizationId], references: [id])
-  amountMinor              Int
+  id                        String                      @id @default(cuid())
+  bookingId                 String
+  booking                   Booking                     @relation(fields: [bookingId], references: [id])
+  organizationId            String
+  organization              Organization                @relation(fields: [organizationId], references: [id])
+  amountMinor               Int
   /// The portion of `amountMinor` that is tax being returned.
   ///
   /// Recorded rather than re-derived: the credit note has to state the tax component exactly,
   /// and apportioning it back out of a total afterwards reintroduces rounding error into a
   /// figure a tax authority may read. Zero on every refund taken before tax existed, and on
   /// every refund where no tax was charged — which is the default.
-  taxMinor                 Int                     @default(0)
+  taxMinor                  Int                         @default(0)
   /// The part of `taxMinor` that was ADDED to the price rather than already inside it.
   ///
   /// Whose money a refund returns depends on this. Tax inside the ticket price was the
@@ -2680,7 +2750,7 @@ model Refund {
   /// retained by the platform, and charging it back to the organizer takes money they never
   /// received. Zero for every refund of an inclusive-tax market (India), which is why the
   /// ledger's old "deduct the whole refund" was right there and wrong everywhere else.
-  taxAddedMinor            Int                     @default(0)
+  taxAddedMinor             Int                         @default(0)
   /// The part of `amountMinor` that is PLATFORM money rather than the organizer's.
   ///
   /// Settlement charges a refund to the organizer as `amountMinor - taxAddedMinor`, because a
@@ -2698,31 +2768,47 @@ model Refund {
   ///
   /// Zero on every refund written before this existed and on every buyer-requested refund, so
   /// the settlement arithmetic for those is exactly what it was.
-  platformFeeRefundedMinor Int                     @default(0)
-  status                   RefundStatus            @default(REQUESTED)
-  reason                   String
-  ticketIds                String[]                @default([])
-  requestedByUserId        String?
-  processedByUserId        String?
-  providerRef              String?
+  platformFeeRefundedMinor  Int                         @default(0)
+  /// Opened because the show or event was CANCELLED (`RefundsService.openForCancelledSession`),
+  /// not because the buyer asked: the buyer gets everything back and the organizer's own fee
+  /// comes back to them, whoever cancelled. WHO bears the processing fee the provider keeps is not
+  /// decided here but by the cancellation itself (`EventSession.cancellationCostBearer`), copied
+  /// onto `CancellationProcessingCost`. False on every refund written before this existed, so no
+  /// past cancellation is charged.
+  sessionCancelled          Boolean                     @default(false)
+  /// The part of the organizer's OWN fee (`Booking.organizerFeeMinor`, ORGANIZER_PAYS / SHARED)
+  /// handed back to them on a show or event cancellation, for the tickets this refund returns. The
+  /// platform gives up its fee when the organizer cancels, whoever was paying it, so it comes off
+  /// the organizer's share of the refund (`organizerShareOfRefund`). Worked out cumulatively over
+  /// the booking's cancellation refunds, so partial refunds together return it exactly once.
+  /// Zero on every buyer refund and every refund written before this existed.
+  organizerFeeReturnedMinor Int                         @default(0)
+  /// The processing cost this refund carries for the organizer, when it is the one that does.
+  processingCost            CancellationProcessingCost?
+  status                    RefundStatus                @default(REQUESTED)
+  reason                    String
+  ticketIds                 String[]                    @default([])
+  requestedByUserId         String?
+  processedByUserId         String?
+  providerRef               String?
   /// The idempotency key every provider call for this refund carries (Stripe's Idempotency-Key
   /// header; Razorpay's `receipt` and `notes`). Set once, before the first call, and reused for
   /// every call whose earlier answer was lost. It changes only after the provider REFUSED the
   /// last call, because Stripe replays a refused answer for 24 hours under the same key. Every
   /// key this refund has used starts with `etg-rf-<id>`, which is how reconciliation finds it.
-  providerIdempotencyKey   String?                 @unique
+  providerIdempotencyKey    String?                     @unique
   /// How many create-refund calls have been sent to the provider for this refund. Advanced with
   /// a conditional UPDATE in the same transaction that writes the attempt row.
-  providerCallCount        Int                     @default(0)
+  providerCallCount         Int                         @default(0)
   /// Set when the provider's answer was lost and asking the provider did not settle it. A person
   /// must look at the provider's own dashboard. Nothing sends this refund again automatically
   /// while it is set. Cleared when the refund is settled.
-  manualReviewReason       String?
-  manualReviewAt           DateTime?
-  providerAttempts         RefundProviderAttempt[]
-  creditNote               Receipt?
-  createdAt                DateTime                @default(now())
-  updatedAt                DateTime                @updatedAt
+  manualReviewReason        String?
+  manualReviewAt            DateTime?
+  providerAttempts          RefundProviderAttempt[]
+  creditNote                Receipt?
+  createdAt                 DateTime                    @default(now())
+  updatedAt                 DateTime                    @updatedAt
 
   @@index([bookingId])
   // Composite serves both status-only reads and the risk service's
@@ -7053,4 +7139,81 @@ model CreditPackPurchase {
   updatedAt          DateTime            @updatedAt
 
   @@index([organizationId, createdAt])
+}
+
+/// The payment processing cost the provider keeps when a paid booking's show is cancelled.
+///
+/// The buyer gets everything back on any show or event cancellation, fees included. The payment
+/// provider (Razorpay, Stripe) keeps its own fee, and its tax, on a refund. Owner rules
+/// (2026-12-13): the organizer bears it when they cancelled or an admin cancelled because of
+/// them; ETicketsGo absorbs it when an admin cancelled because of the platform; otherwise an
+/// admin chooses. `costBearer` records which; the cost is charged to an organizer ONCE per payment.
+///
+/// ONE ROW PER PAYMENT, ENFORCED BY THE DATABASE: `paymentId`, `bookingId` and `refundId` are each
+/// unique. A refund resent after a lost answer, a booking refunded in several rows, a re-run of
+/// the cancellation fan-out or two workers racing all hit the same unique key, so the organizer
+/// cannot be charged twice however the code path is reached.
+///
+/// The amount is the provider's own figure (Razorpay payment `fee`, which includes its GST;
+/// Stripe balance transaction `fee`), never our estimate (`Booking.paymentFeeMinor`). Until it is
+/// known the row is PENDING and nothing is charged.
+///
+/// Deducted through the refund it rides on: `organizerShareOfRefund` adds `amountMinor` of a
+/// CHARGED row, so the payout ledger, allocations and every report use one rule.
+model CancellationProcessingCost {
+  id               String                      @id @default(cuid())
+  paymentId        String                      @unique
+  payment          Payment                     @relation(fields: [paymentId], references: [id])
+  bookingId        String                      @unique
+  booking          Booking                     @relation(fields: [bookingId], references: [id])
+  /// The COMPLETED cancellation refund this cost rides on.
+  refundId         String                      @unique
+  refund           Refund                      @relation(fields: [refundId], references: [id])
+  organizationId   String
+  organization     Organization                @relation(fields: [organizationId], references: [id])
+  /// The booking's currency. The provider's figure is accepted only in this currency.
+  currency         String
+  status           CancellationCostStatus
+  /// Who bears it. Copied from the cancellation (`EventSession.cancellationCostBearer`) when the
+  /// row is written, or set once by an admin deciding an UNDECIDED cost. Null exactly while
+  /// UNDECIDED.
+  costBearer       CancellationCostBearer?
+  /// The cancellation's recorded responsibility, copied for the finance screens. Null when the
+  /// cancellation recorded none (UNDECIDED, or decided later by an admin: see `decidedByUserId`).
+  responsibility   CancellationResponsibility?
+  /// The actual cost the provider kept, its tax included, in minor units. Null while unknown.
+  /// Charged to the organizer only when CHARGED.
+  amountMinor      Int?
+  /// The part of `amountMinor` that is the provider's tax on its fee (Razorpay GST), if stated.
+  providerTaxMinor Int?
+  /// Where the figure came from, e.g. `razorpay_payment_fee`, `stripe_balance_transaction`.
+  source           String?
+  /// Why it is still PENDING, or why it was absorbed, in plain words for the finance screens.
+  note             String?
+  /// How many times the provider has been asked for the figure.
+  attempts         Int                         @default(0)
+  lastAttemptAt    DateTime?
+  /// When the provider may next be asked. Backs off after each miss, capped
+  /// (`CancellationCostService`), so a figure that never comes does not hammer the provider.
+  nextAttemptAt    DateTime?
+  /// When finance was alerted that this cost has been PENDING too long. Set once, so the alert
+  /// is raised once per cost.
+  pendingAlertedAt DateTime?
+  resolvedAt       DateTime?
+  /// A fee entered or a cost waived by hand (admin, FINANCE_RESOLVE + recent MFA): who did it,
+  /// why, and for an entered fee the provider dashboard reference it came from. Null when the
+  /// provider answered on its own.
+  resolvedByUserId String?
+  resolutionReason String?
+  evidenceRef      String?
+  /// An UNDECIDED cost decided by an admin (FINANCE_RESOLVE + recent MFA): who, when and why.
+  /// Written once, by a conditional update on UNDECIDED, so a cost cannot be decided twice.
+  decidedByUserId  String?
+  decidedAt        DateTime?
+  decisionReason   String?
+  createdAt        DateTime                    @default(now())
+  updatedAt        DateTime                    @updatedAt
+
+  @@index([organizationId, status])
+  @@index([status, nextAttemptAt])
 }

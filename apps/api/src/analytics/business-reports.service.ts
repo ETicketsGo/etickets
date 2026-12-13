@@ -18,8 +18,10 @@ import {
 import { PayoutsService } from '../payouts/payouts.service';
 import {
   calculateCurrencySettlement,
+  organizerCostOf,
   organizerShareOfLostDispute,
   organizerShareOfRefund,
+  REFUND_ORGANIZER_COST_SELECT,
 } from '../payouts/currency-settlement.calculator';
 import { AnalyticsService } from './analytics.service';
 import {
@@ -84,7 +86,8 @@ export { toCsv };
  * (`cashCollectedMinor`), never inside them. A cash booking cancelled with its cash handed back
  * (`cashReturnedAt`) is not counted at all: no `Refund` row is written for it.
  *
- *   netMinor = grossMinor - discountMinor - ticketRefundsMinor - lostChargebacksMinor
+ *   netMinor = grossMinor - discountMinor - ticketRefundsMinor - organizerFeeReturnedMinor
+ *              - lostChargebacksMinor
  *
  * Gross is the ticket price before a coupon; a refund returns what was paid after it. Leaving
  * the discount in net made a fully refunded Rs 1,000 ticket with a Rs 100 coupon show +Rs 100.
@@ -142,6 +145,8 @@ const SUMMED_SALES_KEYS = [
   'paymentFeesMinor',
   'organizerFeeMinor',
   'ticketRefundsMinor',
+  'cancellationProcessingMinor',
+  'organizerFeeReturnedMinor',
   'feesGivenBackMinor',
   'taxGivenBackMinor',
   'refundedToBuyersMinor',
@@ -223,7 +228,18 @@ const REFUND_COLUMNS = Prisma.sql`
   r."amountMinor"::bigint AS amount,
   r."taxAddedMinor"::bigint AS taxadded,
   r."platformFeeRefundedMinor"::bigint AS feesreturned,
+  r."organizerFeeReturnedMinor"::bigint AS feereturned,
+  GREATEST(0, COALESCE(c."amountMinor", 0))::bigint AS processing,
   COUNT(*)::bigint AS refunds
+`;
+
+/**
+ * The organizer's processing cost on a cancellation rides on its refund, like the payout ledger
+ * (`organizerShareOfRefund` adds a CHARGED cost). Every query using `REFUND_COLUMNS` joins this,
+ * so report net and payout net take the same cost off.
+ */
+const REFUND_COST_JOIN = Prisma.sql`
+  LEFT JOIN "CancellationProcessingCost" c ON c."refundId" = r."id" AND c."status" = 'CHARGED'
 `;
 
 /**
@@ -269,10 +285,16 @@ function salesCsvCells(f: SalesFigures): number[] {
 function withNet<T extends SalesFigures>(figures: T): T {
   return {
     ...figures,
+    /*
+      These rows do not take the organizer fee off gross, so the part of it a cancellation handed
+      back (already off `ticketRefundsMinor`) is taken off here too: a fully cancelled sale nets to
+      minus its processing cost in every fee mode, as the By organizer row and the payout do.
+    */
     netMinor:
       figures.grossMinor -
       figures.discountMinor -
       figures.ticketRefundsMinor -
+      figures.organizerFeeReturnedMinor -
       figures.lostChargebacksMinor,
   };
 }
@@ -567,15 +589,31 @@ export class BusinessReportsService {
         event: { select: { venue: { select: { country: true } } } },
         refunds: {
           where: { status: 'COMPLETED' },
-          select: { amountMinor: true, taxAddedMinor: true, platformFeeRefundedMinor: true },
+          select: {
+            amountMinor: true,
+            taxAddedMinor: true,
+            platformFeeRefundedMinor: true,
+            ...REFUND_ORGANIZER_COST_SELECT,
+          },
         },
       },
     });
     return bookings
       .map((b) => {
         const lost = lostBy.get(b.id)!;
+        // The same refund share the payout ledger caps a lost dispute with: the returned
+        // organizer fee and a CHARGED cancellation cost included.
         const refundShare = b.refunds.reduce(
-          (t, r) => t + organizerShareOfRefund({ currency: b.currency, ...r }),
+          (t, r) =>
+            t +
+            organizerShareOfRefund({
+              currency: b.currency,
+              amountMinor: r.amountMinor,
+              taxAddedMinor: r.taxAddedMinor,
+              platformFeeRefundedMinor: r.platformFeeRefundedMinor,
+              organizerFeeReturnedMinor: r.organizerFeeReturnedMinor,
+              organizerCostMinor: organizerCostOf(r),
+            }),
           0,
         );
         const saleNet = b.subtotalMinor - b.discountMinor - b.organizerFeeMinor;
@@ -615,8 +653,9 @@ export class BusinessReportsService {
                ${REFUND_COLUMNS}
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
+        ${REFUND_COST_JOIN}
         WHERE ${reportRefunds(from, to)}
-        GROUP BY 1, 2, 3, 4, 5 ORDER BY 1 ASC
+        GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1 ASC
       `,
       this.lostChargebacks(from, to),
     ]);
@@ -676,8 +715,9 @@ export class BusinessReportsService {
                ${REFUND_COLUMNS}
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
+        ${REFUND_COST_JOIN}
         WHERE ${reportRefunds(from, to)}
-        GROUP BY 1, 2, 3, 4, 5
+        GROUP BY 1, 2, 3, 4, 5, 6, 7
       `,
       this.lostChargebacks(from, to),
     ]);
@@ -862,8 +902,9 @@ export class BusinessReportsService {
         JOIN "Booking" b ON b."id" = r."bookingId"
         JOIN "Event" e ON e."id" = b."eventId"
         JOIN "Venue" v ON v."id" = e."venueId"
+        ${REFUND_COST_JOIN}
         WHERE ${reportRefunds(from, to)}
-        GROUP BY 1, 2, 3, 4, 5
+        GROUP BY 1, 2, 3, 4, 5, 6, 7
       `,
       this.lostChargebacks(from, to),
     ]);
@@ -983,13 +1024,17 @@ export class BusinessReportsService {
         here equals "Total refunded to buyers" on Day by day for the same range. The totals are
         this series summed.
       */
-      this.prisma.$queryRaw<{ day: Date; currency: string; count: bigint; amount: bigint }[]>`
+      this.prisma.$queryRaw<
+        { day: Date; currency: string; count: bigint; amount: bigint; processing: bigint }[]
+      >`
         SELECT date_trunc('day', r."updatedAt") AS day,
                b."currency" AS currency,
                COUNT(*)::bigint AS count,
-               SUM(r."amountMinor")::bigint AS amount
+               SUM(r."amountMinor")::bigint AS amount,
+               COALESCE(SUM(GREATEST(0, COALESCE(c."amountMinor", 0))), 0)::bigint AS processing
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
+        ${REFUND_COST_JOIN}
         WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2 ORDER BY 1 ASC
       `,
@@ -997,7 +1042,12 @@ export class BusinessReportsService {
 
     type Block = {
       currency: string;
-      totals: { count: number; amountMinor: number };
+      /**
+       * `cancellationProcessingMinor`: of what the period's completed refunds settle, the payment
+       * processing cost organizers bear on their own cancellations. Not returned to buyers, so
+       * not in `amountMinor`; it comes off the organizers' payouts.
+       */
+      totals: { count: number; amountMinor: number; cancellationProcessingMinor: number };
       byStatus: { status: string; count: number; amountMinor: number }[];
       byDay: { day: string; count: number; amountMinor: number }[];
     };
@@ -1005,7 +1055,7 @@ export class BusinessReportsService {
     const block = (currency: string) =>
       blockFor(blocks, currency, () => ({
         currency,
-        totals: { count: 0, amountMinor: 0 },
+        totals: { count: 0, amountMinor: 0, cancellationProcessingMinor: 0 },
         byStatus: [],
         byDay: [],
       }));
@@ -1020,6 +1070,7 @@ export class BusinessReportsService {
       const b = block(r.currency);
       b.totals.count += Number(r.count);
       b.totals.amountMinor += Number(r.amount);
+      b.totals.cancellationProcessingMinor += Number(r.processing ?? 0);
       b.byDay.push({
         day: dayKey(r.day),
         count: Number(r.count),

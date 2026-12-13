@@ -146,6 +146,27 @@ export interface ProviderRefundRecord {
   createdAt: Date | null;
 }
 
+/**
+ * What a provider says it charged us to process one payment: the fee it KEEPS, refund or not.
+ *
+ * KNOWN carries the provider's own figure in the payment's minor units, its tax included
+ * (Razorpay's `fee` already includes the GST in `tax`; Stripe's balance-transaction `fee` is the
+ * whole charge). NOT_YET is an answer too - the provider has not settled the figure (Razorpay
+ * before capture, a Stripe balance transaction not created yet), or it is in another currency -
+ * and a caller must wait or ask a person; it must never substitute an estimate.
+ */
+export type ProcessingFeeLookup =
+  | {
+      kind: 'KNOWN';
+      feeMinor: number;
+      /** The part of `feeMinor` that is the provider's tax on its fee; 0 when not stated. */
+      taxMinor: number;
+      currency: string;
+      /** Where the figure came from, for the record. */
+      source: string;
+    }
+  | { kind: 'NOT_YET'; reason: string };
+
 export interface RefundResult {
   providerRef: string;
   /**
@@ -501,6 +522,11 @@ export interface PaymentProvider {
    * again and "the provider did not say" must not.
    */
   findPaymentRefunds?(paymentRef: string): Promise<ProviderRefundRecord[]>;
+  /**
+   * The processing fee the provider kept on one payment (READ only). Throws when the provider
+   * cannot be asked; "not settled yet" is the NOT_YET answer, never a guess.
+   */
+  getProcessingFee?(paymentRef: string): Promise<ProcessingFeeLookup>;
   /** Parse an already-verified webhook body (verifyWebhook does both by default). */
   parseWebhook?(rawBody: string): PaymentEvent;
   /**

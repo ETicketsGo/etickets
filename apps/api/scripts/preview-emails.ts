@@ -635,6 +635,51 @@ ALERTS.push(
     null,
     'PRODUCTION',
   ],
+  [
+    'CANCELLATION-REFUND-STALE',
+    {
+      kind: 'CANCELLATION_REFUND_STALE',
+      key: 'cancellation-refunds-stale',
+      summary: '3 refund(s) of cancelled shows are still unpaid after 48 hours',
+      facts: {
+        count: 3,
+        oldestRefundId: 'cmrefd0000000000000000002',
+        oldestStatus: 'REQUESTED',
+        oldestWaitingHours: 51,
+        organizationId: 'cmorg00000000000000000001',
+        effect: 'The buyers of a cancelled show have not had their money back yet.',
+      },
+      where:
+        'Admin console, Refunds & disputes > Refunds (REFUND_APPROVE, recent MFA): approve the ' +
+        'requested ones, retry the failed ones. A buyer gets 100% back in every cancellation.',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
+    'CANCELLATION-COST-PENDING',
+    {
+      kind: 'CANCELLATION_COST_PENDING',
+      key: 'cmcost0000000000000000001',
+      summary: "A cancellation processing cost has waited 26 h for the provider's fee",
+      facts: {
+        costId: 'cmcost0000000000000000001',
+        bookingId: 'cmbook0000000000000000001',
+        refundId: 'cmrefd0000000000000000001',
+        organizationId: 'cmorg00000000000000000001',
+        provider: 'razorpay',
+        currency: 'INR',
+        attempts: 7,
+        reason: 'Razorpay has two captured payments on this order; a person must decide.',
+        effect: 'The booking is held out of payouts until the cost is known, entered or waived.',
+      },
+      where:
+        'Admin console, Payouts & reconciliation > Cancellation costs (FINANCE_RESOLVE, recent ' +
+        "MFA): decide who bears it, enter the provider dashboard's fee with its reference, or waive it.",
+    },
+    null,
+    'PRODUCTION',
+  ],
 );
 const covered = new Set(ALERTS.map(([, a]) => a.kind));
 const missing = (Object.keys(OPS_ALERT_COPY) as OpsAlertKind[]).filter((k) => !covered.has(k));

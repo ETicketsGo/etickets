@@ -14,6 +14,7 @@ import type {
   PaymentProvider,
   PaymentStatusResult,
   ProviderOrderRecord,
+  ProcessingFeeLookup,
   ProviderRefundRecord,
   RefundInput,
   RefundResult,
@@ -32,6 +33,11 @@ import {
   PaymentProviderError,
 } from '../domain/payment-errors';
 import { razorpayReversalFailure, razorpayTransferFailure } from './reversal-outcome';
+import {
+  onlyCapturedRazorpayPayment,
+  razorpayProcessingFee,
+  type RazorpayPaymentFee,
+} from './processing-fee';
 import {
   CEILING_GRACE_MS,
   ceilingTimeout,
@@ -401,6 +407,26 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       orderId: p.order_id ? String(p.order_id) : null,
       createdAt: typeof p.created_at === 'number' ? new Date(p.created_at * 1000) : null,
     }));
+  }
+
+  /**
+   * The fee Razorpay kept on a payment, GST included (`fee`; `tax` is the GST part). A READ, used
+   * when an organizer cancels a paid show and bears that fee. A ref that is an order is resolved
+   * to its one captured payment, the way `findPaymentRefunds` resolves it.
+   */
+  async getProcessingFee(paymentRef: string): Promise<ProcessingFeeLookup> {
+    if (paymentRef.startsWith('order_')) {
+      const page = await this.call('read', 'fetchOrderPayments', (c) =>
+        c.orders.fetchPayments(paymentRef).catch(rethrowRazorpay),
+      );
+      const one = onlyCapturedRazorpayPayment(
+        paymentRef,
+        (page.items ?? []) as unknown as RazorpayPaymentFee[],
+      );
+      return 'reason' in one ? { kind: 'NOT_YET', reason: one.reason } : razorpayProcessingFee(one);
+    }
+    const p = await this.call('read', 'fetchPayment', (c) => c.payments.fetch(paymentRef));
+    return razorpayProcessingFee(p as unknown as RazorpayPaymentFee);
   }
 
   /** Fetch a payment's current authoritative state (used by the verify endpoint + reconcile). */

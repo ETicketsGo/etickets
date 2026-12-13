@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { feeBackFacts, processingCostPreview } from '../events/event-cancel-impact';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -68,6 +69,12 @@ import {
 import { isPublicOrganizer } from '../organizations/public-organizer';
 import { RESTRICTED_VIEW_REASON } from './seat-overrides';
 import { asArrangement, asLandmarks } from './seat-layout-document';
+import {
+  UNDECIDED_DECISION,
+  cancellationColumns,
+  organizerDecision,
+  type CancellationDecision,
+} from '../refunds/cancellation-responsibility';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -458,6 +465,17 @@ function lineageRoot(
   }
   return current?.id ?? id;
 }
+
+/** What a show operation reads from its event: ownership, plus a cancelled event's decision. */
+const SESSION_EVENT_SELECT = {
+  organizationId: true,
+  movieId: true,
+  status: true,
+  cancellationResponsibility: true,
+  cancellationCostBearer: true,
+  cancellationReason: true,
+  cancelledByUserId: true,
+} as const;
 
 @Injectable()
 export class ShowsService {
@@ -1774,7 +1792,7 @@ export class ShowsService {
   private async loadOwnedSession(user: RequestUser, sessionId: string) {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: sessionId },
-      include: { event: { select: { organizationId: true, movieId: true } }, screen: true },
+      include: { event: { select: SESSION_EVENT_SELECT }, screen: true },
     });
     if (!session)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Show not found.', HttpStatus.NOT_FOUND);
@@ -2128,10 +2146,25 @@ export class ShowsService {
   /** Shared guard: evaluate the policy and turn a refusal into the right HTTP error. */
   private async authorizeOperation(user: RequestUser, sessionId: string, operation: ShowOperation) {
     const session = await this.loadOwnedSession(user, sessionId);
+    return this.checkOperation(session, operation);
+  }
+
+  /** The show-operation policy for a session already loaded and authorized by the caller. */
+  private async checkOperation(
+    session: Awaited<ReturnType<ShowsService['loadOwnedSession']>>,
+    operation: ShowOperation,
+    opts: { reopenFinished?: boolean } = {},
+  ) {
+    const sessionId = session.id;
     const commitments = await this.commitmentsFor(sessionId);
+    const state = (
+      opts.reopenFinished && session.status === SessionStatus.COMPLETED
+        ? SessionStatus.SCHEDULED
+        : session.status
+    ) as ShowState;
     const verdict = evaluateOperation({
       operation,
-      state: session.status as ShowState,
+      state,
       startsAt: session.startsAt,
       commitments,
       now: new Date(),
@@ -2219,12 +2252,128 @@ export class ShowsService {
    * caller can route them into the existing refund workflow. Inventing a second refund path
    * here would be a worse outcome than an explicit handoff.
    */
-  async cancelShow(user: RequestUser, sessionId: string, reason: string) {
-    const { session, commitments, idempotent } = await this.authorizeOperation(
-      user,
-      sessionId,
-      'CANCEL',
-    );
+  /**
+   * What cancelling this one show will cost the organizer in payment processing, before they
+   * confirm: the fee the provider keeps on each paid online booking that gets a full refund. Same
+   * rule as the event preview (`processingCostPreview`). Reads only.
+   */
+  async cancelPreview(user: RequestUser, sessionId: string) {
+    await this.loadOwnedSession(user, sessionId);
+    const bookings = await this.prisma.booking.findMany({
+      where: {
+        eventSessionId: sessionId,
+        status: { in: [BookingStatus.CONFIRMED, BookingStatus.PARTIALLY_REFUNDED] },
+      },
+      select: {
+        paymentMethod: true,
+        totalMinor: true,
+        currency: true,
+        cashCollectedAt: true,
+        organizerFeeMinor: true,
+        paymentFeeMinor: true,
+        subtotalMinor: true,
+        discountMinor: true,
+        payment: { select: { processingFeeMinor: true } },
+        // Refunds still standing, for the fee a cancellation would still hand back.
+        refunds: {
+          where: { status: { in: ['REQUESTED', 'PROCESSING', 'COMPLETED'] } },
+          select: {
+            amountMinor: true,
+            taxAddedMinor: true,
+            sessionCancelled: true,
+            organizerFeeReturnedMinor: true,
+          },
+        },
+        _count: { select: { refunds: true } },
+      },
+    });
+    return {
+      processingCost: processingCostPreview(
+        bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }) => ({
+          ...b,
+          refundCount: _count.refunds,
+          processingFeeMinor: payment?.processingFeeMinor ?? null,
+          ...feeBackFacts(subtotalMinor, discountMinor, refunds),
+        })),
+      ),
+    };
+  }
+
+  /**
+   * Cancel one show from the organizer console (or, with `decision`, as one date of an event
+   * cancellation the caller already decided). An organizer's own cancel is always rule (a): they
+   * bear the processing fee and cannot choose otherwise - except on a date of an event that is
+   * already CANCELLED, which inherits that event's recorded decision, or none (UNDECIDED) for an
+   * event cancelled before decisions were recorded.
+   */
+  async cancelShow(
+    user: RequestUser,
+    sessionId: string,
+    reason: string,
+    decision?: CancellationDecision,
+  ) {
+    const auth = await this.authorizeOperation(user, sessionId, 'CANCEL');
+    const d = decision ?? this.organizerShowDecision(auth.session.event, user.id, reason);
+    return this.performCancel(user, auth, reason, d);
+  }
+
+  /**
+   * Cancel one show as the platform team, for `EventsService.adminCancelEvent`. Authorized there
+   * (the admin route's capability, recent MFA, independence from the organization), so this does
+   * not ask for a membership; the decision (b)/(c)/(d) is the admin's, recorded on the session.
+   *
+   * `reopenFinished`: only for `EventsService.resolveRemainingDate`, where an admin has said a
+   * date of a CANCELLED event did not take place. The worker marks every ended date COMPLETED
+   * (`completePastEvents`), including the dates of an event the old admin route cancelled without
+   * cancelling them, so a finished date is cancellable on that path alone.
+   */
+  async cancelShowAsPlatform(
+    admin: RequestUser,
+    sessionId: string,
+    reason: string,
+    decision: CancellationDecision,
+    opts: { reopenFinished?: boolean } = {},
+  ) {
+    const session = await this.prisma.eventSession.findUnique({
+      where: { id: sessionId },
+      include: { event: { select: SESSION_EVENT_SELECT }, screen: true },
+    });
+    if (!session)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Show not found.', HttpStatus.NOT_FOUND);
+    const auth = await this.checkOperation(session, 'CANCEL', opts);
+    return this.performCancel(admin, auth, reason, decision);
+  }
+
+  /** Rule (a), unless the show's event was already cancelled with (or without) a decision. */
+  private organizerShowDecision(
+    event: {
+      status?: EventStatus;
+      cancellationResponsibility?: CancellationDecision['responsibility'] | null;
+      cancellationCostBearer?: CancellationDecision['costBearer'] | null;
+      cancellationReason?: string | null;
+      cancelledByUserId?: string | null;
+    },
+    actorUserId: string,
+    reason: string,
+  ): CancellationDecision {
+    if (event.status !== EventStatus.CANCELLED) return organizerDecision(actorUserId, reason);
+    if (!event.cancellationResponsibility) return UNDECIDED_DECISION;
+    return {
+      responsibility: event.cancellationResponsibility,
+      costBearer: event.cancellationCostBearer ?? null,
+      reason: event.cancellationReason ?? null,
+      actorUserId: event.cancelledByUserId ?? null,
+    };
+  }
+
+  private async performCancel(
+    user: RequestUser,
+    auth: Awaited<ReturnType<ShowsService['checkOperation']>>,
+    reason: string,
+    decision: CancellationDecision,
+  ) {
+    const { session, commitments, idempotent } = auth;
+    const sessionId = session.id;
     if (idempotent) {
       return {
         sessionId,
@@ -2264,10 +2413,31 @@ export class ShowsService {
     );
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.eventSession.update({
-        where: { id: sessionId },
-        data: { status: SessionStatus.CANCELLED },
+      /*
+        Who answered for it, recorded in the write that cancels it and never changed afterwards:
+        it decides who bears the processing fee on every refund this cancellation opens.
+      */
+      /*
+        Conditional, so it cannot cross an admin confirming the same date TOOK PLACE (or a second
+        cancel): two opposite answers at once, and exactly one is written. The loser's whole
+        transaction - the recorded event with it - rolls back.
+      */
+      const claimed = await tx.eventSession.updateMany({
+        where: {
+          id: sessionId,
+          status: { not: SessionStatus.CANCELLED },
+          tookPlaceConfirmedAt: null,
+        },
+        data: { status: SessionStatus.CANCELLED, ...cancellationColumns(decision, new Date()) },
       });
+      if (claimed.count !== 1) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'Somebody else just cancelled this show, or confirmed that it took place. Reload to see it.',
+          HttpStatus.CONFLICT,
+          { reason: 'SHOW_ALREADY_DECIDED' },
+        );
+      }
       /*
         Nobody may go on to pay for a show that is not happening.
 
@@ -2348,6 +2518,8 @@ export class ShowsService {
       from: session.status,
       to: SessionStatus.CANCELLED,
       reason,
+      responsibility: decision.responsibility,
+      costBearer: decision.costBearer,
       confirmedBookings: commitments.confirmed,
       activeHolds: commitments.activeHolds,
     });

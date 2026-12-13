@@ -44,6 +44,7 @@ function setup(
     $queryRaw: jest.fn().mockResolvedValue([]),
     eventSession: {
       update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ ...session, ...data })),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       // Overlap detection: an empty screen unless a test says otherwise.
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue({

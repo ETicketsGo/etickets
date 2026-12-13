@@ -428,7 +428,11 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     // A buyer hands one ticket of three back: the ticket only, the fee stays.
     const partial = await book(input(e, [3]));
     const tickets = await confirmWithTickets(partial.id);
-    type RefundRow = { amountMinor: number; platformFeeRefundedMinor: number };
+    type RefundRow = {
+      amountMinor: number;
+      platformFeeRefundedMinor: number;
+      sessionCancelled: boolean;
+    };
     const one = (await refunds.requestAsGuest({
       bookingId: partial.id,
       reason: 'Cannot attend with the third person',
@@ -436,6 +440,8 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     } as never)) as unknown as RefundRow;
     expect(one.amountMinor).toBe(RS(1_000));
     expect(one.platformFeeRefundedMinor).toBe(0);
+    // A buyer's own refund never makes the organizer bear the processing fee.
+    expect(one.sessionCancelled).toBe(false);
 
     // The show is cancelled: everything comes back, and the fee part is recorded as ours.
     const whole = await book(input(e, [3]));
@@ -448,5 +454,118 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
     )) as unknown as RefundRow;
     expect(cancelled.amountMinor).toBe(row.totalMinor);
     expect(cancelled.platformFeeRefundedMinor).toBe(row.bookingFeeMinor + row.paymentFeeMinor);
+    // The organizer cancelled: the processing fee the provider keeps is theirs to bear.
+    expect(cancelled.sessionCancelled).toBe(true);
+    // CUSTOMER_PAYS: the organizer paid no fee, so none comes back to them.
+    expect(
+      (cancelled as unknown as { organizerFeeReturnedMinor: number }).organizerFeeReturnedMinor,
+    ).toBe(0);
   });
+
+  maybe(
+    'organizer cancellation hands back the fee the ORGANIZER paid: pro-rata after a buyer refund, never twice',
+    async () => {
+      const o = await org(REGION);
+      type Row = {
+        amountMinor: number;
+        platformFeeRefundedMinor: number;
+        organizerFeeReturnedMinor: number;
+        sessionCancelled: boolean;
+      };
+
+      // ORGANIZER_PAYS, three Rs 1,000 tickets; the buyer hands one back first (fee kept).
+      const absorb = await event(o, [RS(1_000)], { feeMode: 'ORGANIZER_PAYS' });
+      const bk = await book(input(absorb, [3]));
+      const tickets = await confirmWithTickets(bk.id);
+      const row = await db!.booking.findUniqueOrThrow({ where: { id: bk.id } });
+      // 3% of Rs 3,000 + 3 x Rs 5 = Rs 105 booking fee, plus the payment fee: all the organizer's.
+      expect(row.customerFeeMinor).toBe(0);
+      expect(row.organizerFeeMinor).toBe(row.bookingFeeMinor + row.paymentFeeMinor);
+      expect(row.organizerFeeMinor).toBeGreaterThan(0);
+      const own = (await refunds.requestAsGuest({
+        bookingId: bk.id,
+        reason: 'Cannot attend with the third person',
+        ticketIds: [tickets[0]],
+      } as never)) as unknown as Row;
+      expect(own.organizerFeeReturnedMinor).toBe(0);
+      const cancel = (await refunds.openForCancelledSession(
+        bk.id,
+        'Show cancelled by organizer',
+      )) as unknown as Row;
+      // The two tickets the cancellation returns: two thirds of the organizer's fee, rounded once.
+      expect(cancel.organizerFeeReturnedMinor).toBe(Math.round((row.organizerFeeMinor * 2) / 3));
+      expect(cancel.amountMinor).toBe(RS(2_000));
+      expect(cancel.platformFeeRefundedMinor).toBe(0);
+      // Nothing left to refund: a second cancellation pass returns no fee again.
+      await expect(
+        refunds.openForCancelledSession(bk.id, 'Show cancelled by organizer'),
+      ).rejects.toBeDefined();
+      const all = await db!.refund.findMany({ where: { bookingId: bk.id } });
+      expect(
+        all.reduce(
+          (t: number, r: { organizerFeeReturnedMinor: number }) => t + r.organizerFeeReturnedMinor,
+          0,
+        ),
+      ).toBe(Math.round((row.organizerFeeMinor * 2) / 3));
+
+      /*
+        Two organizer-cancellation refunds on one booking, after a buyer's own refund: the
+        cumulative pro-rata return is never exceeded or doubled. Ticket 1 the buyer handed back
+        (fee kept); ticket 2 an earlier cancellation pass already returned (a third of the fee);
+        the cancellation now covers ticket 3 and must return only the next third.
+      */
+      const twice = await book(input(absorb, [3]));
+      const tt = await confirmWithTickets(twice.id);
+      const trow = await db!.booking.findUniqueOrThrow({ where: { id: twice.id } });
+      const f = trow.organizerFeeMinor;
+      await refunds.requestAsGuest({
+        bookingId: twice.id,
+        reason: 'Cannot attend with the third person',
+        ticketIds: [tt[0]],
+      } as never);
+      await db!.refund.create({
+        data: {
+          bookingId: twice.id,
+          organizationId: trow.organizationId,
+          amountMinor: RS(1_000),
+          status: 'COMPLETED',
+          reason: 'earlier cancellation pass',
+          ticketIds: [tt[1]],
+          sessionCancelled: true,
+          organizerFeeReturnedMinor: Math.round(f / 3),
+        },
+      });
+      const third = (await refunds.openForCancelledSession(
+        twice.id,
+        'Show cancelled by organizer',
+      )) as unknown as Row;
+      expect(third.organizerFeeReturnedMinor).toBe(Math.round((2 * f) / 3) - Math.round(f / 3));
+      const cancelRefunds = await db!.refund.findMany({
+        where: { bookingId: twice.id, sessionCancelled: true },
+      });
+      // Two of three tickets cancelled: two thirds of the fee in all, never the whole fee.
+      expect(
+        cancelRefunds.reduce(
+          (t: number, r: { organizerFeeReturnedMinor: number }) => t + r.organizerFeeReturnedMinor,
+          0,
+        ),
+      ).toBe(Math.round((2 * f) / 3));
+
+      // SHARED, cancelled whole: the organizer's half comes back in full, the buyer's half is
+      // the platform fee returned to the buyer.
+      const shared = await event(o, [RS(1_000)], { feeMode: 'SHARED' });
+      const sb = await book(input(shared, [2]));
+      await confirmWithTickets(sb.id);
+      const srow = await db!.booking.findUniqueOrThrow({ where: { id: sb.id } });
+      expect(srow.organizerFeeMinor).toBeGreaterThan(0);
+      expect(srow.customerFeeMinor).toBeGreaterThan(0);
+      const scancel = (await refunds.openForCancelledSession(
+        sb.id,
+        'Show cancelled by organizer',
+      )) as unknown as Row;
+      expect(scancel.amountMinor).toBe(srow.totalMinor);
+      expect(scancel.organizerFeeReturnedMinor).toBe(srow.organizerFeeMinor);
+      expect(scancel.sessionCancelled).toBe(true);
+    },
+  );
 });

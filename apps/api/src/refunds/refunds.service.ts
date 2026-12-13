@@ -535,6 +535,41 @@ export class RefundsService {
         ? Math.max(0, amountMinor - tax.addedMinor - ticketsMinor)
         : 0;
 
+      /*
+        The organizer's OWN fee on these tickets goes back to them on a cancellation.
+
+        In ORGANIZER_PAYS and SHARED the organizer paid (part of) the platform fee out of their
+        ticket money (`organizerFeeMinor`). On any show or event cancellation - theirs or an
+        admin's - the platform gives up its fee whoever was paying it, so the organizer is never
+        left down that fee as well (nor as well as the processing cost, when they bear it).
+        It rides on the refund and comes off their share (`organizerShareOfRefund`), so the payout,
+        allocations and reports take it from one rule.
+
+        Pro-rata by ticket value and worked out CUMULATIVELY over the booking's cancellation
+        refunds: the running total owed so far minus what earlier cancellation refunds already
+        returned. Partial refunds therefore add up to the fee exactly, never twice and never a
+        rounding unit over. A buyer's own earlier refund keeps its fee (policy), so its tickets
+        do not count here.
+      */
+      let organizerFeeReturnedMinor = 0;
+      if (cancellation && booking.organizerFeeMinor > 0 && bookingTicketsMinor > 0) {
+        const priorCancelled = priorRefunds.filter((r) => r.sessionCancelled);
+        const priorCancelledTicketsMinor = priorCancelled.reduce(
+          (s, r) => s + r.ticketIds.reduce((t, id) => t + (netByTicket.get(id) ?? 0), 0),
+          0,
+        );
+        const priorReturned = priorCancelled.reduce((s, r) => s + r.organizerFeeReturnedMinor, 0);
+        const owedSoFar = Math.round(
+          (booking.organizerFeeMinor *
+            Math.min(bookingTicketsMinor, priorCancelledTicketsMinor + ticketsMinor)) /
+            bookingTicketsMinor,
+        );
+        organizerFeeReturnedMinor = Math.max(
+          0,
+          Math.min(booking.organizerFeeMinor - priorReturned, owedSoFar - priorReturned),
+        );
+      }
+
       // Never let cumulative refunds exceed what was paid.
       if (priorAmount + amountMinor > booking.totalMinor) {
         throw new AppException(
@@ -558,6 +593,15 @@ export class RefundsService {
           */
           taxAddedMinor: tax.addedMinor,
           platformFeeRefundedMinor,
+          /*
+            A show or event cancellation refund: the buyer gets everything back and the organizer's
+            own fee comes back to them, whoever cancelled. WHO bears the processing fee the provider
+            keeps is the cancellation's recorded decision (`EventSession.cancellationCostBearer`),
+            read when the refund completes (`CancellationCostService`), charged to an organizer
+            once per payment. A buyer's own refund never carries a cost.
+          */
+          sessionCancelled: cancellation,
+          organizerFeeReturnedMinor,
           reason: input.reason,
           status: RefundStatus.REQUESTED,
           ticketIds: targetTickets.map((t) => t.id),
@@ -1011,6 +1055,20 @@ export class RefundsService {
         ErrorCodes.CONFLICT,
         `Refund already ${refund.status}.`,
         HttpStatus.CONFLICT,
+      );
+    }
+
+    /*
+      The refund of a cancelled show is the buyer's 100% back, whoever cancelled (owner rule
+      2026-12-13), so the organizer may approve it but not refuse it. An admin with
+      REFUND_APPROVE still can (a duplicate, a buyer already paid back another way), on the record.
+    */
+    if (decision === 'REJECT' && refund.sessionCancelled && !this.access.isPlatformAdmin(user)) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This refund is for a cancelled show: the buyer gets everything back. Approve it, or ask ETicketsGo support if it should not be paid.',
+        HttpStatus.CONFLICT,
+        { reason: 'CANCELLATION_REFUND_NOT_REJECTABLE' },
       );
     }
 

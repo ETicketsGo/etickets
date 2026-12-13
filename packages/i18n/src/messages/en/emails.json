@@ -137,6 +137,16 @@
     "subject": "'{event}' is on sale again",
     "body": "ETicketsGo lifted the pause on '{event}'. Tickets are on sale again."
   },
+  "EVENT_CANCELLED_BY_ADMIN": {
+    "subject": "ETicketsGo cancelled '{event}'",
+    "body": "ETicketsGo cancelled '{event}'{when}.{reason} Every buyer gets back everything they paid, and is told by email. {cost} You can see and approve the refunds on the event's Refunds page in your organizer console. ETicketsGo can also approve them, so buyers are refunded either way.",
+    "costOrganizerFault": "ETicketsGo cancelled it because of a problem on your side, so you pay the payment processing fee the provider keeps on each refund. It is taken from your next payout.",
+    "costOrganizerOther": "ETicketsGo decided that you pay the payment processing fee the provider keeps on each refund. It is taken from your next payout.",
+    "costPlatform": "ETicketsGo pays the payment processing fee the provider keeps on each refund. You are not charged for it, and any organizer fee you paid on these bookings comes back to you.",
+    "when": " for the date of {date}",
+    "paidByYou": "Paid by you",
+    "paidByETicketsGo": "Paid by ETicketsGo"
+  },
   "BILLING_PAYMENT_FAILED": {
     "yourPlan": "paid",
     "PAST_DUE": {
@@ -390,7 +400,8 @@
     "dispute": "Dispute",
     "detail": "Detail",
     "settlementAmount": "Settlement amount",
-    "outcome": "Outcome"
+    "outcome": "Outcome",
+    "processingFee": "Processing fee on refunds"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -469,6 +480,7 @@
     "EVENT_NOT_SELLABLE": "Customers can find this event and are turned away at checkout. Open the event in your organizer console to fix it.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo paused this event, so tickets are not on sale. Tickets already sold stay valid. Fix what the reason names, then write to ETicketsGo support from Help & support in your organizer console and ask for sales to start again. Only ETicketsGo can lift this pause.",
     "EVENT_RESUMED_BY_ADMIN": "ETicketsGo lifted the pause. Tickets are on sale again.",
+    "EVENT_CANCELLED_BY_ADMIN": "ETicketsGo cancelled this event. Every buyer gets back everything they paid.",
     "PAYOUT_ACCOUNT_UPDATED": {
       "saved": "Your payout bank account was saved. It shows as waiting for verification until ETicketsGo staff check it. If this was not you, contact support now and change your password.",
       "verified": "ETicketsGo staff verified your payout bank account. Sign in and open Payouts to confirm this account is yours: settlements may wait for your confirmation. If it is not your account, choose Report a problem there, which stops every payout to it at once.",

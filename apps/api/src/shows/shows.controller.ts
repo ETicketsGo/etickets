@@ -117,6 +117,12 @@ export class ShowsController {
     return this.shows.reopenSales(user, sessionId, body.reason);
   }
 
+  @Get('shows/:sessionId/cancel-preview')
+  @ApiOperation({ summary: 'What cancelling a show costs the organizer in payment processing.' })
+  cancelPreview(@CurrentUser() user: RequestUser, @Param('sessionId') sessionId: string) {
+    return this.shows.cancelPreview(user, sessionId);
+  }
+
   @Post('shows/:sessionId/cancel')
   @ApiOperation({
     summary: 'Cancel a show. Returns bookings that need the refund workflow.',

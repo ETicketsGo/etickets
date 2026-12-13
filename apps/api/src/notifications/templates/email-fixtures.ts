@@ -223,6 +223,14 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       reason: '',
       link: `${CONSOLE}/events`,
     },
+    [NotificationType.EVENT_CANCELLED_BY_ADMIN]: {
+      eventId: 'cmeventexample',
+      eventTitle: m.eventTitle,
+      reason: 'The venue withdrew the booking two days before the show.',
+      responsibility: 'ADMIN_ORGANIZER_FAULT',
+      costBearer: 'ORGANIZER',
+      link: `${CONSOLE}/events`,
+    },
     [NotificationType.PAYOUT_READY]: {
       payoutId: 'cmpayoutexample',
       amountMinor: m.payoutMinor,

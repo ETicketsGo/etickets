@@ -63,10 +63,13 @@ class FundsRefreshNeeded extends Error {
     super('provider funds need a refresh');
   }
 }
+import { HOLDS_BOOKING_WHERE } from '../refunds/cancellation-cost-rules';
 import {
   calculateCurrencySettlement,
   organizerShareOfLostDispute,
   organizerShareOfRefund,
+  organizerCostOf,
+  REFUND_ORGANIZER_COST_SELECT,
   type CurrencySettlement,
 } from './currency-settlement.calculator';
 import {
@@ -210,6 +213,14 @@ export interface PayoutSummary {
     /** Events settled on the provider-transfer path and therefore absent from the figures. */
     providerSettledEvents: number;
   };
+  /**
+   * Payment processing on cancelled bookings, per currency: the provider's actual fee on payments
+   * whose cancellation THIS organizer bears (they cancelled, or an admin cancelled because of
+   * them). `chargedMinor` is already inside `refund` and the payouts (one rule,
+   * `organizerShareOfRefund`); `pending` bookings are held out of payouts until the provider's
+   * figure arrives or an admin decides who bears it.
+   */
+  cancellationCosts: { currency: string; chargedMinor: number; pending: number }[];
   heldRevenue: {
     eventId: string;
     eventTitle: string;
@@ -811,7 +822,7 @@ export class PayoutsService {
       },
     ];
 
-    const [paid, refunds] = await Promise.all([
+    const [paid, refunds, chargedCosts] = await Promise.all([
       /*
         Read booking by booking, NOT as a database aggregate.
 
@@ -882,6 +893,7 @@ export class PayoutsService {
           here and wrong everywhere the platform adds tax on top.
         */
         select: {
+          id: true,
           amountMinor: true,
           taxAddedMinor: true,
           /*
@@ -893,6 +905,8 @@ export class PayoutsService {
             the organizer's money (#417).
           */
           platformFeeRefundedMinor: true,
+          // The organizer's processing cost on a cancellation; see `organizerShareOfRefund`.
+          ...REFUND_ORGANIZER_COST_SELECT,
           /*
             The booking's id and event, not only its currency: a refund has to be attributable to
             the booking it returns, or the allocation sum cannot account for it. Note the refund
@@ -900,6 +914,30 @@ export class PayoutsService {
             `confirmedAt` - so this booking may legitimately be absent from `paid` above, and is
             then allocated as a pure clawback.
           */
+          booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
+        },
+      }),
+      /*
+        Every CHARGED organizer-cancellation processing cost of this organization, whatever its
+        refund's date or its event's state. The refund query above misses two kinds, and the cost
+        is owed for both:
+        - a CANCELLED event is never payable, so its refunds never settle (rightly: its revenue
+          never did either), but the cost of the organizer's own cancellation is still theirs;
+        - a cost charged AFTER a payout already took its refund, when that payout was a legacy
+          one whose cursor (`settledUntil` / `eventSettled`) now hides the refund for good.
+        Below, any of these whose refund is not in `refunds` is added to its booking on its own.
+        Taken once: the ledger's deductions for the booking are subtracted as for any refund.
+      */
+      client.cancellationProcessingCost.findMany({
+        where: {
+          organizationId,
+          status: 'CHARGED',
+          refund: { status: RefundStatus.COMPLETED, updatedAt: { lte: until } },
+          booking: { paymentMethod: 'ONLINE', ...eventIdFilter(eventId, transferredEventIds) },
+        },
+        select: {
+          refundId: true,
+          amountMinor: true,
           booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
         },
       }),
@@ -932,6 +970,16 @@ export class PayoutsService {
     */
     const ledger = await this.ledgerByBooking(client, organizationId);
     const disputes = await this.disputesByBooking(client, organizationId);
+    const costPending = await this.pendingCancellationCosts(client, organizationId);
+    /*
+      Held out of this payout, revenue and deductions alike, exactly as an open dispute is: the
+      booking whose organizer-cancellation processing cost is still PENDING. The organizer owes
+      the provider's actual fee on it, and we do not know it yet. Paying the booking now and
+      charging the cost later would work while the organizer keeps selling; holding it means a
+      payout never goes out on a figure we know to be incomplete. For a cancelled booking the
+      revenue and the refund cancel out, so what is held is about the cost itself.
+    */
+    const held = (id: string) => disputes.open.has(id) || costPending.has(id);
 
     const coveredByLegacy = (b: {
       eventId: string;
@@ -950,25 +998,54 @@ export class PayoutsService {
 
     const only = opts.onlyBookingIds;
     const revenue = paid.filter(
-      (b) => !ledger.revenuePaid.has(b.id) && !disputes.open.has(b.id) && (!only || only.has(b.id)),
+      (b) => !ledger.revenuePaid.has(b.id) && !held(b.id) && (!only || only.has(b.id)),
     );
     const revenueNow = new Map(revenue.map((b) => [b.id, b]));
 
     // Each booking's deductions, from the refunds above and its lost disputes.
     const refundShareBy = new Map<string, number>();
+    /** The organizer processing cost inside `refundShareBy`, per booking. */
+    const costShareBy = new Map<string, number>();
+    /** Bookings with a refund that handed the organizer's own fee back (see the loop below). */
+    const feeReturned = new Set<string>();
     const where = new Map<string, { eventId: string; currency: string; paidBefore: boolean }>();
     for (const row of refunds) {
       const id = row.booking.id;
+      const organizerCostMinor = organizerCostOf(row);
       refundShareBy.set(
         id,
         (refundShareBy.get(id) ?? 0) +
-          organizerShareOfRefund({ ...row, currency: row.booking.currency }),
+          organizerShareOfRefund({ ...row, organizerCostMinor, currency: row.booking.currency }),
       );
+      if (organizerCostMinor > 0) {
+        costShareBy.set(id, (costShareBy.get(id) ?? 0) + organizerCostMinor);
+      }
+      if ((row.organizerFeeReturnedMinor ?? 0) > 0) feeReturned.add(id);
       where.set(id, {
         eventId: row.booking.eventId,
         currency: row.booking.currency,
         paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(row.booking),
       });
+    }
+    /*
+      Costs whose refund the query above did not return (a cancelled event, or a legacy cursor
+      that already passed the refund): the cost alone is added to the booking's deduction.
+    */
+    const refundsRead = new Set(refunds.map((r) => r.id));
+    for (const cost of chargedCosts) {
+      if (refundsRead.has(cost.refundId)) continue;
+      const amount = Math.max(0, cost.amountMinor ?? 0);
+      if (amount === 0) continue;
+      const id = cost.booking.id;
+      refundShareBy.set(id, (refundShareBy.get(id) ?? 0) + amount);
+      costShareBy.set(id, (costShareBy.get(id) ?? 0) + amount);
+      if (!where.has(id)) {
+        where.set(id, {
+          eventId: cost.booking.eventId,
+          currency: cost.booking.currency,
+          paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(cost.booking),
+        });
+      }
     }
     for (const id of disputes.lost.keys()) {
       if (where.has(id)) continue;
@@ -989,33 +1066,54 @@ export class PayoutsService {
       amountMinor: number;
       taxAddedMinor: number;
       platformFeeRefundedMinor: number;
+      organizerFeeReturnedMinor: number;
     }> = [];
     for (const [id, info] of where) {
-      if (disputes.open.has(id)) continue;
+      if (held(id)) continue;
       if (only && !only.has(id)) continue;
       const now = revenueNow.get(id);
-      if (!info.paidBefore && !now) continue;
+      const costShare = costShareBy.get(id) ?? 0;
+      /*
+        A deduction is taken only against revenue paid before or being paid now - never against
+        a sale the organizer never got. The one exception is the processing cost of THEIR
+        cancellation: it is owed whether or not the sale was ever paid (a cancelled event never
+        pays out), so for such a booking the cost alone is taken.
+      */
+      const revenueSettles = info.paidBefore || Boolean(now);
+      if (!revenueSettles && costShare === 0) continue;
       const before = ledger.byBooking.get(id);
       // What the organizer was owed for the sale before any deduction.
       const saleNet = now
         ? now.subtotalMinor - now.discountMinor - now.organizerFeeMinor
         : (before?.paidNetMinor ?? 0) + (before?.deductedMinor ?? 0);
-      const refundShare = refundShareBy.get(id) ?? 0;
+      const refundShare = revenueSettles ? (refundShareBy.get(id) ?? 0) : costShare;
       const lostShare = organizerShareOfLostDispute(
         saleNet,
         refundShare,
         disputes.lost.get(id) ?? 0,
       );
       const outstanding = refundShare + lostShare - (before?.deductedMinor ?? 0);
-      if (outstanding <= 0) continue;
-      // One row carrying exactly the organizer's share still to take: nothing to subtract again.
+      /*
+        Nothing more to take. The one negative figure let through is on a booking whose
+        organizer-cancellation refund handed the organizer's own fee back: that refund's share can
+        be below zero (a fee larger than the ticket, `organizerShareOfRefund`), and the credit is
+        owed. Given once - the ledger then holds it as a negative deduction and the next run finds
+        nothing outstanding. Any other negative is never paid back here.
+      */
+      if (outstanding === 0 || (outstanding < 0 && !feeReturned.has(id))) continue;
+      /*
+        One row carrying exactly the organizer's share still to take: nothing to subtract again.
+        A credit (negative outstanding) is carried as a returned organizer fee, because the rule
+        clamps the amount at zero but takes the returned fee outside the clamp.
+      */
       refundRows.push({
         bookingId: id,
         eventId: info.eventId,
         currency: info.currency,
-        amountMinor: outstanding,
+        amountMinor: Math.max(0, outstanding),
         taxAddedMinor: 0,
         platformFeeRefundedMinor: 0,
+        organizerFeeReturnedMinor: Math.max(0, -outstanding),
       });
     }
 
@@ -1104,6 +1202,57 @@ export class PayoutsService {
   }
 
   /**
+   * Payment processing on cancelled bookings, per currency: what has been charged to this
+   * organizer (already inside `refund` and the payouts above, through `organizerShareOfRefund`)
+   * and how many are held (the provider's fee not known yet, or nobody decided who bears it).
+   * Costs ETicketsGo absorbs are not the organizer's and are not counted. Stated on its own so
+   * the Finance page can name it.
+   */
+  private async cancellationCostTotals(
+    client: Prisma.TransactionClient,
+    organizationId: string,
+    eventId: string | undefined,
+  ): Promise<PayoutSummary['cancellationCosts']> {
+    const rows = await client.cancellationProcessingCost.groupBy({
+      by: ['currency', 'status', 'costBearer'],
+      where: {
+        organizationId,
+        OR: [{ status: 'CHARGED' }, ...HOLDS_BOOKING_WHERE.OR],
+        ...(eventId ? { booking: { eventId } } : {}),
+      },
+      _count: { _all: true },
+      _sum: { amountMinor: true },
+    });
+    const by = new Map<string, { currency: string; chargedMinor: number; pending: number }>();
+    for (const r of rows) {
+      const currency = r.currency.toUpperCase();
+      const cur = by.get(currency) ?? { currency, chargedMinor: 0, pending: 0 };
+      // Only the organizer's charged costs; a held one is PENDING on them or UNDECIDED.
+      if (r.status === 'CHARGED') cur.chargedMinor += r._sum.amountMinor ?? 0;
+      else cur.pending += r._count._all;
+      by.set(currency, cur);
+    }
+    return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  }
+
+  /**
+   * Bookings whose cancellation processing cost may still be the organizer's and is not settled:
+   * PENDING on the organizer (the provider has not told us its fee yet) or UNDECIDED (nobody has
+   * decided who bears it). `settle` holds them out of a payout until it is. A cost ETicketsGo
+   * bears never holds the organizer's money (`holdsBooking`).
+   */
+  private async pendingCancellationCosts(
+    client: Prisma.TransactionClient,
+    organizationId: string,
+  ): Promise<Set<string>> {
+    const rows = await client.cancellationProcessingCost.findMany({
+      where: { organizationId, ...HOLDS_BOOKING_WHERE },
+      select: { bookingId: true },
+    });
+    return new Set(rows.map((r) => r.bookingId));
+  }
+
+  /**
    * Revenue that exists, is not yet payable, and when it will be.
    *
    * Only reached when a generate found nothing, so it costs nothing on the normal path. It
@@ -1151,6 +1300,7 @@ export class PayoutsService {
           amountMinor: true,
           taxAddedMinor: true,
           platformFeeRefundedMinor: true,
+          ...REFUND_ORGANIZER_COST_SELECT,
           booking: { select: { eventId: true, currency: true } },
         },
       }),
@@ -1168,7 +1318,11 @@ export class PayoutsService {
       refundedBy.set(
         key,
         (refundedBy.get(key) ?? 0) +
-          organizerShareOfRefund({ ...refund, currency: refund.booking.currency }),
+          organizerShareOfRefund({
+            ...refund,
+            organizerCostMinor: organizerCostOf(refund),
+            currency: refund.booking.currency,
+          }),
       );
     }
 
@@ -1337,6 +1491,7 @@ export class PayoutsService {
             amountMinor: true,
             taxAddedMinor: true,
             platformFeeRefundedMinor: true,
+            ...REFUND_ORGANIZER_COST_SELECT,
             booking: { select: { eventId: true, currency: true } },
           },
         }),
@@ -1347,7 +1502,11 @@ export class PayoutsService {
         refundedBy.set(
           k,
           (refundedBy.get(k) ?? 0) +
-            organizerShareOfRefund({ ...refund, currency: refund.booking.currency }),
+            organizerShareOfRefund({
+              ...refund,
+              organizerCostMinor: organizerCostOf(refund),
+              currency: refund.booking.currency,
+            }),
         );
       }
       for (const row of rows) {
@@ -1596,6 +1755,7 @@ export class PayoutsService {
         // Counted, not described: "3 events are settled elsewhere" is something a person can go
         // and check, and "some activity is excluded" is not.
         excluded: { providerSettledEvents: scope.transferredEventIds.length },
+        cancellationCosts: await this.cancellationCostTotals(tx, organizationId, eventId),
         heldRevenue: held.map((h) => ({
           eventId: h.eventId,
           eventTitle: h.eventTitle,

@@ -65,3 +65,43 @@ describe('RefundTerms for a show that has started', () => {
     expect(text).not.toContain('already started');
   });
 });
+
+describe('RefundTerms says what comes back by who cancels (owner policy 2026-12-12)', () => {
+  it('tells the buyer both cases, and why, when they can cancel', () => {
+    const text = render({
+      refundsEnabled: true,
+      refundCutoffHours: 0,
+      startsAt: '2026-12-21T18:00:00Z',
+      now: NOW,
+    });
+    expect(text).toContain('If you cancel: you get the ticket price and its tax back.');
+    expect(text).toContain(
+      'If the event is cancelled, by the organizer or by ETicketsGo: you get everything back, fees included',
+    );
+    // Who bears the provider's fee depends on why it was cancelled (owner rules 2026-12-13); the
+    // buyer is told only that it is not theirs.
+    expect(text).toContain('the payment processing cost is not yours to pay');
+    expect(text).not.toContain('The organizer pays the payment processing cost');
+  });
+
+  it('leaves out "if you cancel" where the buyer cannot cancel, keeps the organizer case', () => {
+    const text = render({ refundsEnabled: false, now: NOW });
+    expect(text).not.toContain('If you cancel:');
+    expect(text).toContain('If the event is cancelled, by the organizer or by ETicketsGo');
+  });
+
+  it('when the organizer pays the fees, never says the buyer loses fees', () => {
+    const text = render({
+      refundsEnabled: true,
+      refundCutoffHours: 0,
+      startsAt: '2026-12-21T18:00:00Z',
+      buyerPaysFees: false,
+      now: NOW,
+    });
+    expect(text).not.toContain('fees are kept');
+    expect(text).toContain('You were not charged any fees on this booking.');
+    expect(text).toContain(
+      'If the event is cancelled, by the organizer or by ETicketsGo: you get everything you paid back',
+    );
+  });
+});

@@ -1,5 +1,6 @@
 'use client';
 
+import { CancelCostNote } from '@/components/events/cancel-cost-note';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -750,6 +751,7 @@ function CancelDialog({
           separately. Do not tell customers they have been refunded yet.
         </p>
       ) : null}
+      {show.seatsSold > 0 ? <CancelCostNote sessionId={show.sessionId} className="mt-3" /> : null}
       <ul className="mt-3 list-disc space-y-1 pl-5 text-brand-ui text-text-secondary">
         <li>Sales stop immediately and unsold seats are released.</li>
         <li>The show and its booking history are kept, not deleted.</li>

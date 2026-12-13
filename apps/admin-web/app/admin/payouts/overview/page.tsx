@@ -86,6 +86,11 @@ function CurrencyBlock({ c }: { c: Cur }) {
   );
   const m = (minor: number) => money(minor, c.currency, undefined, digits);
   const feesCharged = c.buyerFeesMinor + c.organizerFeesMinor;
+  const processing = c.cancellationProcessingMinor ?? 0;
+  const processingPending = c.cancellationProcessingPending ?? 0;
+  const processingUndecided = c.cancellationProcessingUndecided ?? 0;
+  const absorbed = c.cancellationProcessingAbsorbedMinor ?? 0;
+  const absorbedUnknown = c.cancellationProcessingAbsorbedUnknown ?? 0;
   return (
     <section
       aria-label={`${c.currency} finances`}
@@ -147,6 +152,18 @@ function CurrencyBlock({ c }: { c: Cur }) {
                 ? `${c.providerCostUnknown} payment${c.providerCostUnknown === 1 ? '' : 's'} without a recorded provider cost, so this is a floor. UPI is charged nothing.`
                 : 'As recorded on each payment.',
             },
+            {
+              /*
+                Its own line (owner rules 2026-12-13): the provider's fee on refunds of shows an
+                admin cancelled because of ETicketsGo, or put on ETicketsGo. The platform's cost,
+                never charged to an organizer and inside no organizer figure.
+              */
+              label: 'Cancellation processing cost absorbed by ETicketsGo',
+              value: absorbed ? `− ${m(absorbed)}` : m(0),
+              note: absorbedUnknown
+                ? `Plus ${absorbedUnknown} waived before the provider stated its fee.`
+                : 'Never charged to an organizer.',
+            },
           ]}
         />
         <MoneySection
@@ -162,7 +179,22 @@ function CurrencyBlock({ c }: { c: Cur }) {
             },
             {
               label: 'Refunds (organizer share)',
-              value: c.organizerRefundShareMinor ? `− ${m(c.organizerRefundShareMinor)}` : m(0),
+              value:
+                c.organizerRefundShareMinor - processing
+                  ? `− ${m(c.organizerRefundShareMinor - processing)}`
+                  : m(0),
+            },
+            {
+              /*
+                Named on its own: the provider's actual fee on payments whose show the organizer
+                cancelled. The buyer got everything back and the provider kept its fee, so the
+                organizer who cancelled bears it (owner policy 2026-12-12).
+              */
+              label: 'Payment processing on cancelled bookings',
+              value: processing ? `− ${m(processing)}` : m(0),
+              note: processingPending
+                ? `${processingPending} cancelled booking${processingPending === 1 ? '' : 's'} held out of payouts${processingUndecided ? `, ${processingUndecided} waiting for someone to decide who pays` : ''}. See Cancellation costs.`
+                : 'The payment provider keeps its fee on a refund. The organizer pays it when they cancelled, or an admin cancelled because of them.',
             },
             { label: 'Organizer earnings', value: m(c.organizerEarningsMinor), strong: true },
             { label: 'Paid', value: m(c.paidMinor) },

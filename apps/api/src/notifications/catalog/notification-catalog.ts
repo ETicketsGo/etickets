@@ -418,6 +418,19 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     privacy: 'business',
     status: 'live',
   },
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: {
+    audience: 'organizer',
+    purpose:
+      'The platform cancelled your event or one of its dates: who pays the processing fee, and why.',
+    trigger: 'An admin cancels an event, or a date of an event it already cancelled.',
+    producer: 'events/events.service.ts',
+    recipients: 'The organization owners.',
+    emailAddress: 'owner user.email',
+    required: ['eventTitle', 'reason', 'costBearer'],
+    importance: 'critical',
+    privacy: 'business',
+    status: 'live',
+  },
   [NotificationType.BILLING_PAYMENT_FAILED]: {
     audience: 'organizer',
     purpose: 'Your plan payment failed; the deadline to fix it.',

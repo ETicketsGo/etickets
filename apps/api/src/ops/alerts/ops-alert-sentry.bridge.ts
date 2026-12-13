@@ -46,7 +46,9 @@ function areaOf(kind: OpsAlertKind): string {
   if (kind.startsWith('WEBHOOK_')) return 'payments.webhook';
   if (kind === 'CAPTURE_NOT_APPLIED' || kind === 'EXPIRY_FOUND_CAPTURE') return 'payments.capture';
   if (kind === 'CONFIRMATION_FAILED_AFTER_PAYMENT') return 'checkout';
-  if (kind === 'FINANCE_DISCREPANCY_OPENED') return 'finance';
+  if (kind === 'FINANCE_DISCREPANCY_OPENED' || kind === 'CANCELLATION_COST_PENDING')
+    return 'finance';
+  if (kind === 'CANCELLATION_REFUND_STALE') return 'refunds';
   if (kind === 'NOTIFICATION_FAILED' || kind === 'OTP_SMS_BUDGET') return 'notifications';
   if (kind === 'BILLING_PRICE_MISMATCH') return 'billing';
   if (kind === 'PILOT_AUTO_PAUSED') return 'pilot';

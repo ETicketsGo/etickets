@@ -432,6 +432,11 @@ export const NotificationType = {
   EVENT_PAUSED_BY_ADMIN: 'EVENT_PAUSED_BY_ADMIN',
   EVENT_RESUMED_BY_ADMIN: 'EVENT_RESUMED_BY_ADMIN',
   /**
+   * The platform team cancelled one of the organizer's events, or a date of it: every buyer is
+   * refunded in full, and this says who bears the payment processing fee and why.
+   */
+  EVENT_CANCELLED_BY_ADMIN: 'EVENT_CANCELLED_BY_ADMIN',
+  /**
    * Somebody wrote to support through a form, and the support MAILBOX is told.
    *
    * The Contact and Help forms used to store a row that only the admin console could show, and

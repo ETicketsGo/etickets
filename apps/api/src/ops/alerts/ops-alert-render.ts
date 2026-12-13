@@ -218,6 +218,22 @@ export const OPS_ALERT_COPY: Record<OpsAlertKind, OpsAlertCopy> = {
     consolePath: '/admin/ops',
     consoleLabel: 'Open operations',
   },
+  CANCELLATION_COST_PENDING: {
+    title: 'Cancellation Processing Cost Not Settled',
+    severity: 'medium',
+    category: 'Payouts',
+    action: 'today',
+    consolePath: '/admin/cancellation-costs',
+    consoleLabel: 'Open cancellation costs',
+  },
+  CANCELLATION_REFUND_STALE: {
+    title: 'Cancellation Refunds Not Paid After 48 Hours',
+    severity: 'high',
+    category: 'Payments',
+    action: 'today',
+    consolePath: '/admin/refunds',
+    consoleLabel: 'Open refunds',
+  },
 };
 
 /** The title of a staff-access alert, by the audit action that raised it. */

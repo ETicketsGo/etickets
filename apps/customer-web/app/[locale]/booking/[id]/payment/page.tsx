@@ -881,6 +881,7 @@ function AccountPayment() {
             refundCutoffHours={booking.event.refundCutoffHours}
             refundPolicy={booking.event.refundPolicy}
             startsAt={booking.eventSession.startsAt}
+            buyerPaysFees={(booking.customerFeeMinor ?? 0) > 0}
           />
         </div>
       )}
@@ -1273,6 +1274,7 @@ function GuestPayment({ id, anonSession }: { id: string; anonSession: string }) 
           refundCutoffHours={view.event.refundCutoffHours}
           refundPolicy={view.event.refundPolicy}
           startsAt={view.event.startsAt}
+          buyerPaysFees={view.totals.feesMinor > 0}
         />
       )}
     </PayShell>

@@ -49,7 +49,12 @@ describe('which queues an operator is shown', () => {
 
   it('puts reconciliation exceptions right after blocked settlements, for finance only', () => {
     const keys = attentionQueues(SHARED, ['FINANCE_READ'], NOW).map((x) => x.key);
-    expect(keys).toEqual(['disputes', 'settlements-blocked', 'reconciliation-open']);
+    expect(keys).toEqual([
+      'disputes',
+      'settlements-blocked',
+      'reconciliation-open',
+      'cancellation-costs-undecided',
+    ]);
   });
 
   it('still shows reconciliation if the shared list stops carrying settlements', () => {
@@ -59,6 +64,7 @@ describe('which queues an operator is shown', () => {
       NOW,
     ).map((x) => x.key);
     expect(keys).toContain('reconciliation-open');
+    expect(keys).toContain('cancellation-costs-undecided');
   });
 
   it('adds failed payments as INFORMATION, for whoever may read bookings', () => {
@@ -113,6 +119,7 @@ describe('sorting the answers', () => {
         'refunds-requested': ok(40),
         'settlements-blocked': ok(0),
         'reconciliation-open': ok(2),
+        'cancellation-costs-undecided': ok(0),
         'events-review': ok(3),
         'payments-failed-7d': ok(9),
       }),
@@ -125,7 +132,10 @@ describe('sorting the answers', () => {
       'events-review',
     ]);
     expect(s.waiting).toBe(46);
-    expect(s.clear.map((i) => i.queue.key)).toEqual(['settlements-blocked']);
+    expect(s.clear.map((i) => i.queue.key)).toEqual([
+      'settlements-blocked',
+      'cancellation-costs-undecided',
+    ]);
     expect(s.allChecked).toBe(true);
   });
 
@@ -136,6 +146,7 @@ describe('sorting the answers', () => {
         'refunds-requested': ok(0),
         'settlements-blocked': ok(0),
         'reconciliation-open': ok(0),
+        'cancellation-costs-undecided': ok(0),
         'events-review': ok(0),
         'payments-failed-7d': ok(250),
       }),
@@ -157,6 +168,7 @@ describe('sorting the answers', () => {
         'refunds-requested': ok(0),
         'settlements-blocked': ok(0),
         'reconciliation-open': ok(0),
+        'cancellation-costs-undecided': ok(0),
         'events-review': ok(0),
         'payments-failed-7d': ok(0),
       }),
@@ -174,6 +186,7 @@ describe('sorting the answers', () => {
         'refunds-requested': ok(0),
         'settlements-blocked': ok(0),
         'reconciliation-open': ok(0),
+        'cancellation-costs-undecided': ok(0),
         'events-review': ok(0),
         'payments-failed-7d': { status: 'error' },
       }),
@@ -210,6 +223,7 @@ describe('bank accounts waiting for verification', () => {
       'bank-accounts-pending',
       'settlements-blocked',
       'reconciliation-open',
+      'cancellation-costs-undecided',
       'payments-failed-7d',
     ]);
   });

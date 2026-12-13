@@ -18,6 +18,7 @@ export function RefundTerms({
   refundCutoffHours,
   refundPolicy,
   startsAt,
+  buyerPaysFees = true,
   now = Date.now(),
 }: {
   refundsEnabled?: boolean;
@@ -29,6 +30,11 @@ export function RefundTerms({
    * for a refund: the buyer is told so here, before paying.
    */
   startsAt?: string;
+  /**
+   * Whether the buyer is charged fees on this booking. In the organizer-pays fee mode they are
+   * not, and "the fees are kept" would be untrue, so the no-fee sentences are shown instead.
+   */
+  buyerPaysFees?: boolean;
   now?: number;
 }) {
   const k = useTranslations('storefront.checkout');
@@ -46,6 +52,7 @@ export function RefundTerms({
         : refundCutoffHours === 0
           ? k('refundUntilStart')
           : k('refundCutoff', { hours: refundCutoffHours });
+  const buyerCanCancel = !started && refundsEnabled !== false;
   return (
     <section
       aria-labelledby="refund-terms-heading"
@@ -61,6 +68,17 @@ export function RefundTerms({
       </h3>
       {rule && <p className="mt-1 text-brand-ui text-brand-ink-2">{rule}</p>}
       {refundPolicy && <p className="mt-1 text-brand-meta text-brand-ink-3">{refundPolicy}</p>}
+      {/*
+        What comes back, by who cancels, and why - said before paying (owner policy 2026-12-12).
+        "If you cancel" only where the buyer can cancel for a refund at all.
+      */}
+      <ul
+        data-testid="cancellation-terms"
+        className="mt-2 list-disc space-y-1 pl-5 text-brand-meta text-brand-ink-2"
+      >
+        {buyerCanCancel && <li>{k(buyerPaysFees ? 'ifYouCancel' : 'ifYouCancelNoFees')}</li>}
+        <li>{k(buyerPaysFees ? 'ifOrganizerCancels' : 'ifOrganizerCancelsNoFees')}</li>
+      </ul>
     </section>
   );
 }

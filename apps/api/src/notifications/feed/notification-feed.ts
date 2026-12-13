@@ -55,6 +55,8 @@ const CATEGORY_OF: Record<string, FeedCategory> = {
   BILLING_PAYMENT_FAILED: 'ACTION_REQUIRED',
   // Sales are stopped and only a reply to the platform team starts them again.
   EVENT_PAUSED_BY_ADMIN: 'ACTION_REQUIRED',
+  // Their event is cancelled: refunds to approve and, perhaps, a fee on their payout.
+  EVENT_CANCELLED_BY_ADMIN: 'ACTION_REQUIRED',
 
   BOOKING_CONFIRMED: 'BOOKINGS_AND_SALES',
   BOOKING_CANCELLED: 'BOOKINGS_AND_SALES',
@@ -105,6 +107,7 @@ const SEVERITY_OF: Record<string, FeedSeverity> = {
   BILLING_PAYMENT_FAILED: 'WARNING',
   EVENT_REJECTED: 'WARNING',
   EVENT_PAUSED_BY_ADMIN: 'CRITICAL',
+  EVENT_CANCELLED_BY_ADMIN: 'CRITICAL',
   EVENT_RESUMED_BY_ADMIN: 'SUCCESS',
   PAYOUT_ACCOUNT_UPDATED: 'WARNING',
   ORGANIZATION_REJECTED: 'WARNING',
@@ -265,6 +268,7 @@ function actionFor(type: string, payload: Record<string, unknown>): FeedAction |
     case 'EVENT_SUBMITTED':
     case 'EVENT_PAUSED_BY_ADMIN':
     case 'EVENT_RESUMED_BY_ADMIN':
+    case 'EVENT_CANCELLED_BY_ADMIN':
       return eventId ? { label: 'Open event', href: `/organizer/events/${eventId}` } : null;
     case 'ORGANIZATION_APPROVED':
     case 'ORGANIZATION_REJECTED':

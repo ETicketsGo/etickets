@@ -340,6 +340,26 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       rowsOf(row(l, 'eventTitle', eventTitle(p)), row(l, 'reason', text(p, 'reason'))),
     ),
 
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: (l, p) =>
+    panel(
+      [t(l, 'emails.leads.EVENT_CANCELLED_BY_ADMIN')],
+      rowsOf(
+        row(l, 'eventTitle', eventTitle(p)),
+        row(l, 'when', text(p, 'date')),
+        row(l, 'reason', text(p, 'reason')),
+        row(
+          l,
+          'processingFee',
+          t(
+            l,
+            text(p, 'costBearer') === 'PLATFORM'
+              ? 'emails.EVENT_CANCELLED_BY_ADMIN.paidByETicketsGo'
+              : 'emails.EVENT_CANCELLED_BY_ADMIN.paidByYou',
+          ),
+        ),
+      ),
+    ),
+
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: (l, p) =>
     panel(
       [t(l, 'emails.leads.EVENT_RESUMED_BY_ADMIN')],

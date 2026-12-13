@@ -147,10 +147,13 @@ function CurrencyBlock({
   row,
   analytics,
   providerSettledEvents,
+  cancellationCost,
 }: {
   row: PayoutSummaryCurrency;
   analytics: OrganizerAnalytics | undefined;
   providerSettledEvents: number;
+  /** Payment processing this organizer bears on cancelled bookings, in this currency. */
+  cancellationCost?: { chargedMinor: number; pending: number };
 }) {
   const bridge = overviewBridge(analytics, row);
   const digits = blockDigits(row);
@@ -261,6 +264,42 @@ function CurrencyBlock({
             no money - browser QA once showed "Your net 0" above "Pending 1,598" and "Held 4,596".
             This line says where the rest went.
           */}
+          {/*
+            Named on its own (owner rules 2026-12-12/13): when YOU cancel a show, or ETicketsGo
+            cancels it because of you, buyers get everything back and the payment provider keeps
+            its processing fee, which you pay. It is inside "Less refunds" above and in your
+            payouts; this line says how much of it there is.
+          */}
+          {cancellationCost &&
+          (cancellationCost.chargedMinor > 0 || cancellationCost.pending > 0) ? (
+            <div
+              data-testid="cancellation-processing"
+              className="mt-3 rounded-md border border-border bg-background-subtle px-4 py-3 text-brand-ui"
+            >
+              <div className="flex items-baseline justify-between gap-4">
+                <span className="text-text-secondary">
+                  Payment processing on cancelled bookings
+                </span>
+                <span className="tabular-nums text-text-primary">
+                  <Amount
+                    digits={digits}
+                    value={cancellationCost.chargedMinor}
+                    currency={row.currency}
+                    negative
+                  />
+                </span>
+              </div>
+              <p className="mt-1 text-brand-meta text-text-muted">
+                The fee the payment provider keeps on each refund when you cancel a paid show, or
+                when ETicketsGo cancels it because of you. Buyers get everything back. It is
+                included in refunds and comes off your payouts, or you owe it if there is not
+                enough. When ETicketsGo cancels because of its own mistake, ETicketsGo pays it.
+                {cancellationCost.pending > 0
+                  ? ` ${cancellationCost.pending} cancelled ${cancellationCost.pending === 1 ? 'booking is' : 'bookings are'} held from payouts until the provider's exact fee is known or ETicketsGo decides who pays it.`
+                  : ''}
+              </p>
+            </div>
+          ) : null}
           <p className="mt-3 text-brand-meta text-text-muted">
             Money from shows that have not finished is under &quot;Held until shows finish&quot;.
             Money already in a payout is under &quot;In a payout, not sent&quot; or &quot;Paid to
@@ -515,6 +554,9 @@ export default function FinancePage() {
                     row={row}
                     analytics={analyticsQ.data}
                     providerSettledEvents={data.excluded.providerSettledEvents}
+                    cancellationCost={data.cancellationCosts?.find(
+                      (c) => c.currency === row.currency,
+                    )}
                   />
                 ))}
               {(() => {

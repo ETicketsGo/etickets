@@ -19,11 +19,13 @@ import { FAILED_PAYMENTS_WEEK_SCOPE } from './dashboard-labels';
  * ── WHERE THE QUEUES COME FROM ─────────────────────────────────────────────────────
  * The shared list in web-kit (`ACTION_QUEUES`) is the platform's definition of "waiting on a
  * decision", and the organizer-facing code does not need to know about the admin-only additions
- * here, so this file takes that list as an argument and adds three of its own:
+ * here, so this file takes that list as an argument and adds four of its own:
  *
  *   - organizer bank accounts waiting for an independent check, for staff who may do it;
  *   - reconciliation exceptions nobody has picked up (OPEN, not ASSIGNED), because the
  *     reconciliation console has had no way in from the dashboard at all;
+ *   - cancellation processing costs nobody has decided who pays (UNDECIDED): each one holds an
+ *     organizer's payout;
  *   - failed payments in the last seven days, as INFORMATION - see above.
  *
  * Nothing here invents a figure. Every count is the total of the list its link opens, read by
@@ -93,6 +95,28 @@ export const RECONCILIATION_QUEUE: AttentionQueue = {
   consequence:
     'The provider and our records disagree about money, and nobody is assigned to find out why.',
   href: '/admin/finance-reconciliation?status=OPEN',
+  needs: 'FINANCE_READ',
+  tone: 'warning',
+};
+
+/**
+ * Cancellation processing costs nobody has decided: a show cancelled with no recorded decision of
+ * who bears the fee the payment provider kept on its refunds. The organizer's payout is held over
+ * each one until somebody decides (owner rules 2026-12-13), so it is work, not information.
+ * FINANCE_READ to see the list; deciding needs FINANCE_RESOLVE, which the page says when missing.
+ */
+export const CANCELLATION_COSTS_QUEUE: AttentionQueue = {
+  key: 'cancellation-costs-undecided',
+  kind: 'action',
+  label: (n) =>
+    plural(
+      n,
+      'cancellation cost nobody has decided who pays',
+      'cancellation costs nobody has decided who pays',
+    ),
+  consequence:
+    "A cancelled show's processing fee has no payer yet, and the organizer's payout is held until somebody decides.",
+  href: '/admin/cancellation-costs?status=UNDECIDED',
   needs: 'FINANCE_READ',
   tone: 'warning',
 };
@@ -196,6 +220,7 @@ export function attentionQueues(
     if (q.key === 'payouts-failed' && verifiesBanks) out.push(BANK_ACCOUNTS_QUEUE);
     if (q.key === 'settlements-blocked' && held.has(RECONCILIATION_QUEUE.needs)) {
       out.push(RECONCILIATION_QUEUE);
+      out.push(CANCELLATION_COSTS_QUEUE);
     }
   }
   if (verifiesBanks && !out.some((q) => q.key === BANK_ACCOUNTS_QUEUE.key)) {
@@ -207,6 +232,12 @@ export function attentionQueues(
     !out.some((q) => q.key === RECONCILIATION_QUEUE.key)
   ) {
     out.push(RECONCILIATION_QUEUE);
+  }
+  if (
+    held.has(CANCELLATION_COSTS_QUEUE.needs) &&
+    !out.some((q) => q.key === CANCELLATION_COSTS_QUEUE.key)
+  ) {
+    out.push(CANCELLATION_COSTS_QUEUE);
   }
   const failed = failedPaymentsQueue(now);
   if (held.has(failed.needs)) out.push(failed);

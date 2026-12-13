@@ -421,6 +421,18 @@ export function overviewBridge(
       negative: true,
     },
   ];
+  /*
+    The provider's fee on payments whose cancellation the organizer bears (they cancelled, or an
+    admin cancelled because of them): the buyer got everything back and the provider kept its fee. Named on its own so
+    it is never read as ticket money or as our platform fee. Absent from an older API: zero.
+  */
+  if ((revenue.cancellationProcessingMinor ?? 0) !== 0) {
+    sold.push({
+      label: 'Payment processing on cancelled bookings',
+      amountMinor: revenue.cancellationProcessingMinor ?? 0,
+      negative: true,
+    });
+  }
   if (revenue.cashGivenBackMinor !== 0) {
     sold.push({
       label: 'Cash given back at the venue',
