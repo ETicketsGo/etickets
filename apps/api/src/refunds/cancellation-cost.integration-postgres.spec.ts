@@ -731,7 +731,9 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     ).toBe(0);
     // A day on: one alert naming the reason; a second pass does not repeat it.
     const later = new Date(row.createdAt.getTime() + PENDING_ALERT_AFTER_MS + 60_000);
-    expect(await costs.alertLongPending(later)).toBe(1);
+    // Two workers racing: the claim lets exactly one of them alert.
+    const raced = await Promise.all([costs.alertLongPending(later), costs.alertLongPending(later)]);
+    expect(raced[0] + raced[1]).toBe(1);
     expect(await costs.alertLongPending(later)).toBe(0);
     const mine = alerts.filter((a) => a.key === row.id);
     expect(mine).toHaveLength(1);
