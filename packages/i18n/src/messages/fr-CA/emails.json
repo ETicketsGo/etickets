@@ -546,6 +546,15 @@
       "BANK_TRANSFER": "virement bancaire"
     }
   },
+  "review": {
+    "when": "Quand",
+    "dates": "Dates",
+    "moreDates": "et {count, plural, one {# autre date} other {# autres dates}}, du {first} au {last}",
+    "venue": "Lieu",
+    "tickets": "Billets",
+    "free": "Gratuit",
+    "range": "{lo} à {hi}"
+  },
   "changes": {
     "none": "Aucun",
     "longText": "{count} caractères : « {excerpt} »",
@@ -569,7 +578,7 @@
     },
     "labels": {
       "status": "Statut",
-      "submittedAt": "Envoyé",
+      "submittedAt": "Soumis",
       "changeCount": "Modifications",
       "more": "Autres",
       "changedFields": "Modifié"
