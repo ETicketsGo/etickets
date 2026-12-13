@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
-import { processingCostPreview } from '../events/event-cancel-impact';
+import { feeBackFacts, processingCostPreview } from '../events/event-cancel-impact';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -2239,16 +2239,29 @@ export class ShowsService {
         cashCollectedAt: true,
         organizerFeeMinor: true,
         paymentFeeMinor: true,
+        subtotalMinor: true,
+        discountMinor: true,
         payment: { select: { processingFeeMinor: true } },
+        // Refunds still standing, for the fee a cancellation would still hand back.
+        refunds: {
+          where: { status: { in: ['REQUESTED', 'PROCESSING', 'COMPLETED'] } },
+          select: {
+            amountMinor: true,
+            taxAddedMinor: true,
+            cancelledByOrganizer: true,
+            organizerFeeReturnedMinor: true,
+          },
+        },
         _count: { select: { refunds: true } },
       },
     });
     return {
       processingCost: processingCostPreview(
-        bookings.map(({ _count, payment, ...b }) => ({
+        bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }) => ({
           ...b,
           refundCount: _count.refunds,
           processingFeeMinor: payment?.processingFeeMinor ?? null,
+          ...feeBackFacts(subtotalMinor, discountMinor, refunds),
         })),
       ),
     };

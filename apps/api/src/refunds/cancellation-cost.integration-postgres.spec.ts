@@ -65,6 +65,8 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
   let reports: BusinessReportsService;
   /** The finance person who settles a cost by hand (an audit row names them). */
   let financeUserId = '';
+  /** A back-office user who also belongs to the organizer: never independent of it. */
+  let memberUserId = '';
   /** Ops alerts the service raised, as the real OpsAlertService would receive them. */
   const alerts: { kind: string; key: string; facts: Record<string, unknown> }[] = [];
   const opsAlerts = {
@@ -251,8 +253,8 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
   afterAll(async () => {
     if (!db || !available) return;
     for (const world of worlds) await cleanWorld(db, world);
-    await db.auditLog.deleteMany({ where: { actorUserId: financeUserId } });
-    await db.user.deleteMany({ where: { id: financeUserId } });
+    await db.auditLog.deleteMany({ where: { actorUserId: { in: [financeUserId, memberUserId] } } });
+    await db.user.deleteMany({ where: { id: { in: [financeUserId, memberUserId] } } });
     await db.$disconnect();
   }, 60_000);
 
@@ -552,6 +554,46 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     expect(row.organizerFeeReturnedMinor).toBe(1_065);
   });
 
+  it('(i3) a fee larger than the ticket still comes back whole: exactly minus the cost', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const off = await cancelledDate(w.a1);
+    // Rs 4 ticket, ORGANIZER_PAYS with a Rs 5.18 fixed fee: the sale nets the organizer -Rs 1.18.
+    const bk = await sellWithFees(w, w.a1, 400, {
+      sessionId: off,
+      buyerFeesMinor: 0,
+      organizerFeeMinor: 518,
+    });
+    fees.set(await paymentRef(bk.id), {
+      kind: 'KNOWN',
+      feeMinor: 20,
+      taxMinor: 3,
+      currency: 'INR',
+      source: 'razorpay_payment_fee',
+    });
+    await refund(w, bk.id, 400, { organizerFeeReturnedMinor: 518, byOrganizer: true });
+    await costs.sweep();
+    await sellWithFees(w, w.a1, 10_000);
+
+    await payouts.generate(owner, w.orgA);
+    const [payout] = await payoutRows(w);
+    expectAllocationsExplain(payout);
+    // Share = 400 - 518 + 20 = -98: a credit for the fee. Sale -118, minus -98 = -20 = -A.
+    const a = payout.allocations.find((x) => x.bookingId === bk.id)!;
+    expect(a.refundShareMinor).toBe(-98);
+    expect(a.allocatedNetMinor).toBe(-20);
+    expect(payout.netMinor).toBe(10_000 - 20);
+
+    // Given once: the next run finds nothing outstanding on that booking.
+    await payouts.markPaid(owner, payout.id);
+    await sellWithFees(w, w.a2, 1_000);
+    await tick();
+    await payouts.generate(owner, w.orgA);
+    const all = await payoutRows(w);
+    expect(all).toHaveLength(2);
+    expect(all[1].netMinor).toBe(1_000);
+  });
+
   it('(j) Stripe US: the balance-transaction fee in USD is charged in USD', async () => {
     if (!guard()) return;
     const w = await newWorld();
@@ -758,6 +800,34 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
       ),
     ).rejects.toMatchObject({ status: 400 });
 
+    // A finance person who is also a member of this organizer may not settle it: refused, audited.
+    memberUserId = (
+      await db!.user.create({
+        data: {
+          email: `cost-member-${stamp}@test.invalid`,
+          fullName: 'Cost Member',
+          passwordHash: 'not-a-real-hash',
+          roles: ['ADMIN'],
+        },
+      })
+    ).id;
+    await db!.organizationMember.create({
+      data: { organizationId: w.orgA, userId: memberUserId, role: 'ORGANIZER_OWNER' },
+    });
+    await expect(
+      costs.resolveByHand(
+        row.id,
+        { action: 'WAIVE', reason: 'my own organization, waive it' },
+        memberUserId,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await costRows(w))[0].status).toBe('PENDING');
+    expect(
+      await db!.auditLog.count({
+        where: { actorUserId: memberUserId, action: 'CANCELLATION_COST_RESOLVE_REFUSED' },
+      }),
+    ).toBe(1);
+
     // Entered from the dashboard: charged with its evidence, and audited.
     await costs.resolveByHand(
       row.id,
@@ -780,7 +850,10 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     const audit = await db!.auditLog.findMany({
       where: { entityType: 'CancellationProcessingCost', entityId: row.id },
     });
-    expect(audit.map((a: { action: string }) => a.action)).toEqual(['CANCELLATION_COST_ENTERED']);
+    expect(audit.map((a: { action: string }) => a.action).sort()).toEqual([
+      'CANCELLATION_COST_ENTERED',
+      'CANCELLATION_COST_RESOLVE_REFUSED',
+    ]);
 
     // Never twice: a second settlement, either kind, is refused and changes nothing.
     await expect(

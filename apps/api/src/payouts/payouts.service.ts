@@ -1003,6 +1003,8 @@ export class PayoutsService {
     const refundShareBy = new Map<string, number>();
     /** The organizer processing cost inside `refundShareBy`, per booking. */
     const costShareBy = new Map<string, number>();
+    /** Bookings with a refund that handed the organizer's own fee back (see the loop below). */
+    const feeReturned = new Set<string>();
     const where = new Map<string, { eventId: string; currency: string; paidBefore: boolean }>();
     for (const row of refunds) {
       const id = row.booking.id;
@@ -1015,6 +1017,7 @@ export class PayoutsService {
       if (organizerCostMinor > 0) {
         costShareBy.set(id, (costShareBy.get(id) ?? 0) + organizerCostMinor);
       }
+      if ((row.organizerFeeReturnedMinor ?? 0) > 0) feeReturned.add(id);
       where.set(id, {
         eventId: row.booking.eventId,
         currency: row.booking.currency,
@@ -1060,6 +1063,7 @@ export class PayoutsService {
       amountMinor: number;
       taxAddedMinor: number;
       platformFeeRefundedMinor: number;
+      organizerFeeReturnedMinor: number;
     }> = [];
     for (const [id, info] of where) {
       if (held(id)) continue;
@@ -1082,15 +1086,27 @@ export class PayoutsService {
       const refundShare = revenueSettles ? (refundShareBy.get(id) ?? 0) : costShare;
       const lostShare = Math.min(Math.max(0, saleNet - refundShare), disputes.lost.get(id) ?? 0);
       const outstanding = refundShare + lostShare - (before?.deductedMinor ?? 0);
-      if (outstanding <= 0) continue;
-      // One row carrying exactly the organizer's share still to take: nothing to subtract again.
+      /*
+        Nothing more to take. The one negative figure let through is on a booking whose
+        organizer-cancellation refund handed the organizer's own fee back: that refund's share can
+        be below zero (a fee larger than the ticket, `organizerShareOfRefund`), and the credit is
+        owed. Given once - the ledger then holds it as a negative deduction and the next run finds
+        nothing outstanding. Any other negative is never paid back here.
+      */
+      if (outstanding === 0 || (outstanding < 0 && !feeReturned.has(id))) continue;
+      /*
+        One row carrying exactly the organizer's share still to take: nothing to subtract again.
+        A credit (negative outstanding) is carried as a returned organizer fee, because the rule
+        clamps the amount at zero but takes the returned fee outside the clamp.
+      */
       refundRows.push({
         bookingId: id,
         eventId: info.eventId,
         currency: info.currency,
-        amountMinor: outstanding,
+        amountMinor: Math.max(0, outstanding),
         taxAddedMinor: 0,
         platformFeeRefundedMinor: 0,
+        organizerFeeReturnedMinor: Math.max(0, -outstanding),
       });
     }
 

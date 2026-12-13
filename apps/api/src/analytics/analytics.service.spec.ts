@@ -232,7 +232,7 @@ describe('AnalyticsService.organizer', () => {
       sqlText(strings).includes('"platformFeeRefundedMinor"'),
     ) as unknown as [TemplateStringsArray, ...unknown[]];
     expect(deductions[0].join('?')).toContain(
-      'GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor" - r."organizerFeeReturnedMinor")',
+      '(GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") - r."organizerFeeReturnedMinor")',
     );
     expect(deductions[0].join('?')).toContain(`b."cashReturnedAt" IS NOT NULL`);
   });

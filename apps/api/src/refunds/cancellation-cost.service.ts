@@ -4,6 +4,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { AuditService } from '../audit/audit.service';
 import { OpsAlertService } from '../ops/alerts/ops-alert.service';
 import { AppException, ErrorCodes } from '../common/errors';
+import { independenceFailure } from '../payouts/payout-account-safety';
 
 /**
  * The payment processing cost an organizer bears when THEY cancel a paid show.
@@ -353,6 +354,43 @@ export class CancellationCostService {
           ErrorCodes.VALIDATION_FAILED,
           'Give the provider dashboard reference the fee was read from.',
           HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
+    /*
+      Independence, the same rule as payout bank-account verification and settlement release
+      (`independenceFailure`): a person who belongs to the organization the cost is charged to may
+      not set or waive it, because either way it moves that organization's payout. There is no
+      sole-operator exception for this: founder-operated mode never waives ORGANIZATION_MEMBER.
+      The refusal is audited.
+    */
+    const owner = await this.prisma.cancellationProcessingCost.findUnique({
+      where: { id: costId },
+      select: { organizationId: true },
+    });
+    if (owner) {
+      const memberships = await this.prisma.organizationMember.count({
+        where: { organizationId: owner.organizationId, userId: actorUserId },
+      });
+      const failure = independenceFailure({
+        actorUserId,
+        savedByUserId: null,
+        actorIsMember: memberships > 0,
+      });
+      if (failure) {
+        await this.audit.record({
+          actorUserId,
+          organizationId: owner.organizationId,
+          action: 'CANCELLATION_COST_RESOLVE_REFUSED',
+          entityType: 'CancellationProcessingCost',
+          entityId: costId,
+          metadata: { reasonCode: failure },
+        });
+        throw new AppException(
+          ErrorCodes.SEPARATION_OF_DUTIES,
+          'You belong to this organization, so someone else must settle its processing cost.',
+          HttpStatus.FORBIDDEN,
+          { hold: failure, rule: 'COST_RESOLVER_INDEPENDENT', reason: failure },
         );
       }
     }

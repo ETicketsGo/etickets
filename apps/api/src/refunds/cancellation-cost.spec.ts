@@ -58,6 +58,19 @@ describe('organizerShareOfRefund with an organizer processing cost', () => {
     expect(saleNet(355) - organizerShareOfRefund({ ...shared, ...cost })).toBe(-236);
   });
 
+  it('a fee larger than the ticket comes back whole, outside the clamp: exactly minus the cost', () => {
+    // Rs 4 ticket, ORGANIZER_PAYS, Rs 5.18 fee, actual cost Rs 2.36.
+    const share = organizerShareOfRefund({
+      currency: 'INR',
+      amountMinor: 400,
+      taxAddedMinor: 0,
+      organizerFeeReturnedMinor: 518,
+      organizerCostMinor: 236,
+    });
+    expect(share).toBe(400 - 518 + 236);
+    expect(400 - 518 - share).toBe(-236);
+  });
+
   it('a buyer refund (no cost) is exactly what it was', () => {
     expect(organizerShareOfRefund({ currency: 'INR', amountMinor: 10_000, taxAddedMinor: 0 })).toBe(
       10_000,

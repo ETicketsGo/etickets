@@ -635,6 +635,30 @@ ALERTS.push(
     null,
     'PRODUCTION',
   ],
+  [
+    'CANCELLATION-COST-PENDING',
+    {
+      kind: 'CANCELLATION_COST_PENDING',
+      key: 'cmcost0000000000000000001',
+      summary: "A cancellation processing cost has waited 26 h for the provider's fee",
+      facts: {
+        costId: 'cmcost0000000000000000001',
+        bookingId: 'cmbook0000000000000000001',
+        refundId: 'cmrefd0000000000000000001',
+        organizationId: 'cmorg00000000000000000001',
+        provider: 'razorpay',
+        currency: 'INR',
+        attempts: 7,
+        reason: 'Razorpay has two captured payments on this order; a person must decide.',
+        effect: 'The booking is held out of payouts until the cost is known, entered or waived.',
+      },
+      where:
+        'Admin API POST /admin/payments/cancellation-costs/:id/resolve (FINANCE_RESOLVE, recent ' +
+        "MFA): enter the provider dashboard's fee with its reference, or waive it.",
+    },
+    null,
+    'PRODUCTION',
+  ],
 );
 const covered = new Set(ALERTS.map(([, a]) => a.kind));
 const missing = (Object.keys(OPS_ALERT_COPY) as OpsAlertKind[]).filter((k) => !covered.has(k));

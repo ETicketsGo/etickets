@@ -139,7 +139,10 @@ export interface CurrencySettlementInput {
  * `organizerFeeReturnedMinor` comes off too: on an organizer cancellation the platform gives up
  * its fee in every fee mode, and the part the ORGANIZER paid (`organizerFeeMinor`, taken off their
  * revenue at settlement) goes back to them with the refund. Without it an organizer in
- * ORGANIZER_PAYS would be down the platform fee on a show they refunded in full.
+ * ORGANIZER_PAYS would be down the platform fee on a show they refunded in full. It is taken
+ * OUTSIDE the clamp, like the cost: a fee larger than the ticket (a Rs 4 ticket with a Rs 5.18
+ * fee) must still come back whole, so the share can go below zero - a credit for the fee - and
+ * the organizer nets exactly minus the cost in every case.
  *
  * `organizerCostMinor` is then ADDED, outside the clamp. When the organizer cancels, the buyer gets
  * every fee back and the platform gives up its own booking fee, but the payment provider keeps its
@@ -153,13 +156,9 @@ export interface CurrencySettlementInput {
  */
 export function organizerShareOfRefund(row: SettlementRefundRow): number {
   return (
-    Math.max(
-      0,
-      row.amountMinor -
-        (row.taxAddedMinor ?? 0) -
-        (row.platformFeeRefundedMinor ?? 0) -
-        (row.organizerFeeReturnedMinor ?? 0),
-    ) + Math.max(0, row.organizerCostMinor ?? 0)
+    Math.max(0, row.amountMinor - (row.taxAddedMinor ?? 0) - (row.platformFeeRefundedMinor ?? 0)) -
+    Math.max(0, row.organizerFeeReturnedMinor ?? 0) +
+    Math.max(0, row.organizerCostMinor ?? 0)
   );
 }
 

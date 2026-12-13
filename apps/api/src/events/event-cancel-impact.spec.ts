@@ -1,5 +1,5 @@
 import { showZone } from '../refunds/cash-returns.service';
-import { cancelImpact, totalsByCurrency } from './event-cancel-impact';
+import { cancelImpact, organizerFeeStillBack, totalsByCurrency } from './event-cancel-impact';
 
 const b = (over: Partial<Parameters<typeof cancelImpact>[1][number]> = {}) => ({
   paymentMethod: 'ONLINE',
@@ -134,6 +134,25 @@ describe('what cancelling costs the organizer in payment processing', () => {
       organizerFeesBack: [{ currency: 'INR', amountMinor: 1065 }],
       partlyRefunded: 0,
     });
+  });
+
+  it('a partly refunded booking: only the pro-rata fee still to come back, as RefundsService returns it', () => {
+    // Three Rs 1,000 tickets, Rs 105 organizer fee. The buyer handed one back (fee kept).
+    const partly = b({
+      refundCount: 1,
+      organizerFeeMinor: 10_500,
+      ticketsMinor: 300_000,
+      buyerRefundedTicketsMinor: 100_000,
+      processingFeeMinor: 236,
+    });
+    expect(organizerFeeStillBack(partly)).toBe(7_000);
+    // An earlier cancellation pass already returned a third: only the next third is left.
+    expect(organizerFeeStillBack({ ...partly, organizerFeeReturnedMinor: 3_500 })).toBe(3_500);
+    // Everything already back: nothing more, never negative.
+    expect(organizerFeeStillBack({ ...partly, organizerFeeReturnedMinor: 7_000 })).toBe(0);
+    expect(cancelImpact(1, [partly]).processingCost.organizerFeesBack).toEqual([
+      { currency: 'INR', amountMinor: 7_000 },
+    ]);
   });
 
   it('counts a partly refunded booking and calls the figures an estimate', () => {

@@ -378,8 +378,8 @@ export class AnalyticsService {
              SUM(x.processing)::bigint AS processing
       FROM (
         SELECT b."currency" AS currency,
-               GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor" - r."organizerFeeReturnedMinor") AS sales,
-               r."amountMinor" - GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor" - r."organizerFeeReturnedMinor") AS outside,
+               (GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") - r."organizerFeeReturnedMinor") AS sales,
+               r."amountMinor" - (GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") - r."organizerFeeReturnedMinor") AS outside,
                0 AS cashback,
                GREATEST(0, COALESCE(c."amountMinor", 0)) AS processing
         FROM "Refund" r

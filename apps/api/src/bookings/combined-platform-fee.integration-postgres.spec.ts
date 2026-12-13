@@ -508,6 +508,49 @@ describe('integration-real-postgres: COMBINED platform fee on the booking path',
         ),
       ).toBe(Math.round((row.organizerFeeMinor * 2) / 3));
 
+      /*
+        Two organizer-cancellation refunds on one booking, after a buyer's own refund: the
+        cumulative pro-rata return is never exceeded or doubled. Ticket 1 the buyer handed back
+        (fee kept); ticket 2 an earlier cancellation pass already returned (a third of the fee);
+        the cancellation now covers ticket 3 and must return only the next third.
+      */
+      const twice = await book(input(absorb, [3]));
+      const tt = await confirmWithTickets(twice.id);
+      const trow = await db!.booking.findUniqueOrThrow({ where: { id: twice.id } });
+      const f = trow.organizerFeeMinor;
+      await refunds.requestAsGuest({
+        bookingId: twice.id,
+        reason: 'Cannot attend with the third person',
+        ticketIds: [tt[0]],
+      } as never);
+      await db!.refund.create({
+        data: {
+          bookingId: twice.id,
+          organizationId: trow.organizationId,
+          amountMinor: RS(1_000),
+          status: 'COMPLETED',
+          reason: 'earlier cancellation pass',
+          ticketIds: [tt[1]],
+          cancelledByOrganizer: true,
+          organizerFeeReturnedMinor: Math.round(f / 3),
+        },
+      });
+      const third = (await refunds.openForCancelledSession(
+        twice.id,
+        'Show cancelled by organizer',
+      )) as unknown as Row;
+      expect(third.organizerFeeReturnedMinor).toBe(Math.round((2 * f) / 3) - Math.round(f / 3));
+      const cancelRefunds = await db!.refund.findMany({
+        where: { bookingId: twice.id, cancelledByOrganizer: true },
+      });
+      // Two of three tickets cancelled: two thirds of the fee in all, never the whole fee.
+      expect(
+        cancelRefunds.reduce(
+          (t: number, r: { organizerFeeReturnedMinor: number }) => t + r.organizerFeeReturnedMinor,
+          0,
+        ),
+      ).toBe(Math.round((2 * f) / 3));
+
       // SHARED, cancelled whole: the organizer's half comes back in full, the buyer's half is
       // the platform fee returned to the buyer.
       const shared = await event(o, [RS(1_000)], { feeMode: 'SHARED' });
