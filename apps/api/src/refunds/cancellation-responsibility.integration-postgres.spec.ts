@@ -763,6 +763,31 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
         reason: 'Actually it went ahead',
       }),
     ).rejects.toMatchObject({ status: 409 });
+    // Not held again, but with another fault or another bearer: refused, never silently dropped.
+    await expect(
+      eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+        outcome: 'NOT_HELD',
+        responsibility: 'ADMIN_PLATFORM_FAULT',
+        reason: 'It was our outage after all',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, future.sessionId, {
+        outcome: 'NOT_HELD',
+        responsibility: 'ADMIN_OTHER',
+        costBearer: 'PLATFORM',
+        reason: 'The venue closed for repairs',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const kept = await db!.eventSession.findMany({
+      where: { id: { in: [past.sessionId, future.sessionId] } },
+      orderBy: { startsAt: 'asc' },
+      select: { cancellationResponsibility: true, cancellationCostBearer: true },
+    });
+    expect(kept).toEqual([
+      { cancellationResponsibility: 'ADMIN_ORGANIZER_FAULT', cancellationCostBearer: 'ORGANIZER' },
+      { cancellationResponsibility: 'ADMIN_OTHER', cancellationCostBearer: 'ORGANIZER' },
+    ]);
     expect(await refundsOf([...past.bookings, ...future.bookings])).toHaveLength(2);
     expect(told).toHaveLength(2);
     expect(

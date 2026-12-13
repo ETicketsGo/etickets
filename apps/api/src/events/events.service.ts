@@ -2814,6 +2814,31 @@ export class EventsService {
           { outcome: decidedAlready },
         );
       }
+      if (input.outcome === 'NOT_HELD') {
+        /*
+          Same answer, but who bears the fee was decided with it. A retry with that decision is a
+          no-op; any other is refused, not quietly dropped: the admin must see that the first
+          decision stands. A date cancelled before decisions were recorded has none to match.
+        */
+        const asked = adminDecision(input, admin.id);
+        if (
+          session.cancellationResponsibility !== asked.responsibility ||
+          session.cancellationCostBearer !== asked.costBearer
+        ) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            session.cancellationResponsibility
+              ? 'This date was already cancelled with a different decision about who bears the processing fee. It cannot be decided twice.'
+              : 'This date was cancelled before decisions about the processing fee were recorded. It cannot be decided now.',
+            HttpStatus.CONFLICT,
+            {
+              outcome: decidedAlready,
+              responsibility: session.cancellationResponsibility,
+              costBearer: session.cancellationCostBearer,
+            },
+          );
+        }
+      }
       return { sessionId, outcome: decidedAlready, changed: false };
     }
 
