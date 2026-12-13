@@ -67,6 +67,12 @@ struct EventDetailView: View {
                     .accessibilityIdentifier("event.share")
                 }
             }
+            // The website's heart: saved on this phone, signed in or not.
+            if let event = model?.state.value, container.features.savedEvents {
+                ToolbarItem(placement: .primaryAction) {
+                    SaveEventToolbarButton(eventId: event.id, title: event.title)
+                }
+            }
         }
         .task {
             if model == nil { model = EventDetailViewModel(slug: slug, catalog: container.catalog) }
@@ -80,12 +86,7 @@ struct EventDetailView: View {
         let zone = first?.timeZone ?? event.timeZone
         return ScrollView {
             VStack(alignment: .leading, spacing: ETGSpace.xl) {
-                ArtworkView(
-                    url: event.imageURL(for: .banner, base: container.configuration.apiBaseURL),
-                    title: event.title,
-                    category: event.category)
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
+                EventGallery(event: event, base: container.configuration.apiBaseURL)
 
                 header(event)
 
@@ -239,17 +240,20 @@ struct EventDetailView: View {
     private func organizer(_ event: EventDetail) -> some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
             Text("ORGANIZER").font(ETGFont.eyebrow).tracking(1).foregroundStyle(ETGColor.muted)
-            HStack(spacing: ETGSpace.md) {
-                Text(Self.initials(event.organizer.name))
-                    .font(ETGFont.text(13, .semibold, relativeTo: .footnote))
-                    .foregroundStyle(ETGColor.inkSecondary)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(ETGColor.sunken))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(event.organizer.name).font(ETGFont.card).foregroundStyle(ETGColor.ink)
-                    if event.organizer.verified == true { VerifiedOrganizerBadge() }
+            // The name opens their profile (organizers/[id]); Follow sits beside it.
+            AdaptiveStack(spacing: ETGSpace.md) {
+                if container.features.organizerProfiles {
+                    NavigationLink(value: Route.organizer(id: event.organizer.id)) {
+                        organizerIdentity(event.organizer, chevron: true)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Opens the organizer's page")
+                    .accessibilityIdentifier("event.organizer")
+                } else {
+                    organizerIdentity(event.organizer, chevron: false)
                 }
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                FollowButton(organizationId: event.organizer.id, organizationName: event.organizer.name, source: .eventPage)
             }
             if let seller = event.organizer.seller {
                 Text("Sold by \(seller.line)").font(ETGFont.caption).foregroundStyle(ETGColor.muted)
@@ -262,6 +266,25 @@ struct EventDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func organizerIdentity(_ organizer: EventDetail.Organizer, chevron: Bool) -> some View {
+        HStack(spacing: ETGSpace.md) {
+            OrganizerLogo(name: organizer.name, logoPath: organizer.logoUrl, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(organizer.name).font(ETGFont.card).foregroundStyle(ETGColor.ink)
+                        .multilineTextAlignment(.leading)
+                    if chevron {
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            .foregroundStyle(ETGColor.muted).accessibilityHidden(true)
+                    }
+                }
+                if organizer.verified == true { VerifiedOrganizerBadge() }
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     /// The website's sticky bar: the price on the left, Book tickets on the right.

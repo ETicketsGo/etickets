@@ -21,6 +21,12 @@ enum Route: Hashable {
     /// Profile > Notifications: push (when this build has it) and texts about bookings.
     case notifications
     case selectTickets(EventDetail, sessionId: String?)
+    /// An organizer's public profile (GET /public/organizers/:id).
+    case organizer(id: String)
+    /// Account > Saved events (kept on this device, as on the website).
+    case savedEvents
+    /// Account > Following (the account's follows, GET /me/following).
+    case following
 }
 
 /// Cross-tab navigation: switching tabs, and opening Explore with a category chosen on Home.
@@ -47,6 +53,8 @@ final class AppRouter {
         }
         // `-ETGBookings` opens booking history; `-ETGTicket <id>` opens a MOCK fixture ticket.
         if arguments.contains("-ETGBookings") { paths[selectedTab] = [.bookings] }
+        // `-ETGOrganizer <id>` opens an organizer's profile.
+        if let id = Self.value(after: "-ETGOrganizer", in: arguments) { paths[selectedTab] = [.organizer(id: id)] }
         if let id = Self.value(after: "-ETGTicket", in: arguments),
            let ticket = (try? FixtureStore().load("tickets", as: [Ticket].self))?.first(where: { $0.id == id }) {
             paths[selectedTab] = [.ticket(ticket)]
@@ -116,8 +124,13 @@ struct RootTabView: View {
         .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView().font(ETGFont.body) }
         .onChange(of: container.auth.state) { _, state in
             // A signed-out phone keeps no record of anyone's checkout.
-            if state == .signedOut { container.pendingCheckout.clear() }
+            if state == .signedOut {
+                container.pendingCheckout.clear()
+                // Follows are the account's: a signed-out phone knows none.
+                container.follows.reset()
+            }
         }
+        .task { await container.features.load(from: container.engagement) }
         .task {
             await container.auth.start()
             if container.auth.user != nil { await container.push.resume() }
@@ -156,6 +169,9 @@ struct RouteDestination: View {
         case let .booking(booking): BookingDetailView(booking: booking)
         case .notifications: NotificationSettingsView()
         case let .selectTickets(event, sessionId): TicketSelectionView(event: event, preselectedSessionId: sessionId)
+        case let .organizer(id): OrganizerView(organizationId: id)
+        case .savedEvents: SavedEventsView()
+        case .following: FollowingView()
         }
     }
 }
