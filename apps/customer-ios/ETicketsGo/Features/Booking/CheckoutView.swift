@@ -39,6 +39,8 @@ final class CheckoutViewModel {
     /// Razorpay Checkout said the buyer paid. Not a confirmation — it only changes what an ended
     /// booking says: never "nothing was charged" to somebody whose payment app says they paid.
     private(set) var providerReportedPayment = false
+    /// The server's booking once it is CONFIRMED: what "Add to Calendar" is made from.
+    private(set) var confirmedBooking: Booking?
 
     private let repository: any BookingRepository
     private let environment: AppEnvironment
@@ -66,6 +68,12 @@ final class CheckoutViewModel {
         self.nativeCheckout = nativeCheckout
         self.razorpay = razorpay
         if created.status == "CONFIRMED" { phase = .confirmed(reference: nil) }
+    }
+
+    /// A booking that was confirmed on creation (free) has not been read back yet.
+    func loadConfirmedBooking() async {
+        guard case .confirmed = phase, confirmedBooking == nil else { return }
+        confirmedBooking = try? await repository.booking(id: bookingId)
     }
 
     func remaining(at now: Date) -> TimeInterval? {
@@ -172,7 +180,7 @@ final class CheckoutViewModel {
             holdExpiresAt = booking.holdExpiresAt
             latePayment = booking.latePayment
             switch booking.status {
-            case "CONFIRMED": phase = .confirmed(reference: booking.reference); onFinal(); return true
+            case "CONFIRMED": confirmedBooking = booking; phase = .confirmed(reference: booking.reference); onFinal(); return true
             case "EXPIRED": phase = .expired; onFinal(); return true
             case "CANCELLED": phase = .cancelled; onFinal(); return true
             default: return false
@@ -345,6 +353,7 @@ struct CheckoutView: View {
         case let .confirmed(reference):
             StatusCard(symbol: "checkmark.seal.fill", title: "You're going!",
                        message: reference.map { "Booking \($0). Your tickets are in My Tickets." } ?? "Your tickets are in My Tickets.", tint: ETGColor.success)
+                .task { await model.loadConfirmedBooking() }
         case .expired, .cancelled:
             if let late = model.latePayment {
                 // The server's account of money that arrived after the booking ended.
@@ -403,6 +412,10 @@ struct CheckoutView: View {
                 .font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
             case .confirmed:
                 Button("View my tickets") { close() }.buttonStyle(.etgPrimary).accessibilityIdentifier("checkout.viewTickets")
+                if let booking = model.confirmedBooking,
+                   CalendarEntry.isWorthAdding(start: booking.eventSession.startsAt, end: nil) {
+                    AddToCalendarButton(entry: .booking(booking, webHost: container.configuration.webHost))
+                }
             case .expired, .cancelled, .unsupported:
                 if model.providerReportedPayment, model.latePayment == nil {
                     Button("Check again") { Task { await model.refresh() } }.buttonStyle(.etgPrimary)

@@ -239,6 +239,10 @@ struct BookingDetailView: View {
                         Text("Reference \(reference)").font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.inkSecondary)
                             .textSelection(.enabled)
                     }
+                    if Self.offersCalendar(booking) {
+                        AddToCalendarButton(entry: .booking(booking, webHost: container.configuration.webHost))
+                            .padding(.top, ETGSpace.sm)
+                    }
                 }
 
                 VStack(spacing: ETGSpace.sm) {
@@ -296,6 +300,11 @@ struct BookingDetailView: View {
             .environment(container)
             .environment(router)
         }
+    }
+
+    /// A confirmed booking for a show that hasn't ended, as the website's confirmation offers it.
+    static func offersCalendar(_ booking: Booking, now: Date = .now) -> Bool {
+        booking.status.uppercased() == "CONFIRMED" && CalendarEntry.isWorthAdding(start: booking.eventSession.startsAt, end: nil, now: now)
     }
 
     /// An interrupted checkout: still pending and the server's hold has time left.

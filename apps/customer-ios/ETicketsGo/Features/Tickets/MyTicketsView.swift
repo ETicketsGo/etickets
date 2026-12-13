@@ -57,7 +57,9 @@ final class MyTicketsViewModel {
 
 struct MyTicketsView: View {
     @Environment(AppContainer.self) private var container
+    @Environment(AppRouter.self) private var router
     @State private var model: MyTicketsViewModel?
+    @State private var claiming = false
 
     var body: some View {
         ScrollView {
@@ -82,9 +84,19 @@ struct MyTicketsView: View {
         }
         .etgScreenBackground()
         .navigationTitle("My Tickets")
+        .toolbar {
+            if container.auth.user != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { claiming = true } label: { Label("Claim a ticket", systemImage: "gift") }
+                        .accessibilityIdentifier("tickets.claim")
+                }
+            }
+        }
+        .sheet(isPresented: $claiming) { ClaimTicketView(link: nil).font(ETGFont.body) }
         .refreshable { await reload() }
-        // Reload whenever who is signed in changes: sign-in, sign-out, or an expired session.
-        .task(id: container.auth.sessionKey) {
+        // Reload whenever who is signed in changes (sign-in, sign-out, an expired session) and
+        // after a ticket is claimed.
+        .task(id: "\(container.auth.sessionKey)#\(router.walletRevision)") {
             if model == nil { model = MyTicketsViewModel(repository: container.tickets, offline: container.offlineTickets) }
             guard container.auth.state != .restoring else { return }
             await reload()
@@ -227,6 +239,7 @@ final class TicketDetailViewModel {
 struct TicketDetailView: View {
     @Environment(AppContainer.self) private var container
     @State private var model: TicketDetailViewModel?
+    @State private var sending: SendTicketModel?
     private let initial: Ticket
 
     init(ticket: Ticket) { initial = ticket }
@@ -263,6 +276,14 @@ struct TicketDetailView: View {
                 }
                 .padding(ETGSpace.lg)
                 .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+
+                TicketHolderSection(ticket: ticket, isSavedCopy: model?.isSavedCopy == true) {
+                    sending = SendTicketModel(ticket: ticket, repository: container.transfers, webHost: container.configuration.webHost)
+                }
+
+                if Self.offersCalendar(ticket) {
+                    AddToCalendarButton(entry: .ticket(ticket, webHost: container.configuration.webHost))
+                }
             }
             .padding(ETGSpace.gutter)
         }
@@ -273,6 +294,15 @@ struct TicketDetailView: View {
             if model == nil { model = TicketDetailViewModel(ticket: initial, repository: container.tickets) }
             await model?.refresh()
         }
+        .sheet(item: $sending, onDismiss: { Task { await model?.refresh() } }) { send in
+            SendTicketSheet(model: send).font(ETGFont.body)
+        }
+    }
+
+    /// A ticket that can still get somebody in, to a show that hasn't ended.
+    nonisolated static func offersCalendar(_ ticket: Ticket, now: Date = .now) -> Bool {
+        guard ["ACTIVE", "CHECKED_IN"].contains(ticket.status.uppercased()), ticket.isPresentable else { return false }
+        return CalendarEntry.isWorthAdding(start: ticket.startsAt, end: ticket.endsAt, now: now)
     }
 
     private func detail(_ label: String, _ value: String) -> some View {

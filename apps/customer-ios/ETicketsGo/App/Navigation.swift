@@ -34,6 +34,10 @@ final class AppRouter {
     var pendingExploreCategory: String?
     /// A payment-return link the app was opened with. Only ever triggers a status check.
     var paymentReturn: PaymentReturn?
+    /// A ticket someone sent (an /invite/ or /share/ link the app was opened with).
+    var pendingClaim: ClaimLink?
+    /// Bumped when the wallet changed elsewhere (a claimed ticket), so My Tickets reloads.
+    var walletRevision = 0
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         #if DEBUG
@@ -114,6 +118,7 @@ struct RootTabView: View {
             Text(container.auth.signInNotice ?? "")
         }
         .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView().font(ETGFont.body) }
+        .sheet(item: $router.pendingClaim) { link in ClaimTicketView(link: link).font(ETGFont.body) }
         .onChange(of: container.auth.state) { _, state in
             // A signed-out phone keeps no record of anyone's checkout.
             if state == .signedOut { container.pendingCheckout.clear() }
