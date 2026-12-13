@@ -26,6 +26,15 @@ final class SignInViewModel {
         // Asked only for a +1 number; a tick does not survive a change to another country.
         didSet { if !SmsConsent.applies(toPhone: phone) { smsConsent = false } }
     }
+    /// The country the number belongs to; the person types only the local part. Defaults to
+    /// the iPhone's region (a US phone starts on +1), never to anything about payment.
+    var phoneCountry: PhoneCountry = .defaultForDevice() {
+        didSet { phone = phoneCountry.e164(localNumber) }
+    }
+    /// What is typed in the number field. A full "+…" number is kept as typed.
+    var localNumber = "" {
+        didSet { phone = phoneCountry.e164(localNumber) }
+    }
     var code = ""
     /// The text-message agreement. OFF until the person ticks it, and never inferred from the
     /// number (see `SmsConsent`).
@@ -124,6 +133,39 @@ final class SignInViewModel {
     }
 }
 
+/// The countries phone sign-in serves (GET /capabilities `phoneSignInCountries`: IN, US, CA).
+enum PhoneCountry: String, CaseIterable, Identifiable, Sendable {
+    case us = "US", india = "IN", canada = "CA"
+
+    var id: String { rawValue }
+    var dialCode: String { self == .india ? "+91" : "+1" }
+    var name: String {
+        switch self {
+        case .us: "United States"
+        case .india: "India"
+        case .canada: "Canada"
+        }
+    }
+    var label: String { "\(name) \(dialCode)" }
+    var example: String { self == .india ? "98765 43210" : "201 555 0123" }
+
+    /// "+1" + digits, or the typed value when it already starts with "+".
+    func e164(_ typed: String) -> String {
+        let trimmed = typed.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("+") { return trimmed }
+        let digits = trimmed.filter(\.isNumber)
+        return digits.isEmpty ? "" : dialCode + digits
+    }
+
+    static func defaultForDevice(_ region: String? = Locale.current.region?.identifier) -> PhoneCountry {
+        switch region {
+        case "IN": .india
+        case "CA": .canada
+        default: .us
+        }
+    }
+}
+
 struct SignInView: View {
     @Environment(AppContainer.self) private var container
     @Environment(\.dismiss) private var dismiss
@@ -169,13 +211,6 @@ struct SignInView: View {
         @Bindable var model = model
         return Form {
             Section {
-                // As the website's sign-in card: the title in the display face, then the method.
-                Text(title)
-                    .font(ETGFont.title)
-                    .foregroundStyle(ETGColor.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, ETGSpace.sm)
-                    .accessibilityAddTraits(.isHeader)
                 Picker("Sign in with", selection: $model.method) {
                     ForEach(SignInViewModel.Method.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -302,12 +337,24 @@ struct SignInView: View {
                         .focused($focus, equals: .name)
                 }
             }
+            Picker("Country", selection: $model.phoneCountry) {
+                ForEach(PhoneCountry.allCases) { Text($0.label).tag($0) }
+            }
+            .disabled(model.codeSent)
+            .accessibilityIdentifier("signIn.country")
             field("Mobile number", error: model.error(for: "phone")) {
-                TextField("Mobile number", text: $model.phone, prompt: Text(verbatim: "+91 98765 43210").foregroundStyle(ETGColor.muted))
-                    .textContentType(.telephoneNumber)
-                    .keyboardType(.phonePad)
-                    .disabled(model.codeSent)
-                    .focused($focus, equals: .phone)
+                HStack(spacing: ETGSpace.sm) {
+                    Text(model.phoneCountry.dialCode)
+                        .foregroundStyle(ETGColor.inkSecondary)
+                        .monospacedDigit()
+                    TextField("Mobile number", text: $model.localNumber,
+                              prompt: Text(verbatim: model.phoneCountry.example).foregroundStyle(ETGColor.muted))
+                        .textContentType(.telephoneNumber)
+                        .keyboardType(.phonePad)
+                        .disabled(model.codeSent)
+                        .focused($focus, equals: .phone)
+                        .accessibilityIdentifier("signIn.phone")
+                }
             }
             if model.codeSent {
                 field("6-digit code", error: model.error(for: "code")) {
@@ -323,7 +370,7 @@ struct SignInView: View {
         } footer: {
             Text(model.codeSent
                  ? "We sent a code to \(model.phone). It can take a minute to arrive."
-                 : "Include your country code. We'll text you a sign-in code; standard rates may apply.")
+                 : "We'll text you a sign-in code; standard rates may apply.")
         }
         if model.asksSmsConsent && !model.codeSent {
             smsConsentSection(model)

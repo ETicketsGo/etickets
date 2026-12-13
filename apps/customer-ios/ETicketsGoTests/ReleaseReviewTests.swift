@@ -345,3 +345,24 @@ struct ReleasePaymentSafetyTests {
     }
 }
 
+
+@Suite("Phone sign-in country")
+@MainActor
+struct PhoneCountryTests {
+    @Test("The chosen country's code is added to the local number; a typed +number is kept")
+    func e164() {
+        #expect(PhoneCountry.us.e164("201 555 0123") == "+12015550123")
+        #expect(PhoneCountry.india.e164("98765 43210") == "+919876543210")
+        #expect(PhoneCountry.canada.e164("(416) 555-0199") == "+14165550199")
+        #expect(PhoneCountry.us.e164("+919876543210") == "+919876543210")
+        #expect(PhoneCountry.us.e164("") == "")
+    }
+
+    @Test("The default follows the iPhone's region: US, India and Canada phones start on their own code")
+    func defaults() {
+        #expect(PhoneCountry.defaultForDevice("US") == .us)
+        #expect(PhoneCountry.defaultForDevice("IN") == .india)
+        #expect(PhoneCountry.defaultForDevice("CA") == .canada)
+        #expect(PhoneCountry.defaultForDevice(nil) == .us)
+    }
+}
