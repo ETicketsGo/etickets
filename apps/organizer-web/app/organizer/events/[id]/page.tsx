@@ -7,10 +7,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import {
   api,
-  Button,
   ButtonLink,
   Card,
-  Dialog,
   Skeleton,
   SkeletonCard,
   ErrorState,
@@ -31,6 +29,7 @@ import {
 import { TicketPricesSection } from '@/components/events/ticket-prices-section';
 import { ManageTiles, OverviewLead } from '@/components/events/overview-lead';
 import { CancelEventDialog } from '@/components/events/cancel-event-dialog';
+import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
 import { CancelEventResultDialog } from '@/components/events/cancel-event-result-dialog';
 import { timeAtVenue } from '@/components/events/event-list-model';
 import { useEventSaleState } from '@/components/events/event-header';
@@ -145,9 +144,9 @@ export default function EventOverview() {
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation({
-    mutationFn: () => api.events.remove(id),
-    onSuccess: () => {
-      toast.push('Event deleted.', 'success');
+    mutationFn: (reason: string) => api.events.remove(id, reason),
+    onSuccess: (result) => {
+      toast.push(deleteOutcomeMessage(result), 'success');
       qc.invalidateQueries({ queryKey: ['events'] });
       router.push('/organizer/events');
     },
@@ -200,6 +199,25 @@ export default function EventOverview() {
           Edit event
         </ButtonLink>
       </div>
+
+      {/*
+        Archived: what the organizer sees if they open the event's link after deleting it. It is
+        not in their list any more; this says why the page still exists and what it means.
+      */}
+      {event.status === 'ARCHIVED' ? (
+        <div
+          role="status"
+          className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-4 text-brand-control"
+        >
+          <p className="font-medium text-text-primary">This event is archived</p>
+          <p className="mt-1 text-text-secondary">
+            You deleted it
+            {event.archivedAt ? ` on ${timeAtVenue(event.archivedAt, event.venue)}` : ''}. Buyers
+            cannot find it or buy tickets, and it is not in your event list. ETicketsGo keeps its
+            record. To list it again, duplicate it as a new draft, or contact support.
+          </p>
+        </div>
+      ) : null}
 
       <OverviewLead
         event={event}
@@ -316,36 +334,20 @@ export default function EventOverview() {
         onClose={() => setCancelResult(null)}
       />
 
-      <Dialog
+      {/*
+        The EVENT's own organization, not the switcher's: an organizer reaches this page by link
+        as well as by browsing, so naming the active organization could state something false
+        about what is being deleted.
+      */}
+      <DeleteEventDialog
         open={confirmDelete}
+        title={event.title}
+        removal={event.removal}
+        owningOrg={owningOrg}
+        busy={remove.isPending}
         onClose={() => setConfirmDelete(false)}
-        title="Delete this event?"
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => setConfirmDelete(false)}
-              disabled={remove.isPending}
-            >
-              Cancel
-            </Button>
-            <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>
-              Delete event
-            </Button>
-          </>
-        }
-      >
-        <p>
-          <span className="font-medium text-text-primary">{event.title}</span>
-          {/*
-            The EVENT's own organization, not the switcher's: an organizer reaches this page by
-            link as well as by browsing, so naming the active organization could state something
-            false about what is being deleted.
-          */}
-          {owningOrg ? <> in {owningOrg}</> : null} will be deleted, with its sessions, ticket types
-          and images. This cannot be undone.
-        </p>
-      </Dialog>
+        onConfirm={(reason) => remove.mutate(reason)}
+      />
     </div>
   );
 }

@@ -100,6 +100,8 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   [NotificationType.ORGANIZATION_APPROVED]: 'TRANSACTIONAL',
   [NotificationType.ORGANIZATION_REJECTED]: 'TRANSACTIONAL',
   [NotificationType.EVENT_SUBMITTED]: 'TRANSACTIONAL',
+  // A queue item for the platform team: an event they reviewed was cancelled, archived, paused or moved.
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: 'TRANSACTIONAL',
   [NotificationType.EVENT_APPROVED]: 'TRANSACTIONAL',
   // Their own listing is losing them sales. Not marketing, and not optional.
   [NotificationType.EVENT_NOT_SELLABLE]: 'TRANSACTIONAL',
@@ -232,6 +234,7 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // ── The platform's own moderation queue ─────────────────────────────────────────
   [NotificationType.ORGANIZATION_REGISTERED]: 'ADMIN',
   [NotificationType.EVENT_SUBMITTED]: 'ADMIN',
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: 'ADMIN',
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: 'ADMIN',
   [NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL]: 'ADMIN',
   [NotificationType.FEE_SCHEDULE_DECIDED]: 'ADMIN',

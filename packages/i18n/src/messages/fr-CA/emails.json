@@ -129,6 +129,38 @@
     "subject": "« {event} » est en ligne mais ne peut pas être vendu",
     "body": "Les clients trouvent « {event} » et sont refusés au paiement. {reason} Ouvrez l'événement dans votre console organisateur pour corriger cela."
   },
+  "EVENT_LIFECYCLE_CHANGED": {
+    "subject_CANCELLED": "Événement annulé par l'organisateur : {event}",
+    "subject_SHOW_CANCELLED": "Représentation annulée par l'organisateur : {event}",
+    "subject_RESCHEDULED": "Représentation déplacée par l'organisateur : {event}",
+    "subject_ARCHIVED": "Événement supprimé par l'organisateur et archivé : {event}",
+    "subject_PAUSED": "Vente de billets suspendue par l'organisateur : {event}",
+    "body_CANCELLED": "{actor} chez {organization} a annulé « {event} ». Statut : {from} à {to}.{reason}",
+    "body_SHOW_CANCELLED": "{actor} chez {organization} a annulé la représentation de « {event} » du {when}.{reason}",
+    "body_RESCHEDULED": "{actor} chez {organization} a déplacé une représentation de « {event} » du {was} au {now}.",
+    "body_ARCHIVED": "{actor} chez {organization} a supprimé « {event} ». L'événement a plutôt été archivé : sa fiche et son historique restent dans la console d'administration. Statut : {from} à {to}.{reason}",
+    "body_PAUSED": "{actor} chez {organization} a suspendu la vente de billets pour « {event} ». Statut : {from} à {to}. Personne ne peut acheter avant la reprise.",
+    "actor": "{name} ({role})",
+    "moreDates": "{first}, et {count, plural, one {# autre date} other {# autres dates}}",
+    "noDates": "Aucune date restante",
+    "status": {
+      "DRAFT": "Brouillon",
+      "UNDER_REVIEW": "En révision",
+      "PUBLISHED": "Publié",
+      "PAUSED": "En pause",
+      "SOLD_OUT": "Complet",
+      "CANCELLED": "Annulé",
+      "COMPLETED": "Terminé",
+      "ARCHIVED": "Archivé"
+    },
+    "role": {
+      "ORGANIZER_OWNER": "propriétaire de l'organisation",
+      "ORGANIZER_MANAGER": "gestionnaire de l'organisation",
+      "CHECKIN_STAFF": "personnel d'accueil",
+      "ADMIN": "administrateur de la plateforme",
+      "SUPER_ADMIN": "super-administrateur de la plateforme"
+    }
+  },
   "EVENT_PAUSED_BY_ADMIN": {
     "subject": "ETicketsGo a suspendu la vente de « {event} »",
     "body": "ETicketsGo a suspendu « {event} » : les billets ne sont plus en vente.{reason} Les billets déjà vendus restent valides. Corrigez ce que la raison indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette suspension."
@@ -390,7 +422,12 @@
     "dispute": "Contestation",
     "detail": "Détail",
     "settlementAmount": "Montant du règlement",
-    "outcome": "Résultat"
+    "outcome": "Résultat",
+    "schedule": "Horaire",
+    "statusChange": "Statut",
+    "actedBy": "Fait par",
+    "actedAt": "Fait le",
+    "show": "Représentation"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -402,7 +439,8 @@
     "openInvitation": "Ouvrir l'invitation",
     "openLink": "Ouvrir ETicketsGo",
     "openSupportItem": "Ouvrir dans la console d'administration",
-    "reviewChanges": "Examiner les modifications"
+    "reviewChanges": "Examiner les modifications",
+    "openAdminEvent": "Ouvrir l'événement"
   },
   "layout": {
     "whyTransactional": "Vous recevez ce courriel en raison d'une réservation ou d'une action sur votre compte ETicketsGo.",
@@ -506,7 +544,14 @@
     "SETTLEMENT_RELEASED": "Un versement pour vos ventes de billets a été libéré vers votre compte bancaire. Il peut falloir jusqu'à un jour ouvrable pour qu'il apparaisse dans votre compte. Ouvrez Versements pour voir chaque réservation qu'il couvre.",
     "TRANSFER_FAILED": "Un virement de règlement vers un organisateur n'a pas abouti. Ouvrez la console d'administration et vérifiez le règlement avant de faire quoi que ce soit d'autre.",
     "PAYMENT_DISPUTE_OPENED": "Un client a contesté un paiement par carte auprès de sa banque. Ouvrez le litige dans la console d'administration et examinez-le avant la date limite des preuves.",
-    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet."
+    "PAYMENT_DISPUTE_CLOSED": "Un litige sur un paiement par carte a été tranché. Consultez le résultat ci-dessous; la file des litiges dans la console d'administration contient le dossier complet.",
+    "EVENT_LIFECYCLE_CHANGED": {
+      "CANCELLED": "Un organisateur a annulé un événement révisé par votre équipe. Les acheteurs sont avisés et des remboursements sont ouverts pour les réservations payées.",
+      "SHOW_CANCELLED": "Un organisateur a annulé une représentation d'un événement révisé par votre équipe. Les acheteurs de cette représentation sont avisés.",
+      "RESCHEDULED": "Un organisateur a déplacé une représentation d'un événement révisé par votre équipe. Les détenteurs de billets sont avisés de la nouvelle heure.",
+      "ARCHIVED": "Un organisateur a supprimé un événement révisé par votre équipe. L'événement a été archivé plutôt que retiré : sa fiche et son historique restent dans la console d'administration.",
+      "PAUSED": "Un organisateur a suspendu la vente de billets d'un événement révisé par votre équipe. Personne ne peut acheter avant la reprise."
+    }
   },
   "campaign": {
     "why": "Vous recevez ce courriel parce que vous avez accepté de recevoir des nouvelles de {organizer} au sujet de {topic}.",

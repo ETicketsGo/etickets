@@ -504,6 +504,20 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     privacy: 'operational',
     status: 'live',
   },
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: {
+    audience: 'staff',
+    purpose:
+      'An organizer cancelled, archived (deleted), paused or rescheduled an event the platform team has seen, or cancelled one of its shows.',
+    trigger:
+      'Organizer cancels an event or a show, deletes a submitted event (archived), pauses sales, or moves a date. Never for a draft that was never submitted, and never for platform staff acting themselves.',
+    producer: 'notifications/producers/event-lifecycle-notices.service.ts',
+    recipients: 'Active admins, once per action (intent key per event, action and date).',
+    emailAddress: 'staff user.email',
+    required: ['action', 'eventTitle', 'organizationName', 'actorName', 'actorRole'],
+    importance: 'high',
+    privacy: 'operational',
+    status: 'live',
+  },
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: {
     audience: 'staff',
     purpose: 'A bank account needs a check before payouts.',

@@ -45,6 +45,7 @@ import {
   type ReviewDecisionInput,
 } from '@eticketsgo/validation';
 import { EventsService } from './events.service';
+import { EventHistoryService } from './event-history.service';
 import { PublicEventsService } from './public-events.service';
 import {
   EventImageService,
@@ -236,12 +237,30 @@ export class EventsController {
     return this.events.setSalesWindow(user, id, body);
   }
 
+  /*
+    "Delete" removes only a draft nobody else has seen. An event a reviewer has seen (submitted,
+    approved, published) is archived instead, with the reason given here, and the platform team
+    is told. `outcome` says which happened. The body is optional so an older console still works.
+  */
   @Delete(':id')
   @ApiOperation({
-    summary: 'Delete an event that has no bookings (with its sessions, tickets and images).',
+    summary:
+      'Delete a never-submitted draft with no bookings, or archive an event a reviewer has seen (outcome DELETED or ARCHIVED).',
   })
-  remove(@CurrentUser() user: RequestUser, @Param('id') id: string) {
-    return this.events.remove(user, id);
+  remove(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({ reason: z.string().trim().max(500).optional() })
+          .optional()
+          .default({}),
+      ),
+    )
+    body: { reason?: string },
+  ) {
+    return this.events.remove(user, id, body?.reason);
   }
 
   /*
@@ -638,7 +657,10 @@ export class PublicOrganizersController {
 @RequiresAdmin(AdminPermission.EVENT_REVIEW)
 @Controller('admin/events')
 export class AdminEventsController {
-  constructor(private readonly events: EventsService) {}
+  constructor(
+    private readonly events: EventsService,
+    private readonly history: EventHistoryService,
+  ) {}
 
   /*
     Search (title, organizer, city - in the DATABASE), status, market, organizer, city, a UTC
@@ -691,6 +713,18 @@ export class AdminEventsController {
   @ApiOperation({ summary: 'Ticket stock and sellability for one event (admin).' })
   overview(@Param('id') id: string) {
     return this.events.adminOverview(id);
+  }
+
+  /**
+   * The event's whole life, oldest first: its own audit rows and its dates', with who acted in
+   * what role. Answers for an archived or deleted event too (`event` is null once it is gone).
+   * Needs the audit log's capability on top of the class's EVENT_REVIEW.
+   */
+  @Get(':id/history')
+  @RequiresAdmin(AdminPermission.EVENT_REVIEW, AdminPermission.AUDIT_READ)
+  @ApiOperation({ summary: "An event's lifecycle history from the audit log (admin)." })
+  eventHistory(@Param('id') id: string) {
+    return this.history.history(id);
   }
 
   /**

@@ -193,6 +193,33 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       reason: 'The poster is not licensed to this organizer.',
       link: `${CONSOLE}/events`,
     },
+    /*
+      An organizer deleted an approved event and it was archived (the PROD case that started
+      this notice). Three dates, the first few listed, all at the venue's own time.
+    */
+    [NotificationType.EVENT_LIFECYCLE_CHANGED]: {
+      action: 'ARCHIVED',
+      eventId: 'cmeventexample',
+      eventTitle: m.eventTitle,
+      organizationId: 'cmorgexample',
+      organizationName: m.organizationName,
+      venueName: market === 'IN' ? 'Siddhartha Auditorium' : 'Egyptian Theatre',
+      previousStatus: 'PUBLISHED',
+      newStatus: 'ARCHIVED',
+      actorUserId: 'cmuserexample',
+      actorName: market === 'IN' ? 'Lakshmi Prasanna' : 'Dana Whitfield',
+      actorRole: 'ORGANIZER_OWNER',
+      reason: 'We moved the workshop to a new venue and will list it again there.',
+      occurredAt: market === 'IN' ? '2026-09-20T05:15:13.000Z' : '2026-09-20T15:15:13.000Z',
+      timeZone: m.timeZone,
+      schedule: [
+        { startsAt: m.startsAt, endsAt: m.startsAt },
+        { startsAt: '2026-10-06T13:30:00.000Z', endsAt: '2026-10-06T16:30:00.000Z' },
+      ],
+      sessionCount: 3,
+      link: `${ADMIN}/events/cmeventexample`,
+      organizationLink: `${ADMIN}/organizers/cmorgexample`,
+    },
     [NotificationType.EVENT_PAUSED_BY_ADMIN]: {
       eventId: 'cmeventexample',
       eventTitle: m.eventTitle,
@@ -477,6 +504,47 @@ export const STAGE_VARIANTS: [NotificationType, string, Payload][] = [
     'changes',
     { reviewKind: 'CHANGES', previousStatus: 'PUBLISHED' },
   ],
+  [
+    NotificationType.EVENT_LIFECYCLE_CHANGED,
+    'cancelled',
+    {
+      action: 'CANCELLED',
+      newStatus: 'CANCELLED',
+      reason: 'The lead performer is unwell.',
+      datesCancelled: 3,
+    },
+  ],
+  [
+    NotificationType.EVENT_LIFECYCLE_CHANGED,
+    'show-cancelled',
+    {
+      action: 'SHOW_CANCELLED',
+      newStatus: 'PUBLISHED',
+      reason: 'The hall is closed for repairs that evening.',
+      sessionId: 'cmsessionexample',
+      startsAt: '2026-10-06T13:30:00.000Z',
+    },
+  ],
+  [
+    NotificationType.EVENT_LIFECYCLE_CHANGED,
+    'rescheduled',
+    {
+      action: 'RESCHEDULED',
+      newStatus: 'PUBLISHED',
+      reason: '',
+      actorRole: 'ORGANIZER_MANAGER',
+      sessionId: 'cmsessionexample',
+      // A US show moved across the November clock change: EDT before, EST after.
+      timeZone: 'America/New_York',
+      previousStartsAt: '2026-10-31T23:00:00.000Z',
+      startsAt: '2026-11-07T23:00:00.000Z',
+    },
+  ],
+  [
+    NotificationType.EVENT_LIFECYCLE_CHANGED,
+    'paused',
+    { action: 'PAUSED', newStatus: 'PAUSED', reason: '', sessionCount: 1 },
+  ],
 ];
 
 /** Types whose email carries money or a time, so the US market matters for them. */
@@ -497,4 +565,5 @@ export const MONEY_OR_TIME_TYPES = new Set<NotificationType>([
   NotificationType.SETTLEMENT_RELEASED,
   NotificationType.FEE_SCHEDULE_AWAITING_APPROVAL,
   NotificationType.FEE_SCHEDULE_DECIDED,
+  NotificationType.EVENT_LIFECYCLE_CHANGED,
 ]);

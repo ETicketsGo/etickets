@@ -2442,8 +2442,16 @@ export const api = {
       }),
     update: (id: string, body: Partial<CreateEventBody>) =>
       request<OrgEventDetail>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-    /** Delete an event with no bookings. Refused (409) with the reason when it has any. */
-    remove: (id: string) => request<{ ok: boolean }>(`/events/${id}`, { method: 'DELETE' }),
+    /**
+     * "Delete" an event with no bookings: a draft nobody else has seen is deleted, anything a
+     * reviewer has seen is archived with `reason` (`outcome` says which). Refused (409) with the
+     * reason when it has bookings.
+     */
+    remove: (id: string, reason?: string) =>
+      request<EventRemoveResult>(`/events/${id}`, {
+        method: 'DELETE',
+        body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+      }),
     /**
      * Add one image after the event's existing ones (the first image is the cover). JPG, PNG or
      * WebP, at most 2 MB — resize before sending. Up to ten per event. With `idempotencyKey`
@@ -3595,6 +3603,12 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ decision, note, ...(revision ? { revision } : {}) }),
       }),
+    /**
+     * The event's whole life from the audit log, its dates included, oldest first. Needs
+     * EVENT_REVIEW and AUDIT_READ. Answers for archived and deleted events too.
+     */
+    eventHistory: (id: string) =>
+      request<EventHistory>(`/admin/events/${encodeURIComponent(id)}/history`),
     /** What changed since the event was last approved, and the revision a decision must name. */
     eventChanges: (id: string) =>
       request<EventReviewState>(`/admin/events/${encodeURIComponent(id)}/changes`),
@@ -6228,6 +6242,52 @@ export interface OrgEventRow {
   createdAt: string;
   venue: { name: string; city: string };
   _count: { sessions: number; bookings: number };
+  /**
+   * What "Delete" does to it: removes a draft nobody else has seen (DELETE), or archives an
+   * event a reviewer has seen (ARCHIVE). Archived events are not in the list.
+   */
+  removal?: EventRemovalMode;
+}
+/** See `OrgEventRow.removal`. */
+export type EventRemovalMode = 'DELETE' | 'ARCHIVE';
+/** What "Delete" did. `ARCHIVED`: kept for the platform team, hidden from buyers and the list. */
+export interface EventRemoveResult {
+  ok: boolean;
+  outcome: 'DELETED' | 'ARCHIVED';
+  eventId: string;
+}
+/** One audit row in an event's history, as the admin console reads it. */
+export interface EventHistoryEntry {
+  id: string;
+  action: string;
+  createdAt: string;
+  /** `Event`, or `EventSession` for something done to one of its dates. */
+  entityType: string;
+  entityId: string | null;
+  /** `role`: the organizer role in this organization, or ADMIN / SUPER_ADMIN for staff. */
+  actor: { email: string; fullName: string; role: string | null } | null;
+  /** For a row about one date: when that date starts now. */
+  session?: { startsAt: string } | null;
+  metadata?: Record<string, unknown> | null;
+}
+/** An event's whole life, oldest first. `event` is null once the event is deleted. */
+export interface EventHistory {
+  event: {
+    id: string;
+    title: string;
+    status: string;
+    organizationId: string;
+    archivedAt: string | null;
+    archivedByUserId: string | null;
+    archiveReason: string | null;
+  } | null;
+  eventId: string;
+  /** The event's title, or for a deleted one the title its audit rows recorded. */
+  title: string | null;
+  /** The venue's zone, to show a moved date's times at the venue. */
+  timeZone: string | null;
+  entries: EventHistoryEntry[];
+  truncated: boolean;
 }
 /** One session on the organizer calendar, with its event and venue. */
 export interface OrganizerCalendarSession {
@@ -6515,6 +6575,12 @@ export interface OrgEventDetail extends EventDetails {
   pausedByAdmin?: boolean;
   /** The platform team's reason for that pause, in their words. Null when not paused by them. */
   pausedByAdminReason?: string | null;
+  /** What "Delete" does; null once archived. See `OrgEventRow.removal`. */
+  removal?: EventRemovalMode | null;
+  /** Set when the event is ARCHIVED: when, by whom (a user id) and why. */
+  archivedAt?: string | null;
+  archivedByUserId?: string | null;
+  archiveReason?: string | null;
 }
 /** What resuming did: `sentForReview` when edits made while paused sent it to the review queue. */
 export type EventResumeResult = OrgEventDetail & { sentForReview: boolean };

@@ -5,6 +5,7 @@ import { MarketingConsentController } from './marketing-consent.controller';
 import { MarketingConsentService } from './marketing-consent.service';
 import { NotificationService } from './notification.service';
 import { AdminAudienceService } from './admin-audience.service';
+import { EventLifecycleNoticeService } from './producers/event-lifecycle-notices.service';
 import { WebPushController } from './web-push/web-push.controller';
 import { WebPushService } from './web-push/web-push.service';
 import { WEB_PUSH_DISPATCHER, selectWebPushDispatcher } from './web-push/web-push.dispatcher';
@@ -80,6 +81,7 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     { provide: WEB_PUSH_DISPATCHER, inject: [ConfigService], useFactory: selectWebPushDispatcher },
     NotificationService,
     AdminAudienceService,
+    EventLifecycleNoticeService,
     MarketingConsentService,
     NotificationTemplateService,
     NotificationPreferencesService,
@@ -158,6 +160,7 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     EmailChannel,
     NotificationPreferencesService,
     AdminAudienceService,
+    EventLifecycleNoticeService,
     MarketingConsentService,
     SuppressionService,
     ReceiptRetentionService,

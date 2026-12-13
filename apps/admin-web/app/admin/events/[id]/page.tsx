@@ -24,7 +24,7 @@ import {
 } from '@eticketsgo/web-kit';
 import { StatusBadge } from '@/components/status-badge';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
-import { RecordHistory } from '@/components/record-history';
+import { EventHistory, useEventHistory } from '@/components/event-history';
 import { EventChangesPanel } from '@/components/event-changes-panel';
 import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
 import { bookingAvailability } from '@/lib/booking-availability';
@@ -38,6 +38,7 @@ export default function AdminEventDetail() {
   const [note, setNote] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [archiveReason, setArchiveReason] = useState('');
   /*
     Rejecting and pausing each ask why first. A rejection's note is what the organizer is sent as
     the reason, and an empty one told them "no" and nothing to fix. A pause stopped a live event
@@ -48,8 +49,17 @@ export default function AdminEventDetail() {
   const [pauseReason, setPauseReason] = useState('');
 
   const remove = useMutation({
-    mutationFn: () => api.events.remove(id),
-    onSuccess: () => {
+    mutationFn: () => api.events.remove(id, archiveReason),
+    onSuccess: (r) => {
+      if (r?.outcome === 'ARCHIVED') {
+        // Still here, archived: the page shows who archived it, when and why.
+        toast.push('Archived. Hidden from buyers and from the organizer, kept here.', 'success');
+        setConfirmDelete(false);
+        setArchiveReason('');
+        invalidate();
+        qc.invalidateQueries({ queryKey: ['admin', 'event-history', id] });
+        return;
+      }
       toast.push('Event deleted.', 'success');
       // Nothing left on this page to look at.
       window.location.href = '/admin/events';
@@ -64,10 +74,12 @@ export default function AdminEventDetail() {
     data: event,
     isLoading,
     isError,
+    error,
     refetch,
   } = useQuery({
     queryKey: ['event', id],
     queryFn: () => api.events.get(id),
+    retry: (count, e) => !isNotFound(e) && count < 2,
   });
 
   /*
@@ -167,11 +179,20 @@ export default function AdminEventDetail() {
     retry: false,
   });
 
+  /*
+    A deleted event has no row to load, and the page used to stop at "couldn't load this". Its
+    history is still in the audit log, so an admin who follows an old link (or a notice) sees
+    what happened to it rather than a dead end.
+  */
+  if (isError && isNotFound(error)) return <DeletedEvent eventId={id} />;
   if (isError)
     return (
       <ErrorState message="We couldn't load this. Please try again." onRetry={() => refetch()} />
     );
   if (isLoading || !event) return <Skeleton className="h-64 w-full" />;
+  const archived = event.status === 'ARCHIVED';
+  // What "Delete" does here: archive anything a reviewer has seen, delete only a fresh draft.
+  const archives = event.removal !== 'DELETE';
 
   // The show time at the venue, with its zone said, like every other screen. Where the venue
   // has no known zone the reader's own is used and called theirs, not passed off as the venue's.
@@ -189,6 +210,26 @@ export default function AdminEventDetail() {
         "auto" column as wide as its widest card's content, and the ticket table (420 px, in its
         own scroller) made every card on the page 496 px wide on a 390 px phone.
       */}
+      {archived && (
+        <div
+          role="status"
+          className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-4 text-brand-ui"
+        >
+          <p className="font-medium text-text-primary">
+            Archived{event.archivedAt ? ` on ${timeAtVenue(event.archivedAt, event.venue)}` : ''}
+          </p>
+          <p className="mt-1 text-text-secondary">
+            Hidden from buyers and from the organizer&apos;s event list. Nothing can be sold. The record
+            and its history stay here.
+          </p>
+          {event.archiveReason && (
+            <p className="mt-1 break-words text-text-secondary [overflow-wrap:anywhere]">
+              Reason: {event.archiveReason}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         {showChangesPanel(changesQ.data) && (
           <EventChangesPanel
@@ -604,14 +645,16 @@ export default function AdminEventDetail() {
               expired hold, and says so; this surfaces that refusal rather than hiding the
               button, because "why can I not delete this" is the question worth answering.
             */}
-            <Button variant="danger" className="sm:w-auto" onClick={() => setConfirmDelete(true)}>
-              Delete event
-            </Button>
+            {!archived && (
+              <Button variant="danger" className="sm:w-auto" onClick={() => setConfirmDelete(true)}>
+                {archives ? 'Archive event' : 'Delete event'}
+              </Button>
+            )}
           </div>
         </Card>
       </div>
 
-      <RecordHistory subjects={[`Event:${event.id}`]} title="What happened to this event" />
+      <EventHistory eventId={event.id} />
 
       <Dialog
         open={confirmCancel}
@@ -677,25 +720,74 @@ export default function AdminEventDetail() {
       <Dialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        title={`Delete ${event.title}?`}
+        title={archives ? `Archive ${event.title}?` : `Delete ${event.title}?`}
         footer={
           <>
             <Button variant="outline" onClick={() => setConfirmDelete(false)}>
               Cancel
             </Button>
-            <Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate()}>
-              Delete permanently
+            <Button
+              variant="danger"
+              loading={remove.isPending}
+              disabled={archives && !archiveReason.trim()}
+              onClick={() => remove.mutate()}
+            >
+              {archives ? 'Archive event' : 'Delete permanently'}
             </Button>
           </>
         }
       >
-        <p className="text-brand-ui text-text-secondary">
-          This removes the event, its sessions and its ticket types. It is refused if anybody has
-          ever booked against it - even a cancelled booking or an expired hold - because those
-          records outlive the event. Cancel it instead in that case, which keeps the record and
-          stops the sales.
-        </p>
+        {archives ? (
+          <div className="space-y-3">
+            <p className="text-brand-ui text-text-secondary">
+              This event has been reviewed, so it is archived rather than removed: nothing can be
+              sold, buyers and the organizer no longer see it, and its record and history stay here.
+              It is refused if anybody has booked against it - cancel it instead.
+            </p>
+            <Textarea
+              label="Why are you archiving it?"
+              rows={3}
+              maxLength={500}
+              value={archiveReason}
+              hint="Recorded in the audit log with your name."
+              onChange={(e) => setArchiveReason(e.target.value)}
+            />
+          </div>
+        ) : (
+          <p className="text-brand-ui text-text-secondary">
+            This draft was never sent for review, so it is removed with its sessions and ticket
+            types. It is refused if anybody has ever booked against it - even a cancelled booking or
+            an expired hold - because those records outlive the event.
+          </p>
+        )}
       </Dialog>
+    </div>
+  );
+}
+
+/** The API's "not found", as the other detail pages read it. */
+const isNotFound = (e: unknown) => (e as { code?: string } | null)?.code === 'NOT_FOUND';
+
+/**
+ * An event that no longer exists: deleted before deletes became archives, or a draft deleted
+ * outright. What is left is its history, which is what an admin following a link came for.
+ */
+function DeletedEvent({ eventId }: { eventId: string }) {
+  const history = useEventHistory(eventId);
+  const title = history.data?.title ?? 'Deleted event';
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={title}
+        breadcrumbs={[{ label: 'Events', href: '/admin/events' }, { label: title }]}
+      />
+      <div role="status" className="rounded-lg border border-border p-4 text-brand-ui">
+        <p className="font-medium text-text-primary">This event was deleted</p>
+        <p className="mt-1 text-text-secondary">
+          Its record is gone. What happened to it is still in the audit log, below.
+        </p>
+      </div>
+      <EventHistory eventId={eventId} />
     </div>
   );
 }

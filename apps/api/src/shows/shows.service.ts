@@ -30,6 +30,7 @@ import {
 } from '../pricing/cinema-policy/class-ceilings';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { NotificationService } from '../notifications/notification.service';
+import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
 import { TransactionalEventPublisher } from '../common/domain-events/transactional-event-publisher';
 import { showCancelledEvent } from '../common/domain-events/catalogue/show-events';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -502,6 +503,11 @@ export class ShowsService {
       stored as before and checkout still refuses an out-of-band sale on its own.
     */
     @Optional() private readonly cinemaPolicies?: CinemaPricingPolicyService,
+    /*
+      Telling the platform team when an organizer cancels or moves a date of an event they have
+      seen. Optional and last, like the rest: absent, nothing is sent, as before.
+    */
+    @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
   ) {}
 
   /** Minimum gap between two shows on one screen. See SHOW_TURNAROUND_MINUTES. */
@@ -2351,6 +2357,14 @@ export class ShowsService {
       confirmedBookings: commitments.confirmed,
       activeHolds: commitments.activeHolds,
     });
+    await this.lifecycleNotices?.notify({
+      action: 'SHOW_CANCELLED',
+      eventId: session.eventId,
+      actorUserId: user.id,
+      reason,
+      session: { id: sessionId, startsAt: session.startsAt },
+      discriminator: sessionId,
+    });
 
     return {
       sessionId,
@@ -2444,6 +2458,7 @@ export class ShowsService {
       to: { startsAt, endsAt },
       notified: moved,
     });
+    if (moved) await this.noticeReschedule(user, session, startsAt);
     return { sessionId, startsAt: updated.startsAt, endsAt: updated.endsAt };
   }
 
@@ -2509,6 +2524,7 @@ export class ShowsService {
       from: { startsAt: session.startsAt, endsAt: session.endsAt },
       to: { startsAt, endsAt },
     });
+    if (moved) await this.noticeReschedule(user, session, startsAt);
     return { sessionId, startsAt: updated.startsAt, endsAt: updated.endsAt };
   }
 
@@ -2585,6 +2601,24 @@ export class ShowsService {
           timeZone: showTimezone(zone?.screen, zone?.event?.venue) ?? '',
         },
       })),
+    });
+  }
+
+  /**
+   * The platform team's copy of a moved date. Keyed on the date and its new time, so a retried
+   * save sends nothing new and a second move of the same date is its own notice.
+   */
+  private async noticeReschedule(
+    user: RequestUser,
+    session: { id: string; eventId: string; startsAt: Date },
+    startsAt: Date,
+  ) {
+    await this.lifecycleNotices?.notify({
+      action: 'RESCHEDULED',
+      eventId: session.eventId,
+      actorUserId: user.id,
+      session: { id: session.id, startsAt, previousStartsAt: session.startsAt },
+      discriminator: `${session.id}@${startsAt.toISOString()}`,
     });
   }
 
