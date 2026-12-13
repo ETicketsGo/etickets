@@ -2827,7 +2827,9 @@ export class EventsService {
         ) {
           throw new AppException(
             ErrorCodes.CONFLICT,
-            'This date was already cancelled with a different decision about who bears the processing fee. It cannot be decided twice.',
+            session.cancellationResponsibility
+              ? 'This date was already cancelled with a different decision about who bears the processing fee. It cannot be decided twice.'
+              : 'This date was cancelled before decisions about the processing fee were recorded. It cannot be decided now.',
             HttpStatus.CONFLICT,
             {
               outcome: decidedAlready,
