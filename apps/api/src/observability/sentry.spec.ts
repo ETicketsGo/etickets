@@ -251,3 +251,18 @@ describe('scrubSensitiveData — PII filter (beforeSend)', () => {
     expect(scrubSensitiveData(event)).toBe(event);
   });
 });
+
+describe('redactValue - second-factor material', () => {
+  it('replaces recovery codes, TOTP secrets and challenge tokens wherever they sit', () => {
+    const { redactValue } = loadSentry();
+    const out = JSON.stringify(
+      redactValue({
+        code: 'MFA_INVALID_CODE',
+        recoveryCodes: ['abcd-efgh-1234'],
+        nested: { totpSecret: 'JBSWY3DPEHPK3PXP', challengeToken: 'challenge-0000' },
+      }),
+    );
+    expect(out).not.toMatch(/abcd-efgh|JBSWY3DPEHPK3PXP|challenge-0000/);
+    expect(out).toContain('MFA_INVALID_CODE');
+  });
+});

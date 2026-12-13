@@ -48,7 +48,8 @@ interface ErrorEnvelope {
  * hold the request that produced it. Anything whose key looks like a credential is replaced
  * before it reaches a log line that ships to a log service.
  */
-const SENSITIVE = /key|secret|token|password|authorization|signature|cvv|card|cookie/i;
+const SENSITIVE =
+  /key|secret|token|password|authorization|signature|cvv|card|cookie|recovery|totp|qr_?svg/i;
 /**
  * Personal data, which is not a credential but must not ship to a log service either: a
  * provider error can echo the buyer's email, phone, UPI address or the OTP that was sent.
