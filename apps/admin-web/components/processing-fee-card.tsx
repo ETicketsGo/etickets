@@ -122,7 +122,7 @@ function MarketBlock({ m, mayChange }: { m: ProcessingFeeMarket; mayChange: bool
   return (
     <section
       aria-label={`${m.market} processing fee`}
-      className="space-y-3 rounded-md border border-border-subtle p-4"
+      className="space-y-3 rounded-md border border-border p-4"
       data-testid={`processing-fee-${m.currency}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
