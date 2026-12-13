@@ -865,9 +865,8 @@ export class BusinessReportsService {
       returned in its booking's, so each grouping joins the booking for it — the same join the
       daily revenue report already makes.
     */
-    const [totals, byStatusRaw, byDayRaw] = await Promise.all([
-      // Reuse: completed-refund aggregate block, split by currency.
-      this.analytics.refundStatsByCurrency({ from, to }),
+    const [byStatusRaw, byDayRaw] = await Promise.all([
+      // Every refund asked for in the range, whatever became of it: the request view.
       this.prisma.$queryRaw<{ currency: string; status: string; count: bigint; amount: bigint }[]>`
         SELECT b."currency" AS currency,
                r."status"::text AS status,
@@ -878,14 +877,20 @@ export class BusinessReportsService {
         WHERE r."createdAt" >= ${from} AND r."createdAt" <= ${to}
         GROUP BY 1, 2
       `,
+      /*
+        Completed refunds on the same basis as every other report and the payout ledger
+        (`reportRefunds`: COMPLETED, ONLINE bookings, dated by updatedAt), so "Returned to buyers"
+        here equals "Total refunded to buyers" on Day by day for the same range. The totals are
+        this series summed.
+      */
       this.prisma.$queryRaw<{ day: Date; currency: string; count: bigint; amount: bigint }[]>`
-        SELECT date_trunc('day', r."createdAt") AS day,
+        SELECT date_trunc('day', r."updatedAt") AS day,
                b."currency" AS currency,
                COUNT(*)::bigint AS count,
                SUM(r."amountMinor")::bigint AS amount
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
-        WHERE r."status" = 'COMPLETED' AND r."createdAt" >= ${from} AND r."createdAt" <= ${to}
+        WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2 ORDER BY 1 ASC
       `,
     ]);
@@ -904,8 +909,6 @@ export class BusinessReportsService {
         byStatus: [],
         byDay: [],
       }));
-    for (const t of totals)
-      block(t.currency).totals = { count: t.count, amountMinor: t.amountMinor };
     for (const r of byStatusRaw) {
       block(r.currency).byStatus.push({
         status: r.status,
@@ -914,7 +917,10 @@ export class BusinessReportsService {
       });
     }
     for (const r of byDayRaw) {
-      block(r.currency).byDay.push({
+      const b = block(r.currency);
+      b.totals.count += Number(r.count);
+      b.totals.amountMinor += Number(r.amount);
+      b.byDay.push({
         day: dayKey(r.day),
         count: Number(r.count),
         amountMinor: Number(r.amount),

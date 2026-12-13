@@ -603,8 +603,8 @@ describe('BusinessReportsService.settlement', () => {
 });
 
 describe('BusinessReportsService.refunds', () => {
-  it('returns totals (reused), by-status groups and a by-day series, per currency', async () => {
-    const { service, analytics } = makeService({
+  it('returns totals, by-status groups and a by-day series, per currency', async () => {
+    const { service } = makeService({
       prisma: {
         $queryRaw: jest
           .fn()
@@ -621,7 +621,6 @@ describe('BusinessReportsService.refunds', () => {
       },
     });
     const r = await service.refunds(FROM, TO);
-    expect(analytics.refundStatsByCurrency).toHaveBeenCalledTimes(1);
     const inr = r.byCurrency.find((c) => c.currency === 'INR')!;
     expect(inr.totals).toEqual({ count: 2, amountMinor: 8000 });
     expect(inr.byStatus).toHaveLength(2);
@@ -630,6 +629,51 @@ describe('BusinessReportsService.refunds', () => {
     const usd = r.byCurrency.find((c) => c.currency === 'USD')!;
     expect(usd.totals).toEqual({ count: 0, amountMinor: 0 });
     expect(usd.byStatus).toEqual([{ status: 'REQUESTED', count: 1, amountMinor: 700 }]);
+  });
+});
+
+describe('BusinessReportsService.refunds basis', () => {
+  /*
+    "Returned to buyers" must equal Day by day's "Total refunded to buyers" for the same range:
+    completed refunds of ONLINE bookings dated by updatedAt, the payout ledger's basis. It was
+    the shared aggregate dated by createdAt, so a refund asked for last month and completed this
+    month landed in different periods on the two tabs.
+  */
+  it('reads completed refunds on the same basis as Day by day', async () => {
+    const { service, prisma, analytics } = makeService();
+    await service.refunds(FROM, TO);
+    expect(analytics.refundStatsByCurrency).not.toHaveBeenCalled();
+    const call = (prisma.$queryRaw as jest.Mock).mock.calls[1];
+    const sql =
+      call[0].join('?') +
+      call
+        .slice(1)
+        .map((v: unknown) =>
+          v && typeof v === 'object' && 'strings' in v
+            ? (v as { strings: string[] }).strings.join('?')
+            : '',
+        )
+        .join(' ');
+    expect(sql).toMatch(/date_trunc\('day', r\."updatedAt"\)/);
+    expect(sql).toMatch(/r\."updatedAt" >= /);
+    expect(sql).toMatch(/b\."paymentMethod" = 'ONLINE'/);
+    expect(sql).not.toMatch(/r\."createdAt"/);
+  });
+
+  it('totals are the completed series summed', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            { day: new Date('2026-07-02'), currency: 'INR', count: 1n, amount: 10098n },
+            { day: new Date('2026-07-05'), currency: 'INR', count: 2n, amount: 3000n },
+          ]),
+      },
+    });
+    const [inr] = (await service.refunds(FROM, TO)).byCurrency;
+    expect(inr.totals).toEqual({ count: 3, amountMinor: 13098 });
   });
 });
 

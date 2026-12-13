@@ -240,6 +240,10 @@ function MoneyStats({ currency, f }: { currency: string; f: ReportSalesFigures }
           <li>Organizers paid {money(f.organizerFeeMinor, currency)} of these fees.</li>
         )}
         <li>Total refunded to buyers: {money(f.refundedToBuyersMinor, currency)}.</li>
+        <li>
+          Net sales does not take off fees organizers paid. Net to organizer on the By organizer tab
+          does, as a payout does.
+        </li>
         {f.cashBookings > 0 && (
           <li>
             Collected at the venue (not paid out): {money(f.cashCollectedMinor, currency)} from{' '}
@@ -716,7 +720,7 @@ function RefundsSection({ range }: { range: ReportRange }) {
                     value={money(c.totals.amountMinor, c.currency)}
                     icon={Undo2}
                     tile="rose"
-                    hint="Ticket price plus any fees given back"
+                    hint="Ticket price plus any fees and added tax given back"
                   />
                 </StatGrid>
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
