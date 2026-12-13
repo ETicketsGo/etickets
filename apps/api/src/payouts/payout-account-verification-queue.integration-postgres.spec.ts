@@ -273,6 +273,26 @@ describe('integration-real-postgres: a saved bank account reaches its verifiers'
     expect(JSON.stringify(asVerifier)).not.toContain(NUMBER);
   });
 
+  it('one organizer page reads only that organizer, still masked', async () => {
+    if (skip()) return;
+    const res = await call('verifier', 'GET', `/admin/payouts/accounts?organizationId=${org}`);
+    expect(res.status).toBe(200);
+    const rows = res.body as unknown as { organization: { id: string }; accountLast4: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows.every((r) => r.organization.id === org)).toBe(true);
+    expect(rows[0].accountLast4).toBe('4567');
+    const text = JSON.stringify(res.body);
+    expect(text).not.toContain(NUMBER);
+    expect(text).not.toMatch(/cipher|accountNumber/i);
+    // The filter is an organization id and nothing else: not a way to probe the table.
+    expect((await call('verifier', 'GET', '/admin/payouts/accounts?organizationId=x')).status).toBe(
+      400,
+    );
+    expect(
+      (await call('support', 'GET', `/admin/payouts/accounts?organizationId=${org}`)).status,
+    ).toBe(403);
+  });
+
   it('staff without PAYOUT_MANAGE cannot read the list the queue counts', async () => {
     if (skip()) return;
     expect((await call('support', 'GET', '/admin/payouts/accounts')).status).toBe(403);

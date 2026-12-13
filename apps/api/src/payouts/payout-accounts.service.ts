@@ -461,7 +461,10 @@ export class PayoutAccountsService {
    * could not verify (the owner who is also staff) was shown a button that could only fail. It
    * is advice for the screen; the decision routes still check for themselves.
    */
-  async adminList(viewer?: Pick<RequestUser, 'id'>): Promise<
+  async adminList(
+    viewer?: Pick<RequestUser, 'id'>,
+    organizationId?: string,
+  ): Promise<
     (PayoutAccountView & {
       organization: { id: string; name: string };
       /** Who entered these details. Shown so a reviewer can see they are not that person. */
@@ -474,6 +477,7 @@ export class PayoutAccountsService {
   > {
     const [rows, memberships] = await Promise.all([
       this.prisma.organizerPayoutAccount.findMany({
+        where: organizationId ? { organizationId } : undefined,
         include: { organization: { select: { id: true, name: true } } },
         orderBy: [{ organizationId: 'asc' }, { currency: 'asc' }],
       }),

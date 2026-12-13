@@ -20,6 +20,7 @@ import {
   useAuthUser,
 } from '@eticketsgo/web-kit';
 import { missingDutyNote, useHolds } from '../../../lib/capabilities';
+import { PayoutAccountReveal } from '../../../components/payout-account-reveal';
 import { independenceNote, queueOrder } from '../../../lib/bank-account-review';
 
 const REVIEW_BADGE: Record<PayoutAccount['status'], { status: string; label: string }> = {
@@ -102,8 +103,6 @@ export function BankAccounts() {
   const { user } = useAuthUser();
   const mayVerify = useHolds('BANK_VERIFY');
   const [revealing, setRevealing] = useState<PayoutAccount | null>(null);
-  const [reason, setReason] = useState('');
-  const [revealed, setRevealed] = useState<{ account: PayoutAccount; number: string } | null>(null);
   const [historyOf, setHistoryOf] = useState<PayoutAccount | null>(null);
   const [rejecting, setRejecting] = useState<PayoutAccount | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -119,16 +118,6 @@ export function BankAccounts() {
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'payout-accounts'],
     queryFn: () => api.admin.payoutAccounts(),
-  });
-
-  const reveal = useMutation({
-    mutationFn: () => api.admin.revealPayoutAccount(revealing!.id, reason),
-    onSuccess: (account) => {
-      setRevealed({ account, number: account.accountNumber });
-      setRevealing(null);
-      setReason('');
-    },
-    onError: (e) => toast.push(errorMessage(e), 'error'),
   });
 
   // The version the reviewer is looking at travels with the request, so details the owner saved
@@ -291,42 +280,7 @@ export function BankAccounts() {
           </p>
         )}
 
-        <Dialog
-          open={!!revealing}
-          onClose={() => setRevealing(null)}
-          title="Show the account number?"
-          footer={
-            <>
-              <Button variant="outline" onClick={() => setRevealing(null)}>
-                Cancel
-              </Button>
-              <Button
-                loading={reveal.isPending}
-                disabled={!reason.trim()}
-                onClick={() => reveal.mutate()}
-              >
-                Show it
-              </Button>
-            </>
-          }
-        >
-          {revealing && (
-            <div className="space-y-3">
-              <p>
-                {revealing.organization?.name} &middot; {revealing.currency} &middot; ending{' '}
-                {revealing.accountLast4}
-              </p>
-              <Input
-                label="Why do you need it?"
-                value={reason}
-                maxLength={200}
-                placeholder="Making the September settlement transfer"
-                hint="Stored in the audit log with your name."
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </div>
-          )}
-        </Dialog>
+        <PayoutAccountReveal account={revealing} onClose={() => setRevealing(null)} />
 
         <Dialog
           open={!!historyOf}
@@ -438,32 +392,6 @@ export function BankAccounts() {
                 hint="The owners are emailed this reason and it is stored. Do not type an account number."
                 onChange={(e) => setRejectReason(e.target.value)}
               />
-            </div>
-          )}
-        </Dialog>
-
-        <Dialog
-          open={!!revealed}
-          onClose={() => setRevealed(null)}
-          title="Account number"
-          footer={
-            <Button variant="outline" onClick={() => setRevealed(null)}>
-              Done
-            </Button>
-          }
-        >
-          {revealed && (
-            <div className="space-y-2">
-              <p className="text-brand-ui text-text-secondary">
-                {revealed.account.holderName} &middot; {revealed.account.bankName} &middot;{' '}
-                {revealed.account.bankCode}
-              </p>
-              <p className="select-all rounded-md border border-border bg-background-subtle px-3 py-2 font-mono text-brand-lead">
-                {revealed.number}
-              </p>
-              <p className="text-brand-meta text-text-muted">
-                This reveal is in the audit log. Close this when you have made the transfer.
-              </p>
             </div>
           )}
         </Dialog>

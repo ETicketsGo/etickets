@@ -24,6 +24,7 @@ import { OrganizerStandingCard } from '@/components/organizer-standing-card';
 import { OrganizerReviewCard } from '@/components/organizer-review-card';
 import { OrganizerEventsCard } from '@/components/organizer-events-card';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
+import { OrganizerBankCard } from '@/components/organizer-bank-card';
 import { roleWords } from '@/lib/words';
 
 export default function OrganizerDetail() {
@@ -132,6 +133,10 @@ export default function OrganizerDetail() {
           </div>
         </Card>
       </div>
+
+      {/* Where they are paid, masked, near the top: the founder pays organizers by hand and
+          should not have to go through Payouts to find it. */}
+      <OrganizerBankCard organizationId={id} organizationName={org.name} />
 
       {/*
         What they run and what they are charged, on their own page: the events list scoped to
