@@ -58,4 +58,53 @@ final class DesignTourUITests: XCTestCase {
             snap("11-seats")
         }
     }
+
+    /// The screens the journey tests don't photograph.
+    func testDesignTourMore() {
+        let signIn = launch(["-ETGTab", "profile", "-ETGSignIn"])
+        sleep(4)
+        snap("20-sign-in")
+
+        let bookings = launch(["-ETGMockSignedIn", "-ETGTab", "profile", "-ETGBookings"])
+        sleep(4)
+        snap("21-booking-history")
+        let row = bookings.buttons.matching(NSPredicate(format: "label CONTAINS 'Monsoon Jazz Nights'")).firstMatch
+        if row.waitForExistence(timeout: 5) {
+            row.tap()
+            sleep(3)
+            snap("22-booking-detail")
+            bookings.swipeUp()
+            snap("23-booking-detail-lower")
+        }
+
+        _ = launch(["-ETGMockSignedIn", "-ETGTab", "tickets", "-ETGTicket", "tkt-1"])
+        sleep(4)
+        snap("24-ticket-valid-code")
+
+        let home = launch(["-ETGMockSignedIn"])
+        XCTAssertTrue(home.buttons["home.hero"].waitForExistence(timeout: 20))
+        for _ in 0..<4 where !home.buttons.matching(identifier: "See all").lastMatch.isHittable { home.swipeUp() }
+        let seeAll = home.buttons.matching(identifier: "See all").allElementsBoundByIndex.last
+        if let seeAll, seeAll.isHittable {
+            seeAll.tap()
+            sleep(3)
+            snap("25-films")
+            let film = home.buttons.matching(NSPredicate(format: "label CONTAINS 'Long Monsoon'")).firstMatch
+            if film.waitForExistence(timeout: 5) {
+                film.tap()
+                sleep(3)
+                snap("26-film-showtimes")
+            }
+        }
+
+        let large = launch(["-ETGMockSignedIn", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        _ = large.buttons["home.hero"].waitForExistence(timeout: 20)
+        snap("27-home-large-text")
+        _ = signIn
+    }
 }
+
+private extension XCUIElementQuery {
+    var lastMatch: XCUIElement { allElementsBoundByIndex.last ?? firstMatch }
+}
+

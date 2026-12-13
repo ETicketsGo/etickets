@@ -51,36 +51,34 @@ struct HomeView: View {
 
     // MARK: Top bar
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private var header: some View {
         VStack(alignment: .leading, spacing: ETGSpace.md) {
-            HStack(spacing: ETGSpace.sm) {
-                BrandMark()
-                EnvironmentBadge(environment: container.configuration.environment)
-                Spacer(minLength: ETGSpace.sm)
-                Button { container.city.isPresentingPicker = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "mappin.and.ellipse").font(.system(size: 15, weight: .semibold))
-                        Text(container.city.selected?.city ?? "All cities").font(ETGFont.headline).lineLimit(1)
-                    }
-                    .foregroundStyle(ETGColor.ink)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(ETGColor.surface))
-                    .overlay(Capsule().strokeBorder(ETGColor.ruleStrong))
+            if typeSize.isAccessibilitySize {
+                HStack(spacing: ETGSpace.sm) {
+                    BrandMark()
+                    EnvironmentBadge(environment: container.configuration.environment)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("City: \(container.city.selected?.city ?? "All cities"). Change city")
-                .accessibilityIdentifier("home.city")
+                cityButton
+            } else {
+                HStack(spacing: ETGSpace.sm) {
+                    BrandMark()
+                    EnvironmentBadge(environment: container.configuration.environment)
+                    Spacer(minLength: ETGSpace.sm)
+                    cityButton
+                }
             }
             Button { router.explore() } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
-                    Text("Search events, films, venues and artists").lineLimit(1)
+                    Text("Search events, films, venues and artists").lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     Spacer(minLength: 0)
                 }
                 .font(ETGFont.control)
                 .foregroundStyle(ETGColor.muted)
                 .padding(.horizontal, 14)
+                .padding(.vertical, ETGSpace.sm)
                 .frame(minHeight: 46)
                 .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
                 .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.field))
@@ -93,6 +91,23 @@ struct HomeView: View {
         .padding(.top, ETGSpace.sm)
         .padding(.bottom, ETGSpace.md)
         .overlay(alignment: .bottom) { Rectangle().fill(ETGColor.rule).frame(height: 1) }
+    }
+
+    private var cityButton: some View {
+        Button { container.city.isPresentingPicker = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.and.ellipse").font(.system(size: 15, weight: .semibold))
+                Text(container.city.selected?.city ?? "All cities").font(ETGFont.headline).lineLimit(1)
+            }
+            .foregroundStyle(ETGColor.ink)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(ETGColor.surface))
+            .overlay(Capsule().strokeBorder(ETGColor.ruleStrong))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("City: \(container.city.selected?.city ?? "All cities"). Change city")
+        .accessibilityIdentifier("home.city")
     }
 
     // MARK: Sections
@@ -200,15 +215,30 @@ struct HomeHero: View {
     var imageBase: URL?
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ArtworkView(url: event.imageURL(for: .banner, base: imageBase), title: "", category: nil, compact: true)
-                .frame(maxWidth: .infinity)
-                .frame(height: 500)
+        // The text sets the height (at least 500pt, as the website's phone hero); the photo and
+        // its scrim fill behind it, so large text grows the band instead of spilling out of it.
+        content
+            .frame(maxWidth: .infinity, minHeight: 500, alignment: .bottomLeading)
+            .background {
+                ZStack {
+                    ArtworkView(url: event.imageURL(for: .banner, base: imageBase), title: "", category: nil, compact: true)
+                    scrim
+                }
+            }
+            .clipped()
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens event details")
+    }
+
+    private var scrim: some View {
             LinearGradient(
                 stops: [.init(color: ETGStage.canvas.opacity(0.15), location: 0),
                         .init(color: ETGStage.canvas.opacity(0.55), location: 0.45),
                         .init(color: ETGStage.canvas.opacity(0.95), location: 1)],
                 startPoint: .top, endPoint: .bottom)
+    }
+
+    private var content: some View {
             VStack(alignment: .leading, spacing: ETGSpace.md) {
                 HStack(spacing: ETGSpace.sm) {
                     Eyebrow(text: [Formatters.category(event.category), event.isOnline ? nil : event.venue.city]
@@ -238,7 +268,7 @@ struct HomeHero: View {
                     }
                     Text("By \(event.organizer)").font(ETGFont.body).foregroundStyle(ETGStage.muted)
                 }
-                HStack(spacing: ETGSpace.lg) {
+                AdaptiveStack(spacing: ETGSpace.lg) {
                     Text("Book tickets")
                         .font(ETGFont.headline)
                         .padding(.horizontal, ETGSpace.xl)
@@ -252,11 +282,8 @@ struct HomeHero: View {
                 .padding(.top, ETGSpace.sm)
             }
             .padding(.horizontal, ETGSpace.gutter)
+            .padding(.top, ETGSpace.xxl)
             .padding(.bottom, ETGSpace.xl)
-        }
-        .clipped()
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens event details")
     }
 }
 

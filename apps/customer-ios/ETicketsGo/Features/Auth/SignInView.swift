@@ -169,7 +169,13 @@ struct SignInView: View {
         @Bindable var model = model
         return Form {
             Section {
-                BrandMark().frame(maxWidth: .infinity, alignment: .leading)
+                // As the website's sign-in card: the title in the display face, then the method.
+                Text(title)
+                    .font(ETGFont.title)
+                    .foregroundStyle(ETGColor.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, ETGSpace.sm)
+                    .accessibilityAddTraits(.isHeader)
                 Picker("Sign in with", selection: $model.method) {
                     ForEach(SignInViewModel.Method.allCases) { Text($0.rawValue).tag($0) }
                 }

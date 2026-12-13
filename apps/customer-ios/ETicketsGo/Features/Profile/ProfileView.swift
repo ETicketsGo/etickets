@@ -112,7 +112,7 @@ struct ProfileView: View {
     private func identity(_ user: AuthenticatedUser) -> some View {
         HStack(spacing: ETGSpace.md) {
             Text(ProfileFormat.initials(user.fullName))
-                .font(.system(.headline, weight: .bold))
+                .font(ETGFont.text(16, .bold, relativeTo: .headline))
                 .foregroundStyle(ETGColor.onAction)
                 .frame(width: 52, height: 52)
                 .background(ETGColor.action, in: Circle())

@@ -164,6 +164,7 @@ struct Eyebrow: View {
             .font(ETGFont.eyebrow)
             .tracking(1)
             .foregroundStyle(onStage ? ETGStage.action : ETGColor.goldText)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
@@ -208,6 +209,10 @@ struct BrandMark: View {
             Circle().fill(ETGColor.gold).frame(width: 6, height: 6)
                 .alignmentGuide(.lastTextBaseline) { d in d[.bottom] + 1 }
         }
+        .lineLimit(1)
+        .fixedSize()
+        // A logo doesn't reflow: it grows with text size only up to a point.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("ETicketsGo")
         .accessibilityAddTraits(.isHeader)
@@ -227,6 +232,8 @@ struct EnvironmentBadge: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .overlay(Capsule().strokeBorder(ETGColor.gold, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                .fixedSize()
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityLabel("\(environment.displayName) build")
         }
     }

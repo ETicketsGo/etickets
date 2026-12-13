@@ -40,6 +40,7 @@ final class EventDetailViewModel {
 
 struct EventDetailView: View {
     let slug: String
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppContainer.self) private var container
     @State private var model: EventDetailViewModel?
 
@@ -75,55 +76,39 @@ struct EventDetailView: View {
 
     private func content(_ event: EventDetail) -> some View {
         let sessions = EventDetailViewModel.upcomingSessions(event)
+        let first = sessions.first
+        let zone = first?.timeZone ?? event.timeZone
         return ScrollView {
             VStack(alignment: .leading, spacing: ETGSpace.xl) {
+                header(event, first: first, zone: zone, sessions: sessions)
+
                 ArtworkView(
                     url: event.imageURL(for: .banner, base: container.configuration.apiBaseURL),
                     title: event.title,
-                    systemImage: CategorySymbol.name(for: event.category))
+                    category: event.category)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
 
-                VStack(alignment: .leading, spacing: ETGSpace.sm) {
-                    HStack(spacing: ETGSpace.sm) {
-                        Eyebrow(text: Formatters.category(event.category))
-                        ContentLabelBadge(label: event.contentLabel)
-                    }
-                    Text(event.title).font(ETGFont.display).foregroundStyle(ETGColor.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    if event.isOnline {
-                        Label("Online event", systemImage: "globe")
-                    } else {
-                        Label("\(event.venue.name), \(event.venue.city)", systemImage: "mappin.and.ellipse")
-                    }
-                    if !event.isOnline, let address = event.venue.address {
-                        Text(address).padding(.leading, 28)
-                    }
-                    if !event.isOnline, let maps = Self.mapsURL(event) {
-                        Link(destination: maps) {
-                            Text("Open in Maps").font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink).underline()
-                        }
-                        .padding(.leading, 28)
-                    }
-                    Label("By \(event.organizer.name)", systemImage: "person.2")
-                    if event.organizer.verified == true {
-                        VerifiedOrganizerBadge().padding(.leading, 28)
-                    }
-                    if let seller = event.organizer.seller {
-                        Text("Sold by \(seller.line)").font(ETGFont.caption).padding(.leading, 28)
-                    }
-                    if let age = event.ageLimit, age > 0 {
-                        Label(Self.ageLimitText(age), systemImage: "person.crop.circle.badge.checkmark")
-                            .accessibilityLabel("Audience: \(Self.ageLimitText(age))")
-                            .accessibilityIdentifier("event.ageLimit")
-                    }
+                if let first { facts(event, session: first, zone: zone, count: sessions.count) }
+
+                if InAppPurchasePolicy.withholdsTiers(event), event.ended != true {
+                    StatusCard(symbol: "globe", title: InAppPurchasePolicy.onlineUnavailableTitle,
+                               message: InAppPurchasePolicy.nothingSellable(event)
+                                   ? InAppPurchasePolicy.onlineUnavailableMessage : InAppPurchasePolicy.onlineFreeOnlyMessage)
+                        .accessibilityIdentifier("event.onlineNotSold")
                 }
-                .font(ETGFont.subheadline)
-                .foregroundStyle(ETGColor.inkSecondary)
+                if event.ended == true {
+                    StatusCard(symbol: "calendar.badge.checkmark", title: "This event has ended",
+                               message: event.endedAt.map { "It ended on \(Formatters.dayAndTime($0, timeZone: event.timeZone).day). Browse what's on next." }
+                                   ?? "Browse what's on next.")
+                } else if event.paidSalesBlocked {
+                    StatusCard(symbol: "creditcard", title: Self.paidNotOnSaleTitle, message: Self.paidNotOnSaleMessage)
+                }
 
                 if let description = event.description, !description.isEmpty {
-                    detailSection("About") {
+                    detailSection("About this event") {
                         Text(description).font(ETGFont.body).foregroundStyle(ETGColor.inkSecondary)
+                            .lineSpacing(4)
                     }
                 }
 
@@ -133,20 +118,8 @@ struct EventDetailView: View {
                     }
                 }
 
-                if InAppPurchasePolicy.withholdsTiers(event), event.ended != true {
-                    StatusCard(symbol: "globe", title: InAppPurchasePolicy.onlineUnavailableTitle,
-                               message: InAppPurchasePolicy.nothingSellable(event)
-                                   ? InAppPurchasePolicy.onlineUnavailableMessage : InAppPurchasePolicy.onlineFreeOnlyMessage)
-                        .accessibilityIdentifier("event.onlineNotSold")
-                }
-
-                if event.ended == true {
-                    StatusCard(symbol: "calendar.badge.checkmark", title: "This event has ended",
-                               message: event.endedAt.map { "It ended on \(Formatters.dayAndTime($0, timeZone: event.timeZone).day). Browse what's on next." }
-                                   ?? "Browse what's on next.")
-                } else if event.paidSalesBlocked {
-                    StatusCard(symbol: "creditcard", title: Self.paidNotOnSaleTitle, message: Self.paidNotOnSaleMessage)
-                }
+                if !event.isOnline { venue(event) }
+                organizer(event)
 
                 detailSection("Dates and tickets") {
                     if sessions.isEmpty {
@@ -157,7 +130,7 @@ struct EventDetailView: View {
 
                 if let policy = event.refundPolicy, !policy.isEmpty {
                     detailSection("Refund policy") {
-                        Text(policy).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                        Text(policy).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
                     }
                 }
 
@@ -178,21 +151,156 @@ struct EventDetailView: View {
                 }
             }
             .padding(.horizontal, ETGSpace.gutter)
-            .padding(.vertical, ETGSpace.md)
+            .padding(.top, ETGSpace.md)
+            .padding(.bottom, ETGSpace.xxl)
         }
         // safeAreaInset keeps the bar above the home indicator and lets the scroll content
         // end above it, so nothing hides behind the bar.
         .safeAreaInset(edge: .bottom) { bookingBar(event) }
     }
 
+    /// The website's event header: centred eyebrow (category • city • date), any content label,
+    /// the title in the display face, a short gold rule, then Book tickets beside the price.
+    private func header(_ event: EventDetail, first: EventSession?, zone: String?, sessions: [EventSession]) -> some View {
+        let eyebrow = [Formatters.category(event.category), event.isOnline ? "Online" : event.venue.city,
+                       first.map { Self.longDay($0.startsAt, zone: zone) }].compactMap { $0 }.joined(separator: "  •  ")
+        return VStack(spacing: ETGSpace.md) {
+            Text(eyebrow.uppercased())
+                .font(ETGFont.eyebrow).tracking(1)
+                .foregroundStyle(ETGColor.goldText)
+                .multilineTextAlignment(.center)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            ContentLabelBadge(label: event.contentLabel)
+            Text(event.title)
+                .font(ETGFont.display)
+                .foregroundStyle(ETGColor.ink)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Capsule().fill(ETGColor.gold).frame(width: 56, height: 2).padding(.vertical, ETGSpace.xs)
+            // At accessibility text sizes the sticky bar already offers Book tickets; a second,
+            // wrapped copy here would only push the page down.
+            if Self.canBook(event, sessions: sessions), !typeSize.isAccessibilitySize {
+                HStack(spacing: ETGSpace.lg) {
+                    NavigationLink(value: Route.selectTickets(event, sessionId: nil)) {
+                        Text("Book tickets")
+                            .font(ETGFont.headline)
+                            .padding(.horizontal, ETGSpace.xl)
+                            .frame(minHeight: 48)
+                            .foregroundStyle(ETGColor.onAction)
+                            .background(ETGColor.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("event.bookTop")
+                    if let lowest = EventDetailViewModel.lowestPrice(event) {
+                        FromPrice(minor: lowest.minor, currency: lowest.currency)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, ETGSpace.sm)
+    }
+
+    /// Date, time, venue and duration in a two-column grid with hairlines, as the website.
+    private func facts(_ event: EventDetail, session: EventSession, zone: String?, count: Int) -> some View {
+        let when = Formatters.dayAndTime(session.startsAt, timeZone: zone)
+        let date = count > 1 ? "\(Self.longDay(session.startsAt, zone: zone))\n+ \(count - 1) more date\(count == 2 ? "" : "s")"
+                             : Self.longDay(session.startsAt, zone: zone)
+        return VStack(spacing: 0) {
+            Rectangle().fill(ETGColor.ink).frame(height: 1)
+            HStack(alignment: .top, spacing: 0) {
+                fact("Date", date)
+                Rectangle().fill(ETGColor.rule).frame(width: 1)
+                fact("Time", when.time)
+            }
+            Rectangle().fill(ETGColor.rule).frame(height: 1)
+            HStack(alignment: .top, spacing: 0) {
+                fact(event.isOnline ? "Where" : "Venue", event.isOnline ? "Online" : event.venue.name)
+                Rectangle().fill(ETGColor.rule).frame(width: 1)
+                fact("Duration", Self.duration(session) ?? "—")
+            }
+            Rectangle().fill(ETGColor.rule).frame(height: 1)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label.uppercased()).font(ETGFont.eyebrow).tracking(1).foregroundStyle(ETGColor.muted)
+            Text(value).font(ETGFont.card).foregroundStyle(ETGColor.ink)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, ETGSpace.lg)
+        .padding(.trailing, ETGSpace.md)
+        .padding(.leading, label == "Time" || label == "Duration" ? ETGSpace.md : 0)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func venue(_ event: EventDetail) -> some View {
+        VStack(alignment: .leading, spacing: ETGSpace.sm) {
+            Text("VENUE").font(ETGFont.eyebrow).tracking(1).foregroundStyle(ETGColor.muted)
+            Text(event.venue.name).font(ETGFont.card).foregroundStyle(ETGColor.ink)
+            Text([event.venue.address, event.venue.city].compactMap { $0 }.joined(separator: ", "))
+                .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+            if let maps = Self.mapsURL(event) {
+                Link(destination: maps) {
+                    Label("Get directions", systemImage: "arrow.triangle.turn.up.right.diamond")
+                        .font(ETGFont.headline)
+                        .foregroundStyle(ETGColor.ink)
+                        .padding(.horizontal, ETGSpace.lg)
+                        .frame(minHeight: 44)
+                        .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+                        .overlay(RoundedRectangle(cornerRadius: ETGRadius.control).strokeBorder(ETGColor.ruleStrong))
+                }
+                .padding(.top, ETGSpace.xs)
+                .accessibilityHint("Opens Maps")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func organizer(_ event: EventDetail) -> some View {
+        VStack(alignment: .leading, spacing: ETGSpace.sm) {
+            Text("ORGANIZER").font(ETGFont.eyebrow).tracking(1).foregroundStyle(ETGColor.muted)
+            HStack(spacing: ETGSpace.md) {
+                Text(Self.initials(event.organizer.name))
+                    .font(ETGFont.text(13, .semibold, relativeTo: .footnote))
+                    .foregroundStyle(ETGColor.inkSecondary)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(ETGColor.sunken))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.organizer.name).font(ETGFont.card).foregroundStyle(ETGColor.ink)
+                    if event.organizer.verified == true { VerifiedOrganizerBadge() }
+                }
+            }
+            if let seller = event.organizer.seller {
+                Text("Sold by \(seller.line)").font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+            }
+            if let age = event.ageLimit, age > 0 {
+                Label(Self.ageLimitText(age), systemImage: "person.crop.circle.badge.checkmark")
+                    .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                    .accessibilityLabel("Audience: \(Self.ageLimitText(age))")
+                    .accessibilityIdentifier("event.ageLimit")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The website's sticky bar: the price on the left, Book tickets on the right.
     private func bookingBar(_ event: EventDetail) -> some View {
         let sessions = EventDetailViewModel.upcomingSessions(event)
-        return VStack(spacing: ETGSpace.sm) {
-            if let lowest = EventDetailViewModel.lowestPrice(event),
-               let price = Formatters.fromPrice(minor: lowest.minor, currency: lowest.currency) {
-                Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
+        // Price beside the button, or above a full-width button at accessibility text sizes.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: ETGSpace.sm))
+            : AnyLayout(HStackLayout(spacing: ETGSpace.md))
+        return layout {
+            if let lowest = EventDetailViewModel.lowestPrice(event), Self.canBook(event, sessions: sessions) {
+                FromPrice(minor: lowest.minor, currency: lowest.currency)
             }
-            if sessions.isEmpty || sessions.allSatisfy({ $0.ticketTypes.allSatisfy { !Self.buyable($0, event) } }) {
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if !Self.canBook(event, sessions: sessions) {
                 Button(Self.unavailableTitle(event, sessions: sessions)) {}
                     .buttonStyle(.etgPrimary)
                     .disabled(true)
@@ -200,8 +308,13 @@ struct EventDetailView: View {
             } else {
                 NavigationLink(value: Route.selectTickets(event, sessionId: nil)) {
                     Text("Book tickets")
+                        .font(ETGFont.headline)
+                        .padding(.horizontal, ETGSpace.xl)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: 48)
+                        .foregroundStyle(ETGColor.onAction)
+                        .background(ETGColor.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
                 }
-                .buttonStyle(.etgPrimary)
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("event.getTickets")
             }
         }
@@ -210,6 +323,33 @@ struct EventDetailView: View {
         .padding(.bottom, ETGSpace.sm)
         .background(ETGColor.surface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(ETGColor.rule).frame(height: 1) }
+    }
+
+    nonisolated static func canBook(_ event: EventDetail, sessions: [EventSession]) -> Bool {
+        !sessions.isEmpty && !sessions.allSatisfy { $0.ticketTypes.allSatisfy { !buyable($0, event) } }
+    }
+
+    /// "Saturday 9 January" in the venue's zone.
+    nonisolated static func longDay(_ date: Date, zone: String?) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+        style.timeZone = Formatters.venueZone(zone)
+        style.locale = Locale(identifier: "en_GB")
+        return date.formatted(style)
+    }
+
+    /// "1 hour", "2 hours 30 minutes".
+    nonisolated static func duration(_ session: EventSession) -> String? {
+        let seconds = session.endsAt.timeIntervalSince(session.startsAt)
+        guard seconds > 0 else { return nil }
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = seconds >= 86_400 ? [.day, .hour] : [.hour, .minute]
+        formatter.unitsStyle = .full
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: seconds)
+    }
+
+    nonisolated static func initials(_ name: String) -> String {
+        name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
     }
 
     static func mapsURL(_ event: EventDetail) -> URL? {

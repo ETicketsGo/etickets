@@ -102,7 +102,9 @@ struct RootTabView: View {
         .tint(ETGColor.ink)
         // The storefront is light only, as on the website and Android (DESIGN-SYSTEM.md §1).
         .preferredColorScheme(.light)
-        .sheet(isPresented: $auth.isPresentingSignIn) { SignInView() }
+        // Inter by default, so list and form rows without their own font match the website.
+        .font(ETGFont.body)
+        .sheet(isPresented: $auth.isPresentingSignIn) { SignInView().font(ETGFont.body) }
         .alert("Signed in", isPresented: Binding(
             get: { container.auth.signInNotice != nil && !container.auth.isPresentingSignIn },
             set: { if !$0 { container.auth.signInNotice = nil } }
@@ -111,7 +113,7 @@ struct RootTabView: View {
         } message: {
             Text(container.auth.signInNotice ?? "")
         }
-        .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView() }
+        .sheet(isPresented: Bindable(container.city).isPresentingPicker) { CityPickerView().font(ETGFont.body) }
         .onChange(of: container.auth.state) { _, state in
             // A signed-out phone keeps no record of anyone's checkout.
             if state == .signedOut { container.pendingCheckout.clear() }

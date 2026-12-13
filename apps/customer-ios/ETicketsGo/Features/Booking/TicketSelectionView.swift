@@ -374,19 +374,42 @@ struct TicketSelectionView: View {
         }
     }
 
+    /// The website's reservation panel: one radio row per date, the selected one tinted with an
+    /// ink edge, each with its time range and whether it is available.
     private func sessionPicker(_ model: TicketSelectionViewModel) -> some View {
         let sessions = EventDetailViewModel.upcomingSessions(event)
         return VStack(alignment: .leading, spacing: ETGSpace.sm) {
             Text("Date and time").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: ETGSpace.sm) {
-                    ForEach(sessions) { session in
-                        let when = Formatters.dayAndTime(session.startsAt, timeZone: session.timeZone ?? event.timeZone)
-                        FilterChip(title: "\(when.day) · \(when.time)", isSelected: session.id == model.sessionId) {
-                            model.sessionId = session.id
+                .accessibilityAddTraits(.isHeader)
+            ForEach(sessions) { session in
+                let zone = session.timeZone ?? event.timeZone
+                let selected = session.id == model.sessionId
+                let soldOut = session.ticketTypes.allSatisfy { $0.available == 0 }
+                Button { model.sessionId = session.id } label: {
+                    HStack(alignment: .top, spacing: ETGSpace.md) {
+                        Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                            .font(.system(size: 20))
+                            .foregroundStyle(selected ? ETGColor.ink : ETGColor.field)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Formatters.dayAndTime(session.startsAt, timeZone: zone).day)
+                                .font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                            Text("\(Formatters.time(session.startsAt, timeZone: zone, namingZone: false)) to \(Formatters.time(session.endsAt, timeZone: zone))")
+                                .font(ETGFont.caption).foregroundStyle(ETGColor.inkSecondary)
                         }
+                        Spacer(minLength: ETGSpace.sm)
+                        Text(selected ? "Selected" : soldOut ? "Sold out" : "Available")
+                            .font(ETGFont.caption)
+                            .foregroundStyle(soldOut && !selected ? ETGColor.critical : ETGColor.inkSecondary)
                     }
+                    .padding(ETGSpace.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(selected ? ETGColor.sunken : ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.control))
+                    .overlay(RoundedRectangle(cornerRadius: ETGRadius.control)
+                        .strokeBorder(selected ? ETGColor.ink : ETGColor.rule, lineWidth: selected ? 1.5 : 1))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }

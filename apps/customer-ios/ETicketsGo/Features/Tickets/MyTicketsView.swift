@@ -143,7 +143,7 @@ struct TicketCard: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 2) {
-                Text(Self.stub(ticket).day).font(.system(.title2, weight: .bold))
+                Text(Self.stub(ticket).day).font(ETGFont.title)
                 Text(Self.stub(ticket).month.uppercased())
                     .font(ETGFont.eyebrow).tracking(0.8)
             }
