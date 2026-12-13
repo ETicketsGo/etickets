@@ -112,7 +112,8 @@ struct MockCatalogRepository: CatalogRepository {
         let all: [EventSummary] = try fixtures.load("events")
         let text = query.text?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
         let matches = all.filter { event in
-            (query.category == nil || event.category == query.category)
+            (query.ids == nil || query.ids!.contains(event.id))
+                && (query.category == nil || event.category == query.category)
                 && (query.city == nil || event.venue.city.caseInsensitiveCompare(query.city!) == .orderedSame)
                 && (text.isEmpty
                     || event.title.lowercased().contains(text)
