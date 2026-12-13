@@ -22,6 +22,13 @@ final class AppContainer {
     /// Opens Razorpay Checkout for an INR order: the official SDK in QA and PROD, a simulation in
     /// MOCK. Used only when the server sends a Razorpay order and native checkout is switched on.
     let razorpayCheckout: (any RazorpayCheckoutPresenting)?
+    /// Organizer profiles and follows (GET /public/organizers/:id, /me/following).
+    let engagement: any EngagementRepository
+    let follows: FollowStore
+    /// Saved events, kept on this device as the website keeps them.
+    let saved: SavedEventsStore
+    /// GET /capabilities: `savedEvents` and `organizerProfiles`.
+    let features = FeatureFlags()
 
     init(
         configuration: AppConfiguration,
@@ -33,7 +40,9 @@ final class AppContainer {
         mockCommerce: MockCommerceServer? = nil,
         notificationSettings: any NotificationSettingsService = MockNotificationSettingsService(),
         push: PushRegistration? = nil,
-        razorpayCheckout: (any RazorpayCheckoutPresenting)? = nil
+        razorpayCheckout: (any RazorpayCheckoutPresenting)? = nil,
+        engagement: any EngagementRepository,
+        saved: SavedEventsStore? = nil
     ) {
         self.configuration = configuration
         self.catalog = catalog
@@ -53,6 +62,9 @@ final class AppContainer {
         auth.willSignOut = { [weak push] in await push?.deregister() }
         auth.didEndSession = { [weak push] in push?.forgetLocally() }
         self.razorpayCheckout = razorpayCheckout
+        self.engagement = engagement
+        follows = FollowStore(repository: engagement)
+        self.saved = saved ?? SavedEventsStore(environment: configuration.environment)
     }
 
     static func make(for configuration: AppConfiguration) -> AppContainer {
@@ -66,6 +78,7 @@ final class AppContainer {
             // each UI test is independent; `-ETGMockSignedIn` starts with the demo customer signed in.
             if ProcessInfo.processInfo.arguments.contains("-ETGResetSession") {
                 store.clear(); offline.clear()
+                SavedEventsStore(environment: configuration.environment).clear()
                 PendingCheckoutStore().clear()
                 MockCommerceServer.discardSavedState()
             }
@@ -99,7 +112,8 @@ final class AppContainer {
                     enabledInBuild: configuration.pushEnabled, permission: SystemNotificationPermission(),
                     registrar: SystemRemoteNotificationRegistrar(), api: RemotePushDeviceAPI(client: client),
                     store: UserDefaultsPushDeviceStore(environment: configuration.environment)),
-                razorpayCheckout: sdkRazorpayCheckout())
+                razorpayCheckout: sdkRazorpayCheckout(),
+                engagement: RemoteEngagementRepository(client: client))
         }
     }
 
@@ -143,7 +157,11 @@ final class AppContainer {
             booking: MockBookingRepository(server: commerce, session: session, latency: latency),
             mockCommerce: commerce,
             notificationSettings: MockNotificationSettingsService(latency: latency),
-            razorpayCheckout: SimulatedRazorpayPresenter(server: commerce))
+            razorpayCheckout: SimulatedRazorpayPresenter(server: commerce),
+            engagement: MockEngagementRepository(session: session, latency: latency),
+            // Previews and tests (no latency) keep their saved events in memory only.
+            saved: latency == .zero ? SavedEventsStore(defaults: UserDefaults(suiteName: "etg.preview.\(UUID().uuidString)")!,
+                                                       environment: configuration.environment) : nil)
     }
 
     private static func sdkRazorpayCheckout() -> (any RazorpayCheckoutPresenting)? {

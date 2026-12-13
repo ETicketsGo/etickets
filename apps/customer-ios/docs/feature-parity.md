@@ -27,11 +27,11 @@ Legend:
 | 6c | Artists / line-up | ✅ name, role, bio | 🟡 names only | ✅ **(new)** name, role, bio | event-details.tsx `ArtistsCard` · I/…/EventDetailView.swift `ArtistRow` |
 | 6d | Verified organizer badge | ✅ | ✅ (icon) | ✅ **(new)** seal plus "Verified organizer" | event-details.tsx:294 · M/app/event/[slug].tsx:226 · I/DesignSystem/Components.swift `VerifiedOrganizerBadge` |
 | 6e | DEMO/TEST content label | ✅ "Sample event" / "Test event" | ✅ | ✅ **(new)** on the event page and cards | `components/content-label-badge.tsx` · M/src/features/events/content-label.tsx · I/DesignSystem/Components.swift `ContentLabelBadge`. The API sends none in production |
-| 6f | Image gallery | ✅ | ❌ | ❌ | W/events/[slug]/event-page.tsx:626-990. iOS shows the cover only (API `images[]` not decoded) |
+| 6f | Image gallery | ✅ | ❌ | ✅ **(new)** swipeable page view, tap for full screen | W/events/[slug]/event-page.tsx:598-620, 956-1000 · I/Features/EventDetail/EventGallery.swift; `EventDetail.images` / `.gallery` decode `images[]` (event-image.ts `eventImagesView`). One image, or none, keeps the single cover |
 | 6g | Refund policy | ✅ | ✅ | ✅ | I/…/EventDetailView.swift "Refund policy" |
 | 6h | Map / address | 🟡 link | 🟡 link | 🟡 link | All three link out (Google Maps / Apple Maps). iOS: `EventDetailView.mapsURL` |
 | 6i | Seller line | ✅ | ❌ | ✅ | I/…/EventDetailView.swift "Sold by …" |
-| 6j | Organizer profile (logo, bio, links, page) | ✅ | ❌ | ❌ | W/organizers/[id]. Neither app decodes `organizer.logoUrl/description/website` |
+| 6j | Organizer profile (logo, bio, links, page) | ✅ | ❌ | ✅ **(new)** native profile: logo, verified, Follow, about, links, their events | W/organizers/[id]/organizer-page.tsx · GET `/public/organizers/:id` (public-events.service.ts `organizer`) · I/Features/Organizer/OrganizerView.swift, reached from the event page's organizer block. Hidden when `/capabilities` says `organizerProfiles: false`. No cover image or follow preferences yet |
 | 6k | Share event | ✅ | ✅ | ✅ **(new)** | `components/share-dialog.tsx` · M/app/event/[slug].tsx:679 · I/…/EventDetailView.swift `ShareLink` (`shareURL`) |
 | 7 | Seat maps | ✅ seats plus sectioned venues | 🟡 cinema grid only; sectioned says "use the website" | ✅ seats, sectioned, boxes sold whole | I/Features/Booking/TicketSelectionView.swift `SeatPicker` |
 | 8 | Hold and countdown | ✅ | ✅ | ✅ | I/Features/Booking/CheckoutView.swift (`holdExpiresAt`) |
@@ -50,7 +50,7 @@ Legend:
 | 21 | Legal (terms, privacy, refunds) | ✅ | ✅ links | ✅ links, **plus refunds (new)** and terms/privacy on sign-in **(new)** | I/…/ProfileView.swift, I/Features/Auth/SignInView.swift `legalNotice` |
 | 22 | Sign-in methods | email plus phone OTP | email plus phone OTP | email plus phone OTP | No third-party login anywhere, so guideline 4.8 (Sign in with Apple) does not apply |
 | 23 | Forgot password | ✅ | 🟡 opens the website | 🟡 **(new)** opens the website | I/…/SignInView.swift `signIn.forgotPassword` |
-| 24 | Saved events / following organizers | ✅ | ❌ | ❌ | W/account/saved, W/account/following |
+| 24 | Saved events / following organizers | ✅ | ❌ | ✅ **(new)** heart in the event toolbar and on long-press of cards; Account > Saved events and Following | W/account/saved, W/account/following, `components/follow-button.tsx`, `lib/saved.ts` · I/Features/Saved/*, I/Features/Organizer/FollowButton.swift, FollowingView.swift. Saved events are kept on the device, as the website keeps them in the browser (the API has no saved-events endpoint), and hidden when `/capabilities` says `savedEvents: false`. Follows are the account's (`/me/following`) and pass the usual write gate (QA: approved test accounts only). The per-organizer email preferences are web-only |
 | 25 | Become an organizer | ✅ | ✅ | ❌ | M/app/account/become-organizer.tsx |
 | 26 | Guest checkout / claim | ✅ | ❌ | ❌ | W/booking/find, `components/guest-buyer.tsx` |
 | 27 | Online events | 🟡 "Online" label | 🟡 "Online" label | ✅ label, plus App Store gating | iOS doesn't sell paid online tickets (docs/app-store-payments.md). No platform has a join link |

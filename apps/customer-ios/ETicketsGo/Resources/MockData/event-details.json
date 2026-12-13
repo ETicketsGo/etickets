@@ -18,7 +18,11 @@
     "organizer": {
       "id": "org-evt-jazz",
       "name": "Riverside Live",
-      "verified": true
+      "verified": true,
+      "logoUrl": null,
+      "description": "Riverside Live puts on open-air music by the lake in Hyderabad: jazz in the monsoon, folk in the winter, and a lawn for everyone. Sample data for the MOCK build.",
+      "website": "https://example.com/riverside-live",
+      "instagramUrl": "https://instagram.com/example"
     },
     "ageLimit": 16,
     "termsAndConditions": "Entry closes 30 minutes after the start.\nOutside food and drink are not allowed.\nThe line-up may change without notice.",
@@ -80,8 +84,28 @@
         "timeZone": "Asia/Kolkata"
       }
     ],
-    "imagePath": null,
+    "imagePath": "bundle:gallery-jazz-1.jpg",
     "imageVariants": null,
+    "images": [
+      {
+        "id": "img-jazz-1",
+        "path": "bundle:gallery-jazz-1.jpg",
+        "variants": null,
+        "focalPoint": { "x": 0.5, "y": 0.5 }
+      },
+      {
+        "id": "img-jazz-2",
+        "path": "bundle:gallery-jazz-2.jpg",
+        "variants": null,
+        "focalPoint": { "x": 0.5, "y": 0.5 }
+      },
+      {
+        "id": "img-jazz-3",
+        "path": "bundle:gallery-jazz-3.jpg",
+        "variants": null,
+        "focalPoint": { "x": 0.5, "y": 0.5 }
+      }
+    ],
     "timeZone": "Asia/Kolkata"
   },
   {

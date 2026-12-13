@@ -36,6 +36,29 @@ struct ProfileView: View {
                 }
             }
 
+            // Saved events are kept on this phone, so a guest has them too (as on the website);
+            // follows are the account's.
+            if container.features.savedEvents || container.auth.user != nil {
+                Section("Your lists") {
+                    if container.features.savedEvents {
+                        NavigationLink(value: Route.savedEvents) {
+                            LabeledContent {
+                                if !container.saved.ids.isEmpty { Text("\(container.saved.ids.count)") }
+                            } label: {
+                                Label("Saved events", systemImage: "heart").foregroundStyle(ETGColor.ink)
+                            }
+                        }
+                        .accessibilityIdentifier("profile.saved")
+                    }
+                    if container.auth.user != nil {
+                        NavigationLink(value: Route.following) {
+                            Label("Following", systemImage: "person.2").foregroundStyle(ETGColor.ink)
+                        }
+                        .accessibilityIdentifier("profile.following")
+                    }
+                }
+            }
+
             // Only what works: no "coming soon" rows (App Review 2.1), and nothing account-only
             // for a guest.
             if container.auth.user != nil {

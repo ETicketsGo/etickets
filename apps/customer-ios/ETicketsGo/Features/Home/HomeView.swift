@@ -136,6 +136,7 @@ struct HomeView: View {
                         EventCard(event: first, imageBase: base, width: nil, featured: true)
                     }
                     .buttonStyle(.plain)
+                    .saveEventMenu(first.id)
                     .padding(.horizontal, ETGSpace.gutter)
                 }
                 VStack(spacing: 0) {
@@ -143,6 +144,7 @@ struct HomeView: View {
                         Rectangle().fill(ETGColor.rule).frame(height: 1)
                         NavigationLink(value: Route.event(slug: event.slug)) { EventRow(event: event, imageBase: base) }
                             .buttonStyle(.plain)
+                            .saveEventMenu(event.id)
                     }
                 }
                 .padding(.horizontal, ETGSpace.gutter)

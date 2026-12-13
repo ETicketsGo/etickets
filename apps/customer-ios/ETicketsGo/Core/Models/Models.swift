@@ -20,15 +20,17 @@ struct EventImageVariants: Codable, Hashable, Sendable {
     let card: String?
     let bannerSmall: String?
     let banner: String?
+    /// The whole picture, uncropped (event-images.ts `full`): the full-screen viewer's copy.
+    var full: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case thumb, card, banner
+        case thumb, card, banner, full
         case cardSmall = "card-sm"
         case bannerSmall = "banner-sm"
     }
 }
 
-enum EventImageUse: Sendable { case card, banner, thumb }
+enum EventImageUse: Sendable { case card, banner, thumb, full }
 
 /// Events carry a picture as server paths. Same preference order as the Expo app
 /// (features/events/event-image.ts): the cut for the use, then the original upload.
@@ -43,13 +45,42 @@ extension HasEventImage {
         case .card: [imageVariants?.card, imageVariants?.cardSmall]
         case .banner: [imageVariants?.banner, imageVariants?.bannerSmall]
         case .thumb: [imageVariants?.thumb, imageVariants?.cardSmall]
+        case .full: [imageVariants?.full]
         }
-        guard let path = (candidates + [imagePath]).compactMap({ $0 }).first(where: { !$0.isEmpty })
-        else { return nil }
+        return APIAsset.url((candidates + [imagePath]).compactMap { $0 }.first { !$0.isEmpty }, base: base)
+    }
+}
+
+/// A picture the API names by path (event images, organizer logos): `apiAssetUrl` on the
+/// website (web-kit api.ts) - the API base plus the path; an absolute URL passes through.
+/// `bundle:<file>` is the MOCK fixtures' own pictures, shipped in the app (no network in MOCK).
+enum APIAsset {
+    static func url(_ path: String?, base: URL?, bundle: Bundle = .main) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
         if path.hasPrefix("http://") || path.hasPrefix("https://") { return URL(string: path) }
+        if path.hasPrefix("bundle:") {
+            let file = String(path.dropFirst("bundle:".count)) as NSString
+            return bundle.url(forResource: file.deletingPathExtension, withExtension: file.pathExtension)
+        }
         guard let base else { return nil }
         return URL(string: base.absoluteString + (path.hasPrefix("/") ? path : "/" + path))
     }
+}
+
+/// One of an event's pictures (event-image.ts `eventImagesView`), cover first.
+struct EventImage: Codable, Hashable, Identifiable, Sendable, HasEventImage {
+    struct FocalPoint: Codable, Hashable, Sendable {
+        let x: Double
+        let y: Double
+    }
+
+    let id: String
+    let path: String
+    let variants: EventImageVariants?
+    var focalPoint: FocalPoint? = nil
+
+    var imagePath: String? { path }
+    var imageVariants: EventImageVariants? { variants }
 }
 
 struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
@@ -157,6 +188,11 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
         let name: String
         /// Set by ETicketsGo after checking the organizer (organization.verified).
         var verified: Bool? = nil
+        /// A path on the API (or an older absolute URL); see `APIAsset`.
+        var logoUrl: String? = nil
+        var description: String? = nil
+        var website: String? = nil
+        var instagramUrl: String? = nil
         /// The legal seller, shown before payment. Nil until the organizer is approved with a legal name.
         var seller: Seller? = nil
     }
@@ -192,6 +228,9 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let sessions: [EventSession]
     let imagePath: String?
     let imageVariants: EventImageVariants?
+    /// Every picture the organizer gave, cover first (public-events.service.ts `images`).
+    /// Absent from an API that predates galleries.
+    var images: [EventImage]? = nil
     /// The venue's zone (public-events.service.ts); sessions may carry their own.
     let timeZone: String?
     /// Whether the organiser takes payment at the venue (CASH reservations).
@@ -211,6 +250,14 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     var artists: [Artist]? = nil
 
     var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
+
+    /// What the page's picture area shows, as the website's event page does: every image, or
+    /// just the cover from an API that predates galleries, or nothing.
+    var gallery: [EventImage] {
+        if let images, !images.isEmpty { return images }
+        guard let imagePath, !imagePath.isEmpty else { return [] }
+        return [EventImage(id: "cover", path: imagePath, variants: imageVariants)]
+    }
     var paidSalesBlocked: Bool { paidSalesReady == false }
 
     /// The terms as separate points: blank lines dropped, leading list markers ("1.", "-", "•")
