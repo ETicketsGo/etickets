@@ -547,7 +547,8 @@
     }
   },
   "review": {
-    "when": "{count, plural, one {When} other {Dates}}",
+    "when": "When",
+    "dates": "Dates",
     "moreDates": "and {count, plural, one {# more date} other {# more dates}}, from {first} to {last}",
     "venue": "Venue",
     "tickets": "Tickets",

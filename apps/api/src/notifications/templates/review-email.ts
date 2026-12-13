@@ -111,7 +111,10 @@ function factRows(locale: Locale, p: Payload): EmailRow[] {
     .filter(Boolean);
   const total = typeof p.sessionCount === 'number' ? p.sessionCount : lines.length;
   lines.forEach((value, i) =>
-    rows.push({ label: i === 0 ? t(locale, 'emails.review.when', { count: total }) : '', value }),
+    rows.push({
+      label: i === 0 ? t(locale, total > 1 ? 'emails.review.dates' : 'emails.review.when') : '',
+      value,
+    }),
   );
   const more = total - lines.length;
   const lastIso = asString(p.lastStartsAt);
