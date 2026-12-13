@@ -96,7 +96,25 @@ struct SmsConsentFormTests {
     private func model() -> SignInViewModel {
         let model = SignInViewModel(auth: AppContainer.mock(latency: .zero).auth)
         model.method = .mobile
+        model.phoneCountry = .us
         return model
+    }
+
+    @Test("As the website: a Canadian sign-up is not asked (consent is given in settings); only the US is")
+    func usOnlyAtSignUp() {
+        let m = model()
+        m.mode = .signUp
+        m.fullName = "Ada Lovelace"
+        m.phoneCountry = .canada
+        m.localNumber = "416 555 0100"
+        #expect(m.phone == "+14165550100")
+        #expect(!m.asksSmsConsent)
+        m.phoneCountry = .us
+        m.localNumber = "415 555 0100"
+        #expect(m.asksSmsConsent)
+        m.smsConsent = true
+        m.phoneCountry = .canada
+        #expect(!m.smsConsent)  // a tick never survives leaving the US
     }
 
     @Test("Off by default, asked only on sign-up for a +1 number")

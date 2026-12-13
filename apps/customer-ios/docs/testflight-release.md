@@ -51,6 +51,22 @@ uploading, submitting and enabling production are owner decisions.
 - **Export compliance:** answered in the build (`ITSAppUsesNonExemptEncryption = NO`, HTTPS only).
 - **Media:** screenshots for 6.9" and 6.5" iPhone, plus the 1024px app icon (already in the asset catalog).
 
+## Apple compatibility (checked 2026-12-13 against Apple's own pages)
+
+| Fact | Value | Source |
+|---|---|---|
+| Latest iOS | iOS 27.2.1 (9 Nov 2026), iPhone 11 and later | support.apple.com/en-us/149715, /100100 |
+| App Store build requirement (since 28 Apr 2026) | Xcode 26+, iOS 26 SDK; deployment target iOS 13+ | developer.apple.com/support/upcoming-requirements |
+| This app | Xcode 26.3, iOS 26.2 SDK, deployment target iOS 17.0, iPhone only | Config/Base.xcconfig |
+| Paid online (one-to-many, real-time) events | Must use in-app purchase (3.1.3(d)); the app does not sell them, IAP not built (owner approval needed) | App Review Guidelines; docs/app-store-payments.md |
+
+| Device / OS | How tested | Result |
+|---|---|---|
+| iPhone 17 Pro Max, iOS 27.2.1 (physical) | Live QA journeys + full suite on device | Pass |
+| iPhone SE (3rd gen), 13 mini, 16e, 17 (dark), Air, 16 Plus, 17 Pro Max — iOS 26.3 simulators | Design tours, screens reviewed | Pass |
+| iOS 17.x (minimum supported) | See README / release notes of the run | Pending runtime download |
+| iPhone 17e, iPhone 18 family, iPhone Duo; iOS 27 simulators | Not possible with Xcode 26.3 | Untested (needs Xcode 27) |
+
 ## 3. Signed archive (engineer, after section 1)
 
 ```sh

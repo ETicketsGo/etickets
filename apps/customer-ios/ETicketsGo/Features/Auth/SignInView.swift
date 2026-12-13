@@ -29,7 +29,10 @@ final class SignInViewModel {
     /// The country the number belongs to; the person types only the local part. Defaults to
     /// the iPhone's region (a US phone starts on +1), never to anything about payment.
     var phoneCountry: PhoneCountry = .defaultForDevice() {
-        didSet { phone = phoneCountry.e164(localNumber) }
+        didSet {
+            phone = phoneCountry.e164(localNumber)
+            if phoneCountry != .us { smsConsent = false }
+        }
     }
     /// What is typed in the number field. A full "+…" number is kept as typed.
     var localNumber = "" {
@@ -65,8 +68,11 @@ final class SignInViewModel {
 
     /// Whether the mobile sign-up form shows the text-message agreement: as on the website,
     /// only when creating an account, and only for a number that needs it (+1).
+    /// As the website (phone-sign-in.tsx `askConsent`): only a US sign-up is asked, because the
+    /// registered A2P campaign's opt-in is that box. Canada also needs consent before a booking
+    /// text (policy/sms-consent.ts), given in Notification settings, not at sign-up.
     var asksSmsConsent: Bool {
-        method == .mobile && mode == .signUp && SmsConsent.applies(toPhone: phone)
+        method == .mobile && mode == .signUp && phoneCountry == .us && SmsConsent.applies(toPhone: phone)
     }
 
     /// What the mobile form adds to the verify request: nothing on sign-in; on sign-up the name
