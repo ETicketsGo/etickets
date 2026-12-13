@@ -136,7 +136,7 @@ export class CancellationRefundsService {
       sessionId,
       opts.batchSize ?? CancellationRefundsService.BATCH,
     );
-    const reason = opts.reason ?? 'The organiser cancelled this show.';
+    const reason = opts.reason ?? 'This show was cancelled.';
 
     let opened = 0;
     let skipped = 0;
