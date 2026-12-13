@@ -391,6 +391,13 @@ export const NotificationType = {
    */
   EVENT_NOT_SELLABLE: 'EVENT_NOT_SELLABLE',
   /**
+   * For the platform team: an organizer cancelled, archived ("deleted"), paused or rescheduled
+   * an event a reviewer has seen, or cancelled one of its shows. One type with an `action` in
+   * the payload, so every lifecycle notice shares one template, one dedupe rule and one inbox
+   * section. Never sent for a draft that was never submitted.
+   */
+  EVENT_LIFECYCLE_CHANGED: 'EVENT_LIFECYCLE_CHANGED',
+  /**
    * Somebody who bought without an account has asked for their booking back.
    *
    * ── WHY IT IS NOT BOOKING_CONFIRMED SENT AGAIN ─────────────────────────────────────

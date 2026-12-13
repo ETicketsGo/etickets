@@ -7,7 +7,6 @@ import { CalendarDays, LayoutGrid, List, Plus, Search, SlidersHorizontal, X } fr
 import {
   api,
   Button,
-  Dialog,
   ButtonLink,
   EmptyState,
   ErrorState,
@@ -21,6 +20,7 @@ import {
 } from '@eticketsgo/web-kit';
 import type { EventSaleState } from '@eticketsgo/shared-types';
 import { useOrg } from '@/components/org-context';
+import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
 import { useWorkspace } from '@/components/workspace-chrome';
 import { eventSaleStates } from '@/lib/sale-state';
 import { EventCard } from '@/components/events/event-card';
@@ -173,9 +173,9 @@ export default function OrganizerEvents() {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => api.events.remove(id),
-    onSuccess: () => {
-      toast.push('Event deleted.', 'success');
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.events.remove(id, reason),
+    onSuccess: (result) => {
+      toast.push(deleteOutcomeMessage(result), 'success');
       qc.invalidateQueries({ queryKey: ['events', activeOrg.id] });
       setDeleting(null);
     },
@@ -680,30 +680,14 @@ export default function OrganizerEvents() {
         </div>
       ) : null}
 
-      <Dialog
+      <DeleteEventDialog
         open={deleting !== null}
+        title={deleting?.title ?? ''}
+        removal={deleting?.removal}
+        busy={remove.isPending}
         onClose={() => setDeleting(null)}
-        title="Delete this event?"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setDeleting(null)} disabled={remove.isPending}>
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              loading={remove.isPending}
-              onClick={() => deleting && remove.mutate(deleting.id)}
-            >
-              Delete event
-            </Button>
-          </>
-        }
-      >
-        <p>
-          <span className="font-medium text-text-primary">{deleting?.title}</span> will be deleted,
-          with its sessions, ticket types and images. This cannot be undone.
-        </p>
-      </Dialog>
+        onConfirm={(reason) => deleting && remove.mutate({ id: deleting.id, reason })}
+      />
     </div>
   );
 }

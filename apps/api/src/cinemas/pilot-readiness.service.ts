@@ -131,6 +131,7 @@ export class PilotReadinessService {
             screen: { cinemaId },
             startsAt: { gte: now },
             status: { not: 'CANCELLED' },
+            event: { status: { not: 'ARCHIVED' } },
           },
         }),
         this.prisma.event.count({
@@ -151,7 +152,12 @@ export class PilotReadinessService {
       it is priced at zero the moment sales reopen is the failure this is here to prevent.
     */
     const futureTicketTypes = await this.prisma.eventSession.findMany({
-      where: { screen: { cinemaId }, startsAt: { gte: now }, status: { not: 'CANCELLED' } },
+      where: {
+        screen: { cinemaId },
+        startsAt: { gte: now },
+        status: { not: 'CANCELLED' },
+        event: { status: { not: 'ARCHIVED' } },
+      },
       select: {
         id: true,
         ticketTypes: { where: { status: 'ACTIVE' }, select: { priceMinor: true } },

@@ -129,6 +129,38 @@
     "subject": "'{event}' is live but cannot be sold",
     "body": "Customers can find '{event}' and are turned away at checkout. {reason} Open the event in your organizer console to fix it."
   },
+  "EVENT_LIFECYCLE_CHANGED": {
+    "subject_CANCELLED": "Event cancelled by the organizer: {event}",
+    "subject_SHOW_CANCELLED": "Show cancelled by the organizer: {event}",
+    "subject_RESCHEDULED": "Show moved by the organizer: {event}",
+    "subject_ARCHIVED": "Event deleted by the organizer and archived: {event}",
+    "subject_PAUSED": "Ticket sales paused by the organizer: {event}",
+    "body_CANCELLED": "{actor} at {organization} cancelled '{event}'. Status: {from} to {to}.{reason}",
+    "body_SHOW_CANCELLED": "{actor} at {organization} cancelled the show of '{event}' on {when}.{reason}",
+    "body_RESCHEDULED": "{actor} at {organization} moved a show of '{event}' from {was} to {now}.",
+    "body_ARCHIVED": "{actor} at {organization} deleted '{event}'. It was archived instead, so its record and history stay in the admin console. Status: {from} to {to}.{reason}",
+    "body_PAUSED": "{actor} at {organization} paused ticket sales for '{event}'. Status: {from} to {to}. Nobody can buy until it is resumed.",
+    "actor": "{name} ({role})",
+    "moreDates": "{first}, and {count, plural, one {# more date} other {# more dates}}",
+    "noDates": "No dates left",
+    "status": {
+      "DRAFT": "Draft",
+      "UNDER_REVIEW": "Under review",
+      "PUBLISHED": "Published",
+      "PAUSED": "Paused",
+      "SOLD_OUT": "Sold out",
+      "CANCELLED": "Cancelled",
+      "COMPLETED": "Completed",
+      "ARCHIVED": "Archived"
+    },
+    "role": {
+      "ORGANIZER_OWNER": "organizer owner",
+      "ORGANIZER_MANAGER": "organizer manager",
+      "CHECKIN_STAFF": "check-in staff",
+      "ADMIN": "platform admin",
+      "SUPER_ADMIN": "platform super admin"
+    }
+  },
   "EVENT_PAUSED_BY_ADMIN": {
     "subject": "ETicketsGo paused sales for '{event}'",
     "body": "ETicketsGo paused '{event}', so tickets are not on sale.{reason} Tickets already sold stay valid. Fix what the reason names, then write to ETicketsGo support from Help & support in your organizer console and ask for sales to start again. Only ETicketsGo can lift this pause."
@@ -401,7 +433,12 @@
     "detail": "Detail",
     "settlementAmount": "Settlement amount",
     "outcome": "Outcome",
-    "processingFee": "Processing fee on refunds"
+    "processingFee": "Processing fee on refunds",
+    "schedule": "Schedule",
+    "statusChange": "Status",
+    "actedBy": "Done by",
+    "actedAt": "Done at",
+    "show": "Show"
   },
   "cta": {
     "viewTickets": "View my tickets",
@@ -413,7 +450,8 @@
     "openInvitation": "Open the invitation",
     "openLink": "Open ETicketsGo",
     "openSupportItem": "Open in the admin console",
-    "reviewChanges": "Review the changes"
+    "reviewChanges": "Review the changes",
+    "openAdminEvent": "Open the event"
   },
   "layout": {
     "whyTransactional": "You are getting this email because of a booking or an account action on ETicketsGo.",
@@ -518,7 +556,14 @@
     "SETTLEMENT_RELEASED": "A payout for your ticket sales was released to your bank account. It can take up to one working day to appear in your account. Open Payouts to see every booking it covers.",
     "TRANSFER_FAILED": "A settlement transfer to an organizer did not complete. Open the admin console and check the settlement before doing anything else.",
     "PAYMENT_DISPUTE_OPENED": "A customer disputed a card payment with their bank. Open the dispute in the admin console and review it before the evidence deadline.",
-    "PAYMENT_DISPUTE_CLOSED": "A card payment dispute was decided. Check the outcome below; the dispute queue in the admin console has the full record."
+    "PAYMENT_DISPUTE_CLOSED": "A card payment dispute was decided. Check the outcome below; the dispute queue in the admin console has the full record.",
+    "EVENT_LIFECYCLE_CHANGED": {
+      "CANCELLED": "An organizer cancelled an event your team reviewed. Its buyers are told and refunds are opened for paid bookings.",
+      "SHOW_CANCELLED": "An organizer cancelled one show of an event your team reviewed. Buyers of that show are told.",
+      "RESCHEDULED": "An organizer moved a show of an event your team reviewed. Buyers who hold tickets are told the new time.",
+      "ARCHIVED": "An organizer deleted an event your team reviewed. It was archived instead of removed, so its record and history stay in the admin console.",
+      "PAUSED": "An organizer paused ticket sales for an event your team reviewed. Nobody can buy until it is resumed."
+    }
   },
   "campaign": {
     "why": "You are getting this email because you agreed to hear from {organizer} about {topic}.",

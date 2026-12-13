@@ -10,6 +10,8 @@ import {
   PublicOrganizersController,
 } from './events.controller';
 import { EventsService } from './events.service';
+import { EventHistoryService } from './event-history.service';
+import { TestEventToolsService } from './test-event-tools.service';
 import { EventModerationService } from './moderation/event-moderation.service';
 import { EventSellabilityService } from './event-sellability.service';
 import { EventSellabilitySweepService } from './event-sellability-sweep.service';
@@ -32,6 +34,8 @@ import { OrganizerSaleEligibilityService } from './organizer-sale-eligibility.se
   ],
   providers: [
     EventsService,
+    EventHistoryService,
+    TestEventToolsService,
     EventModerationService,
     PublicEventsService,
     EventImageService,

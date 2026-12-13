@@ -255,6 +255,78 @@ function optional(locale: Locale, key: string, values: Record<string, unknown>):
     : t(locale, `emails.fragments.${key}`, values);
 }
 
+/** The lifecycle actions EVENT_LIFECYCLE_CHANGED carries; ARCHIVED when a payload does not say. */
+export const LIFECYCLE_ACTIONS = [
+  'CANCELLED',
+  'SHOW_CANCELLED',
+  'RESCHEDULED',
+  'ARCHIVED',
+  'PAUSED',
+] as const;
+export type LifecycleActionWord = (typeof LIFECYCLE_ACTIONS)[number];
+
+export function lifecycleActionOf(p: Payload): LifecycleActionWord {
+  const a = p.action;
+  return (LIFECYCLE_ACTIONS as readonly unknown[]).includes(a)
+    ? (a as LifecycleActionWord)
+    : 'ARCHIVED';
+}
+
+const EVENT_STATUS_WORDS = [
+  'DRAFT',
+  'UNDER_REVIEW',
+  'PUBLISHED',
+  'PAUSED',
+  'SOLD_OUT',
+  'CANCELLED',
+  'COMPLETED',
+  'ARCHIVED',
+];
+const ACTOR_ROLE_WORDS = [
+  'ORGANIZER_OWNER',
+  'ORGANIZER_MANAGER',
+  'CHECKIN_STAFF',
+  'ADMIN',
+  'SUPER_ADMIN',
+];
+
+/** An event status in words ("Published"), or the code made readable for one the catalogue lacks. */
+export function eventStatusWords(locale: Locale, status: string): string {
+  const code = status.trim();
+  if (EVENT_STATUS_WORDS.includes(code))
+    return t(locale, `emails.EVENT_LIFECYCLE_CHANGED.status.${code}`);
+  return code.toLowerCase().replace(/_/g, ' ');
+}
+
+/** "Asha Rao (organizer owner)": who acted, and in what role. */
+export function lifecycleActor(locale: Locale, p: Payload): string {
+  const name = str(p, 'actorName', t(locale, 'emails.fragments.anOrganizer'));
+  const code = str(p, 'actorRole');
+  const role = ACTOR_ROLE_WORDS.includes(code)
+    ? t(locale, `emails.EVENT_LIFECYCLE_CHANGED.role.${code}`)
+    : code.toLowerCase().replace(/_/g, ' ');
+  return role ? t(locale, 'emails.EVENT_LIFECYCLE_CHANGED.actor', { name, role }) : name;
+}
+
+/**
+ * The event's dates at the venue: "29 Sept 2026, 9:00 pm (IST)", or the first of them and how
+ * many more. From `schedule` (the first few dates) and `sessionCount` (all of them).
+ */
+export function lifecycleSchedule(locale: Locale, p: Payload): string {
+  const list = Array.isArray(p.schedule) ? (p.schedule as { startsAt?: unknown }[]) : [];
+  const count = Number(p.sessionCount ?? list.length) || 0;
+  const first = list[0]?.startsAt
+    ? whenValue(locale, { startsAt: list[0].startsAt, timeZone: p.timeZone })
+    : '';
+  if (!first)
+    return count === 0 && 'sessionCount' in p
+      ? t(locale, 'emails.EVENT_LIFECYCLE_CHANGED.noDates')
+      : '';
+  return count > 1
+    ? t(locale, 'emails.EVENT_LIFECYCLE_CHANGED.moreDates', { first, count: count - 1 })
+    : first;
+}
+
 const TRANSFER_FAILURE_CODES = [
   'reversal-refused',
   'reversal-outcome-unknown',
@@ -684,6 +756,33 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     return {
       subject: t(l, 'emails.EVENT_NOT_SELLABLE.subject', { event }),
       body: t(l, 'emails.EVENT_NOT_SELLABLE.body', { event, reason: endSentence(reason) }),
+    };
+  },
+
+  /*
+    The platform team's copy of what an organizer did to an event they reviewed. One subject per
+    action, because a reviewer triages from the inbox; the body names who did it, in what role,
+    the status it left and the reason, in the venue's own time.
+  */
+  [NotificationType.EVENT_LIFECYCLE_CHANGED]: (l, p) => {
+    const action = lifecycleActionOf(p);
+    const event = str(p, 'eventTitle', t(l, 'emails.fragments.anEvent'));
+    const reason = str(p, 'reason').trim();
+    const at = (key: string) =>
+      str(p, key) ? whenValue(l, { startsAt: p[key], timeZone: p.timeZone }) : '';
+    return {
+      subject: t(l, `emails.EVENT_LIFECYCLE_CHANGED.subject_${action}`, { event }),
+      body: t(l, `emails.EVENT_LIFECYCLE_CHANGED.body_${action}`, {
+        actor: lifecycleActor(l, p),
+        organization: str(p, 'organizationName', t(l, 'emails.fragments.anOrganization')),
+        event,
+        from: eventStatusWords(l, str(p, 'previousStatus')),
+        to: eventStatusWords(l, str(p, 'newStatus')),
+        reason: reason ? t(l, 'emails.fragments.reason', { reason: cleanReason(reason) }) : '',
+        when: at('startsAt'),
+        was: at('previousStartsAt'),
+        now: at('startsAt'),
+      }),
     };
   },
 

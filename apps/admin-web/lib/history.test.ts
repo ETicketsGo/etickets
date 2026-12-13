@@ -272,3 +272,76 @@ describe("an event's timeline", () => {
     ]);
   });
 });
+
+describe('an event lifecycle history', () => {
+  const by = (role: string | null) => ({ email: 'l@example.test', fullName: 'Lakshmi', role });
+
+  it('says who acted in what role', () => {
+    const line = historyLine({
+      action: 'EVENT_PAUSED',
+      createdAt: '2026-12-13T05:00:00Z',
+      actor: by('ORGANIZER_OWNER'),
+    });
+    expect(line.who).toBe('Lakshmi (organizer owner)');
+    expect(historyLine({ action: 'EVENT_APPROVED', createdAt: 'x', actor: by('ADMIN') }).who).toBe(
+      'Lakshmi (platform team)',
+    );
+  });
+
+  it('reads an archive as a delete that kept the record, with its statuses and reason', () => {
+    const line = historyLine({
+      action: 'EVENT_ARCHIVED',
+      createdAt: '2026-12-13T05:15:13Z',
+      actor: by('ORGANIZER_OWNER'),
+      metadata: { from: 'PUBLISHED', status: 'ARCHIVED', via: 'DELETE', reason: 'Venue changed' },
+    });
+    expect(line.text).toBe(
+      "Deleted, so archived instead: hidden from buyers and the organizer's list, kept here",
+    );
+    expect(line.detail).toBe(
+      'Published -> Archived. Reason: Venue changed. The organizer asked to delete it',
+    );
+  });
+
+  it('says from what status an event was cancelled', () => {
+    const line = historyLine({
+      action: 'EVENT_CANCELLED',
+      createdAt: '2026-12-13T05:00:00Z',
+      actor: by('ORGANIZER_OWNER'),
+      metadata: { from: 'PUBLISHED', reason: 'Headliner unwell' },
+    });
+    expect(line.detail).toBe('Published -> Cancelled. Reason: Headliner unwell');
+  });
+
+  it('shows a moved date from and to at the venue, across the US clock change', () => {
+    const line = historyLine(
+      {
+        action: 'SESSION_RETIMED',
+        createdAt: '2026-10-01T12:00:00Z',
+        actor: by('ORGANIZER_MANAGER'),
+        metadata: {
+          from: { startsAt: '2026-10-31T23:00:00.000Z' },
+          to: { startsAt: '2026-11-07T23:00:00.000Z' },
+        },
+      },
+      { timeZone: 'America/New_York' },
+    );
+    expect(line.text).toBe('A date was moved');
+    expect(line.detail).toMatch(/^From 31 Oct 2026, 7:00 pm EDT to 7 Nov 2026, 6:00 pm EST$/i);
+  });
+
+  it('names the date a show cancellation was about, in India time', () => {
+    const line = historyLine(
+      {
+        action: 'SHOW_CANCELLED',
+        createdAt: '2026-12-13T05:00:00Z',
+        actor: by('ORGANIZER_MANAGER'),
+        session: { startsAt: '2027-02-05T13:30:00.000Z' },
+        metadata: { from: 'SCHEDULED', to: 'CANCELLED', reason: 'Hall closed' },
+      },
+      { timeZone: 'Asia/Kolkata' },
+    );
+    expect(line.text).toBe('A date was cancelled');
+    expect(line.detail).toMatch(/^The date on 5 Feb 2027, 7:00 pm IST\. Reason: Hall closed$/i);
+  });
+});

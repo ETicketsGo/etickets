@@ -55,8 +55,12 @@ export function bookingAvailability(input: AvailabilityInput): BookingAvailabili
         'Nobody can book it, and it cannot be put back on sale.',
       );
     case 'COMPLETED':
-    case 'ARCHIVED':
       return closed('Not on sale. The event is over.', 'Its last show has ended.');
+    case 'ARCHIVED':
+      return closed(
+        'Not on sale. The event is archived.',
+        'Buyers cannot find it or book it. The record and its history stay here.',
+      );
     case 'PAUSED':
       return closed(
         'Not on sale. Sales are paused.',

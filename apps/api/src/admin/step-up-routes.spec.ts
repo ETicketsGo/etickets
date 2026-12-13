@@ -12,7 +12,7 @@ import { AdminBillingController } from '../billing/billing-admin.controller';
 import { AdminCampaignsController } from '../campaigns/campaigns.controller';
 import { PlatformFeePoliciesController } from './platform-fee-policies.controller';
 import { FeeSchedulesController } from './fee-schedules.controller';
-import { AdminEventsController } from '../events/events.controller';
+import { AdminEventsController, EventsController } from '../events/events.controller';
 import { CancellationCostAdminController } from '../refunds/cancellation-cost.controller';
 
 /*
@@ -112,6 +112,12 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
   ['admin event cancellation', AdminEventsController, ['cancel', 'resolveRemainingDate']],
   // Deciding, entering or waiving a cancellation processing cost moves an organizer's payout.
   ['cancellation costs', CancellationCostAdminController, ['enterFee', 'decide', 'waive']],
+  /*
+    Test events (super admin): marking, archiving and deleting for good. And the Danger zone's
+    delete/archive, which is the organizer's route - the guard asks only staff sessions.
+  */
+  ['test events', AdminEventsController, ['testEventMark', 'testEventArchive', 'testEventDelete']],
+  ['event delete or archive by staff', EventsController, ['remove']],
 ];
 
 /** Reads on the same controllers: a fresh code must NOT be demanded to look. */
@@ -153,6 +159,8 @@ const NOT_STEP_UP: Array<[new (...a: never[]) => unknown, string[]]> = [
   [AdminOrganizationsController, ['list', 'reviewSignals']],
   [AdminBillingController, ['plans', 'searchSubscriptions', 'account', 'metrics', 'creditPacks']],
   [AdminCampaignsController, ['list', 'health']],
+  // Reading what refers to a test event changes nothing.
+  [AdminEventsController, ['testEventReport']],
 ];
 
 /** A verified session whose last check was this long ago. */
