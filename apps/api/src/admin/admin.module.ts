@@ -13,6 +13,8 @@ import { PlatformFeePoliciesController } from './platform-fee-policies.controlle
 import { PlatformFeePoliciesService } from './platform-fee-policies.service';
 import { FeeSchedulesController } from './fee-schedules.controller';
 import { FeeSchedulesService } from './fee-schedules.service';
+import { ProcessingFeesController } from './processing-fees.controller';
+import { ProcessingFeesService } from './processing-fees.service';
 import { PricingModule } from '../pricing/pricing.module';
 import { FirstAdminBootstrap } from './first-admin.bootstrap';
 import { AuthModule } from '../auth/auth.module';
@@ -30,6 +32,7 @@ import { OrganizationsModule } from '../organizations/organizations.module';
     AdminUsersController,
     PlatformFeePoliciesController,
     FeeSchedulesController,
+    ProcessingFeesController,
   ],
   providers: [
     AdminService,
@@ -41,6 +44,7 @@ import { OrganizationsModule } from '../organizations/organizations.module';
     CinemaPricingPoliciesService,
     PlatformFeePoliciesService,
     FeeSchedulesService,
+    ProcessingFeesService,
   ],
 })
 export class AdminModule {}

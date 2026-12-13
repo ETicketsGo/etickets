@@ -51,6 +51,8 @@ import { DayColumns } from '../../../components/day-columns';
 import { MoneyStatusPill } from '../../../components/money-status';
 import { fillDays } from '../../../lib/day-series';
 import { countWords, noTaxDocuments } from '../../../lib/tax-report';
+import { MoneySection } from '../../../components/finance-ui';
+import { processingSplitLines } from '../../../lib/processing-fees';
 
 // ─────────────────────────── Shared helpers ───────────────────────────
 
@@ -820,11 +822,11 @@ function PlatformFeesSection({ range }: { range: ReportRange }) {
                     hint="The platform's fee on online sales"
                   />
                   <StatCard
-                    label="Payment processing"
+                    label="Processing fees collected"
                     value={money(c.totals.paymentFeesMinor, c.currency)}
                     icon={Landmark}
                     tile="amber"
-                    hint="Razorpay or Stripe charge, passed through. Not platform income"
+                    hint="Charged on each booking. The provider's own cost is below"
                   />
                   <StatCard
                     label="Paid by organizers"
@@ -841,6 +843,14 @@ function PlatformFeesSection({ range }: { range: ReportRange }) {
                     hint="Fees returned to buyers on cancellations"
                   />
                 </StatGrid>
+                {c.processing && (
+                  <MoneySection
+                    title={`Processing: collected vs provider cost - ${c.currency}`}
+                    description="Bookings confirmed in this range with a captured payment. Booking fees are not in these figures."
+                    testId={`processing-split-${c.currency}`}
+                    lines={processingSplitLines(c.processing, (v) => money(v, c.currency))}
+                  />
+                )}
                 <Card title={`Booking fees by day - ${c.currency}`}>
                   <DayColumns
                     label={`Booking fees by day in ${c.currency}`}

@@ -16,6 +16,7 @@ import {
 } from './price-display';
 import { policyFeeTiers, type FeePolicyRow } from './fee-policy';
 import { FeePolicyResolver } from './fee-policy-resolver.service';
+import { ProcessingFeeSettingsService } from './processing-fee-settings.service';
 
 /**
  * How long a listing trusts a resolved fee policy. Unlike the fee bands, policies start, end
@@ -52,6 +53,8 @@ export class AdvertisedPriceService {
     config: ConfigService,
     /** Optional on the end, as in PricingService; PricingModule always provides it. */
     @Optional() private readonly feePolicies?: FeePolicyResolver,
+    /** The market's processing fee rate (cached a minute); absent, the default 2%. */
+    @Optional() private readonly processingFees?: ProcessingFeeSettingsService,
   ) {
     // Parsed once, at construction. An unrecognised value is refused rather than defaulted,
     // because defaulting would advertise the wrong price in whichever market it was set for.
@@ -105,12 +108,18 @@ export class AdvertisedPriceService {
     seller: { eventId?: string | null; organizationId?: string | null } = {},
   ): Promise<number | null> {
     if (basePriceMinor === null || this.isPassThrough) return basePriceMinor;
+    // The processing fee as checkout charges it for one ticket: this market's rate.
+    const rate = this.processingFees ? await this.processingFees.cachedRateFor(currency) : null;
+    const processing = rate
+      ? { paymentFeeBps: rate.percentBps, paymentFeeFixedMinor: rate.fixedMinor }
+      : {};
     const base = advertisedPriceMinor({
       basePriceMinor,
       mode: this.mode,
       feeMode,
       tiers: await this.tiersFor(currency, place),
       currency,
+      ...processing,
     });
     const policy = await this.policyFor(currency, seller);
     if (!policy) return base;
@@ -126,6 +135,7 @@ export class AdvertisedPriceService {
         feeMode,
         tiers: policyFeeTiers(policy),
         currency,
+        ...processing,
       }),
     );
   }

@@ -39,6 +39,19 @@ export function bandFeeText(band: PublicFeeBand, currency: string): string {
   return limits.length ? `${base} (${limits.join(', ')} per order)` : base;
 }
 
+/**
+ * The payment processing rate in words: "2.5%", or "3% + $0.30" when it has a fixed part (charged
+ * once per order, never per ticket).
+ */
+export function processingRateText(
+  percentBps: number,
+  fixedMinor: number | null | undefined,
+  currency: string,
+): string {
+  const pct = `${percentText(percentBps)}%`;
+  return fixedMinor ? `${pct} + ${money(fixedMinor, currency)}` : pct;
+}
+
 /** "12.34" -> 1234 minor units, or null when it is not a non-negative amount. */
 export function toMinor(text: string): number | null {
   const t = text.trim();

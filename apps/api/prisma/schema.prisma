@@ -2213,16 +2213,22 @@ model Booking {
   feeMode        FeeMode @default(CUSTOMER_PAYS)
 
   // Immutable money snapshot (minor units) so historical bookings never drift.
-  subtotalMinor     Int
-  bookingFeeMinor   Int              @default(0)
-  paymentFeeMinor   Int              @default(0)
-  discountMinor     Int              @default(0)
-  customerFeeMinor  Int              @default(0)
-  organizerFeeMinor Int              @default(0)
+  subtotalMinor        Int
+  bookingFeeMinor      Int              @default(0)
+  paymentFeeMinor      Int              @default(0)
+  /// The processing fee RATE that priced `paymentFeeMinor`: percent in basis points (250 = 2.5%)
+  /// and a fixed part per booking, in minor units. Snapshotted so a re-price of this booking (a
+  /// coupon at checkout) uses the rate it was sold at, never a rate set later. Null on bookings
+  /// made before the rate was configurable: those were all priced at 200 bps, no fixed part.
+  paymentFeeBps        Int?
+  paymentFeeFixedMinor Int?
+  discountMinor        Int              @default(0)
+  customerFeeMinor     Int              @default(0)
+  organizerFeeMinor    Int              @default(0)
   /// Tax the CUSTOMER pays, summed from `taxLines`. Zero until somebody activates a
   /// TaxRule — no rate is assumed anywhere in this codebase.
-  taxMinor          Int              @default(0)
-  taxLines          BookingTaxLine[]
+  taxMinor             Int              @default(0)
+  taxLines             BookingTaxLine[]
 
   /// ── Statutory maintenance charge, snapshotted ────────────────────────────────────
   /// Its OWN column, never folded into the subtotal or the fee columns. Two reasons, both
@@ -3881,6 +3887,41 @@ model FeeRule {
   deletedByUserId String?
 
   @@index([active, country, region])
+}
+
+/// The payment processing fee buyers are charged, per market (one row per currency).
+///
+/// `paymentFeeMinor` on a booking = round half up(percentBps x (tickets after discount + booking
+/// fee) / 10000) + fixedMinor, once per booking (never per ticket), and zero when there is
+/// nothing to pay. A currency with no row is priced at 200 bps, no fixed part (the rate every
+/// booking had before this table existed). Changed only through the admin fee management, and
+/// every change is written to `ProcessingFeeSettingChange`. Changes price new bookings only: a
+/// booking keeps the amount (and rate) it was sold at.
+model ProcessingFeeSetting {
+  currency        String   @id
+  percentBps      Int
+  fixedMinor      Int      @default(0)
+  updatedByUserId String?
+  reason          String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// The history of processing fee changes: who, when, old, new and why. Append-only: a database
+/// trigger refuses UPDATE and DELETE (migration 20261215090000_processing_fee_per_market).
+model ProcessingFeeSettingChange {
+  id            String   @id @default(cuid())
+  currency      String
+  oldPercentBps Int?
+  oldFixedMinor Int?
+  newPercentBps Int
+  newFixedMinor Int
+  reason        String
+  /// Null only for the row the migration wrote when it seeded today's rate.
+  actorUserId   String?
+  createdAt     DateTime @default(now())
+
+  @@index([currency, createdAt])
 }
 
 /// Where a draft booking-fee schedule is in its life.

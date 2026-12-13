@@ -2,9 +2,12 @@ import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
+import { createHash } from 'node:crypto';
 import { scheduleFingerprint } from './fee-schedule-fingerprint';
 import {
   DEFAULT_FEE_TIERS,
+  DEFAULT_PROCESSING_FEE_RATE,
+  type ProcessingFeeRate,
   scheduleTiers,
   type FeeCalcResult,
   type FeePlace,
@@ -19,6 +22,10 @@ import {
   type FeePolicyRow,
 } from './fee-policy';
 import { FeePolicyResolver } from './fee-policy-resolver.service';
+import {
+  isDefaultProcessingRate,
+  ProcessingFeeSettingsService,
+} from './processing-fee-settings.service';
 import {
   TAX_PROVIDER,
   type TaxProvider,
@@ -46,7 +53,27 @@ export type PricedFees = FeeCalcResult & {
    * is refused rather than charged silently. Internal: stripped from the buyer's fee object.
    */
   feeScheduleVersion?: string;
+  /**
+   * The payment processing fee rate that priced `paymentFeeMinor` (percent + fixed part per
+   * booking). Snapshotted on the booking so a later re-price uses the same rate.
+   */
+  paymentFeeRate?: ProcessingFeeRate;
 };
+
+/**
+ * The quote's fee version: the booking-fee schedule's fingerprint, and the processing fee rate
+ * when it is not the default. Left exactly as it was at the default rate, so a deploy (which
+ * seeds the default) changes no version and refuses no checkout in flight; once an
+ * administrator sets another rate, a quote made before the change is refused at booking and the
+ * buyer re-quotes instead of being charged a fee they were not shown.
+ */
+export function feeVersion(scheduleVersion: string, rate: ProcessingFeeRate): string {
+  if (isDefaultProcessingRate(rate)) return scheduleVersion;
+  return createHash('sha256')
+    .update(JSON.stringify([scheduleVersion, rate.percentBps, rate.fixedMinor]))
+    .digest('hex')
+    .slice(0, 16);
+}
 
 /**
  * The quote as a buyer may see it: the policy's KIND and the amount it took off, never its id,
@@ -79,7 +106,19 @@ export class PricingService {
       module-graph test pins.
     */
     @Optional() private readonly feePolicies?: FeePolicyResolver,
+    /*
+      Optional on the end for the same reason: a hand-built PricingService prices at the default
+      processing rate (2%, no fixed part), as every booking did before the rate was per market.
+    */
+    @Optional() private readonly processingFees?: ProcessingFeeSettingsService,
   ) {}
+
+  /** The market's live processing fee rate (the default when none is configured). */
+  async processingRate(currency: string): Promise<ProcessingFeeRate> {
+    return this.processingFees
+      ? this.processingFees.rateFor(currency)
+      : { ...DEFAULT_PROCESSING_FEE_RATE };
+  }
 
   /**
    * Active fee tiers for one currency, cheapest band first.
@@ -212,6 +251,12 @@ export class PricingService {
      * (`pinned`). Omitted, no policy is consulted and the result is exactly as before.
      */
     feePolicy?: FeePolicySelection,
+    /**
+     * The processing fee rate to price at. Omitted, the market's live rate (a new booking);
+     * given, that rate - a re-price of an existing booking passes the rate it was sold at
+     * (`bookingProcessingRate`), so a rate changed since never reaches it.
+     */
+    processingRate?: ProcessingFeeRate,
   ): Promise<PricedFees> {
     // The venue's location decides the fee schedule, for the same reason it decides the
     // admission's place of supply: a cap applies to the sale that happens there.
@@ -224,6 +269,7 @@ export class PricingService {
       { country: taxPlace.country, region: taxPlace.region },
       feePolicy,
     );
+    const paymentFeeRate = processingRate ?? (await this.processingRate(currency));
     // Fees first, with no tax, because tax is levied on what the customer is actually
     // charged — the discounted ticket price plus their share of the fees. A fee policy
     // replaces the BOOKING fee only; the payment fee and tax below are computed from it.
@@ -233,6 +279,10 @@ export class PricingService {
       discountMinor,
       currency,
       ticketCount: paidTicketCount(admissionLines),
+      // The processing fee: the same rate whether or not a policy lowers the booking fee (a
+      // WAIVE policy waives the booking fee only, never the processing fee).
+      paymentFeeBps: paymentFeeRate.percentBps,
+      paymentFeeFixedMinor: paymentFeeRate.fixedMinor,
       // Each paid ticket's fee band is chosen by its own price (fee-calculator.ts).
       ...(admissionLines
         ? {
@@ -386,7 +436,8 @@ export class PricingService {
       */
       totalMinor:
         fees.netSubtotalMinor + fees.customerFeeMinor + maintenanceAddedMinor + taxAddedMinor,
-      feeScheduleVersion,
+      feeScheduleVersion: feeVersion(feeScheduleVersion, paymentFeeRate),
+      paymentFeeRate,
     };
   }
 }

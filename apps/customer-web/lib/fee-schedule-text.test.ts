@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { bandFeeText, bandRangeText, percentText, toMinor } from './fee-schedule-text';
+import {
+  bandFeeText,
+  bandRangeText,
+  percentText,
+  processingRateText,
+  toMinor,
+} from './fee-schedule-text';
 
 const b = (over: Record<string, unknown>) => ({
   minMinor: 100,
@@ -36,5 +42,15 @@ describe('fee schedule text', () => {
     expect(toMinor('-1')).toBeNull();
     expect(toMinor('abc')).toBeNull();
     expect(percentText(300)).toBe('3');
+  });
+});
+
+describe('processingRateText', () => {
+  it('says the percentage alone when there is no fixed part', () => {
+    expect(processingRateText(250, 0, 'INR')).toBe('2.5%');
+    expect(processingRateText(200, null, 'USD')).toBe('2%');
+  });
+  it('adds the fixed part per order when there is one', () => {
+    expect(processingRateText(300, 30, 'USD')).toBe('3% + $0.30');
   });
 });
