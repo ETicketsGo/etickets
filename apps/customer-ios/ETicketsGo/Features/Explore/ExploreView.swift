@@ -118,6 +118,7 @@ struct ExploreView: View {
                 NavigationLink(value: Route.event(slug: event.slug)) {
                     EventRow(event: event, imageBase: container.configuration.apiBaseURL)
                 }
+                .saveEventMenu(event.id)
                 .listRowBackground(Color.clear)
                 .listRowSeparatorTint(ETGColor.rule)
             }

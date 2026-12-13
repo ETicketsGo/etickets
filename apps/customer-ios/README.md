@@ -1,7 +1,9 @@
 # ETicketsGo — native iOS customer app (Phase 1 foundation)
 
-Native SwiftUI app (no WebView), iOS 17+, Swift 6 language mode with strict concurrency, no
-third-party packages. It sits beside the Expo app in `apps/customer-mobile`, which is unchanged.
+Native SwiftUI app (no WebView), iOS 17+, Swift 6 language mode with strict concurrency. One
+third-party package, approved by the owner: the official Razorpay iOS SDK
+(`https://github.com/razorpay/razorpay-pod`, exact version 1.5.9, product `RazorpayCheckout`), used
+only for INR checkout (see "Razorpay (INR) checkout" below). It sits beside the Expo app in `apps/customer-mobile`, which is unchanged.
 
 ## Run it
 
@@ -68,7 +70,7 @@ apps/customer-ios/
   - Cards and rows are combined into single VoiceOver elements, with hints on them.
   - Headers are marked as headers, and decorative art is hidden from VoiceOver.
   - Selected chips carry the selected trait.
-  - Tap targets are at least 36pt; buttons are 50pt.
+  - Tap targets are at least 44pt (chips, steppers, rows); buttons are 50pt. Seat-map seats (26pt) are the exception, each with a VoiceOver label and value.
   - Light and dark mode are both supported.
 - **Debug-only launch arguments.** `-ETGTab movies` and `-ETGEvent <slug>` open a screen at launch. They're used for screenshots and compiled out of PROD.
 
@@ -124,7 +126,7 @@ Other endpoints Phase 2 needs:
   - GET and PATCH `/users/me`.
   - DELETE `/users/me`.
   - `/me/notification-preferences`.
-  - POST `/users/me/devices`, which accepts `provider: apns`.
+  - POST `/users/me/devices`, which accepts `provider: apns` only while the API's `PUSH_APNS_REGISTRATION_ENABLED` is on (see "Push notifications").
 
 ## Outstanding integration dependencies
 
@@ -177,7 +179,7 @@ Other endpoints Phase 2 needs:
 - **QA:** sign-in, sign-up, OTP and any later writes are allowed only for the exact identities in `QA_TEST_ACCOUNTS`: approved email addresses or E.164 numbers, with no wildcards. The real list goes in the git-ignored `Config/QA.local.xcconfig`, so test accounts stay out of source control. The committed default is empty, so nobody can sign in to QA.
 - **PROD:** every non-GET request is refused, including sign-in, before anything is sent.
 
-**MOCK credentials:** `demo.customer@example.com` / `Tickets-Demo-2026`; the mobile code is `123456`. The sign-in sheet shows these in MOCK builds only.
+**MOCK credentials:** `demo.customer@example.com` / `Tickets-Demo-2026`; the mobile code is `123456`. On mobile sign-up, `+15550100000` already has an account (to see that notice). The sign-in sheet shows these in MOCK builds only.
 
 **Debug-only launch arguments** (compiled out of PROD): `-ETGSignIn` opens the sign-in sheet, and `-ETGMockSignedIn` starts MOCK signed in.
 
@@ -205,6 +207,30 @@ Other endpoints Phase 2 needs:
 - **What's saved:** upcoming tickets only, with no signed token. It keeps the server-rendered image and whether the ticket could be presented.
 - **Where:** one file per user, named by a hash of the user ID, with complete file protection and excluded from backups.
 - **Expiry and clearing:** a copy older than 7 days isn't shown. Everything is cleared on sign-out and when the server ends the session.
+- **When a ticket stops being current:** `OfflineTicketPolicy.currentUntil` decides Upcoming vs Past, the code screen's "ended" state and what is kept offline. It is the session's `endsAt` + 2 h when the server sends it (tickets.service.ts, Dec 2026), otherwise `startsAt` + 12 h (an older server, or a copy saved before `endsAt` existed). An end before the start is ignored.
+
+## Texts about bookings (SMS consent)
+
+As on the website (`apps/customer-web/components/sms-consent-text.tsx`). Texts to a US or Canadian number need the person's own agreement (`notifications/policy/sms-consent.ts`); India never asks.
+
+- **Mobile sign-up** ("New here? Create an account" on the Mobile tab): asks for a name and, for a `+1` number only, shows the A2P-registered disclosure word for word with an **unticked** box, plus the Terms and Privacy links. Only a tick sends `smsConsent: true, country: "US"` on `POST /auth/phone/verify`; otherwise neither key is sent (the server refuses `false`). Sign-in never asks. A tick is cleared when the number stops being `+1` or the form switches to sign-in. The website asks when its country picker says United States; the app has no picker, so it asks for every `+1`, the same numbers the server needs consent for.
+- **Existing account:** if the number already had one, the server signs into it and applies nothing; the app says so, including that a ticked box changed nothing.
+- **Profile > Notifications:** "SMS about my bookings", shown only when `GET /me/notification-preferences` says `destinations.smsConsentRequired`. The state is `sms:transactional` from `GET /me/marketing-consent` (the server answers for the current verified number; a marketing `sms` grant never counts). Changing it is `PUT /me/marketing-consent {channel: "sms:transactional", granted, country: "US"}`, and the switch shows the server's answer. It can't be turned on without a verified number. PROD writes stay blocked by the usual write policy.
+
+## Push notifications (groundwork, off)
+
+Nothing is asked or registered while `PUSH_ENABLED = NO`, which every committed xcconfig sets. Profile > Notifications says plainly that push isn't available yet.
+
+- **App:** `Core/Push/PushRegistration.swift`. Permission is requested only from the "Turn on notifications" button, and only after `GET /capabilities` says `apnsRegistration: true`. Then `registerForRemoteNotifications`, and the token goes to `POST /users/me/devices {token, provider: "apns", platform: "ios", …}`. The returned device id is kept per environment. Sign-out calls `DELETE /users/me/devices/:id` while the session still works; expiry and account deletion forget the device locally (deletion removes it on the server). At launch, a phone that was turned on registers again, because APNs tokens can change.
+- **API:** `PUSH_APNS_REGISTRATION_ENABLED` (default off). While off, an `apns` registration gets 409 `PUSH_PROVIDER_NOT_ENABLED` and nothing is stored. Even when on, APNs tokens are never handed to a transport, because none speaks APNs yet. Expo/Android is unchanged.
+
+**What the owner must do before push can work:**
+
+1. Join the paid Apple Developer Program and set the Team ID (`Config/Signing.local.xcconfig`).
+2. Turn on the **Push Notifications** capability for each App ID (`…native.qa`, and the production id once that's decided).
+3. Add `aps-environment` to `Config/ETicketsGo.entitlements` (`development` for QA, `production` for release). Do this in the same change that sets `PUSH_ENABLED = YES` for that configuration; a unit test currently checks that both stay off.
+4. Create an APNs auth key (.p8) and note its Key ID and Team ID. Store it only in the server's secret store, never in the repo.
+5. On the API, add an APNs transport that reads those secrets and sends to `provider = 'apns'` rows (remove the `provider: { not: 'apns' }` filter in `PushChannel`). Then set `PUSH_APNS_REGISTRATION_ENABLED=true` per environment, QA first. The transport **must delete a device row when APNs answers 410 `Unregistered`**: when a session expires the app can't call the API, so it unregisters the phone from APNs instead, and the 410 is what retires that row (otherwise the previous account's notifications would keep targeting this phone).
 
 ## Phase 3 (local): booking and checkout handoff
 
@@ -225,13 +251,24 @@ availability, and issues nothing.
 
 **Still missing for real checkout** (the smallest changes, none made here):
 
-1. **Razorpay (INR).** `/pay` returns an order id, not a page. Either add a server-hosted Razorpay checkout page on customer-web (with the `callbackUrl` page that doesn't exist yet), or approve the native SDK. The app shows "pay on the website" for Razorpay today.
+1. **Razorpay (INR) on QA.** The native SDK path is built (below) but has not been run against QA: it needs Razorpay **test-mode** keys on the QA API, its webhook registered, and `ALLOW_BOOKING_WRITES` + `NATIVE_CHECKOUT` turned on in a local QA build with an approved test account.
 2. **Returning to the app.** Add an `apple-app-site-association` file on customer-web, plus universal links for the Stripe success/cancel pages and the Razorpay callback, so the payment session closes itself.
 3. **Approval to write to QA:** set `ALLOW_BOOKING_WRITES` (with an approved test account) before any QA hold or payment.
+
+**Razorpay (INR) checkout** (mirrors the Android app, `apps/customer-mobile/src/features/checkout/api.ts`):
+
+1. `POST /bookings/:id/pay`. The **server** picks the provider from the booking's currency (`routeProviderForBooking`, `packages/shared-types/src/marketplace.ts`): INR goes to Razorpay when the API has `RAZORPAY_KEY_ID`, USD/CAD to Stripe. The app sends nothing about the device's locale or location.
+2. For INR the answer carries a `razorpay` order block. `PaymentHandoff.from` maps it to `.razorpay(RazorpayCheckoutRequest)`, only if the build's native-checkout switch is on.
+3. `CheckoutViewModel` opens Checkout through `RazorpayCheckoutPresenting`: the official SDK (`RazorpaySDKPresenter`) in QA and PROD, `SimulatedRazorpayPresenter` in MOCK. Options come only from the server: public key id, order id, amount, currency, prefill, and `timeout` = the server's `timeoutSeconds` (hold left less 30 s), so Checkout closes before the seats are released.
+4. On success the signed response goes to `POST /bookings/:id/payments/razorpay/verify`. That call is an integrity check that records the attempt; a failure there is not a failed payment.
+5. The booking is CONFIRMED only when `GET /bookings/:id` says so (the signed webhook). A closed or failed Checkout gets the short check, then "Payment not completed". A payment that reaches the server after the hold ended shows the server's `latePayment` account (received, refund started, refund complete, delayed), never "Nothing was charged".
+
+The key id, order, payment id and signature are never logged; the request and proof types redact themselves when printed.
 
 **Debug-only MOCK flags:**
 
 - `-ETGMockHoldSeconds N` sets a short hold.
+- `-ETGMockRazorpayOff` simulates an API without Razorpay keys: INR bookings get the hosted mock page instead of Razorpay Checkout.
 - `-ETGMockFailFirst` makes the first catalog call fail.
 - `-ETGMockOfflineAfterFirstLoad` simulates the wallet going offline.
 
@@ -251,7 +288,7 @@ availability, and issues nothing.
    - Session picker, then seat map (`/public/shows/:id/seats`), then the server quote (`/bookings/quote`), then a hold via `POST /bookings` with an idempotency key, with a hold countdown.
    - Payment through the provider's hosted flow (`clientActionUrl`), then confirmation.
    - The PROD write guard is lifted only by an explicit, reviewed change.
-5. **Platform.** APNs registration (`provider: apns`), universal links for `eticketsgo.com/events/:slug`, Sentry or crash reporting, and a privacy manifest.
+5. **Platform.** APNs registration (groundwork done, off; see "Push notifications"), universal links for `eticketsgo.com/events/:slug`, Sentry or crash reporting, and a privacy manifest.
 6. **Quality.**
    - UI tests (XCUITest) for the main journeys.
    - Snapshot checks of the design system in light, dark and large type.

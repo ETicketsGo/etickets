@@ -4878,6 +4878,8 @@ export interface WalletTicket {
   ticketType: string;
   event: { title: string; slug: string };
   startsAt: string;
+  /** When the session ends (ISO). Absent on servers older than 2026-12; null when unknown. */
+  endsAt?: string | null;
   /**
    * Null when the ticket's barcode is a vendor code the server cannot draw as a QR. Every
    * view must fall back to its "QR unavailable" rendering rather than an empty image.

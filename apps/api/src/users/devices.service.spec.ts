@@ -21,7 +21,9 @@ function device(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeService(opts: { found?: unknown; deleteCount?: number; list?: unknown[] } = {}) {
+function makeService(
+  opts: { found?: unknown; deleteCount?: number; list?: unknown[]; apns?: boolean } = {},
+) {
   const upsert = jest.fn().mockResolvedValue(device());
   const update = jest.fn().mockResolvedValue(device());
   const findUnique = jest.fn().mockResolvedValue(opts.found === undefined ? device() : opts.found);
@@ -30,7 +32,14 @@ function makeService(opts: { found?: unknown; deleteCount?: number; list?: unkno
 
   const prisma = { userDevice: { upsert, update, findUnique, findMany, deleteMany } };
   return {
-    service: new DevicesService(prisma as never),
+    service: new DevicesService(
+      prisma as never,
+      opts.apns === undefined
+        ? undefined
+        : ({
+            get: (k: string) => (k === 'PUSH_APNS_REGISTRATION_ENABLED' ? opts.apns : undefined),
+          } as never),
+    ),
     upsert,
     update,
     findUnique,
@@ -215,5 +224,41 @@ describe('updates', () => {
     // A new token is a new registration; a PATCH must not move a row onto a token the
     // client never proved it holds.
     expect(update.mock.calls[0][0].data).not.toHaveProperty('token');
+  });
+});
+
+/**
+ * Native APNs tokens (the iOS app). No transport can deliver to one yet, so they are accepted
+ * only when PUSH_APNS_REGISTRATION_ENABLED is on, and refused - storing nothing - otherwise.
+ */
+describe('APNs registration (PUSH_APNS_REGISTRATION_ENABLED)', () => {
+  const APNS = 'a'.repeat(64);
+
+  it.each([
+    ['unset (no config)', undefined],
+    ['off', false],
+  ])('refuses an apns token when the switch is %s, and stores nothing', async (_label, apns) => {
+    const { service, upsert } = makeService({ apns: apns as boolean | undefined });
+
+    await expect(
+      service.register('u_1', { token: APNS, provider: 'apns', platform: 'ios' }),
+    ).rejects.toMatchObject({ code: 'PUSH_PROVIDER_NOT_ENABLED' });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('stores an apns token as provider apns when the switch is on', async () => {
+    const { service, upsert } = makeService({ apns: true });
+
+    await service.register('u_1', { token: APNS, provider: 'apns', platform: 'ios' });
+
+    expect(upsert.mock.calls[0][0].create).toMatchObject({ provider: 'apns', platform: 'ios' });
+  });
+
+  it('leaves Expo registration unchanged whatever the switch says', async () => {
+    const { service, upsert } = makeService({ apns: false });
+
+    await service.register('u_1', { token: TOKEN, provider: 'expo', platform: 'android' });
+
+    expect(upsert).toHaveBeenCalledTimes(1);
   });
 });

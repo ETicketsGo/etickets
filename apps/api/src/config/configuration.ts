@@ -1369,6 +1369,19 @@ const envSchema = z.object({
     Choose `fcm` only if the app is changed to register native FCM tokens instead.
   */
   PUSH_PROVIDER: z.enum(['log', 'fcm', 'expo']).default('log'),
+  /*
+    Whether POST /users/me/devices accepts a native APNs device token (`provider: 'apns'`),
+    from the native iOS app. OFF by default: no APNs transport exists yet (it needs an APNs
+    auth key from a paid Apple Developer team), so a token stored now could never be used, and
+    collecting what cannot be used is not a thing to do by default. When on, the token is
+    stored and owned like any other; it is still never handed to a transport until one that
+    speaks APNs is added (see PushChannel.withRegisteredDevices). Read by GET /capabilities
+    (`apnsRegistration`) so the app knows before it asks for permission.
+  */
+  PUSH_APNS_REGISTRATION_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
   // Expo (PUSH_PROVIDER=expo). NO credential is required for ordinary sends — the device
   // token itself authorises delivery. This is only needed once "enhanced security for push
   // notifications" is enabled in the Expo dashboard.

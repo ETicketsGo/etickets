@@ -112,7 +112,8 @@ struct MockCatalogRepository: CatalogRepository {
         let all: [EventSummary] = try fixtures.load("events")
         let text = query.text?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
         let matches = all.filter { event in
-            (query.category == nil || event.category == query.category)
+            (query.ids == nil || query.ids!.contains(event.id))
+                && (query.category == nil || event.category == query.category)
                 && (query.city == nil || event.venue.city.caseInsensitiveCompare(query.city!) == .orderedSame)
                 && (text.isEmpty
                     || event.title.lowercased().contains(text)
@@ -149,17 +150,19 @@ struct MockTicketsRepository: TicketsRepository {
     var latency: Duration = .milliseconds(350)
     var server: MockCommerceServer?
     var network = GoesOffline(after: nil)
+    var refundStore = MockRefundStore()
+    /// This run's assignments, invitations and accepted transfers, laid over the fixtures.
+    var transfers: MockTransferStore?
 
     func tickets() async throws -> [Ticket] {
         try await signedIn()
         try network.check()
-        let issued = await server?.issuedTickets ?? []
-        return issued + (try fixtures.load("tickets") as [Ticket])
+        return try await wallet()
     }
 
     func ticket(id: String) async throws -> Ticket {
         try await signedIn()
-        let all: [Ticket] = (await server?.issuedTickets ?? []) + (try fixtures.load("tickets") as [Ticket])
+        let all = try await wallet()
         guard let match = all.first(where: { $0.id == id }) else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Ticket not found.") }
         return match
     }
@@ -177,8 +180,69 @@ struct MockTicketsRepository: TicketsRepository {
         return match
     }
 
+    func refunds(bookingId: String) async throws -> [Refund] {
+        try await signedIn()
+        return await refundStore.refunds(for: bookingId)
+    }
+
+    /// Simulated: records a request and refunds nothing. Refuses a second request while one is
+    /// open, with the server's own words, and a booking whose window is not open.
+    func requestRefund(bookingId: String, reason: String) async throws {
+        let booking = try await booking(id: bookingId)
+        guard case .open = RefundWindow.of(booking) else {
+            throw APIError.server(status: 409, code: "REFUND_NOT_ELIGIBLE", message: "This booking is not eligible for a refund.")
+        }
+        try await refundStore.request(bookingId: bookingId, reason: reason)
+    }
+
+    /// One sample receipt for a confirmed paid booking, as the server issues on confirmation.
+    func receipts(bookingId: String) async throws -> [ReceiptSummary] {
+        let booking = try await booking(id: bookingId)
+        guard booking.status.uppercased() == "CONFIRMED", booking.totalMinor > 0 else { return [] }
+        return [ReceiptSummary(id: "rcp-\(booking.id)", number: "SAMPLE-\(booking.reference ?? booking.id)",
+                               kind: booking.currency == "INR" ? "TAX_INVOICE" : "RECEIPT",
+                               issuedAt: booking.confirmedAt ?? booking.createdAt, currency: booking.currency,
+                               totalMinor: booking.totalMinor, taxMinor: booking.taxMinor)]
+    }
+
+    /// A plain page that says it is a sample, so it can't be mistaken for a real document.
+    func receiptHTML(id: String) async throws -> String {
+        try await signedIn()
+        let bookingId = String(id.dropFirst("rcp-".count))
+        let booking = try await booking(id: bookingId)
+        let total = Formatters.money(minor: booking.totalMinor, currency: booking.currency)
+        return """
+        <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+        <title>Sample receipt</title></head><body style="font-family:-apple-system;padding:24px">
+        <p><strong>SAMPLE - not a real document</strong></p><h1>\(booking.event.title)</h1>
+        <p>Booking \(booking.reference ?? booking.id)</p><p>Total \(total)</p></body></html>
+        """
+    }
+
+    private func wallet() async throws -> [Ticket] {
+        let all: [Ticket] = (await server?.issuedTickets ?? []) + (try fixtures.load("tickets") as [Ticket])
+        guard let transfers else { return all }
+        return await transfers.apply(to: all)
+    }
+
     private func signedIn() async throws {
         try await simulatedLatency(latency)
         guard await session.accessToken() != nil else { throw APIError.unauthorized }
+    }
+}
+
+/// MOCK refunds, in memory for the life of the app.
+actor MockRefundStore {
+    private var byBooking: [String: [Refund]] = [:]
+
+    func refunds(for bookingId: String) -> [Refund] { byBooking[bookingId] ?? [] }
+
+    func request(bookingId: String, reason: String) throws {
+        if refunds(for: bookingId).contains(where: \.isOpen) {
+            throw APIError.server(status: 409, code: "REFUND_NOT_ELIGIBLE", message: "No refundable tickets in this booking.")
+        }
+        let refund = Refund(id: "rfd-\(UUID().uuidString.prefix(8))", status: "REQUESTED", amountMinor: nil, currency: nil,
+                            reason: reason, createdAt: .now)
+        byBooking[bookingId, default: []].append(refund)
     }
 }

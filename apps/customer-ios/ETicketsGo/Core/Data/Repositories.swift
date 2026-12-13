@@ -16,6 +16,16 @@ protocol TicketsRepository: Sendable {
     func ticket(id: String) async throws -> Ticket
     func bookings() async throws -> [Booking]
     func booking(id: String) async throws -> Booking
+    func refunds(bookingId: String) async throws -> [Refund]
+    func requestRefund(bookingId: String, reason: String) async throws
+    func receipts(bookingId: String) async throws -> [ReceiptSummary]
+    func receiptHTML(id: String) async throws -> String
+}
+
+extension TicketsRepository {
+    /// Defaults for repositories that issue no documents (test doubles).
+    func receipts(bookingId: String) async throws -> [ReceiptSummary] { [] }
+    func receiptHTML(id: String) async throws -> String { throw APIError.notConfigured }
 }
 
 // MARK: - Remote (QA / PROD)
@@ -38,8 +48,29 @@ struct RemoteTicketsRepository: TicketsRepository {
 
     func tickets() async throws -> [Ticket] { try await client.send(CustomerAPI.tickets()) }
     func ticket(id: String) async throws -> Ticket { try await client.send(CustomerAPI.ticket(id: id)) }
-    func bookings() async throws -> [Booking] { try await client.send(CustomerAPI.bookings()).data }
+    /// Every page, newest first (the API caps a page at 100). Bounded so a runaway total can't loop.
+    func bookings() async throws -> [Booking] {
+        var all: [Booking] = []
+        var page = 1
+        while page <= 20 {
+            let result = try await client.send(CustomerAPI.bookings(page: page, pageSize: 100))
+            all += result.data
+            if result.data.isEmpty || page >= result.meta.totalPages { break }
+            page += 1
+        }
+        return all
+    }
     func booking(id: String) async throws -> Booking { try await client.send(CustomerAPI.booking(id: id)) }
+    func refunds(bookingId: String) async throws -> [Refund] { try await client.send(CustomerAPI.refunds(bookingId: bookingId)) }
+    /// Changes booking data, so it follows the booking-writes switch like holds and cancels.
+    func requestRefund(bookingId: String, reason: String) async throws {
+        guard client.configuration.bookingWritesPermitted else { throw BookingError.writesDisabled }
+        _ = try await client.send(CustomerAPI.requestRefund(bookingId: bookingId, reason: reason))
+    }
+    func receipts(bookingId: String) async throws -> [ReceiptSummary] {
+        try await client.send(CustomerAPI.receipts(bookingId: bookingId))
+    }
+    func receiptHTML(id: String) async throws -> String { try await client.send(CustomerAPI.receiptHTML(id: id)).html }
 }
 
 extension CatalogRepository {

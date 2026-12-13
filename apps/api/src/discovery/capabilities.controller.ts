@@ -83,6 +83,12 @@ export class CapabilitiesController {
         secret is never part of this answer.
       */
       ...humanCheckCapability(this.config),
+      /*
+        Whether the native iOS app may register an APNs device token (POST /users/me/devices
+        with provider 'apns'). Off by default; absent on older servers, which a client reads
+        as off. Says nothing about whether a push will be delivered.
+      */
+      apnsRegistration: this.config.get<boolean>('PUSH_APNS_REGISTRATION_ENABLED') === true,
     };
   }
 }

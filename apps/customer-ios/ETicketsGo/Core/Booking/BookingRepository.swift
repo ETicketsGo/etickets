@@ -32,6 +32,13 @@ extension CustomerAPI {
         Endpoint(method: .post, path: "/bookings/\(bookingId)/pay", body: Data(#"{"returnTo":"app"}"#.utf8), requiresAuth: true)
     }
 
+    /// POST /bookings/:id/payments/razorpay/verify — the server checks Razorpay's signature
+    /// against the order it created and records the attempt. Never confirms the booking.
+    static func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof) -> Endpoint<RazorpayVerification> {
+        Endpoint(method: .post, path: "/bookings/\(bookingId)/payments/razorpay/verify",
+                 body: try? JSONEncoder().encode(proof), requiresAuth: true)
+    }
+
     /// POST /bookings/:id/cancel — only while PENDING_PAYMENT.
     static func cancelBooking(id: String) -> Endpoint<IgnoredResponse> {
         Endpoint(method: .post, path: "/bookings/\(id)/cancel", requiresAuth: true)
@@ -46,6 +53,9 @@ protocol BookingRepository: Sendable {
     func quote(_ body: QuoteBody) async throws -> Quote
     func createBooking(_ body: CreateBookingBody, idempotencyKey: String) async throws -> CreatedBooking
     func startPayment(bookingId: String) async throws -> PaymentStart
+    /// Hands Razorpay's success response to the server. Its answer is an integrity check only:
+    /// the caller still polls `booking(id:)` for the confirmation.
+    func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof) async throws -> RazorpayVerification
     func booking(id: String) async throws -> Booking
     func cancel(bookingId: String) async throws
 }
@@ -55,7 +65,7 @@ enum BookingError: Error, Equatable, Sendable {
     case writesDisabled
 
     var userMessage: String {
-        "Booking is switched off in this build. Prices and seats you see are live; nothing is reserved."
+        "Booking isn't available in the app yet. Prices and seats you see are live; nothing is reserved."
     }
 }
 
@@ -76,6 +86,11 @@ struct RemoteBookingRepository: BookingRepository {
     func startPayment(bookingId: String) async throws -> PaymentStart {
         try requireWrites()
         return try await client.send(CustomerAPI.pay(bookingId: bookingId))
+    }
+
+    func verifyRazorpay(bookingId: String, proof: RazorpayPaymentProof) async throws -> RazorpayVerification {
+        try requireWrites()
+        return try await client.send(CustomerAPI.verifyRazorpay(bookingId: bookingId, proof: proof))
     }
 
     func booking(id: String) async throws -> Booking { try await client.send(CustomerAPI.booking(id: id)) }

@@ -4,14 +4,14 @@ What stands between the native app on `main` and a TestFlight build, who does ea
 order. Nothing here is done by an automated session without the owner's explicit approval:
 uploading, submitting and enabling production are owner decisions.
 
-## Status (2026-11-05)
+## Status (2026-12-12)
 
 | Area                  | State                                                                                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Code on `main`        | Native SwiftUI app (PRs #568–#573). Unit and simulator UI suites pass                                              |
+| Code on `main`        | Native SwiftUI app, caught up with the API/web/Android changes to #765 (lost-reply renewal, sell during the event, online events, payments not ready, boxes sold whole, sectioned venues, refunds). Unit and simulator UI suites pass |
 | Prod build            | Compiles unsigned. Bundle ID `com.eticketsgo.customer`. All production switches `NO`                               |
 | Signing               | **Blocked**: no Apple Developer membership or Team ID on the build Mac                                             |
-| QA deploy of `main`   | **Blocked**: `RAILWAY_TOKEN_QA` is rejected as invalid ("Invalid RAILWAY_TOKEN"). QA still runs its previous build |
+| QA deploy of `main`   | QA runs current `main` (f17722e4, checked 2026-12-13 via `/api/health`). The GitHub `deploy-railway.yml` token is still invalid; QA deploys by other means |
 | Live QA certification | Passed: sign-in, history and tickets, refresh, logout, account deletion, holds                                     |
 | Live QA certification | Waiting: Stripe test payment, ticket confirmation and check-in (see below)                                         |
 
@@ -31,19 +31,42 @@ uploading, submitting and enabling production are owner decisions.
 
 ## 2. App Store Connect metadata (owner)
 
-- **Privacy "nutrition label":** must match `ETicketsGo/Resources/PrivacyInfo.xcprivacy`.
-  - Collected, linked to the user and used only for app functionality: name, email address, phone number, user ID and purchase history.
+- **Privacy "nutrition label":** must match `ETicketsGo/Resources/PrivacyInfo.xcprivacy` **plus** what the Razorpay SDK declares, because App Store labels cover third-party SDKs in the app.
+  - Collected by the app, linked to the user, for app functionality: name, email address, phone number, user ID, purchase history, and customer support (the reason typed with a refund request).
+  - Added by the Razorpay SDK (its `RazorpayStandard.framework/PrivacyInfo.xcprivacy`, 1.5.9), none used for tracking: **Payment info** (linked; app functionality, analytics, product personalization), **Device ID** (linked; analytics, personalization, app functionality), **Product interaction** (linked), **Crash data** (linked; analytics), **Other diagnostic data** (not linked; analytics), **Physical address** (linked; analytics, app functionality), and name, email and phone number again with analytics and personalization purposes. Generate Xcode's privacy report from the archive (Organizer > Generate Privacy Report) and answer from it.
+  - The SDK's manifest lists email as the string `Email address` rather than `NSPrivacyCollectedDataTypeEmailAddress`; declare email in App Store Connect anyway (the app already does).
+  - "Country of residence" (Edit profile) is a self-declared profile choice, not device location. It was judged not to be Location data; review this if the owner disagrees.
   - No tracking.
-  - Card details are entered on the provider's page, never in the app.
+  - Card and UPI details are entered in Razorpay's Checkout (INR) or Stripe's hosted page (USD/CAD); they never reach ETicketsGo.
 - **URLs:**
   - Support: `https://eticketsgo.com/help`
   - Privacy policy: `https://eticketsgo.com/privacy`
 - **Account deletion (Guideline 5.1.1(v)):** in the app under Profile > Delete account.
 - **App Review:**
   - Provide a demo customer account. The account must have **no** organization, because deleting a sole organization owner's account is refused.
-  - Notes should say that payments are made on Stripe's hosted page.
+  - Notes should say that payments are made on Stripe's hosted page (USD/CAD) or in Razorpay Checkout (INR, UPI and cards); tickets are physical-event services, so Apple's in-app purchase rules do not apply.
+  - Notes should say that tickets are for in-person events (guideline 3.1.3(e)). Paid tickets to online events aren't sold in the app, and free registration is allowed (see [app-store-payments.md](app-store-payments.md)).
+  - If the build is submitted with `ALLOW_BOOKING_WRITES = NO`, booking shows "isn't available in the app yet". Expect questions under 2.1/4.2, or enable booking for review.
+- **Compliance audit (2026-12-12):** see "App Store compliance checklist" below.
 - **Export compliance:** answered in the build (`ITSAppUsesNonExemptEncryption = NO`, HTTPS only).
 - **Media:** screenshots for 6.9" and 6.5" iPhone, plus the 1024px app icon (already in the asset catalog).
+
+## Apple compatibility (checked 2026-12-13 against Apple's own pages)
+
+| Fact | Value | Source |
+|---|---|---|
+| Latest iOS | iOS 27.2.1 (9 Nov 2026), iPhone 11 and later | support.apple.com/en-us/149715, /100100 |
+| App Store build requirement (since 28 Apr 2026) | Xcode 26+, iOS 26 SDK; deployment target iOS 13+ | developer.apple.com/support/upcoming-requirements |
+| This app | Xcode 26.3, iOS 26.2 SDK, deployment target iOS 17.0, iPhone only | Config/Base.xcconfig |
+| Oldest iPhones that run iOS 17 | iPhone XR, XS, XS Max, SE (2nd gen) and every later model | support.apple.com/guide/iphone/iphe3fa5df43/17.0/ios/17.0 |
+| Paid online (one-to-many, real-time) events | Must use in-app purchase (3.1.3(d)); the app does not sell them, IAP not built (owner approval needed) | App Review Guidelines; docs/app-store-payments.md |
+
+| Device / OS | How tested | Result |
+|---|---|---|
+| iPhone 17 Pro Max, iOS 27.2.1 (physical) | Live QA journeys + full suite on device | Pass |
+| iPhone SE (3rd gen), 13 mini, 16e, 17 (dark), Air, 16 Plus, 17 Pro Max — iOS 26.3 simulators | Design tours, screens reviewed | Pass |
+| iPhone 15, iOS 17.5 (minimum supported) simulator | Full suite: 261 unit + 34 UI tests | Pass (after fixing two iOS 17-only defects) |
+| iPhone 17e, iPhone 18 family, iPhone Duo; iOS 27 simulators | Not possible with Xcode 26.3 | Untested (needs Xcode 27) |
 
 ## 3. Signed archive (engineer, after section 1)
 
@@ -69,7 +92,7 @@ All of these are `NO` in `Config/Prod.xcconfig`, and a unit test fails if any of
 | ------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `ALLOW_MUTATIONS` + `PROD_LAUNCH_APPROVED` | Sign-in, sign-up and account deletion for everyone | Launch approval. Both must be `YES`; either alone does nothing                       |
 | `ALLOW_BOOKING_WRITES`                     | Holds and cancellations                            | The above, plus a decision to sell                                                   |
-| `NATIVE_CHECKOUT`                          | Opening Stripe's hosted page from the app          | Live Stripe and Connect activated (docs/ops/PRODUCTION-READINESS-2026-10.md, item 8) |
+| `NATIVE_CHECKOUT`                          | Opening Stripe's hosted page, and Razorpay Checkout for INR, from the app | Live Stripe and Connect activated (docs/ops/PRODUCTION-READINESS-2026-10.md, item 8); live Razorpay keys and webhook for INR |
 
 ## 5. Owner blockers outside Apple
 
@@ -101,14 +124,35 @@ Run with [qa-booking-certification.md](qa-booking-certification.md). It changes 
    - The checkout return comes back into the app, and the app confirms by polling the server, not by trusting the return.
    - Universal links (`/events`, `/movies`, `/booking`) open the right screens.
 
+## App Store compliance checklist (audited 2026-12-12)
+
+| Item | Guideline | State |
+| --- | --- | --- |
+| Account deletion | 5.1.1(v) | ✅ Profile > Delete account. It explains the consequences (as Android does) and asks for "DELETE" typed to confirm. It needs no password, so phone-only accounts can delete too. It names the account being deleted |
+| Payments for in-person tickets | 3.1.3(e) | ✅ Stripe/Razorpay, no IAP |
+| Online events | 3.1.3(d), 3.1.1(a) | ✅ Paid tickets aren't sold, prices are hidden, and there's no steering link. Free tickets are allowed. HYBRID is an owner/legal decision ([app-store-payments.md](app-store-payments.md)) |
+| Sign in with Apple | 4.8 | Not required: own email/password and phone OTP only, no third-party login |
+| Privacy policy in the app | 5.1.1(i) | ✅ Profile > Support, and on the sign-in sheet (terms and privacy links) |
+| Privacy manifest | — | ✅ `PrivacyInfo.xcprivacy`: no tracking. Required-reason API: only `UserDefaults` (CA92.1, the app's own preferences). No file timestamps, system uptime or disk space APIs (grepped). Customer support added for refund reasons |
+| Usage strings | 5.1.1 | None needed: no camera, photos, location, contacts, calendar, notifications or Face ID |
+| Export compliance | — | `ITSAppUsesNonExemptEncryption = NO` (HTTPS and Keychain only) |
+| Placeholder features | 2.1 | ✅ "Soon" rows removed. Diagnostics ("Environment / Server / Writes") hidden in Prod; Prod shows the version only |
+| Other platforms and "beta/test" wording | 2.3.10 | ✅ No user-facing "Android", "beta" or "TestFlight". "Test payment provider" exists only in the MOCK build's simulated checkout. "Test event" is the API's QA-only content label (null in production). "in this build" booking messages reworded |
+| Debug features | 2.3.1 | ✅ Every `-ETG…` launch argument is inside `#if DEBUG`; the Prod configuration doesn't define `DEBUG`. MOCK sample credentials show only when `environment == .mock` |
+| Demo account | 2.1 | Owner: provide a QA/Prod customer account with no organization (a sole organizer owner can't delete) |
+| Minimum functionality | 4.2 | Native app with discovery, seat maps, tickets, offline wallet and receipts. Booking must be enabled at submission (see above) |
+
 ## 7. Feature gaps against Android
 
-Each one is iOS-only and suits its own PR, in suggested order:
+Superseded by [feature-parity.md](feature-parity.md) (Web × Android × iOS, with sizes). Edit profile and refund requests have since shipped. The original list, in suggested order:
 
 | #   | Gap                     | Notes                                                                                                  |
 | --- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| 1   | Edit profile            | `PATCH /users/me` (name, country of residence)                                                         |
-| 2   | Refund requests         | Android's refund sheet; the server decides eligibility                                                 |
-| 3   | Push notifications      | APNs needs the Team ID and an APNs key; the server already sends to Expo tokens. Needs an API decision |
-| 4   | Razorpay / INR checkout | Needs a server-hosted page or the native SDK (phase-3-checkout-design.md §10-A)                        |
+| 1   | ~~Edit profile~~        | Done (#577)                                                                                            |
+| 2   | ~~Refund requests~~     | Done (#578, reworked 2026-12: free bookings cancel, cash refused, server defaults, writes switch)       |
+| 3   | Push notifications      | Groundwork done (2026-12): `PushRegistration`, `PUSH_ENABLED = NO`, API `PUSH_APNS_REGISTRATION_ENABLED` (off). Sending needs an APNs key and an APNs transport; see README "Push notifications" |
+| 4   | Razorpay / INR checkout | Built with the native SDK. QA already has Razorpay test keys: Android completed a QA test payment (ETG-IND-2026-000178, store-listing/play-1.0.0/06). Needs an iOS run on a phone |
 | 5   | Become an organizer     | Android has it; low priority for the customer app                                                      |
+| 6   | Discount codes          | Android has a code field at checkout; iOS always sends `couponCode: null`. `Quote.Coupon` already decodes |
+| 7   | ~~Ticket end time~~     | Done (2026-12): tickets carry `endsAt`; current until end + 2 h, else start + 12 h on an older server |
+| 8   | ~~Booking SMS consent~~ | Done (2026-12): disclosure + unticked box on mobile sign-up for +1 numbers, and a switch in Profile > Notifications |

@@ -12,6 +12,9 @@ enum CustomerAPI {
     static func events(_ query: EventQuery) -> Endpoint<Page<EventSummary>> {
         Endpoint(path: "/public/events", query: items([
             "q": query.text,
+            // Specific events by id (events.controller.ts `ids`, at most 50): only those still
+            // published with a date to come come back.
+            "ids": query.ids.map { $0.joined(separator: ",") },
             "category": query.category,
             "city": query.city,
             "page": String(query.page),
@@ -49,6 +52,60 @@ enum CustomerAPI {
         Endpoint(path: "/bookings/\(escaped(id))", requiresAuth: true)
     }
 
+    /// GET /refunds/booking/:id (refunds.controller.ts) - the buyer's refunds on one booking.
+    static func refunds(bookingId: String) -> Endpoint<[Refund]> {
+        Endpoint(path: "/refunds/booking/\(escaped(bookingId))", requiresAuth: true)
+    }
+
+    /// POST /refunds (`refundRequestSchema`): the whole booking; the server works out which
+    /// tickets, how much, and whether at all.
+    static func requestRefund(bookingId: String, reason: String) -> Endpoint<IgnoredResponse> {
+        Endpoint(method: .post, path: "/refunds",
+                 body: try? JSONEncoder.etg.encode(RefundRequestBody(bookingId: bookingId, reason: reason)), requiresAuth: true)
+    }
+
+    /// GET /receipts/booking/:bookingId (receipts.controller.ts) - the documents issued for one of
+    /// the buyer's bookings: receipts, tax invoices and credit notes, oldest first.
+    static func receipts(bookingId: String) -> Endpoint<[ReceiptSummary]> {
+        Endpoint(path: "/receipts/booking/\(escaped(bookingId))", requiresAuth: true)
+    }
+
+    /// GET /receipts/:id/html - one document as the printable page the website opens.
+    static func receiptHTML(id: String) -> Endpoint<HTMLDocument> {
+        Endpoint(path: "/receipts/\(escaped(id))/html", requiresAuth: true)
+    }
+
+    /// GET /public/organizers/:id (events.controller.ts PublicOrganizersController).
+    static func organizer(id: String) -> Endpoint<OrganizerProfile> {
+        Endpoint(path: "/public/organizers/\(escaped(id))")
+    }
+
+    /// GET /me/following (engagement.controller.ts MeFollowingController; pageSize 1-50).
+    static func following(pageSize: Int = 50) -> Endpoint<FollowingList> {
+        Endpoint(path: "/me/following", query: items(["page": "1", "pageSize": String(pageSize)]), requiresAuth: true)
+    }
+
+    /// GET /me/following/:organizationId
+    static func followStatus(organizationId: String) -> Endpoint<FollowStatus> {
+        Endpoint(path: "/me/following/\(escaped(organizationId))", requiresAuth: true)
+    }
+
+    /// PUT /me/following/:organizationId - idempotent; grants no marketing consent.
+    static func follow(organizationId: String, source: FollowSource) -> Endpoint<FollowStatus> {
+        Endpoint(method: .put, path: "/me/following/\(escaped(organizationId))",
+                 body: try? JSONEncoder.etg.encode(FollowBody(source: source)), requiresAuth: true)
+    }
+
+    /// DELETE /me/following/:organizationId - idempotent; withdraws email from this organizer.
+    static func unfollow(organizationId: String) -> Endpoint<FollowStatus> {
+        Endpoint(method: .delete, path: "/me/following/\(escaped(organizationId))", requiresAuth: true)
+    }
+
+    /// GET /capabilities (public) - the feature switches.
+    static func capabilities() -> Endpoint<FeatureCapabilities> {
+        Endpoint(path: "/capabilities")
+    }
+
     /// GET /auth/me (bearer)
     static func me() -> Endpoint<AuthenticatedUser> {
         Endpoint(path: "/auth/me", requiresAuth: true)
@@ -61,7 +118,7 @@ enum CustomerAPI {
         }
     }
 
-    private static func escaped(_ segment: String) -> String {
+    static func escaped(_ segment: String) -> String {
         segment.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? segment
     }
 }
@@ -70,6 +127,8 @@ struct EventQuery: Sendable, Equatable {
     var text: String?
     var category: String?
     var city: String?
+    /// Specific events by id (saved events); nil for an ordinary search.
+    var ids: [String]? = nil
     var page = 1
     var pageSize = 20
 }

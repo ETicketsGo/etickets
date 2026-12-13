@@ -1,4 +1,5 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppException, ErrorCodes } from '../common/errors';
 
@@ -44,7 +45,18 @@ export interface DeviceView {
 export class DevicesService {
   private readonly logger = new Logger(DevicesService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  /**
+   * Whether a native APNs token may be registered here (PUSH_APNS_REGISTRATION_ENABLED, off
+   * by default). Off means unset: no config at all is the same answer as the default.
+   */
+  apnsRegistrationEnabled(): boolean {
+    return this.config?.get<boolean>('PUSH_APNS_REGISTRATION_ENABLED') === true;
+  }
 
   /**
    * Register or refresh a device.
@@ -64,6 +76,19 @@ export class DevicesService {
    * Naturally idempotent, so a retry after a dropped response is safe.
    */
   async register(userId: string, input: RegisterDeviceInput): Promise<DeviceView> {
+    /*
+      ── A NATIVE APNs TOKEN NEEDS THE SWITCH ─────────────────────────────────────────
+      The schema has always allowed `apns`, but nothing can deliver to one yet. Until the
+      deployment says it wants them, refusing is more honest than storing a token that will
+      never be used, and it tells the app to say "not available yet" rather than "on".
+    */
+    if (input.provider === 'apns' && !this.apnsRegistrationEnabled()) {
+      throw new AppException(
+        ErrorCodes.PUSH_PROVIDER_NOT_ENABLED,
+        'Notifications for this app are not switched on yet.',
+        HttpStatus.CONFLICT,
+      );
+    }
     const now = new Date();
     const data = {
       userId,

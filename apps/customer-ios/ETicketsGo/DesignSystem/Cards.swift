@@ -1,40 +1,60 @@
 import SwiftUI
 
-/// An event or movie picture, or a branded placeholder when there is none (always the case
-/// in MOCK, which makes no network requests).
+/// An event or movie picture in a fixed-shape box. With no picture, the website's fallback
+/// (DESIGN-SYSTEM.md §6, `EventArtwork`): the title set in the display face on the stage tone,
+/// the category as an eyebrow and a short gold rule. Never a letter on a colour square.
 struct ArtworkView: View {
     let url: URL?
     let title: String
     var systemImage = "sparkles"
+    var category: String? = nil
+    /// Small boxes (list thumbnails) show only the rule, not the title.
+    var compact = false
 
     var body: some View {
-        ZStack {
-            placeholder
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
+        // The placeholder sets the box; the photo is laid over it, so a picture's own size can
+        // never widen the layout (scaledToFill would otherwise push the page off screen).
+        placeholder
+            .overlay {
+                if let url {
+                    AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        }
                     }
                 }
             }
-        }
-        .clipped()
-        .accessibilityHidden(true)
+            .clipped()
+            .accessibilityHidden(true)
     }
+
+    /// The title is printed beside every artwork already (card, row, page header), so the
+    /// fallback carries only the category and the gold rule — the title is never shown twice.
+    /// `showsTitle` is for the rare box with no title next to it.
+    var showsTitle = false
 
     private var placeholder: some View {
         ZStack(alignment: .bottomLeading) {
-            LinearGradient(
-                colors: [ETGColor.imageFallback, Color(hex: 0x4A3B2A)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: systemImage)
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(ETGColor.gold.opacity(0.85))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(title.prefix(1))
-                .font(.system(size: 72, weight: .black))
-                .foregroundStyle(.white.opacity(0.06))
-                .padding(.leading, ETGSpace.sm)
+            ETGStage.canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if compact {
+                Capsule().fill(ETGColor.gold).frame(width: 18, height: 3)
+                    .padding(ETGSpace.md)
+            } else {
+                VStack(alignment: .leading, spacing: ETGSpace.sm) {
+                    if let category, !category.isEmpty {
+                        Eyebrow(text: Formatters.category(category), onStage: true)
+                    }
+                    if showsTitle {
+                        Text(title)
+                            .font(ETGFont.featured)
+                            .foregroundStyle(ETGStage.ink)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.7)
+                    }
+                    Capsule().fill(ETGColor.gold).frame(width: 28, height: 3)
+                }
+                .padding(ETGSpace.lg)
+            }
         }
     }
 }
@@ -54,36 +74,40 @@ enum CategorySymbol {
     }
 }
 
-/// Wide event card for horizontal shelves and lists.
+/// The storefront card (DESIGN-SYSTEM.md §4): picture 4:3 on top, then eyebrow (category) and
+/// any content label, the title, one meta line (date, venue) and "From" + price. No border: the
+/// photo is the edge. `featured` is the larger first card of a section.
 struct EventCard: View {
     let event: EventSummary
     var imageBase: URL?
     var width: CGFloat? = 280
+    var featured = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
             ArtworkView(
                 url: event.imageURL(for: .card, base: imageBase),
                 title: event.title,
-                systemImage: CategorySymbol.name(for: event.category))
-                .aspectRatio(16 / 10, contentMode: .fit)
+                category: event.category)
+                .aspectRatio(4 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
-            Eyebrow(text: Formatters.category(event.category))
-            Text(event.title)
-                .font(ETGFont.headline)
-                .foregroundStyle(ETGColor.ink)
-                .lineLimit(2)
-            VStack(alignment: .leading, spacing: 2) {
-                if let date = event.nextSessionAt {
-                    Text(Formatters.eventDate(date, timeZone: event.venue.timezone))
-                }
-                Text("\(event.venue.name) · \(event.venue.city)")
+                .padding(.bottom, ETGSpace.xs)
+            HStack(spacing: ETGSpace.sm) {
+                Eyebrow(text: Formatters.category(event.category))
+                ContentLabelBadge(label: event.contentLabel)
             }
-            .font(ETGFont.subheadline)
-            .foregroundStyle(ETGColor.muted)
-            .lineLimit(1)
-            if let price = Formatters.fromPrice(minor: event.fromPriceMinor, currency: event.currency) {
-                Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
+            Text(event.title)
+                .font(featured ? ETGFont.featured : ETGFont.card)
+                .foregroundStyle(ETGColor.ink)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : (featured ? 3 : 2))
+            Text(EventCard.meta(event))
+                .font(ETGFont.caption)
+                .foregroundStyle(ETGColor.inkSecondary)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            if InAppPurchasePolicy.showsPrice(event),
+               let minor = event.fromPriceMinor {
+                FromPrice(minor: minor, currency: event.currency)
             }
         }
         .frame(width: width, alignment: .leading)
@@ -91,31 +115,66 @@ struct EventCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens event details")
     }
+
+    /// "Sun 14 Mar, 9:00 am · Boise Riverside Green, Boise" (venue's zone), or "Online".
+    static func meta(_ event: EventSummary) -> String {
+        let place = event.isOnline ? "Online" : "\(event.venue.name), \(event.venue.city)"
+        guard let date = event.nextSessionAt else { return place }
+        return "\(Formatters.eventDate(date, timeZone: event.venue.timezone)) · \(place)"
+    }
 }
 
-/// Compact row for search results and lists.
+/// "From $15.00": the word quiet, the amount semibold and tabular.
+struct FromPrice: View {
+    let minor: Int
+    let currency: String
+    var onStage = false
+
+    var body: some View {
+        if minor == 0 {
+            Text("Free").font(ETGFont.price).foregroundStyle(onStage ? ETGStage.ink : ETGColor.ink)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("From").font(ETGFont.caption).foregroundStyle(onStage ? ETGStage.muted : ETGColor.muted)
+                Text(Formatters.money(minor: minor, currency: currency))
+                    .font(ETGFont.price)
+                    .foregroundStyle(onStage ? ETGStage.ink : ETGColor.ink)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// A list row (search results, "coming up"): 4:3 thumbnail on the left, then eyebrow, title,
+/// meta and price, as the website's phone list.
 struct EventRow: View {
     let event: EventSummary
     var imageBase: URL?
 
     var body: some View {
-        HStack(spacing: ETGSpace.md) {
+        AdaptiveStack(spacing: ETGSpace.md) {
             ArtworkView(
-                url: event.imageURL(for: .thumb, base: imageBase),
+                url: event.imageURL(for: .card, base: imageBase),
                 title: event.title,
-                systemImage: CategorySymbol.name(for: event.category))
-                .frame(width: 84, height: 84)
+                category: event.category,
+                compact: true)
+                .frame(width: 112, height: 84)
                 .clipShape(RoundedRectangle(cornerRadius: ETGRadius.control))
-            VStack(alignment: .leading, spacing: 3) {
-                Eyebrow(text: Formatters.category(event.category))
-                Text(event.title).font(ETGFont.headline).foregroundStyle(ETGColor.ink).lineLimit(2)
-                if let date = event.nextSessionAt {
-                    Text(Formatters.eventDate(date, timeZone: event.venue.timezone)).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
+                .frame(maxHeight: .infinity, alignment: .top)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: ETGSpace.sm) {
+                    Eyebrow(text: Formatters.category(event.category))
+                    ContentLabelBadge(label: event.contentLabel)
                 }
-                Text(event.venue.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.muted).lineLimit(1)
+                Text(event.title).font(ETGFont.card).foregroundStyle(ETGColor.ink).lineLimit(2)
+                Text(EventCard.meta(event)).font(ETGFont.caption).foregroundStyle(ETGColor.inkSecondary).lineLimit(3)
+                if InAppPurchasePolicy.showsPrice(event), let minor = event.fromPriceMinor {
+                    FromPrice(minor: minor, currency: event.currency).padding(.top, 2)
+                }
             }
             Spacer(minLength: 0)
         }
+        .padding(.vertical, ETGSpace.md)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -128,10 +187,10 @@ struct MoviePosterCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
-            ArtworkView(url: movie.posterUrl.flatMap(URL.init(string:)), title: movie.title, systemImage: "film")
+            ArtworkView(url: movie.posterUrl.flatMap(URL.init(string:)), title: movie.title, category: movie.language)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: ETGRadius.control))
-            Text(movie.title).font(ETGFont.headline).foregroundStyle(ETGColor.ink).lineLimit(2)
+            Text(movie.title).font(ETGFont.card).foregroundStyle(ETGColor.ink).lineLimit(2)
             HStack(spacing: ETGSpace.sm) {
                 if let certificate = movie.certificate { Pill(text: certificate) }
                 if let language = movie.language {

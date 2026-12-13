@@ -21,10 +21,16 @@ final class MyTicketsViewModel {
         self.offline = offline
     }
 
-    func load(userId: String?, now: Date = .now) async {
+    /// `currentUserId` is read again after the request: a customer who signed out (or switched
+    /// account) while it was in flight must not have the tickets written back to this phone.
+    func load(userId: String?, now: Date = .now, currentUserId: (@MainActor () -> String?)? = nil) async {
         if state.value == nil { state = .loading }
         do {
             let tickets = try await repository.tickets()
+            if let currentUserId, currentUserId() != userId {
+                state = .loaded(.signedOut)
+                return
+            }
             if let userId { try? offline.save(tickets, userId: userId, now: now) }
             state = .loaded(Self.split(tickets, now: now, offlineSince: nil))
         } catch APIError.unauthorized {
@@ -39,19 +45,21 @@ final class MyTicketsViewModel {
         }
     }
 
-    /// Upcoming soonest-first, past most-recent-first. A ticket counts as upcoming until a
-    /// few hours after it starts, so it stays at the top while the customer is at the door.
+    /// Upcoming soonest-first, past most-recent-first. A ticket counts as upcoming until shortly
+    /// after its session ends (or, from an older server with no end, a generous window after the
+    /// start), so it stays at the top while the customer is at the door or inside.
     nonisolated static func split(_ tickets: [Ticket], now: Date, offlineSince: Date? = nil) -> Content {
-        let cutoff = now.addingTimeInterval(-OfflineTicketPolicy.graceAfterStart)
-        let upcoming = tickets.filter { $0.startsAt >= cutoff }.sorted { $0.startsAt < $1.startsAt }
-        let past = tickets.filter { $0.startsAt < cutoff }.sorted { $0.startsAt > $1.startsAt }
+        let upcoming = tickets.filter { OfflineTicketPolicy.isCurrent($0, now: now) }.sorted { $0.startsAt < $1.startsAt }
+        let past = tickets.filter { !OfflineTicketPolicy.isCurrent($0, now: now) }.sorted { $0.startsAt > $1.startsAt }
         return .tickets(upcoming: upcoming, past: past, offlineSince: offlineSince)
     }
 }
 
 struct MyTicketsView: View {
     @Environment(AppContainer.self) private var container
+    @Environment(AppRouter.self) private var router
     @State private var model: MyTicketsViewModel?
+    @State private var claiming = false
 
     var body: some View {
         ScrollView {
@@ -76,9 +84,19 @@ struct MyTicketsView: View {
         }
         .etgScreenBackground()
         .navigationTitle("My Tickets")
+        .toolbar {
+            if container.auth.user != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { claiming = true } label: { Label("Claim a ticket", systemImage: "gift") }
+                        .accessibilityIdentifier("tickets.claim")
+                }
+            }
+        }
+        .sheet(isPresented: $claiming) { ClaimTicketView(link: nil).font(ETGFont.body) }
         .refreshable { await reload() }
-        // Reload whenever who is signed in changes: sign-in, sign-out, or an expired session.
-        .task(id: container.auth.sessionKey) {
+        // Reload whenever who is signed in changes (sign-in, sign-out, an expired session) and
+        // after a ticket is claimed.
+        .task(id: "\(container.auth.sessionKey)#\(router.walletRevision)") {
             if model == nil { model = MyTicketsViewModel(repository: container.tickets, offline: container.offlineTickets) }
             guard container.auth.state != .restoring else { return }
             await reload()
@@ -86,7 +104,7 @@ struct MyTicketsView: View {
     }
 
     private func reload() async {
-        await model?.load(userId: container.auth.user?.id)
+        await model?.load(userId: container.auth.user?.id, currentUserId: { container.auth.user?.id })
     }
 
     private func list(upcoming: [Ticket], past: [Ticket], offlineSince: Date?) -> some View {
@@ -137,7 +155,7 @@ struct TicketCard: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 2) {
-                Text(Self.stub(ticket).day).font(.system(.title2, weight: .bold))
+                Text(Self.stub(ticket).day).font(ETGFont.title)
                 Text(Self.stub(ticket).month.uppercased())
                     .font(ETGFont.eyebrow).tracking(0.8)
             }
@@ -221,6 +239,7 @@ final class TicketDetailViewModel {
 struct TicketDetailView: View {
     @Environment(AppContainer.self) private var container
     @State private var model: TicketDetailViewModel?
+    @State private var sending: SendTicketModel?
     private let initial: Ticket
 
     init(ticket: Ticket) { initial = ticket }
@@ -257,6 +276,14 @@ struct TicketDetailView: View {
                 }
                 .padding(ETGSpace.lg)
                 .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+
+                TicketHolderSection(ticket: ticket, isSavedCopy: model?.isSavedCopy == true) {
+                    sending = SendTicketModel(ticket: ticket, repository: container.transfers, webHost: container.configuration.webHost)
+                }
+
+                if Self.offersCalendar(ticket) {
+                    AddToCalendarButton(entry: .ticket(ticket, webHost: container.configuration.webHost))
+                }
             }
             .padding(ETGSpace.gutter)
         }
@@ -267,6 +294,15 @@ struct TicketDetailView: View {
             if model == nil { model = TicketDetailViewModel(ticket: initial, repository: container.tickets) }
             await model?.refresh()
         }
+        .sheet(item: $sending, onDismiss: { Task { await model?.refresh() } }) { send in
+            SendTicketSheet(model: send).font(ETGFont.body)
+        }
+    }
+
+    /// A ticket that can still get somebody in, to a show that hasn't ended.
+    nonisolated static func offersCalendar(_ ticket: Ticket, now: Date = .now) -> Bool {
+        guard ["ACTIVE", "CHECKED_IN"].contains(ticket.status.uppercased()), ticket.isPresentable else { return false }
+        return CalendarEntry.isWorthAdding(start: ticket.startsAt, end: ticket.endsAt, now: now)
     }
 
     private func detail(_ label: String, _ value: String) -> some View {
@@ -280,7 +316,8 @@ struct TicketDetailView: View {
     }
 
     nonisolated static func place(_ ticket: Ticket) -> String {
-        [ticket.cinemaName ?? ticket.venueName, ticket.screenName].compactMap { $0 }.joined(separator: " · ")
+        if ticket.attendanceMode?.uppercased() == "ONLINE" { return "Online event" }
+        return [ticket.cinemaName ?? ticket.venueName, ticket.screenName].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Decodes `data:image/png;base64,...`. Returns nil for anything else.
@@ -323,7 +360,9 @@ struct TicketCodeView: View {
         default: break
         }
         guard ticket.isPresentable else { return .transferred }
-        if ticket.startsAt < now.addingTimeInterval(-OfflineTicketPolicy.graceAfterStart) { return .ended }
+        // "Ended" is shortly after the session's end, or a generous window after the start when
+        // the server sent no end (OfflineTicketPolicy.currentUntil).
+        if !OfflineTicketPolicy.isCurrent(ticket, now: now) { return .ended }
         if TicketDetailView.image(fromDataURL: ticket.qrDataUrl) != nil { return .code }
         if ticket.vendorBarcode != nil, (ticket.vendorBarcodeFormat ?? "QR") != "QR" { return .vendorCode }
         return .unavailable

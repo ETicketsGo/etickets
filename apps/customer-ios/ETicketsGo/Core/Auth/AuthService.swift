@@ -25,6 +25,22 @@ struct RegistrationForm: Sendable, Equatable {
     var country: String?
 }
 
+/// What the mobile SIGN-UP form adds to `POST /auth/phone/verify`: a name and, for a +1
+/// number, the text-message agreement the person ticked. Sign-in sends neither.
+struct PhoneSignUp: Sendable, Equatable {
+    var fullName: String
+    /// True only when the disclosure was shown AND the person ticked it.
+    var smsConsent: Bool
+}
+
+/// A completed phone sign-in. `isNewAccount` is the server's answer (nil from an older server):
+/// false on the sign-up form means the number already had an account, which was signed into
+/// and left untouched — no name, no agreement applied (auth.controller.ts).
+struct PhoneSignInResult: Sendable, Equatable {
+    let user: AuthenticatedUser
+    let isNewAccount: Bool?
+}
+
 /// Everything the UI needs from authentication. One implementation talks to the API; the mock
 /// follows the same rules against fixtures.
 protocol AuthService: Sendable {
@@ -33,7 +49,7 @@ protocol AuthService: Sendable {
     func login(email: String, password: String) async throws -> AuthenticatedUser
     func register(_ form: RegistrationForm) async throws -> AuthenticatedUser
     func requestPhoneCode(phone: String) async throws
-    func verifyPhoneCode(phone: String, code: String, fullName: String?) async throws -> AuthenticatedUser
+    func verifyPhoneCode(phone: String, code: String, signUp: PhoneSignUp?) async throws -> PhoneSignInResult
     /// Revokes the refresh token when the server can be reached; always ends the local session.
     func logout() async
     /// Deletes the account (App Store 5.1.1(v)). Ends the local session only once the server
@@ -58,6 +74,11 @@ enum AccountDeletionOutcome: Equatable, Sendable {
 }
 
 extension AuthService {
+    /// A sign-in (or a name-only sign-up) with no text-message agreement.
+    func verifyPhoneCode(phone: String, code: String, fullName: String?) async throws -> AuthenticatedUser {
+        try await verifyPhoneCode(phone: phone, code: code, signUp: fullName.map { PhoneSignUp(fullName: $0, smsConsent: false) }).user
+    }
+
     /// Trims and lower-cases an email as `emailSchema` does, so the identity the QA rule sees
     /// is the one the server stores.
     static func normalisedEmail(_ email: String) -> String {
@@ -112,15 +133,19 @@ struct RemoteAuthService: AuthService {
         _ = try await publicClient.send(AuthAPI.requestPhoneCode(phone))
     }
 
-    func verifyPhoneCode(phone: String, code: String, fullName: String?) async throws -> AuthenticatedUser {
+    func verifyPhoneCode(phone: String, code: String, signUp: PhoneSignUp?) async throws -> PhoneSignInResult {
         try requireApproved(phone)
-        let result = try await publicClient.send(
-            AuthAPI.verifyPhoneCode(PhoneVerifyBody(phone: phone, code: code, fullName: fullName)))
-        return try await begin(.tokens(result.tokens), identity: phone)
+        let body = PhoneVerifyBody(
+            phone: phone, code: code,
+            fullName: signUp.flatMap { validFullName($0.fullName) },
+            smsConsent: signUp?.smsConsent == true)
+        let result = try await publicClient.send(AuthAPI.verifyPhoneCode(body))
+        let user = try await begin(.tokens(result.tokens), identity: phone)
+        return PhoneSignInResult(user: user, isNewAccount: result.isNewAccount)
     }
 
     func logout() async {
-        if let refresh = await session.current?.tokens.refreshToken {
+        if let refresh = await session.refreshTokenForLogout() {
             // Best effort: an unreachable server must not keep someone signed in on this device.
             _ = try? await publicClient.send(AuthAPI.logout(refresh))
         }
@@ -135,7 +160,8 @@ struct RemoteAuthService: AuthService {
         do {
             _ = try await client.send(AuthAPI.deleteAccount())
         } catch APIError.unauthorized {
-            // Already deleted; the session died with it.
+            // Already deleted; the session died with it. (A renewal that merely could not be
+            // settled arrives as `.sessionUnconfirmed` and is reported as a failure below.)
         } catch let APIError.server(status, _, message, _) where status == 401 || status == 409 {
             if status == 409 { return .blocked(message ?? "Your account can't be deleted yet.") }
         } catch let error as APIError {
@@ -205,6 +231,8 @@ struct MockAuthService: AuthService {
     static let demoEmail = "demo.customer@example.com"
     static let demoPassword = "Tickets-Demo-2026"
     static let demoOTP = "123456"
+    /// A number that already has an account, to show the sign-up form's "you already had one".
+    static let demoExistingPhone = "+15550100000"
 
     let session: AuthSession
     var fixtures = FixtureStore()
@@ -243,15 +271,20 @@ struct MockAuthService: AuthService {
         try await pause()
     }
 
-    func verifyPhoneCode(phone: String, code: String, fullName: String?) async throws -> AuthenticatedUser {
+    /// MOCK: `demoExistingPhone` already has an account (isNewAccount false); any other
+    /// number makes a new one.
+    func verifyPhoneCode(phone: String, code: String, signUp: PhoneSignUp?) async throws -> PhoneSignInResult {
         try await pause()
         guard code == Self.demoOTP else {
             throw APIError.server(status: 400, code: "INVALID_CODE", message: "That code isn't right. Check it and try again.")
         }
+        let compact = phone.filter { $0 == "+" || $0.isNumber }
+        let existing = compact == Self.demoExistingPhone
         let user = AuthenticatedUser(
             id: "usr-phone", email: nil,
-            fullName: fullName ?? "Mobile Customer", roles: ["CUSTOMER"], organizationId: nil)
-        return try await begin(identity: phone, user: user)
+            fullName: existing ? "Mobile Customer" : (signUp?.fullName ?? "Mobile Customer"),
+            roles: ["CUSTOMER"], organizationId: nil)
+        return PhoneSignInResult(user: try await begin(identity: phone, user: user), isNewAccount: !existing)
     }
 
     func logout() async {

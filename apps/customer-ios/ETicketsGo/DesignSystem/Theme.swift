@@ -1,36 +1,50 @@
+import CoreText
 import SwiftUI
 import UIKit
 
-/// The storefront's "Luxury Editorial" palette, from packages/design-tokens/src/brand.css
-/// (`--etg-*` and the customer `--brand-*` blocks). Light is ivory paper; dark is the
-/// storefront's stage tone. Change a value there first, then mirror it here.
+/// The storefront's colours, from packages/design-tokens/src/brand.css (the customer
+/// `--brand-*` block) and docs/design/DESIGN-SYSTEM.md §1. The storefront is LIGHT ONLY, as on
+/// the website and Android: warm paper, ink type, one gold light. Dark bands (the hero, the seat
+/// map) use `ETGStage`. Change a value in brand.css first, then mirror it here.
 enum ETGColor {
-    static let canvas = dynamic(light: 0xF6F2EA, dark: 0x16130F)
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x221E19)
-    static let sunken = dynamic(light: 0xF0EBE1, dark: 0x2E2922)
-    static let ink = dynamic(light: 0x16130F, dark: 0xF6F2EA)
-    static let inkSecondary = dynamic(light: 0x3D3830, dark: 0xCFC7BA)
-    static let muted = dynamic(light: 0x6A6359, dark: 0xADA497)
-    static let rule = dynamic(light: 0xDDD5C7, dark: 0x3A342C)
-    static let ruleStrong = dynamic(light: 0xC9BFAE, dark: 0x4D463C)
-    /// The primary action: ink on paper, gold on the dark band.
-    static let action = dynamic(light: 0x16130F, dark: 0xE3CFA5)
-    static let onAction = dynamic(light: 0xF6F2EA, dark: 0x16130F)
-    /// Decorative only — a dot, a rule. Never text on ivory (2.5:1); use `goldText`.
+    static let canvas = Color(hex: 0xF6F2EA)
+    static let surface = Color(hex: 0xFFFFFF)
+    static let sunken = Color(hex: 0xF0EBE1)
+    static let ink = Color(hex: 0x16130F)
+    static let inkSecondary = Color(hex: 0x3D3830)
+    static let muted = Color(hex: 0x6A6359)
+    static let rule = Color(hex: 0xDDD5C7)
+    static let ruleStrong = Color(hex: 0xC9BFAE)
+    /// A text field's outline: 3:1 on every surface (WCAG 1.4.11).
+    static let field = Color(hex: 0x877F78)
+    /// The primary action on paper is ink.
+    static let action = Color(hex: 0x16130F)
+    static let onAction = Color(hex: 0xF6F2EA)
+    /// Decorative only: the wordmark's dot, a rule, the tab marker. Never text on paper.
     static let gold = Color(hex: 0xB8955A)
-    static let goldText = dynamic(light: 0x84652F, dark: 0xE3CFA5)
-    static let success = dynamic(light: 0x2F5E45, dark: 0x8FC1A3)
-    static let critical = dynamic(light: 0xB51D29, dark: 0xF4787D)
-    static let imageFallback = Color(hex: 0x2A221A)
-
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        Color(UIColor { traits in
-            UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
-        })
-    }
+    /// Gold as text on paper (eyebrows): 5:1 on ivory.
+    static let goldText = Color(hex: 0x84652F)
+    /// The light on a stage band: the "Book tickets" fill, with ink text.
+    static let goldOnInk = Color(hex: 0xE3CFA5)
+    static let success = Color(hex: 0x2F5E45)
+    static let critical = Color(hex: 0xB51D29)
+    static let imageFallback = Color(hex: 0x16130F)
 }
 
-/// Spacing and corner radii (brand.css `--brand-radius-control` 10px, `--brand-radius-card` 16px).
+/// The stage tone: a dark band inside a light page (brand.css `[data-brand-tone="stage"]`).
+enum ETGStage {
+    static let canvas = Color(hex: 0x16130F)
+    static let surface = Color(hex: 0x221E19)
+    static let ink = Color(hex: 0xF6F2EA)
+    static let inkSecondary = Color(hex: 0xCFC7BA)
+    static let muted = Color(hex: 0xADA497)
+    static let rule = Color(hex: 0x3A342C)
+    /// On a stage the action is gold, with ink text.
+    static let action = Color(hex: 0xE3CFA5)
+    static let onAction = Color(hex: 0x16130F)
+}
+
+/// Spacing (DESIGN-SYSTEM.md §3: 4, 8, 12, 16, 24, 32, 48) and the 16pt phone gutter.
 enum ETGSpace {
     static let xs: CGFloat = 4
     static let sm: CGFloat = 8
@@ -38,27 +52,99 @@ enum ETGSpace {
     static let lg: CGFloat = 16
     static let xl: CGFloat = 24
     static let xxl: CGFloat = 32
-    /// Horizontal page gutter.
-    static let gutter: CGFloat = 20
+    static let section: CGFloat = 48
+    /// Horizontal page gutter on a phone.
+    static let gutter: CGFloat = 16
 }
 
+/// Controls 10, cards and images 16, chips and pills full (brand.css radii).
 enum ETGRadius {
     static let control: CGFloat = 10
     static let card: CGFloat = 16
 }
 
-/// Type scale. Built on text styles so every size follows Dynamic Type. The web uses Inter;
-/// the app uses the system face for now (see README, Phase 2: bundling Inter).
+/// The two faces of the brand (DESIGN-SYSTEM.md §2), bundled from the same OFL files the
+/// website and Android ship: **Bricolage Grotesque** for headlines and titles only, **Inter**
+/// for everything a person reads. Every size is relative to a text style, so Dynamic Type
+/// scales it; if a font failed to load, the system face at the same size and weight is used.
 enum ETGFont {
-    static let display = Font.system(.largeTitle, weight: .bold)
-    static let title = Font.system(.title2, weight: .bold)
-    static let section = Font.system(.title3, weight: .semibold)
-    static let headline = Font.system(.headline)
-    static let body = Font.system(.body)
-    static let subheadline = Font.system(.subheadline)
-    static let caption = Font.system(.caption)
-    /// Small uppercase label, e.g. a category above a title.
-    static let eyebrow = Font.system(.caption, weight: .semibold)
+    // Display (Bricolage Grotesque)
+    /// One hero line per screen (`text-brand-hero` on a phone).
+    static let hero = display(40, .extraBold, relativeTo: .largeTitle)
+    /// An event or film title on its own page (`d1`).
+    static let display = display(32, .bold, relativeTo: .largeTitle)
+    /// A screen title (`d2`).
+    static let title = display(26, .bold, relativeTo: .title)
+    /// A storefront section heading (`d2` at phone size).
+    static let section = display(24, .bold, relativeTo: .title2)
+    /// A featured card title, a dialog title (`d3`).
+    static let featured = display(20, .bold, relativeTo: .title3)
+    /// An ordinary card title (`card`, 17).
+    static let card = display(17, .semibold, relativeTo: .headline)
+    /// The wordmark.
+    static let wordmark = display(24, .extraBold, relativeTo: .title2)
+
+    // Text (Inter)
+    static let headline = text(16, .semibold, relativeTo: .headline)
+    static let body = text(16, .regular, relativeTo: .body)
+    static let control = text(15, .regular, relativeTo: .callout)
+    static let subheadline = text(14, .regular, relativeTo: .subheadline)
+    static let caption = text(13, .regular, relativeTo: .footnote)
+    static let price = text(15, .semibold, relativeTo: .callout).monospacedDigit()
+    /// Small uppercase label above a title (`eyebrow`: 12px caps, 600, +0.08em).
+    static let eyebrow = text(12, .semibold, relativeTo: .caption)
+
+    enum DisplayWeight { case semibold, bold, extraBold }
+    enum TextWeight { case regular, medium, semibold, bold }
+
+    static func display(_ size: CGFloat, _ weight: DisplayWeight, relativeTo style: Font.TextStyle) -> Font {
+        let name = switch weight {
+        case .semibold: "BricolageGrotesque-SemiBold"
+        case .bold: "BricolageGrotesque-Bold"
+        case .extraBold: "BricolageGrotesque-ExtraBold"
+        }
+        guard BrandFonts.isAvailable(name) else {
+            return .system(style, weight: weight == .semibold ? .semibold : weight == .bold ? .bold : .heavy)
+        }
+        return .custom(name, size: size, relativeTo: style)
+    }
+
+    static func text(_ size: CGFloat, _ weight: TextWeight, relativeTo style: Font.TextStyle) -> Font {
+        let name = switch weight {
+        case .regular: "Inter-Regular"
+        case .medium: "Inter-Medium"
+        case .semibold: "Inter-SemiBold"
+        case .bold: "Inter-Bold"
+        }
+        guard BrandFonts.isAvailable(name) else {
+            return .system(style, weight: weight == .regular ? .regular : weight == .medium ? .medium : weight == .semibold ? .semibold : .bold)
+        }
+        return .custom(name, size: size, relativeTo: style)
+    }
+}
+
+/// Registers the bundled brand fonts with Core Text once, at launch (no Info.plist list to keep
+/// in step with the files).
+enum BrandFonts {
+    static let files = [
+        "BricolageGrotesque_600SemiBold", "BricolageGrotesque_700Bold", "BricolageGrotesque_800ExtraBold",
+        "Inter_400Regular", "Inter_500Medium", "Inter_600SemiBold", "Inter_700Bold",
+    ]
+
+    private static let registered: Void = {
+        for file in files {
+            let url = Bundle.main.url(forResource: file, withExtension: "ttf")
+                ?? Bundle.main.url(forResource: file, withExtension: "ttf", subdirectory: "Fonts")
+            if let url { CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil) }
+        }
+    }()
+
+    static func register() { _ = registered }
+
+    static func isAvailable(_ postScriptName: String) -> Bool {
+        register()
+        return UIFont(name: postScriptName, size: 12) != nil
+    }
 }
 
 extension Color {

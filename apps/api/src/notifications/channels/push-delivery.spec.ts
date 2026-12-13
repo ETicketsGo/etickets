@@ -69,6 +69,24 @@ describe('the push channel finds the recipient’s devices', () => {
     });
   });
 
+  it('never hands a native APNs token to a transport (none speaks APNs yet)', async () => {
+    const seen: unknown[] = [];
+    const transport = {
+      name: 'log' as const,
+      send: jest.fn().mockResolvedValue({ provider: 'log' }),
+    };
+    const channel = new PushChannel(
+      transport,
+      undefined,
+      prismaWith(['t1'], (a) => seen.push(a)),
+    );
+
+    await channel.deliver(msg());
+
+    // FCM fails a whole multicast on one token it cannot read, then retries all of it.
+    expect((seen[0] as { where: { provider: unknown } }).where.provider).toEqual({ not: 'apns' });
+  });
+
   it('merges caller-supplied tokens with registered ones, without duplicates', async () => {
     // A caller may still address a specific device, or a recipient with no account. Both
     // sources are honoured so nothing that worked before changes.

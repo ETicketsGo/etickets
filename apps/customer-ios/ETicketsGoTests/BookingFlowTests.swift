@@ -63,13 +63,16 @@ struct BookingContractTests2 {
         #expect(transport.requests.isEmpty)
     }
 
-    @Test("Payment handoff comes from the server's answer: hosted URL, simulated, or Razorpay unsupported")
+    @Test("Payment handoff comes from the server's answer: hosted URL, simulated, or Razorpay Checkout")
     func handoff() {
         let stripe = PaymentStart(providerRef: "cs_1", clientActionUrl: "https://checkout.stripe.com/c/pay/cs_1", status: "REQUIRES_PAYMENT", provider: nil, razorpay: nil)
         #expect(PaymentHandoff.from(stripe, bookingId: "b", environment: .qa) == .hostedPage(URL(string: "https://checkout.stripe.com/c/pay/cs_1")!))
         let razorpay = PaymentStart(providerRef: "order_1", clientActionUrl: "order_1", status: "REQUIRES_PAYMENT", provider: "razorpay",
                                     razorpay: .init(keyId: "rzp_test", orderId: "order_1", amountMinor: 100, currency: "INR"))
-        guard case .unsupported = PaymentHandoff.from(razorpay, bookingId: "b", environment: .qa) else { Issue.record("razorpay"); return }
+        guard case .razorpay = PaymentHandoff.from(razorpay, bookingId: "b", environment: .qa) else { Issue.record("razorpay"); return }
+        guard case .unsupported = PaymentHandoff.from(razorpay, bookingId: "b", environment: .qa, nativeCheckout: false) else {
+            Issue.record("razorpay opened with native checkout off"); return
+        }
         let mock = PaymentStart(providerRef: nil, clientActionUrl: "mock://checkout/b", status: "REQUIRES_PAYMENT", provider: "mock", razorpay: nil)
         #expect(PaymentHandoff.from(mock, bookingId: "b", environment: .mock) == .simulated(bookingId: "b"))
         guard case .unsupported = PaymentHandoff.from(mock, bookingId: "b", environment: .qa) else { Issue.record("mock in qa"); return }

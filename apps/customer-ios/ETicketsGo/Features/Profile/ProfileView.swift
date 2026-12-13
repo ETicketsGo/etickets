@@ -24,7 +24,7 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: ETGSpace.md) {
                         Text("You're browsing as a guest").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
                         if container.auth.sessionExpired {
-                            Text("Your session ended. Please sign in again.")
+                            Text(container.auth.sessionEndNotice ?? "Your session ended. Please sign in again.")
                                 .font(ETGFont.subheadline).foregroundStyle(ETGColor.critical)
                         }
                         Button("Sign in or create account") { container.auth.isPresentingSignIn = true }
@@ -36,17 +36,43 @@ struct ProfileView: View {
                 }
             }
 
-            Section("Account") {
-                if container.auth.user != nil {
+            // Saved events are kept on this phone, so a guest has them too (as on the website);
+            // follows are the account's.
+            if container.features.savedEvents || container.auth.user != nil {
+                Section("Your lists") {
+                    if container.features.savedEvents {
+                        NavigationLink(value: Route.savedEvents) {
+                            LabeledContent {
+                                if !container.saved.ids.isEmpty { Text("\(container.saved.ids.count)") }
+                            } label: {
+                                Label("Saved events", systemImage: "heart").foregroundStyle(ETGColor.ink)
+                            }
+                        }
+                        .accessibilityIdentifier("profile.saved")
+                    }
+                    if container.auth.user != nil {
+                        NavigationLink(value: Route.following) {
+                            Label("Following", systemImage: "person.2").foregroundStyle(ETGColor.ink)
+                        }
+                        .accessibilityIdentifier("profile.following")
+                    }
+                }
+            }
+
+            // Only what works: no "coming soon" rows (App Review 2.1), and nothing account-only
+            // for a guest.
+            if container.auth.user != nil {
+                Section("Account") {
                     Button { editingProfile = true } label: {
                         Label("Edit profile", systemImage: "person").foregroundStyle(ETGColor.ink)
                     }
                     .accessibilityIdentifier("profile.edit")
-                } else {
-                    comingSoon("Edit profile", "person")
-                }
-                comingSoon("Notifications", "bell")
-                if container.auth.user != nil {
+                    // Texts about bookings (US/Canada numbers) are real; push says plainly
+                    // whether this build and server have it.
+                    NavigationLink(value: Route.notifications) {
+                        Label("Notifications", systemImage: "bell").foregroundStyle(ETGColor.ink)
+                    }
+                    .accessibilityIdentifier("profile.notifications")
                     NavigationLink(value: Route.bookings) {
                         Label("Booking history", systemImage: "doc.text").foregroundStyle(ETGColor.ink)
                     }
@@ -55,19 +81,26 @@ struct ProfileView: View {
 
             Section("Support") {
                 webLink("Help and support", "questionmark.circle", path: "help")
+                webLink("Contact us", "envelope", path: "contact")
                 webLink("Privacy policy", "lock.shield", path: "privacy")
                 webLink("Terms of service", "doc.plaintext", path: "terms")
+                webLink("Refund policy", "arrow.uturn.backward.circle", path: "refunds")
             }
 
             Section {
-                LabeledContent("Environment", value: container.configuration.environment.displayName)
-                LabeledContent("Server", value: container.configuration.apiBaseURL?.host() ?? "Bundled sample data")
-                LabeledContent("Writes", value: container.configuration.permits(.post) ? "Allowed" : "Blocked")
+                // Diagnostics for QA and MOCK builds only; customers see the version.
+                if container.configuration.environment != .prod {
+                    LabeledContent("Environment", value: container.configuration.environment.displayName)
+                    LabeledContent("Server", value: container.configuration.apiBaseURL?.host() ?? "Bundled sample data")
+                    LabeledContent("Writes", value: container.configuration.permits(.post) ? "Allowed" : "Blocked")
+                }
                 LabeledContent("Version", value: Self.version)
             } header: {
-                Text("About this build")
+                Text("About")
             } footer: {
-                Text("Business rules — prices, availability, ticket validity — are always decided by the ETicketsGo server.")
+                if container.configuration.environment != .prod {
+                    Text("Business rules — prices, availability, ticket validity — are always decided by the ETicketsGo server.")
+                }
             }
 
             if container.auth.user != nil {
@@ -79,8 +112,9 @@ struct ProfileView: View {
                     Button("Delete account", role: .destructive) { deletingAccount = true }
                         .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("profile.deleteAccount")
+                        .accessibilityHint("Explains what happens before anything is deleted")
                 } footer: {
-                    Text("Permanently deletes your account and signs you out on this phone.")
+                    Text("Permanently deletes your account. You'll see what happens before you confirm.")
                 }
             }
         }
@@ -92,15 +126,16 @@ struct ProfileView: View {
             Text("Your tickets stay in your account. You'll need to sign in again to see them.")
         }
         .scrollContentBackground(.hidden)
+        .font(ETGFont.body)
         .etgScreenBackground()
-        .navigationTitle("Profile")
+        .navigationTitle("Account")
 
     }
 
     private func identity(_ user: AuthenticatedUser) -> some View {
         HStack(spacing: ETGSpace.md) {
             Text(ProfileFormat.initials(user.fullName))
-                .font(.system(.headline, weight: .bold))
+                .font(ETGFont.text(16, .bold, relativeTo: .headline))
                 .foregroundStyle(ETGColor.onAction)
                 .frame(width: 52, height: 52)
                 .background(ETGColor.action, in: Circle())
@@ -123,16 +158,6 @@ struct ProfileView: View {
             }
             .accessibilityHint("Opens in your browser")
         }
-    }
-
-    private func comingSoon(_ title: String, _ symbol: String) -> some View {
-        HStack {
-            Label(title, systemImage: symbol).foregroundStyle(ETGColor.ink)
-            Spacer()
-            Text("Soon").font(ETGFont.caption).foregroundStyle(ETGColor.muted)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Not available yet")
     }
 
     private static var version: String {
@@ -231,6 +256,20 @@ struct EditProfileView: View {
 struct DeleteAccountView: View {
     static let confirmationWord = "DELETE"
 
+    /// What DELETE /users/me does (apps/api/src/users/account-deletion.service.ts), in the same
+    /// words as Android's delete screen. No password is asked for, so a phone-only account can
+    /// delete itself the same way.
+    static let consequences: [(title: String, detail: String)] = [
+        ("You're signed out everywhere, immediately",
+         "Every device loses access the moment the account is deleted."),
+        ("Tickets you already bought stay valid",
+         "Deleting your account doesn't cancel or refund them. They'll no longer be listed in this app, so keep your confirmation email. It's what gets you in."),
+        ("Saved tickets are removed from this phone",
+         "Anything kept for offline use is deleted along with your session."),
+        ("Purchase records are kept, without your name on them",
+         "We're required to keep the financial record of a sale for tax and dispute purposes. Your name and email are removed from those records."),
+    ]
+
     @Environment(AppContainer.self) private var container
     @Environment(\.dismiss) private var dismiss
     @State private var typed = ""
@@ -243,8 +282,22 @@ struct DeleteAccountView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("This permanently deletes your ETicketsGo account, your profile and your saved details. Tickets for upcoming events will no longer be available in the app.")
-                        .font(ETGFont.body).foregroundStyle(ETGColor.ink)
+                    Label("This is permanent. Your account can't be restored once it's deleted.", systemImage: "exclamationmark.triangle")
+                        .font(ETGFont.body.weight(.semibold)).foregroundStyle(ETGColor.critical)
+                }
+                Section("What happens") {
+                    ForEach(Self.consequences, id: \.title) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
+                            Text(item.detail).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                Section {
+                    Text(container.auth.user?.email.map { "Deleting the account for \($0)." }
+                         ?? "Deleting the account you signed in to with your phone number.")
+                        .font(ETGFont.subheadline).foregroundStyle(ETGColor.muted)
                 }
                 Section {
                     TextField("Type \(Self.confirmationWord) to confirm", text: $typed)

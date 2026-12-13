@@ -15,6 +15,8 @@ private struct OfflineRepository: TicketsRepository {
     func ticket(id: String) async throws -> Ticket { throw error }
     func bookings() async throws -> [Booking] { throw error }
     func booking(id: String) async throws -> Booking { throw error }
+    func refunds(bookingId: String) async throws -> [Refund] { throw error }
+    func requestRefund(bookingId: String, reason: String) async throws { throw error }
 }
 
 @Suite("Bookings and ticket endpoints")
@@ -60,16 +62,16 @@ struct TicketCodeTests {
         let transferred = try #require(tickets.first { $0.id == "tkt-5" })
 
         #expect(valid.isPresentable)
-        #expect(TicketCodeView.presentation(for: valid) == .code)
+        #expect(TicketCodeView.presentation(for: valid, now: valid.startsAt) == .code)
         #expect(!transferred.isPresentable)
-        #expect(TicketCodeView.presentation(for: transferred) == .transferred)
+        #expect(TicketCodeView.presentation(for: transferred, now: transferred.startsAt) == .transferred)
     }
 
     @Test("An empty token is withheld; a vendor barcode that isn't QR is explained, not drawn")
     func edgeCases() async throws {
         var ticket = try #require(try await mockTickets().first)
         ticket.qrToken = ""
-        #expect(TicketCodeView.presentation(for: ticket) == .transferred)
+        #expect(TicketCodeView.presentation(for: ticket, now: ticket.startsAt) == .transferred)
 
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601  // the wire format
@@ -79,7 +81,7 @@ struct TicketCodeTests {
         dict["vendorBarcode"] = "VENDOR-CODE-128"
         dict["vendorBarcodeFormat"] = "CODE128"
         let vendor = try JSONDecoder.etg.decode(Ticket.self, from: JSONSerialization.data(withJSONObject: dict))
-        #expect(TicketCodeView.presentation(for: vendor) == .vendorCode)
+        #expect(TicketCodeView.presentation(for: vendor, now: vendor.startsAt) == .vendorCode)
     }
 
     @Test("The offline copy drops the token but remembers whether it could be presented")
@@ -87,7 +89,7 @@ struct TicketCodeTests {
         let tickets = try await mockTickets()
         let valid = try #require(tickets.first { $0.id == "tkt-1" }).offlineCopy()
         #expect(valid.qrToken == nil && valid.isPresentable && valid.qrDataUrl != nil)
-        #expect(TicketCodeView.presentation(for: valid) == .code)
+        #expect(TicketCodeView.presentation(for: valid, now: valid.startsAt) == .code)
         let transferred = try #require(tickets.first { $0.id == "tkt-5" }).offlineCopy()
         #expect(!transferred.isPresentable)
     }

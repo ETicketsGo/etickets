@@ -20,15 +20,17 @@ struct EventImageVariants: Codable, Hashable, Sendable {
     let card: String?
     let bannerSmall: String?
     let banner: String?
+    /// The whole picture, uncropped (event-images.ts `full`): the full-screen viewer's copy.
+    var full: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case thumb, card, banner
+        case thumb, card, banner, full
         case cardSmall = "card-sm"
         case bannerSmall = "banner-sm"
     }
 }
 
-enum EventImageUse: Sendable { case card, banner, thumb }
+enum EventImageUse: Sendable { case card, banner, thumb, full }
 
 /// Events carry a picture as server paths. Same preference order as the Expo app
 /// (features/events/event-image.ts): the cut for the use, then the original upload.
@@ -43,13 +45,42 @@ extension HasEventImage {
         case .card: [imageVariants?.card, imageVariants?.cardSmall]
         case .banner: [imageVariants?.banner, imageVariants?.bannerSmall]
         case .thumb: [imageVariants?.thumb, imageVariants?.cardSmall]
+        case .full: [imageVariants?.full]
         }
-        guard let path = (candidates + [imagePath]).compactMap({ $0 }).first(where: { !$0.isEmpty })
-        else { return nil }
+        return APIAsset.url((candidates + [imagePath]).compactMap { $0 }.first { !$0.isEmpty }, base: base)
+    }
+}
+
+/// A picture the API names by path (event images, organizer logos): `apiAssetUrl` on the
+/// website (web-kit api.ts) - the API base plus the path; an absolute URL passes through.
+/// `bundle:<file>` is the MOCK fixtures' own pictures, shipped in the app (no network in MOCK).
+enum APIAsset {
+    static func url(_ path: String?, base: URL?, bundle: Bundle = .main) -> URL? {
+        guard let path, !path.isEmpty else { return nil }
         if path.hasPrefix("http://") || path.hasPrefix("https://") { return URL(string: path) }
+        if path.hasPrefix("bundle:") {
+            let file = String(path.dropFirst("bundle:".count)) as NSString
+            return bundle.url(forResource: file.deletingPathExtension, withExtension: file.pathExtension)
+        }
         guard let base else { return nil }
         return URL(string: base.absoluteString + (path.hasPrefix("/") ? path : "/" + path))
     }
+}
+
+/// One of an event's pictures (event-image.ts `eventImagesView`), cover first.
+struct EventImage: Codable, Hashable, Identifiable, Sendable, HasEventImage {
+    struct FocalPoint: Codable, Hashable, Sendable {
+        let x: Double
+        let y: Double
+    }
+
+    let id: String
+    let path: String
+    let variants: EventImageVariants?
+    var focalPoint: FocalPoint? = nil
+
+    var imagePath: String? { path }
+    var imageVariants: EventImageVariants? { variants }
 }
 
 struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
@@ -64,6 +95,12 @@ struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let currency: String
     let imagePath: String?
     let imageVariants: EventImageVariants?
+    /// IN_PERSON, ONLINE or HYBRID. An ONLINE event's venue is a placeholder.
+    var attendanceMode: String? = nil
+    /// DEMO or TEST outside production (common/content-label.ts); always null in production.
+    var contentLabel: String? = nil
+
+    var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
 }
 
 struct MovieSummary: Codable, Hashable, Identifiable, Sendable {
@@ -105,6 +142,11 @@ struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     let currency: String
     let maxPerOrder: Int
     let available: Int
+    /// ON_SALE, NOT_YET or CLOSED (public-events.service.ts `ticketSaleWindow`). Absent = on sale.
+    var saleState: String? = nil
+    var salesStartAt: Date? = nil
+
+    var isOnSale: Bool { saleState == nil || saleState?.uppercased() == "ON_SALE" }
 }
 
 struct EventSession: Codable, Hashable, Identifiable, Sendable {
@@ -116,6 +158,19 @@ struct EventSession: Codable, Hashable, Identifiable, Sendable {
     let ticketTypes: [TicketTypeOption]
     /// The zone this session is shown in: the cinema's for a screening, else the venue's.
     let timeZone: String?
+    /// When sales close; after the start for events that sell while they run (sales-window.ts).
+    var salesCloseAt: Date? = nil
+    var started: Bool? = nil
+
+    /// Started, and tickets can still be bought (customer-mobile sales-window.ts `isRunningOnSale`).
+    func isRunningOnSale(now: Date = .now) -> Bool {
+        startsAt <= now && now < (salesCloseAt ?? startsAt)
+    }
+
+    /// Whether tickets can still be bought at all.
+    func salesOpen(now: Date = .now) -> Bool {
+        endsAt > now && (startsAt > now || isRunningOnSale(now: now))
+    }
 }
 
 /// GET /public/events/:slug
@@ -131,6 +186,33 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     struct Organizer: Codable, Hashable, Sendable {
         let id: String
         let name: String
+        /// Set by ETicketsGo after checking the organizer (organization.verified).
+        var verified: Bool? = nil
+        /// A path on the API (or an older absolute URL); see `APIAsset`.
+        var logoUrl: String? = nil
+        var description: String? = nil
+        var website: String? = nil
+        var instagramUrl: String? = nil
+        /// The legal seller, shown before payment. Nil until the organizer is approved with a legal name.
+        var seller: Seller? = nil
+    }
+
+    /// A performer as the page lists them (public-events.service.ts `publicArtists`).
+    struct Artist: Codable, Hashable, Sendable {
+        let name: String
+        var role: String? = nil
+        var bio: String? = nil
+    }
+
+    struct Seller: Codable, Hashable, Sendable {
+        let legalName: String
+        let city: String?
+        let region: String?
+        let country: String?
+
+        var line: String {
+            ([legalName] + [city, region, country].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: ", ")
+        }
     }
 
     let id: String
@@ -146,10 +228,47 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let sessions: [EventSession]
     let imagePath: String?
     let imageVariants: EventImageVariants?
+    /// Every picture the organizer gave, cover first (public-events.service.ts `images`).
+    /// Absent from an API that predates galleries.
+    var images: [EventImage]? = nil
     /// The venue's zone (public-events.service.ts); sessions may carry their own.
     let timeZone: String?
     /// Whether the organiser takes payment at the venue (CASH reservations).
     var cashAccepted: Bool?
+    var attendanceMode: String? = nil
+    /// False while paid tickets can't be paid for yet (organizer finishing payment setup).
+    var paidSalesReady: Bool? = nil
+    /// True for an event whose dates are all over; `sessions` is then empty.
+    var ended: Bool? = nil
+    var endedAt: Date? = nil
+    /// DEMO or TEST outside production (common/content-label.ts); always null in production.
+    var contentLabel: String? = nil
+    /// The youngest age admitted, in years: 16 means "16+". Null when the organizer hasn't said.
+    var ageLimit: Int? = nil
+    /// The organizer's terms, one per line (shown as a numbered list, as on the website).
+    var termsAndConditions: String? = nil
+    var artists: [Artist]? = nil
+
+    var isOnline: Bool { attendanceMode?.uppercased() == "ONLINE" }
+
+    /// What the page's picture area shows, as the website's event page does: every image, or
+    /// just the cover from an API that predates galleries, or nothing.
+    var gallery: [EventImage] {
+        if let images, !images.isEmpty { return images }
+        guard let imagePath, !imagePath.isEmpty else { return [] }
+        return [EventImage(id: "cover", path: imagePath, variants: imageVariants)]
+    }
+    var paidSalesBlocked: Bool { paidSalesReady == false }
+
+    /// The terms as separate points: blank lines dropped, leading list markers ("1.", "-", "•")
+    /// removed, since the screen numbers them itself.
+    var terms: [String] {
+        (termsAndConditions ?? "").split(whereSeparator: \.isNewline).map { line in
+            line.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: #"^(\d+[.)]|[-•*])\s*"#, with: "", options: .regularExpression)
+        }
+        .filter { !$0.isEmpty }
+    }
 }
 
 struct Movie: Codable, Hashable, Identifiable, Sendable {
@@ -231,10 +350,14 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let serial: String
     let status: String
-    let holderName: String?
+    var holderName: String?
     let ticketType: String
     let event: TicketEvent
     let startsAt: Date
+    /// When the session ends (tickets.service.ts, additive Dec 2026). Nil from an older server
+    /// and in offline copies saved before it, in which case the app falls back to a fixed
+    /// window after the start (`OfflineTicketPolicy`).
+    var endsAt: Date? = nil
     /// Optional on purpose: tickets.service.ts withholds the presentable value from a viewer
     /// who may see a ticket but not present it.
     var qrToken: String?
@@ -247,12 +370,19 @@ struct Ticket: Codable, Hashable, Identifiable, Sendable {
     let experienceType: String
     let seatLabel: String?
     let venueName: String?
+    var attendanceMode: String? = nil
     let screenName: String?
     let cinemaName: String?
-    let assignmentStatus: String
-    let attendeeName: String?
-    let ownedByViewer: Bool
-    let assignedToViewer: Bool
+    /// UNASSIGNED, ASSIGNED, INVITED, ACCEPTED or DECLINED (ADR-031, attendees.service.ts).
+    var assignmentStatus: String
+    var attendeeName: String?
+    /// Whether the viewer is the ticket's CURRENT holder (tickets.service.ts `ownedByViewer`):
+    /// only they may assign, invite or transfer it.
+    var ownedByViewer: Bool
+    var assignedToViewer: Bool
+    /// True once an accepted TRANSFER moved the ticket away from its buyer (tickets.service.ts
+    /// `transferred`). Absent from an older server and from offline copies saved before it.
+    var transferred: Bool? = nil
     /// The zone the ticket's time is printed in (tickets.service.ts `showTimezone`).
     let timezone: String?
     /// A third-party gate code that replaces ours, and its symbology. When the format is not
@@ -287,6 +417,17 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     struct BookingEvent: Codable, Hashable, Sendable {
         let title: String
         let slug: String
+        /// IN_PERSON, ONLINE or HYBRID (booking detail only).
+        var attendanceMode: String? = nil
+        /// The organizer's refund terms (booking detail only). The server's defaults apply when absent.
+        var refundsEnabled: Bool? = nil
+        var refundCutoffHours: Int? = nil
+        var refundPolicy: String? = nil
+    }
+
+    /// The payment row, when the API includes it: SUCCEEDED, REFUNDED, PARTIALLY_REFUNDED, …
+    struct PaymentState: Codable, Hashable, Sendable {
+        let status: String
     }
 
     struct BookingSession: Codable, Hashable, Sendable {
@@ -318,15 +459,61 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     let event: BookingEvent
     let eventSession: BookingSession
     let counts: Counts?
+    /// ONLINE or CASH (pay at the venue). Older responses omit it.
+    var paymentMethod: String? = nil
+    var taxMinor: Int? = nil
+    /// The venue's IANA zone (bookings.service.ts `bookingTimeZone`); the start time is shown in it.
+    var timeZone: String? = nil
+    var payment: PaymentState? = nil
+    /// The booking's stored tax lines and all-in fees (detail only), for the same breakdown as checkout.
+    var taxLines: [TaxLine]? = nil
+    var customerFeeInclusiveMinor: Int? = nil
+    /// A payment that reached the server after this booking ended (restored, or refunded). Absent
+    /// from an older API and from the list endpoint.
+    var latePayment: LatePayment? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, eventId, eventSessionId, reference, buyerName, buyerEmail, status, currency
         case subtotalMinor, bookingFeeMinor, paymentFeeMinor, discountMinor, customerFeeMinor, totalMinor
-        case holdExpiresAt, confirmedAt, cancelledAt, createdAt, event, eventSession
+        case holdExpiresAt, confirmedAt, cancelledAt, createdAt, event, eventSession, latePayment
         case counts = "_count"
+        case paymentMethod, taxMinor, timeZone, payment, taxLines, customerFeeInclusiveMinor
     }
 
     var ticketCount: Int { counts?.tickets ?? 0 }
+
+    var isPayAtVenue: Bool { paymentMethod?.uppercased() == "CASH" }
+
+    /// "Paid" only when money has actually moved, as on Android (bookings/schema.ts `amountLabel`).
+    var amountLabel: String {
+        if totalMinor <= 0 { return "Total" }
+        let moved: Set<String> = ["SUCCEEDED", "REFUNDED", "PARTIALLY_REFUNDED"]
+        if let payment { return moved.contains(payment.status.uppercased()) ? "Total paid" : "Total" }
+        if isPayAtVenue { return "To pay at the venue" }
+        return ["CONFIRMED", "REFUNDED", "PARTIALLY_REFUNDED"].contains(status.uppercased()) ? "Total paid" : "Total"
+    }
+}
+
+/// One issued document for a booking (GET /receipts/booking/:id; receipts.service.ts
+/// `listForBooking`). The amounts are the frozen document's, never recomputed.
+struct ReceiptSummary: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let number: String
+    /// RECEIPT, TAX_INVOICE or CREDIT_NOTE (Prisma `ReceiptKind`).
+    let kind: String
+    let issuedAt: Date
+    let currency: String
+    let totalMinor: Int
+    var taxMinor: Int? = nil
+
+    var kindLabel: String {
+        switch kind.uppercased() {
+        case "RECEIPT": "Receipt"
+        case "TAX_INVOICE", "INVOICE": "Tax invoice"
+        case "CREDIT_NOTE": "Credit note"
+        default: Formatters.category(kind.lowercased())
+        }
+    }
 }
 
 /// GET /auth/me — `AuthenticatedUser` in packages/shared-types/src/api.ts.

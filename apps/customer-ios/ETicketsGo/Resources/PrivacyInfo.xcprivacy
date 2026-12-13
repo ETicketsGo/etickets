@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  App privacy manifest. No tracking, no third-party SDKs. Data is collected only to run the
-  customer's own account and bookings; card details are entered on the payment provider's
-  hosted page, never in the app. Keep in step with the App Store privacy answers.
+  App privacy manifest: what the app's OWN code collects. No tracking. Data is collected only to
+  run the customer's own account and bookings. Card and UPI details are entered in the payment
+  provider's own UI (Stripe's hosted page, or the Razorpay SDK's Checkout for INR) and never reach
+  this app's code. The Razorpay SDK ships its own manifest (RazorpayStandard.framework), which
+  Xcode merges into the archive's privacy report; the App Store answers must cover both
+  (docs/testflight-release.md, section 2).
 -->
 <plist version="1.0">
 <dict>
@@ -56,6 +59,17 @@
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePurchaseHistory</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+		</dict>
+		<!-- The reason typed with a refund or cancellation request (POST /refunds). -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCustomerSupport</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>

@@ -69,7 +69,17 @@ struct ConfigurationTests {
         #expect(!qa.prodLaunchApproved && !qa.isApprovedTestAccount("anyone@gmail.com"))
     }
 
-    @Test("The shipped Prod build settings keep every production write off")
+    /// Reads the repository's Config/Prod.xcconfig, which exists only on the Mac that built the
+    /// tests: on a simulator, yes; on a physical iPhone the path isn't there, so the test is skipped.
+    static let sourceTreeReadable: Bool = {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }()
+
+    @Test("The shipped Prod build settings keep every production write off", .enabled(if: ConfigurationTests.sourceTreeReadable))
     func shippedProdIsOff() {
         // Unit tests run in the Mock build; the Prod values are checked from the xcconfig text.
         let prod = (try? String(contentsOf: URL(fileURLWithPath: #filePath)

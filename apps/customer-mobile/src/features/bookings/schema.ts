@@ -110,6 +110,11 @@ export const ticketSchema = z.object({
   event: z.object({ title: z.string(), slug: z.string() }),
   startsAt: z.string(),
   /**
+   * When the session ends (ISO). Additive (2026-12): older servers omit it, so it is optional,
+   * and nothing here reads it yet. Declared so the field is part of the contract, not stripped.
+   */
+  endsAt: z.string().nullish(),
+  /**
    * The signed payload the scanner verifies. The app NEVER renders, logs, copies or
    * transmits this — it exists on the type only because it arrives in the response.
    * Display uses `qrDataUrl`, which the API renders server-side; generating a code from
