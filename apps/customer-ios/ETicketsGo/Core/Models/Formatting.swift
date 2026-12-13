@@ -15,7 +15,13 @@ enum Formatters {
         let whole = digits == 0 || minor % Int(truncating: pow(10, digits) as NSDecimalNumber) == 0
         let shown = isINR && whole ? 0 : digits
         let resolved = locale ?? Locale(identifier: isINR ? "en_IN" : "en_US")
-        return amount.formatted(.currency(code: currency).locale(resolved).precision(.fractionLength(shown)))
+        let text = amount.formatted(.currency(code: currency).locale(resolved).precision(.fractionLength(shown)))
+        // iOS 17's en-IN data puts a space after the symbol ("₹ 799"); iOS 26 and the website
+        // (Intl en-IN) print "₹799". Drop any space directly after a leading symbol.
+        guard let first = text.first, !first.isNumber, first != "-" else { return text }
+        var chars = Array(text)
+        if chars.count > 1, chars[1].isWhitespace { chars.remove(at: 1) }
+        return String(chars)
     }
 
     /// "From ₹350", or "Free" when the cheapest ticket costs nothing.

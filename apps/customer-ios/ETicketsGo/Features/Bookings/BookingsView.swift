@@ -432,6 +432,7 @@ struct RefundRequestSheet: View {
     let model: BookingDetailViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var reason = ""
+    @FocusState private var reasonFocused: Bool
 
     private var free: Bool { model.booking.isFree }
 
@@ -447,6 +448,12 @@ struct RefundRequestSheet: View {
                 Section {
                     TextField(free ? "Why are you cancelling? (optional)" : "Why are you asking for a refund?", text: $reason, axis: .vertical)
                         .lineLimit(3...6)
+                        .focused($reasonFocused)
+                        // On iOS 17 a multi-line field in a Form takes focus only from its first
+                        // line; a tap anywhere in the box should start typing.
+                        .frame(maxWidth: .infinity, minHeight: 66, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { reasonFocused = true }
                         .accessibilityIdentifier("refund.reason")
                 } footer: {
                     if let error = model.refundError {

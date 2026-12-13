@@ -232,10 +232,14 @@ final class ProductStateUITests: JourneyUITestCase {
         scrollTo(request, in: app)
         XCTAssertTrue(request.waitForExistence(timeout: 10))
         request.tap()
-        let reason = app.textFields["refund.reason"]
+        // A multi-line TextField is a text view on iOS 17 and a text field on iOS 26.
+        let reason = app.descendants(matching: .any).matching(identifier: "refund.reason").firstMatch
         XCTAssertTrue(reason.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["refund.submit"].isEnabled, "a reason is required")
         reason.tap()
+        // Type only once the field has focus: iOS 17 takes a moment to focus a text view.
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: reason)
+        if XCTWaiter().wait(for: [focused], timeout: 3) != .completed { reason.tap() }
         reason.typeText("Cannot attend any more")
         snap("18-refund-request")
         app.buttons["refund.submit"].tap()

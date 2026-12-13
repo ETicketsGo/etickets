@@ -64,7 +64,7 @@ uploading, submitting and enabling production are owner decisions.
 |---|---|---|
 | iPhone 17 Pro Max, iOS 27.2.1 (physical) | Live QA journeys + full suite on device | Pass |
 | iPhone SE (3rd gen), 13 mini, 16e, 17 (dark), Air, 16 Plus, 17 Pro Max — iOS 26.3 simulators | Design tours, screens reviewed | Pass |
-| iOS 17.x (minimum supported) | See README / release notes of the run | Pending runtime download |
+| iPhone 15, iOS 17.5 (minimum supported) simulator | Full suite: 261 unit + 34 UI tests | Pass (after fixing two iOS 17-only defects) |
 | iPhone 17e, iPhone 18 family, iPhone Duo; iOS 27 simulators | Not possible with Xcode 26.3 | Untested (needs Xcode 27) |
 
 ## 3. Signed archive (engineer, after section 1)
