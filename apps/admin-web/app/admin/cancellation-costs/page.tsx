@@ -309,7 +309,7 @@ function CancellationCosts() {
               aria-pressed={status === s}
               className={`rounded-lg border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 status === s
-                  ? 'border-brand-primary bg-background-subtle'
+                  ? 'border-action-primary bg-background-subtle'
                   : 'border-border bg-background-surface hover:bg-background-subtle'
               }`}
             >
