@@ -11,7 +11,7 @@ uploading, submitting and enabling production are owner decisions.
 | Code on `main`        | Native SwiftUI app, caught up with the API/web/Android changes to #765 (lost-reply renewal, sell during the event, online events, payments not ready, boxes sold whole, sectioned venues, refunds). Unit and simulator UI suites pass |
 | Prod build            | Compiles unsigned. Bundle ID `com.eticketsgo.customer`. All production switches `NO`                               |
 | Signing               | **Blocked**: no Apple Developer membership or Team ID on the build Mac                                             |
-| QA deploy of `main`   | **Blocked**: `RAILWAY_TOKEN_QA` is rejected as invalid ("Invalid RAILWAY_TOKEN"). QA still runs its previous build |
+| QA deploy of `main`   | QA runs current `main` (f17722e4, checked 2026-12-13 via `/api/health`). The GitHub `deploy-railway.yml` token is still invalid; QA deploys by other means |
 | Live QA certification | Passed: sign-in, history and tickets, refresh, logout, account deletion, holds                                     |
 | Live QA certification | Waiting: Stripe test payment, ticket confirmation and check-in (see below)                                         |
 
@@ -58,6 +58,7 @@ uploading, submitting and enabling production are owner decisions.
 | Latest iOS | iOS 27.2.1 (9 Nov 2026), iPhone 11 and later | support.apple.com/en-us/149715, /100100 |
 | App Store build requirement (since 28 Apr 2026) | Xcode 26+, iOS 26 SDK; deployment target iOS 13+ | developer.apple.com/support/upcoming-requirements |
 | This app | Xcode 26.3, iOS 26.2 SDK, deployment target iOS 17.0, iPhone only | Config/Base.xcconfig |
+| Oldest iPhones that run iOS 17 | iPhone XR, XS, XS Max, SE (2nd gen) and every later model | support.apple.com/guide/iphone/iphe3fa5df43/17.0/ios/17.0 |
 | Paid online (one-to-many, real-time) events | Must use in-app purchase (3.1.3(d)); the app does not sell them, IAP not built (owner approval needed) | App Review Guidelines; docs/app-store-payments.md |
 
 | Device / OS | How tested | Result |
@@ -150,7 +151,7 @@ Superseded by [feature-parity.md](feature-parity.md) (Web × Android × iOS, wit
 | 1   | ~~Edit profile~~        | Done (#577)                                                                                            |
 | 2   | ~~Refund requests~~     | Done (#578, reworked 2026-12: free bookings cancel, cash refused, server defaults, writes switch)       |
 | 3   | Push notifications      | Groundwork done (2026-12): `PushRegistration`, `PUSH_ENABLED = NO`, API `PUSH_APNS_REGISTRATION_ENABLED` (off). Sending needs an APNs key and an APNs transport; see README "Push notifications" |
-| 4   | Razorpay / INR checkout | Built with the native SDK (README, "Razorpay (INR) checkout"); needs a QA run with Razorpay test keys   |
+| 4   | Razorpay / INR checkout | Built with the native SDK. QA already has Razorpay test keys: Android completed a QA test payment (ETG-IND-2026-000178, store-listing/play-1.0.0/06). Needs an iOS run on a phone |
 | 5   | Become an organizer     | Android has it; low priority for the customer app                                                      |
 | 6   | Discount codes          | Android has a code field at checkout; iOS always sends `couponCode: null`. `Quote.Coupon` already decodes |
 | 7   | ~~Ticket end time~~     | Done (2026-12): tickets carry `endsAt`; current until end + 2 h, else start + 12 h on an older server |
