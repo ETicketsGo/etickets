@@ -31,6 +31,7 @@ import {
 } from '../pricing/cinema-policy/class-ceilings';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { NotificationService } from '../notifications/notification.service';
+import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
 import { TransactionalEventPublisher } from '../common/domain-events/transactional-event-publisher';
 import { showCancelledEvent } from '../common/domain-events/catalogue/show-events';
 import { AppException, ErrorCodes } from '../common/errors';
@@ -520,6 +521,11 @@ export class ShowsService {
       stored as before and checkout still refuses an out-of-band sale on its own.
     */
     @Optional() private readonly cinemaPolicies?: CinemaPricingPolicyService,
+    /*
+      Telling the platform team when an organizer cancels or moves a date of an event they have
+      seen. Optional and last, like the rest: absent, nothing is sent, as before.
+    */
+    @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
   ) {}
 
   /** Minimum gap between two shows on one screen. See SHOW_TURNAROUND_MINUTES. */
@@ -1202,6 +1208,9 @@ export class ShowsService {
         screenId,
         id: ignoreSessionId ? { not: ignoreSessionId } : undefined,
         status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates are put away: they hold no screen (never cancelled, which
+        // would refund and notify; just not in anyone's way).
+        event: { status: { not: 'ARCHIVED' } },
         startsAt: { lt: new Date(candidate.endsAt.getTime() + gapMs) },
         endsAt: { gt: new Date(candidate.startsAt.getTime() - gapMs) },
       },
@@ -1350,7 +1359,12 @@ export class ShowsService {
     }
 
     const existing = await this.prisma.eventSession.findMany({
-      where: { screenId: screen.id, status: { not: SessionStatus.CANCELLED } },
+      where: {
+        screenId: screen.id,
+        status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates hold no screen (see findConflict).
+        event: { status: { not: 'ARCHIVED' } },
+      },
       select: { id: true, startsAt: true, endsAt: true },
     });
 
@@ -1674,7 +1688,8 @@ export class ShowsService {
         // forward; copying it would resurrect something the operator deliberately stopped.
         status: { not: SessionStatus.CANCELLED },
         startsAt: { gte: dayStart, lt: dayEnd },
-        event: { movieId },
+        // Nor an archived event's shows: put away, not part of the programme.
+        event: { movieId, status: { not: 'ARCHIVED' } },
       },
       select: {
         startsAt: true,
@@ -2523,6 +2538,14 @@ export class ShowsService {
       confirmedBookings: commitments.confirmed,
       activeHolds: commitments.activeHolds,
     });
+    await this.lifecycleNotices?.notify({
+      action: 'SHOW_CANCELLED',
+      eventId: session.eventId,
+      actorUserId: user.id,
+      reason,
+      session: { id: sessionId, startsAt: session.startsAt },
+      discriminator: sessionId,
+    });
 
     return {
       sessionId,
@@ -2616,6 +2639,7 @@ export class ShowsService {
       to: { startsAt, endsAt },
       notified: moved,
     });
+    if (moved) await this.noticeReschedule(user, session, startsAt);
     return { sessionId, startsAt: updated.startsAt, endsAt: updated.endsAt };
   }
 
@@ -2681,6 +2705,7 @@ export class ShowsService {
       from: { startsAt: session.startsAt, endsAt: session.endsAt },
       to: { startsAt, endsAt },
     });
+    if (moved) await this.noticeReschedule(user, session, startsAt);
     return { sessionId, startsAt: updated.startsAt, endsAt: updated.endsAt };
   }
 
@@ -2757,6 +2782,26 @@ export class ShowsService {
           timeZone: showTimezone(zone?.screen, zone?.event?.venue) ?? '',
         },
       })),
+    });
+  }
+
+  /**
+   * The platform team's copy of a moved date. Keyed on the date, its new time AND the version of
+   * the date that was moved (its `updatedAt` before the save), so a retried save sends nothing
+   * new (it is not a move: `moved` is false) and every real move is its own notice - including
+   * A to B, back to A, and to B again, which a key on the new time alone swallowed.
+   */
+  private async noticeReschedule(
+    user: RequestUser,
+    session: { id: string; eventId: string; startsAt: Date; updatedAt: Date },
+    startsAt: Date,
+  ) {
+    await this.lifecycleNotices?.notify({
+      action: 'RESCHEDULED',
+      eventId: session.eventId,
+      actorUserId: user.id,
+      session: { id: session.id, startsAt, previousStartsAt: session.startsAt },
+      discriminator: `${session.id}@${startsAt.toISOString()}~${session.updatedAt.getTime()}`,
     });
   }
 

@@ -94,8 +94,10 @@ test.describe('admin console', () => {
     await page.locator('tbody tr').first().click();
     await expect(page).toHaveURL(/\/admin\/events\/.+/, { timeout: 20_000 });
 
-    await page.getByRole('button', { name: 'Delete event' }).click();
-    await expect(page.getByText(/refused if anybody has ever booked/)).toBeVisible();
+    // A reviewed event archives instead of deleting (the button says which); both refuse an event
+    // anybody has booked, and say so.
+    await page.getByRole('button', { name: /^(Delete|Archive) event$/ }).click();
+    await expect(page.getByText(/refused if anybody has (ever )?booked/)).toBeVisible();
   });
 
   test('reports name the country, and list the markets that sold nothing', async ({ page }) => {

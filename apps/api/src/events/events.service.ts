@@ -21,6 +21,7 @@ import {
   effectiveSpaceKind,
   paymentOutcome,
   reachedGatewayOf,
+  TEST_EVENT_REASON_MIN,
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
@@ -36,6 +37,9 @@ import { AuditService } from '../audit/audit.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import { adminConsoleLink, redirectUrl } from '../common/console-urls';
+import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
+import { removalModes, reviewerHasSeen } from './event-lifecycle';
+import { isStaff } from '../auth/mfa/mfa.service';
 import { assembleAdminTicketing, type PriceRow } from './admin-event-ticketing';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import { EventSellabilityService } from './event-sellability.service';
@@ -269,6 +273,11 @@ export class EventsService {
       the one above; a harness that leaves it out gets one built on its own Prisma fake.
     */
     @Optional() moderation?: EventModerationService,
+    /*
+      Telling the platform team when an organizer cancels, archives or pauses an event they have
+      seen. Optional and last, for the hand-built harnesses: without it nothing is sent, as before.
+    */
+    @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
   ) {
     this.moderation = moderation ?? new EventModerationService(prisma);
   }
@@ -1029,7 +1038,11 @@ export class EventsService {
 
     const [events, spans, upcoming, inventory, sales] = await Promise.all([
       this.prisma.event.findMany({
-        where: { organizationId },
+        /*
+          Not archived ones: an organizer who "deleted" an event expects it gone from their list.
+          The platform keeps it (see `archiveEvent`), and the event's own link still opens it.
+        */
+        where: { organizationId, status: { not: EventStatus.ARCHIVED } },
         orderBy: { createdAt: 'desc' },
         include: {
           // The zone, so a start time is shown as the time AT THE VENUE, not the reader's.
@@ -1073,8 +1086,12 @@ export class EventsService {
         sales,
       },
     );
+    // What "Delete" will do to each, so the button and its dialog say so before it is pressed.
+    // A label only (the delete itself decides again), so a failed read shows the safer "archive".
+    const removal = await removalModes(this.prisma, events).catch(() => new Map<string, string>());
     return events.map(({ images, ...event }) => ({
       ...event,
+      removal: removal.get(event.id) ?? 'ARCHIVE',
       imagePath: coverImagePath(event.id, images),
       imageVariants: coverImageVariants(event.id, images),
       // So the list can say why there is no Resume, as the event's own page does.
@@ -1142,8 +1159,17 @@ export class EventsService {
       seatIds.length > 0 && canQueryRaw(this.prisma)
         ? await seatCountsBySession(this.prisma, seatIds)
         : new Map<string, SessionSeatCounts>();
+    /*
+      What "Delete" will do: remove a draft nobody else has seen, or archive anything a reviewer
+      has seen. Null once archived - there is nothing left to delete from the organizer's side.
+    */
+    const removal =
+      row.status === EventStatus.ARCHIVED
+        ? null
+        : ((await removalModes(this.prisma, [row]).catch(() => null))?.get(row.id) ?? 'ARCHIVE');
     return {
       ...rest,
+      removal,
       sessions: sessions.map((x) => ({
         ...x,
         seatCounts: x.screenId ? (seatCounts.get(x.id) ?? emptySessionSeatCounts()) : null,
@@ -2242,7 +2268,12 @@ export class EventsService {
    *
    * An event that cannot be deleted can still be paused, which stops sales.
    */
-  async remove(user: RequestUser, id: string) {
+  async remove(
+    user: RequestUser,
+    id: string,
+    reason?: string | null,
+    confirmTitle?: string | null,
+  ) {
     /*
       The admin console can delete an event nobody bought into - taking down a spam or
       duplicate listing is moderation, so platform staff need EVENT_REVIEW, the capability that
@@ -2252,6 +2283,34 @@ export class EventsService {
       permission: AdminPermission.EVENT_REVIEW,
       operation: 'event.delete',
     });
+    /*
+      Platform staff (the admin console's Danger zone) confirm the way the super admin's test
+      tool does: the event's exact name and a written reason. The route also asks staff for a
+      fresh second factor. Organizers keep their own console's simpler confirmation.
+    */
+    if (isStaff(user.roles)) {
+      if ((confirmTitle ?? '').trim() !== event.title.trim()) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          'Type the event name exactly as it is shown to confirm.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if ((reason ?? '').trim().length < TEST_EVENT_REASON_MIN) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          `Give a reason of at least ${TEST_EVENT_REASON_MIN} characters.`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
+    /*
+      Already archived: a retried request, or a second tab. Nothing new happens and nobody is
+      told twice; the answer is the same as the first time.
+    */
+    if (event.status === EventStatus.ARCHIVED) {
+      return { ok: true, outcome: 'ARCHIVED' as const, eventId: id };
+    }
     /*
       Not while the platform team has it paused. Deleting would take the event out of moderation
       by a route the admin pause is meant to close — the same reason resume and submit refuse it.
@@ -2263,9 +2322,34 @@ export class EventsService {
     if (refusal) {
       throw new AppException(ErrorCodes.CONFLICT, refusal, HttpStatus.CONFLICT);
     }
+    /*
+      ── DELETE OR ARCHIVE ──────────────────────────────────────────────────────────────
+      An event a reviewer has seen (submitted, approved, published, or with any trail beyond a
+      draft's own) is ARCHIVED, never removed: hidden from buyers and from the organizer's list,
+      kept for the platform team with who archived it, when and why. Only a draft nobody else
+      has seen is deleted outright. See event-lifecycle.ts for the rule and the PROD case.
+    */
+    if (await reviewerHasSeen(this.prisma, event)) {
+      return this.archiveEvent(user, event, reason);
+    }
     try {
       await this.prisma.$transaction(async (tx) => {
-        // Asked again inside the transaction: a booking can land between the check and here.
+        /*
+          The row is locked first, so nothing can change it while this decides: a submission
+          (an UPDATE of the row) waits for this transaction, and a booking (whose foreign key
+          takes a share lock on the row) waits too, then fails because the row is gone.
+          Without the lock a submit landing between the re-read and the delete removed an
+          event that had just gone to review.
+        */
+        const fresh = await this.lockEventRow(tx, id);
+        if (!fresh || (await reviewerHasSeen(tx, fresh))) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        // Asked again with the row locked: a booking can land between the check and here.
         const late = await this.deletionBlocker(id, tx);
         if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
         // Rows that name the event without a foreign key, so nothing is left pointing at it.
@@ -2274,7 +2358,17 @@ export class EventsService {
           where: { eventId: id },
           data: { eventId: null, eventSessionId: null },
         });
-        await tx.event.delete({ where: { id } });
+        // Conditional on the status read under the lock, and counted: belt and braces.
+        const gone = await tx.event.deleteMany({
+          where: { id, status: fresh.status as EventStatus, publishedAt: null },
+        });
+        if (gone.count !== 1) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
       });
     } catch (err) {
       if (err instanceof AppException) throw err;
@@ -2294,9 +2388,103 @@ export class EventsService {
       action: 'EVENT_DELETED',
       entityType: 'Event',
       entityId: id,
-      metadata: { title: event.title, status: event.status },
+      metadata: { title: event.title, status: event.status, neverSubmitted: true },
     });
-    return { ok: true };
+    return { ok: true, outcome: 'DELETED' as const, eventId: id };
+  }
+
+  /**
+   * "Delete" for an event a reviewer has seen: ARCHIVED, with who, when and why.
+   *
+   * Archiving stops every sale at once (checkout sells only PUBLISHED events) and takes the
+   * event off the storefront and the organizer's list. The row, its dates, tickets and history
+   * stay, and the admin console keeps showing it (the Archived filter). The archive fields are
+   * generic - who, when, why - so a later permanent delete can read them without assuming who
+   * archived it.
+   *
+   * Conditional on the status that was read, so a review decision landing in between is not
+   * overwritten by a decision made without knowing about it.
+   */
+  private async archiveEvent(
+    user: RequestUser,
+    event: { id: string; status: string; title: string; organizationId: string },
+    reason?: string | null,
+  ) {
+    const archivedAt = new Date();
+    const why = reason?.trim() ? reason.trim().slice(0, 500) : null;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        /*
+          The booking check is asked again HERE, with the row locked, in the transaction that
+          archives: a booking landing after the caller's check waits on the lock and is seen.
+        */
+        const fresh = await this.lockEventRow(tx, event.id);
+        if (!fresh || fresh.status !== event.status) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        const late = await this.deletionBlocker(event.id, tx);
+        if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
+        await tx.event.update({
+          where: { id: event.id, status: event.status as EventStatus },
+          data: {
+            status: EventStatus.ARCHIVED,
+            archivedAt,
+            archivedByUserId: user.id,
+            archiveReason: why,
+            needsReviewOnResume: false,
+          },
+        });
+      });
+    } catch (err) {
+      if (err instanceof AppException) throw err;
+      if ((err as { code?: string }).code === 'P2025') {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'This event changed while you were deleting it. Reload it and try again.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw err;
+    }
+    await this.audit.record({
+      actorUserId: user.id,
+      organizationId: event.organizationId,
+      action: 'EVENT_ARCHIVED',
+      entityType: 'Event',
+      entityId: event.id,
+      metadata: {
+        from: event.status,
+        status: EventStatus.ARCHIVED,
+        title: event.title,
+        // Asked to delete; archived because a reviewer had seen it.
+        via: 'DELETE',
+        ...(why ? { reason: why } : {}),
+      },
+    });
+    await this.lifecycleNotices?.notify({
+      action: 'ARCHIVED',
+      eventId: event.id,
+      actorUserId: user.id,
+      previousStatus: event.status,
+      newStatus: EventStatus.ARCHIVED,
+      reason: why,
+      occurredAt: archivedAt,
+    });
+    return { ok: true, outcome: 'ARCHIVED' as const, eventId: event.id };
+  }
+
+  /** The event's row, locked until the transaction ends (status and publish date as read). */
+  private async lockEventRow(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<{ id: string; status: string; publishedAt: Date | null } | null> {
+    const rows = await tx.$queryRaw<{ id: string; status: string; publishedAt: Date | null }[]>`
+      SELECT id, status::text AS status, "publishedAt" FROM "Event" WHERE id = ${id} FOR UPDATE`;
+    return rows[0] ?? null;
   }
 
   /** Why this event cannot be deleted, in words for the organizer — or null when it can. */
@@ -2808,6 +2996,17 @@ export class EventsService {
         cashToReturn,
       },
     });
+    // One notice per event, however many dates it cancelled or however often it is retried.
+    await this.lifecycleNotices?.notify({
+      action: 'CANCELLED',
+      eventId: id,
+      actorUserId: user.id,
+      previousStatus: event.status,
+      newStatus: EventStatus.CANCELLED,
+      reason,
+      occurredAt: now,
+      extra: { datesCancelled: sessions.length },
+    });
 
     return {
       eventId: id,
@@ -2959,6 +3158,16 @@ export class EventsService {
         entityType: 'Event',
         entityId: id,
         metadata: { from, ...(atPause ? this.moderation.pauseMetadata(atPause.version) : {}) },
+      });
+      // Keyed on the moment of this pause: a second pause after a resume is news, a retry is not.
+      await this.lifecycleNotices?.notify({
+        action: 'PAUSED',
+        eventId: id,
+        actorUserId: user.id,
+        previousStatus: from,
+        newStatus: target,
+        occurredAt: pausedEvent.updatedAt,
+        discriminator: pausedEvent.updatedAt.toISOString(),
       });
       return pausedEvent;
     }

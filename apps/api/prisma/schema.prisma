@@ -465,6 +465,9 @@ enum NotificationType {
   /// A published event whose checkout would refuse every customer. Publishing already
   /// blocks this, so it only ever means one that BECAME unsellable after going live.
   EVENT_NOT_SELLABLE
+  /// Staff-facing: an organizer cancelled, archived, paused or rescheduled an event the
+  /// platform team has seen (submitted, approved or published). `payload.action` says which.
+  EVENT_LIFECYCLE_CHANGED
   /// Staff-facing: an organizer's saved bank account waits for an independent verifier.
   PAYOUT_ACCOUNT_AWAITING_VERIFICATION
   FEE_SCHEDULE_AWAITING_APPROVAL
@@ -1799,6 +1802,27 @@ model Event {
   cancelledByUserId          String?
   cancelledAt                DateTime?
 
+  /// Who took the event down, when and why, for an event that is ARCHIVED (set together with
+  /// that status). An organizer's "delete" of anything a reviewer has seen archives it instead
+  /// of removing the row, so the platform keeps the record and the audit trail stays readable.
+  /// Generic on purpose (who / when / why): the super-admin permanent delete reads these to
+  /// decide, and nothing here assumes which role archived it. Nullable, additive, no backfill:
+  /// every row before this has never been archived by this path.
+  archivedAt       DateTime?
+  /// The user who archived it. A plain id, not a relation: the trail must outlive the account.
+  archivedByUserId String?
+  /// Their reason, as typed. Optional at the API, asked for by the organizer console.
+  archiveReason    String?
+
+  /// A super admin flagged this as a TEST event (demo, rehearsal, QA purchase). Only a flagged
+  /// event can be archived or permanently deleted from the admin test-event tool, so a real
+  /// event is never removed by it. Set and cleared together. Nullable, additive, no backfill.
+  testMarkedAt       DateTime?
+  /// Who flagged it. A plain id, not a relation: the trail must outlive the account.
+  testMarkedByUserId String?
+  /// Why, as typed.
+  testReason         String?
+
   sessions    EventSession[]
   bookings    Booking[]
   reviews     Review[]
@@ -1815,6 +1839,7 @@ model Event {
   @@index([movieId])
   @@index([venueId])
   @@index([status, experienceType, publishedAt])
+  @@index([testMarkedAt])
 }
 
 /// An event's image — the poster a buyer sees on the card and above the event page.

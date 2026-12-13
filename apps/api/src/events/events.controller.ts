@@ -45,6 +45,8 @@ import {
   type ReviewDecisionInput,
 } from '@eticketsgo/validation';
 import { EventsService } from './events.service';
+import { EventHistoryService } from './event-history.service';
+import { TestEventToolsService } from './test-event-tools.service';
 import { PublicEventsService } from './public-events.service';
 import {
   EventImageService,
@@ -249,12 +251,39 @@ export class EventsController {
     return this.events.setSalesWindow(user, id, body);
   }
 
+  /*
+    "Delete" removes only a draft nobody else has seen. An event a reviewer has seen (submitted,
+    approved, published) is archived instead, with the reason given here, and the platform team
+    is told. `outcome` says which happened. The body is optional so an older console still works.
+  */
+  /*
+    Platform staff deleting or archiving from the admin console also need a fresh second factor,
+    the event's exact name and a reason (see EventsService.remove). The step-up applies to staff
+    sessions only (MfaGuard), so an organizer deleting their own draft is not asked for a code.
+  */
   @Delete(':id')
+  @RequiresRecentMfa()
   @ApiOperation({
-    summary: 'Delete an event that has no bookings (with its sessions, tickets and images).',
+    summary:
+      'Delete a never-submitted draft with no bookings, or archive an event a reviewer has seen (outcome DELETED or ARCHIVED).',
   })
-  remove(@CurrentUser() user: RequestUser, @Param('id') id: string) {
-    return this.events.remove(user, id);
+  remove(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            reason: z.string().trim().max(500).optional(),
+            confirmTitle: z.string().max(300).optional(),
+          })
+          .optional()
+          .default({}),
+      ),
+    )
+    body: { reason?: string; confirmTitle?: string },
+  ) {
+    return this.events.remove(user, id, body?.reason, body?.confirmTitle);
   }
 
   /*
@@ -645,13 +674,30 @@ export class PublicOrganizersController {
   }
 }
 
+/*
+  The test-event tool's bodies. The reason's minimum length is the service's to enforce (one
+  message, the same for every caller); here only the shape and an upper bound.
+*/
+const TEST_MARK_BODY = z.object({
+  marked: z.boolean(),
+  reason: z.string().max(500).default(''),
+});
+const TEST_ACTION_BODY = z.object({
+  confirmTitle: z.string().max(300).default(''),
+  reason: z.string().max(500).default(''),
+});
+
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN, Role.SUPER_ADMIN)
 @RequiresAdmin(AdminPermission.EVENT_REVIEW)
 @Controller('admin/events')
 export class AdminEventsController {
-  constructor(private readonly events: EventsService) {}
+  constructor(
+    private readonly events: EventsService,
+    private readonly history: EventHistoryService,
+    private readonly testTools: TestEventToolsService,
+  ) {}
 
   /*
     Search (title, organizer, city - in the DATABASE), status, market, organizer, city, a UTC
@@ -704,6 +750,67 @@ export class AdminEventsController {
   @ApiOperation({ summary: 'Ticket stock and sellability for one event (admin).' })
   overview(@Param('id') id: string) {
     return this.events.adminOverview(id);
+  }
+
+  /**
+   * The event's whole life, oldest first: its own audit rows and its dates', with who acted in
+   * what role. Answers for an archived or deleted event too (`event` is null once it is gone).
+   * Needs the audit log's capability on top of the class's EVENT_REVIEW.
+   */
+  @Get(':id/history')
+  @RequiresAdmin(AdminPermission.EVENT_REVIEW, AdminPermission.AUDIT_READ)
+  @ApiOperation({ summary: "An event's lifecycle history from the audit log (admin)." })
+  eventHistory(@Param('id') id: string) {
+    return this.history.history(id);
+  }
+
+  /*
+    ── TEST EVENTS (SUPER ADMIN ONLY) ─────────────────────────────────────────────────
+    Flag an event as a test, read what still points at it, archive it or delete it for good.
+    SUPER_ADMIN on top of the class's EVENT_REVIEW; the three writes also need a fresh second
+    factor (the console's step-up dialog opens by itself). See test-event-tools.service.ts.
+  */
+  @Get(':id/test-tools')
+  @Roles(Role.SUPER_ADMIN)
+  @ApiOperation({ summary: 'What still refers to an event, and whether it can be deleted.' })
+  testEventReport(@Param('id') id: string) {
+    return this.testTools.report(id);
+  }
+
+  @Post(':id/test-mark')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Mark or unmark an event as a test event (super admin).' })
+  testEventMark(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_MARK_BODY)) body: z.infer<typeof TEST_MARK_BODY>,
+  ) {
+    return this.testTools.setTestMark(admin, id, body.marked, body.reason);
+  }
+
+  @Post(':id/test-archive')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Archive a test event: hidden from operations, kept in finance.' })
+  testEventArchive(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_ACTION_BODY)) body: z.infer<typeof TEST_ACTION_BODY>,
+  ) {
+    return this.testTools.archive(admin, id, body);
+  }
+
+  @Post(':id/test-delete')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Permanently delete a test event nothing refers to (super admin).' })
+  testEventDelete(
+    @CurrentUser() admin: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(TEST_ACTION_BODY)) body: z.infer<typeof TEST_ACTION_BODY>,
+  ) {
+    return this.testTools.permanentlyDelete(admin, id, body);
   }
 
   /**

@@ -68,17 +68,19 @@ export function OverviewLead({
   if (cancellable && onCancel) {
     more.push({ label: 'Cancel event and refund buyers', onSelect: onCancel, danger: true });
   }
-  more.push(
-    booked
-      ? {
-          kind: 'note',
-          label: 'Delete',
-          reason: cancellable
-            ? 'This event has bookings, so it cannot be deleted. Pause it to stop sales, or cancel it to refund everybody.'
-            : 'This event has bookings, so it cannot be deleted.',
-        }
-      : { label: 'Delete event', onSelect: onDelete, danger: true },
-  );
+  // Archived: already "deleted" from the organizer's side; nothing left to delete.
+  if (event.status !== 'ARCHIVED')
+    more.push(
+      booked
+        ? {
+            kind: 'note',
+            label: 'Delete',
+            reason: cancellable
+              ? 'This event has bookings, so it cannot be deleted. Pause it to stop sales, or cancel it to refund everybody.'
+              : 'This event has bookings, so it cannot be deleted.',
+          }
+        : { label: 'Delete event', onSelect: onDelete, danger: true },
+    );
 
   const primary =
     next.kind === 'submit' ? (

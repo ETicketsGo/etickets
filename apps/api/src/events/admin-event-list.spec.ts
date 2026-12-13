@@ -79,19 +79,19 @@ describe('the list query', () => {
   it('narrows to one organizer group, and an unknown country value is matched as stored', () => {
     expect(
       adminEventPageSql({ page: 1, pageSize: 15, groupBy: 'organizer', groupKey: ORG }).countSql,
-    ).toContain('WHERE e."organizationId" = $1');
+    ).toContain('e."organizationId" = $1');
     const unknown = adminEventPageSql({
       page: 1,
       pageSize: 15,
       groupBy: 'country',
       groupKey: 'Atlantis',
     });
-    expect(unknown.countSql).toContain('WHERE v.country = $1');
+    expect(unknown.countSql).toContain('v.country = $1');
     expect(unknown.countParams).toEqual(['Atlantis']);
     expect(
       adminEventPageSql({ page: 1, pageSize: 15, groupBy: 'country', groupKey: '__none__' })
         .countSql,
-    ).toContain('WHERE v.country IS NULL');
+    ).toContain('v.country IS NULL');
   });
 
   it('refuses a group key with no grouping, and a grouping events do not have', () => {
@@ -103,9 +103,13 @@ describe('the list query', () => {
     ).toThrow(/cannot be grouped by currency/);
   });
 
-  it('has no WHERE at all when nothing is filtered', () => {
+  it('leaves only archived events out when nothing is filtered', () => {
     const q = adminEventPageSql({ page: 1, pageSize: 15 });
-    expect(q.countSql).not.toContain('WHERE');
+    expect(q.countSql).toContain("WHERE e.status::text <> 'ARCHIVED'");
+    // The Archived tab asks by status, and then sees them.
+    expect(adminEventPageSql({ page: 1, pageSize: 15, status: 'ARCHIVED' }).countSql).not.toContain(
+      "<> 'ARCHIVED'",
+    );
     expect(q.countParams).toEqual([]);
     expect(q.pageParams).toEqual([15, 0]);
   });

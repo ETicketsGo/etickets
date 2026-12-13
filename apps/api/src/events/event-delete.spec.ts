@@ -2,6 +2,8 @@ import { EventsService } from './events.service';
 
 /**
  * An organizer deletes an event nobody has bought into — and cannot delete one somebody has.
+ * Only a draft nobody else has seen is removed; an event a reviewer has seen (here: PUBLISHED)
+ * is archived instead (see event-lifecycle.ts and the HTTP integration spec).
  *
  * Requested by the owner. The rule is "no bookings of any status": a booking row, even an
  * expired hold, is a record of an attempt to buy, and settlements and payouts are financial
@@ -20,18 +22,34 @@ describe('EventsService.remove', () => {
       ...counters,
       checkInManifest: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       checkInDevice: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      event: { delete: jest.fn().mockResolvedValue({}) },
+      event: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      auditLog: { count: jest.fn().mockResolvedValue(0) },
+      // The row locked FOR UPDATE: what the event looks like now (the outer read's mock).
+      $queryRaw: jest.fn(async () => {
+        const row = await prisma.event.findUnique();
+        return row
+          ? [{ id: row.id, status: row.status, publishedAt: row.publishedAt ?? null }]
+          : [];
+      }),
     };
-    const prisma = {
+    // eslint-disable-next-line prefer-const
+    let prisma: any;
+    prisma = {
       ...counters,
       event: {
         findUnique: jest.fn().mockResolvedValue({
           id: 'ev1',
           organizationId: 'org1',
           title: 'CMD-Hyd',
-          status: 'PUBLISHED',
+          status: 'DRAFT',
+          publishedAt: null,
         }),
+        update: jest.fn().mockResolvedValue({}),
       },
+      auditLog: { count: jest.fn().mockResolvedValue(0) },
       $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
@@ -48,14 +66,55 @@ describe('EventsService.remove', () => {
     return { service, prisma, tx, access, audit };
   }
 
-  it('deletes an event with no bookings, including a published one, and records it', async () => {
+  it('deletes a draft nobody has seen, with no bookings, and records it', async () => {
     const { service, tx, audit } = setup();
-    await expect(service.remove(owner, 'ev1')).resolves.toEqual({ ok: true });
-    expect(tx.event.delete).toHaveBeenCalledWith({ where: { id: 'ev1' } });
+    await expect(service.remove(owner, 'ev1')).resolves.toEqual({
+      ok: true,
+      outcome: 'DELETED',
+      eventId: 'ev1',
+    });
+    expect(tx.event.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'ev1', status: 'DRAFT', publishedAt: null },
+    });
     expect(tx.checkInManifest.deleteMany).toHaveBeenCalledWith({ where: { eventId: 'ev1' } });
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'EVENT_DELETED', entityId: 'ev1' }),
     );
+  });
+
+  it('archives a published event instead of deleting it, with who and why', async () => {
+    const { service, prisma, tx, audit } = setup();
+    prisma.event.findUnique.mockResolvedValue({
+      id: 'ev1',
+      organizationId: 'org1',
+      title: 'CMD-Hyd',
+      status: 'PUBLISHED',
+      publishedAt: new Date(),
+    });
+    await expect(service.remove(owner, 'ev1', 'Wrong date')).resolves.toEqual({
+      ok: true,
+      outcome: 'ARCHIVED',
+      eventId: 'ev1',
+    });
+    expect(tx.event.deleteMany).not.toHaveBeenCalled();
+    expect(tx.event.update).toHaveBeenCalledWith({
+      where: { id: 'ev1', status: 'PUBLISHED' },
+      data: expect.objectContaining({
+        status: 'ARCHIVED',
+        archivedByUserId: 'u1',
+        archiveReason: 'Wrong date',
+      }),
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'EVENT_ARCHIVED', entityId: 'ev1' }),
+    );
+  });
+
+  it('archives a draft whose trail shows it was submitted', async () => {
+    const { service, prisma, tx } = setup();
+    prisma.auditLog.count.mockResolvedValue(1);
+    await expect(service.remove(owner, 'ev1')).resolves.toMatchObject({ outcome: 'ARCHIVED' });
+    expect(tx.event.deleteMany).not.toHaveBeenCalled();
   });
 
   it('checks the caller is an owner or manager of the organization', async () => {
@@ -76,7 +135,7 @@ describe('EventsService.remove', () => {
       code: 'CONFLICT',
       message: expect.stringMatching(/2 bookings, so it cannot be deleted/),
     });
-    expect(tx.event.delete).not.toHaveBeenCalled();
+    expect(tx.event.deleteMany).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -85,7 +144,7 @@ describe('EventsService.remove', () => {
   ])('refuses while the event has %s', async (_name, counts) => {
     const { service, tx } = setup(counts);
     await expect(service.remove(owner, 'ev1')).rejects.toMatchObject({ code: 'CONFLICT' });
-    expect(tx.event.delete).not.toHaveBeenCalled();
+    expect(tx.event.deleteMany).not.toHaveBeenCalled();
   });
 
   it('refuses to delete an event the platform team has paused', async () => {
@@ -99,12 +158,18 @@ describe('EventsService.remove', () => {
       pausedByAdminAt: new Date(),
     });
     await expect(service.remove(owner, 'ev1')).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(tx.event.delete).not.toHaveBeenCalled();
+    expect(tx.event.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the row changed under the lock (nothing deleted)', async () => {
+    const { service, tx } = setup();
+    tx.event.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(service.remove(owner, 'ev1')).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
   it('refuses rather than 500s when another record still points at the event', async () => {
     const { service, tx } = setup();
-    tx.event.delete.mockRejectedValue(Object.assign(new Error('fk'), { code: 'P2003' }));
+    tx.event.deleteMany.mockRejectedValue(Object.assign(new Error('fk'), { code: 'P2003' }));
     await expect(service.remove(owner, 'ev1')).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 });

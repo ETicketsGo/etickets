@@ -72,6 +72,13 @@ export interface GroupFilters {
   to?: string;
   /** The event list's city, matched whole, ignoring case and surrounding spaces. */
   city?: string;
+  /** Events only: `'true'` keeps just the ones a super admin flagged as a test. */
+  test?: string;
+  /**
+   * Events only: count ARCHIVED rows too when no status is chosen. Only the tab counts set it
+   * (they need the Archived number); the list and the summary never do.
+   */
+  includeArchived?: boolean;
 }
 
 /*
@@ -413,6 +420,16 @@ export function filterConditions(
   } else if (filters.status) {
     params.push(filters.status);
     conditions.push(`${spec.status}::text = $${params.length}`);
+  }
+  if (resource === 'events') {
+    /*
+      An archived event is put away: the operational lists (All, the summary chips) leave it out
+      unless the Archived tab asks for it by status. Finance never reads this filter.
+    */
+    if (!filters.status && !filters.includeArchived) {
+      conditions.push(`${spec.status}::text <> 'ARCHIVED'`);
+    }
+    if (filters.test === 'true') conditions.push(`e."testMarkedAt" IS NOT NULL`);
   }
   if (filters.outcome && resource === 'payments') {
     /*

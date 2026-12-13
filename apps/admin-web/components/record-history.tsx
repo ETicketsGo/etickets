@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api, Card, Skeleton, recordedAt } from '@eticketsgo/web-kit';
-import { historyLines, type HistoryEntry } from '../lib/history';
+import { historyLines, type HistoryEntry, type HistoryLine } from '../lib/history';
 import { useHolds } from '../lib/capabilities';
 
 /** Rows per request: the most the audit endpoint returns at once. */
@@ -72,33 +72,38 @@ export function RecordHistory({
               audit log.
             </p>
           )}
-          <ol className="space-y-3">
-            {lines.map((line, i) => (
-              <li key={i} className="flex gap-3 text-brand-ui">
-                <span
-                  aria-hidden
-                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                    line.problem ? 'bg-status-error' : 'bg-action-primary'
-                  }`}
-                />
-                <div className="min-w-0">
-                  <p className={line.problem ? 'text-status-error' : 'text-text-primary'}>
-                    {line.text}
-                  </p>
-                  {line.detail && (
-                    <p className="break-words text-brand-meta text-text-secondary [overflow-wrap:anywhere]">
-                      {line.detail}
-                    </p>
-                  )}
-                  <p className="text-brand-meta text-text-muted">
-                    {recordedAt(line.when)} - {line.who}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ol>
+          <HistoryList lines={lines} />
         </>
       )}
     </Card>
+  );
+}
+
+/** The timeline itself: one line per entry, oldest first, a problem in the error colour. */
+export function HistoryList({ lines }: { lines: HistoryLine[] }) {
+  return (
+    <ol className="space-y-3">
+      {lines.map((line, i) => (
+        <li key={i} className="flex gap-3 text-brand-ui">
+          <span
+            aria-hidden
+            className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+              line.problem ? 'bg-status-error' : 'bg-action-primary'
+            }`}
+          />
+          <div className="min-w-0">
+            <p className={line.problem ? 'text-status-error' : 'text-text-primary'}>{line.text}</p>
+            {line.detail && (
+              <p className="break-words text-brand-meta text-text-secondary [overflow-wrap:anywhere]">
+                {line.detail}
+              </p>
+            )}
+            <p className="text-brand-meta text-text-muted">
+              {recordedAt(line.when)} - {line.who}
+            </p>
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
