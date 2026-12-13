@@ -80,14 +80,14 @@ struct EventDetailView: View {
         let zone = first?.timeZone ?? event.timeZone
         return ScrollView {
             VStack(alignment: .leading, spacing: ETGSpace.xl) {
-                header(event, first: first, zone: zone, sessions: sessions)
-
                 ArtworkView(
                     url: event.imageURL(for: .banner, base: container.configuration.apiBaseURL),
                     title: event.title,
                     category: event.category)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: ETGRadius.card))
+
+                header(event)
 
                 if let first { facts(event, session: first, zone: zone, count: sessions.count) }
 
@@ -159,81 +159,57 @@ struct EventDetailView: View {
         .safeAreaInset(edge: .bottom) { bookingBar(event) }
     }
 
-    /// The website's event header: centred eyebrow (category • city • date), any content label,
-    /// the title in the display face, a short gold rule, then Book tickets beside the price.
-    private func header(_ event: EventDetail, first: EventSession?, zone: String?, sessions: [EventSession]) -> some View {
-        let eyebrow = [Formatters.category(event.category), event.isOnline ? "Online" : event.venue.city,
-                       first.map { Self.longDay($0.startsAt, zone: zone) }].compactMap { $0 }.joined(separator: "  •  ")
-        return VStack(spacing: ETGSpace.md) {
-            Text(eyebrow.uppercased())
-                .font(ETGFont.eyebrow).tracking(1)
-                .foregroundStyle(ETGColor.goldText)
-                .multilineTextAlignment(.center)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            ContentLabelBadge(label: event.contentLabel)
+    /// Category and any content label, then the title in the display face: left-aligned, as an
+    /// iPhone detail screen reads. The one Book tickets action lives in the sticky bar.
+    private func header(_ event: EventDetail) -> some View {
+        VStack(alignment: .leading, spacing: ETGSpace.sm) {
+            HStack(spacing: ETGSpace.sm) {
+                Eyebrow(text: Formatters.category(event.category))
+                ContentLabelBadge(label: event.contentLabel)
+            }
             Text(event.title)
                 .font(ETGFont.display)
                 .foregroundStyle(ETGColor.ink)
-                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Capsule().fill(ETGColor.gold).frame(width: 56, height: 2).padding(.vertical, ETGSpace.xs)
-            // At accessibility text sizes the sticky bar already offers Book tickets; a second,
-            // wrapped copy here would only push the page down.
-            if Self.canBook(event, sessions: sessions), !typeSize.isAccessibilitySize {
-                HStack(spacing: ETGSpace.lg) {
-                    NavigationLink(value: Route.selectTickets(event, sessionId: nil)) {
-                        Text("Book tickets")
-                            .font(ETGFont.headline)
-                            .padding(.horizontal, ETGSpace.xl)
-                            .frame(minHeight: 48)
-                            .foregroundStyle(ETGColor.onAction)
-                            .background(ETGColor.action, in: RoundedRectangle(cornerRadius: ETGRadius.control))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("event.bookTop")
-                    if let lowest = EventDetailViewModel.lowestPrice(event) {
-                        FromPrice(minor: lowest.minor, currency: lowest.currency)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, ETGSpace.sm)
-    }
-
-    /// Date, time, venue and duration in a two-column grid with hairlines, as the website.
-    private func facts(_ event: EventDetail, session: EventSession, zone: String?, count: Int) -> some View {
-        let when = Formatters.dayAndTime(session.startsAt, timeZone: zone)
-        let date = count > 1 ? "\(Self.longDay(session.startsAt, zone: zone))\n+ \(count - 1) more date\(count == 2 ? "" : "s")"
-                             : Self.longDay(session.startsAt, zone: zone)
-        return VStack(spacing: 0) {
-            Rectangle().fill(ETGColor.ink).frame(height: 1)
-            HStack(alignment: .top, spacing: 0) {
-                fact("Date", date)
-                Rectangle().fill(ETGColor.rule).frame(width: 1)
-                fact("Time", when.time)
-            }
-            Rectangle().fill(ETGColor.rule).frame(height: 1)
-            HStack(alignment: .top, spacing: 0) {
-                fact(event.isOnline ? "Where" : "Venue", event.isOnline ? "Online" : event.venue.name)
-                Rectangle().fill(ETGColor.rule).frame(width: 1)
-                fact("Duration", Self.duration(session) ?? "—")
-            }
-            Rectangle().fill(ETGColor.rule).frame(height: 1)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label.uppercased()).font(ETGFont.eyebrow).tracking(1).foregroundStyle(ETGColor.muted)
-            Text(value).font(ETGFont.card).foregroundStyle(ETGColor.ink)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, ETGSpace.lg)
-        .padding(.trailing, ETGSpace.md)
-        .padding(.leading, label == "Time" || label == "Duration" ? ETGSpace.md : 0)
+    }
+
+    /// The key facts as icon rows (date, time and duration, place), the native detail pattern.
+    private func facts(_ event: EventDetail, session: EventSession, zone: String?, count: Int) -> some View {
+        let when = Formatters.dayAndTime(session.startsAt, timeZone: zone)
+        let more = count > 1 ? " · \(count - 1) more date\(count == 2 ? "" : "s")" : ""
+        return VStack(alignment: .leading, spacing: 0) {
+            factRow("calendar", Self.longDay(session.startsAt, zone: zone), detail: more.isEmpty ? nil : String(more.dropFirst(3)))
+            Divider().overlay(ETGColor.rule).padding(.leading, 44)
+            factRow("clock", when.time, detail: Self.duration(session))
+            Divider().overlay(ETGColor.rule).padding(.leading, 44)
+            if event.isOnline {
+                factRow("globe", "Online event", detail: nil)
+            } else {
+                factRow("mappin.and.ellipse", event.venue.name, detail: event.venue.city)
+            }
+        }
+        .padding(.horizontal, ETGSpace.lg)
+        .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: ETGRadius.card).strokeBorder(ETGColor.rule))
+    }
+
+    private func factRow(_ symbol: String, _ title: String, detail: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: ETGSpace.md) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(ETGColor.goldText)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                if let detail { Text(detail).font(ETGFont.caption).foregroundStyle(ETGColor.inkSecondary) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, ETGSpace.md)
         .accessibilityElement(children: .combine)
     }
 
