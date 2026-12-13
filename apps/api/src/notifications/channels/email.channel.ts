@@ -85,7 +85,15 @@ export class EmailChannel implements NotificationChannel {
           ? redirectUrl(this.config, { site: 'customer', path: '/help', purpose: 'email footer' })
           : null,
       });
-      return { html: renderEmailHtml(view), text: renderEmailText(view) };
+      const html = renderEmailHtml(view);
+      let text: string | null = null;
+      try {
+        text = renderEmailText(view);
+      } catch {
+        // The text part is an extra; failing it must never cost the branded HTML.
+        text = null;
+      }
+      return { html, text };
     } catch {
       /*
         A message is owed to the reader whatever the layout does. A missing catalogue key or
