@@ -8176,6 +8176,10 @@ export interface FinanceOverview {
     discountMinor: number;
     buyerFeesMinor: number;
     organizerFeesMinor: number;
+    /** ETicketsGo's booking fees, whoever paid them. Absent on older APIs. */
+    bookingFeesMinor?: number;
+    /** Payment processing, passed through to Razorpay / Stripe. Absent on older APIs. */
+    paymentFeesMinor?: number;
     taxMinor: number;
     collectedMinor: number;
     capturedPayments: number;
@@ -10031,24 +10035,45 @@ export type ReportRange = {
 export type ReportCsvName =
   'daily-revenue' | 'by-market' | 'organizer-revenue' | 'refunds' | 'settlement';
 
-export interface DailyRevenuePoint {
-  day: string;
+/**
+ * The sales figures every sales report leads with, for one currency.
+ *
+ * Online sales only, as a payout settles them; cash taken at the counter or venue is beside them
+ * (`cashCollectedMinor`) and never paid out. Gross is ticket face value before coupons; the fee
+ * columns hold the whole fee whatever the fee mode (`organizerFeeMinor` is the part organizers
+ * paid). A completed refund is split by whose money it returned: `ticketRefundsMinor` came out of
+ * ticket sales (the organizer's share, as a payout settles it), `feesGivenBackMinor` and
+ * `taxGivenBackMinor` were never in gross. `netMinor = grossMinor - discountMinor -
+ * ticketRefundsMinor` (the By organizer row also takes off the organizer fee, as a payout does).
+ */
+export interface ReportSalesFigures {
   grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
+  discountMinor: number;
+  /** ETicketsGo's booking fee, whoever paid it. */
+  bookingFeesMinor: number;
+  /** Payment processing (Razorpay / Stripe), passed through. Never platform income. */
+  paymentFeesMinor: number;
+  /** The part of the two fees above that organizers paid (absorb or shared fee mode). */
+  organizerFeeMinor: number;
+  ticketRefundsMinor: number;
+  feesGivenBackMinor: number;
+  taxGivenBackMinor: number;
+  /** Everything returned to buyers. */
+  refundedToBuyersMinor: number;
   netMinor: number;
+  /** Online bookings. */
   bookings: number;
+  /** Cash collected at the counter or venue. Never paid out by the platform. */
+  cashCollectedMinor: number;
+  cashBookings: number;
+}
+export interface DailyRevenuePoint extends ReportSalesFigures {
+  day: string;
 }
 /** A whole revenue report, for one currency. */
 export interface CurrencyRevenueReport {
   currency: string;
-  totals: {
-    grossMinor: number;
-    platformFeesMinor: number;
-    refundsMinor: number;
-    netMinor: number;
-    bookings: number;
-  };
+  totals: ReportSalesFigures;
   series: DailyRevenuePoint[];
 }
 /**
@@ -10061,17 +10086,12 @@ export interface CurrencyRevenueReport {
  * Configured markets with no sales are in the list with their zeros. Leaving them out is what
  * made "the reports only show INR" a question rather than a statement.
  */
-export interface MarketRevenueRow {
+export interface MarketRevenueRow extends ReportSalesFigures {
   code: string | null;
   country: string;
   currency: string;
   /** False where a venue holds a country the platform has no market configuration for. */
   configured: boolean;
-  grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
-  netMinor: number;
-  bookings: number;
   organizers: number;
   events: number;
 }
@@ -10094,16 +10114,19 @@ export interface DailyRevenueReport {
    */
   byCurrency: CurrencyRevenueReport[];
 }
-export interface OrganizerRevenueRow {
+/**
+ * One organization's sales in one currency. The money is the payout ledger's own settlement
+ * arithmetic over the range: `netMinor` = gross - discounts - organizer fee - ticket refunds.
+ * Which bookings a payout takes (hold period, provider transfers, unfinished events) is not
+ * modelled.
+ */
+export interface OrganizerRevenueRow extends ReportSalesFigures {
   organizationId: string;
   organizationName: string;
+  /** Public contact email, to tell apart two organizations with the same name. */
+  organizationContactEmail: string | null;
   /** An organization selling in two currencies appears once per currency. */
   currency: string;
-  grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
-  netMinor: number;
-  bookings: number;
 }
 export interface OrganizerRevenueReport {
   from: string;
@@ -10144,8 +10167,15 @@ export interface PlatformFeesReport {
   to: string;
   byCurrency: {
     currency: string;
-    totals: { platformFeesMinor: number };
-    series: { day: string; feesMinor: number }[];
+    /** The booking fee is the platform's; payment processing is passed through, shown beside it. */
+    totals: {
+      bookingFeesMinor: number;
+      paymentFeesMinor: number;
+      /** The part of the two fees organizers paid. */
+      organizerFeeMinor: number;
+      feesGivenBackMinor: number;
+    };
+    series: { day: string; bookingFeesMinor: number; paymentFeesMinor: number }[];
   }[];
 }
 /** Tax on documents: charged on sale documents, given back on credit notes, and the net. */
@@ -10185,7 +10215,8 @@ export interface TaxReport {
     /** Bookings confirmed in the range, before refunds. */
     taxableBaseMinor: number;
     grossMinor: number;
-    platformFeesMinor: number;
+    bookingFeesMinor: number;
+    paymentFeesMinor: number;
   }[];
 }
 export interface TopExperienceRow {
