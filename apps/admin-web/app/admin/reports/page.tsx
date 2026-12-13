@@ -427,7 +427,7 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
       key: 'org',
       header: 'Organizer',
       render: (o) => (
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-[13rem] max-w-[18rem] space-y-0.5">
           <Link
             href={`/admin/organizers/${encodeURIComponent(o.organizationId)}`}
             className="font-medium text-text-primary underline-offset-2 hover:underline"
@@ -441,13 +441,16 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
             Organization names are not unique: two accounts can register the same name, and did.
             The contact email and the start of the id tell the rows apart.
           */}
-          <p className="break-all text-brand-meta text-text-muted">
-            {o.organizationContactEmail ?? 'No contact email'} - id {o.organizationId.slice(0, 8)}
+          <p className="break-words text-brand-meta text-text-muted">
+            {o.organizationContactEmail ?? 'No contact email'}
           </p>
+          <p className="text-brand-meta text-text-muted">id {o.organizationId.slice(0, 8)}</p>
           {dupes.has(o.organizationName.trim().toLowerCase()) && (
-            <StatusPill tone="warning" size="sm">
-              Same name as another organizer
-            </StatusPill>
+            <div className="w-fit">
+              <StatusPill tone="warning" size="sm">
+                Same name as another organizer
+              </StatusPill>
+            </div>
           )}
         </div>
       ),
@@ -461,29 +464,31 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
       sortable: true,
       sortValue: (o) => o.grossMinor,
     },
+    /*
+      One column, two lines: the booking fee is ETicketsGo's, payment processing is the
+      provider's charge passed through. Never added together, never under a platform heading.
+    */
     {
-      key: 'booking-fees',
+      key: 'buyer-fees',
       numeric: true,
-      header: 'Booking fees (ETicketsGo)',
-      className: 'whitespace-nowrap tabular-nums',
-      render: (o) => money(o.bookingFeesMinor, o.currency),
+      header: 'Fees paid by buyers',
+      className: 'tabular-nums',
+      render: (o) => (
+        <div className="space-y-0.5 whitespace-nowrap">
+          <p>Booking (ETicketsGo) {money(o.bookingFeesMinor, o.currency)}</p>
+          <p className="text-brand-meta text-text-muted">
+            Payment processing {money(o.paymentFeesMinor, o.currency)}
+          </p>
+        </div>
+      ),
       sortable: true,
       sortValue: (o) => o.bookingFeesMinor,
-    },
-    {
-      key: 'processing',
-      numeric: true,
-      header: 'Payment processing',
-      className: 'whitespace-nowrap tabular-nums',
-      render: (o) => money(o.paymentFeesMinor, o.currency),
-      sortable: true,
-      sortValue: (o) => o.paymentFeesMinor,
     },
     {
       key: 'refunds',
       numeric: true,
       header: 'Ticket refunds',
-      className: 'whitespace-nowrap tabular-nums',
+      className: 'tabular-nums',
       render: (o) => (
         <div className="space-y-0.5">
           <p>{money(o.ticketRefundsMinor, o.currency)}</p>
@@ -504,14 +509,18 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
       key: 'net',
       numeric: true,
       header: 'Net to organizer',
-      className: 'whitespace-nowrap tabular-nums',
+      className: 'tabular-nums',
       render: (o) => (
         <div className="space-y-0.5">
           <p className="font-semibold">{money(o.netMinor, o.currency)}</p>
-          {o.discountMinor + o.organizerFeeMinor !== 0 && (
+          {o.discountMinor !== 0 && (
             <p className="text-brand-meta text-text-muted">
-              after {money(o.discountMinor, o.currency)} discounts,{' '}
-              {money(o.organizerFeeMinor, o.currency)} organizer fee
+              after {money(o.discountMinor, o.currency)} discounts
+            </p>
+          )}
+          {o.organizerFeeMinor !== 0 && (
+            <p className="text-brand-meta text-text-muted">
+              after {money(o.organizerFeeMinor, o.currency)} organizer fee
             </p>
           )}
         </div>
