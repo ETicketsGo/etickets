@@ -1139,4 +1139,47 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
       (await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } })).status,
     ).toBe('COMPLETED');
   });
+
+  it('a date confirmed as held between the cancel read and its write: the write refuses and nothing is kept', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const { past } = await oldWayCancelled(w);
+    const before = await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } });
+    expect(before.status).not.toBe('CANCELLED');
+    expect(before.tookPlaceConfirmedAt).toBeNull();
+
+    // The other admin's "it took place" lands after every check the cancel makes up front,
+    // just before its write: only the conditional write itself can refuse it.
+    const client = db as unknown as { $transaction: (...args: unknown[]) => Promise<unknown> };
+    const realTransaction = client.$transaction.bind(client);
+    const spy = jest.spyOn(client, '$transaction').mockImplementationOnce(async (...args) => {
+      await db!.eventSession.update({
+        where: { id: past.sessionId },
+        data: { tookPlaceConfirmedAt: new Date() },
+      });
+      return realTransaction(...args);
+    });
+    try {
+      await expect(
+        shows.cancelShowAsPlatform(
+          admin as never,
+          past.sessionId,
+          'crossed answer',
+          {
+            responsibility: 'ADMIN_ORGANIZER_FAULT',
+            costBearer: 'ORGANIZER',
+            reason: 'crossed answer',
+            actorUserId: admin.id,
+          },
+          { reopenFinished: true },
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      spy.mockRestore();
+    }
+    const after = await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } });
+    expect(after.status).toBe(before.status);
+    expect(after.tookPlaceConfirmedAt).not.toBeNull();
+    expect(await refundsOf(past.bookings)).toHaveLength(0);
+  });
 });
