@@ -139,6 +139,23 @@ describe('integration-real-postgres: organizer report net equals the payout sett
       },
     });
     await db.booking.update({ where: { id: late.id }, data: { status: 'REFUNDED' } });
+    /*
+      A lost chargeback (QA: Rs 249 on 17 orgs). The payout ledger deducts it; the report must
+      too, or report net and payout disagree by exactly the dispute.
+    */
+    const disputed = await sell(db, w, w.orgA, w.a2, { subtotalMinor: 24_900 });
+    const payment = await db.payment.findFirstOrThrow({ where: { bookingId: disputed.id } });
+    await db.dispute.create({
+      data: {
+        provider: 'razorpay',
+        providerDisputeId: `disp_pr1_${Date.now()}`,
+        paymentId: payment.id,
+        organizationId: w.orgA,
+        amountMinor: 24_900,
+        currency: 'inr',
+        status: 'LOST',
+      },
+    });
     // Cash at the counter: never paid out, so beside the figures. One kept, one handed back.
     const kept = await sell(db, w, w.orgA, w.a1, { subtotalMinor: 7_000 }, { payment: false });
     await db.booking.update({ where: { id: kept.id }, data: { paymentMethod: 'CASH' } });
@@ -161,7 +178,10 @@ describe('integration-real-postgres: organizer report net equals the payout sett
   }, 120_000);
 
   afterAll(async () => {
-    if (db && available && world) await cleanWorld(db, world);
+    if (db && available && world) {
+      await db.dispute.deleteMany({ where: { organizationId: world.orgA } });
+      await cleanWorld(db, world);
+    }
     await db?.$disconnect();
   });
 
@@ -169,7 +189,8 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     Online gross 96 900 (9 900 + 20 000 + 30 000 + 15 000 + 10 000 + 12 000), discounts 2 500,
     organizer fee 600, ticket refunds 55 900 (9 900 + 5 000 + 10 000 + 10 000 + 9 000 + 12 000).
   */
-  const EXPECTED_NET = 96_900 - 2_500 - 600 - 55_900;
+  // Plus the disputed 24 900 sale, all of it taken back as a lost chargeback.
+  const EXPECTED_NET = 96_900 + 24_900 - 2_500 - 600 - 55_900 - 24_900;
 
   it('By organizer: net, refund split and fees, by hand', async () => {
     if (!guard()) return;
@@ -177,7 +198,8 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     const row = organizers.find((o) => o.organizationId === world!.orgA && o.currency === 'INR');
 
     expect(row).toMatchObject({
-      grossMinor: 96_900,
+      grossMinor: 96_900 + 24_900,
+      lostChargebacksMinor: 24_900,
       discountMinor: 2_500,
       organizerFeeMinor: 600,
       bookingFeesMinor: 198 + 900,
@@ -187,7 +209,7 @@ describe('integration-real-postgres: organizer report net equals the payout sett
       taxGivenBackMinor: 0,
       refundedToBuyersMinor: 10_098 + 5_000 + 10_000 + 10_300 + 9_000 + 12_000,
       netMinor: EXPECTED_NET,
-      bookings: 6,
+      bookings: 7,
       cashCollectedMinor: 7_000,
       cashBookings: 1,
     });
@@ -212,9 +234,10 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     const { organizers } = await reports.organizerRevenue(from, new Date(Date.now() + 60_000));
     const row = organizers.find((o) => o.organizationId === world!.orgA)!;
 
-    expect(row.netMinor).toBe(settled.net);
+    // The calculator settles sales and refunds; the ledger then takes the lost chargeback.
+    expect(row.netMinor).toBe(settled.net - row.lostChargebacksMinor);
     expect(row.ticketRefundsMinor).toBe(settled.refund);
-    expect(settled.net).toBe(EXPECTED_NET);
+    expect(settled.net - 24_900).toBe(EXPECTED_NET);
   });
 
   it('By organizer net equals the payout the real ledger writes', async () => {
@@ -227,7 +250,8 @@ describe('integration-real-postgres: organizer report net equals the payout sett
 
     expect(written).toHaveLength(1);
     expect(written[0].netMinor).toBe(row.netMinor);
-    expect(written[0].refundMinor).toBe(row.ticketRefundsMinor);
+    // The ledger books the lost chargeback as a deduction alongside the refunds.
+    expect(written[0].refundMinor).toBe(row.ticketRefundsMinor + row.lostChargebacksMinor);
   });
 
   it('By market: India net takes only ticket refunds off gross', async () => {
@@ -236,7 +260,13 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     const { markets } = await reports.marketRevenue(from, new Date(Date.now() + 60_000));
     const india = markets.find((m) => m.code === 'IN' && m.currency === 'INR')!;
 
-    expect(india.netMinor).toBe(india.grossMinor - india.discountMinor - india.ticketRefundsMinor);
+    expect(india.netMinor).toBe(
+      india.grossMinor -
+        india.discountMinor -
+        india.ticketRefundsMinor -
+        india.lostChargebacksMinor,
+    );
+    expect(india.lostChargebacksMinor).toBeGreaterThanOrEqual(24_900);
     expect(india.refundedToBuyersMinor).toBe(
       india.ticketRefundsMinor + india.feesGivenBackMinor + india.taxGivenBackMinor,
     );

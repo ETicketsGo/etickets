@@ -65,6 +65,7 @@ class FundsRefreshNeeded extends Error {
 }
 import {
   calculateCurrencySettlement,
+  organizerShareOfLostDispute,
   organizerShareOfRefund,
   type CurrencySettlement,
 } from './currency-settlement.calculator';
@@ -1000,7 +1001,11 @@ export class PayoutsService {
         ? now.subtotalMinor - now.discountMinor - now.organizerFeeMinor
         : (before?.paidNetMinor ?? 0) + (before?.deductedMinor ?? 0);
       const refundShare = refundShareBy.get(id) ?? 0;
-      const lostShare = Math.min(Math.max(0, saleNet - refundShare), disputes.lost.get(id) ?? 0);
+      const lostShare = organizerShareOfLostDispute(
+        saleNet,
+        refundShare,
+        disputes.lost.get(id) ?? 0,
+      );
       const outstanding = refundShare + lostShare - (before?.deductedMinor ?? 0);
       if (outstanding <= 0) continue;
       // One row carrying exactly the organizer's share still to take: nothing to subtract again.

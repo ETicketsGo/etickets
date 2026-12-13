@@ -15,8 +15,12 @@ function makeService(
   } = {},
 ) {
   const prisma = {
-    booking: { groupBy: jest.fn().mockResolvedValue([]) },
+    booking: {
+      groupBy: jest.fn().mockResolvedValue([]),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     refund: { groupBy: jest.fn().mockResolvedValue([]) },
+    dispute: { findMany: jest.fn().mockResolvedValue([]) },
     organization: { findMany: jest.fn().mockResolvedValue([]) },
     event: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -136,6 +140,7 @@ describe('BusinessReportsService.dailyRevenue', () => {
       cashCollectedMinor: 0,
       cashBookings: 0,
       refundedToBuyersMinor: 0,
+      lostChargebacksMinor: 0,
       netMinor: 60000,
       bookings: 6,
     });
@@ -152,6 +157,7 @@ describe('BusinessReportsService.dailyRevenue', () => {
       cashCollectedMinor: 0,
       cashBookings: 0,
       refundedToBuyersMinor: 8000,
+      lostChargebacksMinor: 0,
       netMinor: 32000,
       bookings: 4,
     });
@@ -167,6 +173,7 @@ describe('BusinessReportsService.dailyRevenue', () => {
       cashCollectedMinor: 0,
       cashBookings: 0,
       refundedToBuyersMinor: 8000,
+      lostChargebacksMinor: 0,
       netMinor: 92000,
       bookings: 10,
     });
@@ -450,12 +457,64 @@ describe('BusinessReportsService.organizerRevenue', () => {
       feesGivenBackMinor: 0,
       taxGivenBackMinor: 0,
       refundedToBuyersMinor: 8000,
+      lostChargebacksMinor: 0,
       netMinor: 89000, // 100000 - 3000 organizer fee - 8000 refunds
       bookings: 10,
       cashCollectedMinor: 0,
       cashBookings: 0,
     });
     expect(r.organizers[1].netMinor).toBe(49000); // 50000 - 1000 - 0
+  });
+
+  /*
+    The payout ledger deducts lost chargebacks (organizerShareOfLostDispute); the report did not,
+    so for the QA orgs with a lost Rs 249 dispute report net and payout disagreed.
+  */
+  it('takes lost chargebacks off net, capped at the sale left after refunds, as a payout does', async () => {
+    const lostBooking = (id: string, refunds: { amountMinor: number }[]) => ({
+      id,
+      organizationId: 'o1',
+      currency: 'INR',
+      confirmedAt: new Date('2026-07-03'),
+      subtotalMinor: 10000,
+      discountMinor: 0,
+      organizerFeeMinor: 0,
+      event: { venue: { country: 'India' } },
+      refunds: refunds.map((r) => ({ ...r, taxAddedMinor: 0, platformFeeRefundedMinor: 0 })),
+    });
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: organizerRaw(
+          [{ organizationid: 'o1', currency: 'INR', gross: 20000n, bookings: 2n }],
+          [
+            {
+              organizationid: 'o1',
+              currency: 'INR',
+              amount: 9000n,
+              taxadded: 0n,
+              feesreturned: 0n,
+              refunds: 1n,
+            },
+          ],
+        ),
+        dispute: {
+          findMany: jest.fn().mockResolvedValue([
+            { amountMinor: 2490, bookingId: 'b1', payment: null },
+            { amountMinor: 2490, bookingId: null, payment: { bookingId: 'b2' } },
+          ]),
+        },
+        booking: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([lostBooking('b1', []), lostBooking('b2', [{ amountMinor: 9000 }])]),
+        },
+        organization: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    const [row] = (await service.organizerRevenue(FROM, TO)).organizers;
+    // b1: the whole 2 490. b2: only the 1 000 left after its 9 000 refund.
+    expect(row.lostChargebacksMinor).toBe(3490);
+    expect(row.netMinor).toBe(20000 - 9000 - 3490);
   });
 
   it('keeps cash collected at the venue out of the organizer net', async () => {
@@ -774,6 +833,37 @@ describe('BusinessReportsService.tax', () => {
     expect(r.byCurrency[0].taxableBaseMinor).toBe(107000);
   });
 
+  /*
+    QA: a cash sale cancelled with the cash handed back stayed in the tax tab's sales context
+    (+Rs 750). It is no longer a sale. Cash that was kept still carries tax, so it stays in and is
+    reported as its own figure.
+  */
+  it('sales context leaves out handed-back cash and states the kept cash', async () => {
+    const revenueByCurrency = jest.fn((where: { AND: object[] }) =>
+      Promise.resolve([
+        {
+          currency: 'INR',
+          grossMinor: where.AND.some((c) => 'paymentMethod' in c) ? 30000 : 100000,
+          bookingFeesMinor: 0,
+          paymentFeesMinor: 0,
+          organizerFeesMinor: 0,
+          discountMinor: 0,
+          netMinor: 0,
+          confirmedBookings: 1,
+        },
+      ]),
+    );
+    const { service } = makeService({ prisma: taxPrisma([], 1), analytics: { revenueByCurrency } });
+    const r = await service.tax(FROM, TO);
+    const returnedCash = {
+      NOT: { paymentMethod: 'CASH', status: 'CANCELLED', cashReturnedAt: { not: null } },
+    };
+    for (const [where] of revenueByCurrency.mock.calls) {
+      expect(where.AND).toEqual(expect.arrayContaining([returnedCash]));
+    }
+    expect(r.byCurrency[0]).toMatchObject({ grossMinor: 100000, cashSalesMinor: 30000 });
+  });
+
   it('keeps tax charged in rupees apart from tax charged in dollars', async () => {
     const { service } = makeService({
       prisma: taxPrisma(
@@ -961,6 +1051,17 @@ describe('BusinessReportsService.topExperiences', () => {
     // Cash is never presented as payout money.
     expect(r.experiences[0]).not.toHaveProperty('grossMinor');
     expect(r.note).toMatch(/not paid out/);
+  });
+
+  /* A cash booking cancelled with the cash handed back is no longer a sale, as on By market. */
+  it('leaves out cash bookings cancelled with the cash handed back', async () => {
+    const groupBy = jest.fn().mockResolvedValue([]);
+    const { service } = makeService({ prisma: { booking: { groupBy } } });
+    await service.topExperiences(FROM, TO, 5);
+    const returnedCash = {
+      NOT: { paymentMethod: 'CASH', status: 'CANCELLED', cashReturnedAt: { not: null } },
+    };
+    expect(groupBy.mock.calls[0][0].where).toMatchObject(returnedCash);
   });
 
   it('an event with only online sales shows nothing collected at the venue', async () => {
@@ -1160,7 +1261,7 @@ describe('toCsv (injection-safe)', () => {
     expect(lines[0]).toBe(
       '"currency","day","grossMinor","discountMinor","bookingFeesMinor","paymentProcessingMinor",' +
         '"organizerPaidFeesMinor","ticketRefundsMinor","feesGivenBackMinor","taxGivenBackMinor",' +
-        '"refundedToBuyersMinor","netMinor","bookings","cashCollectedNotPaidOutMinor","cashBookings"',
+        '"refundedToBuyersMinor","lostChargebacksMinor","netMinor","bookings","cashCollectedNotPaidOutMinor","cashBookings"',
     );
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('"INR"');

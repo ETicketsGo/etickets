@@ -10054,6 +10054,8 @@ export interface ReportSalesFigures {
   taxGivenBackMinor: number;
   /** Everything returned to buyers. */
   refundedToBuyersMinor: number;
+  /** Lost chargebacks on the sales in the range, as the payout ledger deducts them. */
+  lostChargebacksMinor: number;
   netMinor: number;
   /** Online bookings. */
   bookings: number;
@@ -10209,6 +10211,8 @@ export interface TaxReport {
     /** Bookings confirmed in the range, before refunds. */
     taxableBaseMinor: number;
     grossMinor: number;
+    /** The part of `grossMinor` taken in cash at the counter or venue. */
+    cashSalesMinor: number;
     bookingFeesMinor: number;
     paymentFeesMinor: number;
   }[];

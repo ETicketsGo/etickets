@@ -16,7 +16,11 @@ import {
   type PaymentOutcomeFactRow,
 } from '../payments/reporting/payment-outcome.query';
 import { PayoutsService } from '../payouts/payouts.service';
-import { calculateCurrencySettlement } from '../payouts/currency-settlement.calculator';
+import {
+  calculateCurrencySettlement,
+  organizerShareOfLostDispute,
+  organizerShareOfRefund,
+} from '../payouts/currency-settlement.calculator';
 import { AnalyticsService } from './analytics.service';
 import {
   addRefund,
@@ -80,7 +84,7 @@ export { toCsv };
  * (`cashCollectedMinor`), never inside them. A cash booking cancelled with its cash handed back
  * (`cashReturnedAt`) is not counted at all: no `Refund` row is written for it.
  *
- *   netMinor = grossMinor - discountMinor - ticketRefundsMinor
+ *   netMinor = grossMinor - discountMinor - ticketRefundsMinor - lostChargebacksMinor
  *
  * Gross is the ticket price before a coupon; a refund returns what was paid after it. Leaving
  * the discount in net made a fully refunded Rs 1,000 ticket with a Rs 100 coupon show +Rs 100.
@@ -99,6 +103,11 @@ export interface SalesFigures extends RefundSplit {
    * fee columns hold the whole fee whatever the mode, so "paid by buyers" would not be true.
    */
   organizerFeeMinor: number;
+  /**
+   * Lost chargebacks: what the provider took back on disputes the platform lost, as the payout
+   * ledger takes it (`organizerShareOfLostDispute`), on the bookings sold in the range.
+   */
+  lostChargebacksMinor: number;
   netMinor: number;
   /** Online bookings. */
   bookings: number;
@@ -118,6 +127,7 @@ const emptySales = (): SalesFigures => ({
   paymentFeesMinor: 0,
   organizerFeeMinor: 0,
   ...emptyRefundSplit(),
+  lostChargebacksMinor: 0,
   netMinor: 0,
   bookings: 0,
   cashCollectedMinor: 0,
@@ -135,6 +145,7 @@ const SUMMED_SALES_KEYS = [
   'feesGivenBackMinor',
   'taxGivenBackMinor',
   'refundedToBuyersMinor',
+  'lostChargebacksMinor',
   'bookings',
   'cashCollectedMinor',
   'cashBookings',
@@ -229,6 +240,7 @@ const SALES_CSV_HEADERS = [
   'feesGivenBackMinor',
   'taxGivenBackMinor',
   'refundedToBuyersMinor',
+  'lostChargebacksMinor',
   'netMinor',
   'bookings',
   'cashCollectedNotPaidOutMinor',
@@ -245,6 +257,7 @@ function salesCsvCells(f: SalesFigures): number[] {
     f.feesGivenBackMinor,
     f.taxGivenBackMinor,
     f.refundedToBuyersMinor,
+    f.lostChargebacksMinor,
     f.netMinor,
     f.bookings,
     f.cashCollectedMinor,
@@ -256,7 +269,11 @@ function salesCsvCells(f: SalesFigures): number[] {
 function withNet<T extends SalesFigures>(figures: T): T {
   return {
     ...figures,
-    netMinor: figures.grossMinor - figures.discountMinor - figures.ticketRefundsMinor,
+    netMinor:
+      figures.grossMinor -
+      figures.discountMinor -
+      figures.ticketRefundsMinor -
+      figures.lostChargebacksMinor,
   };
 }
 
@@ -429,8 +446,13 @@ export interface CurrencyTaxReport {
   breakdown: TaxBreakdownRow[];
   byPlace: TaxPlaceRow[];
   byMonth: TaxMonthRow[];
-  /** Bookings confirmed in the range, before refunds. Unchanged from the old report. */
+  /**
+   * Ticket sales confirmed in the range, before refunds: online and cash, less cash bookings
+   * cancelled with the cash handed back.
+   */
   grossMinor: number;
+  /** The part of `grossMinor` taken in cash at the counter or venue. */
+  cashSalesMinor: number;
   /** ETicketsGo's booking fees on those bookings. */
   bookingFeesMinor: number;
   /** Payment processing on those bookings, passed through to Razorpay / Stripe. */
@@ -490,16 +512,69 @@ export class BusinessReportsService {
     private readonly payouts: PayoutsService,
   ) {}
 
-  /**
-   * Booking scope for the reusable `AnalyticsService.revenue` helper. The helper
-   * forces `confirmedAt: { not: null }`, so the range is carried in an `AND`
-   * clause (which co-exists with it) rather than on the `confirmedAt` key.
-   */
-  private confirmedRange(from: Date, to: Date): Prisma.BookingWhereInput {
-    return { AND: [{ confirmedAt: { gte: from, lte: to } }] };
-  }
-
   // ─────────────────────── 1. Daily revenue (time series) ───────────────────────
+
+  /**
+   * Lost chargebacks on the online bookings confirmed in the range, one row per booking.
+   *
+   * The same rows and the same amount the payout ledger deducts (`PayoutsService` with
+   * `disputesByBooking`): LOST disputes, attached to their booking directly or through the
+   * payment, capped per booking by `organizerShareOfLostDispute` against the sale less the
+   * organizer share of its completed refunds. Dated like the payout: with the booking's sale,
+   * because the ledger takes the deduction with (or after) that booking's revenue.
+   */
+  private async lostChargebacks(from: Date, to: Date) {
+    const disputes = await this.prisma.dispute.findMany({
+      where: { status: 'LOST' },
+      select: { amountMinor: true, bookingId: true, payment: { select: { bookingId: true } } },
+    });
+    const lostBy = new Map<string, number>();
+    for (const d of disputes) {
+      const id = d.bookingId ?? d.payment?.bookingId;
+      if (id) lostBy.set(id, (lostBy.get(id) ?? 0) + d.amountMinor);
+    }
+    if (lostBy.size === 0) return [];
+    const bookings = await this.prisma.booking.findMany({
+      where: {
+        id: { in: [...lostBy.keys()] },
+        paymentMethod: 'ONLINE',
+        confirmedAt: { gte: from, lte: to },
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        currency: true,
+        confirmedAt: true,
+        subtotalMinor: true,
+        discountMinor: true,
+        organizerFeeMinor: true,
+        event: { select: { venue: { select: { country: true } } } },
+        refunds: {
+          where: { status: 'COMPLETED' },
+          select: { amountMinor: true, taxAddedMinor: true, platformFeeRefundedMinor: true },
+        },
+      },
+    });
+    return bookings
+      .map((b) => {
+        const refundShare = b.refunds.reduce(
+          (t, r) => t + organizerShareOfRefund({ currency: b.currency, ...r }),
+          0,
+        );
+        return {
+          organizationId: b.organizationId,
+          currency: b.currency,
+          day: dayKey(b.confirmedAt!),
+          country: b.event?.venue?.country ?? null,
+          lostMinor: organizerShareOfLostDispute(
+            b.subtotalMinor - b.discountMinor - b.organizerFeeMinor,
+            refundShare,
+            lostBy.get(b.id) ?? 0,
+          ),
+        };
+      })
+      .filter((r) => r.lostMinor > 0);
+  }
 
   async dailyRevenue(from: Date, to: Date): Promise<DailyRevenueReport> {
     /*
@@ -509,7 +584,7 @@ export class BusinessReportsService {
       the days cannot disagree. Refunds are read with the three amounts that decide whose money
       they returned (see `ReportRefundRow`) and split by `organizerShareOfRefund`.
     */
-    const [salesByDay, refundByDay] = await Promise.all([
+    const [salesByDay, refundByDay, lost] = await Promise.all([
       this.prisma.$queryRaw<({ day: Date; currency: string } & SalesSqlRow)[]>`
         SELECT date_trunc('day', b."confirmedAt") AS day,
                b."currency" AS currency,
@@ -527,6 +602,7 @@ export class BusinessReportsService {
         WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2, 3, 4, 5 ORDER BY 1 ASC
       `,
+      this.lostChargebacks(from, to),
     ]);
 
     /** currency → day → point. */
@@ -539,6 +615,7 @@ export class BusinessReportsService {
     for (const r of salesByDay) addSalesRow(point(r.currency, dayKey(r.day)), r);
     // A currency with refunds but no sales in the window still gets a block: money moved.
     for (const r of refundByDay) addRefund(point(r.currency, dayKey(r.day)), r);
+    for (const l of lost) point(l.currency, l.day).lostChargebacksMinor += l.lostMinor;
 
     const reports: CurrencyRevenueReport[] = [...byCurrency.entries()].map(([currency, days]) => {
       const series = [...days.values()].sort((a, b) => a.day.localeCompare(b.day)).map(withNet);
@@ -559,7 +636,7 @@ export class BusinessReportsService {
   // ─────────────────────── 2. Organizer revenue (Top Organizers) ───────────────────────
 
   async organizerRevenue(from: Date, to: Date, limit?: number) {
-    const [salesRows, refundGroups] = await Promise.all([
+    const [salesRows, refundGroups, lost] = await Promise.all([
       /*
         Grouped by organization AND currency.
 
@@ -586,6 +663,7 @@ export class BusinessReportsService {
         WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2, 3, 4, 5
       `,
+      this.lostChargebacks(from, to),
     ]);
 
     const key = (organizationId: string, currency: string) => `${organizationId}|${currency}`;
@@ -610,6 +688,9 @@ export class BusinessReportsService {
       const g = group(r.organizationid, r.currency);
       g.refunds.push(r);
       addRefund(g.sales, r);
+    }
+    for (const l of lost) {
+      group(l.organizationId, l.currency).sales.lostChargebacksMinor += l.lostMinor;
     }
 
     const orgs = await this.prisma.organization.findMany({
@@ -648,7 +729,8 @@ export class BusinessReportsService {
         currency: g.currency,
         // The calculator's refund IS the organizer share (`organizerShareOfRefund`).
         ticketRefundsMinor: settled.refund,
-        netMinor: settled.net,
+        // Then the lost chargebacks, as the payout ledger deducts them after refunds.
+        netMinor: settled.net - f.lostChargebacksMinor,
       };
     });
     /*
@@ -736,7 +818,7 @@ export class BusinessReportsService {
    * that took the money.
    */
   async marketRevenue(from: Date, to: Date): Promise<MarketRevenueReport> {
-    const [sales, refunds] = await Promise.all([
+    const [sales, refunds, lost] = await Promise.all([
       this.prisma.$queryRaw<
         ({
           country: string | null;
@@ -767,6 +849,7 @@ export class BusinessReportsService {
         WHERE ${reportRefunds(from, to)}
         GROUP BY 1, 2, 3, 4, 5
       `,
+      this.lostChargebacks(from, to),
     ]);
 
     const rows = new Map<string, MarketRevenueRow>();
@@ -805,6 +888,7 @@ export class BusinessReportsService {
       row.events += Number(r.events);
     }
     for (const r of refunds) addRefund(rowFor(r.country, r.currency), r);
+    for (const l of lost) rowFor(l.country, l.currency).lostChargebacksMinor += l.lostMinor;
     for (const [k, row] of rows) rows.set(k, withNet(row));
 
     /*
@@ -1003,9 +1087,22 @@ export class BusinessReportsService {
    * is now; the GST component and rate come from the document itself.
    */
   async tax(from: Date, to: Date): Promise<TaxReport> {
-    const [revenue, lineRows, documentRows, activeRules] = await Promise.all([
-      // The sales context beside the tax, unchanged: bookings confirmed in the range.
-      this.analytics.revenueByCurrency(this.confirmedRange(from, to)),
+    /*
+      The range sits in an AND clause so it co-exists with the helper's forced
+      `confirmedAt: { not: null }`.
+
+      The sales context beside the tax: bookings confirmed in the range, online AND cash - a cash
+      sale carries tax too - but not a cash booking cancelled with the cash handed back, which
+      is no longer a sale (its receipt is reversed on a credit note). Cash is also reported on its
+      own so the page can say how much of the figure was taken at the venue.
+    */
+    const kept: Prisma.BookingWhereInput[] = [
+      { confirmedAt: { gte: from, lte: to } },
+      { NOT: { paymentMethod: 'CASH', status: 'CANCELLED', cashReturnedAt: { not: null } } },
+    ];
+    const [revenue, cashRevenue, lineRows, documentRows, activeRules] = await Promise.all([
+      this.analytics.revenueByCurrency({ AND: kept }),
+      this.analytics.revenueByCurrency({ AND: [...kept, { paymentMethod: 'CASH' }] }),
       this.prisma.$queryRaw<
         {
           currency: string;
@@ -1059,6 +1156,7 @@ export class BusinessReportsService {
       grossMinor: number;
       bookingFeesMinor: number;
       paymentFeesMinor: number;
+      cashSalesMinor: number;
     };
     const blocks = new Map<string, Block>();
     const block = (currency: string) =>
@@ -1072,6 +1170,7 @@ export class BusinessReportsService {
         grossMinor: 0,
         bookingFeesMinor: 0,
         paymentFeesMinor: 0,
+        cashSalesMinor: 0,
       }));
     for (const rev of revenue) {
       const b = block(rev.currency);
@@ -1079,6 +1178,7 @@ export class BusinessReportsService {
       b.bookingFeesMinor = rev.bookingFeesMinor;
       b.paymentFeesMinor = rev.paymentFeesMinor;
     }
+    for (const rev of cashRevenue) block(rev.currency).cashSalesMinor = rev.grossMinor;
     for (const row of documentRows) {
       const b = block(row.currency);
       if (row.credit) b.creditNotes += Number(row.documents);
@@ -1142,6 +1242,7 @@ export class BusinessReportsService {
         grossMinor: b.grossMinor,
         bookingFeesMinor: b.bookingFeesMinor,
         paymentFeesMinor: b.paymentFeesMinor,
+        cashSalesMinor: b.cashSalesMinor,
       }))
       .sort((x, y) => y.grossMinor - x.grossMinor || x.currency.localeCompare(y.currency));
 
@@ -1176,7 +1277,12 @@ export class BusinessReportsService {
     // Ranked in SQL (group + order + take), then one title lookup and one split by payment
     // method for just those events. Grouped by currency too, so an amount is one currency and
     // says which. The ranking is by booking count, which has no unit.
-    const where = { confirmedAt: { gte: from, lte: to } };
+    // A cash booking cancelled with its cash handed back is no longer a sale: left out, as on
+    // By market.
+    const where: Prisma.BookingWhereInput = {
+      confirmedAt: { gte: from, lte: to },
+      NOT: { paymentMethod: 'CASH', status: 'CANCELLED', cashReturnedAt: { not: null } },
+    };
     const grouped = await this.prisma.booking.groupBy({
       by: ['eventId', 'currency'],
       where,
