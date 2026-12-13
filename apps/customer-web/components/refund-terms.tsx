@@ -18,6 +18,7 @@ export function RefundTerms({
   refundCutoffHours,
   refundPolicy,
   startsAt,
+  buyerPaysFees = true,
   now = Date.now(),
 }: {
   refundsEnabled?: boolean;
@@ -29,6 +30,11 @@ export function RefundTerms({
    * for a refund: the buyer is told so here, before paying.
    */
   startsAt?: string;
+  /**
+   * Whether the buyer is charged fees on this booking. In the organizer-pays fee mode they are
+   * not, and "the fees are kept" would be untrue, so the no-fee sentences are shown instead.
+   */
+  buyerPaysFees?: boolean;
   now?: number;
 }) {
   const k = useTranslations('storefront.checkout');
@@ -70,8 +76,8 @@ export function RefundTerms({
         data-testid="cancellation-terms"
         className="mt-2 list-disc space-y-1 pl-5 text-brand-meta text-brand-ink-2"
       >
-        {buyerCanCancel && <li>{k('ifYouCancel')}</li>}
-        <li>{k('ifOrganizerCancels')}</li>
+        {buyerCanCancel && <li>{k(buyerPaysFees ? 'ifYouCancel' : 'ifYouCancelNoFees')}</li>}
+        <li>{k(buyerPaysFees ? 'ifOrganizerCancels' : 'ifOrganizerCancelsNoFees')}</li>
       </ul>
     </section>
   );

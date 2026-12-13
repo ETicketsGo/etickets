@@ -30,7 +30,10 @@ export interface CancelImpactBooking {
   currency: string;
   cashCollectedAt: Date | null;
   refundCount: number;
-  /** Fees the organizer already absorbs on this booking; such a booking is not charged again. */
+  /**
+   * The part of the platform fee the ORGANIZER paid on this booking (ORGANIZER_PAYS / SHARED).
+   * Handed back to them on their cancellation (`Refund.organizerFeeReturnedMinor`).
+   */
   organizerFeeMinor?: number;
   /** The payment fee charged to the buyer: our ESTIMATE of the provider's fee. */
   paymentFeeMinor?: number;
@@ -40,35 +43,45 @@ export interface CancelImpactBooking {
 
 /**
  * What the organizer will pay in payment processing if they cancel: the fee the payment provider
- * keeps on each paid online booking that gets a full refund. A preview, so where the provider's
- * actual fee is not recorded yet it uses the payment fee the buyer was charged and says so
- * (`estimated`); what is finally charged is the provider's own figure (`CancellationCostService`).
- * Bookings whose fees the organizer already absorbs are not charged again and are left out.
+ * keeps on each paid online booking, charged once per payment, in EVERY fee mode. And what comes
+ * back to them: the platform fee they paid themselves on those bookings (absorb or shared mode).
+ *
+ * Every paid online booking is counted, including one already partly refunded: if the rest of it
+ * is refunded because of the cancellation, the provider's fee on its payment is the organizer's.
+ *
+ * `estimated` is true when any figure is not final: the provider's actual fee is not recorded yet
+ * (the payment fee the buyer was charged stands in for it), or a booking was already partly
+ * refunded (whether, and how much of, its fee comes back depends on what is refunded later). What
+ * is finally charged is always the provider's own figure (`CancellationCostService`).
  */
 export interface ProcessingCostPreview {
   count: number;
   totals: CurrencyTotal[];
   estimated: boolean;
+  /** The organizer's own platform fee on these bookings, handed back on their cancellation. */
+  organizerFeesBack?: CurrencyTotal[];
+  /** Of `count`, bookings already partly refunded before the cancellation. */
+  partlyRefunded?: number;
 }
 
 export function processingCostPreview(bookings: CancelImpactBooking[]): ProcessingCostPreview {
-  const charged = bookings.filter(
-    (b) =>
-      b.paymentMethod !== 'CASH' &&
-      b.totalMinor > 0 &&
-      b.refundCount === 0 &&
-      (b.organizerFeeMinor ?? 0) === 0,
-  );
+  const charged = bookings.filter((b) => b.paymentMethod !== 'CASH' && b.totalMinor > 0);
   let estimated = false;
   const rows = charged.map((b) => {
     const actual = b.processingFeeMinor;
     if (actual === null || actual === undefined) estimated = true;
     return { currency: b.currency, amountMinor: actual ?? b.paymentFeeMinor ?? 0 };
   });
+  const partlyRefunded = charged.filter((b) => b.refundCount > 0).length;
+  if (partlyRefunded > 0) estimated = true;
   return {
     count: charged.length,
     totals: totalsByCurrency(rows).filter((t) => t.amountMinor > 0),
     estimated,
+    organizerFeesBack: totalsByCurrency(
+      charged.map((b) => ({ currency: b.currency, amountMinor: b.organizerFeeMinor ?? 0 })),
+    ).filter((t) => t.amountMinor > 0),
+    partlyRefunded,
   };
 }
 

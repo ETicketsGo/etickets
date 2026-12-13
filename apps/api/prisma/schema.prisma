@@ -2676,19 +2676,19 @@ model PaymentAttempt {
 }
 
 model Refund {
-  id                       String                      @id @default(cuid())
-  bookingId                String
-  booking                  Booking                     @relation(fields: [bookingId], references: [id])
-  organizationId           String
-  organization             Organization                @relation(fields: [organizationId], references: [id])
-  amountMinor              Int
+  id                        String                      @id @default(cuid())
+  bookingId                 String
+  booking                   Booking                     @relation(fields: [bookingId], references: [id])
+  organizationId            String
+  organization              Organization                @relation(fields: [organizationId], references: [id])
+  amountMinor               Int
   /// The portion of `amountMinor` that is tax being returned.
   ///
   /// Recorded rather than re-derived: the credit note has to state the tax component exactly,
   /// and apportioning it back out of a total afterwards reintroduces rounding error into a
   /// figure a tax authority may read. Zero on every refund taken before tax existed, and on
   /// every refund where no tax was charged — which is the default.
-  taxMinor                 Int                         @default(0)
+  taxMinor                  Int                         @default(0)
   /// The part of `taxMinor` that was ADDED to the price rather than already inside it.
   ///
   /// Whose money a refund returns depends on this. Tax inside the ticket price was the
@@ -2696,7 +2696,7 @@ model Refund {
   /// retained by the platform, and charging it back to the organizer takes money they never
   /// received. Zero for every refund of an inclusive-tax market (India), which is why the
   /// ledger's old "deduct the whole refund" was right there and wrong everywhere else.
-  taxAddedMinor            Int                         @default(0)
+  taxAddedMinor             Int                         @default(0)
   /// The part of `amountMinor` that is PLATFORM money rather than the organizer's.
   ///
   /// Settlement charges a refund to the organizer as `amountMinor - taxAddedMinor`, because a
@@ -2714,38 +2714,45 @@ model Refund {
   ///
   /// Zero on every refund written before this existed and on every buyer-requested refund, so
   /// the settlement arithmetic for those is exactly what it was.
-  platformFeeRefundedMinor Int                         @default(0)
+  platformFeeRefundedMinor  Int                         @default(0)
   /// Opened because the ORGANIZER cancelled the show (`RefundsService.openForCancelledSession`),
   /// not because the buyer asked. Decides who bears the payment processing cost the provider
   /// keeps: on an organizer cancellation the organizer does (`CancellationProcessingCost`).
   /// False on every refund written before this existed, so no past cancellation is charged.
-  cancelledByOrganizer     Boolean                     @default(false)
+  cancelledByOrganizer      Boolean                     @default(false)
+  /// The part of the organizer's OWN fee (`Booking.organizerFeeMinor`, ORGANIZER_PAYS / SHARED)
+  /// handed back to them on an organizer cancellation, for the tickets this refund returns. The
+  /// platform gives up its fee when the organizer cancels, whoever was paying it, so it comes off
+  /// the organizer's share of the refund (`organizerShareOfRefund`). Worked out cumulatively over
+  /// the booking's cancellation refunds, so partial refunds together return it exactly once.
+  /// Zero on every buyer refund and every refund written before this existed.
+  organizerFeeReturnedMinor Int                         @default(0)
   /// The processing cost this refund carries for the organizer, when it is the one that does.
-  processingCost           CancellationProcessingCost?
-  status                   RefundStatus                @default(REQUESTED)
-  reason                   String
-  ticketIds                String[]                    @default([])
-  requestedByUserId        String?
-  processedByUserId        String?
-  providerRef              String?
+  processingCost            CancellationProcessingCost?
+  status                    RefundStatus                @default(REQUESTED)
+  reason                    String
+  ticketIds                 String[]                    @default([])
+  requestedByUserId         String?
+  processedByUserId         String?
+  providerRef               String?
   /// The idempotency key every provider call for this refund carries (Stripe's Idempotency-Key
   /// header; Razorpay's `receipt` and `notes`). Set once, before the first call, and reused for
   /// every call whose earlier answer was lost. It changes only after the provider REFUSED the
   /// last call, because Stripe replays a refused answer for 24 hours under the same key. Every
   /// key this refund has used starts with `etg-rf-<id>`, which is how reconciliation finds it.
-  providerIdempotencyKey   String?                     @unique
+  providerIdempotencyKey    String?                     @unique
   /// How many create-refund calls have been sent to the provider for this refund. Advanced with
   /// a conditional UPDATE in the same transaction that writes the attempt row.
-  providerCallCount        Int                         @default(0)
+  providerCallCount         Int                         @default(0)
   /// Set when the provider's answer was lost and asking the provider did not settle it. A person
   /// must look at the provider's own dashboard. Nothing sends this refund again automatically
   /// while it is set. Cleared when the refund is settled.
-  manualReviewReason       String?
-  manualReviewAt           DateTime?
-  providerAttempts         RefundProviderAttempt[]
-  creditNote               Receipt?
-  createdAt                DateTime                    @default(now())
-  updatedAt                DateTime                    @updatedAt
+  manualReviewReason        String?
+  manualReviewAt            DateTime?
+  providerAttempts          RefundProviderAttempt[]
+  creditNote                Receipt?
+  createdAt                 DateTime                    @default(now())
+  updatedAt                 DateTime                    @updatedAt
 
   @@index([bookingId])
   // Composite serves both status-only reads and the risk service's
@@ -7120,10 +7127,22 @@ model CancellationProcessingCost {
   /// How many times the provider has been asked for the figure.
   attempts         Int                    @default(0)
   lastAttemptAt    DateTime?
+  /// When the provider may next be asked. Backs off after each miss, capped
+  /// (`CancellationCostService`), so a figure that never comes does not hammer the provider.
+  nextAttemptAt    DateTime?
+  /// When finance was alerted that this cost has been PENDING too long. Set once, so the alert
+  /// is raised once per cost.
+  pendingAlertedAt DateTime?
   resolvedAt       DateTime?
+  /// A PENDING cost settled by hand (admin, FINANCE_RESOLVE + recent MFA): who did it, why, and
+  /// for an entered fee the provider dashboard reference it came from. Null when the provider
+  /// answered on its own.
+  resolvedByUserId String?
+  resolutionReason String?
+  evidenceRef      String?
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
 
   @@index([organizationId, status])
-  @@index([status, lastAttemptAt])
+  @@index([status, nextAttemptAt])
 }

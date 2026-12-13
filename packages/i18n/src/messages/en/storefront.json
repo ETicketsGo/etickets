@@ -317,6 +317,8 @@
     "refundablePerPolicy": "Refundable per policy",
     "ifYouCancel": "If you cancel: you get the ticket price and its tax back. The fees are kept, because your booking and payment were already processed.",
     "ifOrganizerCancels": "If the organizer cancels: you get everything back, fees included, because it was not your choice. The organizer pays the payment processing cost and ETicketsGo gives up its booking fee.",
+    "ifYouCancelNoFees": "If you cancel: you get the ticket price and its tax back. You were not charged any fees on this booking.",
+    "ifOrganizerCancelsNoFees": "If the organizer cancels: you get everything you paid back, because it was not your choice. The organizer pays the payment processing cost.",
     "item": "Item",
     "needMoreTime": "Need more time?",
     "keepMySeats": "Keep my seats",

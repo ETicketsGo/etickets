@@ -112,6 +112,8 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   BACKUP_RECOVERED: DEFAULT_THROTTLE_MS,
   // Keyed by the set of foreign roots; checked daily, so one email a day while it persists.
   REDIS_FOREIGN_NAMESPACE: PER_DAY_THROTTLE_MS,
+  // Keyed by cost row, and raised once per row by the sweep itself (`pendingAlertedAt`).
+  CANCELLATION_COST_PENDING: PER_ENTITY_THROTTLE_MS,
 };
 
 /**

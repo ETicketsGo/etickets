@@ -83,6 +83,12 @@ export interface SettlementRefundRow {
    * refund written before this existed, and every cost not yet known reads as zero.
    */
   organizerCostMinor?: number | null;
+  /**
+   * The organizer's own fee (`organizerFeeMinor`) handed back on an organizer cancellation, for
+   * the tickets this refund returns. It was taken off their revenue when the booking settled, so
+   * it comes off their share of the refund here. Absent reads as zero (every buyer refund).
+   */
+  organizerFeeReturnedMinor?: number | null;
 }
 
 /**
@@ -91,6 +97,7 @@ export interface SettlementRefundRow {
  * model cannot quietly leave the cost out and disagree with the payout ledger.
  */
 export const REFUND_ORGANIZER_COST_SELECT = {
+  organizerFeeReturnedMinor: true,
   processingCost: { select: { status: true, amountMinor: true } },
 } as const;
 
@@ -129,6 +136,11 @@ export interface CurrencySettlementInput {
  * Clamped at zero: a refund recorded as more tax than money is a data fault, and letting it go
  * negative would quietly ADD to the organizer's proceeds.
  *
+ * `organizerFeeReturnedMinor` comes off too: on an organizer cancellation the platform gives up
+ * its fee in every fee mode, and the part the ORGANIZER paid (`organizerFeeMinor`, taken off their
+ * revenue at settlement) goes back to them with the refund. Without it an organizer in
+ * ORGANIZER_PAYS would be down the platform fee on a show they refunded in full.
+ *
  * `organizerCostMinor` is then ADDED, outside the clamp. When the organizer cancels, the buyer gets
  * every fee back and the platform gives up its own booking fee, but the payment provider keeps its
  * processing fee (and its tax) on the refund. Owner policy (2026-12-12): the organizer bears that
@@ -141,8 +153,13 @@ export interface CurrencySettlementInput {
  */
 export function organizerShareOfRefund(row: SettlementRefundRow): number {
   return (
-    Math.max(0, row.amountMinor - (row.taxAddedMinor ?? 0) - (row.platformFeeRefundedMinor ?? 0)) +
-    Math.max(0, row.organizerCostMinor ?? 0)
+    Math.max(
+      0,
+      row.amountMinor -
+        (row.taxAddedMinor ?? 0) -
+        (row.platformFeeRefundedMinor ?? 0) -
+        (row.organizerFeeReturnedMinor ?? 0),
+    ) + Math.max(0, row.organizerCostMinor ?? 0)
   );
 }
 

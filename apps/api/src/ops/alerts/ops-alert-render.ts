@@ -218,6 +218,14 @@ export const OPS_ALERT_COPY: Record<OpsAlertKind, OpsAlertCopy> = {
     consolePath: '/admin/ops',
     consoleLabel: 'Open operations',
   },
+  CANCELLATION_COST_PENDING: {
+    title: 'Cancellation Processing Cost Still Unknown',
+    severity: 'medium',
+    category: 'Payouts',
+    action: 'today',
+    consolePath: '/admin/payouts',
+    consoleLabel: 'Open payouts',
+  },
 };
 
 /** The title of a staff-access alert, by the audit action that raised it. */

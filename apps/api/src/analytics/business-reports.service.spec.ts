@@ -128,6 +128,8 @@ describe('BusinessReportsService.dailyRevenue', () => {
       grossMinor: 60000,
       bookingFeesMinor: 3000,
       paymentFeesMinor: 1000,
+      cancellationProcessingMinor: 0,
+      organizerFeeReturnedMinor: 0,
       ticketRefundsMinor: 0,
       discountMinor: 0,
       organizerFeeMinor: 0,
@@ -144,6 +146,8 @@ describe('BusinessReportsService.dailyRevenue', () => {
       grossMinor: 40000,
       bookingFeesMinor: 2000,
       paymentFeesMinor: 1000,
+      cancellationProcessingMinor: 0,
+      organizerFeeReturnedMinor: 0,
       ticketRefundsMinor: 8000,
       discountMinor: 0,
       organizerFeeMinor: 0,
@@ -159,6 +163,8 @@ describe('BusinessReportsService.dailyRevenue', () => {
       grossMinor: 100000,
       bookingFeesMinor: 5000,
       paymentFeesMinor: 2000,
+      cancellationProcessingMinor: 0,
+      organizerFeeReturnedMinor: 0,
       ticketRefundsMinor: 8000,
       discountMinor: 0,
       organizerFeeMinor: 0,
@@ -446,6 +452,8 @@ describe('BusinessReportsService.organizerRevenue', () => {
       organizerFeeMinor: 3000,
       bookingFeesMinor: 5000,
       paymentFeesMinor: 2000,
+      cancellationProcessingMinor: 0,
+      organizerFeeReturnedMinor: 0,
       ticketRefundsMinor: 8000,
       feesGivenBackMinor: 0,
       taxGivenBackMinor: 0,
@@ -622,12 +630,12 @@ describe('BusinessReportsService.refunds', () => {
     });
     const r = await service.refunds(FROM, TO);
     const inr = r.byCurrency.find((c) => c.currency === 'INR')!;
-    expect(inr.totals).toEqual({ count: 2, amountMinor: 8000 });
+    expect(inr.totals).toEqual({ count: 2, amountMinor: 8000, cancellationProcessingMinor: 0 });
     expect(inr.byStatus).toHaveLength(2);
     expect(inr.byDay).toEqual([{ day: '2026-07-02', count: 2, amountMinor: 8000 }]);
     // The dollar request is its own block — not 5700 of something under REQUESTED.
     const usd = r.byCurrency.find((c) => c.currency === 'USD')!;
-    expect(usd.totals).toEqual({ count: 0, amountMinor: 0 });
+    expect(usd.totals).toEqual({ count: 0, amountMinor: 0, cancellationProcessingMinor: 0 });
     expect(usd.byStatus).toEqual([{ status: 'REQUESTED', count: 1, amountMinor: 700 }]);
   });
 });
@@ -673,7 +681,7 @@ describe('BusinessReportsService.refunds basis', () => {
       },
     });
     const [inr] = (await service.refunds(FROM, TO)).byCurrency;
-    expect(inr.totals).toEqual({ count: 3, amountMinor: 13098 });
+    expect(inr.totals).toEqual({ count: 3, amountMinor: 13098, cancellationProcessingMinor: 0 });
   });
 });
 

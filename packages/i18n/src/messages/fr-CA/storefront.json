@@ -317,6 +317,8 @@
     "refundablePerPolicy": "Remboursable selon la politique",
     "ifYouCancel": "Si vous annulez : vous récupérez le prix des billets et la taxe sur ceux-ci. Les frais sont conservés, car votre réservation et votre paiement ont déjà été traités.",
     "ifOrganizerCancels": "Si l'organisateur annule : vous récupérez tout, frais compris, car ce n'était pas votre choix. L'organisateur paie les frais de traitement du paiement et ETicketsGo renonce à ses frais de réservation.",
+    "ifYouCancelNoFees": "Si vous annulez : vous récupérez le prix des billets et la taxe sur ceux-ci. Aucuns frais ne vous ont été facturés pour cette réservation.",
+    "ifOrganizerCancelsNoFees": "Si l'organisateur annule : vous récupérez tout ce que vous avez payé, car ce n'était pas votre choix. L'organisateur paie les frais de traitement du paiement.",
     "item": "Article",
     "needMoreTime": "Besoin de plus de temps?",
     "keepMySeats": "Garder mes sièges",

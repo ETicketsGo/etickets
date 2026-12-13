@@ -2,7 +2,8 @@
 CREATE TYPE "CancellationCostStatus" AS ENUM ('PENDING', 'CHARGED', 'WAIVED');
 
 -- AlterTable
-ALTER TABLE "Refund" ADD COLUMN     "cancelledByOrganizer" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Refund" ADD COLUMN     "cancelledByOrganizer" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "organizerFeeReturnedMinor" INTEGER NOT NULL DEFAULT 0;
 
 -- CreateTable
 CREATE TABLE "CancellationProcessingCost" (
@@ -19,7 +20,12 @@ CREATE TABLE "CancellationProcessingCost" (
     "note" TEXT,
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "lastAttemptAt" TIMESTAMP(3),
+    "nextAttemptAt" TIMESTAMP(3),
+    "pendingAlertedAt" TIMESTAMP(3),
     "resolvedAt" TIMESTAMP(3),
+    "resolvedByUserId" TEXT,
+    "resolutionReason" TEXT,
+    "evidenceRef" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -39,7 +45,7 @@ CREATE UNIQUE INDEX "CancellationProcessingCost_refundId_key" ON "CancellationPr
 CREATE INDEX "CancellationProcessingCost_organizationId_status_idx" ON "CancellationProcessingCost"("organizationId", "status");
 
 -- CreateIndex
-CREATE INDEX "CancellationProcessingCost_status_lastAttemptAt_idx" ON "CancellationProcessingCost"("status", "lastAttemptAt");
+CREATE INDEX "CancellationProcessingCost_status_nextAttemptAt_idx" ON "CancellationProcessingCost"("status", "nextAttemptAt");
 
 -- AddForeignKey
 ALTER TABLE "CancellationProcessingCost" ADD CONSTRAINT "CancellationProcessingCost_paymentId_fkey" FOREIGN KEY ("paymentId") REFERENCES "Payment"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

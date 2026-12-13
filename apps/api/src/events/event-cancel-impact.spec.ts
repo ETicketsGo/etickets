@@ -25,8 +25,15 @@ describe('what cancelling an event does to money', () => {
       alreadyInRefund: 1,
       free: 1,
       cash: { count: 1, totals: [{ currency: 'INR', amountMinor: 21_420 }] },
-      // No fee recorded and no buyer payment fee on these fixtures: two bookings, nothing to say.
-      processingCost: { count: 2, totals: [], estimated: true },
+      // No fee recorded and no buyer payment fee on these fixtures: three paid online bookings
+      // (the partly refunded one included), no figure, an estimate.
+      processingCost: {
+        count: 3,
+        totals: [],
+        estimated: true,
+        organizerFeesBack: [],
+        partlyRefunded: 1,
+      },
     });
   });
 
@@ -85,6 +92,8 @@ describe('what cancelling costs the organizer in payment processing', () => {
         { currency: 'USD', amountMinor: 182 },
       ],
       estimated: false,
+      organizerFeesBack: [],
+      partlyRefunded: 0,
     });
   });
 
@@ -94,16 +103,46 @@ describe('what cancelling costs the organizer in payment processing', () => {
       count: 1,
       totals: [{ currency: 'INR', amountMinor: 200 }],
       estimated: true,
+      organizerFeesBack: [],
+      partlyRefunded: 0,
     });
   });
 
-  it('leaves out cash, free, already-refunded and fee-absorbing bookings', () => {
+  it('leaves out cash and free bookings', () => {
     const impact = cancelImpact(1, [
       b({ paymentMethod: 'CASH', cashCollectedAt: new Date(), processingFeeMinor: 1 }),
       b({ totalMinor: 0 }),
-      b({ refundCount: 1, processingFeeMinor: 1 }),
-      b({ organizerFeeMinor: 300, processingFeeMinor: 1 }),
     ]);
-    expect(impact.processingCost).toEqual({ count: 0, totals: [], estimated: false });
+    expect(impact.processingCost).toEqual({
+      count: 0,
+      totals: [],
+      estimated: false,
+      organizerFeesBack: [],
+      partlyRefunded: 0,
+    });
+  });
+
+  it('charges fee-absorbing bookings too, and says their own fee comes back', () => {
+    const impact = cancelImpact(1, [
+      b({ organizerFeeMinor: 710, processingFeeMinor: 236 }),
+      b({ organizerFeeMinor: 355, processingFeeMinor: 236 }),
+    ]);
+    expect(impact.processingCost).toEqual({
+      count: 2,
+      totals: [{ currency: 'INR', amountMinor: 472 }],
+      estimated: false,
+      organizerFeesBack: [{ currency: 'INR', amountMinor: 1065 }],
+      partlyRefunded: 0,
+    });
+  });
+
+  it('counts a partly refunded booking and calls the figures an estimate', () => {
+    const impact = cancelImpact(1, [b({ refundCount: 1, processingFeeMinor: 236 })]);
+    expect(impact.processingCost).toMatchObject({
+      count: 1,
+      totals: [{ currency: 'INR', amountMinor: 236 }],
+      estimated: true,
+      partlyRefunded: 1,
+    });
   });
 });

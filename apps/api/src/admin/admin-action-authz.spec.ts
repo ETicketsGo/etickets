@@ -23,6 +23,7 @@ import { INVENTORY_SYNC_QUEUE } from '../inventory/sync/sync-queue.provider';
 import { CompensationAdminController } from '../bookings/compensation/compensation-admin.controller';
 import { FinanceReconciliationController } from '../payments/finance/finance-reconciliation.controller';
 import { LateCaptureController } from '../payments/recovery/late-capture.controller';
+import { CancellationCostAdminController } from '../refunds/cancellation-cost.controller';
 import { AdminSupportController } from '../support/support.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -333,6 +334,16 @@ const ACTION_ROUTES: ActionRoute[] = [
     needs: AdminPermission.FINANCE_RESOLVE,
     forwardsActor: true,
   },
+  // CancellationCostAdminController (class FINANCE_READ): settling a cost moves a payout.
+  {
+    method: 'POST',
+    path: '/admin/payments/cancellation-costs/cc1/resolve',
+    template: 'POST admin/payments/cancellation-costs/:id/resolve',
+    inherited: AdminPermission.FINANCE_READ,
+    needs: AdminPermission.FINANCE_RESOLVE,
+    body: { action: 'WAIVE', reason: 'provider never stated the fee' },
+    forwardsActor: true,
+  },
   // AdminSupportController (class BOOKING_READ)
   {
     method: 'PATCH',
@@ -364,6 +375,7 @@ const READ_ROUTES: { path: string; needs: AdminPermission }[] = [
   },
   { path: '/admin/payments/late-captures', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/payments/late-captures/by-discrepancy/d1', needs: AdminPermission.FINANCE_READ },
+  { path: '/admin/payments/cancellation-costs/pending', needs: AdminPermission.FINANCE_READ },
   { path: '/admin/support', needs: AdminPermission.BOOKING_READ },
 ];
 
@@ -380,6 +392,7 @@ const CONTROLLERS: Type[] = [
   CompensationAdminController,
   FinanceReconciliationController,
   LateCaptureController,
+  CancellationCostAdminController,
   AdminSupportController,
 ];
 

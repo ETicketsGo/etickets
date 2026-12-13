@@ -63,13 +63,27 @@ export function previewLines(p: EventCancelPreview): string[] {
 /**
  * What cancelling costs the organizer, said before they confirm (owner policy 2026-12-12).
  *
- * Buyers get everything back when the organizer cancels, fees included. ETicketsGo gives up its
- * booking fee; the payment provider keeps its processing fee on each refund, and the organizer
- * pays that. Null when nothing is charged (no paid online bookings, or an API too old to say).
+ * True in every fee mode. Buyers get everything back, fees included. ETicketsGo gives up its
+ * booking fee whoever paid it: where the organizer paid it themselves (absorb or shared mode) it
+ * comes back to them. The payment provider keeps its processing fee on each payment, and the
+ * organizer pays that. Null when nothing is charged (no paid online bookings, or an API too old
+ * to say).
  */
 export function processingCostLine(cost: ProcessingCostPreview | undefined): string | null {
   if (!cost || cost.count === 0) return null;
   const about = cost.estimated ? 'about ' : '';
   const amount = cost.totals.length > 0 ? totalsText(cost.totals) : money(0);
-  return `Cost to you: ${about}${amount} in payment processing fees on ${n(cost.count, 'paid booking', 'paid bookings')}. Buyers get everything back, fees included. ETicketsGo gives up its booking fee, but the payment provider keeps its processing fee on each refund, so that is taken from your next payout, or owed by you if there is not enough.${cost.estimated ? ' The exact amount is what the provider charged on each payment.' : ''}`;
+  const feesBack = cost.organizerFeesBack ?? [];
+  const giveUp =
+    feesBack.length > 0
+      ? `ETicketsGo gives up its booking fee, so the ${about}${totalsText(feesBack)} in fees you paid on these bookings comes back to you.`
+      : 'ETicketsGo gives up its booking fee.';
+  const partly =
+    (cost.partlyRefunded ?? 0) > 0
+      ? ` ${n(cost.partlyRefunded ?? 0, 'of these bookings was', 'of these bookings were')} already partly refunded, so ${(cost.partlyRefunded ?? 0) === 1 ? 'its' : 'their'} figures depend on what is refunded next.`
+      : '';
+  const estimate = cost.estimated
+    ? ' These figures are an estimate: the exact amount is what the provider charged on each payment.'
+    : '';
+  return `Cost to you: ${about}${amount} in payment processing fees on ${n(cost.count, 'paid booking', 'paid bookings')}. Buyers get everything back, fees included. ${giveUp} The payment provider keeps its processing fee on each payment, so that is taken from your next payout, or owed by you if there is not enough.${partly}${estimate}`;
 }

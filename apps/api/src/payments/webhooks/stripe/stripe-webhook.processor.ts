@@ -298,7 +298,12 @@ export class StripeWebhookProcessor {
     const completed = await this.prisma.refund.findMany({
       where: { bookingId: payment.bookingId, status: RefundStatus.COMPLETED },
       orderBy: { createdAt: 'desc' },
-      select: { amountMinor: true, taxAddedMinor: true, platformFeeRefundedMinor: true },
+      select: {
+        amountMinor: true,
+        taxAddedMinor: true,
+        platformFeeRefundedMinor: true,
+        organizerFeeReturnedMinor: true,
+      },
     });
     const ownRows: typeof completed = [];
     let explained = 0;

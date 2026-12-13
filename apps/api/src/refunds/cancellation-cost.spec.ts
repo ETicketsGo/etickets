@@ -31,6 +31,33 @@ describe('organizerShareOfRefund with an organizer processing cost', () => {
     expect(organizerShareOfRefund({ ...cancellation, organizerCostMinor: 236 })).toBe(10_236);
   });
 
+  it('hands back the organizer fee in absorb and shared mode: every mode nets minus the cost', () => {
+    const saleNet = (organizerFee: number) => 10_000 - organizerFee;
+    const customer = {
+      currency: 'INR',
+      amountMinor: 10_710,
+      taxAddedMinor: 0,
+      platformFeeRefundedMinor: 710,
+    };
+    const organizer = {
+      currency: 'INR',
+      amountMinor: 10_000,
+      taxAddedMinor: 0,
+      organizerFeeReturnedMinor: 710,
+    };
+    const shared = {
+      currency: 'INR',
+      amountMinor: 10_355,
+      taxAddedMinor: 0,
+      platformFeeRefundedMinor: 355,
+      organizerFeeReturnedMinor: 355,
+    };
+    const cost = { organizerCostMinor: 236 };
+    expect(saleNet(0) - organizerShareOfRefund({ ...customer, ...cost })).toBe(-236);
+    expect(saleNet(710) - organizerShareOfRefund({ ...organizer, ...cost })).toBe(-236);
+    expect(saleNet(355) - organizerShareOfRefund({ ...shared, ...cost })).toBe(-236);
+  });
+
   it('a buyer refund (no cost) is exactly what it was', () => {
     expect(organizerShareOfRefund({ currency: 'INR', amountMinor: 10_000, taxAddedMinor: 0 })).toBe(
       10_000,
@@ -88,42 +115,40 @@ describe('decideCancellationCost', () => {
   const paid = { amountMinor: 10_300, processingFeeMinor: null };
 
   it('online, buyer bore the fees, fee not recorded yet: PENDING (never an estimate)', () => {
-    expect(
-      decideCancellationCost({ paymentMethod: 'ONLINE', organizerFeeMinor: 0, payment: paid }),
-    ).toMatchObject({ kind: 'PENDING' });
+    expect(decideCancellationCost({ paymentMethod: 'ONLINE', payment: paid })).toMatchObject({
+      kind: 'PENDING',
+    });
   });
 
   it('the fee recorded on the payment is charged as it is', () => {
     expect(
       decideCancellationCost({
         paymentMethod: 'ONLINE',
-        organizerFeeMinor: 0,
+
         payment: { amountMinor: 10_300, processingFeeMinor: 243 },
       }),
     ).toEqual({ kind: 'CHARGED', amountMinor: 243, source: 'payment_record' });
   });
 
   it('cash, counter and free bookings: nothing to charge', () => {
-    expect(
-      decideCancellationCost({ paymentMethod: 'CASH', organizerFeeMinor: 0, payment: null }).kind,
-    ).toBe('NONE');
-    expect(
-      decideCancellationCost({ paymentMethod: 'ONLINE', organizerFeeMinor: 0, payment: null }).kind,
-    ).toBe('NONE');
+    expect(decideCancellationCost({ paymentMethod: 'CASH', payment: null }).kind).toBe('NONE');
+    expect(decideCancellationCost({ paymentMethod: 'ONLINE', payment: null }).kind).toBe('NONE');
     expect(
       decideCancellationCost({
         paymentMethod: 'ONLINE',
-        organizerFeeMinor: 0,
+
         payment: { amountMinor: 0, processingFeeMinor: null },
       }).kind,
     ).toBe('NONE');
   });
 
-  it('an organizer who already absorbs the fees is not charged processing twice', () => {
+  it('no fee-mode exception: the actual fee is charged whoever paid the platform fee', () => {
     expect(
-      decideCancellationCost({ paymentMethod: 'ONLINE', organizerFeeMinor: 300, payment: paid })
-        .kind,
-    ).toBe('WAIVED');
+      decideCancellationCost({
+        paymentMethod: 'ONLINE',
+        payment: { amountMinor: 10_000, processingFeeMinor: 236 },
+      }),
+    ).toEqual({ kind: 'CHARGED', amountMinor: 236, source: 'payment_record' });
   });
 });
 

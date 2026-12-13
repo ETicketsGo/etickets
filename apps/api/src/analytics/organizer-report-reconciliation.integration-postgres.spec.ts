@@ -236,9 +236,21 @@ describe('integration-real-postgres: organizer report net equals the payout sett
     const { markets } = await reports.marketRevenue(from, new Date(Date.now() + 60_000));
     const india = markets.find((m) => m.code === 'IN' && m.currency === 'INR')!;
 
-    expect(india.netMinor).toBe(india.grossMinor - india.discountMinor - india.ticketRefundsMinor);
+    // The organizer fee an organizer cancellation hands back is taken off too (zero without one).
+    expect(india.netMinor).toBe(
+      india.grossMinor -
+        india.discountMinor -
+        india.ticketRefundsMinor -
+        india.organizerFeeReturnedMinor,
+    );
+    // Ticket refunds carry the organizer's processing cost on a cancellation and leave out the
+    // organizer fee handed back; neither is money returned to buyers.
     expect(india.refundedToBuyersMinor).toBe(
-      india.ticketRefundsMinor + india.feesGivenBackMinor + india.taxGivenBackMinor,
+      india.ticketRefundsMinor -
+        india.cancellationProcessingMinor +
+        india.organizerFeeReturnedMinor +
+        india.feesGivenBackMinor +
+        india.taxGivenBackMinor,
     );
     // At least this world's fees returned are in the fee part, never in the ticket part.
     expect(india.feesGivenBackMinor).toBeGreaterThanOrEqual(198 + 300);

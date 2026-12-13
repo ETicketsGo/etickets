@@ -82,6 +82,41 @@ describe('what cancelling costs the organizer (owner policy 2026-12-12)', () => 
     expect(line).toContain('exact amount is what the provider charged');
   });
 
+  it('in absorb or shared fee mode, says the fees the organizer paid come back', () => {
+    const line = processingCostLine({
+      count: 1,
+      totals: [{ currency: 'INR', amountMinor: 236 }],
+      estimated: false,
+      organizerFeesBack: [{ currency: 'INR', amountMinor: 710 }],
+      partlyRefunded: 0,
+    })!;
+    expect(line).toContain('7.10 in fees you paid on these bookings comes back to you');
+    expect(line).toContain('2.36 in payment processing fees');
+    expect(line).not.toContain('estimate');
+  });
+
+  it('when the buyer paid the fees, does not claim any fee comes back to the organizer', () => {
+    const line = processingCostLine({
+      count: 1,
+      totals: [{ currency: 'INR', amountMinor: 236 }],
+      estimated: false,
+      organizerFeesBack: [],
+    })!;
+    expect(line).toContain('ETicketsGo gives up its booking fee.');
+    expect(line).not.toContain('comes back to you');
+  });
+
+  it('names partly refunded bookings and calls the figures an estimate', () => {
+    const line = processingCostLine({
+      count: 2,
+      totals: [{ currency: 'INR', amountMinor: 472 }],
+      estimated: true,
+      partlyRefunded: 1,
+    })!;
+    expect(line).toContain('1 of these bookings was already partly refunded');
+    expect(line).toContain('These figures are an estimate');
+  });
+
   it('says nothing when nothing is charged, or the API is too old to say', () => {
     expect(processingCostLine({ count: 0, totals: [], estimated: false })).toBeNull();
     expect(processingCostLine(undefined)).toBeNull();

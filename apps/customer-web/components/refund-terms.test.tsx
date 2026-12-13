@@ -84,4 +84,17 @@ describe('RefundTerms says what comes back by who cancels (owner policy 2026-12-
     expect(text).not.toContain('If you cancel:');
     expect(text).toContain('If the organizer cancels: you get everything back');
   });
+
+  it('when the organizer pays the fees, never says the buyer loses fees', () => {
+    const text = render({
+      refundsEnabled: true,
+      refundCutoffHours: 0,
+      startsAt: '2026-12-21T18:00:00Z',
+      buyerPaysFees: false,
+      now: NOW,
+    });
+    expect(text).not.toContain('fees are kept');
+    expect(text).toContain('You were not charged any fees on this booking.');
+    expect(text).toContain('If the organizer cancels: you get everything you paid back');
+  });
 });

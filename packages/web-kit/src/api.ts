@@ -6424,14 +6424,18 @@ export interface EventCancelPreview {
 }
 /**
  * The payment processing fee the provider keeps on each paid online booking a cancellation
- * refunds in full, which the organizer who cancels pays. `estimated`: some figures are the payment
- * fee the buyer was charged because the provider's own fee is not recorded yet; the provider's
- * figure is what is finally charged.
+ * refunds, which the organizer who cancels pays in every fee mode. `estimated`: some figures are
+ * the payment fee the buyer was charged because the provider's own fee is not recorded yet, or a
+ * booking was already partly refunded; the provider's figure is what is finally charged.
  */
 export interface ProcessingCostPreview {
   count: number;
   totals: CurrencyTotal[];
   estimated: boolean;
+  /** The organizer's own platform fee on those bookings, handed back on their cancellation. */
+  organizerFeesBack?: CurrencyTotal[];
+  /** Of `count`, bookings already partly refunded (their figures are estimates). */
+  partlyRefunded?: number;
 }
 /** A cancelled cash booking: the money to hand back at the counter, or handed back. */
 export interface CashReturnRow {
@@ -10092,6 +10096,10 @@ export interface ReportSalesFigures {
   /** The part of the two fees above that organizers paid (absorb or shared fee mode). */
   organizerFeeMinor: number;
   ticketRefundsMinor: number;
+  /** Of `ticketRefundsMinor`, the processing cost organizers bear on their own cancellations. */
+  cancellationProcessingMinor?: number;
+  /** The organizer fee handed back on organizer cancellations (already off `ticketRefundsMinor`). */
+  organizerFeeReturnedMinor?: number;
   feesGivenBackMinor: number;
   taxGivenBackMinor: number;
   /** Everything returned to buyers. */
@@ -10193,7 +10201,8 @@ export interface RefundReport {
   /** One block per currency, the currency of the bookings the refunds returned money from. */
   byCurrency: {
     currency: string;
-    totals: { count: number; amountMinor: number };
+    /** `cancellationProcessingMinor`: processing cost organizers bear on their own cancellations (not returned to buyers). */
+    totals: { count: number; amountMinor: number; cancellationProcessingMinor?: number };
     byStatus: { status: string; count: number; amountMinor: number }[];
     byDay: { day: string; count: number; amountMinor: number }[];
   }[];

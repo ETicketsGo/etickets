@@ -535,6 +535,40 @@ export class RefundsService {
         ? Math.max(0, amountMinor - tax.addedMinor - ticketsMinor)
         : 0;
 
+      /*
+        The organizer's OWN fee on these tickets goes back to them on a cancellation.
+
+        In ORGANIZER_PAYS and SHARED the organizer paid (part of) the platform fee out of their
+        ticket money (`organizerFeeMinor`). When they cancel, the platform gives up its fee whoever
+        was paying it, so the organizer is not left down that fee as well as the processing cost.
+        It rides on the refund and comes off their share (`organizerShareOfRefund`), so the payout,
+        allocations and reports take it from one rule.
+
+        Pro-rata by ticket value and worked out CUMULATIVELY over the booking's cancellation
+        refunds: the running total owed so far minus what earlier cancellation refunds already
+        returned. Partial refunds therefore add up to the fee exactly, never twice and never a
+        rounding unit over. A buyer's own earlier refund keeps its fee (policy), so its tickets
+        do not count here.
+      */
+      let organizerFeeReturnedMinor = 0;
+      if (cancellation && booking.organizerFeeMinor > 0 && bookingTicketsMinor > 0) {
+        const priorCancelled = priorRefunds.filter((r) => r.cancelledByOrganizer);
+        const priorCancelledTicketsMinor = priorCancelled.reduce(
+          (s, r) => s + r.ticketIds.reduce((t, id) => t + (netByTicket.get(id) ?? 0), 0),
+          0,
+        );
+        const priorReturned = priorCancelled.reduce((s, r) => s + r.organizerFeeReturnedMinor, 0);
+        const owedSoFar = Math.round(
+          (booking.organizerFeeMinor *
+            Math.min(bookingTicketsMinor, priorCancelledTicketsMinor + ticketsMinor)) /
+            bookingTicketsMinor,
+        );
+        organizerFeeReturnedMinor = Math.max(
+          0,
+          Math.min(booking.organizerFeeMinor - priorReturned, owedSoFar - priorReturned),
+        );
+      }
+
       // Never let cumulative refunds exceed what was paid.
       if (priorAmount + amountMinor > booking.totalMinor) {
         throw new AppException(
@@ -564,6 +598,7 @@ export class RefundsService {
             refund completes (`CancellationCostService`). A buyer's own refund never carries it.
           */
           cancelledByOrganizer: cancellation,
+          organizerFeeReturnedMinor,
           reason: input.reason,
           status: RefundStatus.REQUESTED,
           ticketIds: targetTickets.map((t) => t.id),

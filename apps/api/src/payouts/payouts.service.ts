@@ -819,7 +819,7 @@ export class PayoutsService {
       },
     ];
 
-    const [paid, refunds] = await Promise.all([
+    const [paid, refunds, chargedCosts] = await Promise.all([
       /*
         Read booking by booking, NOT as a database aggregate.
 
@@ -866,27 +866,9 @@ export class PayoutsService {
           booking: {
             paymentMethod: 'ONLINE',
             ...eventIdFilter(eventId, transferredEventIds),
+            event: eventFilter,
           },
-          AND: [
-            { OR: refundWindows },
-            {
-              OR: [
-                { booking: { event: eventFilter } },
-                /*
-                  A CANCELLED event is never payable, so its refunds never settled - correctly:
-                  its revenue never settled either. The one thing it does owe is the payment
-                  processing cost of an organizer cancellation (`CancellationProcessingCost`),
-                  which is charged whether or not the event ever pays out. So its refunds that
-                  carry a CHARGED cost come in too; below, only that cost is taken from a booking
-                  whose revenue the organizer never received.
-                */
-                {
-                  booking: { event: { status: EventStatus.CANCELLED } },
-                  processingCost: { status: 'CHARGED' },
-                },
-              ],
-            },
-          ],
+          OR: refundWindows,
           ...(eventSettled.length > 0
             ? {
                 NOT: eventSettled.map((s) => ({
@@ -908,6 +890,7 @@ export class PayoutsService {
           here and wrong everywhere the platform adds tax on top.
         */
         select: {
+          id: true,
           amountMinor: true,
           taxAddedMinor: true,
           /*
@@ -928,6 +911,30 @@ export class PayoutsService {
             `confirmedAt` - so this booking may legitimately be absent from `paid` above, and is
             then allocated as a pure clawback.
           */
+          booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
+        },
+      }),
+      /*
+        Every CHARGED organizer-cancellation processing cost of this organization, whatever its
+        refund's date or its event's state. The refund query above misses two kinds, and the cost
+        is owed for both:
+        - a CANCELLED event is never payable, so its refunds never settle (rightly: its revenue
+          never did either), but the cost of the organizer's own cancellation is still theirs;
+        - a cost charged AFTER a payout already took its refund, when that payout was a legacy
+          one whose cursor (`settledUntil` / `eventSettled`) now hides the refund for good.
+        Below, any of these whose refund is not in `refunds` is added to its booking on its own.
+        Taken once: the ledger's deductions for the booking are subtracted as for any refund.
+      */
+      client.cancellationProcessingCost.findMany({
+        where: {
+          organizationId,
+          status: 'CHARGED',
+          refund: { status: RefundStatus.COMPLETED, updatedAt: { lte: until } },
+          booking: { paymentMethod: 'ONLINE', ...eventIdFilter(eventId, transferredEventIds) },
+        },
+        select: {
+          refundId: true,
+          amountMinor: true,
           booking: { select: { id: true, eventId: true, currency: true, confirmedAt: true } },
         },
       }),
@@ -1013,6 +1020,26 @@ export class PayoutsService {
         currency: row.booking.currency,
         paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(row.booking),
       });
+    }
+    /*
+      Costs whose refund the query above did not return (a cancelled event, or a legacy cursor
+      that already passed the refund): the cost alone is added to the booking's deduction.
+    */
+    const refundsRead = new Set(refunds.map((r) => r.id));
+    for (const cost of chargedCosts) {
+      if (refundsRead.has(cost.refundId)) continue;
+      const amount = Math.max(0, cost.amountMinor ?? 0);
+      if (amount === 0) continue;
+      const id = cost.booking.id;
+      refundShareBy.set(id, (refundShareBy.get(id) ?? 0) + amount);
+      costShareBy.set(id, (costShareBy.get(id) ?? 0) + amount);
+      if (!where.has(id)) {
+        where.set(id, {
+          eventId: cost.booking.eventId,
+          currency: cost.booking.currency,
+          paidBefore: ledger.revenuePaid.has(id) || coveredByLegacy(cost.booking),
+        });
+      }
     }
     for (const id of disputes.lost.keys()) {
       if (where.has(id)) continue;

@@ -60,7 +60,12 @@ export type OpsAlertKind =
   /** Every backup problem previously alerted has cleared. */
   | 'BACKUP_RECOVERED'
   /** This environment's Redis holds keys under another environment's namespace. */
-  | 'REDIS_FOREIGN_NAMESPACE';
+  | 'REDIS_FOREIGN_NAMESPACE'
+  /**
+   * An organizer-cancellation processing cost has waited for the provider's actual fee for more
+   * than a day. The booking is held out of payouts until a person enters the fee or waives it.
+   */
+  | 'CANCELLATION_COST_PENDING';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;

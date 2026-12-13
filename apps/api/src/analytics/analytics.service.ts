@@ -359,7 +359,8 @@ export class AnalyticsService {
    * `OrganizerCurrencyRevenue`.
    *
    * The refund share is `organizerShareOfRefund` written in SQL: the refund less tax added on top
-   * and the platform fees it returned, never below zero, row by row - the same clamp, so the two
+   * and the platform fees it returned (and the organizer's own fee handed back on a cancellation),
+   * never below zero, row by row - the same clamp, so the two
    * cannot round differently - plus, as its own column, the organizer's processing cost on a
    * cancellation (a CHARGED `CancellationProcessingCost`), which that function adds after the clamp. Cash given back is the ticket price of cancelled cash bookings whose
    * money was handed back; one still owed back is still with the organizer and stays in net.
@@ -377,8 +378,8 @@ export class AnalyticsService {
              SUM(x.processing)::bigint AS processing
       FROM (
         SELECT b."currency" AS currency,
-               GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") AS sales,
-               r."amountMinor" - GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor") AS outside,
+               GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor" - r."organizerFeeReturnedMinor") AS sales,
+               r."amountMinor" - GREATEST(0, r."amountMinor" - r."taxAddedMinor" - r."platformFeeRefundedMinor" - r."organizerFeeReturnedMinor") AS outside,
                0 AS cashback,
                GREATEST(0, COALESCE(c."amountMinor", 0)) AS processing
         FROM "Refund" r
