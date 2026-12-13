@@ -82,6 +82,8 @@ async function reportRow(bookings: Booking[], refunds: Refund[], currency = 'INR
     $queryRaw: jest.fn((strings: TemplateStringsArray) =>
       Promise.resolve(strings.join('?').includes('FROM "Refund"') ? refundRows : sales),
     ),
+    dispute: { findMany: jest.fn().mockResolvedValue([]) },
+    booking: { findMany: jest.fn().mockResolvedValue([]) },
     organization: {
       findMany: jest
         .fn()

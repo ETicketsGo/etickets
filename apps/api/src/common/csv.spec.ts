@@ -29,6 +29,22 @@ describe('csv', () => {
     expect(csvCell(3)).toBe('"3"');
   });
 
+  /*
+    A negative AMOUNT is a number, not a formula. Guarding it wrote '-24900, which a spreadsheet
+    reads as text and leaves out of SUM: a clawback vanished from the column total.
+  */
+  it('writes negative and decimal numbers as plain numbers, unguarded', () => {
+    expect(csvCell(-24900)).toBe('"-24900"');
+    expect(csvCell(-0.5)).toBe('"-0.5"');
+    expect(toCsv(['netMinor'], [[-24900], [100]])).toBe('"netMinor"\r\n"-24900"\r\n"100"');
+  });
+
+  it('still guards text that only looks like a negative number, and non-finite numbers', () => {
+    expect(csvCell('-24900')).toBe(`"'-24900"`);
+    expect(csvCell('-1+1')).toBe(`"'-1+1"`);
+    expect(csvCell(-Infinity)).toBe(`"'-Infinity"`);
+  });
+
   it('guards a formula that hides behind a quote once the quote is escaped', () => {
     // The guard runs on the raw value, so the quote doubling cannot move the lead character.
     expect(csvCell('=" "')).toBe(`"'="" """`);

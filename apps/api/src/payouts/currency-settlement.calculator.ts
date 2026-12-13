@@ -163,6 +163,26 @@ export function organizerShareOfRefund(row: SettlementRefundRow): number {
 }
 
 /**
+ * What a lost chargeback takes from the organizer for one booking.
+ *
+ * The provider took the disputed amount back from the platform, so it comes off the organizer's
+ * proceeds for that booking - but never more than is left of the sale after its refunds: the
+ * organizer cannot lose more than the booking earned them, and a refund already given back is not
+ * taken twice. `saleNetMinor` is the sale before deductions (ticket - discount - organizer fee),
+ * `refundShareMinor` the booking's `organizerShareOfRefund` total, `lostMinor` its LOST disputes.
+ *
+ * Exported so the payout ledger and the reports take the SAME amount: a second copy of this clamp
+ * would let a report and a payout disagree on any organizer with a lost dispute.
+ */
+export function organizerShareOfLostDispute(
+  saleNetMinor: number,
+  refundShareMinor: number,
+  lostMinor: number,
+): number {
+  return Math.min(Math.max(0, saleNetMinor - refundShareMinor), lostMinor);
+}
+
+/**
  * One currency's settlement per currency present, sorted by currency code.
  *
  * `net = gross − discount − organizerFee − refund`.

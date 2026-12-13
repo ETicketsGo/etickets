@@ -66,6 +66,7 @@ class FundsRefreshNeeded extends Error {
 import { HOLDS_BOOKING_WHERE } from '../refunds/cancellation-cost-rules';
 import {
   calculateCurrencySettlement,
+  organizerShareOfLostDispute,
   organizerShareOfRefund,
   organizerCostOf,
   REFUND_ORGANIZER_COST_SELECT,
@@ -1086,7 +1087,11 @@ export class PayoutsService {
         ? now.subtotalMinor - now.discountMinor - now.organizerFeeMinor
         : (before?.paidNetMinor ?? 0) + (before?.deductedMinor ?? 0);
       const refundShare = revenueSettles ? (refundShareBy.get(id) ?? 0) : costShare;
-      const lostShare = Math.min(Math.max(0, saleNet - refundShare), disputes.lost.get(id) ?? 0);
+      const lostShare = organizerShareOfLostDispute(
+        saleNet,
+        refundShare,
+        disputes.lost.get(id) ?? 0,
+      );
       const outstanding = refundShare + lostShare - (before?.deductedMinor ?? 0);
       /*
         Nothing more to take. The one negative figure let through is on a booking whose

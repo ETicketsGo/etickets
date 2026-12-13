@@ -10164,6 +10164,8 @@ export interface ReportSalesFigures {
   taxGivenBackMinor: number;
   /** Everything returned to buyers. */
   refundedToBuyersMinor: number;
+  /** Lost chargebacks on the sales in the range, as the payout ledger deducts them. */
+  lostChargebacksMinor: number;
   netMinor: number;
   /** Online bookings. */
   bookings: number;
@@ -10320,6 +10322,8 @@ export interface TaxReport {
     /** Bookings confirmed in the range, before refunds. */
     taxableBaseMinor: number;
     grossMinor: number;
+    /** The part of `grossMinor` taken in cash at the counter or venue. */
+    cashSalesMinor: number;
     bookingFeesMinor: number;
     paymentFeesMinor: number;
   }[];
@@ -10331,12 +10335,24 @@ export interface TopExperienceRow {
   title: string;
   experienceType: string;
   movieTitle: string | null;
+  /** Every booking confirmed in the range, before refunds, however it was paid. */
   bookings: number;
-  grossMinor: number;
+  onlineBookings: number;
+  venueBookings: number;
+  /** Ticket value of online sales: settled in payouts. */
+  onlineSalesMinor: number;
+  /**
+   * Ticket value (before coupons, like onlineSalesMinor) of sales paid at the venue: stays with
+   * the organizer, never paid out. Not By market's cashCollectedMinor, which is the full amount
+   * collected incl. fees and tax.
+   */
+  venueSalesMinor: number;
 }
 export interface TopExperiencesReport {
   from: string;
   to: string;
+  /** What the ranking counts and what it is not (a money report). Shown above the table. */
+  note: string;
   experiences: TopExperienceRow[];
 }
 export interface GrowthReport {

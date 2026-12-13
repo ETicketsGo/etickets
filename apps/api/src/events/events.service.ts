@@ -55,6 +55,7 @@ import { independenceFailure } from '../payouts/payout-account-safety';
 import type { RequestUser } from '../common/decorators';
 import { isUniqueViolation } from './request-key';
 import { EventModerationService, type ReviewKind } from './moderation/event-moderation.service';
+import { reviewFacts } from './moderation/review-facts';
 import {
   EVENT_IMAGE_URL_SELECT,
   coverImagePath,
@@ -313,6 +314,7 @@ export class EventsService {
     } catch {
       // Without the round the key is still per revision: at worst a notice is deduplicated.
     }
+    const facts = await this.reviewFactsFor(input.eventId);
     await this.audience.notifyAdmins(
       NotificationType.EVENT_SUBMITTED,
       {
@@ -322,10 +324,39 @@ export class EventsService {
         organizationName: input.organizationName,
         submittedByUserId: input.submittedByUserId,
         ...(details ?? { reviewKind: input.kind, previousStatus: input.previousStatus }),
+        ...facts,
         ...this.reviewLinks(input.eventId, input.organizationId),
       },
       { intentKey: `event-review:${input.eventId}:${input.revision}:${round}` },
     );
+  }
+
+  /**
+   * When, where and how much, for the reviewers' email. Best effort: a failed read sends the
+   * notice without the extra rows rather than not sending it.
+   */
+  private async reviewFactsFor(eventId: string): Promise<Record<string, unknown>> {
+    try {
+      const event = await this.prisma.event.findUnique({
+        where: { id: eventId },
+        select: {
+          isFree: true,
+          venue: { select: { name: true, city: true, country: true, timezone: true } },
+          sessions: {
+            select: {
+              startsAt: true,
+              endsAt: true,
+              status: true,
+              screen: { select: SHOW_ZONE_SCREEN_SELECT },
+              ticketTypes: { select: { priceMinor: true, currency: true, status: true } },
+            },
+          },
+        },
+      });
+      return event ? reviewFacts(event) : {};
+    } catch {
+      return {};
+    }
   }
 
   /**
