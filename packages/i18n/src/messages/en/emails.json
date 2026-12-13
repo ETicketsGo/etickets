@@ -546,6 +546,14 @@
       "BANK_TRANSFER": "bank transfer"
     }
   },
+  "review": {
+    "when": "{count, plural, one {When} other {Dates}}",
+    "moreDates": "and {count, plural, one {# more date} other {# more dates}}, from {first} to {last}",
+    "venue": "Venue",
+    "tickets": "Tickets",
+    "free": "Free",
+    "range": "{lo} to {hi}"
+  },
   "changes": {
     "none": "None",
     "longText": "{count} characters: \"{excerpt}\"",
@@ -569,7 +577,7 @@
     },
     "labels": {
       "status": "Status",
-      "submittedAt": "Sent",
+      "submittedAt": "Submitted",
       "changeCount": "Changes",
       "more": "More",
       "changedFields": "Changed"
