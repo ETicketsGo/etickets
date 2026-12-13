@@ -96,8 +96,9 @@ describe('second-factor material never reaches the error log', () => {
       totpSecret: 'JBSWY3DPEHPK3PXP',
       otpauthUri: 'otpauth://totp/ETicketsGo:a?secret=JBSWY3DPEHPK3PXP',
       challengeToken: 'challenge-0000',
+      qrSvg: '<svg>qr-secret-0000</svg>',
     });
-    expect(line).not.toMatch(/abcd-efgh|ijkl-mnop|JBSWY3DPEHPK3PXP|challenge-0000/);
+    expect(line).not.toMatch(/abcd-efgh|ijkl-mnop|JBSWY3DPEHPK3PXP|challenge-0000|qr-secret-0000/);
     expect(line).toContain('MFA_INVALID_CODE');
   });
 });

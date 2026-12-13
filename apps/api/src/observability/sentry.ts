@@ -46,7 +46,7 @@ const SCRUBBED_HEADERS = new Set([
   field is replaced whatever its value. Ids (cuid), amounts and statuses survive.
 */
 const SENSITIVE_KEY =
-  /pass(word|code)?|otp|recovery|secret|token|authori[sz]ation|cookie|card|cvv|cvc|\bpan\b|aadhaa?r|upi|vpa|phone|mobile|msisdn|e-?mail|account_?(number|no)|ifsc|iban|signature|api_?key|private/i;
+  /pass(word|code)?|otp|recovery|qr_?svg|secret|token|authori[sz]ation|cookie|card|cvv|cvc|\bpan\b|aadhaa?r|upi|vpa|phone|mobile|msisdn|e-?mail|account_?(number|no)|ifsc|iban|signature|api_?key|private/i;
 
 const TEXT_RULES: Array<[RegExp, string]> = [
   [/\bBearer\s+[\w.~+/-]+=*/gi, 'Bearer [token]'],
