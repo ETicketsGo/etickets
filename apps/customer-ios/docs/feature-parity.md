@@ -41,7 +41,7 @@ Legend:
 | 12 | Receipts / tax invoice | ✅ `W/account/receipts` | ❌ | ✅ **(new)** per booking, Quick Look (print/share) | API `GET /receipts/booking/:id`, `GET /receipts/:id/html`. I/Features/Bookings/ReceiptPreview.swift |
 | 13 | Booking history | ✅ | ✅ | ✅ | I/Features/Bookings/BookingsView.swift |
 | 14 | Tickets, QR, offline | ✅ (+ Wallet, print) | 🟡 QR plus offline, no Wallet | 🟡 QR plus offline, no Wallet | I/Features/Tickets/MyTicketsView.swift, I/Core/Data/OfflineTicketStore.swift |
-| 15 | Ticket transfer / assign attendee | ✅ | ❌ (notice only) | ❌ (notice only) | W/account/bookings/[bookingId]/tickets, `components/assign-attendee-dialog.tsx` |
+| 15 | Ticket transfer / assign attendee | ✅ | ❌ (notice only) | ✅ **(new)** invite by email, assign directly, transfer link, pending links with revoke, claim a received invite or transfer | W/account/bookings/[bookingId]/tickets, `components/assign-attendee-dialog.tsx`, `components/share-dialog.tsx`, W/invite/[token], W/share/[token] · I/Features/Tickets/TicketTransferViews.swift (`SendTicketSheet`, `ClaimTicketView`), I/Core/Transfer/TicketTransfer.swift (endpoints, `TicketTransferRules`). API: POST `/tickets/:id/attendee`, `/tickets/:id/invite`, `/tickets/:id/share`, GET `/tickets/:id/shares`, POST `/shares/:id/revoke`, `/public/share/:token`, `/attendee-invites/:token/accept`, `/decline`. Writes follow `bookingWritesPermitted`. A received link opens the app only via the paste sheet or a link handed to it: the website's apple-app-site-association does not list /invite or /share yet |
 | 16 | Refunds / cancellation | ✅ | ✅ | ✅ | I/Features/Bookings/BookingsView.swift `RefundSection`, `RefundRequestSheet` |
 | 17 | Profile edit | ✅ name, phone (OTP) | ❌ | 🟡 name, country (no phone) | I/Features/Profile/ProfileView.swift `EditProfileView` |
 | 18 | Notification preferences | ✅ | ✅ | ❌ | **Push groundwork is another agent's work.** The placeholder "Soon" row was removed (App Review 2.1) |
@@ -55,7 +55,7 @@ Legend:
 | 26 | Guest checkout / claim | ✅ | ❌ | ❌ | W/booking/find, `components/guest-buyer.tsx` |
 | 27 | Online events | 🟡 "Online" label | 🟡 "Online" label | ✅ label, plus App Store gating | iOS doesn't sell paid online tickets (docs/app-store-payments.md). No platform has a join link |
 | 28 | Reviews and ratings | ✅ | ❌ | ❌ | W/events/[slug]/event-page.tsx:178 |
-| 29 | Add to calendar | ✅ | ❌ | ❌ | Confirmation and ticket pages on the web |
+| 29 | Add to calendar | ✅ | ❌ | ✅ **(new)** system event editor (EventKitUI) on the confirmation, booking and ticket screens | Web: `.ics` from web-kit `buildIcsDataUrl` (confirmation and ticket pages). I/Features/Calendar/AddToCalendar.swift (`CalendarEntry`, `CalendarEventEditor`): venue time zone, session end or start + 2 h as on the web, venue, event-page URL, the web's note. No calendar permission is requested (iOS 17+ editor runs out of process); `NSCalendarsWriteOnlyAccessUsageDescription` is in Info.plist |
 | 30 | Push notifications | ✅ (web push) | ✅ | ❌ | Another agent's work |
 | 31 | Language switch | ✅ en, fr-CA | ❌ | ❌ | `components/language-switcher.tsx` |
 
