@@ -102,6 +102,64 @@ final class DesignTourUITests: XCTestCase {
         snap("27-home-large-text")
         _ = signIn
     }
+
+    /// Saved events, following, the organizer profile and the event gallery (MOCK, offline).
+    func testSavedFollowingAndGallery() {
+        let app = launch(["-ETGResetSession", "-ETGMockSignedIn", "-ETGEvent", "monsoon-jazz-nights-hyderabad"])
+        let gallery = app.descendants(matching: .any)["event.gallery"].firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: 20))
+        sleep(1)
+        snap("30-event-gallery")
+        gallery.swipeLeft()
+        sleep(1)
+        snap("31-event-gallery-second")
+        gallery.tap()
+        XCTAssertTrue(app.buttons["gallery.close"].waitForExistence(timeout: 5))
+        sleep(1)
+        snap("32-photo-viewer")
+        app.buttons["gallery.close"].tap()
+
+        let heart = app.buttons["event.save"]
+        XCTAssertTrue(heart.waitForExistence(timeout: 5))
+        heart.tap()
+        XCTAssertTrue(app.buttons["Remove Monsoon Jazz Nights from saved events"].waitForExistence(timeout: 5))
+        snap("33-event-saved")
+
+        let follow = app.buttons["organizer.follow"]
+        for _ in 0..<6 where !(follow.exists && follow.isHittable) { app.swipeUp() }
+        XCTAssertTrue(follow.isHittable)
+        snap("34-event-organizer")
+        follow.tap()
+        XCTAssertTrue(app.buttons["Following Riverside Live"].waitForExistence(timeout: 5))
+        snap("35-event-organizer-following")
+
+        app.buttons["event.organizer"].tap()
+        XCTAssertTrue(app.staticTexts["organizer.about"].waitForExistence(timeout: 10))
+        sleep(1)
+        snap("36-organizer-profile")
+        app.swipeUp()
+        snap("37-organizer-events")
+
+        app.tabBars.buttons["Account"].tap()
+        XCTAssertTrue(app.buttons["profile.saved"].waitForExistence(timeout: 5))
+        snap("38-account-lists")
+        app.buttons["profile.saved"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Monsoon Jazz Nights'")).firstMatch.waitForExistence(timeout: 10))
+        snap("39-saved-events")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["profile.following"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Riverside Live'")).firstMatch.waitForExistence(timeout: 10))
+        snap("40-following")
+
+        // A guest can save (kept on the phone) but is asked to sign in to follow.
+        let guest = launch(["-ETGResetSession", "-ETGEvent", "monsoon-jazz-nights-hyderabad"])
+        let guestFollow = guest.buttons["organizer.follow"]
+        XCTAssertTrue(guest.buttons["event.save"].waitForExistence(timeout: 20))
+        for _ in 0..<6 where !(guestFollow.exists && guestFollow.isHittable) { guest.swipeUp() }
+        guestFollow.tap()
+        sleep(2)
+        snap("41-follow-asks-to-sign-in")
+    }
 }
 
 private extension XCUIElementQuery {
