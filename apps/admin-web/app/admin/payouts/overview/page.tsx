@@ -85,7 +85,7 @@ function CurrencyBlock({ c }: { c: Cur }) {
     c.currency,
   );
   const m = (minor: number) => money(minor, c.currency, undefined, digits);
-  const platformFees = c.buyerFeesMinor + c.organizerFeesMinor;
+  const feesCharged = c.buyerFeesMinor + c.organizerFeesMinor;
   return (
     <section
       aria-label={`${c.currency} finances`}
@@ -120,11 +120,26 @@ function CurrencyBlock({ c }: { c: Cur }) {
           ]}
         />
         <MoneySection
-          title="What the platform keeps"
+          title="Fees and provider cost"
           lines={[
             { label: 'Fees paid by buyers', value: m(c.buyerFeesMinor) },
             { label: 'Fees paid by organizers', value: m(c.organizerFeesMinor) },
-            { label: 'Platform fees', value: m(platformFees), strong: true },
+            /*
+              The two fees together are "fees charged", not platform fees: payment processing is
+              the provider's charge, passed through, and never platform income. Split when the
+              API sends the two parts.
+            */
+            { label: 'Fees charged', value: m(feesCharged), strong: true },
+            ...(c.bookingFeesMinor !== undefined && c.paymentFeesMinor !== undefined
+              ? [
+                  { label: 'Booking fees (ETicketsGo)', value: m(c.bookingFeesMinor) },
+                  {
+                    label: 'Payment processing',
+                    value: m(c.paymentFeesMinor),
+                    note: 'Charged by Razorpay or Stripe and passed through. Not platform income.',
+                  },
+                ]
+              : []),
             {
               label: 'Payment provider cost',
               value: m(c.providerCostMinor),
