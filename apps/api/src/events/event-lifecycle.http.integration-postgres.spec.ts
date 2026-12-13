@@ -415,8 +415,19 @@ describe('integration-real-postgres: event lifecycle notices, archive and histor
 
   maybe('an admin deleting from the console archives too, without paging the admins', async () => {
     const ev = await makeEvent('Duplicate Listing');
+    // Staff confirm with the exact name and a reason; without either nothing happens.
+    const title = `Duplicate Listing ${suffix}`;
+    for (const body of [
+      { reason: 'Duplicate of another listing' },
+      { reason: 'Duplicate of another listing', confirmTitle: 'Duplicate Listing' },
+      { reason: 'dup', confirmTitle: title },
+    ]) {
+      expect((await http('DELETE', `/events/${ev.id}`, tokens.super, body)).status).toBe(400);
+    }
+    expect((await db!.event.findUnique({ where: { id: ev.id } }))?.status).toBe('PUBLISHED');
     const r = await http('DELETE', `/events/${ev.id}`, tokens.super, {
       reason: 'Duplicate of another listing',
+      confirmTitle: title,
     });
     expect(r.status).toBe(200);
     expect(r.json.outcome).toBe('ARCHIVED');

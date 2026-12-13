@@ -2447,10 +2447,14 @@ export const api = {
      * reviewer has seen is archived with `reason` (`outcome` says which). Refused (409) with the
      * reason when it has bookings.
      */
-    remove: (id: string, reason?: string) =>
+    remove: (id: string, reason?: string, confirmTitle?: string) =>
       request<EventRemoveResult>(`/events/${id}`, {
         method: 'DELETE',
-        body: JSON.stringify(reason?.trim() ? { reason: reason.trim() } : {}),
+        body: JSON.stringify({
+          ...(reason?.trim() ? { reason: reason.trim() } : {}),
+          // Platform staff only: the event's exact name, as the admin console asks for it.
+          ...(confirmTitle !== undefined ? { confirmTitle } : {}),
+        }),
       }),
     /**
      * Add one image after the event's existing ones (the first image is the cover). JPG, PNG or

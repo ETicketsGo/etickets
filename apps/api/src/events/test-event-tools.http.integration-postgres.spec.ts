@@ -318,6 +318,8 @@ describe('integration-real-postgres: super admin test-event archive and delete',
         },
       });
       await db.payoutAllocation.deleteMany({ where: { eventId: { in: eventIds } } });
+      await db.offlineDrillRun.deleteMany({ where: { organizationId: orgId } });
+      await db.offlineAlertAck.deleteMany({ where: { organizationId: orgId } });
       await db.payout.deleteMany({ where: { organizationId: orgId } });
       await db.settlement.deleteMany({ where: { organizationId: orgId } });
       await db.receipt.deleteMany({ where: { organizationId: orgId } });
@@ -494,7 +496,7 @@ describe('integration-real-postgres: super admin test-event archive and delete',
     });
     res = await archive(refunding.id, ok(refunding));
     expect(res.status).toBe(409);
-    expect(res.text).toMatch(/Refunds not finished: 1/);
+    expect(res.text).toMatch(/Refunds not finished \(failed ones included\): 1/);
 
     // A settlement still to be paid.
     const unsettled = await makeEvent('Unsettled', { test: true });
@@ -703,6 +705,76 @@ describe('integration-real-postgres: super admin test-event archive and delete',
     expect(listed(after)).toBe(false);
   });
 
+  maybe('a CANCELLED test event is never archived: its money is owed back to buyers', async () => {
+    const ev = await makeEvent('Cancelled Rehearsal', {
+      status: 'CANCELLED',
+      past: false,
+      test: true,
+    });
+    await db!.eventSession.update({ where: { id: ev.sessionId }, data: { status: 'CANCELLED' } });
+    const b = await book(ev);
+    // Fully refunded and nothing open: still refused, outright.
+    await db!.refund.create({
+      data: {
+        bookingId: b.id,
+        organizationId: orgId,
+        amountMinor: b.totalMinor,
+        status: 'COMPLETED',
+        reason: 'tev',
+      },
+    });
+    await db!.booking.update({ where: { id: b.id }, data: { status: 'REFUNDED' } });
+    const r = await report(ev.id);
+    expect(r.json.canArchive).toBe(false);
+    expect(r.json.archiveBlockers[0]).toMatch(/cancelled/);
+    const res = await archive(ev.id, ok(ev));
+    expect(res.status).toBe(409);
+    expect(res.text).toMatch(/owed back to buyers/);
+    expect((await db!.event.findUnique({ where: { id: ev.id } }))?.status).toBe('CANCELLED');
+  });
+
+  maybe('a FAILED refund or a FAILED payout is still in flight', async () => {
+    const refunding = await makeEvent('Failed Refund', { test: true });
+    const b = await book(refunding);
+    await db!.refund.create({
+      data: {
+        bookingId: b.id,
+        organizationId: orgId,
+        amountMinor: 5_000,
+        status: 'FAILED',
+        reason: 'tev',
+      },
+    });
+    let res = await archive(refunding.id, ok(refunding));
+    expect(res.status).toBe(409);
+    expect(res.text).toMatch(/Refunds not finished \(failed ones included\): 1/);
+
+    const paying = await makeEvent('Failed Payout', { test: true });
+    await book(paying);
+    await db!.payout.create({
+      data: {
+        organizationId: orgId,
+        eventId: paying.id,
+        status: 'FAILED',
+        currency: 'INR',
+        netMinor: 45_000,
+      },
+    });
+    res = await archive(paying.id, ok(paying));
+    expect(res.status).toBe(409);
+    expect(res.text).toMatch(/Payouts not yet paid \(failed ones included\): 1/);
+  });
+
+  maybe(
+    'a retried archive on an archived event that is not a test answers 409, not OK',
+    async () => {
+      const ev = await makeEvent('Organizer Archived', { status: 'ARCHIVED' });
+      const res = await archive(ev.id, ok(ev));
+      expect(res.status).toBe(409);
+      expect(res.text).toMatch(/marked as a test/);
+    },
+  );
+
   // ── Permanent delete ─────────────────────────────────────────────────────────────────
 
   maybe('permanent delete is refused with any dependency at all', async () => {
@@ -738,6 +810,34 @@ describe('integration-real-postgres: super admin test-event archive and delete',
               amountMinor: 100,
               currency: 'usd',
               status: 'WON',
+            },
+          }),
+      ],
+      [
+        'an offline drill run',
+        (ev) =>
+          db!.offlineDrillRun.create({
+            data: {
+              organizationId: orgId,
+              eventId: ev.id,
+              eventSessionId: ev.sessionId,
+              drillKey: 'DEVICE_LOSS',
+              outcome: 'PASS',
+              summary: 'tev',
+            },
+          }),
+      ],
+      [
+        'an offline alert acknowledgement',
+        (ev) =>
+          db!.offlineAlertAck.create({
+            data: {
+              organizationId: orgId,
+              eventSessionId: ev.sessionId,
+              alertKey: 'tev',
+              severityAtAck: 'WARN',
+              reason: 'tev',
+              acknowledgedByUserId: ids.super,
             },
           }),
       ],

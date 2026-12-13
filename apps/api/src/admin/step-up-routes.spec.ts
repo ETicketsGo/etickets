@@ -12,6 +12,7 @@ import { AdminBillingController } from '../billing/billing-admin.controller';
 import { AdminCampaignsController } from '../campaigns/campaigns.controller';
 import { PlatformFeePoliciesController } from './platform-fee-policies.controller';
 import { FeeSchedulesController } from './fee-schedules.controller';
+import { AdminEventsController, EventsController } from '../events/events.controller';
 
 /*
   The staff writes that now also need a fresh second-factor check, beside the ones listed in
@@ -106,6 +107,12 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
   ],
   // Stopping, or releasing, an organizer's campaign: mail going out under the platform's name.
   ['organizer campaigns', AdminCampaignsController, ['pause', 'release']],
+  /*
+    Test events (super admin): marking, archiving and deleting for good. And the Danger zone's
+    delete/archive, which is the organizer's route - the guard asks only staff sessions.
+  */
+  ['test events', AdminEventsController, ['testEventMark', 'testEventArchive', 'testEventDelete']],
+  ['event delete or archive by staff', EventsController, ['remove']],
 ];
 
 /** Reads on the same controllers: a fresh code must NOT be demanded to look. */
@@ -145,6 +152,8 @@ const NOT_STEP_UP: Array<[new (...a: never[]) => unknown, string[]]> = [
   [AdminOrganizationsController, ['list', 'reviewSignals']],
   [AdminBillingController, ['plans', 'searchSubscriptions', 'account', 'metrics', 'creditPacks']],
   [AdminCampaignsController, ['list', 'health']],
+  // Reading what refers to a test event changes nothing.
+  [AdminEventsController, ['testEventReport']],
 ];
 
 /** A verified session whose last check was this long ago. */

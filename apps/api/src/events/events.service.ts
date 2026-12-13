@@ -21,6 +21,7 @@ import {
   effectiveSpaceKind,
   paymentOutcome,
   reachedGatewayOf,
+  TEST_EVENT_REASON_MIN,
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
@@ -38,6 +39,7 @@ import { AppException, ErrorCodes } from '../common/errors';
 import { adminConsoleLink, redirectUrl } from '../common/console-urls';
 import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
 import { removalModes, reviewerHasSeen } from './event-lifecycle';
+import { isStaff } from '../auth/mfa/mfa.service';
 import { assembleAdminTicketing, type PriceRow } from './admin-event-ticketing';
 import { requireCommerceCurrency } from '../common/commerce-currency';
 import { EventSellabilityService } from './event-sellability.service';
@@ -2225,7 +2227,12 @@ export class EventsService {
    *
    * An event that cannot be deleted can still be paused, which stops sales.
    */
-  async remove(user: RequestUser, id: string, reason?: string | null) {
+  async remove(
+    user: RequestUser,
+    id: string,
+    reason?: string | null,
+    confirmTitle?: string | null,
+  ) {
     /*
       The admin console can delete an event nobody bought into - taking down a spam or
       duplicate listing is moderation, so platform staff need EVENT_REVIEW, the capability that
@@ -2235,6 +2242,27 @@ export class EventsService {
       permission: AdminPermission.EVENT_REVIEW,
       operation: 'event.delete',
     });
+    /*
+      Platform staff (the admin console's Danger zone) confirm the way the super admin's test
+      tool does: the event's exact name and a written reason. The route also asks staff for a
+      fresh second factor. Organizers keep their own console's simpler confirmation.
+    */
+    if (isStaff(user.roles)) {
+      if ((confirmTitle ?? '').trim() !== event.title.trim()) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          'Type the event name exactly as it is shown to confirm.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if ((reason ?? '').trim().length < TEST_EVENT_REASON_MIN) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          `Give a reason of at least ${TEST_EVENT_REASON_MIN} characters.`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
     /*
       Already archived: a retried request, or a second tab. Nothing new happens and nobody is
       told twice; the answer is the same as the first time.

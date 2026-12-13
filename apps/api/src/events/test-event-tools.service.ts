@@ -91,6 +91,7 @@ export class TestEventToolsService {
       ...testEventVerdict(counts, {
         testMarked: !!event.testMarkedAt,
         archived: event.status === EventStatus.ARCHIVED,
+        status: event.status,
       }),
       reasonMin: TEST_EVENT_REASON_MIN,
     };
@@ -141,22 +142,32 @@ export class TestEventToolsService {
     const why = this.requireReason(input.reason);
     const first = await this.prisma.event.findUnique({
       where: { id: eventId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, testMarkedAt: true },
     });
     if (!first) throw this.notFound();
-    // A retry, or a second tab: the same answer, nothing written twice.
+    /*
+      A retry, or a second tab: the same answer, nothing written twice. Only for a TEST event:
+      an event archived some other way (an organizer's delete) is not this tool's to answer for.
+    */
     if (first.status === EventStatus.ARCHIVED) {
+      if (!first.testMarkedAt) throw this.notTest();
       return { ok: true, outcome: 'ARCHIVED' as const, eventId, alreadyDone: true };
     }
 
     return this.prisma.$transaction(async (tx) => {
       const event = await this.lockEvent(tx, eventId);
       if (event.status === EventStatus.ARCHIVED) {
+        if (!event.testMarkedAt) throw this.notTest();
         return { ok: true, outcome: 'ARCHIVED' as const, eventId, alreadyDone: true };
       }
       this.requireTestAndName(event, input.confirmTitle);
       const counts = await this.counts(tx, eventId);
-      const verdict = testEventVerdict(counts, { testMarked: true, archived: false });
+      // `status`: a CANCELLED event is refused here (its money is owed back to buyers).
+      const verdict = testEventVerdict(counts, {
+        testMarked: true,
+        archived: false,
+        status: event.status,
+      });
       if (verdict.archiveBlockers.length > 0) {
         throw new AppException(
           ErrorCodes.CONFLICT,
@@ -289,13 +300,7 @@ export class TestEventToolsService {
     event: { title: string; testMarkedAt: Date | null },
     confirmTitle: string,
   ) {
-    if (!event.testMarkedAt) {
-      throw new AppException(
-        ErrorCodes.CONFLICT,
-        'Only an event marked as a test can be archived or deleted here. Mark it as a test first.',
-        HttpStatus.CONFLICT,
-      );
-    }
+    if (!event.testMarkedAt) throw this.notTest();
     if ((confirmTitle ?? '').trim() !== event.title.trim()) {
       throw new AppException(
         ErrorCodes.VALIDATION_FAILED,
@@ -334,6 +339,14 @@ export class TestEventToolsService {
     });
     // Dates as ISO strings, so the audit JSON reads the same everywhere.
     return JSON.parse(JSON.stringify(event)) as Record<string, unknown>;
+  }
+
+  private notTest() {
+    return new AppException(
+      ErrorCodes.CONFLICT,
+      'Only an event marked as a test can be archived or deleted here. Mark it as a test first.',
+      HttpStatus.CONFLICT,
+    );
   }
 
   private notFound() {

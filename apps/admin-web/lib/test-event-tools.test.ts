@@ -16,7 +16,11 @@ describe('test-event tools', () => {
     expect(rows[0]).toMatchObject({ key: 'bookings', count: 2, kind: 'record' });
     expect(rows.find((r) => r.key === 'reviews')?.count).toBe(0);
     const refunds = rows.find((r) => r.key === 'openRefunds');
-    expect(refunds).toMatchObject({ count: 1, kind: 'in-flight', label: 'Refunds not finished' });
+    expect(refunds).toMatchObject({
+      count: 1,
+      kind: 'in-flight',
+      label: 'Refunds not finished (failed ones included)',
+    });
     const kinds = rows.map((r) => r.kind);
     expect(kinds.indexOf('in-flight')).toBeGreaterThan(kinds.lastIndexOf('record'));
   });

@@ -10,6 +10,7 @@ import {
   Button,
   Card,
   Textarea,
+  Input,
   Skeleton,
   PageHeader,
   Dialog,
@@ -27,6 +28,8 @@ import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { EventHistory, useEventHistory } from '@/components/event-history';
 import { EventChangesPanel } from '@/components/event-changes-panel';
 import { TestEventTools } from '@/components/test-event-tools';
+import { confirmReady } from '@/lib/test-event-tools';
+import { TEST_EVENT_REASON_MIN } from '@eticketsgo/shared-types';
 import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
 import { bookingAvailability } from '@/lib/booking-availability';
 import { feeModeWords, statusWords } from '@/lib/words';
@@ -40,6 +43,8 @@ export default function AdminEventDetail() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [archiveReason, setArchiveReason] = useState('');
+  // Staff confirm a delete or archive by typing the event's exact name (the API checks it too).
+  const [typedTitle, setTypedTitle] = useState('');
   /*
     Rejecting and pausing each ask why first. A rejection's note is what the organizer is sent as
     the reason, and an empty one told them "no" and nothing to fix. A pause stopped a live event
@@ -50,13 +55,14 @@ export default function AdminEventDetail() {
   const [pauseReason, setPauseReason] = useState('');
 
   const remove = useMutation({
-    mutationFn: () => api.events.remove(id, archiveReason),
+    mutationFn: () => api.events.remove(id, archiveReason, typedTitle.trim()),
     onSuccess: (r) => {
       if (r?.outcome === 'ARCHIVED') {
         // Still here, archived: the page shows who archived it, when and why.
         toast.push('Archived. Hidden from buyers and from the organizer, kept here.', 'success');
         setConfirmDelete(false);
         setArchiveReason('');
+        setTypedTitle('');
         invalidate();
         qc.invalidateQueries({ queryKey: ['admin', 'event-history', id] });
         return;
@@ -733,7 +739,9 @@ export default function AdminEventDetail() {
             <Button
               variant="danger"
               loading={remove.isPending}
-              disabled={archives && !archiveReason.trim()}
+              disabled={
+                !confirmReady(typedTitle, event.title, archiveReason, TEST_EVENT_REASON_MIN)
+              }
               onClick={() => remove.mutate()}
             >
               {archives ? 'Archive event' : 'Delete permanently'}
@@ -741,29 +749,36 @@ export default function AdminEventDetail() {
           </>
         }
       >
-        {archives ? (
-          <div className="space-y-3">
+        <div className="space-y-3">
+          {archives ? (
             <p className="text-brand-ui text-text-secondary">
               This event has been reviewed, so it is archived rather than removed: nothing can be
               sold, buyers and the organizer no longer see it, and its record and history stay here.
               It is refused if anybody has booked against it - cancel it instead.
             </p>
-            <Textarea
-              label="Why are you archiving it?"
-              rows={3}
-              maxLength={500}
-              value={archiveReason}
-              hint="Recorded in the audit log with your name."
-              onChange={(e) => setArchiveReason(e.target.value)}
-            />
-          </div>
-        ) : (
-          <p className="text-brand-ui text-text-secondary">
-            This draft was never sent for review, so it is removed with its sessions and ticket
-            types. It is refused if anybody has ever booked against it - even a cancelled booking or
-            an expired hold - because those records outlive the event.
-          </p>
-        )}
+          ) : (
+            <p className="text-brand-ui text-text-secondary">
+              This draft was never sent for review, so it is removed with its sessions and ticket
+              types. It is refused if anybody has ever booked against it - even a cancelled booking
+              or an expired hold - because those records outlive the event.
+            </p>
+          )}
+          <Input
+            label="Type the event name to confirm"
+            value={typedTitle}
+            autoComplete="off"
+            hint={event.title}
+            onChange={(e) => setTypedTitle(e.target.value)}
+          />
+          <Textarea
+            label={archives ? 'Why are you archiving it?' : 'Why are you deleting it?'}
+            rows={3}
+            maxLength={500}
+            value={archiveReason}
+            hint={`At least ${TEST_EVENT_REASON_MIN} characters. Recorded in the audit log with your name.`}
+            onChange={(e) => setArchiveReason(e.target.value)}
+          />
+        </div>
       </Dialog>
     </div>
   );

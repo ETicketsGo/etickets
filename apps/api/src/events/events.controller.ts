@@ -250,7 +250,13 @@ export class EventsController {
     approved, published) is archived instead, with the reason given here, and the platform team
     is told. `outcome` says which happened. The body is optional so an older console still works.
   */
+  /*
+    Platform staff deleting or archiving from the admin console also need a fresh second factor,
+    the event's exact name and a reason (see EventsService.remove). The step-up applies to staff
+    sessions only (MfaGuard), so an organizer deleting their own draft is not asked for a code.
+  */
   @Delete(':id')
+  @RequiresRecentMfa()
   @ApiOperation({
     summary:
       'Delete a never-submitted draft with no bookings, or archive an event a reviewer has seen (outcome DELETED or ARCHIVED).',
@@ -261,14 +267,17 @@ export class EventsController {
     @Body(
       new ZodValidationPipe(
         z
-          .object({ reason: z.string().trim().max(500).optional() })
+          .object({
+            reason: z.string().trim().max(500).optional(),
+            confirmTitle: z.string().max(300).optional(),
+          })
           .optional()
           .default({}),
       ),
     )
-    body: { reason?: string },
+    body: { reason?: string; confirmTitle?: string },
   ) {
-    return this.events.remove(user, id, body?.reason);
+    return this.events.remove(user, id, body?.reason, body?.confirmTitle);
   }
 
   /*

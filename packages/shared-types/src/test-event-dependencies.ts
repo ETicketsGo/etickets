@@ -18,8 +18,9 @@
  *
  * ── WHAT STOPS AN ARCHIVE ────────────────────────────────────────────────────────────
  * Archiving is not allowed while money or a sale is in motion: a date still to come with sales
- * live, a payment not finished, a booking hold, a refund not finished, a late capture nobody has
- * decided, an open dispute, a settlement still to be paid, or a payout not yet paid. Each of
+ * live, a payment not finished, a booking hold, a refund not finished or failed, a late capture
+ * nobody has decided, an open dispute, a settlement still to be paid, or a payout not yet paid
+ * or failed - and never for a CANCELLED event, whose money belongs to its buyers. Each of
  * those needs the event visible to the people who finish it.
  *
  * There is no waitlist table in the schema; when one is added it belongs in this list.
@@ -76,20 +77,24 @@ export const TEST_EVENT_COUNT_WORDS: Record<TestEventDependency | TestEventInFli
   disputes: 'Disputes',
   reviews: 'Reviews',
   lateCaptures: 'Late payments',
-  offlineDoorRecords: 'Offline door records',
+  offlineDoorRecords: 'Offline door records (activations, reconciliations, drills, alerts)',
   campaigns: 'Campaigns',
   feePolicies: 'Event fee rules',
   liveSalesShows: 'Dates still to come with sales live',
   pendingPayments: 'Payments not finished',
   heldBookings: 'Bookings waiting for payment',
-  openRefunds: 'Refunds not finished',
+  openRefunds: 'Refunds not finished (failed ones included)',
   undecidedLateCaptures: 'Late payments nobody has settled',
   openDisputes: 'Open disputes',
   unsettledSettlements: 'Settlements still to be paid',
-  unpaidPayouts: 'Payouts not yet paid',
+  unpaidPayouts: 'Payouts not yet paid (failed ones included)',
 };
 
 export type TestEventVerdictCode = 'DELETABLE' | 'ARCHIVE_ONLY';
+
+/** Why a cancelled event is not archived (see `testEventVerdict`). */
+export const CANCELLED_BLOCKER =
+  'The event was cancelled: its money is owed back to buyers, so it cannot be archived';
 
 export interface TestEventVerdict {
   verdict: TestEventVerdictCode;
@@ -108,7 +113,7 @@ export interface TestEventVerdict {
  */
 export function testEventVerdict(
   counts: TestEventCounts,
-  opts: { testMarked: boolean; archived: boolean },
+  opts: { testMarked: boolean; archived: boolean; status?: string },
 ): TestEventVerdict {
   const reasons = TEST_EVENT_DEPENDENCIES.filter((k) => (counts[k] ?? 0) > 0).map(
     (k) => `${TEST_EVENT_COUNT_WORDS[k]}: ${counts[k]}`,
@@ -116,6 +121,12 @@ export function testEventVerdict(
   const archiveBlockers = TEST_EVENT_IN_FLIGHT.filter((k) => (counts[k] ?? 0) > 0).map(
     (k) => `${TEST_EVENT_COUNT_WORDS[k]}: ${counts[k]}`,
   );
+  /*
+    A CANCELLED event is never archived here. The ledger pays out ARCHIVED events as finished
+    (payouts.service), while a cancelled event's money is owed back to its buyers: archiving it
+    would turn refunds into the organizer's payout.
+  */
+  if (opts.status === 'CANCELLED') archiveBlockers.unshift(CANCELLED_BLOCKER);
   const verdict: TestEventVerdictCode = reasons.length === 0 ? 'DELETABLE' : 'ARCHIVE_ONLY';
   return {
     verdict,
@@ -170,7 +181,11 @@ SELECT
   (SELECT COUNT(*) FROM "LateCapture" lc WHERE lc."bookingId" IN (SELECT id FROM b))::int AS "lateCaptures",
   ((SELECT COUNT(*) FROM "OfflineActivation" oa WHERE oa."eventId" = $1)
     + (SELECT COUNT(*) FROM "OfflineReconciliationRecord" orr WHERE orr."eventId" = $1
-        OR orr."eventSessionId" IN (SELECT id FROM s)))::int AS "offlineDoorRecords",
+        OR orr."eventSessionId" IN (SELECT id FROM s))
+    + (SELECT COUNT(*) FROM "OfflineDrillRun" odr WHERE odr."eventId" = $1
+        OR odr."eventSessionId" IN (SELECT id FROM s))
+    + (SELECT COUNT(*) FROM "OfflineAlertAck" oaa
+        WHERE oaa."eventSessionId" IN (SELECT id FROM s)))::int AS "offlineDoorRecords",
   (SELECT COUNT(*) FROM "Campaign" cp WHERE cp."eventId" = $1)::int AS "campaigns",
   (SELECT COUNT(*) FROM "PlatformFeePolicy" fp WHERE fp."eventId" = $1)::int AS "feePolicies",
   (SELECT COUNT(*) FROM s WHERE s.status = 'SCHEDULED' AND s."endsAt" > $2
@@ -179,7 +194,7 @@ SELECT
       AND p.status IN ('REQUIRES_PAYMENT', 'PROCESSING', 'AUTHORIZED'))::int AS "pendingPayments",
   (SELECT COUNT(*) FROM b WHERE b.status = 'PENDING_PAYMENT')::int AS "heldBookings",
   (SELECT COUNT(*) FROM "Refund" r WHERE r."bookingId" IN (SELECT id FROM b)
-      AND r.status IN ('REQUESTED', 'APPROVED', 'PROCESSING'))::int AS "openRefunds",
+      AND r.status IN ('REQUESTED', 'APPROVED', 'PROCESSING', 'FAILED'))::int AS "openRefunds",
   (SELECT COUNT(*) FROM "LateCapture" lc WHERE lc."bookingId" IN (SELECT id FROM b)
       AND lc.state IN ('DETECTED', 'AWAITING_DECISION', 'REFUND_SENDING', 'REFUND_PENDING',
                        'REFUND_FAILED', 'MANUAL_REVIEW'))::int AS "undecidedLateCaptures",
@@ -189,10 +204,10 @@ SELECT
       AND st.status IN ('PENDING', 'HELD', 'ELIGIBLE', 'APPROVED', 'TRANSFER_PROCESSING',
                         'BLOCKED', 'FAILED'))::int AS "unsettledSettlements",
   ((SELECT COUNT(*) FROM "Payout" po WHERE po."eventId" = $1
-      AND po.status IN ('PENDING', 'SCHEDULED'))
+      AND po.status IN ('PENDING', 'SCHEDULED', 'FAILED'))
     + (SELECT COUNT(DISTINCT pa."payoutId") FROM "PayoutAllocation" pa
         JOIN "Payout" po ON po.id = pa."payoutId"
         WHERE (pa."eventId" = $1 OR pa."bookingId" IN (SELECT id FROM b))
-          AND po.status IN ('PENDING', 'SCHEDULED')
+          AND po.status IN ('PENDING', 'SCHEDULED', 'FAILED')
           AND (po."eventId" IS NULL OR po."eventId" <> $1)))::int AS "unpaidPayouts"
 `;
