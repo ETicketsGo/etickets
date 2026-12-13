@@ -219,8 +219,8 @@ export default function AdminEventDetail() {
             Archived{event.archivedAt ? ` on ${timeAtVenue(event.archivedAt, event.venue)}` : ''}
           </p>
           <p className="mt-1 text-text-secondary">
-            Hidden from buyers and from the organizer&apos;s event list. Nothing can be sold. The record
-            and its history stay here.
+            Hidden from buyers and from the organizer&apos;s event list. Nothing can be sold. The
+            record and its history stay here.
           </p>
           {event.archiveReason && (
             <p className="mt-1 break-words text-text-secondary [overflow-wrap:anywhere]">
