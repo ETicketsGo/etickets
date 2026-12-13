@@ -179,57 +179,71 @@ function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2 | 3 | 
  *
  * Every figure is the API's own field for ONE currency. Nothing here is added up in the browser.
  */
+/**
+ * A money figure that stays on one line from tablet width up. At 1440px a four-across row left
+ * "Rs 5,448.54" too narrow and the digits broke across two lines; on a phone the card is the
+ * full width and may still wrap a very large amount rather than overflow it.
+ */
+function Figure({ children }: { children: ReactNode }) {
+  return <span className="sm:whitespace-nowrap">{children}</span>;
+}
+
 function MoneyStats({ currency, f }: { currency: string; f: ReportSalesFigures }) {
   return (
     <div className="space-y-4">
       <StatGrid cols={3}>
         <StatCard
           label="Gross sales"
-          value={money(f.grossMinor, currency)}
+          value={<Figure>{money(f.grossMinor, currency)}</Figure>}
           icon={Ticket}
           tile="blue"
           hint="Online ticket value before coupons, fees not included"
         />
         <StatCard
           label="Ticket refunds"
-          value={money(f.ticketRefundsMinor, currency)}
+          value={<Figure>{money(f.ticketRefundsMinor, currency)}</Figure>}
           icon={Undo2}
           tile="rose"
           hint="Refunds taken out of ticket sales"
         />
         <StatCard
           label="Net sales"
-          value={money(f.netMinor, currency)}
+          value={<Figure>{money(f.netMinor, currency)}</Figure>}
           icon={Wallet}
           tile="teal"
-          hint={`Gross sales less ${money(f.discountMinor, currency)} coupons and ticket refunds`}
+          hint={
+            f.lostChargebacksMinor !== 0
+              ? `Gross sales less ${money(f.discountMinor, currency)} coupons, ticket refunds and ${money(f.lostChargebacksMinor, currency)} lost chargebacks`
+              : `Gross sales less ${money(f.discountMinor, currency)} coupons and ticket refunds`
+          }
         />
       </StatGrid>
-      <StatGrid>
+      {/* Two across, not four: four cards at 1440px were too narrow for the amounts. */}
+      <StatGrid cols={2}>
         <StatCard
           label="Booking fees (ETicketsGo)"
-          value={money(f.bookingFeesMinor, currency)}
+          value={<Figure>{money(f.bookingFeesMinor, currency)}</Figure>}
           icon={Percent}
           tile="purple"
           hint="Charged on online sales"
         />
         <StatCard
           label="Payment processing"
-          value={money(f.paymentFeesMinor, currency)}
+          value={<Figure>{money(f.paymentFeesMinor, currency)}</Figure>}
           icon={Landmark}
           tile="amber"
           hint="Razorpay or Stripe charge, passed through"
         />
         <StatCard
           label="Fees given back"
-          value={money(f.feesGivenBackMinor, currency)}
+          value={<Figure>{money(f.feesGivenBackMinor, currency)}</Figure>}
           icon={Undo2}
           tile="rose"
           hint="Fees returned to buyers on cancellations"
         />
         <StatCard
           label="Added tax given back"
-          value={money(f.taxGivenBackMinor, currency)}
+          value={<Figure>{money(f.taxGivenBackMinor, currency)}</Figure>}
           icon={Receipt}
           tile="rose"
           hint="Tax added on top of the price, returned with refunds"
@@ -240,6 +254,12 @@ function MoneyStats({ currency, f }: { currency: string; f: ReportSalesFigures }
           <li>Organizers paid {money(f.organizerFeeMinor, currency)} of these fees.</li>
         )}
         <li>Total refunded to buyers: {money(f.refundedToBuyersMinor, currency)}.</li>
+        {f.lostChargebacksMinor !== 0 && (
+          <li>
+            Lost chargebacks: {money(f.lostChargebacksMinor, currency)}, taken off net as a payout
+            takes them.
+          </li>
+        )}
         <li>
           Net sales does not take off fees organizers paid. Net to organizer on the By organizer tab
           does, as a payout does.
@@ -565,6 +585,11 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
               after {money(o.organizerFeeMinor, o.currency)} organizer fee
             </p>
           )}
+          {o.lostChargebacksMinor !== 0 && (
+            <p className="text-brand-meta text-text-muted">
+              after {money(o.lostChargebacksMinor, o.currency)} lost chargebacks
+            </p>
+          )}
         </div>
       ),
       sortable: true,
@@ -580,10 +605,10 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
         >
           <p className="mb-4 text-brand-ui text-text-secondary">
             Net to organizer is the payout arithmetic applied to online sales and refunds in this
-            range: gross sales less discounts, the organizer fee and ticket refunds. Fees and added
-            tax a cancellation gave back were never part of gross sales, so they are not taken off.
-            Hold periods, events paid by a provider transfer and events not yet finished are not
-            modelled, so an actual payout can differ.
+            range: gross sales less discounts, the organizer fee, ticket refunds and lost
+            chargebacks. Fees and added tax a cancellation gave back were never part of gross sales,
+            so they are not taken off. Hold periods, events paid by a provider transfer and events
+            not yet finished are not modelled, so an actual payout can differ.
           </p>
           <DataTable
             caption="Sales by organizer"
@@ -1037,6 +1062,11 @@ function TaxSection({ range }: { range: ReportRange }) {
                       value={money(c.grossMinor, c.currency)}
                       icon={Ticket}
                       tile="blue"
+                      hint={
+                        c.cashSalesMinor
+                          ? `Includes ${money(c.cashSalesMinor, c.currency)} collected at the venue in cash, which carries tax too`
+                          : 'Online and cash sales'
+                      }
                     />
                     <StatCard
                       label="Booking fees (ETicketsGo)"
@@ -1088,25 +1118,47 @@ function TopExperiencesSection({ range }: { range: ReportRange }) {
       key: 'bookings',
       header: 'Bookings',
       className: 'tabular-nums',
-      render: (e) => e.bookings.toLocaleString(),
+      render: (e) => (
+        <div className="space-y-0.5">
+          <p>{e.bookings.toLocaleString()}</p>
+          {e.venueBookings > 0 && (
+            <p className="text-brand-meta text-text-muted">
+              {e.onlineBookings.toLocaleString()} online, {e.venueBookings.toLocaleString()} at the
+              venue
+            </p>
+          )}
+        </div>
+      ),
       sortable: true,
       sortValue: (e) => e.bookings,
     },
     // The currency is in the amount, as in Organizer Revenue: rows in two currencies never add.
     {
-      key: 'gross',
+      key: 'online',
       numeric: true,
-      header: 'Gross sales',
+      header: 'Online sales',
       className: 'whitespace-nowrap tabular-nums',
-      render: (e) => <span className="font-semibold">{money(e.grossMinor, e.currency)}</span>,
+      render: (e) => <span className="font-semibold">{money(e.onlineSalesMinor, e.currency)}</span>,
       sortable: true,
-      sortValue: (e) => e.grossMinor,
+      sortValue: (e) => e.onlineSalesMinor,
+    },
+    {
+      key: 'venue',
+      numeric: true,
+      header: 'Sold at the venue',
+      className: 'whitespace-nowrap tabular-nums',
+      render: (e) => money(e.venueSalesMinor, e.currency),
+      sortable: true,
+      sortValue: (e) => e.venueSalesMinor,
     },
   ];
   return (
     <Section query={query} isEmpty={(d) => d.experiences.length === 0}>
       {(d) => (
         <Card title="Top experiences">
+          <p className="mb-4 text-brand-ui text-text-secondary" data-testid="top-experiences-note">
+            {d.note}
+          </p>
           <DataTable
             caption="Top experiences"
             columns={columns}

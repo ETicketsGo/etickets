@@ -24,7 +24,12 @@ function makeService(sales: unknown[], refunds: unknown[]) {
     .mockResolvedValueOnce(sales)
     .mockResolvedValueOnce(refunds)
     .mockResolvedValue([]);
-  const prisma = { $queryRaw } as never;
+  // No lost chargebacks unless a test says so.
+  const prisma = {
+    $queryRaw,
+    dispute: { findMany: jest.fn().mockResolvedValue([]) },
+    booking: { findMany: jest.fn().mockResolvedValue([]) },
+  } as never;
   return new BusinessReportsService(prisma, {} as never, {} as never);
 }
 
@@ -210,11 +215,12 @@ describe('business reports: by market', () => {
     expect(header).toBe(
       '"country","countryCode","currency","configuredMarket","grossMinor","discountMinor",' +
         '"bookingFeesMinor","paymentProcessingMinor","organizerPaidFeesMinor","ticketRefundsMinor",' +
-        '"feesGivenBackMinor","taxGivenBackMinor","refundedToBuyersMinor","netMinor","bookings",' +
+        '"feesGivenBackMinor","taxGivenBackMinor","refundedToBuyersMinor","lostChargebacksMinor",' +
+        '"netMinor","bookings",' +
         '"cashCollectedNotPaidOutMinor","cashBookings","organizers","events"',
     );
     expect(row).toBe(
-      '"India","IN","INR","yes","100000","0","5000","2000","0","9900","198","0","10098","90100",' +
+      '"India","IN","INR","yes","100000","0","5000","2000","0","9900","198","0","10098","0","90100",' +
         '"4","0","0","2","3"',
     );
   });
