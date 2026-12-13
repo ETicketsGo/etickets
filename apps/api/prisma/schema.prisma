@@ -498,6 +498,9 @@ enum NotificationType {
   /// and the organizer found out from a buyer, or from a dashboard they happened to open.
   EVENT_PAUSED_BY_ADMIN
   EVENT_RESUMED_BY_ADMIN
+  /// The platform team cancelled an organizer's event (or one of its dates): who bears the
+  /// payment processing fee on the refunds, and why. Addressed to the organization's owners.
+  EVENT_CANCELLED_BY_ADMIN
 
   /// A message from a public Contact/Help form, copied to the support mailbox (Reply-To is the
   /// sender), and the plain acknowledgement sent back to the sender. Until these existed a
@@ -1974,6 +1977,12 @@ model EventSession {
   cancellationReason         String?
   cancelledByUserId          String?
   cancelledAt                DateTime?
+  /// An admin confirmed this date TOOK PLACE although its event is CANCELLED: a date of an event
+  /// cancelled by the old admin route (which cancelled no dates), reviewed on the admin event page
+  /// (`EventsService.resolveRemainingDate`). Its bookings stand. Set once, with the reason.
+  tookPlaceConfirmedAt       DateTime?
+  tookPlaceConfirmedByUserId String?
+  tookPlaceReason            String?
   createdAt                  DateTime                    @default(now())
   updatedAt                  DateTime                    @updatedAt
 

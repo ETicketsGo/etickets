@@ -137,6 +137,16 @@
     "subject": "« {event} » est de nouveau en vente",
     "body": "ETicketsGo a levé la suspension de « {event} ». Les billets sont de nouveau en vente."
   },
+  "EVENT_CANCELLED_BY_ADMIN": {
+    "subject": "ETicketsGo a annulé « {event} »",
+    "body": "ETicketsGo a annulé « {event} »{when}.{reason} Chaque acheteur récupère tout ce qu'il a payé et en est informé par courriel. {cost} Vous pouvez voir et approuver les remboursements dans la page Remboursements de l'événement, dans votre console d'organisateur. ETicketsGo peut aussi les approuver : les acheteurs sont remboursés dans tous les cas.",
+    "costOrganizerFault": "ETicketsGo l'a annulé en raison d'un problème de votre côté : vous payez donc les frais de traitement que le fournisseur de paiement conserve sur chaque remboursement. Ils sont retenus sur votre prochain versement.",
+    "costOrganizerOther": "ETicketsGo a décidé que vous payez les frais de traitement que le fournisseur de paiement conserve sur chaque remboursement. Ils sont retenus sur votre prochain versement.",
+    "costPlatform": "ETicketsGo paie les frais de traitement que le fournisseur de paiement conserve sur chaque remboursement. Ils ne vous sont pas facturés, et les frais d'organisateur que vous avez payés sur ces réservations vous sont rendus.",
+    "when": " pour la date du {date}",
+    "paidByYou": "Payés par vous",
+    "paidByETicketsGo": "Payés par ETicketsGo"
+  },
   "BILLING_PAYMENT_FAILED": {
     "yourPlan": "payant",
     "PAST_DUE": {
@@ -390,7 +400,8 @@
     "dispute": "Contestation",
     "detail": "Détail",
     "settlementAmount": "Montant du règlement",
-    "outcome": "Résultat"
+    "outcome": "Résultat",
+    "processingFee": "Frais de traitement des remboursements"
   },
   "cta": {
     "viewTickets": "Voir mes billets",
@@ -469,6 +480,7 @@
     "EVENT_NOT_SELLABLE": "Les clients peuvent trouver cet événement, mais sont refusés au moment du paiement. Ouvrez l'événement dans votre console d'organisateur pour corriger le problème.",
     "EVENT_PAUSED_BY_ADMIN": "ETicketsGo a mis cet événement en pause : les billets ne sont donc pas en vente. Les billets déjà vendus restent valides. Corrigez ce que le motif indique, puis écrivez au soutien ETicketsGo depuis Aide et soutien dans votre console d'organisateur pour demander la reprise des ventes. Seul ETicketsGo peut lever cette pause.",
     "EVENT_RESUMED_BY_ADMIN": "ETicketsGo a levé la pause. Les billets sont de nouveau en vente.",
+    "EVENT_CANCELLED_BY_ADMIN": "ETicketsGo a annulé cet événement. Chaque acheteur récupère tout ce qu'il a payé.",
     "PAYOUT_ACCOUNT_UPDATED": {
       "saved": "Votre compte bancaire de versement a été enregistré. Il reste en attente de vérification jusqu'à ce que l'équipe ETicketsGo le vérifie. Si ce n'était pas vous, communiquez avec le soutien maintenant et changez votre mot de passe.",
       "verified": "L'équipe ETicketsGo a vérifié votre compte bancaire de versement. Connectez-vous et ouvrez Versements pour confirmer que ce compte est le vôtre : les règlements peuvent attendre votre confirmation. S'il ne s'agit pas de votre compte, choisissez Signaler un problème, ce qui arrête immédiatement tout versement vers ce compte.",

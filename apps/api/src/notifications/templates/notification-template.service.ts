@@ -879,6 +879,31 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
+  /*
+    Who pays the processing fee on the refunds, and why: the organizer's fault (b), ETicketsGo
+    (c, or d with ETicketsGo chosen), or the organizer by the admin's choice (d). The buyers are
+    refunded in full in every case, and the body says so.
+  */
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: (l, p) => {
+    const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
+    const date = str(p, 'date');
+    const cost =
+      str(p, 'costBearer') === 'PLATFORM'
+        ? 'costPlatform'
+        : str(p, 'responsibility') === 'ADMIN_ORGANIZER_FAULT'
+          ? 'costOrganizerFault'
+          : 'costOrganizerOther';
+    return {
+      subject: t(l, 'emails.EVENT_CANCELLED_BY_ADMIN.subject', { event }),
+      body: t(l, 'emails.EVENT_CANCELLED_BY_ADMIN.body', {
+        event,
+        when: date ? t(l, 'emails.EVENT_CANCELLED_BY_ADMIN.when', { date }) : '',
+        reason: optional(l, 'reason', { reason: cleanReason(str(p, 'reason')) }),
+        cost: t(l, `emails.EVENT_CANCELLED_BY_ADMIN.${cost}`),
+      }),
+    };
+  },
+
   [NotificationType.EVENT_RESUMED_BY_ADMIN]: (l, p) => {
     const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
     return {

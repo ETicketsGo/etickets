@@ -2153,12 +2153,18 @@ export class ShowsService {
   private async checkOperation(
     session: Awaited<ReturnType<ShowsService['loadOwnedSession']>>,
     operation: ShowOperation,
+    opts: { reopenFinished?: boolean } = {},
   ) {
     const sessionId = session.id;
     const commitments = await this.commitmentsFor(sessionId);
+    const state = (
+      opts.reopenFinished && session.status === SessionStatus.COMPLETED
+        ? SessionStatus.SCHEDULED
+        : session.status
+    ) as ShowState;
     const verdict = evaluateOperation({
       operation,
-      state: session.status as ShowState,
+      state,
       startsAt: session.startsAt,
       commitments,
       now: new Date(),
@@ -2315,12 +2321,18 @@ export class ShowsService {
    * Cancel one show as the platform team, for `EventsService.adminCancelEvent`. Authorized there
    * (the admin route's capability, recent MFA, independence from the organization), so this does
    * not ask for a membership; the decision (b)/(c)/(d) is the admin's, recorded on the session.
+   *
+   * `reopenFinished`: only for `EventsService.resolveRemainingDate`, where an admin has said a
+   * date of a CANCELLED event did not take place. The worker marks every ended date COMPLETED
+   * (`completePastEvents`), including the dates of an event the old admin route cancelled without
+   * cancelling them, so a finished date is cancellable on that path alone.
    */
   async cancelShowAsPlatform(
     admin: RequestUser,
     sessionId: string,
     reason: string,
     decision: CancellationDecision,
+    opts: { reopenFinished?: boolean } = {},
   ) {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: sessionId },
@@ -2328,7 +2340,7 @@ export class ShowsService {
     });
     if (!session)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Show not found.', HttpStatus.NOT_FOUND);
-    const auth = await this.checkOperation(session, 'CANCEL');
+    const auth = await this.checkOperation(session, 'CANCEL', opts);
     return this.performCancel(admin, auth, reason, decision);
   }
 

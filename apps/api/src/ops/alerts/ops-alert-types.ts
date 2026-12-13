@@ -66,7 +66,13 @@ export type OpsAlertKind =
    * waiting for the provider's actual fee (the organizer bears it), or for an admin to decide who
    * bears it (UNDECIDED). A person decides, enters the fee or waives it on Cancellation costs.
    */
-  | 'CANCELLATION_COST_PENDING';
+  | 'CANCELLATION_COST_PENDING'
+  /**
+   * Refunds of a cancelled show or event are still not paid two days after they were opened
+   * (requested, being processed, or failed). The owner rule is that a buyer gets 100% back in
+   * every cancellation, whatever the organizer does: an admin approves or retries them.
+   */
+  | 'CANCELLATION_REFUND_STALE';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;

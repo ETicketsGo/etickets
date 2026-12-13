@@ -43,6 +43,9 @@ type StaffPolicy =
 const ADMIN_ROUTE_OPERATIONS: Record<string, string> = {
   // GET /admin/bookings/:id - a customer's booking, read by support. Audited allowed and refused.
   'booking.admin-read': AdminPermission.BOOKING_READ,
+  // POST /admin/events/:id/cancel and /admin/events/:id/dates/:sessionId/resolve, when the
+  // admin puts the processing fee on ETicketsGo: a finance decision on top of EVENT_REVIEW.
+  'event.cancel.platform_cost': AdminPermission.FINANCE_RESOLVE,
 };
 
 const ORG_READ = (operation: string) => ({ permission: AdminPermission.ORGANIZER_READ, operation });

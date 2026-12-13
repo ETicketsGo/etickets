@@ -139,3 +139,27 @@ export function adminDecision(
     actorUserId,
   };
 }
+
+/**
+ * An admin's answer for one date of a CANCELLED event that was never cancelled itself (the old
+ * admin route marked events CANCELLED and cancelled no dates). NOT_HELD cancels it and refunds
+ * every buyer 100%, with the same b/c/d choice as an event cancel; TOOK_PLACE keeps its bookings.
+ * The reason is mandatory either way. A past date is never decided automatically.
+ */
+export const resolveRemainingDateSchema = z.discriminatedUnion('outcome', [
+  z
+    .object({
+      outcome: z.literal('NOT_HELD'),
+      responsibility: z.enum(['ADMIN_ORGANIZER_FAULT', 'ADMIN_PLATFORM_FAULT', 'ADMIN_OTHER']),
+      costBearer: z.enum(['ORGANIZER', 'PLATFORM']).optional(),
+      reason: z.string().trim().min(10, 'Say why, in at least 10 characters.').max(500),
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z.literal('TOOK_PLACE'),
+      reason: z.string().trim().min(10, 'Say why, in at least 10 characters.').max(500),
+    })
+    .strict(),
+]);
+export type ResolveRemainingDateInput = z.infer<typeof resolveRemainingDateSchema>;

@@ -636,6 +636,27 @@ ALERTS.push(
     'PRODUCTION',
   ],
   [
+    'CANCELLATION-REFUND-STALE',
+    {
+      kind: 'CANCELLATION_REFUND_STALE',
+      key: 'cancellation-refunds-stale',
+      summary: '3 refund(s) of cancelled shows are still unpaid after 48 hours',
+      facts: {
+        count: 3,
+        oldestRefundId: 'cmrefd0000000000000000002',
+        oldestStatus: 'REQUESTED',
+        oldestWaitingHours: 51,
+        organizationId: 'cmorg00000000000000000001',
+        effect: 'The buyers of a cancelled show have not had their money back yet.',
+      },
+      where:
+        'Admin console, Refunds & disputes > Refunds (REFUND_APPROVE, recent MFA): approve the ' +
+        'requested ones, retry the failed ones. A buyer gets 100% back in every cancellation.',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
     'CANCELLATION-COST-PENDING',
     {
       kind: 'CANCELLATION_COST_PENDING',

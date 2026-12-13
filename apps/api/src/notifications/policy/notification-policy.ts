@@ -254,6 +254,12 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     urgency: 'IMPORTANT',
     guaranteed: [E, A],
   },
+  // Their event is cancelled and their payout may carry the processing fee: same weight.
+  [NotificationType.EVENT_CANCELLED_BY_ADMIN]: {
+    channels: [E, A],
+    urgency: 'IMPORTANT',
+    guaranteed: [E, A],
+  },
 
   /*
     The plan payment failed. Email and the console, like every other message about the

@@ -114,6 +114,8 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   REDIS_FOREIGN_NAMESPACE: PER_DAY_THROTTLE_MS,
   // Keyed by cost row, and raised once per row by the sweep itself (`pendingAlertedAt`).
   CANCELLATION_COST_PENDING: PER_ENTITY_THROTTLE_MS,
+  // One fixed key, checked every sweep: one email a day while any cancellation refund waits.
+  CANCELLATION_REFUND_STALE: PER_DAY_THROTTLE_MS,
 };
 
 /**

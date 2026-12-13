@@ -17,12 +17,18 @@ ADD COLUMN     "cancellationResponsibility" "CancellationResponsibility",
 ADD COLUMN     "cancelledAt" TIMESTAMP(3),
 ADD COLUMN     "cancelledByUserId" TEXT;
 
+-- AlterEnum
+ALTER TYPE "NotificationType" ADD VALUE 'EVENT_CANCELLED_BY_ADMIN';
+
 -- AlterTable
 ALTER TABLE "EventSession" ADD COLUMN     "cancellationCostBearer" "CancellationCostBearer",
 ADD COLUMN     "cancellationReason" TEXT,
 ADD COLUMN     "cancellationResponsibility" "CancellationResponsibility",
 ADD COLUMN     "cancelledAt" TIMESTAMP(3),
-ADD COLUMN     "cancelledByUserId" TEXT;
+ADD COLUMN     "cancelledByUserId" TEXT,
+ADD COLUMN     "tookPlaceConfirmedAt" TIMESTAMP(3),
+ADD COLUMN     "tookPlaceConfirmedByUserId" TEXT,
+ADD COLUMN     "tookPlaceReason" TEXT;
 
 -- AlterTable
 ALTER TABLE "Refund" ADD COLUMN     "organizerFeeReturnedMinor" INTEGER NOT NULL DEFAULT 0,

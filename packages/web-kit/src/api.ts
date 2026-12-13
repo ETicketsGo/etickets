@@ -3611,6 +3611,23 @@ export const api = {
         `/admin/events/${encodeURIComponent(id)}/cancel`,
         { method: 'POST', body: JSON.stringify(body) },
       ),
+    /**
+     * The dates of a CANCELLED event never cancelled themselves (the old admin cancel cancelled
+     * none), past ones too, with their paid bookings and refunds: each waits for an admin.
+     */
+    eventRemainingDates: (id: string) =>
+      request<{ dates: RemainingEventDate[] }>(
+        `/admin/events/${encodeURIComponent(id)}/remaining-dates`,
+      ),
+    /**
+     * Decide one remaining date: NOT_HELD cancels it and refunds every buyer 100% (with who bears
+     * the processing fee), TOOK_PLACE keeps it. Needs a fresh second factor.
+     */
+    resolveEventDate: (id: string, sessionId: string, body: ResolveEventDateBody) =>
+      request<{ sessionId: string; outcome: 'NOT_HELD' | 'TOOK_PLACE'; changed: boolean }>(
+        `/admin/events/${encodeURIComponent(id)}/dates/${encodeURIComponent(sessionId)}/resolve`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
     /** Cancellation processing costs: the admin Cancellation costs page. */
     cancellationCosts: {
       list: (params: CancellationCostQuery = {}) =>
@@ -10713,6 +10730,24 @@ export interface AdminCancelEventBody {
   costBearer?: CancellationCostBearer;
   reason: string;
 }
+
+/** One date of a cancelled event still waiting for an admin (see `eventRemainingDates`). */
+export interface RemainingEventDate {
+  sessionId: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'SCHEDULED' | 'PAUSED' | 'COMPLETED';
+  past: boolean;
+  paidBookings: number;
+  cashBookings: number;
+  paidTotals: { currency: string; amountMinor: number }[];
+  refunds: number;
+  refundsOpen: number;
+}
+
+/** An admin's answer for one remaining date of a cancelled event. */
+export type ResolveEventDateBody =
+  ({ outcome: 'NOT_HELD' } & AdminCancelEventBody) | { outcome: 'TOOK_PLACE'; reason: string };
 
 export interface CancellationCostQuery {
   status?: CancellationCostStatus;

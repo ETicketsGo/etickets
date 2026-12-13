@@ -16,6 +16,9 @@ import {
   settledPayment,
 } from '../payouts/payout-scoping.fixture';
 import { CancellationCostService } from './cancellation-cost.service';
+import { CancellationRefundsService } from './cancellation-refunds.service';
+import { RefundsService } from './refunds.service';
+import { OrgAccessService } from '../tenancy/org-access.service';
 
 /**
  * integration-real-postgres - WHO bears the processing fee the provider keeps on a cancellation
@@ -46,7 +49,15 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
   let seq = 0;
   const owner = { id: 'resp-itest-owner', roles: [] } as never;
   let admin: { id: string; roles: string[] };
+  /** An admin holding EVENT_REVIEW only: may cancel for the organizer's fault, not on ETicketsGo. */
+  let reviewer: { id: string; roles: string[] };
   let organizerUser: { id: string; roles: string[] };
+  /** The same EventsService, with the real refund opening behind it (`openFor`). */
+  let eventsWithRefunds: EventsService;
+  let refundsService: RefundsService;
+  let cancellationRefunds: CancellationRefundsService;
+  const told: Array<{ type: string; payload: Record<string, unknown> }> = [];
+  const alerts: Array<{ kind: string; facts: Record<string, unknown> }> = [];
 
   const payments = {
     providerProcessingFee: async (): Promise<ProcessingFeeLookup> => ({
@@ -160,22 +171,57 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
       return;
     }
     const audit = new AuditService(db as never);
-    const allowAll = { assertMember: async () => undefined } as never;
+    const access = new OrgAccessService(db as never, audit);
+    // Membership is not what these cases test; capabilities are, so they are the real check.
+    const allowAll = {
+      assertMember: async () => undefined,
+      isPlatformAdmin: (u: never) => access.isPlatformAdmin(u),
+      assertPlatformCapability: (u: never, p: never) => access.assertPlatformCapability(u, p),
+    } as never;
     const cfg = { get: () => 15 } as never;
+    const audience = {
+      notifyOrganizationOwners: async (
+        _org: string,
+        type: string,
+        payload: Record<string, unknown>,
+      ) => {
+        told.push({ type, payload });
+        return 1;
+      },
+    } as never;
     shows = new ShowsService(db as never, allowAll, audit, cfg);
-    events = new EventsService(
+    events = new EventsService(db as never, allowAll, audit, audience, cfg, shows, {} as never);
+    const noop = new Proxy({}, { get: () => async () => undefined }) as never;
+    refundsService = new RefundsService(db as never, noop, noop, access, audit, noop, noop, noop);
+    cancellationRefunds = new CancellationRefundsService(
+      db as never,
+      refundsService,
+      { cancelForCancelledSession: async () => 0 } as never,
+      undefined,
+      {
+        notify: async (a: { kind: string; facts: Record<string, unknown> }) => {
+          alerts.push(a);
+          return {} as never;
+        },
+      } as never,
+    );
+    eventsWithRefunds = new EventsService(
       db as never,
       allowAll,
       audit,
-      { notifyOrganizationOwners: async () => undefined } as never,
+      audience,
       cfg,
       shows,
       {} as never,
+      cancellationRefunds,
     );
     payouts = payoutsServiceFor(db);
     costs = new CancellationCostService(db as never, payments as never, audit);
     overview = new FinanceOverviewService(db as never);
     admin = await user('admin', ['ADMIN']);
+    // Putting the fee on ETicketsGo is a finance decision (FINANCE_RESOLVE); this admin holds it.
+    await db.adminGrant.create({ data: { userId: admin.id, permission: 'FINANCE_RESOLVE' } });
+    reviewer = await user('reviewer', ['ADMIN']);
     organizerUser = await user('owner', []);
   }, 60_000);
 
@@ -183,6 +229,7 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
     if (!db || !available) return;
     for (const w of worlds) await cleanWorld(db, w);
     await db.auditLog.deleteMany({ where: { actorUserId: { in: userIds } } });
+    await db.adminGrant.deleteMany({ where: { userId: { in: userIds } } });
     await db.user.deleteMany({ where: { id: { in: userIds } } });
     await db.$disconnect();
   }, 60_000);
@@ -605,5 +652,274 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
         },
       }),
     ).rejects.toThrow();
+  });
+  /**
+   * An event the OLD admin route cancelled: CANCELLED, no decision, none of its dates cancelled,
+   * its buyers never refunded; the worker has since marked the ended date COMPLETED.
+   */
+  async function oldWayCancelled(w: World) {
+    const past = await ticketed(w, await futureDateWithSales(w, w.aLive, 1, true));
+    await db!.eventSession.update({ where: { id: past.sessionId }, data: { status: 'COMPLETED' } });
+    const future = await ticketed(w, await futureDateWithSales(w, w.aLive, 1));
+    await db!.event.update({ where: { id: w.aLive }, data: { status: 'CANCELLED' } });
+    return { past, future };
+  }
+
+  /** One valid ticket per booking, as checkout issues it: a refund is of the tickets bought. */
+  async function ticketed<T extends { sessionId: string; bookings: string[] }>(w: World, d: T) {
+    const type = await db!.ticketType.create({
+      data: { eventSessionId: d.sessionId, name: 'General', priceMinor: 10_000, quantityTotal: 50 },
+    });
+    for (const bookingId of d.bookings) {
+      seq += 1;
+      await db!.ticket.create({
+        data: {
+          bookingId,
+          ticketTypeId: type.id,
+          eventSessionId: d.sessionId,
+          organizationId: w.orgA,
+          serial: `resp-${stamp}-${seq}`,
+          nonce: `n-${seq}`,
+        },
+      });
+    }
+    return d;
+  }
+
+  /** My dates only: the fixture's own empty date on the event is not what is asserted here. */
+  const mine = async (eventId: string, ids: string[]) =>
+    (await eventsWithRefunds.remainingDates(eventId)).dates.filter((d) =>
+      ids.includes(d.sessionId),
+    );
+  const refundsOf = (bookingIds: string[]) =>
+    db!.refund.findMany({
+      where: { bookingId: { in: bookingIds } },
+      select: { bookingId: true, status: true, amountMinor: true, sessionCancelled: true },
+    });
+
+  it('old-way cancelled event: past and future dates both listed, both cancelled and refunded 100%; a repeat changes nothing', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const { past, future } = await oldWayCancelled(w);
+
+    const listed = await mine(w.aLive, [past.sessionId, future.sessionId]);
+    expect(listed.map((d) => [d.sessionId, d.past, d.paidBookings, d.refunds])).toEqual([
+      [past.sessionId, true, 1, 0],
+      [future.sessionId, false, 1, 0],
+    ]);
+    expect(listed[0].paidTotals).toEqual([{ currency: 'INR', amountMinor: 10_300 }]);
+
+    told.length = 0;
+    await eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+      outcome: 'NOT_HELD',
+      responsibility: 'ADMIN_ORGANIZER_FAULT',
+      reason: 'The organizer never opened the doors',
+    });
+    await eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, future.sessionId, {
+      outcome: 'NOT_HELD',
+      responsibility: 'ADMIN_OTHER',
+      costBearer: 'ORGANIZER',
+      reason: 'The venue closed for repairs',
+    });
+    const sessions = await db!.eventSession.findMany({
+      where: { id: { in: [past.sessionId, future.sessionId] } },
+      orderBy: { startsAt: 'asc' },
+    });
+    expect(
+      sessions.map((x: { status: string; cancellationResponsibility: string | null }) => [
+        x.status,
+        x.cancellationResponsibility,
+      ]),
+    ).toEqual([
+      ['CANCELLED', 'ADMIN_ORGANIZER_FAULT'],
+      ['CANCELLED', 'ADMIN_OTHER'],
+    ]);
+    // 100% back: Rs 100 ticket + Rs 3 fees, as a cancellation refund, for each buyer.
+    const opened = await refundsOf([...past.bookings, ...future.bookings]);
+    expect(opened).toHaveLength(2);
+    for (const r of opened)
+      expect(r).toMatchObject({ status: 'REQUESTED', amountMinor: 10_300, sessionCancelled: true });
+    expect(await mine(w.aLive, [past.sessionId, future.sessionId])).toEqual([]);
+    expect(told.map((t) => [t.type, t.payload.costBearer])).toEqual([
+      ['EVENT_CANCELLED_BY_ADMIN', 'ORGANIZER'],
+      ['EVENT_CANCELLED_BY_ADMIN', 'ORGANIZER'],
+    ]);
+
+    // The same answer again is a no-op; the other answer is refused.
+    const again = await eventsWithRefunds.resolveRemainingDate(
+      admin as never,
+      w.aLive,
+      past.sessionId,
+      {
+        outcome: 'NOT_HELD',
+        responsibility: 'ADMIN_ORGANIZER_FAULT',
+        reason: 'The organizer never opened the doors',
+      },
+    );
+    expect(again).toMatchObject({ changed: false, outcome: 'NOT_HELD' });
+    await expect(
+      eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+        outcome: 'TOOK_PLACE',
+        reason: 'Actually it went ahead',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await refundsOf([...past.bookings, ...future.bookings])).toHaveLength(2);
+    expect(told).toHaveLength(2);
+    expect(
+      await db!.auditLog.count({
+        where: {
+          entityId: { in: [past.sessionId, future.sessionId] },
+          action: 'EVENT_DATE_RESOLVED',
+        },
+      }),
+    ).toBe(2);
+  });
+
+  it('old-way cancelled event: "it took place" keeps the date and its bookings; never decided for a date to come', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const { past, future } = await oldWayCancelled(w);
+    await expect(
+      eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, future.sessionId, {
+        outcome: 'TOOK_PLACE',
+        reason: 'It is not even on yet',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const kept = await eventsWithRefunds.resolveRemainingDate(
+      admin as never,
+      w.aLive,
+      past.sessionId,
+      { outcome: 'TOOK_PLACE', reason: 'Gate scans show the audience came' },
+    );
+    expect(kept).toMatchObject({ outcome: 'TOOK_PLACE', changed: true });
+    const session = await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } });
+    expect(session.status).toBe('COMPLETED');
+    expect(session.tookPlaceConfirmedByUserId).toBe(admin.id);
+    expect(session.tookPlaceReason).toBe('Gate scans show the audience came');
+    const booking = await db!.booking.findUniqueOrThrow({ where: { id: past.bookings[0] } });
+    expect(booking.status).toBe('CONFIRMED');
+    expect(await refundsOf(past.bookings)).toEqual([]);
+    expect(
+      (await mine(w.aLive, [past.sessionId, future.sessionId])).map((d) => d.sessionId),
+    ).toEqual([future.sessionId]);
+    // Idempotent, and not reversible into a cancellation here.
+    expect(
+      await eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+        outcome: 'TOOK_PLACE',
+        reason: 'Gate scans show the audience came',
+      }),
+    ).toMatchObject({ changed: false });
+    await expect(
+      eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+        outcome: 'NOT_HELD',
+        responsibility: 'ADMIN_ORGANIZER_FAULT',
+        reason: 'Second thoughts on this date',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await refundsOf(past.bookings)).toEqual([]);
+  });
+
+  it('ETicketsGo bearing the fee needs FINANCE_RESOLVE; the organizer-fault choice does not; the organizer is told once', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const { sessionId } = await futureDateWithSales(w, w.aLive, 1);
+    await expect(
+      events.adminCancelEvent(reviewer as never, w.aLive, {
+        responsibility: 'ADMIN_PLATFORM_FAULT',
+        reason: 'Our outage, so we pay',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      events.adminCancelEvent(reviewer as never, w.aLive, {
+        responsibility: 'ADMIN_OTHER',
+        costBearer: 'PLATFORM',
+        reason: 'Nobody at fault, we pay',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await db!.event.findUniqueOrThrow({ where: { id: w.aLive } })).toMatchObject({
+      status: 'PUBLISHED',
+      cancellationResponsibility: null,
+    });
+    expect((await db!.eventSession.findUniqueOrThrow({ where: { id: sessionId } })).status).toBe(
+      'SCHEDULED',
+    );
+
+    told.length = 0;
+    await events.adminCancelEvent(reviewer as never, w.aLive, {
+      responsibility: 'ADMIN_ORGANIZER_FAULT',
+      reason: 'The organizer lost the venue',
+    });
+    expect(await db!.event.findUniqueOrThrow({ where: { id: w.aLive } })).toMatchObject({
+      status: 'CANCELLED',
+      cancellationCostBearer: 'ORGANIZER',
+    });
+    await events.adminCancelEvent(reviewer as never, w.aLive, {
+      responsibility: 'ADMIN_ORGANIZER_FAULT',
+      reason: 'The organizer lost the venue',
+    });
+    expect(told).toEqual([
+      {
+        type: 'EVENT_CANCELLED_BY_ADMIN',
+        payload: expect.objectContaining({
+          eventId: w.aLive,
+          responsibility: 'ADMIN_ORGANIZER_FAULT',
+          costBearer: 'ORGANIZER',
+          reason: 'The organizer lost the venue',
+        }),
+      },
+    ]);
+
+    // The same rule on a remaining date of an old-way cancelled event.
+    const w2 = await newWorld();
+    const { past } = await oldWayCancelled(w2);
+    await expect(
+      eventsWithRefunds.resolveRemainingDate(reviewer as never, w2.aLive, past.sessionId, {
+        outcome: 'NOT_HELD',
+        responsibility: 'ADMIN_PLATFORM_FAULT',
+        reason: 'Our outage, so we pay',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await refundsOf(past.bookings)).toEqual([]);
+    await eventsWithRefunds.resolveRemainingDate(admin as never, w2.aLive, past.sessionId, {
+      outcome: 'NOT_HELD',
+      responsibility: 'ADMIN_PLATFORM_FAULT',
+      reason: 'Our outage, so we pay',
+    });
+    expect(
+      (await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } }))
+        .cancellationCostBearer,
+    ).toBe('PLATFORM');
+    expect(await refundsOf(past.bookings)).toHaveLength(1);
+  });
+
+  it('a cancellation refund does not depend on the organizer: they cannot reject it, and one unpaid 48 h alerts the admins', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const { sessionId, bookings } = await ticketed(w, await futureDateWithSales(w, w.aLive, 2));
+    await eventsWithRefunds.cancelEvent(organizerUser as never, w.aLive, 'The artist is unwell');
+    const [r1, r2] = await db!.refund.findMany({
+      where: { bookingId: { in: bookings } },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(r1).toMatchObject({ status: 'REQUESTED', sessionCancelled: true, amountMinor: 10_300 });
+    await db!.organizationMember.create({
+      data: { organizationId: w.orgA, userId: organizerUser.id, role: 'ORGANIZER_OWNER' },
+    });
+    await expect(
+      refundsService.process(organizerUser as never, r1.id, 'REJECT'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await db!.refund.findUniqueOrThrow({ where: { id: r1.id } })).status).toBe('REQUESTED');
+    expect(sessionId).toBeTruthy();
+
+    // 48 h: counted at 49 h after it was opened, not at 47 h (others in the database cancel out).
+    const opened = new Date('2090-01-01T00:00:00Z');
+    await db!.refund.update({ where: { id: r2.id }, data: { createdAt: opened } });
+    alerts.length = 0;
+    const at47 = await cancellationRefunds.alertStale(new Date(opened.getTime() + 47 * 3_600_000));
+    const at49 = await cancellationRefunds.alertStale(new Date(opened.getTime() + 49 * 3_600_000));
+    expect(at49 - at47).toBe(1);
+    const last = alerts[alerts.length - 1];
+    expect(last.kind).toBe('CANCELLATION_REFUND_STALE');
+    expect(last.facts.count).toBe(at49);
   });
 });

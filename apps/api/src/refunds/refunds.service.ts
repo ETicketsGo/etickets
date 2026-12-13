@@ -1058,6 +1058,20 @@ export class RefundsService {
       );
     }
 
+    /*
+      The refund of a cancelled show is the buyer's 100% back, whoever cancelled (owner rule
+      2026-12-13), so the organizer may approve it but not refuse it. An admin with
+      REFUND_APPROVE still can (a duplicate, a buyer already paid back another way), on the record.
+    */
+    if (decision === 'REJECT' && refund.sessionCancelled && !this.access.isPlatformAdmin(user)) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This refund is for a cancelled show: the buyer gets everything back. Approve it, or ask ETicketsGo support if it should not be paid.',
+        HttpStatus.CONFLICT,
+        { reason: 'CANCELLATION_REFUND_NOT_REJECTABLE' },
+      );
+    }
+
     if (decision === 'REJECT') {
       // Atomic claim: only one caller can transition REQUESTED → REJECTED.
       const claim = await this.prisma.refund.updateMany({

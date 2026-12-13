@@ -1,9 +1,13 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { BookingStatus, SessionStatus } from '@eticketsgo/shared-types';
+import { BookingStatus, RefundStatus, SessionStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { RefundsService } from './refunds.service';
 import { CashReturnsService } from './cash-returns.service';
 import { CancellationCostService } from './cancellation-cost.service';
+import { OpsAlertService } from '../ops/alerts/ops-alert.service';
+
+/** How long a cancellation refund may wait unpaid before an admin is alerted. */
+export const STALE_CANCELLATION_REFUND_MS = 48 * 60 * 60 * 1000;
 
 /**
  * Every paid booking on a cancelled show gets a refund opened for it. Without exception.
@@ -30,7 +34,11 @@ import { CancellationCostService } from './cancellation-cost.service';
  *
  * ── WHAT IT DOES NOT DO ────────────────────────────────────────────────────────────
  * It does not move money. Each booking gets a REQUESTED refund in the same queue a buyer's
- * own request lands in, for an authorised human to approve. `BOOKING_REFUND_POLICY_MODE` is
+ * own request lands in, for an authorised human to approve: the organization's owner on the
+ * event's Refunds page, OR an admin holding REFUND_APPROVE in the admin console (Refunds), so a
+ * buyer's 100% never depends on the organizer acting. The organizer may not REJECT one
+ * (`RefundsService.process`), and a refund still unpaid 48 hours after it was opened alerts the
+ * admins (`alertStale`, CANCELLATION_REFUND_STALE) every day until it is paid. `BOOKING_REFUND_POLICY_MODE` is
  * MANUAL_ONLY and the money automation is production-forbidden, so paying people from a
  * background sweep would route around a control that exists on purpose. What this guarantees
  * is that the obligation is RECORDED, visible to the buyer, the organizer and the operator,
@@ -61,6 +69,7 @@ export class CancellationRefundsService {
     private readonly cash: CashReturnsService,
     /** Optional so every spec that builds this service with three arguments is unchanged. */
     @Optional() private readonly costs?: CancellationCostService,
+    @Optional() private readonly alerts?: OpsAlertService,
   ) {}
 
   /**
@@ -203,7 +212,51 @@ export class CancellationRefundsService {
     await this.costs?.sweep().catch((err: unknown) => {
       this.logger.error(`cancellation processing cost pass failed: ${(err as Error)?.message}`);
     });
+    await this.alertStale().catch((err: unknown) => {
+      this.logger.error(`stale cancellation refund check failed: ${(err as Error)?.message}`);
+    });
     return { sessions: sessions.length, opened, skipped, failed };
+  }
+
+  /**
+   * Refunds of a cancelled show still unpaid 48 hours after they were opened: requested and
+   * waiting for an approval, stuck in processing, or failed. One alert (a fixed key, throttled to
+   * a day) naming how many and the oldest, so an admin approves or retries them in the console.
+   * Returns how many are stale; 0 sends nothing.
+   */
+  async alertStale(now = new Date()): Promise<number> {
+    const where = {
+      sessionCancelled: true,
+      status: { in: [RefundStatus.REQUESTED, RefundStatus.PROCESSING, RefundStatus.FAILED] },
+      createdAt: { lt: new Date(now.getTime() - STALE_CANCELLATION_REFUND_MS) },
+    };
+    const [count, oldest] = await Promise.all([
+      this.prisma.refund.count({ where }),
+      this.prisma.refund.findFirst({
+        where,
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, status: true, createdAt: true, organizationId: true },
+      }),
+    ]);
+    if (count === 0 || !oldest) return 0;
+    const hours = Math.floor((now.getTime() - oldest.createdAt.getTime()) / 3_600_000);
+    void this.alerts?.notify({
+      kind: 'CANCELLATION_REFUND_STALE',
+      key: 'cancellation-refunds-stale',
+      summary: `${count} refund(s) of cancelled shows are still unpaid after 48 hours`,
+      facts: {
+        count,
+        oldestRefundId: oldest.id,
+        oldestStatus: oldest.status,
+        oldestWaitingHours: hours,
+        organizationId: oldest.organizationId,
+        effect: 'The buyers of a cancelled show have not had their money back yet.',
+      },
+      where:
+        'Admin console, Refunds & disputes > Refunds (REFUND_APPROVE, recent MFA): approve the ' +
+        'requested ones, retry the failed ones. A buyer gets 100% back in every cancellation.',
+    });
+    return count;
   }
 
   /** Paid bookings on this show with no refund of any kind against them yet. */

@@ -109,7 +109,7 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
   // Stopping, or releasing, an organizer's campaign: mail going out under the platform's name.
   ['organizer campaigns', AdminCampaignsController, ['pause', 'release']],
   // Cancelling an event refunds every buyer and decides who bears the processing fee.
-  ['admin event cancellation', AdminEventsController, ['cancel']],
+  ['admin event cancellation', AdminEventsController, ['cancel', 'resolveRemainingDate']],
   // Deciding, entering or waiving a cancellation processing cost moves an organizer's payout.
   ['cancellation costs', CancellationCostAdminController, ['enterFee', 'decide', 'waive']],
 ];
@@ -118,6 +118,7 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
 const NOT_STEP_UP: Array<[new (...a: never[]) => unknown, string[]]> = [
   [AdminController, ['feeRules', 'taxRules', 'cinemaPricingPolicies']],
   [CancellationCostAdminController, ['list', 'pending']],
+  [AdminEventsController, ['remainingDates']],
   // Rejecting or withdrawing changes no price; only an approval (or the emergency path) does.
   [
     PlatformFeePoliciesController,

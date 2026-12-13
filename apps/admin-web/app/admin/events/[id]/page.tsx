@@ -26,6 +26,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
 import { RecordHistory } from '@/components/record-history';
 import { AdminCancelEventDialog } from '@/components/admin-cancel-event-dialog';
+import { RemainingDatesCard } from '@/components/remaining-dates-card';
 import { EventChangesPanel } from '@/components/event-changes-panel';
 import { isStaleRevision, showChangesPanel } from '@/lib/review-changes';
 import { bookingAvailability } from '@/lib/booking-availability';
@@ -584,6 +585,10 @@ export default function AdminEventDetail() {
           from Approve and Reject, so a reviewer's thumb does not land on them, and each one
           asks again before it acts.
         */}
+        {event.status === 'CANCELLED' ? (
+          <RemainingDatesCard eventId={event.id} showTime={showTime} onChanged={invalidate} />
+        ) : null}
+
         <Card title="Danger zone" className="border-status-error/40 lg:col-span-3">
           <p className="mb-3 text-brand-ui text-text-secondary">
             These actions change what buyers can do and cannot be undone from here. Each one asks
