@@ -196,7 +196,7 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
     cancellationRefunds = new CancellationRefundsService(
       db as never,
       refundsService,
-      { cancelForCancelledSession: async () => 0 } as never,
+      { cancelForCancelledSession: async () => 0, reverseUnreversed: async () => 0 } as never,
       undefined,
       {
         notify: async (a: { kind: string; facts: Record<string, unknown> }) => {
@@ -921,5 +921,222 @@ describe('integration-real-postgres: who bears a cancellation processing fee', (
     const last = alerts[alerts.length - 1];
     expect(last.kind).toBe('CANCELLATION_REFUND_STALE');
     expect(last.facts.count).toBe(at49);
+  });
+  /**
+   * One paid booking of `n` tickets at Rs 100 (+ Rs 3 fees each) on a new date of the live event,
+   * with its tickets issued and its payment settled for the full amount.
+   */
+  async function bookingOf(w: World, n: number) {
+    const d = await futureDateWithSales(w, w.aLive, 1);
+    const bookingId = d.bookings[0];
+    const total = n * 10_300;
+    await db!.booking.update({
+      where: { id: bookingId },
+      data: { subtotalMinor: n * 10_000, bookingFeeMinor: n * 300, totalMinor: total },
+    });
+    await db!.payment.updateMany({ where: { bookingId }, data: { amountMinor: total } });
+    const type = await db!.ticketType.create({
+      data: { eventSessionId: d.sessionId, name: 'General', priceMinor: 10_000, quantityTotal: 50 },
+    });
+    const tickets: string[] = [];
+    for (let i = 0; i < n; i += 1) {
+      seq += 1;
+      const t = await db!.ticket.create({
+        data: {
+          bookingId,
+          ticketTypeId: type.id,
+          eventSessionId: d.sessionId,
+          organizationId: w.orgA,
+          serial: `resp-${stamp}-${seq}`,
+          nonce: `n-${seq}`,
+        },
+      });
+      tickets.push(t.id);
+    }
+    return { sessionId: d.sessionId, bookingId, tickets, total };
+  }
+  const refundRows = (bookingId: string) =>
+    db!.refund.findMany({
+      where: { bookingId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        status: true,
+        amountMinor: true,
+        sessionCancelled: true,
+        ticketIds: true,
+      },
+    });
+
+  it('partly refunded, then the show is cancelled: the rest comes back once, and a re-run sweep adds nothing', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const b = await bookingOf(w, 3);
+    // The buyer returned 1 of 3 tickets earlier: Rs 100 back, as their own refund.
+    await db!.refund.create({
+      data: {
+        bookingId: b.bookingId,
+        organizationId: w.orgA,
+        amountMinor: 10_000,
+        status: 'COMPLETED',
+        reason: 'buyer changed their mind',
+        ticketIds: [b.tickets[0]],
+      },
+    });
+    await db!.ticket.update({ where: { id: b.tickets[0] }, data: { status: 'REFUNDED' } });
+    await db!.booking.update({
+      where: { id: b.bookingId },
+      data: { status: 'PARTIALLY_REFUNDED' },
+    });
+
+    await eventsWithRefunds.cancelEvent(organizerUser as never, w.aLive, 'The artist is unwell');
+    await cancellationRefunds.sweep();
+    await cancellationRefunds.sweep();
+    expect(await refundRows(b.bookingId)).toEqual([
+      expect.objectContaining({
+        status: 'COMPLETED',
+        amountMinor: 10_000,
+        sessionCancelled: false,
+      }),
+      {
+        status: 'REQUESTED',
+        // Rs 309 paid, Rs 100 already back: Rs 209, the two remaining tickets and all fees.
+        amountMinor: 20_900,
+        sessionCancelled: true,
+        ticketIds: expect.arrayContaining([b.tickets[1], b.tickets[2]]),
+      },
+    ]);
+  });
+
+  it('a buyer request the organizer rejected, then the show is cancelled: the full amount comes back', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const b = await bookingOf(w, 1);
+    await db!.refund.create({
+      data: {
+        bookingId: b.bookingId,
+        organizationId: w.orgA,
+        amountMinor: 10_000,
+        status: 'REJECTED',
+        reason: 'buyer asked, organizer said no',
+        ticketIds: [b.tickets[0]],
+      },
+    });
+    await eventsWithRefunds.cancelEvent(organizerUser as never, w.aLive, 'The venue flooded');
+    await cancellationRefunds.sweep();
+    expect(await refundRows(b.bookingId)).toEqual([
+      expect.objectContaining({ status: 'REJECTED', sessionCancelled: false }),
+      expect.objectContaining({ status: 'REQUESTED', amountMinor: 10_300, sessionCancelled: true }),
+    ]);
+  });
+
+  it("a buyer's refund in flight when the show is cancelled: no second refund races it; the rest follows once it settles, and a stale one alerts", async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const b = await bookingOf(w, 2);
+    const own = await db!.refund.create({
+      data: {
+        bookingId: b.bookingId,
+        organizationId: w.orgA,
+        amountMinor: 10_000,
+        status: 'REQUESTED',
+        reason: 'buyer asked',
+        ticketIds: [b.tickets[0]],
+      },
+    });
+    await eventsWithRefunds.cancelEvent(organizerUser as never, w.aLive, 'The venue flooded');
+    await cancellationRefunds.sweep();
+    expect(await refundRows(b.bookingId)).toHaveLength(1);
+
+    // Stuck for two days on a cancelled show: counted at 49 h, not at 47 h.
+    const opened = new Date('2091-01-01T00:00:00Z');
+    await db!.refund.update({ where: { id: own.id }, data: { createdAt: opened } });
+    const at47 = await cancellationRefunds.alertStale(new Date(opened.getTime() + 47 * 3_600_000));
+    const at49 = await cancellationRefunds.alertStale(new Date(opened.getTime() + 49 * 3_600_000));
+    expect(at49 - at47).toBe(1);
+
+    // The organizer says no to the buyer's own request: the cancellation refund opens, in full.
+    await db!.refund.update({ where: { id: own.id }, data: { status: 'REJECTED' } });
+    await cancellationRefunds.sweep();
+    await cancellationRefunds.sweep();
+    const rows = await refundRows(b.bookingId);
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'REJECTED', sessionCancelled: false }),
+        expect.objectContaining({
+          status: 'REQUESTED',
+          amountMinor: 20_600,
+          sessionCancelled: true,
+        }),
+      ]),
+    );
+  });
+
+  it('a show that never opened a refund alerts two days after it was cancelled', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const b = await bookingOf(w, 1);
+    const cancelledAt = new Date('2092-01-01T00:00:00Z');
+    // Cancelled by a path that opened nothing (the sweep has not reached it yet).
+    await db!.eventSession.update({
+      where: { id: b.sessionId },
+      data: { status: 'CANCELLED', cancelledAt },
+    });
+    const at47 = await cancellationRefunds.alertStale(
+      new Date(cancelledAt.getTime() + 47 * 3_600_000),
+    );
+    const at49 = await cancellationRefunds.alertStale(
+      new Date(cancelledAt.getTime() + 49 * 3_600_000),
+    );
+    expect(at49 - at47).toBe(1);
+  });
+
+  it('two admins answering one date at once, opposite ways: exactly one answer is written', async () => {
+    if (!guard()) return;
+    for (let round = 0; round < 3; round += 1) {
+      const w = await newWorld();
+      const { past } = await oldWayCancelled(w);
+      const results = await Promise.allSettled([
+        eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+          outcome: 'NOT_HELD',
+          responsibility: 'ADMIN_ORGANIZER_FAULT',
+          reason: 'The organizer never opened the doors',
+        }),
+        eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+          outcome: 'TOOK_PLACE',
+          reason: 'Gate scans show the audience came',
+        }),
+      ]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      const session = await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } });
+      const cancelled = session.status === 'CANCELLED';
+      expect(cancelled).toBe(session.tookPlaceConfirmedAt === null);
+      expect(await refundsOf(past.bookings)).toHaveLength(cancelled ? 1 : 0);
+    }
+
+    // Deterministically: once a date is confirmed as held, the cancel write itself refuses.
+    const w = await newWorld();
+    const { past } = await oldWayCancelled(w);
+    await eventsWithRefunds.resolveRemainingDate(admin as never, w.aLive, past.sessionId, {
+      outcome: 'TOOK_PLACE',
+      reason: 'Gate scans show the audience came',
+    });
+    await expect(
+      shows.cancelShowAsPlatform(
+        admin as never,
+        past.sessionId,
+        'late second answer',
+        {
+          responsibility: 'ADMIN_ORGANIZER_FAULT',
+          costBearer: 'ORGANIZER',
+          reason: 'late second answer',
+          actorUserId: admin.id,
+        },
+        { reopenFinished: true },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      (await db!.eventSession.findUniqueOrThrow({ where: { id: past.sessionId } })).status,
+    ).toBe('COMPLETED');
   });
 });

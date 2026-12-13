@@ -2417,10 +2417,27 @@ export class ShowsService {
         Who answered for it, recorded in the write that cancels it and never changed afterwards:
         it decides who bears the processing fee on every refund this cancellation opens.
       */
-      await tx.eventSession.update({
-        where: { id: sessionId },
+      /*
+        Conditional, so it cannot cross an admin confirming the same date TOOK PLACE (or a second
+        cancel): two opposite answers at once, and exactly one is written. The loser's whole
+        transaction - the recorded event with it - rolls back.
+      */
+      const claimed = await tx.eventSession.updateMany({
+        where: {
+          id: sessionId,
+          status: { not: SessionStatus.CANCELLED },
+          tookPlaceConfirmedAt: null,
+        },
         data: { status: SessionStatus.CANCELLED, ...cancellationColumns(decision, new Date()) },
       });
+      if (claimed.count !== 1) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'Somebody else just cancelled this show, or confirmed that it took place. Reload to see it.',
+          HttpStatus.CONFLICT,
+          { reason: 'SHOW_ALREADY_DECIDED' },
+        );
+      }
       /*
         Nobody may go on to pay for a show that is not happening.
 

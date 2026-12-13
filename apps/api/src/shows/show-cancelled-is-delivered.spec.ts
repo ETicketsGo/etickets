@@ -35,7 +35,10 @@ describe('cancelShow delivers the cancellation event', () => {
     };
 
     const tx = {
-      eventSession: { update: jest.fn().mockResolvedValue({}) },
+      eventSession: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       showSeat: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       // No unpaid bookings on this show: expiring those is its own path with its own tests,
       // and dragging the inventory services in here would test something else.
