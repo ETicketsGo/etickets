@@ -123,7 +123,11 @@ export class ProcessingFeeRecorderService {
     let fee: Awaited<ReturnType<PaymentsService['providerProcessingFee']>> | null = null;
     if (ref) {
       try {
-        fee = await this.payments.providerProcessingFee(ref, p.provider);
+        // Short and single: a hanging provider must not stretch the webhook tick; the next sweep retries.
+        fee = await this.payments.providerProcessingFee(ref, p.provider, {
+          timeoutMs: 5_000,
+          maxRetries: 0,
+        });
       } catch (err) {
         this.log.warn(`provider fee lookup failed for payment ${p.id}: ${(err as Error).message}`);
       }

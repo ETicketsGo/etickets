@@ -245,8 +245,12 @@ export class PaymentOrchestrator {
     return executeWithFailover([
       {
         provider: provider.name,
+        /*
+          Its own breaker: a slow fee read (a cancel preview asks up to ten at once) must never
+          open the breaker checkout and refunds use, which would refuse payments that would work.
+        */
         breaker: this.breakerFor(
-          provider.name,
+          `${provider.name}:fee-read`,
           DEFAULT_OPS.circuitFailureThreshold,
           DEFAULT_OPS.circuitCooldownMs,
         ),
