@@ -114,4 +114,28 @@ describe('reviewFacts', () => {
     });
     expect(unknown).not.toHaveProperty('timeZone');
   });
+
+  it('takes the zone from the hall the show is in, as tickets do', () => {
+    const inHall = (screen: NonNullable<ReviewFactsInput['sessions'][number]['screen']>) =>
+      reviewFacts({
+        isFree: false,
+        venue: null,
+        sessions: [{ ...show('2026-12-20T00:00:00Z', '2026-12-20T02:00:00Z'), screen }],
+      }).timeZone;
+    // A US cinema with a zone that was really chosen.
+    expect(inHall({ venue: null, cinema: { timezone: 'America/Chicago', country: 'US' } })).toBe(
+      'America/Chicago',
+    );
+    // The hall's venue wins over the cinema.
+    expect(
+      inHall({
+        venue: { timezone: 'America/New_York', country: 'US' },
+        cinema: { timezone: 'America/Chicago', country: 'US' },
+      }),
+    ).toBe('America/New_York');
+    // A US cinema still on the schema default (Asia/Kolkata) is not trusted.
+    expect(
+      inHall({ venue: null, cinema: { timezone: 'Asia/Kolkata', country: 'US' } }),
+    ).toBeUndefined();
+  });
 });

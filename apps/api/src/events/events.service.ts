@@ -337,6 +337,7 @@ export class EventsService {
               startsAt: true,
               endsAt: true,
               status: true,
+              screen: { select: SHOW_ZONE_SCREEN_SELECT },
               ticketTypes: { select: { priceMinor: true, currency: true, status: true } },
             },
           },
