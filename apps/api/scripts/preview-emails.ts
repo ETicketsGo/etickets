@@ -4,6 +4,7 @@ import { LEGAL_ENTITIES, NotificationType } from '@eticketsgo/shared-types';
 import { NotificationTemplateService } from '../src/notifications/templates/notification-template.service';
 import { buildEmailView } from '../src/notifications/templates/email-view';
 import { escapeHtml, renderEmailHtml } from '../src/notifications/templates/email-html';
+import { renderEmailText } from '../src/notifications/templates/email-text';
 import {
   CAMPAIGN_TEMPLATES,
   TEMPLATE_KEYS,
@@ -125,22 +126,21 @@ const index: string[] = [];
 for (const locale of ['en', 'fr-CA'] as const) {
   for (const [type, payload, label] of CASES) {
     const rendered = templates.render(type, locale, payload);
-    const html = renderEmailHtml(
-      buildEmailView({
-        type,
-        locale,
-        subject: rendered.subject,
-        body: rendered.body,
-        payload,
-        helpUrl: HELP,
-      }),
-    );
+    const view = buildEmailView({
+      type,
+      locale,
+      subject: rendered.subject,
+      body: rendered.body,
+      payload,
+      helpUrl: HELP,
+    });
+    const html = renderEmailHtml(view);
     const name = `${locale}-${label}.html`;
     fs.writeFileSync(path.join(OUT, name), html);
     // The text part, as the email channel sends it beside the HTML (send-sample-emails reads it).
     fs.writeFileSync(
       path.join(OUT, `${locale}-${label}.txt`),
-      `Subject: ${rendered.subject}\n\n${rendered.body}\n`,
+      `Subject: ${rendered.subject}\n\n${renderEmailText(view)}`,
     );
     index.push(
       `<li><a href="${name}">${locale} &middot; ${label}</a><br /><span style="color:#6b7280">${escapeHtml(rendered.subject)}</span></li>`,
