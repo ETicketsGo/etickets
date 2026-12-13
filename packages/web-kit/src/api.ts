@@ -10025,24 +10025,35 @@ export type ReportRange = {
 export type ReportCsvName =
   'daily-revenue' | 'by-market' | 'organizer-revenue' | 'refunds' | 'settlement';
 
-export interface DailyRevenuePoint {
-  day: string;
+/**
+ * The sales figures every sales report leads with, for one currency.
+ *
+ * Gross is ticket face value; booking fees and payment processing are paid by the buyer on top,
+ * so they were never in gross. A completed refund is split by whose money it returned:
+ * `ticketRefundsMinor` came out of ticket sales (the organizer's share, as a payout settles it),
+ * `feeRefundsMinor` is fees and any added tax given back on a cancellation. Net takes off only
+ * the ticket part: `netMinor = grossMinor - ticketRefundsMinor`.
+ */
+export interface ReportSalesFigures {
   grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
+  /** ETicketsGo's booking fee. */
+  bookingFeesMinor: number;
+  /** Payment processing (Razorpay / Stripe), passed through. Never platform income. */
+  paymentFeesMinor: number;
+  ticketRefundsMinor: number;
+  feeRefundsMinor: number;
+  /** Everything returned to buyers: ticket part plus fee part. */
+  refundedToBuyersMinor: number;
   netMinor: number;
   bookings: number;
+}
+export interface DailyRevenuePoint extends ReportSalesFigures {
+  day: string;
 }
 /** A whole revenue report, for one currency. */
 export interface CurrencyRevenueReport {
   currency: string;
-  totals: {
-    grossMinor: number;
-    platformFeesMinor: number;
-    refundsMinor: number;
-    netMinor: number;
-    bookings: number;
-  };
+  totals: ReportSalesFigures;
   series: DailyRevenuePoint[];
 }
 /**
@@ -10055,17 +10066,12 @@ export interface CurrencyRevenueReport {
  * Configured markets with no sales are in the list with their zeros. Leaving them out is what
  * made "the reports only show INR" a question rather than a statement.
  */
-export interface MarketRevenueRow {
+export interface MarketRevenueRow extends ReportSalesFigures {
   code: string | null;
   country: string;
   currency: string;
   /** False where a venue holds a country the platform has no market configuration for. */
   configured: boolean;
-  grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
-  netMinor: number;
-  bookings: number;
   organizers: number;
   events: number;
 }
@@ -10088,14 +10094,28 @@ export interface DailyRevenueReport {
    */
   byCurrency: CurrencyRevenueReport[];
 }
+/**
+ * One organization's sales in one currency. The money is the payout ledger's own settlement
+ * arithmetic over the range, so `netMinor` is what a payout over the same bookings and refunds
+ * would settle: gross - discounts - organizer fee - ticket refunds.
+ */
 export interface OrganizerRevenueRow {
   organizationId: string;
   organizationName: string;
+  /** Public contact email, to tell apart two organizations with the same name. */
+  organizationContactEmail: string | null;
   /** An organization selling in two currencies appears once per currency. */
   currency: string;
   grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
+  discountMinor: number;
+  organizerFeeMinor: number;
+  bookingFeesMinor: number;
+  paymentFeesMinor: number;
+  /** What came out of the organizer's ticket sales. */
+  ticketRefundsMinor: number;
+  /** Fees and added tax given back to buyers; never taken off the organizer. */
+  feeRefundsMinor: number;
+  refundedToBuyersMinor: number;
   netMinor: number;
   bookings: number;
 }
@@ -10138,8 +10158,9 @@ export interface PlatformFeesReport {
   to: string;
   byCurrency: {
     currency: string;
-    totals: { platformFeesMinor: number };
-    series: { day: string; feesMinor: number }[];
+    /** The booking fee is the platform's; payment processing is passed through, shown beside it. */
+    totals: { bookingFeesMinor: number; paymentFeesMinor: number; feeRefundsMinor: number };
+    series: { day: string; bookingFeesMinor: number; paymentFeesMinor: number }[];
   }[];
 }
 /** Tax on documents: charged on sale documents, given back on credit notes, and the net. */
@@ -10179,7 +10200,8 @@ export interface TaxReport {
     /** Bookings confirmed in the range, before refunds. */
     taxableBaseMinor: number;
     grossMinor: number;
-    platformFeesMinor: number;
+    bookingFeesMinor: number;
+    paymentFeesMinor: number;
   }[];
 }
 export interface TopExperienceRow {

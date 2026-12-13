@@ -80,8 +80,8 @@ describe('resolveRange', () => {
 });
 
 describe('BusinessReportsService.dailyRevenue', () => {
-  it('merges grouped gross + refund days into one sorted series and reuses the aggregate totals', async () => {
-    const { service, prisma, analytics } = makeService({
+  it('merges grouped gross + refund days into one sorted series; totals are the series summed', async () => {
+    const { service } = makeService({
       prisma: {
         $queryRaw: jest
           .fn()
@@ -104,16 +104,20 @@ describe('BusinessReportsService.dailyRevenue', () => {
             },
           ])
           .mockResolvedValueOnce([
-            { day: new Date('2026-07-02'), currency: 'INR', refunds: 8000n },
+            // Two buyer-requested refunds of Rs 40, no fees returned.
+            {
+              day: new Date('2026-07-02'),
+              currency: 'INR',
+              amount: 4000n,
+              taxadded: 0n,
+              feesreturned: 0n,
+              refunds: 2n,
+            },
           ]),
       },
     });
 
     const r = await service.dailyRevenue(FROM, TO);
-
-    // Reuses the AnalyticsService aggregate helpers (no duplicated totals query).
-    expect(analytics.revenueByCurrency).toHaveBeenCalledTimes(1);
-    expect(analytics.refundStatsByCurrency).toHaveBeenCalledTimes(1);
 
     expect(r.byCurrency).toHaveLength(1);
     const inr = r.byCurrency[0];
@@ -122,32 +126,105 @@ describe('BusinessReportsService.dailyRevenue', () => {
     expect(inr.series[0]).toEqual({
       day: '2026-07-01',
       grossMinor: 60000,
-      platformFeesMinor: 4000,
-      refundsMinor: 0,
+      bookingFeesMinor: 3000,
+      paymentFeesMinor: 1000,
+      ticketRefundsMinor: 0,
+      feeRefundsMinor: 0,
+      refundedToBuyersMinor: 0,
       netMinor: 60000,
       bookings: 6,
     });
     expect(inr.series[1]).toEqual({
       day: '2026-07-02',
       grossMinor: 40000,
-      platformFeesMinor: 3000,
-      refundsMinor: 8000,
+      bookingFeesMinor: 2000,
+      paymentFeesMinor: 1000,
+      ticketRefundsMinor: 8000,
+      feeRefundsMinor: 0,
+      refundedToBuyersMinor: 8000,
       netMinor: 32000,
       bookings: 4,
     });
     expect(inr.totals).toEqual({
       grossMinor: 100000,
-      platformFeesMinor: 7000,
-      refundsMinor: 8000,
+      bookingFeesMinor: 5000,
+      paymentFeesMinor: 2000,
+      ticketRefundsMinor: 8000,
+      feeRefundsMinor: 0,
+      refundedToBuyersMinor: 8000,
       netMinor: 92000,
       bookings: 10,
     });
-    // The AnalyticsService.revenue where must carry the range in an AND clause so
-    // it survives the helper's forced `confirmedAt: { not: null }`.
-    expect(analytics.revenueByCurrency).toHaveBeenCalledWith({
-      AND: [{ confirmedAt: { gte: FROM, lte: TO } }],
+  });
+
+  /*
+    PROD, The Chaos Club: Rs 99 sold with Rs 1.98 of fees on top, then the show was cancelled and
+    the buyer got Rs 100.98 back. Net read -Rs 1.98: the fees came off a gross they were never in.
+  */
+  it('takes only the ticket part of a cancellation refund off net (Chaos Club case)', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-01'),
+              currency: 'INR',
+              gross: 9900n,
+              bookingfee: 198n,
+              paymentfee: 0n,
+              bookings: 1n,
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-03'),
+              currency: 'INR',
+              amount: 10098n,
+              taxadded: 0n,
+              feesreturned: 198n,
+              refunds: 1n,
+            },
+          ]),
+      },
     });
-    void prisma;
+
+    const { totals } = (await service.dailyRevenue(FROM, TO)).byCurrency[0];
+
+    expect(totals).toMatchObject({
+      grossMinor: 9900,
+      bookingFeesMinor: 198,
+      ticketRefundsMinor: 9900,
+      feeRefundsMinor: 198,
+      refundedToBuyersMinor: 10098,
+      netMinor: 0,
+    });
+  });
+
+  it('still reports a currency whose only activity in the range is a refund', async () => {
+    const { service } = makeService({
+      prisma: {
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              day: new Date('2026-07-03'),
+              currency: 'USD',
+              amount: 1500n,
+              taxadded: 100n,
+              feesreturned: 0n,
+              refunds: 1n,
+            },
+          ]),
+      },
+    });
+
+    const r = await service.dailyRevenue(FROM, TO);
+
+    expect(
+      r.byCurrency.map((c) => [c.currency, c.totals.ticketRefundsMinor, c.totals.netMinor]),
+    ).toEqual([['USD', 1400, -1400]]);
   });
 });
 
@@ -182,13 +259,20 @@ describe('BusinessReportsService.organizerRevenue', () => {
           ]),
         },
         // Refunds are joined to Booking for their currency, so this is a raw query now.
-        $queryRaw: jest
-          .fn()
-          .mockResolvedValue([{ organizationid: 'o1', currency: 'INR', amount: 8000n }]),
+        $queryRaw: jest.fn().mockResolvedValue([
+          {
+            organizationid: 'o1',
+            currency: 'INR',
+            amount: 8000n,
+            taxadded: 0n,
+            feesreturned: 0n,
+            refunds: 1n,
+          },
+        ]),
         organization: {
           findMany: jest.fn().mockResolvedValue([
-            { id: 'o1', name: 'Alpha' },
-            { id: 'o2', name: 'Beta' },
+            { id: 'o1', name: 'Alpha', contactEmail: 'alpha@example.com' },
+            { id: 'o2', name: 'Beta', contactEmail: null },
           ]),
         },
       },
@@ -199,10 +283,16 @@ describe('BusinessReportsService.organizerRevenue', () => {
     expect(r.organizers[0]).toEqual({
       organizationId: 'o1',
       organizationName: 'Alpha',
+      organizationContactEmail: 'alpha@example.com',
       currency: 'INR',
       grossMinor: 100000,
-      platformFeesMinor: 7000,
-      refundsMinor: 8000,
+      discountMinor: 0,
+      organizerFeeMinor: 3000,
+      bookingFeesMinor: 5000,
+      paymentFeesMinor: 2000,
+      ticketRefundsMinor: 8000,
+      feeRefundsMinor: 0,
+      refundedToBuyersMinor: 8000,
       netMinor: 89000, // 100000 - 3000 organizer fee - 8000 refunds
       bookings: 10,
     });
@@ -408,8 +498,15 @@ describe('BusinessReportsService.platformFees', () => {
       },
     });
     const r = await service.platformFees(FROM, TO);
-    expect(r.byCurrency[0].totals.platformFeesMinor).toBe(7000); // from reused revenue aggregate
-    expect(r.byCurrency[0].series).toEqual([{ day: '2026-07-01', feesMinor: 4000 }]);
+    // Booking fee and payment processing are two figures: processing is never platform income.
+    expect(r.byCurrency[0].totals).toEqual({
+      bookingFeesMinor: 3000,
+      paymentFeesMinor: 1000,
+      feeRefundsMinor: 0,
+    });
+    expect(r.byCurrency[0].series).toEqual([
+      { day: '2026-07-01', bookingFeesMinor: 3000, paymentFeesMinor: 1000 },
+    ]);
   });
 });
 
@@ -806,7 +903,8 @@ describe('toCsv (injection-safe)', () => {
       two of the rows are in a different unit.
     */
     expect(lines[0]).toBe(
-      '"currency","day","grossMinor","platformFeesMinor","refundsMinor","netMinor","bookings"',
+      '"currency","day","grossMinor","bookingFeesMinor","paymentProcessingMinor",' +
+        '"ticketRefundsMinor","feeRefundsMinor","refundedToBuyersMinor","netMinor","bookings"',
     );
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('"INR"');

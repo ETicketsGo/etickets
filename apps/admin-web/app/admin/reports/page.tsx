@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import {
   Activity,
@@ -40,6 +41,7 @@ import {
   type ReportCsvName,
   type ReportRange,
   type OrganizerRevenueRow,
+  type ReportSalesFigures,
   type SettlementOrgRow,
   type TaxReport,
   type TaxReportAmounts,
@@ -74,7 +76,7 @@ const TABS = [
   { key: 'top-experiences', label: 'Top experiences', group: 'Sales' },
   { key: 'settlement', label: 'Settlement', group: 'Money owed' },
   { key: 'refunds', label: 'Refunds', group: 'Money owed' },
-  { key: 'platform-fees', label: 'Platform fees', group: 'Money owed' },
+  { key: 'platform-fees', label: 'Fees', group: 'Money owed' },
   { key: 'tax', label: 'Tax', group: 'Money owed' },
   { key: 'growth', label: 'Growth', group: 'Platform health' },
   { key: 'payment-health', label: 'Payments', group: 'Platform health' },
@@ -166,55 +168,68 @@ function StatGrid({ children, cols = 4 }: { children: ReactNode; cols?: 2 | 3 | 
 }
 
 /**
- * The four money figures every sales report leads with, in the same words and order everywhere:
- * what was sold, what the platform kept, what went back, and what is left.
+ * The money figures every sales report leads with, in the same words and order everywhere.
+ *
+ * Top row: what was sold, what came back out of ticket sales, and what is left. Bottom row: the
+ * money buyers paid on top of the ticket price - the platform's booking fee, payment processing
+ * (the provider's charge, passed through, so never under a platform heading) - and the fees a
+ * cancellation gave back. Fees were never in gross sales, so they never come off net.
  *
  * Every figure is the API's own field for ONE currency. Nothing here is added up in the browser.
  */
-function MoneyStats({
-  currency,
-  grossMinor,
-  platformFeesMinor,
-  refundsMinor,
-  netMinor,
-}: {
-  currency: string;
-  grossMinor: number;
-  platformFeesMinor: number;
-  refundsMinor: number;
-  netMinor: number;
-}) {
+function MoneyStats({ currency, f }: { currency: string; f: ReportSalesFigures }) {
   return (
-    <StatGrid>
-      <StatCard
-        label="Gross sales"
-        value={money(grossMinor, currency)}
-        icon={Ticket}
-        tile="blue"
-        hint="Ticket value sold"
-      />
-      <StatCard
-        label="Platform fees"
-        value={money(platformFeesMinor, currency)}
-        icon={Percent}
-        tile="purple"
-        hint="Booking and payment fees"
-      />
-      <StatCard
-        label="Refunds"
-        value={money(refundsMinor, currency)}
-        icon={Undo2}
-        tile="rose"
-        hint="Completed refunds"
-      />
-      <StatCard
-        label="Net"
-        value={money(netMinor, currency)}
-        icon={Wallet}
-        tile="teal"
-        hint="Gross sales less refunds"
-      />
-    </StatGrid>
+    <div className="space-y-4">
+      <StatGrid cols={3}>
+        <StatCard
+          label="Gross sales"
+          value={money(f.grossMinor, currency)}
+          icon={Ticket}
+          tile="blue"
+          hint="Ticket value sold, fees not included"
+        />
+        <StatCard
+          label="Ticket refunds"
+          value={money(f.ticketRefundsMinor, currency)}
+          icon={Undo2}
+          tile="rose"
+          hint="Refunds taken out of ticket sales"
+        />
+        <StatCard
+          label="Net sales"
+          value={money(f.netMinor, currency)}
+          icon={Wallet}
+          tile="teal"
+          hint="Gross sales less ticket refunds"
+        />
+      </StatGrid>
+      <StatGrid cols={3}>
+        <StatCard
+          label="Booking fees (ETicketsGo)"
+          value={money(f.bookingFeesMinor, currency)}
+          icon={Percent}
+          tile="purple"
+          hint="Paid by buyers on top of the ticket price"
+        />
+        <StatCard
+          label="Payment processing"
+          value={money(f.paymentFeesMinor, currency)}
+          icon={Landmark}
+          tile="amber"
+          hint="Razorpay or Stripe charge, passed through"
+        />
+        <StatCard
+          label="Fees given back"
+          value={money(f.feeRefundsMinor, currency)}
+          icon={Undo2}
+          tile="rose"
+          hint={`Returned to buyers on cancellations. Total refunded: ${money(
+            f.refundedToBuyersMinor,
+            currency,
+          )}`}
+        />
+      </StatGrid>
+    </div>
   );
 }
 
@@ -276,13 +291,7 @@ function MarketCard({ row }: { row: MarketRevenueRow }) {
         </div>
       }
     >
-      <MoneyStats
-        currency={row.currency}
-        grossMinor={row.grossMinor}
-        platformFeesMinor={row.platformFeesMinor}
-        refundsMinor={row.refundsMinor}
-        netMinor={row.netMinor}
-      />
+      <MoneyStats currency={row.currency} f={row} />
       <p className="mt-4 text-brand-meta tabular-nums text-text-muted">
         {row.bookings.toLocaleString()} booking{row.bookings === 1 ? '' : 's'} -{' '}
         {row.organizers.toLocaleString()} organizer{row.organizers === 1 ? '' : 's'} -{' '}
@@ -306,8 +315,8 @@ function ByMarketSection({ range }: { range: ReportRange }) {
   return (
     <Section query={query}>
       {(d) => {
-        const trading = d.markets.filter((m) => m.bookings > 0 || m.refundsMinor > 0);
-        const idle = d.markets.filter((m) => m.bookings === 0 && m.refundsMinor === 0);
+        const trading = d.markets.filter((m) => m.bookings > 0 || m.refundedToBuyersMinor > 0);
+        const idle = d.markets.filter((m) => m.bookings === 0 && m.refundedToBuyersMinor === 0);
         return (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -374,13 +383,7 @@ function DailyRevenueSection({ range }: { range: ReportRange }) {
             return (
               <div key={c.currency} className="space-y-4">
                 <CurrencyHeading currency={c.currency} />
-                <MoneyStats
-                  currency={c.currency}
-                  grossMinor={c.totals.grossMinor}
-                  platformFeesMinor={c.totals.platformFeesMinor}
-                  refundsMinor={c.totals.refundsMinor}
-                  netMinor={c.totals.netMinor}
-                />
+                <MoneyStats currency={c.currency} f={c.totals} />
                 <Card
                   title={`Gross sales by day - ${currencyLabel(c.currency)}`}
                   action={<ExportCsvButton report="daily-revenue" params={range} />}
@@ -399,6 +402,16 @@ function DailyRevenueSection({ range }: { range: ReportRange }) {
   );
 }
 
+/** Lower-cased names that more than one organization in the list carries. */
+function sharedNames(rows: OrganizerRevenueRow[]): Set<string> {
+  const ids = new Map<string, Set<string>>();
+  for (const o of rows) {
+    const name = o.organizationName.trim().toLowerCase();
+    ids.set(name, (ids.get(name) ?? new Set()).add(o.organizationId));
+  }
+  return new Set([...ids].filter(([, set]) => set.size > 1).map(([name]) => name));
+}
+
 function OrganizerRevenueSection({ range }: { range: ReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'organizer-revenue', range],
@@ -409,16 +422,33 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
     organization trading in two markets appears once per market, and sorting "Gross sales" across
     the table orders rows of one currency meaningfully only - so the currency is never hidden.
   */
-  const columns: Column<OrganizerRevenueRow>[] = [
+  const columns = (dupes: Set<string>): Column<OrganizerRevenueRow>[] => [
     {
       key: 'org',
       header: 'Organizer',
       render: (o) => (
         <div className="min-w-0 space-y-0.5">
-          <p className="font-medium text-text-primary">{o.organizationName}</p>
+          <Link
+            href={`/admin/organizers/${encodeURIComponent(o.organizationId)}`}
+            className="font-medium text-text-primary underline-offset-2 hover:underline"
+          >
+            {o.organizationName}
+          </Link>
           <p className="text-brand-meta text-text-muted">
             {o.currency} - {o.bookings.toLocaleString()} booking{o.bookings === 1 ? '' : 's'}
           </p>
+          {/*
+            Organization names are not unique: two accounts can register the same name, and did.
+            The contact email and the start of the id tell the rows apart.
+          */}
+          <p className="break-all text-brand-meta text-text-muted">
+            {o.organizationContactEmail ?? 'No contact email'} - id {o.organizationId.slice(0, 8)}
+          </p>
+          {dupes.has(o.organizationName.trim().toLowerCase()) && (
+            <StatusPill tone="warning" size="sm">
+              Same name as another organizer
+            </StatusPill>
+          )}
         </div>
       ),
     },
@@ -432,29 +462,60 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
       sortValue: (o) => o.grossMinor,
     },
     {
-      key: 'fees',
+      key: 'booking-fees',
       numeric: true,
-      header: 'Platform fees',
+      header: 'Booking fees (ETicketsGo)',
       className: 'whitespace-nowrap tabular-nums',
-      render: (o) => money(o.platformFeesMinor, o.currency),
+      render: (o) => money(o.bookingFeesMinor, o.currency),
       sortable: true,
-      sortValue: (o) => o.platformFeesMinor,
+      sortValue: (o) => o.bookingFeesMinor,
+    },
+    {
+      key: 'processing',
+      numeric: true,
+      header: 'Payment processing',
+      className: 'whitespace-nowrap tabular-nums',
+      render: (o) => money(o.paymentFeesMinor, o.currency),
+      sortable: true,
+      sortValue: (o) => o.paymentFeesMinor,
     },
     {
       key: 'refunds',
-      header: 'Refunds',
+      numeric: true,
+      header: 'Ticket refunds',
       className: 'whitespace-nowrap tabular-nums',
-      render: (o) => money(o.refundsMinor, o.currency),
+      render: (o) => (
+        <div className="space-y-0.5">
+          <p>{money(o.ticketRefundsMinor, o.currency)}</p>
+          {o.feeRefundsMinor !== 0 && (
+            <p className="text-brand-meta text-text-muted">
+              {money(o.refundedToBuyersMinor, o.currency)} to buyers, incl.{' '}
+              {money(o.feeRefundsMinor, o.currency)} fees
+            </p>
+          )}
+        </div>
+      ),
       sortable: true,
-      sortValue: (o) => o.refundsMinor,
+      sortValue: (o) => o.ticketRefundsMinor,
     },
-    // Not the market report's net: this one also takes off the organizer's own fee, as a payout does.
+    // Not the market report's net: this one is what a payout settles, so it also takes off
+    // discounts and the organizer's own fee.
     {
       key: 'net',
       numeric: true,
       header: 'Net to organizer',
       className: 'whitespace-nowrap tabular-nums',
-      render: (o) => <span className="font-semibold">{money(o.netMinor, o.currency)}</span>,
+      render: (o) => (
+        <div className="space-y-0.5">
+          <p className="font-semibold">{money(o.netMinor, o.currency)}</p>
+          {o.discountMinor + o.organizerFeeMinor !== 0 && (
+            <p className="text-brand-meta text-text-muted">
+              after {money(o.discountMinor, o.currency)} discounts,{' '}
+              {money(o.organizerFeeMinor, o.currency)} organizer fee
+            </p>
+          )}
+        </div>
+      ),
       sortable: true,
       sortValue: (o) => o.netMinor,
     },
@@ -466,9 +527,14 @@ function OrganizerRevenueSection({ range }: { range: ReportRange }) {
           title="Sales by organizer"
           action={<ExportCsvButton report="organizer-revenue" params={{ ...range, limit: 50 }} />}
         >
+          <p className="mb-4 text-brand-ui text-text-secondary">
+            Net to organizer is what a payout would settle for these sales: gross sales less
+            discounts, the organizer fee and ticket refunds. Fees a cancellation gave back to buyers
+            were never part of gross sales, so they are not taken off.
+          </p>
           <DataTable
             caption="Sales by organizer"
-            columns={columns}
+            columns={columns(sharedNames(d.organizers))}
             rows={d.organizers}
             rowKey={(o) => `${o.organizationId}:${o.currency}`}
             density="compact"
@@ -597,10 +663,11 @@ function RefundsSection({ range }: { range: ReportRange }) {
                     tile="teal"
                   />
                   <StatCard
-                    label="Refund amount"
+                    label="Returned to buyers"
                     value={money(c.totals.amountMinor, c.currency)}
                     icon={Undo2}
                     tile="rose"
+                    hint="Ticket price plus any fees given back"
                   />
                 </StatGrid>
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
@@ -643,6 +710,10 @@ function RefundsSection({ range }: { range: ReportRange }) {
   );
 }
 
+/*
+  The booking fee is the platform's income. Payment processing is shown beside it and never
+  inside it: it is what Razorpay or Stripe charge, passed through. The chart is the booking fee.
+*/
 function PlatformFeesSection({ range }: { range: ReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'platform-fees', range],
@@ -654,7 +725,7 @@ function PlatformFeesSection({ range }: { range: ReportRange }) {
         <div className="space-y-8">
           {d.byCurrency.map((c) => {
             const days = fillDays(
-              c.series.map((s) => ({ day: s.day, value: s.feesMinor })),
+              c.series.map((s) => ({ day: s.day, value: s.bookingFeesMinor })),
               d.from ?? range.from,
               d.to ?? range.to,
               (day) => ({ day, value: 0 }),
@@ -664,15 +735,30 @@ function PlatformFeesSection({ range }: { range: ReportRange }) {
                 <CurrencyHeading currency={c.currency} />
                 <StatGrid cols={3}>
                   <StatCard
-                    label="Platform fee revenue"
-                    value={money(c.totals.platformFeesMinor, c.currency)}
+                    label="Booking fees (ETicketsGo)"
+                    value={money(c.totals.bookingFeesMinor, c.currency)}
                     icon={Percent}
                     tile="purple"
+                    hint="The platform's fee, paid by buyers"
+                  />
+                  <StatCard
+                    label="Payment processing"
+                    value={money(c.totals.paymentFeesMinor, c.currency)}
+                    icon={Landmark}
+                    tile="amber"
+                    hint="Razorpay or Stripe charge, passed through. Not platform income"
+                  />
+                  <StatCard
+                    label="Fees given back"
+                    value={money(c.totals.feeRefundsMinor, c.currency)}
+                    icon={Undo2}
+                    tile="rose"
+                    hint="Fees returned to buyers on cancellations"
                   />
                 </StatGrid>
-                <Card title={`Platform fees by day - ${c.currency}`}>
+                <Card title={`Booking fees by day - ${c.currency}`}>
                   <DayColumns
-                    label={`Platform fees by day in ${c.currency}`}
+                    label={`Booking fees by day in ${c.currency}`}
                     points={days.map((p) => ({ ...p, display: money(p.value, c.currency) }))}
                   />
                 </Card>
@@ -885,7 +971,7 @@ function TaxSection({ range }: { range: ReportRange }) {
                     Bookings confirmed in this range, before refunds. For context only: the tax
                     above is read from the documents, not from these figures.
                   </p>
-                  <StatGrid cols={3}>
+                  <StatGrid>
                     <StatCard
                       label="Ticket sales"
                       value={money(c.grossMinor, c.currency)}
@@ -893,16 +979,23 @@ function TaxSection({ range }: { range: ReportRange }) {
                       tile="blue"
                     />
                     <StatCard
-                      label="Platform fees"
-                      value={money(c.platformFeesMinor, c.currency)}
+                      label="Booking fees (ETicketsGo)"
+                      value={money(c.bookingFeesMinor, c.currency)}
                       icon={Percent}
                       tile="purple"
+                    />
+                    <StatCard
+                      label="Payment processing"
+                      value={money(c.paymentFeesMinor, c.currency)}
+                      icon={Landmark}
+                      tile="amber"
+                      hint="Passed through to Razorpay or Stripe"
                     />
                     <StatCard
                       label="Ticket sales plus fees"
                       value={money(c.taxableBaseMinor, c.currency)}
                       icon={Banknote}
-                      tile="amber"
+                      tile="teal"
                     />
                   </StatGrid>
                 </Card>

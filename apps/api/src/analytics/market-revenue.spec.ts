@@ -82,16 +82,89 @@ describe('business reports: by market', () => {
     ]);
   });
 
+  const refund = (amount: bigint, feesReturned = 0n, taxAdded = 0n, refunds = 1n) => ({
+    country: 'India',
+    currency: 'INR',
+    amount,
+    taxadded: taxAdded,
+    feesreturned: feesReturned,
+    refunds,
+  });
+
   it('subtracts refunds within the market that made them', async () => {
-    const service = makeService(
-      [sale('India', 'INR')],
-      [{ country: 'India', currency: 'INR', refunds: 30_000n }],
-    );
+    const service = makeService([sale('India', 'INR')], [refund(30_000n)]);
 
     const report = await service.marketRevenue(FROM, TO);
 
     const india = report.markets.find((m) => m.country === 'India');
-    expect(india).toMatchObject({ refundsMinor: 30_000, netMinor: 70_000 });
+    expect(india).toMatchObject({ ticketRefundsMinor: 30_000, netMinor: 70_000 });
+  });
+
+  /*
+    A cancellation returns the buyer the fees too. Those fees were never in gross sales, so taking
+    them off net drove it below zero (PROD: Rs 99 sold, Rs 100.98 refunded, net -Rs 1.98).
+  */
+  it('takes only the ticket part of a cancellation refund off net', async () => {
+    const service = makeService(
+      [sale('India', 'INR', { gross: 9_900n, bookingfee: 198n, paymentfee: 0n, bookings: 1n })],
+      [refund(10_098n, 198n)],
+    );
+
+    const india = (await service.marketRevenue(FROM, TO)).markets.find(
+      (m) => m.country === 'India',
+    );
+
+    expect(india).toMatchObject({
+      grossMinor: 9_900,
+      bookingFeesMinor: 198,
+      paymentFeesMinor: 0,
+      ticketRefundsMinor: 9_900,
+      feeRefundsMinor: 198,
+      refundedToBuyersMinor: 10_098,
+      netMinor: 0,
+    });
+  });
+
+  it('keeps booking fees and payment processing apart', async () => {
+    const service = makeService([sale('India', 'INR')], []);
+
+    const india = (await service.marketRevenue(FROM, TO)).markets.find(
+      (m) => m.country === 'India',
+    );
+
+    expect(india).toMatchObject({ bookingFeesMinor: 5_000, paymentFeesMinor: 2_000 });
+    expect(india).not.toHaveProperty('platformFeesMinor');
+  });
+
+  it('counts each refund in a group of identical refunds', async () => {
+    // Three identical cancellation refunds come back as one grouped row with refunds = 3.
+    const service = makeService([sale('India', 'INR')], [refund(1_050n, 50n, 0n, 3n)]);
+
+    const india = (await service.marketRevenue(FROM, TO)).markets.find(
+      (m) => m.country === 'India',
+    );
+
+    expect(india).toMatchObject({
+      ticketRefundsMinor: 3_000,
+      feeRefundsMinor: 150,
+      refundedToBuyersMinor: 3_150,
+      netMinor: 97_000,
+    });
+  });
+
+  it('exports the split fee and refund columns', async () => {
+    const service = makeService([sale('India', 'INR')], [refund(10_098n, 198n)]);
+
+    const [header, row] = (await service.marketRevenueCsv(FROM, TO)).split('\r\n');
+
+    expect(header).toBe(
+      '"country","countryCode","currency","configuredMarket","grossMinor","bookingFeesMinor",' +
+        '"paymentProcessingMinor","ticketRefundsMinor","feeRefundsMinor","refundedToBuyersMinor",' +
+        '"netMinor","bookings","organizers","events"',
+    );
+    expect(row).toBe(
+      '"India","IN","INR","yes","100000","5000","2000","9900","198","10098","90100","4","2","3"',
+    );
   });
 
   it('names a country the platform has no market configuration for rather than hiding it', async () => {
