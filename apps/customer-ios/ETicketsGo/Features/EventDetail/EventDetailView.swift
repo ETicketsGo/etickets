@@ -217,7 +217,7 @@ struct EventDetailView: View {
         VStack(alignment: .leading, spacing: ETGSpace.sm) {
             Text("VENUE").font(ETGFont.eyebrow).tracking(1).foregroundStyle(ETGColor.muted)
             Text(event.venue.name).font(ETGFont.card).foregroundStyle(ETGColor.ink)
-            Text([event.venue.address, event.venue.city].compactMap { $0 }.joined(separator: ", "))
+            Text(Self.venueAddress(event))
                 .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
             if let maps = Self.mapsURL(event) {
                 Link(destination: maps) {
@@ -299,6 +299,12 @@ struct EventDetailView: View {
         .padding(.bottom, ETGSpace.sm)
         .background(ETGColor.surface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(ETGColor.rule).frame(height: 1) }
+    }
+
+    /// The address, with the city added only when the address doesn't already name it.
+    nonisolated static func venueAddress(_ event: EventDetail) -> String {
+        guard let address = event.venue.address, !address.isEmpty else { return event.venue.city }
+        return address.localizedCaseInsensitiveContains(event.venue.city) ? address : "\(address), \(event.venue.city)"
     }
 
     nonisolated static func canBook(_ event: EventDetail, sessions: [EventSession]) -> Bool {

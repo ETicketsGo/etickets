@@ -41,6 +41,11 @@ struct HomeView: View {
             .padding(.bottom, ETGSpace.xxl)
         }
         .etgScreenBackground()
+        // The navigation bar is hidden here, so keep a paper strip behind the status bar:
+        // content must not scroll visibly under the clock and Dynamic Island.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ETGColor.canvas.frame(height: 0).background(ETGColor.canvas.ignoresSafeArea(edges: .top))
+        }
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await model?.load(city: container.city.selected?.city) }
         .task(id: container.city.selected?.id) {
