@@ -184,6 +184,20 @@ describe('integration-real-postgres: event lifecycle notices, archive and histor
     await make('noaudit', 'Ben Moderator', ['ADMIN'], [AdminPermission.EVENT_REVIEW]);
     await make('super', 'Sam Super', ['ADMIN', 'SUPER_ADMIN']);
 
+    /*
+      The audience is still the real query (active ADMIN or SUPER_ADMIN), narrowed afterwards to
+      the staff this suite made. Without it every notice also pages every other suite's admins,
+      and those rows stay PENDING and due: the global sweep takes the oldest 500, so a few hundred
+      of them pushed the notification suites' own rows out of the sweep in CI.
+    */
+    const { AdminAudienceService } = await import('../notifications/admin-audience.service');
+    const audience = app.get(AdminAudienceService);
+    const realAdmins = audience.admins.bind(audience);
+    const ours = () => new Set(Object.values(ids));
+    jest
+      .spyOn(audience, 'admins')
+      .mockImplementation(async () => (await realAdmins()).filter((a) => ours().has(a.id)));
+
     const org = await db!.organization.create({
       data: {
         name: `Kalastudio ${suffix}`,
@@ -229,7 +243,14 @@ describe('integration-real-postgres: event lifecycle notices, archive and histor
     if (db && available) {
       const userIds = Object.values(ids);
       await db.notification
-        .deleteMany({ where: { userId: { in: userIds } } })
+        .deleteMany({
+          where: {
+            OR: [
+              { userId: { in: userIds } },
+              { payload: { path: ['organizationId'], equals: orgId } },
+            ],
+          },
+        })
         .catch(() => undefined);
       await db.auditLog.deleteMany({
         where: { OR: [{ organizationId: orgId }, { actorUserId: { in: userIds } }] },
