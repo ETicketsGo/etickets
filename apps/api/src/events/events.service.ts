@@ -2265,14 +2265,14 @@ export class EventsService {
     }
     try {
       await this.prisma.$transaction(async (tx) => {
-        // Asked again inside the transaction: a booking can land between the check and here.
-        const late = await this.deletionBlocker(id, tx);
-        if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
-        // And a submission: a draft sent for review a moment ago is archived, not deleted.
-        const fresh = await tx.event.findUnique({
-          where: { id },
-          select: { id: true, status: true, publishedAt: true },
-        });
+        /*
+          The row is locked first, so nothing can change it while this decides: a submission
+          (an UPDATE of the row) waits for this transaction, and a booking (whose foreign key
+          takes a share lock on the row) waits too, then fails because the row is gone.
+          Without the lock a submit landing between the re-read and the delete removed an
+          event that had just gone to review.
+        */
+        const fresh = await this.lockEventRow(tx, id);
         if (!fresh || (await reviewerHasSeen(tx, fresh))) {
           throw new AppException(
             ErrorCodes.CONFLICT,
@@ -2280,13 +2280,26 @@ export class EventsService {
             HttpStatus.CONFLICT,
           );
         }
+        // Asked again with the row locked: a booking can land between the check and here.
+        const late = await this.deletionBlocker(id, tx);
+        if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
         // Rows that name the event without a foreign key, so nothing is left pointing at it.
         await tx.checkInManifest.deleteMany({ where: { eventId: id } });
         await tx.checkInDevice.updateMany({
           where: { eventId: id },
           data: { eventId: null, eventSessionId: null },
         });
-        await tx.event.delete({ where: { id } });
+        // Conditional on the status read under the lock, and counted: belt and braces.
+        const gone = await tx.event.deleteMany({
+          where: { id, status: fresh.status as EventStatus, publishedAt: null },
+        });
+        if (gone.count !== 1) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
       });
     } catch (err) {
       if (err instanceof AppException) throw err;
@@ -2331,17 +2344,34 @@ export class EventsService {
     const archivedAt = new Date();
     const why = reason?.trim() ? reason.trim().slice(0, 500) : null;
     try {
-      await this.prisma.event.update({
-        where: { id: event.id, status: event.status as EventStatus },
-        data: {
-          status: EventStatus.ARCHIVED,
-          archivedAt,
-          archivedByUserId: user.id,
-          archiveReason: why,
-          needsReviewOnResume: false,
-        },
+      await this.prisma.$transaction(async (tx) => {
+        /*
+          The booking check is asked again HERE, with the row locked, in the transaction that
+          archives: a booking landing after the caller's check waits on the lock and is seen.
+        */
+        const fresh = await this.lockEventRow(tx, event.id);
+        if (!fresh || fresh.status !== event.status) {
+          throw new AppException(
+            ErrorCodes.CONFLICT,
+            'This event changed while you were deleting it. Reload it and try again.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        const late = await this.deletionBlocker(event.id, tx);
+        if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
+        await tx.event.update({
+          where: { id: event.id, status: event.status as EventStatus },
+          data: {
+            status: EventStatus.ARCHIVED,
+            archivedAt,
+            archivedByUserId: user.id,
+            archiveReason: why,
+            needsReviewOnResume: false,
+          },
+        });
       });
     } catch (err) {
+      if (err instanceof AppException) throw err;
       if ((err as { code?: string }).code === 'P2025') {
         throw new AppException(
           ErrorCodes.CONFLICT,
@@ -2376,6 +2406,16 @@ export class EventsService {
       occurredAt: archivedAt,
     });
     return { ok: true, outcome: 'ARCHIVED' as const, eventId: event.id };
+  }
+
+  /** The event's row, locked until the transaction ends (status and publish date as read). */
+  private async lockEventRow(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<{ id: string; status: string; publishedAt: Date | null } | null> {
+    const rows = await tx.$queryRaw<{ id: string; status: string; publishedAt: Date | null }[]>`
+      SELECT id, status::text AS status, "publishedAt" FROM "Event" WHERE id = ${id} FOR UPDATE`;
+    return rows[0] ?? null;
   }
 
   /** Why this event cannot be deleted, in words for the organizer — or null when it can. */

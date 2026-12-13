@@ -489,7 +489,142 @@ describe('integration-real-postgres: event lifecycle notices, archive and histor
     // The same move saved twice is one notice.
     await http('POST', `/shows/${ev.sessions[0]}/retime`, tokens.manager, body);
     expect(await inApp(ev.id)).toHaveLength(1);
+
+    // Back to the first time, then to the second again: two more real moves, two more notices.
+    const back = {
+      startsAt: was.toISOString(),
+      endsAt: new Date(was.getTime() + 2 * HOUR).toISOString(),
+    };
+    expect(
+      (await http('POST', `/shows/${ev.sessions[0]}/retime`, tokens.manager, back)).status,
+    ).toBeLessThan(300);
+    expect(
+      (await http('POST', `/shows/${ev.sessions[0]}/retime`, tokens.manager, body)).status,
+    ).toBeLessThan(300);
+    const moves = await inApp(ev.id);
+    expect(moves).toHaveLength(3);
+    expect(moves.map((n) => n.payload.startsAt)).toEqual([
+      now.toISOString(),
+      was.toISOString(),
+      now.toISOString(),
+    ]);
   });
+
+  /**
+   * Holds the event row locked in another session while `during` runs, then runs `write` in
+   * that session and commits. A request started inside `during` that touches the row must wait
+   * for the commit and then decide on what the write left.
+   */
+  async function whileLocked(
+    eventId: string,
+    during: () => Promise<void>,
+    write: (tx: Client) => Promise<void>,
+  ) {
+    const locker: Client = new PrismaClient({ datasources: { db: { url } } });
+    try {
+      await locker.$transaction(
+        async (tx: Client) => {
+          await tx.$queryRaw`SELECT id FROM "Event" WHERE id = ${eventId} FOR UPDATE`;
+          await during();
+          // Long enough for the request to reach the row and wait on the lock.
+          await new Promise((r) => setTimeout(r, 1500));
+          await write(tx);
+        },
+        { timeout: 30_000 },
+      );
+    } finally {
+      await locker.$disconnect();
+    }
+  }
+
+  maybe('a draft submitted while its delete is in flight is not deleted', async () => {
+    const ev = await makeEvent('Race Draft', { status: 'DRAFT' });
+    let pending: Promise<{ status: number }> | undefined;
+    await whileLocked(
+      ev.id,
+      async () => {
+        pending = http('DELETE', `/events/${ev.id}`, tokens.owner, {});
+      },
+      // The submission lands first: what submit writes, the status and its audit row.
+      async (tx) => {
+        await tx.event.update({ where: { id: ev.id }, data: { status: 'UNDER_REVIEW' } });
+      },
+    );
+    const res = await pending!;
+    expect(res.status).toBe(409);
+    const row = await db!.event.findUnique({ where: { id: ev.id } });
+    expect(row?.status).toBe('UNDER_REVIEW');
+  });
+
+  maybe('a booking that lands while an archive is in flight stops the archive', async () => {
+    const ev = await makeEvent('Race Archive');
+    let pending: Promise<{ status: number }> | undefined;
+    await whileLocked(
+      ev.id,
+      async () => {
+        pending = http('DELETE', `/events/${ev.id}`, tokens.owner, { reason: 'Not running it' });
+      },
+      async (tx) => {
+        await tx.booking.create({
+          data: {
+            organizationId: orgId,
+            eventId: ev.id,
+            eventSessionId: ev.sessions[0],
+            buyerName: 'Late Buyer',
+            buyerEmail: `late-${suffix}@example.test`,
+            status: 'PENDING_PAYMENT',
+            paymentMethod: 'ONLINE',
+            currency: 'INR',
+            subtotalMinor: 1000,
+            totalMinor: 1000,
+            holdExpiresAt: new Date(Date.now() + 600_000),
+          },
+        });
+      },
+    );
+    const res = await pending!;
+    expect(res.status).toBe(409);
+    expect((await db!.event.findUnique({ where: { id: ev.id } }))?.status).toBe('PUBLISHED');
+    await db!.booking.deleteMany({ where: { eventId: ev.id } });
+  });
+
+  maybe(
+    "an archived event's dates hold no room and are not upcoming; they are not cancelled",
+    async () => {
+      const screen = await db!.screen.create({
+        data: { venueId: venues.IN, name: `Hall A ${suffix}`, capacity: 50 },
+      });
+      const at = new Date(Date.now() + 30 * DAY);
+      const archived = await makeEvent('Put Away', { dates: [at] });
+      const live = await makeEvent('Still On', { dates: [new Date(at.getTime() + 2 * DAY)] });
+      await db!.eventSession.updateMany({
+        where: { id: { in: [archived.sessions[0], live.sessions[0]] } },
+        data: { screenId: screen.id },
+      });
+      const before = await http('GET', `/venues/spaces/${screen.id}`, tokens.owner);
+      expect(before.json.upcomingSessions).toBe(2);
+      const del = await http('DELETE', `/events/${archived.id}`, tokens.owner, { reason: 'Moved' });
+      expect(del.json.outcome).toBe('ARCHIVED');
+
+      const after = await http('GET', `/venues/spaces/${screen.id}`, tokens.owner);
+      expect(after.json.upcomingSessions).toBe(1);
+      // The room is free at the archived date's time: the live date can move into it.
+      const moved = await http('POST', `/shows/${live.sessions[0]}/retime`, tokens.owner, {
+        startsAt: at.toISOString(),
+        endsAt: new Date(at.getTime() + 2 * HOUR).toISOString(),
+      });
+      expect(moved.status).toBeLessThan(300);
+      // Never cancelled: cancelling a date refunds and tells its buyers.
+      expect(
+        (await db!.eventSession.findUnique({ where: { id: archived.sessions[0] } }))?.status,
+      ).toBe('SCHEDULED');
+      await db!.eventSession.updateMany({
+        where: { screenId: screen.id },
+        data: { screenId: null },
+      });
+      await db!.screen.delete({ where: { id: screen.id } });
+    },
+  );
 
   maybe('moving a date of a never-submitted draft pages nobody', async () => {
     const ev = await makeEvent('Draft Dates', { status: 'DRAFT' });

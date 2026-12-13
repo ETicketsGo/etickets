@@ -1190,6 +1190,9 @@ export class ShowsService {
         screenId,
         id: ignoreSessionId ? { not: ignoreSessionId } : undefined,
         status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates are put away: they hold no screen (never cancelled, which
+        // would refund and notify; just not in anyone's way).
+        event: { status: { not: 'ARCHIVED' } },
         startsAt: { lt: new Date(candidate.endsAt.getTime() + gapMs) },
         endsAt: { gt: new Date(candidate.startsAt.getTime() - gapMs) },
       },
@@ -1338,7 +1341,12 @@ export class ShowsService {
     }
 
     const existing = await this.prisma.eventSession.findMany({
-      where: { screenId: screen.id, status: { not: SessionStatus.CANCELLED } },
+      where: {
+        screenId: screen.id,
+        status: { not: SessionStatus.CANCELLED },
+        // An archived event's dates hold no screen (see findConflict).
+        event: { status: { not: 'ARCHIVED' } },
+      },
       select: { id: true, startsAt: true, endsAt: true },
     });
 
@@ -1662,7 +1670,8 @@ export class ShowsService {
         // forward; copying it would resurrect something the operator deliberately stopped.
         status: { not: SessionStatus.CANCELLED },
         startsAt: { gte: dayStart, lt: dayEnd },
-        event: { movieId },
+        // Nor an archived event's shows: put away, not part of the programme.
+        event: { movieId, status: { not: 'ARCHIVED' } },
       },
       select: {
         startsAt: true,
@@ -2605,12 +2614,14 @@ export class ShowsService {
   }
 
   /**
-   * The platform team's copy of a moved date. Keyed on the date and its new time, so a retried
-   * save sends nothing new and a second move of the same date is its own notice.
+   * The platform team's copy of a moved date. Keyed on the date, its new time AND the version of
+   * the date that was moved (its `updatedAt` before the save), so a retried save sends nothing
+   * new (it is not a move: `moved` is false) and every real move is its own notice - including
+   * A to B, back to A, and to B again, which a key on the new time alone swallowed.
    */
   private async noticeReschedule(
     user: RequestUser,
-    session: { id: string; eventId: string; startsAt: Date },
+    session: { id: string; eventId: string; startsAt: Date; updatedAt: Date },
     startsAt: Date,
   ) {
     await this.lifecycleNotices?.notify({
@@ -2618,7 +2629,7 @@ export class ShowsService {
       eventId: session.eventId,
       actorUserId: user.id,
       session: { id: session.id, startsAt, previousStartsAt: session.startsAt },
-      discriminator: `${session.id}@${startsAt.toISOString()}`,
+      discriminator: `${session.id}@${startsAt.toISOString()}~${session.updatedAt.getTime()}`,
     });
   }
 
