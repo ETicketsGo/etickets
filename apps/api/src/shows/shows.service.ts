@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { feeBackFacts, processingCostPreview } from '../events/event-cancel-impact';
+import {
+  PROVIDER_COST_PAYMENT_SELECT,
+  ProcessingFeePreviewService,
+} from '../payments/processing-fee/processing-fee-preview.service';
+import { resolveProviderCosts } from '../payments/processing-fee/provider-cost';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -526,6 +531,11 @@ export class ShowsService {
       seen. Optional and last, like the rest: absent, nothing is sent, as before.
     */
     @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
+    /*
+      The provider's fee on each paid booking for the cancel preview, asked of the provider when
+      not recorded. Optional and last, like the rest: absent, unrecorded fees are estimated.
+    */
+    @Optional() private readonly feePreview?: ProcessingFeePreviewService,
   ) {}
 
   /** Minimum gap between two shows on one screen. See SHOW_TURNAROUND_MINUTES. */
@@ -2285,10 +2295,9 @@ export class ShowsService {
         currency: true,
         cashCollectedAt: true,
         organizerFeeMinor: true,
-        paymentFeeMinor: true,
         subtotalMinor: true,
         discountMinor: true,
-        payment: { select: { processingFeeMinor: true } },
+        payment: { select: PROVIDER_COST_PAYMENT_SELECT },
         // Refunds still standing, for the fee a cancellation would still hand back.
         refunds: {
           where: { status: { in: ['REQUESTED', 'PROCESSING', 'COMPLETED'] } },
@@ -2302,12 +2311,16 @@ export class ShowsService {
         _count: { select: { refunds: true } },
       },
     });
+    const costs = this.feePreview
+      ? await this.feePreview.resolve(bookings)
+      : await resolveProviderCosts(bookings);
     return {
       processingCost: processingCostPreview(
-        bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }) => ({
+        bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }, i) => ({
           ...b,
           refundCount: _count.refunds,
-          processingFeeMinor: payment?.processingFeeMinor ?? null,
+          provider: payment?.provider ?? null,
+          providerCost: costs[i],
           ...feeBackFacts(subtotalMinor, discountMinor, refunds),
         })),
       ),

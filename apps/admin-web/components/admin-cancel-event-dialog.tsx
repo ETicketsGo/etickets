@@ -1,7 +1,15 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
-import { api, Button, Dialog, errorMessage, useToast } from '@eticketsgo/web-kit';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  api,
+  Button,
+  Dialog,
+  errorMessage,
+  processingCostBasisLine,
+  useToast,
+} from '@eticketsgo/web-kit';
+import { adminProcessingCostLine } from '@/lib/cancel-processing-cost';
 import { CancelDecisionFields, useCancelDecision } from './cancel-decision-fields';
 
 /**
@@ -28,6 +36,16 @@ export function AdminCancelEventDialog({
 }) {
   const toast = useToast();
   const d = useCancelDecision();
+  // What the provider keeps, read fresh each time the dialog opens; never blocks the cancel.
+  const preview = useQuery({
+    queryKey: ['admin-event-cancel-preview', eventId],
+    queryFn: () => api.admin.cancelPreview(eventId),
+    enabled: open,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const costLine = adminProcessingCostLine(preview.data?.processingCost);
+  const basisLine = processingCostBasisLine(preview.data?.processingCost);
   const close = () => {
     d.reset();
     onClose();
@@ -72,6 +90,22 @@ export function AdminCancelEventDialog({
           Nothing more can be sold and every date still to come is cancelled. Every buyer gets back
           everything they paid, and is told. This cannot be undone.
         </p>
+        {costLine ? (
+          <p
+            data-testid="admin-cancel-processing-cost"
+            className="rounded-md border border-status-warning/30 bg-tint-warning p-3 text-brand-control text-text-primary"
+          >
+            {costLine}
+            {basisLine ? (
+              <span
+                data-testid="admin-cancel-processing-basis"
+                className="mt-1 block text-text-secondary"
+              >
+                {basisLine}
+              </span>
+            ) : null}
+          </p>
+        ) : null}
         <CancelDecisionFields d={d} name="cancel" />
       </div>
     </Dialog>

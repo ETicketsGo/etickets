@@ -232,3 +232,28 @@ describe('PaymentOrchestrator.findPaymentRefunds', () => {
     });
   });
 });
+
+describe('PaymentOrchestrator.getProcessingFee', () => {
+  it('failing fee reads never open the breaker checkout uses', async () => {
+    const stripe = provider('stripe', {
+      getProcessingFee: jest
+        .fn()
+        .mockRejectedValue(
+          new PaymentProviderError(PaymentErrorCode.PROVIDER_UNAVAILABLE, 'slow', 'stripe'),
+        ),
+    });
+    const { orch } = make({
+      resolve: () => Promise.resolve({ primary: target('stripe') }),
+      registry: { stripe },
+    });
+    // A cancel preview asking ten slow fees at once.
+    for (let i = 0; i < 10; i++) {
+      await expect(
+        orch.getProcessingFee(`pi_${i}`, { provider: 'stripe', maxRetries: 0, timeoutMs: 50 }),
+      ).rejects.toBeTruthy();
+    }
+    const res = await orch.createPayment({ currency: 'USD' }, input);
+    expect(res.provider).toBe('stripe');
+    expect(stripe.createPayment).toHaveBeenCalledTimes(1);
+  });
+});

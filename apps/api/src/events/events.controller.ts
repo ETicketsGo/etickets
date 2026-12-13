@@ -873,6 +873,16 @@ export class AdminEventsController {
   }
 
   /*
+    What cancelling would do, read before the admin confirms: refunds, cash, and the processing
+    fees the provider keeps (actual where known, otherwise estimated). Changes nothing.
+  */
+  @Get(':id/cancel-preview')
+  @ApiOperation({ summary: 'What cancelling this event would refund and cost (admin).' })
+  cancelPreview(@Param('id') id: string) {
+    return this.events.adminCancelPreview(id);
+  }
+
+  /*
     The dates of a CANCELLED event that were never cancelled themselves (the old admin route
     cancelled none), past ones included, with their paid bookings and refunds: each waits for an
     admin to say whether it took place. Read-only.

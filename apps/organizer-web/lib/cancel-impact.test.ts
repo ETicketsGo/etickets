@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { processingCostBasisLine } from '@eticketsgo/web-kit';
 import { previewLines, processingCostLine, totalsText } from './cancel-impact';
 
 const empty = {
@@ -79,7 +80,52 @@ describe('what cancelling costs the organizer (owner policy 2026-12-12)', () => 
     });
     expect(line).toContain('about');
     expect(line).toContain('on 1 paid booking.');
-    expect(line).toContain('exact amount is what the provider charged');
+    expect(processingCostBasisLine({ count: 1, totals: [], estimated: true })).toBe(
+      "Fees estimated from published rates. The final charge is the provider's actual fee.",
+    );
+  });
+
+  it('calls a figure estimated, with its basis, only when some fee is an estimate', () => {
+    const actual = {
+      count: 2,
+      totals: [{ currency: 'USD', amountMinor: 126 }],
+      estimated: false,
+      basis: { recorded: 1, lookedUp: 1, estimated: 0, noFee: 0 },
+      estimateRates: [],
+    };
+    expect(processingCostLine(actual)).not.toContain('about');
+    expect(processingCostBasisLine(actual)).toBeNull();
+
+    const mixed = {
+      ...actual,
+      count: 3,
+      estimated: true,
+      basis: { recorded: 1, lookedUp: 1, estimated: 1, noFee: 0 },
+      estimateRates: ['Stripe 2.9% + 30c'],
+    };
+    expect(processingCostLine(mixed)).toContain('about');
+    expect(processingCostBasisLine(mixed)).toBe(
+      "1 of 3 fees estimated from published rates (Stripe 2.9% + 30c). The final charge is the provider's actual fee.",
+    );
+    expect(
+      processingCostBasisLine({
+        ...mixed,
+        basis: { ...mixed.basis, recorded: 0, lookedUp: 0, estimated: 3 },
+      }),
+    ).toMatch(/^All fees estimated/);
+  });
+
+  it('a partly refunded booking alone is not called an estimate of the fee', () => {
+    const cost = {
+      count: 1,
+      totals: [{ currency: 'INR', amountMinor: 236 }],
+      estimated: true,
+      partlyRefunded: 1,
+      basis: { recorded: 1, lookedUp: 0, estimated: 0, noFee: 0 },
+    };
+    expect(processingCostLine(cost)).toContain('already partly refunded');
+    expect(processingCostLine(cost)).not.toContain('about');
+    expect(processingCostBasisLine(cost)).toBeNull();
   });
 
   it('in absorb or shared fee mode, says the fees the organizer paid come back', () => {
@@ -114,7 +160,7 @@ describe('what cancelling costs the organizer (owner policy 2026-12-12)', () => 
       partlyRefunded: 1,
     })!;
     expect(line).toContain('1 of these bookings was already partly refunded');
-    expect(line).toContain('These figures are an estimate');
+    expect(line).toContain('depend on what is refunded next');
   });
 
   it('says nothing when nothing is charged, or the API is too old to say', () => {

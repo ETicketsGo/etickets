@@ -47,6 +47,11 @@ import { ShowsService } from '../shows/shows.service';
 import { CancellationRefundsService } from '../refunds/cancellation-refunds.service';
 import { cancelImpact, feeBackFacts, totalsByCurrency } from './event-cancel-impact';
 import {
+  PROVIDER_COST_PAYMENT_SELECT,
+  ProcessingFeePreviewService,
+} from '../payments/processing-fee/processing-fee-preview.service';
+import { resolveProviderCosts } from '../payments/processing-fee/provider-cost';
+import {
   UNDECIDED_DECISION,
   adminDecision,
   cancellationColumns,
@@ -278,6 +283,11 @@ export class EventsService {
       seen. Optional and last, for the hand-built harnesses: without it nothing is sent, as before.
     */
     @Optional() private readonly lifecycleNotices?: EventLifecycleNoticeService,
+    /*
+      The provider's fee on each paid booking for the cancel preview, asked of the provider when
+      not recorded. Optional and last, like the rest: absent, unrecorded fees are estimated.
+    */
+    @Optional() private readonly feePreview?: ProcessingFeePreviewService,
   ) {
     this.moderation = moderation ?? new EventModerationService(prisma);
   }
@@ -3052,6 +3062,21 @@ export class EventsService {
    */
   async cancelPreview(user: RequestUser, id: string) {
     await this.loadOwnedEvent(user, id, [Role.ORGANIZER_OWNER]);
+    return this.cancelImpactOf(id);
+  }
+
+  /**
+   * The same preview for the platform team, before an admin cancels (`adminCancelEvent`). Reads
+   * only; the admin route's capability guards it.
+   */
+  async adminCancelPreview(id: string) {
+    const event = await this.prisma.event.findUnique({ where: { id }, select: { id: true } });
+    if (!event)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
+    return this.cancelImpactOf(id);
+  }
+
+  private async cancelImpactOf(id: string) {
     const sessions = await this.prisma.eventSession.findMany({
       where: {
         eventId: id,
@@ -3071,10 +3096,9 @@ export class EventsService {
         currency: true,
         cashCollectedAt: true,
         organizerFeeMinor: true,
-        paymentFeeMinor: true,
         subtotalMinor: true,
         discountMinor: true,
-        payment: { select: { processingFeeMinor: true } },
+        payment: { select: PROVIDER_COST_PAYMENT_SELECT },
         // Refunds still standing, for the fee a cancellation would still hand back.
         refunds: {
           where: { status: { in: ['REQUESTED', 'PROCESSING', 'COMPLETED'] } },
@@ -3088,12 +3112,16 @@ export class EventsService {
         _count: { select: { refunds: true } },
       },
     });
+    const costs = this.feePreview
+      ? await this.feePreview.resolve(bookings)
+      : await resolveProviderCosts(bookings);
     return cancelImpact(
       sessions.length,
-      bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }) => ({
+      bookings.map(({ _count, payment, refunds, subtotalMinor, discountMinor, ...b }, i) => ({
         ...b,
         refundCount: _count.refunds,
-        processingFeeMinor: payment?.processingFeeMinor ?? null,
+        provider: payment?.provider ?? null,
+        providerCost: costs[i],
         ...feeBackFacts(subtotalMinor, discountMinor, refunds),
       })),
     );

@@ -2,7 +2,14 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, Button, Dialog, Skeleton, Textarea } from '@eticketsgo/web-kit';
+import {
+  api,
+  Button,
+  Dialog,
+  processingCostBasisLine,
+  Skeleton,
+  Textarea,
+} from '@eticketsgo/web-kit';
 import { previewLines, processingCostLine } from '@/lib/cancel-impact';
 
 /**
@@ -94,6 +101,14 @@ export function CancelEventDialog({
             className="rounded-md border border-status-warning/30 bg-tint-warning p-3 text-brand-control text-text-primary"
           >
             {processingCostLine(preview.data?.processingCost)}
+            {processingCostBasisLine(preview.data?.processingCost) ? (
+              <span
+                data-testid="cancel-processing-basis"
+                className="mt-1 block text-text-secondary"
+              >
+                {processingCostBasisLine(preview.data?.processingCost)}
+              </span>
+            ) : null}
           </p>
         ) : null}
         <Textarea

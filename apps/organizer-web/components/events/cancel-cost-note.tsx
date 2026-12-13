@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { api } from '@eticketsgo/web-kit';
+import { api, processingCostBasisLine } from '@eticketsgo/web-kit';
 import { processingCostLine } from '@/lib/cancel-impact';
 
 /**
@@ -24,6 +24,7 @@ export function CancelCostNote({
     gcTime: 0,
   });
   const line = processingCostLine(preview.data?.processingCost);
+  const basis = processingCostBasisLine(preview.data?.processingCost);
   if (!line) return null;
   return (
     <p
@@ -31,6 +32,11 @@ export function CancelCostNote({
       className={`rounded-md border border-status-warning/30 bg-tint-warning p-3 text-brand-control text-text-primary ${className ?? ''}`}
     >
       {line}
+      {basis ? (
+        <span data-testid="cancel-processing-basis" className="mt-1 block text-text-secondary">
+          {basis}
+        </span>
+      ) : null}
     </p>
   );
 }
