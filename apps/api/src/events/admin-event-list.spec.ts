@@ -253,6 +253,14 @@ describe('the organizer type-ahead', () => {
     expect(rows).toEqual([{ id: ORG, name: 'Aurora', status: 'APPROVED', eventCount: 4 }]);
   });
 
+  it('counts only events that are not archived', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await service(findMany).adminOrganizerLookup({ q: 'aur' });
+    expect(findMany.mock.calls[0][0].select._count).toEqual({
+      select: { events: { where: { status: { not: 'ARCHIVED' } } } },
+    });
+  });
+
   it('resolves a chosen id to its name', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     await service(findMany).adminOrganizerLookup({ id: ORG });

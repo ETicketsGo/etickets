@@ -137,7 +137,11 @@ describe('decideCancellationCost: the bearer the cancellation recorded', () => {
   const unknown = { amountMinor: 10_300, processingFeeMinor: null };
   const known = { amountMinor: 10_300, processingFeeMinor: 243 };
   const facts = (
-    payment: { amountMinor: number; processingFeeMinor: number | null },
+    payment: {
+      amountMinor: number;
+      processingFeeMinor: number | null;
+      processingFeeTaxMinor?: number | null;
+    },
     costBearer: 'ORGANIZER' | 'PLATFORM' | null,
   ) => ({
     paymentMethod: 'ONLINE',
@@ -153,6 +157,22 @@ describe('decideCancellationCost: the bearer the cancellation recorded', () => {
       amountMinor: 243,
       source: 'payment_record',
     });
+  });
+
+  it('carries the tax recorded with the fee, and none when only the fee was recorded (#779)', () => {
+    const withTax = { amountMinor: 10_300, processingFeeMinor: 236, processingFeeTaxMinor: 36 };
+    expect(decideCancellationCost(facts(withTax, 'ORGANIZER'))).toMatchObject({
+      amountMinor: 236,
+      providerTaxMinor: 36,
+    });
+    expect(decideCancellationCost(facts(known, 'ORGANIZER'))).toMatchObject({
+      providerTaxMinor: null,
+    });
+    expect(
+      decideCancellationCost(
+        facts({ ...unknown, processingFeeTaxMinor: 36 } as never, 'ORGANIZER'),
+      ),
+    ).toMatchObject({ amountMinor: null, providerTaxMinor: null });
   });
 
   it('ETicketsGo bears it, fee known: ABSORBED, the figure still recorded', () => {

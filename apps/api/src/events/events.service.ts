@@ -3502,7 +3502,9 @@ export class EventsService {
         name: true,
         status: true,
         registeredCountry: true,
-        _count: { select: { events: true } },
+        // Archived events are retired: the organizer still appears (the Archived tab filters by
+        // it), but its count is of the events an operator still works with.
+        _count: { select: { events: { where: { status: { not: EventStatus.ARCHIVED } } } } },
       },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: 10,

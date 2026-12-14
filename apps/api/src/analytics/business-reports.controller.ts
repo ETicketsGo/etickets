@@ -15,14 +15,31 @@ const rangeQuery = z.object({
 });
 type RangeQuery = z.infer<typeof rangeQuery>;
 
+/*
+  The business performance reports (sales, top experiences, growth, payments) also take
+  `?excludeTestEvents=true`: leave out bookings and money of events flagged as platform tests.
+  Off unless asked. The money-owed reports (settlement, refunds, fees, tax) keep `rangeQuery`
+  and never take it: what is owed and reconciled counts every sale.
+*/
+const performanceQuery = rangeQuery.extend({
+  excludeTestEvents: z.enum(['true', 'false']).optional(),
+});
+type PerformanceQuery = z.infer<typeof performanceQuery>;
+const performanceOptions = (q: PerformanceQuery) => ({
+  excludeTestEvents: q.excludeTestEvents === 'true',
+});
+
 /** Send a CSV document with a download filename derived from the report + range. */
 function sendCsv(
   res: Response,
   report: string,
   range: { from: Date; to: Date },
   csv: string,
+  testEventsLeftOut = false,
 ): void {
-  const stamp = `${range.from.toISOString().slice(0, 10)}_${range.to.toISOString().slice(0, 10)}`;
+  const stamp =
+    `${range.from.toISOString().slice(0, 10)}_${range.to.toISOString().slice(0, 10)}` +
+    (testEventsLeftOut ? '_no-test-events' : '');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${report}_${stamp}.csv"`);
   res.send(csv);
@@ -44,7 +61,7 @@ export class AdminBusinessReportsController {
   @Get('daily-revenue')
   @ApiOperation({ summary: 'Daily revenue time series: gross, platform fees, refunds, net GMV.' })
   async dailyRevenue(
-    @Query(new ZodValidationPipe(rangeQuery)) q: RangeQuery,
+    @Query(new ZodValidationPipe(performanceQuery)) q: PerformanceQuery,
     @Res({ passthrough: true }) res: Response,
   ) {
     const range = resolveRange(q.from, q.to);
@@ -53,10 +70,11 @@ export class AdminBusinessReportsController {
         res,
         'daily-revenue',
         range,
-        await this.reports.dailyRevenueCsv(range.from, range.to),
+        await this.reports.dailyRevenueCsv(range.from, range.to, performanceOptions(q)),
+        q.excludeTestEvents === 'true',
       );
     }
-    return this.reports.dailyRevenue(range.from, range.to);
+    return this.reports.dailyRevenue(range.from, range.to, performanceOptions(q));
   }
 
   @Get('by-market')
@@ -64,7 +82,7 @@ export class AdminBusinessReportsController {
     summary: 'Gross/fees/refunds/bookings per country, including configured markets with none.',
   })
   async byMarket(
-    @Query(new ZodValidationPipe(rangeQuery)) q: RangeQuery,
+    @Query(new ZodValidationPipe(performanceQuery)) q: PerformanceQuery,
     @Res({ passthrough: true }) res: Response,
   ) {
     const range = resolveRange(q.from, q.to);
@@ -73,16 +91,17 @@ export class AdminBusinessReportsController {
         res,
         'by-market',
         range,
-        await this.reports.marketRevenueCsv(range.from, range.to),
+        await this.reports.marketRevenueCsv(range.from, range.to, performanceOptions(q)),
+        q.excludeTestEvents === 'true',
       );
     }
-    return this.reports.marketRevenue(range.from, range.to);
+    return this.reports.marketRevenue(range.from, range.to, performanceOptions(q));
   }
 
   @Get('organizer-revenue')
   @ApiOperation({ summary: 'Per-organization gross/net/refunds/bookings (Top Organizers).' })
   async organizerRevenue(
-    @Query(new ZodValidationPipe(rangeQuery)) q: RangeQuery,
+    @Query(new ZodValidationPipe(performanceQuery)) q: PerformanceQuery,
     @Res({ passthrough: true }) res: Response,
   ) {
     const range = resolveRange(q.from, q.to);
@@ -91,10 +110,16 @@ export class AdminBusinessReportsController {
         res,
         'organizer-revenue',
         range,
-        await this.reports.organizerRevenueCsv(range.from, range.to, q.limit),
+        await this.reports.organizerRevenueCsv(
+          range.from,
+          range.to,
+          q.limit,
+          performanceOptions(q),
+        ),
+        q.excludeTestEvents === 'true',
       );
     }
-    return this.reports.organizerRevenue(range.from, range.to, q.limit);
+    return this.reports.organizerRevenue(range.from, range.to, q.limit, performanceOptions(q));
   }
 
   @Get('settlement')
@@ -143,24 +168,24 @@ export class AdminBusinessReportsController {
 
   @Get('top-experiences')
   @ApiOperation({ summary: 'Top events/movies by confirmed bookings and revenue.' })
-  topExperiences(@Query(new ZodValidationPipe(rangeQuery)) q: RangeQuery) {
+  topExperiences(@Query(new ZodValidationPipe(performanceQuery)) q: PerformanceQuery) {
     const range = resolveRange(q.from, q.to);
-    return this.reports.topExperiences(range.from, range.to, q.limit ?? 10);
+    return this.reports.topExperiences(range.from, range.to, q.limit ?? 10, performanceOptions(q));
   }
 
   @Get('growth')
   @ApiOperation({
     summary: 'New users + new bookings + new organizers daily series and retention.',
   })
-  growth(@Query(new ZodValidationPipe(rangeQuery)) q: RangeQuery) {
+  growth(@Query(new ZodValidationPipe(performanceQuery)) q: PerformanceQuery) {
     const range = resolveRange(q.from, q.to);
-    return this.reports.growth(range.from, range.to);
+    return this.reports.growth(range.from, range.to, performanceOptions(q));
   }
 
   @Get('payment-health')
   @ApiOperation({ summary: 'Payment success rate overall and per provider.' })
-  paymentHealth(@Query(new ZodValidationPipe(rangeQuery)) q: RangeQuery) {
+  paymentHealth(@Query(new ZodValidationPipe(performanceQuery)) q: PerformanceQuery) {
     const range = resolveRange(q.from, q.to);
-    return this.reports.paymentHealth(range.from, range.to);
+    return this.reports.paymentHealth(range.from, range.to, performanceOptions(q));
   }
 }
