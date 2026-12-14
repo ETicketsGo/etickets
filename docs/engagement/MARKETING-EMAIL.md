@@ -63,3 +63,33 @@ Essential transactional messages (tickets, booking confirmations, receipts, OTP 
 codes, password resets, refunds) read only `ALL` rows. Rows are never deleted; a lift records who
 and when. Complaints recorded before this change were moved to `MARKETING` by the migration,
 keeping their reason, provider and dates.
+
+## Guest checkout choices
+
+Owner decision 2026-12-14. A guest (no account) sees two optional boxes under the name and
+email fields at checkout. Both start unticked. Neither is needed to buy, and neither is part of
+accepting the terms.
+
+| Box                                                | Purpose stored      | Scope               |
+| -------------------------------------------------- | ------------------- | ------------------- |
+| "Email me once after the event to ask how it was." | `FEEDBACK_REQUESTS` | ETicketsGo          |
+| "Email me about new events from <organizer>."      | `ORGANIZER_UPDATES` | that organizer only |
+
+There is no separate ETicketsGo newsletter today (no MARKETING-class notification exists), so
+the only marketing a guest can choose is the selling organizer's campaign email.
+
+- The words live in `packages/shared-types/src/guest-communication-choices.ts`, versioned
+  (`guest-checkout/v1`). The storefront shows them and the API stores the exact text shown. A
+  wording change is a new version; never edit a published one.
+- Recorded by `POST /bookings/guest/:id/communication-choices`, sent by the confirmation page
+  once the booking is CONFIRMED, with the checkout session (strictly bound). The address comes
+  from the booking. Only ticked boxes are written: one `CommunicationConsent` row each, with
+  source `guest-checkout`, time, `bookingId`, `wordingVersion`, `wordingText`, `locale`, and an
+  audit entry. Unpaid holds record nothing, so typing a stranger's address signs nobody up.
+- A guest choice never lifts a suppression: an earlier unsubscribe or complaint stays in force.
+- Withdrawal: the footer link and the one-click `List-Unsubscribe` header in each email, as for
+  account holders. Tickets, receipts, refunds and event changes are sent whatever is chosen.
+- Account holders keep their settings page. Difference: for an ACCOUNT, "How was it?" emails
+  default to yes (no row = yes, PR #788); for a GUEST, no row = no.
+- The Android app has no guest checkout (it books only for a signed-in account), so it has no
+  boxes.

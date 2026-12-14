@@ -117,6 +117,7 @@ export const api = {
   guestBookingReceipt: wk.guestBookings.receipt,
   guestBookingRefund: wk.guestBookings.refund,
   claimGuestBooking: wk.guestBookings.claim,
+  guestCommunicationChoices: wk.guestBookings.communicationChoices,
   createPaymentIntent: wk.bookings.pay,
   setBookingCoupon: wk.bookingCoupon.set,
   extendBookingHold: wk.bookingHold.extend,

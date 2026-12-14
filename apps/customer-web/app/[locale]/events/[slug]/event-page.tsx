@@ -469,11 +469,14 @@ export function EventDetailPage() {
       if (guest.asGuest) {
         const buyer = guest.validate();
         if (!buyer) throw new Error('details');
-        return startGuestBooking({
-          ...order,
-          buyerName: buyer.name,
-          buyerEmail: buyer.email,
-        });
+        return startGuestBooking(
+          {
+            ...order,
+            buyerName: buyer.name,
+            buyerEmail: buyer.email,
+          },
+          guest.choices(),
+        );
       }
       const me = await api.me();
       /*
@@ -1669,6 +1672,7 @@ export function EventDetailPage() {
                             <GuestBuyerFields
                               state={guest}
                               variant={guest.asGuest ? 'guest' : 'account'}
+                              organizerName={event.organizer.name}
                             />
                           )}
                           {error && (
@@ -1836,6 +1840,7 @@ export function EventDetailPage() {
                         <GuestBuyerFields
                           state={guest}
                           variant={guest.asGuest ? 'guest' : 'account'}
+                          organizerName={event.organizer.name}
                         />
                       </div>
                     )}

@@ -124,7 +124,7 @@ running service. No values are listed here.
 | `SMS_PROVIDER`, `SMS_PROVIDER_BY_MARKET`                    | `log`, unset   | India routed to MSG91              | Per-market SMS provider (`log`, `twilio`, `msg91`).                     |
 | `SMS_TRANSACTIONAL_TYPES`, `SMS_TRANSACTIONAL_MARKETS`      | unset, `IN`    | OTP plus three types, India only   | Which transactional messages may go by SMS, and where.                  |
 | `NOTIFICATION_REMINDERS_ENABLED`                            | unset          | off                                | Show reminder messages.                                                 |
-| `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker).                             |
+| `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker); guests only if opted in.    |
 | `ORGANIZER_FEEDBACK_VIEW_ENABLED`                           | unset          | off                                | Organizers see event ratings and anonymous comments.                    |
 | `ORGANIZER_PLATFORM_FEEDBACK_ENABLED`                       | unset          | off                                | Organizer console asks "How is ETicketsGo working for you?".            |
 | `EXIT_FEEDBACK_ENABLED`                                     | unset          | off                                | Optional "why?" on account deletion and event cancel/delete/pause.      |

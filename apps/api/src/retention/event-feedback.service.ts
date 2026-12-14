@@ -7,7 +7,7 @@ import { ReviewsService } from '../reviews/reviews.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { feedbackKey, verifyFeedbackToken, type FeedbackClaims } from './feedback-token';
-import { ratingSummary, retentionFlags } from './retention-rules';
+import { ALL_RATINGS, ratingSummary, retentionFlags } from './retention-rules';
 
 /** What the rating page shows before anything is recorded. No name, no address. */
 export interface FeedbackPreview {
@@ -15,6 +15,9 @@ export interface FeedbackPreview {
   organization: { id: string; name: string; slug: string | null };
   answered: boolean;
 }
+
+/** A guest booking in these states still holds tickets, so its buyer may rate. */
+const GUEST_RATEABLE = ['CONFIRMED', 'PARTIALLY_REFUNDED'];
 
 /** Comments organizers see. Never the author: no name, no email, no id. */
 const ORGANIZER_COMMENT_LIMIT = 100;
@@ -63,6 +66,7 @@ export class EventFeedbackService {
       select: {
         id: true,
         userId: true,
+        bookingId: true,
         eventId: true,
         answeredAt: true,
         sentAt: true,
@@ -80,7 +84,9 @@ export class EventFeedbackService {
     if (
       !request ||
       !request.sentAt ||
-      request.userId !== claims.userId ||
+      (request.userId ?? null) !== (claims.userId ?? null) ||
+      // A guest token (no person) is good only for a guest row, which always names its booking.
+      (claims.userId === null && !request.bookingId) ||
       request.eventId !== claims.eventId
     ) {
       throw new AppException(
@@ -119,6 +125,7 @@ export class EventFeedbackService {
   ): Promise<FeedbackPreview & { rating: number }> {
     const claims = this.claimsOrThrow(token);
     const request = await this.requestFor(claims);
+    if (claims.userId === null) return this.submitAsGuest(token, request, input);
     const claimed = await this.prisma.eventFeedbackRequest.updateMany({
       where: { id: request.id, answeredAt: null },
       data: { answeredAt: new Date() },
@@ -154,6 +161,54 @@ export class EventFeedbackService {
     return { ...preview, answered: true, rating: input.rating };
   }
 
+  /**
+   * A guest's answer. A guest has no account to put a public review under, so the rating and
+   * comment are kept on the request row, unpublished, and counted in the organizer's and the
+   * admin's figures. Same eligibility idea as `rateAs`: the booking must still hold tickets
+   * (not cancelled or fully refunded). One use: the claim and the answer are one update.
+   */
+  private async submitAsGuest(
+    token: string,
+    request: { id: string; bookingId: string | null },
+    input: { rating: number; comment?: string },
+  ): Promise<FeedbackPreview & { rating: number }> {
+    const rating = Math.trunc(input.rating);
+    if (!(rating >= 1 && rating <= 5)) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Choose a rating from 1 to 5.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const booking = request.bookingId
+      ? await this.prisma.booking.findUnique({
+          where: { id: request.bookingId },
+          select: { status: true },
+        })
+      : null;
+    if (!booking || !GUEST_RATEABLE.includes(booking.status)) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'This booking can no longer be rated.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const comment = input.comment?.trim().slice(0, 1000) || null;
+    const claimed = await this.prisma.eventFeedbackRequest.updateMany({
+      where: { id: request.id, answeredAt: null },
+      data: { answeredAt: new Date(), guestRating: rating, guestComment: comment },
+    });
+    if (claimed.count === 0) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'Thanks, we already have your rating for this event.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const preview = await this.preview(token);
+    return { ...preview, answered: true, rating };
+  }
+
   /** One event's ratings for its organizer. `enabled: false` (and nothing else) when off. */
   async forOrganizer(user: RequestUser, eventId: string) {
     const event = await this.prisma.event.findUnique({
@@ -169,8 +224,12 @@ export class EventFeedbackService {
     ]);
     if (!retentionFlags(this.config).organizerFeedbackView) return { enabled: false as const };
 
-    const [ratings, comments, requests] = await Promise.all([
+    const [ratings, guestRatings, comments, guestComments, requests] = await Promise.all([
       this.prisma.review.findMany({ where: { eventId }, select: { rating: true } }),
+      this.prisma.eventFeedbackRequest.findMany({
+        where: { eventId, guestRating: { not: null } },
+        select: { guestRating: true },
+      }),
       this.prisma.review.findMany({
         where: { eventId, comment: { not: null } },
         orderBy: { createdAt: 'desc' },
@@ -179,16 +238,39 @@ export class EventFeedbackService {
         // the review is public on the event page under the author's name.
         select: { rating: true, comment: true, createdAt: true },
       }),
+      // Guests' answers: the same three fields, never the booking or the address.
+      this.prisma.eventFeedbackRequest.findMany({
+        where: { eventId, guestRating: { not: null }, guestComment: { not: null } },
+        orderBy: { answeredAt: 'desc' },
+        take: ORGANIZER_COMMENT_LIMIT,
+        select: { guestRating: true, guestComment: true, answeredAt: true },
+      }),
       this.prisma.eventFeedbackRequest.count({ where: { eventId, sentAt: { not: null } } }),
     ]);
+    const allComments = [
+      ...comments.map((c) => ({ rating: c.rating, comment: c.comment, createdAt: c.createdAt })),
+      ...guestComments.map((c) => ({
+        rating: c.guestRating as number,
+        comment: c.guestComment,
+        createdAt: c.answeredAt as Date,
+      })),
+    ]
+      .filter((c) => (c.comment ?? '').trim() !== '')
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, ORGANIZER_COMMENT_LIMIT);
     return {
       enabled: true as const,
       eventId,
-      ...ratingSummary(ratings.map((r) => r.rating)),
+      ...ratingSummary([
+        ...ratings.map((r) => r.rating),
+        ...guestRatings.map((r) => r.guestRating as number),
+      ]),
       requestsSent: requests,
-      comments: comments
-        .filter((c) => (c.comment ?? '').trim() !== '')
-        .map((c) => ({ rating: c.rating, comment: c.comment as string, createdAt: c.createdAt })),
+      comments: allComments.map((c) => ({
+        rating: c.rating,
+        comment: c.comment as string,
+        createdAt: c.createdAt,
+      })),
     };
   }
 
@@ -205,7 +287,7 @@ export class EventFeedbackService {
       SELECT r."eventId" AS "eventId",
              ROUND(AVG(r."rating")::numeric, 1)::float8 AS "average",
              COUNT(*)::int AS "count"
-      FROM "Review" r
+      FROM ${ALL_RATINGS} r
       JOIN "Event" e ON e."id" = r."eventId"
       WHERE e."organizationId" = ${organizationId}
       GROUP BY r."eventId"

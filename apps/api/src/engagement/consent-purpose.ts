@@ -132,3 +132,15 @@ export function feedbackRequestsAllowed(rows: readonly ConsentRecord[]): boolean
   const latest = currentConsent(rows, ConsentPurpose.FEEDBACK_REQUESTS, null);
   return latest.decidedAt === null ? true : latest.granted;
 }
+
+/**
+ * Whether a GUEST (no account) may be sent "How was it?" emails.
+ *
+ * The account default (`feedbackRequestsAllowed`) does not apply: a guest has only the box at
+ * checkout, and that box starts unticked (owner decision 2026-12-14). So this is the plain
+ * consent rule - the newest row decides and no row means NO. A later withdrawal (the link in the
+ * email, or the one-click header) stops them.
+ */
+export function guestFeedbackRequestsAllowed(rows: readonly ConsentRecord[]): boolean {
+  return currentConsent(rows, ConsentPurpose.FEEDBACK_REQUESTS, null).granted;
+}

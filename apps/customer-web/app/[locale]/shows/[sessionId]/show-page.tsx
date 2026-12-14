@@ -548,7 +548,10 @@ export function SeatSelectionPage() {
       if (guest.asGuest) {
         const buyer = guest.validate();
         if (!buyer) throw new Error('details');
-        return startGuestBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
+        return startGuestBooking(
+          { ...order, buyerName: buyer.name, buyerEmail: buyer.email },
+          guest.choices(),
+        );
       }
       const me = await api.me();
       /*
@@ -1159,7 +1162,11 @@ export function SeatSelectionPage() {
             */}
             {(guest.asGuest || guest.needsContact) && selected.length > 0 && (
               <div className="mt-5">
-                <GuestBuyerFields state={guest} variant={guest.asGuest ? 'guest' : 'account'} />
+                <GuestBuyerFields
+                  state={guest}
+                  variant={guest.asGuest ? 'guest' : 'account'}
+                  organizerName={summary?.organizer?.name}
+                />
               </div>
             )}
 

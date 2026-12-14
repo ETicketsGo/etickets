@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ReferenceCode } from '@/components/reference-code';
 import { useParams, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -25,7 +25,7 @@ import {
   type BrandStatus,
 } from '@eticketsgo/web-kit';
 import type { Locale } from '@eticketsgo/i18n';
-import { api, tokenStore } from '@/lib/api';
+import { ApiRequestError, api, tokenStore } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { bookingAmounts } from '@/lib/booking-amounts';
 import { Link, getPathname } from '@/i18n/navigation';
@@ -46,7 +46,7 @@ import {
   GuestTickets,
 } from '@/components/guest-booking-view';
 import { GuestClaimCard } from '@/components/guest-self-service';
-import { guestTokenFor } from '@/lib/guest-session';
+import { forgetGuestChoices, guestChoicesFor, guestTokenFor } from '@/lib/guest-session';
 import { useMounted } from '@/lib/use-mounted';
 import { useLocale, useTranslations } from 'next-intl';
 import { siteUrl } from '@/lib/site-url';
@@ -722,6 +722,33 @@ function AccountConfirmation() {
  * The booking payload, not the wallet. `api.wallet()` answers for an account and there is no
  * account here.
  */
+/**
+ * Send the optional email boxes ticked at guest checkout, once the booking is confirmed.
+ *
+ * The server takes them only for a confirmed booking and only from this browser's session, so
+ * this waits for CONFIRMED. Sent once: the stored copy is forgotten when the server answers,
+ * whether it recorded them or refused them for good. A network failure keeps them for the next
+ * visit. Nothing on the page depends on it, and nothing is shown: tickets do not wait for it.
+ */
+function useSendGuestChoices(bookingId: string, anonSession: string, status?: string) {
+  const sent = useRef(false);
+  useEffect(() => {
+    if (sent.current || status !== 'CONFIRMED') return;
+    const choices = guestChoicesFor(bookingId);
+    if (!choices) return;
+    sent.current = true;
+    api
+      .guestCommunicationChoices(bookingId, anonSession, choices)
+      .then(() => forgetGuestChoices(bookingId))
+      .catch((e: unknown) => {
+        // A refusal (4xx) will not change on a retry; a network error might.
+        if (e instanceof ApiRequestError && (e.status ?? 0) >= 400 && (e.status ?? 0) < 500) {
+          forgetGuestChoices(bookingId);
+        }
+      });
+  }, [bookingId, anonSession, status]);
+}
+
 function GuestConfirmation({ id, anonSession }: { id: string; anonSession: string }) {
   const c = useTranslations('storefront.confirmation');
   const g = useTranslations('storefront.guest');
@@ -742,6 +769,8 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
         paidAt,
       }),
   });
+
+  useSendGuestChoices(id, anonSession, view?.status);
 
   if (isError)
     return (

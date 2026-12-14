@@ -11,6 +11,8 @@ import { ReceiptsModule } from '../../receipts/receipts.module';
 import { RefundsModule } from '../../refunds/refunds.module';
 import { GuestBookingService } from '../guest-booking.service';
 import { GuestSessionVerifier } from '../guest-session';
+import { GuestCommunicationChoicesService } from '../guest-communication-choices.service';
+import { EngagementModule } from '../../engagement/engagement.module';
 import { BookingWorkflowRepository } from './booking-workflow.repository';
 import { LocalBookingOrchestrator } from './local-booking-orchestrator.service';
 import { BookingExecutionRouter } from './booking-execution-router.service';
@@ -49,6 +51,9 @@ import { BOOKING_ORCHESTRATOR } from './booking-orchestrator.contract';
     */
     ReceiptsModule,
     RefundsModule,
+    // The guest checkout email choices are consent rows; the consent service is the one writer.
+    // EngagementModule depends only on global modules, so this edge creates no cycle.
+    EngagementModule,
   ],
   controllers: [BookingsController, GuestBookingsController, BookingOrchestrationHealthController],
   providers: [
@@ -64,6 +69,7 @@ import { BOOKING_ORCHESTRATOR } from './booking-orchestrator.contract';
     // that created the booking?" has exactly one implementation.
     GuestSessionVerifier,
     GuestBookingService,
+    GuestCommunicationChoicesService,
     { provide: BOOKING_ORCHESTRATOR, useExisting: LocalBookingOrchestrator },
   ],
   exports: [

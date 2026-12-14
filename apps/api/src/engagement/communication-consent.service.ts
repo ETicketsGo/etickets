@@ -15,6 +15,7 @@ import {
   ORGANIZER_PURPOSES,
   currentConsent,
   feedbackRequestsAllowed,
+  guestFeedbackRequestsAllowed,
   isOrganizerPurpose,
   type ConsentRecord,
   type CurrentConsent,
@@ -41,6 +42,24 @@ export interface ConsentDecisionContext {
    * lift an "unsubscribe from all marketing email". Set by the server, never by a client.
    */
   accountWide?: boolean;
+  /**
+   * False when the decision must NOT lift an earlier unsubscribe from this organizer. Guest
+   * checkout passes false: the address there is unverified, so a box ticked by whoever typed it
+   * must never undo an unsubscribe the address's owner made. Default true (the person's own
+   * account or follow screen).
+   */
+  liftSuppression?: boolean;
+  /**
+   * The evidence of a choice made on a form (guest checkout): the booking it was made on, the
+   * version and exact text of the words shown, and their language. Stored on the row as given;
+   * the caller looks the text up from the version, never from the client.
+   */
+  evidence?: {
+    bookingId?: string | null;
+    wordingVersion?: string | null;
+    wordingText?: string | null;
+    locale?: string | null;
+  };
 }
 
 export interface ConsentDecision {
@@ -143,6 +162,7 @@ export class CommunicationConsentService {
           policyVersion,
           ipAddress: context.ipAddress ?? null,
           userAgent: context.userAgent?.slice(0, 300) ?? null,
+          ...evidenceColumns(context),
         },
       });
     } else {
@@ -166,6 +186,7 @@ export class CommunicationConsentService {
           policyVersion,
           ipAddress: context.ipAddress ?? null,
           userAgent: context.userAgent?.slice(0, 300) ?? null,
+          ...evidenceColumns(context),
         },
       });
       /*
@@ -181,7 +202,7 @@ export class CommunicationConsentService {
         recorded, but it takes effect only once the person turns marketing email back on in
         their account-wide settings (see `MarketingConsentService.record`).
       */
-      if (decision.granted && channel === 'email') {
+      if (decision.granted && channel === 'email' && context.liftSuppression !== false) {
         await db.organizerSuppression.updateMany({
           where: {
             organizationId: decision.organizationId,
@@ -207,6 +228,10 @@ export class CommunicationConsentService {
         channel,
         source: context.source,
         policyVersion,
+        ...(context.evidence?.bookingId ? { bookingId: context.evidence.bookingId } : {}),
+        ...(context.evidence?.wordingVersion
+          ? { wordingVersion: context.evidence.wordingVersion }
+          : {}),
       },
       ip: context.ipAddress ?? null,
     };
@@ -235,8 +260,10 @@ export class CommunicationConsentService {
   }
 
   /**
-   * Whether "How was it?" emails may go to this person: no withdrawal on file (the default is
-   * yes, see `feedbackRequestsAllowed`). Matched by account OR by email hash, like every read.
+   * Whether "How was it?" emails may go to this person. For an ACCOUNT: no withdrawal on file
+   * (the default is yes, see `feedbackRequestsAllowed`). For a GUEST (no `userId`): only a
+   * granted choice from checkout that was not withdrawn later (`guestFeedbackRequestsAllowed`).
+   * Matched by account OR by email hash, like every read.
    */
   async feedbackRequests(
     subject: ConsentSubject,
@@ -259,7 +286,49 @@ export class CommunicationConsentService {
       },
     });
     const latest = currentConsent(rows, ConsentPurpose.FEEDBACK_REQUESTS, null);
-    return { granted: feedbackRequestsAllowed(rows), decidedAt: latest.decidedAt };
+    return {
+      granted: subject.userId ? feedbackRequestsAllowed(rows) : guestFeedbackRequestsAllowed(rows),
+      decidedAt: latest.decidedAt,
+    };
+  }
+
+  /**
+   * Whether optional mail (a "How was it?" email) must not go to this address: an active
+   * suppression of either scope - a hard bounce, a spam complaint, an unsubscribe from all
+   * marketing email. Unlike `SuppressionService.isSuppressed` this does NOT fail open: a lookup
+   * error throws, so the sweep records a failure and tries later instead of mailing blind.
+   */
+  async optionalEmailSuppressed(email: string): Promise<boolean> {
+    const now = new Date();
+    const row = await this.prisma.suppressedDestination.findFirst({
+      where: {
+        channel: 'email',
+        destinationHash: SuppressionService.match('email', email),
+        liftedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      select: { id: true },
+    });
+    return !!row;
+  }
+
+  /**
+   * The language of a guest's newest granted "How was it?" choice from checkout, so the email
+   * is in the language the box was shown in. Null when unknown.
+   */
+  async guestChoiceLocale(email: string): Promise<string | null> {
+    const row = await this.prisma.communicationConsent.findFirst({
+      where: {
+        purpose: ConsentPurpose.FEEDBACK_REQUESTS,
+        organizationId: null,
+        granted: true,
+        subjectHash: SuppressionService.match('email', email),
+        locale: { not: null },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { locale: true },
+    });
+    return row?.locale ?? null;
   }
 
   /** The current state of every organizer purpose for one organizer. */
@@ -380,4 +449,16 @@ export class CommunicationConsentService {
     merged.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     return merged.slice(0, limit);
   }
+}
+
+/** The evidence columns of a consent row, from the decision context. Clipped, never trusted. */
+function evidenceColumns(context: ConsentDecisionContext) {
+  const e = context.evidence;
+  if (!e) return {};
+  return {
+    bookingId: e.bookingId ?? null,
+    wordingVersion: e.wordingVersion?.slice(0, 64) ?? null,
+    wordingText: e.wordingText?.slice(0, 500) ?? null,
+    locale: e.locale?.slice(0, 16) ?? null,
+  };
 }

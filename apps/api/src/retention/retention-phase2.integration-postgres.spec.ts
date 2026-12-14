@@ -210,9 +210,22 @@ describe('integration-real-postgres: retention phase 2', () => {
     return true;
   };
 
+  /*
+    Accounts: the default yes. Guests: only an address that ticked the box (the same rule the
+    retention suite's fixtures use, since a sweep here may meet that suite's guests on the
+    shared database).
+  */
   const consent = {
-    feedbackRequests: jest.fn().mockResolvedValue({ granted: true, decidedAt: null }),
+    feedbackRequests: jest.fn(async (subject: { userId: string | null; email: string }) =>
+      subject.userId
+        ? { granted: true, decidedAt: null }
+        : subject.email.startsWith('guest-a+')
+          ? { granted: true, decidedAt: new Date() }
+          : { granted: false, decidedAt: null },
+    ),
     globalMarketingUnsubscribed: jest.fn().mockResolvedValue(false),
+    optionalEmailSuppressed: jest.fn().mockResolvedValue(false),
+    guestChoiceLocale: jest.fn().mockResolvedValue(null),
   };
 
   it('stops retrying a send that keeps failing, so the queue moves on (review finding 1)', async () => {
@@ -220,7 +233,7 @@ describe('integration-real-postgres: retention phase 2', () => {
     const { f1, f2, f3 } = ids.users;
     const failing = new Set([f1, f2]);
     const notifications = {
-      send: jest.fn(async (input: { userId: string }) => {
+      send: jest.fn(async (input: { userId: string | null }) => {
         if (failing.has(input.userId)) throw new TypeError('provider down');
       }),
     };

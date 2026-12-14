@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { GUEST_CHOICES_VERSION, guestChoiceText } from '@eticketsgo/shared-types';
 import { BrandInput } from '@/components/brand-forms';
 import { BRAND_LINK } from '@/components/booking-brand';
 import { Link, usePathname } from '@/i18n/navigation';
 import { tokenStore } from '@/lib/api';
 import { useMounted } from '@/lib/use-mounted';
+import type { GuestChoices } from '@/lib/guest-session';
 
 /** Who the ticket is for, once the form is satisfied with it. */
 export interface GuestBuyer {
@@ -40,6 +42,14 @@ export interface GuestBuyerState {
    * first bad field has focus. Call it before starting a booking and stop on null.
    */
   validate: () => GuestBuyer | null;
+  /** The two optional email boxes. Both start unticked; neither is needed to buy. */
+  boxes: { feedbackRequests: boolean; organizerUpdates: boolean };
+  setBoxes: Dispatch<SetStateAction<{ feedbackRequests: boolean; organizerUpdates: boolean }>>;
+  /**
+   * What to keep for the confirmation page to send: the ticked boxes with the version and
+   * language of the words shown, or null when nothing is ticked (or this is not a guest).
+   */
+  choices: () => GuestChoices | null;
 }
 
 /** The two field ids, so the hook can put focus where the mistake is. */
@@ -85,6 +95,10 @@ export function useGuestBuyer(
     setBuyer((p) => ({ name: p.name || accountName, email: p.email || accountEmail }));
   }, [accountName, accountEmail]);
   const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  // Never preselected (owner decision 2026-12-14): both boxes start, and stay, unticked until
+  // the buyer ticks them.
+  const [boxes, setBoxes] = useState({ feedbackRequests: false, organizerUpdates: false });
+  const locale = useLocale();
   const g = useTranslations('storefront.guest');
 
   const validate = (): GuestBuyer | null => {
@@ -107,8 +121,9 @@ export function useGuestBuyer(
     return { name, email };
   };
 
+  const asGuest = mounted && !tokenStore.access;
   return {
-    asGuest: mounted && !tokenStore.access,
+    asGuest,
     needsContact:
       mounted &&
       Boolean(tokenStore.access) &&
@@ -118,6 +133,12 @@ export function useGuestBuyer(
     setBuyer,
     errors,
     validate,
+    boxes,
+    setBoxes,
+    choices: () =>
+      asGuest && (boxes.feedbackRequests || boxes.organizerUpdates)
+        ? { ...boxes, wordingVersion: GUEST_CHOICES_VERSION, locale }
+        : null,
   };
 }
 
@@ -140,14 +161,26 @@ export function useGuestBuyer(
 export function GuestBuyerFields({
   state,
   variant = 'guest',
+  organizerName,
 }: {
   state: GuestBuyerState;
   /** `account`: signed in already, so no sign-in invitation - just the missing details. */
   variant?: 'guest' | 'account';
+  /**
+   * Who sells the event, named on the "new events" box. Without it that box is not offered:
+   * a consent has to name who will write.
+   */
+  organizerName?: string | null;
 }) {
   const g = useTranslations('storefront.guest');
+  const locale = useLocale();
   const pathname = usePathname();
   const forAccount = variant === 'account';
+  const organizer = organizerName?.trim() ?? '';
+  const feedbackText = guestChoiceText(GUEST_CHOICES_VERSION, locale, 'feedbackRequests', '');
+  const organizerText = organizer
+    ? guestChoiceText(GUEST_CHOICES_VERSION, locale, 'organizerUpdates', organizer)
+    : null;
 
   return (
     <div className="mt-4 space-y-3 rounded-brand-control bg-brand-sunken p-4">
@@ -192,6 +225,45 @@ export function GuestBuyerFields({
             </Link>
           </p>
           <p className="text-brand-meta text-brand-ink-2">{g('selectionKept')}</p>
+          {/*
+            Optional email, apart from the terms and from the ticket email. Unticked to start,
+            never needed to buy. The words come from shared-types so the consent record stores
+            exactly what is shown here.
+          */}
+          <fieldset className="space-y-2 border-t border-brand-line pt-3">
+            <legend className="text-brand-meta font-medium text-brand-ink">
+              {g('choicesTitle')}
+            </legend>
+            {feedbackText && (
+              <label className="flex items-start gap-2.5 text-brand-meta text-brand-ink">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  data-testid="guest-choice-feedback"
+                  checked={state.boxes.feedbackRequests}
+                  onChange={(e) =>
+                    state.setBoxes((p) => ({ ...p, feedbackRequests: e.target.checked }))
+                  }
+                />
+                <span>{feedbackText}</span>
+              </label>
+            )}
+            {organizerText && (
+              <label className="flex items-start gap-2.5 text-brand-meta text-brand-ink">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  data-testid="guest-choice-organizer"
+                  checked={state.boxes.organizerUpdates}
+                  onChange={(e) =>
+                    state.setBoxes((p) => ({ ...p, organizerUpdates: e.target.checked }))
+                  }
+                />
+                <span>{organizerText}</span>
+              </label>
+            )}
+            <p className="text-brand-meta text-brand-ink-2">{g('choicesNote')}</p>
+          </fieldset>
         </>
       )}
     </div>

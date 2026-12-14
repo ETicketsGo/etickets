@@ -15,17 +15,26 @@ const config = (overrides: Record<string, string | undefined> = {}) => {
 const USER = { id: 'org_user', email: 'o@example.test', fullName: 'O', roles: [] } as never;
 const DAY = 86_400_000;
 
-function tokenFor(claims: { requestId: string; userId: string; eventId: string }) {
+function tokenFor(claims: { requestId: string; userId: string | null; eventId: string }) {
   return signFeedbackToken(
     { ...claims, issuedAt: Math.floor(Date.now() / 1000) },
     feedbackKey(config()),
   );
 }
 
-function eventFeedback(opts: { answeredAt?: Date | null; flagOff?: boolean } = {}) {
+function eventFeedback(
+  opts: {
+    answeredAt?: Date | null;
+    flagOff?: boolean;
+    /** A guest's request row: no account, keyed by the booking. */
+    guest?: boolean;
+    bookingStatus?: string;
+  } = {},
+) {
   const request = {
     id: 'req_1',
-    userId: 'u_1',
+    userId: opts.guest ? null : 'u_1',
+    bookingId: opts.guest ? 'bk_g1' : null,
     eventId: 'ev_1',
     sentAt: new Date(),
     answeredAt: opts.answeredAt ?? null,
@@ -50,6 +59,16 @@ function eventFeedback(opts: { answeredAt?: Date | null; flagOff?: boolean } = {
         return request;
       }),
       count: jest.fn().mockResolvedValue(12),
+      findMany: jest
+        .fn()
+        // Guests' ratings, then guests' comments (see forOrganizer).
+        .mockResolvedValueOnce([{ guestRating: 3 }])
+        .mockResolvedValueOnce([
+          { guestRating: 3, guestComment: 'Good, a bit loud', answeredAt: new Date() },
+        ]),
+    },
+    booking: {
+      findUnique: jest.fn().mockResolvedValue({ status: opts.bookingStatus ?? 'CONFIRMED' }),
     },
     event: {
       findUnique: jest.fn().mockResolvedValue({ id: 'ev_1', organizationId: 'org_1' }),
@@ -129,6 +148,45 @@ describe('the rating link', () => {
   });
 });
 
+describe('the rating link for a guest who opted in', () => {
+  const guestToken = tokenFor({ requestId: 'req_1', userId: null, eventId: 'ev_1' });
+
+  it('keeps the answer on the request row, unpublished, and never as a public review', async () => {
+    const { service, prisma, reviews } = eventFeedback({ guest: true });
+    const result = await service.submit(guestToken, { rating: 4, comment: '  Great sound  ' });
+    expect(result).toMatchObject({ answered: true, rating: 4 });
+    expect(reviews.rateAs).not.toHaveBeenCalled();
+    expect(prisma.eventFeedbackRequest.updateMany).toHaveBeenCalledWith({
+      where: { id: 'req_1', answeredAt: null },
+      data: { answeredAt: expect.any(Date), guestRating: 4, guestComment: 'Great sound' },
+    });
+  });
+
+  it('works once', async () => {
+    const { service } = eventFeedback({ guest: true });
+    await service.submit(guestToken, { rating: 4 });
+    await expect(service.submit(guestToken, { rating: 1 })).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it('refuses a booking that no longer holds tickets (cancelled or fully refunded)', async () => {
+    const { service, prisma } = eventFeedback({ guest: true, bookingStatus: 'REFUNDED' });
+    await expect(service.submit(guestToken, { rating: 4 })).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(prisma.eventFeedbackRequest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not open an account row with a guest token, or a guest row with an account token', async () => {
+    const account = eventFeedback();
+    await expect(account.service.preview(guestToken)).rejects.toMatchObject({ status: 404 });
+    const guest = eventFeedback({ guest: true });
+    const accountToken = tokenFor({ requestId: 'req_1', userId: 'u_1', eventId: 'ev_1' });
+    await expect(guest.service.preview(accountToken)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('what organizers see', () => {
   it('checks the caller is an owner or manager of the event organization', async () => {
     const { service, access } = eventFeedback();
@@ -150,11 +208,21 @@ describe('what organizers see', () => {
           .sort(),
       );
     }
-    expect(result).toMatchObject({ enabled: true, count: 3, average: 3.7, requestsSent: 12 });
+    for (const call of prisma.eventFeedbackRequest.findMany.mock.calls) {
+      const select = (call[0] as { select: Record<string, unknown> }).select;
+      expect(Object.keys(select).every((k) => k.startsWith('guest') || k === 'answeredAt')).toBe(
+        true,
+      );
+    }
+    // Three account reviews (5, 4, 2) and one guest answer (3).
+    expect(result).toMatchObject({ enabled: true, count: 4, average: 3.5, requestsSent: 12 });
     const json = JSON.stringify(result);
-    expect(json).not.toMatch(/userId|fullName|email|author|"id"/);
-    // Blank comments are left out.
-    expect((result as { comments: unknown[] }).comments).toHaveLength(1);
+    expect(json).not.toMatch(/userId|bookingId|fullName|email|author|"id"/);
+    // Blank comments are left out; the guest's comment is in.
+    expect((result as { comments: { comment: string }[] }).comments.map((c) => c.comment)).toEqual(
+      expect.arrayContaining(['Loved the second set', 'Good, a bit loud']),
+    );
+    expect((result as { comments: unknown[] }).comments).toHaveLength(2);
   });
 
   it('says only "not enabled" while the switch is off, after the same access check', async () => {

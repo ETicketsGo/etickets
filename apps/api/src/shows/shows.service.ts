@@ -3151,7 +3151,7 @@ export class ShowsService {
             experienceType: true,
             refundsEnabled: true,
             // Whether its organizer is public (organizations/public-organizer.ts).
-            organization: { select: { status: true } },
+            organization: { select: { status: true, name: true } },
             venue: { select: { name: true, city: true, country: true, timezone: true } },
             movie: {
               select: {
@@ -3247,6 +3247,8 @@ export class ShowsService {
         experienceType: session.event.experienceType,
         refundsEnabled: session.event.refundsEnabled,
       },
+      // Who sells it. Public already (the organizer's page), and named on the guest email box.
+      organizer: { name: session.event.organization?.name ?? '' },
       movie:
         movie && movie.status === 'PUBLISHED'
           ? {

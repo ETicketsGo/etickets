@@ -13,6 +13,11 @@ import {
 import { BookingsService } from './bookings.service';
 import { BookingExecutionRouter } from './orchestration/booking-execution-router.service';
 import { GuestBookingService } from './guest-booking.service';
+import {
+  GuestCommunicationChoicesService,
+  guestChoicesSchema,
+  type GuestChoicesInput,
+} from './guest-communication-choices.service';
 import { CurrentUser, Public, type RequestUser } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { RequiresHumanCheck } from '../human-check/human-check.guard';
@@ -202,6 +207,7 @@ export class GuestBookingsController {
     // Reading back a guest booking is not a mode-sensitive write, so it does not belong on the
     // execution router: it is its own authorisation story (a session token or an emailed link).
     private readonly guests: GuestBookingService,
+    private readonly choices: GuestCommunicationChoicesService,
   ) {}
 
   @Public()
@@ -347,6 +353,30 @@ export class GuestBookingsController {
       user,
       accessToken: body.accessToken ?? null,
       anonymousToken: anonymousToken ?? null,
+    });
+  }
+
+  /*
+    The optional email boxes from guest checkout ("ask me how it was", "news from this
+    organizer"). Sent by the confirmation page once the booking is paid, with the checkout
+    session. Only ticked boxes are recorded; see GuestCommunicationChoicesService for why the
+    booking must be paid and the session strictly bound. Throttled like the lookup form: it
+    writes consent evidence, and nobody needs to call it more than a few times.
+  */
+  @Public()
+  @Post('guest/:id/communication-choices')
+  @Throttle(GUEST_LOOKUP_THROTTLE)
+  @ApiOperation({ summary: 'Record the optional email choices a guest ticked at checkout.' })
+  guestCommunicationChoices(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(guestChoicesSchema)) body: GuestChoicesInput,
+    @Req() req: Request,
+    @Headers('x-anon-session') anonymousToken?: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.choices.record(id, anonymousToken, body, {
+      ipAddress: requestClientIp(req),
+      userAgent: userAgent ?? null,
     });
   }
 

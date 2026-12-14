@@ -169,9 +169,73 @@ function newAnonToken(): string {
  * The token kept is the one the server returned when it returned one, and otherwise the one we
  * sent -- which the server accepted, so it still reads the booking.
  */
-export async function startGuestBooking(body: BookingRequest): Promise<GuestBookingResult> {
+export async function startGuestBooking(
+  body: BookingRequest,
+  choices?: GuestChoices | null,
+): Promise<GuestBookingResult> {
   const sent = anonSessionToken() ?? newAnonToken();
   const booking = await api.createGuestBooking(body, sent);
   rememberGuestBooking(booking.id, booking.anonymousSessionToken ?? sent);
+  if (choices) rememberGuestChoices(booking.id, choices);
   return booking;
+}
+
+/**
+ * The optional email boxes from guest checkout, kept until the booking is confirmed.
+ *
+ * ── WHY THEY WAIT ──────────────────────────────────────────────────────────────────
+ * The server records a choice only for a PAID (or confirmed free) booking, from the browser that
+ * made it: a guest address is not verified, and a hold alone must not be enough to sign a
+ * stranger up. So the confirmation page sends them once it sees the booking confirmed, and then
+ * forgets them. Lost storage loses the choice, which is the safe way to fail: no email is sent
+ * that nobody asked for. Only ticked boxes are kept at all.
+ */
+export interface GuestChoices {
+  feedbackRequests: boolean;
+  organizerUpdates: boolean;
+  wordingVersion: string;
+  locale: string;
+}
+
+const CHOICES_KEY = 'etg_guest_choices';
+
+function readChoices(): Record<string, GuestChoices> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? '{}');
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, GuestChoices>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeChoices(next: Record<string, GuestChoices>): void {
+  try {
+    localStorage.setItem(CHOICES_KEY, JSON.stringify(next));
+  } catch {
+    /* Without storage the choice is not sent. Nothing is sent that was not asked for. */
+  }
+}
+
+/** Keep the ticked boxes for `bookingId`. Nothing is kept when no box is ticked. */
+export function rememberGuestChoices(bookingId: string, choices: GuestChoices): void {
+  if (!choices.feedbackRequests && !choices.organizerUpdates) return;
+  // Bounded, like the cancelled list: the newest few bookings only.
+  const entries = Object.entries({ ...readChoices(), [bookingId]: choices }).slice(-20);
+  writeChoices(Object.fromEntries(entries));
+}
+
+/** The boxes kept for `bookingId`, if any. */
+export function guestChoicesFor(bookingId: string): GuestChoices | null {
+  const c = readChoices()[bookingId];
+  if (!c || typeof c !== 'object') return null;
+  if (c.feedbackRequests !== true && c.organizerUpdates !== true) return null;
+  return c;
+}
+
+/** Forget the boxes for `bookingId` once the server has them (or refused them for good). */
+export function forgetGuestChoices(bookingId: string): void {
+  const all = readChoices();
+  if (!(bookingId in all)) return;
+  delete all[bookingId];
+  writeChoices(all);
 }

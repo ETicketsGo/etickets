@@ -1,4 +1,7 @@
-import { feedbackRequestsAllowed } from '../engagement/consent-purpose';
+import {
+  feedbackRequestsAllowed,
+  guestFeedbackRequestsAllowed,
+} from '../engagement/consent-purpose';
 import { unsubscribeKey } from '../engagement/unsubscribe-token';
 import { feedbackKey, signFeedbackToken, verifyFeedbackToken } from './feedback-token';
 import {
@@ -84,6 +87,19 @@ describe('who is not asked', () => {
   it('skips an account with no address to send to', () => {
     expect(feedbackSkipReason({ ...ok, hasEmail: false })).toBe('NO_EMAIL');
   });
+
+  it('skips an address with a bounce or a spam complaint on it', () => {
+    expect(feedbackSkipReason({ ...ok, suppressed: true })).toBe('SUPPRESSED');
+  });
+
+  it('says NOT_OPTED_IN for a guest who never ticked the box, OPTED_OUT for one who withdrew', () => {
+    expect(
+      feedbackSkipReason({ ...ok, feedbackRequestsAllowed: false, guestNeverOptedIn: true }),
+    ).toBe('NOT_OPTED_IN');
+    expect(
+      feedbackSkipReason({ ...ok, feedbackRequestsAllowed: false, guestNeverOptedIn: false }),
+    ).toBe('OPTED_OUT');
+  });
 });
 
 describe('the FEEDBACK_REQUESTS preference', () => {
@@ -112,6 +128,37 @@ describe('the FEEDBACK_REQUESTS preference', () => {
         { ...row(false, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' },
       ]),
     ).toBe(true);
+  });
+});
+
+describe('the FEEDBACK_REQUESTS choice for a guest (no account)', () => {
+  const row = (granted: boolean, at: string) => ({
+    purpose: 'FEEDBACK_REQUESTS',
+    organizationId: null,
+    channel: 'email',
+    granted,
+    source: 'guest-checkout',
+    policyVersion: null,
+    createdAt: new Date(at),
+  });
+
+  it('is NO when the guest never ticked the box: silence is never consent', () => {
+    expect(guestFeedbackRequestsAllowed([])).toBe(false);
+  });
+
+  it('is yes after the box was ticked, and no again after a withdrawal', () => {
+    expect(guestFeedbackRequestsAllowed([row(true, '2026-12-01')])).toBe(true);
+    expect(guestFeedbackRequestsAllowed([row(true, '2026-12-01'), row(false, '2026-12-03')])).toBe(
+      false,
+    );
+  });
+
+  it('is not granted by an organizer-scoped row', () => {
+    expect(
+      guestFeedbackRequestsAllowed([
+        { ...row(true, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' },
+      ]),
+    ).toBe(false);
   });
 });
 
@@ -183,6 +230,14 @@ describe('the signed rating link', () => {
     for (const bad of ['', 'abc', 'a.b.c', `${'x'.repeat(2000)}.y`]) {
       expect(verifyFeedbackToken(bad, key, now)).toBeNull();
     }
+  });
+
+  it('round-trips a guest link, which names no person', () => {
+    const guest = { ...claims, userId: null };
+    const token = signFeedbackToken(guest, key);
+    const body = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'));
+    expect(body.u).toBeUndefined();
+    expect(verifyFeedbackToken(token, key, now)).toEqual(guest);
   });
 
   it('expires after 30 days', () => {
