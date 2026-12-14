@@ -8,14 +8,14 @@ Nothing was changed or deleted.
 13 `Payment` rows have `provider = 'mock'`. All 13 are `FAILED`, none has a provider reference,
 and none has a ticket, a refund or a second payment row.
 
-| Event | Event state | Rows | Booking states |
-|---|---|---|---|
-| Hyderabad Live: Comedy Night (test) | archived | 2 | 2 expired |
-| Hyderabad Live: Music Festival (test) | archived | 4 | 3 expired, 1 cancelled |
-| Power Bi Workshop (test) | archived | 1 | 1 cancelled |
-| Stitch and Spills | completed | 3 | 2 expired, 1 cancelled |
-| Joy of Loops - Crochet Workshop | completed | 1 | 1 expired |
-| Open Mic - An Evening of Chaos & Conversations | published | 2 | 2 expired |
+| Event                                          | Event state | Rows | Booking states         |
+| ---------------------------------------------- | ----------- | ---- | ---------------------- |
+| Hyderabad Live: Comedy Night (test)            | archived    | 2    | 2 expired              |
+| Hyderabad Live: Music Festival (test)          | archived    | 4    | 3 expired, 1 cancelled |
+| Power Bi Workshop (test)                       | archived    | 1    | 1 cancelled            |
+| Stitch and Spills                              | completed   | 3    | 2 expired, 1 cancelled |
+| Joy of Loops - Crochet Workshop                | completed   | 1    | 1 expired              |
+| Open Mic - An Evening of Chaos & Conversations | published   | 2    | 2 expired              |
 
 They were created between 2026-09-28 and 2026-12-09. Their face amounts add up to 691,457 minor
 units (INR and USD mixed). No money was taken for any of them.
