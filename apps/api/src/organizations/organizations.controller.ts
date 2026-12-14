@@ -398,6 +398,8 @@ export class AdminOrganizationsController {
           ...groupScopeFields,
           // Where the organization is registered, by ISO code. See `admin/country-filter.ts`.
           country: countryFilterField,
+          // Organizers whose changed legal details wait for a decision (payouts held meanwhile).
+          legalIdentity: z.literal('PENDING_REVIEW').optional(),
         }),
       ),
     )
@@ -407,9 +409,18 @@ export class AdminOrganizationsController {
       status?: OrganizationStatus | typeof ACTIVE_ORGANIZERS;
       q?: string;
       country?: string;
+      legalIdentity?: 'PENDING_REVIEW';
     } & GroupScope,
   ) {
-    return this.orgs.adminList(q.status, q.page, q.pageSize, q.q || undefined, q, q.country);
+    return this.orgs.adminList(
+      q.status,
+      q.page,
+      q.pageSize,
+      q.q || undefined,
+      q,
+      q.country,
+      q.legalIdentity,
+    );
   }
 
   /**
@@ -520,10 +531,17 @@ export class AdminOrganizationsController {
         z.object({
           decision: z.enum(['APPROVE', 'REQUEST_CHANGES']),
           note: z.string().trim().max(500).optional(),
+          selfApproval: z.boolean().optional(),
+          reason: z.string().trim().max(500).optional(),
         }),
       ),
     )
-    body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+    body: {
+      decision: 'APPROVE' | 'REQUEST_CHANGES';
+      note?: string;
+      selfApproval?: boolean;
+      reason?: string;
+    },
   ) {
     return this.orgs.reviewLegalIdentity(admin, id, body);
   }

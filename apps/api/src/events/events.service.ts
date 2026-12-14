@@ -1,6 +1,11 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { canQueryRaw } from '../inventory/seated-availability';
 import {
+  TEST_EVENT_DEPENDENCY_SQL,
+  testEventCountsFromRow,
+  testEventVerdict,
+} from '@eticketsgo/shared-types';
+import {
   emptySessionSeatCounts,
   seatCountsBySession,
   capacityByEvent,
@@ -2328,6 +2333,25 @@ export class EventsService {
     if (event.status === EventStatus.PAUSED && event.pausedByAdminAt) {
       throw new AppException(ErrorCodes.FORBIDDEN, PAUSED_BY_ADMIN_MESSAGE, HttpStatus.FORBIDDEN);
     }
+    /*
+      ── A CANCELLED EVENT, ONCE NOTHING IS OWED ──────────────────────────────────────────
+      Its bookings stop a delete, rightly, but they made it impossible to put away at all: the
+      admin pressed Archive and got "pause it instead". It is archived (records kept) once no
+      booking still holds a buyer's money and nothing is in flight - the same in-flight checks
+      the test-event archive uses. Until then the refusal says exactly what is left.
+    */
+    if (event.status === EventStatus.CANCELLED) {
+      const left = await this.cancelledArchiveBlockers(id);
+      if (left.length > 0) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          `This cancelled event cannot be archived yet. Finish these first: ${left.join('; ')}.`,
+          HttpStatus.CONFLICT,
+          { archiveBlockers: left },
+        );
+      }
+      return this.archiveEvent(user, event, reason);
+    }
     const refusal = await this.deletionBlocker(id, this.prisma);
     if (refusal) {
       throw new AppException(ErrorCodes.CONFLICT, refusal, HttpStatus.CONFLICT);
@@ -2436,7 +2460,21 @@ export class EventsService {
             HttpStatus.CONFLICT,
           );
         }
-        const late = await this.deletionBlocker(event.id, tx);
+        // A cancelled event is archived with its (refunded) bookings: asked again here is only
+        // whether one still holds money. Every other event: no booking of any kind.
+        const late =
+          event.status === EventStatus.CANCELLED
+            ? (await tx.booking.count({
+                where: {
+                  eventId: event.id,
+                  status: {
+                    in: ['PENDING_PAYMENT', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'DISPUTED'],
+                  },
+                },
+              })) > 0
+              ? 'A booking on this cancelled event still holds money. Refund it first.'
+              : null
+            : await this.deletionBlocker(event.id, tx);
         if (late) throw new AppException(ErrorCodes.CONFLICT, late, HttpStatus.CONFLICT);
         await tx.event.update({
           where: { id: event.id, status: event.status as EventStatus },
@@ -2498,6 +2536,31 @@ export class EventsService {
   }
 
   /** Why this event cannot be deleted, in words for the organizer — or null when it can. */
+  /** What still stops a cancelled event being archived: money held, or anything in flight. */
+  private async cancelledArchiveBlockers(id: string): Promise<string[]> {
+    const holding = await this.prisma.booking.count({
+      where: {
+        eventId: id,
+        status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'DISPUTED'] },
+      },
+    });
+    const left: string[] = [];
+    if (holding > 0) {
+      left.push(`Bookings not fully refunded: ${holding}`);
+    }
+    if (canQueryRaw(this.prisma)) {
+      const rows = await (this.prisma as unknown as Prisma.TransactionClient).$queryRawUnsafe<
+        Record<string, unknown>[]
+      >(TEST_EVENT_DEPENDENCY_SQL, id, new Date());
+      // No `status`: the verdict's blanket "cancelled" refusal is what this replaces.
+      left.push(
+        ...testEventVerdict(testEventCountsFromRow(rows[0]), { testMarked: true, archived: false })
+          .archiveBlockers,
+      );
+    }
+    return left;
+  }
+
   private async deletionBlocker(
     id: string,
     db: Pick<Prisma.TransactionClient, 'booking' | 'settlement' | 'payout'>,

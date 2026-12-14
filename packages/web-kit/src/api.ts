@@ -3557,7 +3557,12 @@ export const api = {
       request<AuditSummary>(`/admin/audit/summary${qs(params ?? {})}`),
     /* Every one of these searches in the DATABASE. They used to filter the fetched page. */
     organizers: (
-      params: PageParams & { status?: string; q?: string; country?: string } & AdminGroupFilter,
+      params: PageParams & {
+        status?: string;
+        q?: string;
+        country?: string;
+        legalIdentity?: 'PENDING_REVIEW';
+      } & AdminGroupFilter,
     ) => request<Paged<Organization>>(`/admin/organizers${qs(params)}`),
     /**
      * `overrideReason` approves despite a missing legal identity, on the record (the API needs
@@ -3659,7 +3664,13 @@ export const api = {
      */
     reviewOrganizerLegalIdentity: (
       id: string,
-      body: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+      body: {
+        decision: 'APPROVE' | 'REQUEST_CHANGES';
+        note?: string;
+        /** A Super Admin approving their own change: needs a reason of 20+ characters. */
+        selfApproval?: boolean;
+        reason?: string;
+      },
     ) =>
       request<{ status: 'APPROVED' | 'CHANGES_REQUESTED'; bankAccountsToReverify: string[] }>(
         `/admin/organizers/${id}/legal-identity/review`,

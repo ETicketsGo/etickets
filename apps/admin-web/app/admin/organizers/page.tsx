@@ -68,7 +68,11 @@ export default function OrganizersPage() {
     Seeded once, then editable: the filter is still a control, not a property of the URL.
   */
   const params = useSearchParams();
-  const [status, setStatus] = useState(params.get('status') ?? ACTIVE);
+  // "Legal details changed" (from the Needs you queue): payouts are held until approved.
+  const [legalReview, setLegalReview] = useState(params.get('legalIdentity') === 'PENDING_REVIEW');
+  const [status, setStatus] = useState(
+    params.get('status') ?? (params.get('legalIdentity') ? '' : ACTIVE),
+  );
   const [q, setQ] = useState('');
   const [applied, setApplied] = useState('');
   const [country, setCountryParam] = useCountryParam();
@@ -85,6 +89,7 @@ export default function OrganizersPage() {
       status,
       applied,
       country,
+      legalReview,
       group.groupBy,
       group.groupKey,
     ],
@@ -96,6 +101,7 @@ export default function OrganizersPage() {
         status: status || undefined,
         q: applied || undefined,
         country,
+        legalIdentity: legalReview ? 'PENDING_REVIEW' : undefined,
       }),
   });
 
@@ -206,6 +212,17 @@ export default function OrganizersPage() {
             ))}
           </Select>
           <CountryFilter value={country} onChange={setCountry} />
+          <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
+            <input
+              type="checkbox"
+              checked={legalReview}
+              onChange={(e) => {
+                setLegalReview(e.target.checked);
+                setPage(1);
+              }}
+            />
+            Only legal details waiting for approval
+          </label>
         </div>
       </Card>
 

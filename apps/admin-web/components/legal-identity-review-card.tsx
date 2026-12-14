@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   Textarea,
+  useAuthUser,
   useToast,
   errorMessage,
   type LegalIdentitySnapshot,
@@ -34,6 +35,9 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
   const qc = useQueryClient();
   const toast = useToast();
   const [note, setNote] = useState('');
+  const [ownChange, setOwnChange] = useState(false);
+  const [reason, setReason] = useState('');
+  const { user } = useAuthUser();
   const { data } = useQuery({
     queryKey: ['org-legal-identity', organizationId],
     queryFn: () => api.admin.organizerLegalIdentity(organizationId),
@@ -43,23 +47,34 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
       api.admin.reviewOrganizerLegalIdentity(organizationId, {
         decision,
         note: note.trim() || undefined,
+        ...(decision === 'APPROVE' && selfApproving
+          ? { selfApproval: true, reason: reason.trim() }
+          : {}),
       }),
     onSuccess: async (r) => {
       toast.push(
         r.status === 'APPROVED'
           ? r.bankAccountsToReverify.length
-            ? `Approved. ${r.bankAccountsToReverify.length} bank account(s) must now be verified again by another staff member.`
+            ? `Approved. ${r.bankAccountsToReverify.length} bank account(s) must now be verified again on Bank accounts.`
             : 'Approved. Payouts can resume.'
           : 'Changes requested. Payouts stay on hold.',
         'success',
       );
       setNote('');
+      setReason('');
+      setOwnChange(false);
       await qc.invalidateQueries({ queryKey: ['org-legal-identity', organizationId] });
     },
     onError: (e) => toast.push(errorMessage(e), 'error'),
   });
 
   const review = data?.identityReview;
+  // The signed-in person made this change. A Super Admin may approve it themselves (sole
+  // operator), with a confirmation and a reason; the server checks the role again.
+  const madeByMe = !!user && !!review?.changedByUserId && review.changedByUserId === user.id;
+  const superAdmin = !!user?.roles?.includes('SUPER_ADMIN');
+  const selfApproving = madeByMe && superAdmin;
+  const reasonOk = reason.trim().length >= 20;
   if (!review || (review.status !== 'PENDING_REVIEW' && review.status !== 'CHANGES_REQUESTED')) {
     return null;
   }
@@ -79,8 +94,11 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
         <div className="space-y-4">
           <p className="text-brand-ui text-text-secondary">
             The organizer&apos;s payout-critical legal details differ from what was approved.
-            Payouts stay on hold until someone other than the person who made the change approves
-            them. Approving a new name or legal form sends their verified bank accounts back for
+            Payouts stay on hold until the change is approved.
+            {madeByMe && !superAdmin
+              ? ' You made this change, so someone else must approve it.'
+              : ''}{' '}
+            Approving a new name or legal form sends their verified bank accounts back for
             verification.
           </p>
           <div className="overflow-x-auto">
@@ -115,8 +133,34 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
+              {selfApproving ? (
+                <div className="space-y-2 rounded-md border border-border-subtle p-3">
+                  <label className="flex items-start gap-2 text-brand-ui text-text-primary">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={ownChange}
+                      onChange={(e) => setOwnChange(e.target.checked)}
+                    />
+                    You made this change. I am approving my own change as Super Admin.
+                  </label>
+                  <Textarea
+                    id="identity-self-approval-reason"
+                    label="Why (at least 20 characters, kept in the audit log)"
+                    rows={2}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </div>
+              ) : null}
               <div className="flex flex-wrap gap-2">
-                <Button loading={decide.isPending} onClick={() => decide.mutate('APPROVE')}>
+                <Button
+                  loading={decide.isPending}
+                  disabled={
+                    (madeByMe && !superAdmin) || (selfApproving && (!ownChange || !reasonOk))
+                  }
+                  onClick={() => decide.mutate('APPROVE')}
+                >
                   Approve new legal details
                 </Button>
                 <Button

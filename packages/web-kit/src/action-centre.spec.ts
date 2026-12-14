@@ -53,7 +53,7 @@ describe('the operator action centre', () => {
 
   it('shows an operator their own queues and nobody else’s', () => {
     const moderator = queuesFor(ADMIN_PRESETS.MODERATOR.grants).map((q) => q.key);
-    expect(moderator).toEqual(['organizers-pending', 'events-review']);
+    expect(moderator).toEqual(['organizers-pending', 'organizers-legal-review', 'events-review']);
     // The thing this is for: moderation is shown no money it cannot act on.
     expect(moderator).not.toContain('disputes');
     expect(moderator).not.toContain('refunds-requested');

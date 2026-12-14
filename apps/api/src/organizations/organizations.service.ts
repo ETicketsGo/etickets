@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { isActiveSuperAdmin, selfApprovalReason } from '../admin/self-approval';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
@@ -533,7 +534,13 @@ export class OrganizationsService {
   async reviewLegalIdentity(
     admin: RequestUser,
     orgId: string,
-    input: { decision: 'APPROVE' | 'REQUEST_CHANGES'; note?: string },
+    input: {
+      decision: 'APPROVE' | 'REQUEST_CHANGES';
+      note?: string;
+      /** A Super Admin approving a change they made themselves (sole operator). */
+      selfApproval?: boolean;
+      reason?: string;
+    },
   ) {
     const org = await this.prisma.organization.findUnique({ where: { id: orgId } });
     if (!org) {
@@ -555,22 +562,44 @@ export class OrganizationsService {
       changedByUserId: org.legalIdentityChangedByUserId,
       actorIsMember: isMember,
     });
-    if (failure) {
+    /*
+      ── THE SOLE OPERATOR MAY APPROVE THEIR OWN CHANGE (owner decision 2026-12-14) ─────────
+      ETicketsGo has one operator. Requiring "someone else" here left an organizer's payouts on
+      hold for good after the operator corrected their legal details. As with fee changes
+      (admin/self-approval.ts), an ACTIVE Super Admin (read from the database now) may approve
+      a change they made, with a fresh second factor (route), an explicit confirmation and a
+      written reason, recorded as a self-approval. Never when they belong to the organization:
+      that refusal stands for everyone.
+    */
+    let selfApprovedReason: string | null = null;
+    if (failure === 'SAME_PERSON' && !isMember && input.decision === 'APPROVE') {
+      const superAdmin = await isActiveSuperAdmin(this.prisma, admin.id);
+      if (superAdmin) {
+        selfApprovedReason = selfApprovalReason(
+          true,
+          { selfApproval: input.selfApproval, reason: input.reason },
+          () => new AppException(ErrorCodes.SEPARATION_OF_DUTIES, '', HttpStatus.FORBIDDEN),
+        );
+      }
+    }
+    if (failure && !selfApprovedReason) {
+      // A member who made the change is refused as a member: that refusal stands for everyone.
+      const shown = failure === 'SAME_PERSON' && isMember ? 'ORGANIZATION_MEMBER' : failure;
       await this.audit.record({
         actorUserId: admin.id,
         organizationId: orgId,
         action: 'ORGANIZATION_LEGAL_IDENTITY_REVIEW_REFUSED',
         entityType: 'Organization',
         entityId: orgId,
-        metadata: { reasonCode: failure, decision: input.decision },
+        metadata: { reasonCode: shown, decision: input.decision },
       });
       throw new AppException(
         ErrorCodes.SEPARATION_OF_DUTIES,
-        failure === 'SAME_PERSON'
-          ? 'You made this change, so someone else must review it.'
+        shown === 'SAME_PERSON'
+          ? 'You made this change, so someone else must review it. A Super Admin may approve their own change with a reason.'
           : 'You belong to this organization, so someone else must review its legal details.',
         HttpStatus.FORBIDDEN,
-        { rule: 'IDENTITY_REVIEWER_INDEPENDENT', reason: failure },
+        { rule: 'IDENTITY_REVIEWER_INDEPENDENT', reason: shown },
       );
     }
 
@@ -599,7 +628,7 @@ export class OrganizationsService {
     const reset = await this.prisma.$transaction(async (tx) => {
       await tx.organization.update({
         where: { id: orgId },
-        data: approvedSnapshotWrite(org, admin.id, input.note),
+        data: approvedSnapshotWrite(org, admin.id, input.note ?? selfApprovedReason ?? undefined),
       });
       if (!reverify) return [] as { id: string; currency: string; version: number }[];
       const accounts = await tx.organizerPayoutAccount.findMany({
@@ -612,7 +641,8 @@ export class OrganizationsService {
           data: {
             verifiedAt: null,
             verifiedByUserId: null,
-            updatedByUserId: admin.id,
+            // See the version below: no saver on a self-approved reset, so it can be verified.
+            updatedByUserId: selfApprovedReason ? null : admin.id,
             version: { increment: 1 },
           },
         });
@@ -631,7 +661,13 @@ export class OrganizationsService {
             bankCode: a.bankCode,
             accountLast4: a.accountLast4,
             changedFields: ['legalIdentity'],
-            savedByUserId: admin.id,
+            /*
+              The reviewer is recorded as the saver so the same person cannot also verify the
+              account. A self-approving sole operator would then be locked out of verifying it
+              for good, so that reset is recorded with no saver: the bank details themselves
+              were not re-entered by anybody, and every other verification rule still applies.
+            */
+            savedByUserId: selfApprovedReason ? null : admin.id,
           },
         });
         out.push({ id: a.id, currency: a.currency, version: row.version });
@@ -647,6 +683,8 @@ export class OrganizationsService {
       entityId: orgId,
       metadata: {
         note: input.note ?? null,
+        selfApproval: selfApprovedReason !== null,
+        selfApprovalReason: selfApprovedReason,
         previousApproved: previous,
         approved: proposed,
         bankReverificationRequired: reset.map((r) => r.id),
@@ -1726,6 +1764,7 @@ export class OrganizationsService {
     query?: string,
     scope: GroupScope = {},
     country?: string,
+    legalIdentity?: 'PENDING_REVIEW',
   ) {
     const inCountry = countryWhere('organizers', country);
     const where: Prisma.OrganizationWhereInput = {
@@ -1735,6 +1774,7 @@ export class OrganizationsService {
     */
       ...groupScopeWhere('organizers', scope),
       ...organizerStatusWhere(status),
+      ...(legalIdentity ? { legalIdentityStatus: legalIdentity } : {}),
       ...(query
         ? {
             OR: [

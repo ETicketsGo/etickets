@@ -73,8 +73,11 @@ export function Steps({ label, children }: { label: string; children: React.Reac
 /** Blockers, each with what to do about it. */
 export function Blockers({
   items,
+  onAction,
 }: {
   items: Array<{ code: string; message: string; action?: { label: string; href: string } }>;
+  /** Handle an action on this page instead of following its link. Return true when handled. */
+  onAction?: (code: string) => boolean;
 }) {
   if (items.length === 0) return null;
   return (
@@ -86,7 +89,13 @@ export function Blockers({
         <li key={b.code} className="text-text-primary">
           {b.message}{' '}
           {b.action ? (
-            <a href={b.action.href} className="font-medium text-action-primary hover:underline">
+            <a
+              href={b.action.href}
+              className="font-medium text-action-primary hover:underline"
+              onClick={(e) => {
+                if (onAction?.(b.code)) e.preventDefault();
+              }}
+            >
               {b.action.label}
             </a>
           ) : null}

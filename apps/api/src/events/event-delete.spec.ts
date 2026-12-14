@@ -172,4 +172,61 @@ describe('EventsService.remove', () => {
     tx.event.deleteMany.mockRejectedValue(Object.assign(new Error('fk'), { code: 'P2003' }));
     await expect(service.remove(owner, 'ev1')).rejects.toMatchObject({ code: 'CONFLICT' });
   });
+  describe('a cancelled event (owner, 2026-12-14: Archive did nothing on one)', () => {
+    const CANCELLED = {
+      id: 'ev1',
+      organizationId: 'org1',
+      title: 'Open Mic',
+      status: 'CANCELLED',
+      publishedAt: new Date('2026-12-01T00:00:00Z'),
+    };
+
+    it('is archived once every booking is refunded and nothing is in flight', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      // The in-flight counts the test-event archive uses: all zero.
+      prisma.$queryRaw = jest.fn();
+      prisma.$queryRawUnsafe = jest.fn().mockResolvedValue([{}]);
+      await expect(service.remove(owner, 'ev1', 'Cancelled, all refunded')).resolves.toEqual({
+        ok: true,
+        outcome: 'ARCHIVED',
+        eventId: 'ev1',
+      });
+      // Money-holding bookings only: refunded, cancelled and expired ones do not stop it.
+      expect(prisma.booking.count).toHaveBeenCalledWith({
+        where: {
+          eventId: 'ev1',
+          status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'DISPUTED'] },
+        },
+      });
+      expect(tx.event.update).toHaveBeenCalledWith({
+        where: { id: 'ev1', status: 'CANCELLED' },
+        data: expect.objectContaining({
+          status: 'ARCHIVED',
+          archiveReason: 'Cancelled, all refunded',
+        }),
+      });
+      expect(tx.event.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('is refused, saying what is left, while a booking still holds money', async () => {
+      const { service, prisma, tx } = setup({ bookings: 2 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        message: expect.stringMatching(/cannot be archived yet.*not fully refunded: 2/),
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    it('is refused while a refund is still open', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      prisma.$queryRaw = jest.fn();
+      prisma.$queryRawUnsafe = jest.fn().mockResolvedValue([{ openRefunds: 1 }]);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        details: { archiveBlockers: [expect.stringMatching(/1$/)] },
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -424,7 +424,7 @@ export function payoutHoldMessage(held: PayoutHoldReason, currency: string): str
     : held === 'DISPUTED'
       ? `This payout is on hold: an owner of the organization reported that the ${currency} bank account is not theirs or is wrong. Nothing can be paid into it until an owner saves the details again and they are checked from the start.`
       : held === 'IDENTITY_NOT_APPROVED'
-        ? `This payout is on hold: the organizer's legal details changed and have not been approved yet. Another staff member must review them on the organizer's page first.`
+        ? `This payout is on hold: the organizer's legal details changed and have not been approved yet. Approve them on the organizer's page first.`
         : held === 'OWNERSHIP_MISMATCH'
           ? `This payout is on hold: the ${currency} bank account is not in the organizer's registered business name. A business is paid only into an account in its own name. The organizer must add the business account, and another staff member must verify it.`
           : `This payout is on hold: the ${currency} bank account has not been verified${
