@@ -339,6 +339,10 @@ function ctaBlock(cta: { label: string; url: string }): string {
  * cell is a full link with a `title` that says what it does ("Rate it 4 out of 5"), because a
  * bare "4" read out by a screen reader says nothing about what pressing it means.
  */
+/*
+  Five equal cells that share the width, at most 300px: fixed-width buttons scrolled sideways
+  on a 320px phone. Each cell stays at least 44px wide there, a full tap target.
+*/
 function choicesBlock(choices: NonNullable<EmailView['choices']>): string {
   const items = choices.items
     .map((item) => ({ ...item, href: safeHref(item.url) }))
@@ -346,16 +350,16 @@ function choicesBlock(choices: NonNullable<EmailView['choices']>): string {
   if (!items.length) return '';
   const cells = items
     .map(
-      (item) => `<td align="center" style="padding:0 4px;">
+      (item) => `<td align="center" width="20%" style="padding:0 3px;">
                 <a class="etg-choice" href="${escapeHtml(item.href!)}" title="${escapeHtml(item.title)}" aria-label="${escapeHtml(
                   item.title,
-                )}" style="font-family:${FONT};display:block;min-width:44px;padding:12px 0;border:1px solid ${BORDER};border-radius:10px;background:${PANEL_BG};color:${INK};font-size:18px;font-weight:700;text-decoration:none;text-align:center;">${escapeHtml(
+                )}" style="font-family:${FONT};display:block;padding:12px 0;border:1px solid ${BORDER};border-radius:10px;background:${PANEL_BG};color:${INK};font-size:18px;font-weight:700;text-decoration:none;text-align:center;">${escapeHtml(
                   item.label,
                 )}</a>
               </td>`,
     )
     .join('\n              ');
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 8px;border-collapse:collapse;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;max-width:300px;margin:6px 0 8px;border-collapse:collapse;table-layout:fixed;">
             <tr>
               ${cells}
             </tr>
