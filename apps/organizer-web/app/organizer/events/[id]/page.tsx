@@ -30,7 +30,12 @@ import { TicketPricesSection } from '@/components/events/ticket-prices-section';
 import { ManageTiles, OverviewLead } from '@/components/events/overview-lead';
 import { CancelEventDialog } from '@/components/events/cancel-event-dialog';
 import { PauseEventDialog } from '@/components/events/pause-event-dialog';
-import { sendChangeWhy, type ChangeWhy } from '@/components/events/change-reason-fields';
+import {
+  NO_WHY,
+  sendChangeWhy,
+  useExitOptions,
+  type ChangeWhy,
+} from '@/components/events/change-reason-fields';
 import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
 import { CancelEventResultDialog } from '@/components/events/cancel-event-result-dialog';
 import { timeAtVenue } from '@/components/events/event-list-model';
@@ -107,6 +112,8 @@ export default function EventOverview() {
     onError,
   });
   const [confirmPause, setConfirmPause] = useState(false);
+  // With the optional Why? switched off, Pause works as it always did: one click, no dialog.
+  const exitOptions = useExitOptions();
   const pause = useMutation({
     mutationFn: (why: ChangeWhy) => api.events.pause(id).then((r) => ({ r, why })),
     onSuccess: ({ why }) => {
@@ -238,7 +245,7 @@ export default function EventOverview() {
         next={state.next}
         onSubmit={() => submit.mutate()}
         onResume={() => resume.mutate()}
-        onPause={() => setConfirmPause(true)}
+        onPause={() => (exitOptions.data?.enabled ? setConfirmPause(true) : pause.mutate(NO_WHY))}
         onDelete={() => setConfirmDelete(true)}
         onCancel={can.ownerActions ? () => setConfirmCancel(true) : undefined}
         busy={{ submit: submit.isPending, resume: resume.isPending, pause: pause.isPending }}
