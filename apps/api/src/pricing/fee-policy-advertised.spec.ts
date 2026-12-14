@@ -35,7 +35,7 @@ function harness(policy: FeePolicyRow | null) {
   const prisma = {
     feeRule: { findMany: jest.fn().mockResolvedValue([]) },
     taxRule: { findMany: jest.fn().mockResolvedValue([]) },
-    cinemaPricingPolicy: { count: jest.fn().mockResolvedValue(0) },
+    cinemaPricingPolicy: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const rows = policy ? [policy] : [];
   const resolver = {

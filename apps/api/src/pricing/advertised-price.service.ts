@@ -5,6 +5,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ManualTaxProvider } from '../tax/providers/manual-tax.provider';
 import type { TaxProvider } from '../tax/tax-provider.interface';
 import { cachedAdvertised } from './advertised-price-cache';
+import { saleTaxPlace, ticketTaxCategory, type TaxPlaceEvent } from '../bookings/sale-tax-place';
+import {
+  isRegulated,
+  type PolicyContext,
+  type PolicyRow,
+} from './cinema-policy/cinema-pricing-policy.resolver';
 import { DEFAULT_PROCESSING_FEE_RATE, type FeePlace } from './fee-calculator';
 import { PriceDisplayPolicy, type PriceDisplayMode } from './price-display';
 import { selectFeePolicy, type FeePolicyRow } from './fee-policy';
@@ -40,6 +46,39 @@ export interface AdvertisedTicketFacts {
   taxCategory?: string | null;
   /** The organizer's registered region, the checkout's `supplierRegion`. */
   supplierRegion?: string | null;
+}
+
+/** What a card needs to know about its event to quote like the checkout. */
+export interface AdvertisedEvent extends TaxPlaceEvent {
+  id: string;
+  organizationId: string;
+  taxCategory?: string | null;
+}
+
+/**
+ * The place, seller and ticket facts a card quotes with - derived by the checkout's own
+ * functions (`saleTaxPlace`, `ticketTaxCategory`), so a venue with no country or region on
+ * file falls back to the organizer's registered address exactly as the checkout does, and the
+ * card is priced on the same fee band, tax rules and cinema scope as the order.
+ */
+export function cardQuoteInputs(
+  event: AdvertisedEvent,
+  ticket: { taxCategory?: string | null } | null,
+  at: Date = new Date(),
+): {
+  place: FeePlace;
+  seller: { eventId: string; organizationId: string };
+  facts: AdvertisedTicketFacts;
+} {
+  const sale = saleTaxPlace(event, null, at);
+  return {
+    place: { country: sale.country ?? null, region: sale.region ?? null },
+    seller: { eventId: event.id, organizationId: event.organizationId },
+    facts: {
+      taxCategory: ticketTaxCategory(ticket, event),
+      supplierRegion: sale.supplierRegion ?? null,
+    },
+  };
 }
 
 /** A listing's price for one ticket, and whether every mandatory fee is inside it. */
@@ -223,7 +262,7 @@ export class AdvertisedPriceService {
       // the tax a gross-up or an inclusive rate would need: every card says "+ fees".
       throw new Error('tax comes from an external provider, which listings never call');
     }
-    if (await this.regulatedCinemaMarket(currency, place.country)) {
+    if (await this.regulatedCinemaMarket(place.country)) {
       // The checkout may add a maintenance charge or cap the fee here; not modelled on a card.
       throw new Error('a cinema pricing policy is active in this market');
     }
@@ -270,20 +309,23 @@ export class AdvertisedPriceService {
     return selectFeePolicy(active, currency, { ...seller, at });
   }
 
-  /** Whether any ACTIVE cinema pricing policy could apply in this market (cached). */
-  private async regulatedCinemaMarket(currency: string, country?: string | null): Promise<boolean> {
-    const market = marketFor(country);
-    const countries = [
-      '*',
-      ...(market ? [market.code, market.name] : []),
-      ...(country ? [country] : []),
-    ];
-    const count = await cachedAdvertised(`cinemaPolicy|${currency}|${countries.join(',')}`, () =>
-      this.prisma.cinemaPricingPolicy.count({
-        where: { status: 'ACTIVE', currency: { in: [currency, '*'] }, country: { in: countries } },
-      }),
+  /**
+   * Whether the checkout could apply a cinema pricing policy in this country: the checkout's
+   * own test (`isRegulated`, a case-insensitive match of the policy's country or '*'), asked of
+   * the country as stored AND its market code and name. That is a superset of what the checkout
+   * matches, so a spelling difference can only degrade a card to "+ fees", never under-price it.
+   * One cached read of the ACTIVE policies serves every card.
+   */
+  private async regulatedCinemaMarket(country?: string | null): Promise<boolean> {
+    const active = await cachedAdvertised('cinemaPolicies|active', () =>
+      this.prisma.cinemaPricingPolicy.findMany({ where: { status: 'ACTIVE' } }),
     );
-    return count > 0;
+    if (active.length === 0) return false;
+    const market = marketFor(country);
+    const spellings = [country ?? null, market?.code ?? null, market?.name ?? null];
+    return spellings.some((spelling) =>
+      isRegulated(active as unknown as PolicyRow[], { country: spelling } as PolicyContext),
+    );
   }
 }
 

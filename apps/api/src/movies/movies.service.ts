@@ -12,7 +12,7 @@ import { Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { countryAliases } from '../common/country';
-import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import { AdvertisedPriceService, cardQuoteInputs } from '../pricing/advertised-price.service';
 import type { PriceDisplayMode } from '../pricing/price-display';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
@@ -24,7 +24,6 @@ import { showTimezone } from '../spaces/space-owner';
 import type { RequestUser } from '../common/decorators';
 import { contentLabelFor, contentLabelPolicy, demoFirst } from '../common/content-label';
 import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
-import { ticketTaxCategory } from '../bookings/sale-tax-place';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -624,7 +623,14 @@ export class PublicMoviesService {
         orderBy: [{ startsAt: 'asc' }],
         take: limit,
         include: {
-          event: { include: { venue: true } },
+          // The organizer's registered address: where the checkout prices a show whose venue
+          // has no country or region on file (`saleTaxPlace`).
+          event: {
+            include: {
+              venue: true,
+              organization: { select: { registeredCountry: true, registeredRegion: true } },
+            },
+          },
           // The space's venue too: the show's zone is the venue's first (`showTimezone`).
           screen: {
             include: { cinema: true, venue: { select: { timezone: true, country: true } } },
@@ -682,27 +688,21 @@ export class PublicMoviesService {
     */
     const advertisedBySession = new Map(
       await Promise.all(
-        sessions.map(
-          async (session) =>
-            [
-              session.id,
-              await this.advertised.listingPrice(
-                session.ticketTypes[0]?.priceMinor ?? null,
-                session.event.feeMode as FeeMode,
-                session.ticketTypes[0]?.currency ?? 'INR',
-                {
-                  country: session.event.venue.country,
-                  region: session.event.venue.region,
-                },
-                { eventId: session.event.id, organizationId: session.event.organizationId },
-                {
-                  taxCategory: session.ticketTypes[0]
-                    ? ticketTaxCategory(session.ticketTypes[0], session.event)
-                    : null,
-                },
-              ),
-            ] as const,
-        ),
+        sessions.map(async (session) => {
+          // The checkout's own place, seller and ticket facts (saleTaxPlace, ticketTaxCategory).
+          const q = cardQuoteInputs(session.event, session.ticketTypes[0] ?? null);
+          return [
+            session.id,
+            await this.advertised.listingPrice(
+              session.ticketTypes[0]?.priceMinor ?? null,
+              session.event.feeMode as FeeMode,
+              session.ticketTypes[0]?.currency ?? 'INR',
+              q.place,
+              q.seller,
+              q.facts,
+            ),
+          ] as const;
+        }),
       ),
     );
 
@@ -769,7 +769,7 @@ export class PublicMoviesService {
         fromPriceIncludesFees: advertisedBySession.get(session.id)?.includesFees ?? false,
         priceDisplayMode: this.advertised.modeFor(
           cheapest?.currency ?? 'INR',
-          session.event.venue.country,
+          session.event.venue.country ?? session.event.organization?.registeredCountry,
         ),
         seatingType: reserved ? ('RESERVED' as const) : ('GENERAL_ADMISSION' as const),
         // Paused outranks seat counts: a closed show should not advertise seats it will

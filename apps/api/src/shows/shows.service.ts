@@ -30,7 +30,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
 import { BUYER_SALE_NOT_OPEN } from '../pricing/cinema-policy/sale-eligibility';
 import { CinemaPricingPolicyService } from '../pricing/cinema-policy/cinema-pricing-policy.service';
-import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import { AdvertisedPriceService, cardQuoteInputs } from '../pricing/advertised-price.service';
 import { ticketTaxCategory } from '../bookings/sale-tax-place';
 import type { PriceDisplayMode } from '../pricing/price-display';
 import {
@@ -565,7 +565,10 @@ export class ShowsService {
         organizationId: string;
         feeMode: string;
         taxCategory?: string | null;
-        organization?: { registeredRegion: string | null } | null;
+        organization?: {
+          registeredCountry?: string | null;
+          registeredRegion: string | null;
+        } | null;
         venue: { country: string | null; region: string | null } | null;
       } | null;
     },
@@ -575,8 +578,10 @@ export class ShowsService {
     allInPriceMinorByPrice: Record<string, number> | null;
   }> {
     const currency = session.ticketTypes[0]?.currency ?? null;
-    const venue = session.event?.venue ?? null;
-    const mode = this.advertised ? this.advertised.modeFor(currency, venue?.country) : 'itemised';
+    // Where the checkout prices this show (`saleTaxPlace`): the venue, else the organizer's
+    // registered address.
+    const where = session.event ? cardQuoteInputs(session.event, null).place : null;
+    const mode = this.advertised ? this.advertised.modeFor(currency, where?.country) : 'itemised';
     if (mode !== 'all_in' || !this.advertised || !session.event || !currency) {
       return { priceDisplayMode: mode, allInPriceMinorByPrice: null };
     }
@@ -595,16 +600,18 @@ export class ShowsService {
     const table: Record<string, number> = {};
     for (const [price, categories] of categoriesByPrice) {
       const quotes = await Promise.all(
-        [...categories].map((taxCategory) =>
-          this.advertised!.allInForTicket(
+        [...categories].map((taxCategory) => {
+          // The checkout's own place, seller and facts, for a ticket of this tax category.
+          const q = cardQuoteInputs(event, { taxCategory });
+          return this.advertised!.allInForTicket(
             price,
             event.feeMode as FeeMode,
             currency,
-            { country: venue?.country, region: venue?.region },
-            { eventId: event.id, organizationId: event.organizationId },
-            { taxCategory, supplierRegion: event.organization?.registeredRegion ?? null },
-          ),
-        ),
+            q.place,
+            q.seller,
+            q.facts,
+          );
+        }),
       );
       // Any figure missing: leave the price out so the map says "+ fees" rather than guess.
       if (quotes.every((q): q is number => q !== null)) table[String(price)] = Math.max(...quotes);
@@ -3360,7 +3367,7 @@ export class ShowsService {
             feeMode: true,
             // The facts the checkout prices a ticket by, so the map's all-in price is its quote.
             taxCategory: true,
-            organization: { select: { registeredRegion: true } },
+            organization: { select: { registeredCountry: true, registeredRegion: true } },
             venue: { select: { country: true, region: true } },
           },
         },

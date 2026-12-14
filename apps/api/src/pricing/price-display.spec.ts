@@ -11,7 +11,7 @@ beforeEach(() => invalidateAdvertisedPrices());
 const db = (rules: unknown[] = [], findMany = jest.fn().mockResolvedValue(rules)) => ({
   feeRule: { findMany },
   taxRule: { findMany: jest.fn().mockResolvedValue([]) },
-  cinemaPricingPolicy: { count: jest.fn().mockResolvedValue(0) },
+  cinemaPricingPolicy: { findMany: jest.fn().mockResolvedValue([]) },
 });
 
 /**

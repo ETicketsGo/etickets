@@ -11,9 +11,12 @@ import {
 import { AttendanceMode, Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
-import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import {
+  AdvertisedPriceService,
+  cardQuoteInputs,
+  type AdvertisedEvent,
+} from '../pricing/advertised-price.service';
 import type { PriceDisplayMode } from '../pricing/price-display';
-import { ticketTaxCategory } from '../bookings/sale-tax-place';
 import { AppException, ErrorCodes } from '../common/errors';
 import { availableUnits } from '../inventory/inventory-strategy.interface';
 import { countryAliases } from '../common/country';
@@ -389,7 +392,9 @@ export class PublicEventsService {
           venue: {
             select: { name: true, city: true, country: true, region: true, timezone: true },
           },
-          organization: { select: { name: true } },
+          // The registered address too: a venue with no country or region on file is priced
+          // where the checkout prices it, the organizer's address (`saleTaxPlace`).
+          organization: { select: { name: true, registeredCountry: true, registeredRegion: true } },
           // The cover's id and hash only. A listing must never drag image bytes out of the database.
           images: { select: EVENT_IMAGE_URL_SELECT, orderBy: eventImageOrder(), take: 1 },
           sessions: {
@@ -471,11 +476,8 @@ export class PublicEventsService {
    * with `fromPriceIncludesFees: false` (the storefront says "+ fees"). Never throws.
    */
   private async cardPrice(
-    e: {
-      id: string;
-      organizationId: string;
+    e: AdvertisedEvent & {
       feeMode: string;
-      taxCategory?: string | null;
       venue: { country: string | null; region: string | null };
       sessions: {
         ticketTypes: { priceMinor: number; taxCategory?: string | null }[];
@@ -488,13 +490,15 @@ export class PublicEventsService {
     priceDisplayMode: PriceDisplayMode;
   }> {
     const ticket = e.sessions[0]?.ticketTypes[0] ?? null;
+    // The checkout's own place, seller and ticket facts (saleTaxPlace, ticketTaxCategory).
+    const { place, seller, facts } = cardQuoteInputs(e, ticket);
     const price = await this.advertised.listingPrice(
       ticket?.priceMinor ?? null,
       e.feeMode as FeeMode,
       currency,
-      { country: e.venue.country, region: e.venue.region },
-      { eventId: e.id, organizationId: e.organizationId },
-      { taxCategory: ticket ? ticketTaxCategory(ticket, e) : null },
+      place,
+      seller,
+      facts,
     );
     return {
       fromPriceMinor: price.priceMinor,
@@ -503,7 +507,7 @@ export class PublicEventsService {
         means the all-in figure could not be worked out and the price is the ticket's alone.
       */
       fromPriceIncludesFees: price.includesFees,
-      priceDisplayMode: this.advertised.modeFor(currency, e.venue.country),
+      priceDisplayMode: this.advertised.modeFor(currency, place.country),
     };
   }
 
@@ -687,7 +691,9 @@ export class PublicEventsService {
       looked up and the page is exactly as before.
     */
     const priceCurrency = sessions.flatMap((x) => x.ticketTypes)[0]?.currency ?? null;
-    const priceDisplayMode = this.advertised.modeFor(priceCurrency, event.venue?.country);
+    // The market of the place the checkout prices at: the venue, else the organizer's address.
+    const saleCountry = event.venue?.country ?? event.organization.registeredCountry ?? null;
+    const priceDisplayMode = this.advertised.modeFor(priceCurrency, saleCountry);
     const allInByType = new Map<string, number | null>(
       await Promise.all(
         sessions
@@ -696,19 +702,22 @@ export class PublicEventsService {
             async (t) =>
               [
                 t.id,
-                this.advertised.modeFor(t.currency, event.venue?.country) === 'all_in'
-                  ? await this.advertised.allInForTicket(
-                      t.priceMinor,
-                      event.feeMode as FeeMode,
-                      t.currency,
-                      { country: event.venue?.country, region: event.venue?.region },
-                      { eventId: event.id, organizationId: event.organization.id },
-                      // The facts the checkout prices this ticket by (tax category, supplier).
-                      {
-                        taxCategory: ticketTaxCategory(t, event),
-                        supplierRegion: event.organization.registeredRegion ?? null,
-                      },
-                    )
+                this.advertised.modeFor(t.currency, saleCountry) === 'all_in'
+                  ? await (async () => {
+                      // The checkout's own place, seller and ticket facts for this ticket.
+                      const q = cardQuoteInputs(
+                        { ...event, organizationId: event.organization.id },
+                        t,
+                      );
+                      return this.advertised.allInForTicket(
+                        t.priceMinor,
+                        event.feeMode as FeeMode,
+                        t.currency,
+                        q.place,
+                        q.seller,
+                        q.facts,
+                      );
+                    })()
                   : null,
               ] as const,
           ),
@@ -904,6 +913,8 @@ export class PublicEventsService {
       include: {
         // With its zone, for the same reason as the browse listing: the card's date is the venue's.
         venue: { select: { name: true, city: true, country: true, region: true, timezone: true } },
+        // Where the checkout prices an event whose venue has no country or region on file.
+        organization: { select: { registeredCountry: true, registeredRegion: true } },
         images: { select: EVENT_IMAGE_URL_SELECT, orderBy: eventImageOrder(), take: 1 },
         /*
           The same "still on" rule as the browse listing. This took each event's FIRST session
@@ -977,10 +988,12 @@ export class PublicEventsService {
         fromPriceIncludesFees: advertisedByEvent.get(e.id)?.fromPriceIncludesFees ?? false,
         currency: e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
         // As on the browse listing: whether that price includes every mandatory fee (#785).
-        priceDisplayMode: this.advertised.modeFor(
-          e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
-          e.venue.country,
-        ),
+        priceDisplayMode:
+          advertisedByEvent.get(e.id)?.priceDisplayMode ??
+          this.advertised.modeFor(
+            e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+            e.venue.country,
+          ),
       })),
     };
   }

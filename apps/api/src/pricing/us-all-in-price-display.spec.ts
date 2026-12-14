@@ -10,10 +10,14 @@ import {
 import { providerRateOf } from './processing-fee-settings.service';
 import { PricingService } from './pricing.service';
 import { selectFeePolicy, type FeePolicyRow } from './fee-policy';
-import { POLICY_END_MARGIN_MS, POLICY_ORDER_MARGIN } from './advertised-price.service';
+import {
+  cardQuoteInputs,
+  POLICY_END_MARGIN_MS,
+  POLICY_ORDER_MARGIN,
+} from './advertised-price.service';
 import { invalidateAdvertisedPrices } from './advertised-price-cache';
 import { ManualTaxProvider } from '../tax/providers/manual-tax.provider';
-import { taxAdmissionLines } from '../bookings/sale-tax-place';
+import { saleTaxPlace, taxAdmissionLines } from '../bookings/sale-tax-place';
 
 /**
  * US all-in ticket pricing (issue #785, FTC 16 CFR Part 464).
@@ -109,7 +113,8 @@ function harness(
   opts: {
     taxRules?: unknown[];
     policy?: FeePolicyRow | null;
-    cinemaPolicies?: number;
+    /** ACTIVE cinema pricing policies, by the country they name. */
+    cinemaPolicies?: string[];
   } = {},
 ) {
   // A harness is a new state of the database: start from a cold advertised-price cache.
@@ -122,7 +127,11 @@ function harness(
       ),
     },
     taxRule: { findMany: jest.fn(async () => opts.taxRules ?? []) },
-    cinemaPricingPolicy: { count: jest.fn(async () => opts.cinemaPolicies ?? 0) },
+    cinemaPricingPolicy: {
+      findMany: jest.fn(async () =>
+        (opts.cinemaPolicies ?? []).map((country) => ({ country, status: 'ACTIVE' })),
+      ),
+    },
   };
   const fees = { rateFor: jest.fn(async () => rate), cachedRateFor: async () => rate };
   // The checkout rates tax with the manual provider over the same rows the card reads.
@@ -552,13 +561,59 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
   });
 
   it('an active cinema pricing policy in the market degrades the card (its effect is not modelled)', async () => {
-    const { advertised, prisma } = harness(FLAT_2, {}, USD_RULES, { cinemaPolicies: 1 });
+    // Matched as the checkout matches (case-insensitive, or '*'), and across the spellings of
+    // the market, so a policy stored as "United States" still covers a venue stored as "US".
+    for (const country of ['*', 'us', 'United States', 'UNITED STATES']) {
+      const { advertised } = harness(FLAT_2, {}, USD_RULES, { cinemaPolicies: [country] });
+      expect(
+        await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+      ).toEqual({ priceMinor: 2_500, includesFees: false });
+    }
+    // A policy for another country leaves a US card all-in.
+    const { advertised } = harness(FLAT_2, {}, USD_RULES, { cinemaPolicies: ['India'] });
     expect(
       await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).toEqual({ priceMinor: 2_500, includesFees: false });
-    expect(prisma.cinemaPricingPolicy.count).toHaveBeenCalledWith({
-      where: expect.objectContaining({ status: 'ACTIVE', currency: { in: ['USD', '*'] } }),
-    });
+    ).toEqual({ priceMinor: 2_703, includesFees: true });
+  });
+
+  it('a venue with no region or country is priced where the checkout prices it (saleTaxPlace)', async () => {
+    // A national US band and a dearer California band. The venue has no region on file; the
+    // checkout falls back to the organizer's registered region (CA), so the card must too.
+    const bands = [
+      { minMinor: 0, maxMinor: null, feeMinor: 99, country: 'United States', region: '*' },
+      { minMinor: 0, maxMinor: null, feeMinor: 300, country: 'United States', region: 'CA' },
+    ];
+    const organization = { registeredCountry: 'United States', registeredRegion: 'CA' };
+    const events = [
+      { venue: { country: 'United States', region: null }, organization },
+      { venue: { country: null, region: null }, organization },
+      { venue: null, organization },
+    ];
+    for (const shape of events) {
+      const { advertised, pricing } = harness(FLAT_2, {}, bands);
+      const event = { id: 'ev-us', organizationId: 'org-us', taxCategory: null, ...shape };
+      const q = cardQuoteInputs(event, null);
+      const card = await advertised.listingPrice(
+        2_500,
+        FeeMode.CUSTOMER_PAYS,
+        'USD',
+        q.place,
+        q.seller,
+        q.facts,
+      );
+      // The checkout's own derivation, as BookingsService calls it.
+      const checkout = await pricing.quote(
+        2_500,
+        FeeMode.CUSTOMER_PAYS,
+        0,
+        'USD',
+        saleTaxPlace(event, null, new Date()),
+        taxAdmissionLines([{ unitPriceMinor: 2_500, quantity: 1, taxCategory: null }]),
+      );
+      expect(checkout.bookingFeeMinor).toBe(300);
+      expect(card).toEqual({ priceMinor: checkout.totalMinor, includesFees: true });
+      expect(q.facts.supplierRegion).toBe('CA');
+    }
   });
 
   it('India never quotes, never reads, and is never marked + fees', async () => {
@@ -567,7 +622,7 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
       await advertised.listingPrice(49_900, FeeMode.CUSTOMER_PAYS, 'INR', { country: 'India' }),
     ).toEqual({ priceMinor: 49_900, includesFees: false });
     expect(prisma.feeRule.findMany).not.toHaveBeenCalled();
-    expect(prisma.cinemaPricingPolicy.count).not.toHaveBeenCalled();
+    expect(prisma.cinemaPricingPolicy.findMany).not.toHaveBeenCalled();
   });
 
   it('many cards cost one read of each input; the same ticket is quoted once', async () => {
@@ -588,7 +643,7 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
     );
     expect(prisma.feeRule.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.taxRule.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.cinemaPricingPolicy.count).toHaveBeenCalledTimes(1);
+    expect(prisma.cinemaPricingPolicy.findMany).toHaveBeenCalledTimes(1);
     expect(fees.rateFor).toHaveBeenCalledTimes(1);
     expect(resolver.allActive).toHaveBeenCalledTimes(1);
   });

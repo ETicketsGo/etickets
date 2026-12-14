@@ -22,7 +22,7 @@ function pricingDb() {
   return {
     feeRule: { findMany: jest.fn(async () => USD_FLAT_BANDS) },
     taxRule: { findMany: jest.fn(async () => []) },
-    cinemaPricingPolicy: { count: jest.fn(async () => 0) },
+    cinemaPricingPolicy: { findMany: jest.fn(async () => []) },
     platformFeePolicy: { findMany: jest.fn(async () => []) },
   };
 }
@@ -31,7 +31,7 @@ function pricingReads(db: ReturnType<typeof pricingDb>, rateFor: jest.Mock): num
   return (
     db.feeRule.findMany.mock.calls.length +
     db.taxRule.findMany.mock.calls.length +
-    db.cinemaPricingPolicy.count.mock.calls.length +
+    db.cinemaPricingPolicy.findMany.mock.calls.length +
     db.platformFeePolicy.findMany.mock.calls.length +
     rateFor.mock.calls.length
   );
@@ -156,6 +156,35 @@ describe('a 24-card US listing', () => {
     expect(page.data.every((c) => c.fromPriceMinor === 49_900)).toBe(true);
     expect(page.data.every((c) => c.priceDisplayMode === 'itemised')).toBe(true);
     expect(pricingReads(db, rateFor)).toBe(0);
+  });
+});
+
+describe('a listing card for a venue with no region on file', () => {
+  it("is priced at the organizer's registered region, as the checkout prices it", async () => {
+    const db = pricingDb();
+    db.feeRule.findMany.mockResolvedValue([
+      { minMinor: 0, maxMinor: null, feeMinor: 99, country: 'United States', region: '*' },
+      { minMinor: 0, maxMinor: null, feeMinor: 300, country: 'United States', region: 'CA' },
+    ] as never);
+    const { advertised } = advertisedOver(db);
+    const row = {
+      ...usCard(0),
+      venue: { name: 'Hall', city: 'San Francisco', country: 'US', region: null, timezone: null },
+      organization: { name: 'Org', registeredCountry: 'United States', registeredRegion: 'CA' },
+    };
+    const prisma = {
+      ...db,
+      event: { count: jest.fn(async () => 1), findMany: jest.fn(async () => [row]) },
+      $transaction: jest.fn(async (qs: Promise<unknown>[]) => Promise.all(qs)),
+    };
+    const page = await new PublicEventsService(prisma as never, advertised).list({
+      page: 1,
+      pageSize: 10,
+    });
+    // $15.00 + the CA band's $3.00 + 2% of $18.00 ($0.36) = $18.36; the national band would
+    // have advertised $16.31, less than the checkout charges.
+    expect(page.data[0].fromPriceMinor).toBe(1_836);
+    expect(page.data[0].fromPriceIncludesFees).toBe(true);
   });
 });
 

@@ -28,7 +28,10 @@ method.
 - **One ticket.** The all-in figure IS the checkout quote for one ticket at that event, less only the tax
   added on top (`AdvertisedPriceService.allInForTicket` runs `PricingService.quote`). It uses the same
   inputs as the checkout:
-  - the fee bands for the venue;
+  - the place of sale as the checkout derives it (`saleTaxPlace`): the venue's country and region, or the
+    organizer's registered address where the venue has none on file (tested with a venue that has no
+    region and a dearer California band);
+  - the fee bands for that place;
   - the per-market processing rate, FLAT or COST_RECOVERY. A COST_RECOVERY gross-up includes the added
     tax, as checkout's does; this is tested with an 8.63% sales tax;
   - the ticket's own tax category (`ticketTaxCategory`, as checkout passes it) and the organizer's
@@ -75,7 +78,8 @@ method.
   never fails the whole page. This happens when:
   - the quote fails for any reason (a database error, a tax rule that cannot rate the ticket);
   - the platform uses an external tax provider (`TAX_PROVIDER=external`): listings never call it;
-  - an ACTIVE cinema pricing policy covers the market. The checkout may add a maintenance charge or cap
+  - an ACTIVE cinema pricing policy covers the market (matched as the checkout matches it, and across the
+    market's spellings such as "US" and "United States"). The checkout may add a maintenance charge or cap
     the fee there, and the card does not model that.
 
   Each card is priced on its own, so one failure affects only that card (tested). Structured data then
