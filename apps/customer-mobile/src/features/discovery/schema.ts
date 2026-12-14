@@ -47,6 +47,12 @@ export const eventSummarySchema = z.object({
   /** Cheapest ticket, in MINOR units (paise/cents). Never render this unformatted. */
   fromPriceMinor: z.number().nullable(),
   currency: z.string(),
+  /** 'all_in' (the US) or 'itemised'; an open string (#785). */
+  priceDisplayMode: z.string().nullish(),
+  /** True when `fromPriceMinor` already includes every fee. */
+  fromPriceIncludesFees: z.boolean().nullish(),
+  /** True when no honest price exists: `fromPriceMinor` is then null and the card says "See prices". */
+  fromPriceWithheld: z.boolean().nullish(),
   /** The event's picture, when it has one. See event-image.ts for why both are optional. */
   ...eventImageFields,
 });

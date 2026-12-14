@@ -97,7 +97,7 @@ describe('a 24-card US listing', () => {
     expect(pricingReads(db, rateFor)).toBeLessThanOrEqual(5);
   });
 
-  it('one card that cannot be priced shows its face price + fees; the page still loads', async () => {
+  it('one card that cannot be priced shows no price at all (withheld); the page still loads', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const db = pricingDb();
     const { advertised } = advertisedOver(db);
@@ -124,8 +124,16 @@ describe('a 24-card US listing', () => {
     });
 
     const broken = page.data.find((c) => c.id === 'ev3')!;
-    expect(broken.fromPriceMinor).toBe(rows[3].sessions[0].ticketTypes[0].priceMinor);
+    // #785 phase 2: no number at all - never the face price, which is below the checkout total
+    // and which an app build that predates the all-in fields would show as the price.
+    expect(broken.fromPriceMinor).toBeNull();
     expect(broken.fromPriceIncludesFees).toBe(false);
+    expect(broken.fromPriceWithheld).toBe(true);
+    for (const card of page.data.filter((c) => c.id !== 'ev3')) {
+      expect(card.fromPriceWithheld).toBe(false);
+      const face = rows.find((r) => r.id === card.id)!.sessions[0].ticketTypes[0].priceMinor;
+      expect(card.fromPriceMinor).toBeGreaterThan(face);
+    }
     expect(page.data.filter((c) => c.fromPriceIncludesFees)).toHaveLength(5);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ev3'));
     warn.mockRestore();
@@ -155,6 +163,8 @@ describe('a 24-card US listing', () => {
     });
     expect(page.data.every((c) => c.fromPriceMinor === 49_900)).toBe(true);
     expect(page.data.every((c) => c.priceDisplayMode === 'itemised')).toBe(true);
+    // India: the face price, exactly as before; never withheld.
+    expect(page.data.every((c) => c.fromPriceWithheld === false)).toBe(true);
     expect(pricingReads(db, rateFor)).toBe(0);
   });
 });

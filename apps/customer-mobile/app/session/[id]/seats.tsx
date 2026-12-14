@@ -23,7 +23,7 @@ import {
 import {
   findSeatConflicts,
   maxSelectableSeats,
-  selectionTotalMinor,
+  selectionDisplayTotalMinor,
   toBookingItems,
   useSeatMap,
 } from '@/features/cinema/api';
@@ -75,7 +75,7 @@ export default function SeatSelectionScreen() {
   );
 
   const totalMinor = useMemo(
-    () => (map ? selectionTotalMinor(map, selectedSeatIds) : 0),
+    () => (map ? selectionDisplayTotalMinor(map, selectedSeatIds) : 0),
     [map, selectedSeatIds],
   );
 
@@ -244,7 +244,7 @@ export default function SeatSelectionScreen() {
                   onSeatBlocked={explainBlocked}
                 />
                 <View className="px-3">
-                  <SeatLegend categories={map.categories} currency={currency} />
+                  <SeatLegend categories={map.categories} currency={currency} layout={map} />
                 </View>
               </View>
             ) : (
@@ -274,7 +274,9 @@ export default function SeatSelectionScreen() {
                     : `Seats ${selectedNames.join(', ')}`}
                 </Text>
                 <Text variant="figureSm">
-                  {selectedSeatIds.length > 0 ? formatMoney(totalMinor, currency) : '-'}
+                  {selectedSeatIds.length > 0 && totalMinor != null
+                    ? formatMoney(totalMinor, currency)
+                    : '-'}
                 </Text>
               </View>
               <Button

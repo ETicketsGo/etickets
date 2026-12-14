@@ -13,6 +13,7 @@ import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
+import { isAllIn, preQuoteTotalMinor, ticketPrice } from '@/features/pricing/price-display';
 import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
 import { STARTED_NO_REFUND, isRunningOnSale } from '@/features/events/sales-window';
@@ -245,9 +246,18 @@ Your tickets are still held for a few minutes. You can try again.`
   // The booking's own figures once it exists; the quote's before. Never computed here.
   const fees = booking?.fees ?? quote.data?.fees;
   const currency = fees?.currency ?? session?.ticketTypes[0]?.currency ?? 'INR';
-  const estimatedSubtotal = lineItems.reduce(
-    (n, r) => n + (r.type?.priceMinor ?? 0) * r.item.quantity,
-    0,
+  /*
+    Before the quote (#785): in an all-in market the face subtotal would be lower than what is
+    charged, so the pre-quote figure is the all-in sum, or no number at all (null).
+  */
+  const priceMode = event?.priceDisplayMode;
+  const preQuoteTotal = preQuoteTotalMinor(
+    lineItems.map((r) => ({
+      priceMinor: r.type?.priceMinor ?? 0,
+      allInPriceMinor: r.type?.allInPriceMinor,
+      quantity: r.item.quantity,
+    })),
+    priceMode,
   );
 
   const when = session ? formatEventWhen(session.startsAt, event?.timeZone ?? undefined) : null;
@@ -319,7 +329,7 @@ Your tickets are still held for a few minutes. You can try again.`
                 </Text>
               </Text>
               <Text variant="body" className="font-semibold" tabular>
-                {formatMoney((r.type?.priceMinor ?? 0) * r.item.quantity, currency)}
+                {lineAmountLabel(r.type, r.item.quantity, currency, priceMode, fees != null)}
               </Text>
             </View>
           ))}
@@ -432,7 +442,10 @@ Your tickets are still held for a few minutes. You can try again.`
             </>
           ) : (
             <>
-              <Line label="Tickets" value={formatMoney(estimatedSubtotal, currency)} />
+              <Line
+                label="Tickets"
+                value={preQuoteTotal == null ? '-' : formatMoney(preQuoteTotal, currency)}
+              />
               {/* The quote has not answered yet. Inventing a fee meanwhile would show a
                   number that changes at the moment of payment. */}
               <Text variant="meta" tone="muted">
@@ -516,4 +529,22 @@ function Line({ label, value }: { label: string; value: string }) {
       </Text>
     </View>
   );
+}
+
+/**
+ * One cart line's amount. Under a quoted total (`quoted`) the face amount is the breakdown. Before
+ * the quote, an all-in market shows the line's all-in amount, or no number if there is none.
+ */
+function lineAmountLabel(
+  type: { priceMinor: number; allInPriceMinor?: number | null } | undefined,
+  quantity: number,
+  currency: string,
+  mode: string | null | undefined,
+  quoted: boolean,
+): string {
+  const face = type?.priceMinor ?? 0;
+  if (quoted || !isAllIn(mode) || !type) return formatMoney(face * quantity, currency);
+  const p = ticketPrice(type, mode);
+  if (p.kind === 'free') return formatMoney(0, currency);
+  return p.kind === 'amount' ? formatMoney(p.minor * quantity, currency) : '-';
 }

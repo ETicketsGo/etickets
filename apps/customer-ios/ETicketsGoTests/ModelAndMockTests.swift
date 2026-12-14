@@ -175,3 +175,88 @@ struct FixtureDateShiftTests {
         #expect(feed.trendingEvents.first?.nextSessionAt != original.trendingEvents.first?.nextSessionAt)
     }
 }
+
+@Suite("All-in price display (#785)")
+struct AllInPriceDisplayTests {
+    private let us = Locale(identifier: "en_US")
+
+    private func text(_ minor: Int?, mode: String?, fees: Bool? = nil, withheld: Bool? = nil) -> String? {
+        PriceDisplay.listingText(minor: minor, currency: "USD", mode: mode, includesFees: fees, withheld: withheld, locale: us)
+    }
+
+    @Test("US cards: all-in figure, free, withheld, and never a face price")
+    func usListings() {
+        #expect(text(2703, mode: "all_in", fees: true) == "From $27.03 incl. fees")
+        #expect(text(0, mode: "all_in") == "Free")
+        #expect(text(nil, mode: "all_in", withheld: true) == "See prices")
+        #expect(text(2500, mode: "all_in") == "See prices")
+        #expect(text(nil, mode: "all_in") == nil)
+    }
+
+    @Test("India, itemised and absent mode show exactly what they did before")
+    func itemisedListings() {
+        for mode in [nil, "itemised", "something_new"] as [String?] {
+            #expect(text(nil, mode: mode, fees: true) == nil)
+            #expect(text(0, mode: mode) == "Free")
+            #expect(text(49900, mode: mode, fees: true) == Formatters.fromPrice(minor: 49900, currency: "USD", locale: us))
+        }
+    }
+
+    @Test("Ticket rows: all-in with a ticket + fees split, free, missing all-in, itemised")
+    func tickets() {
+        #expect(PriceDisplay.ticket(priceMinor: 2500, allInPriceMinor: 2703, mode: "all_in")
+            == .amount(minor: 2703, ticketMinor: 2500, feesMinor: 203))
+        #expect(PriceDisplay.ticket(priceMinor: 2500, allInPriceMinor: nil, mode: "all_in") == .atCheckout)
+        #expect(PriceDisplay.ticket(priceMinor: 0, allInPriceMinor: nil, mode: "all_in") == .free)
+        #expect(PriceDisplay.ticket(priceMinor: 2500, allInPriceMinor: 2703, mode: "itemised")
+            == .amount(minor: 2500, ticketMinor: nil, feesMinor: nil))
+        #expect(PriceDisplay.ticket(priceMinor: 2500, allInPriceMinor: 2703, mode: nil)
+            == .amount(minor: 2500, ticketMinor: nil, feesMinor: nil))
+    }
+
+    @Test("The From figure is the cheapest-by-face ticket's all-in, or nothing")
+    func fromTicket() {
+        let cheap = TicketTypeOption(id: "a", name: "GA", priceMinor: 2500, allInPriceMinor: 2703, currency: "USD", maxPerOrder: 6, available: 5)
+        let dear = TicketTypeOption(id: "b", name: "VIP", priceMinor: 4000, allInPriceMinor: 4300, currency: "USD", maxPerOrder: 6, available: 5)
+        let bare = TicketTypeOption(id: "c", name: "GA", priceMinor: 2500, currency: "USD", maxPerOrder: 6, available: 5)
+        #expect(PriceDisplay.fromTicket([dear, cheap], mode: "all_in")?.minor == 2703)
+        #expect(PriceDisplay.fromTicket([dear, bare], mode: "all_in") == nil)
+        #expect(PriceDisplay.fromTicket([dear, cheap], mode: nil)?.minor == 2500)
+    }
+
+    @Test("Seat map: table lookup by face price, no number when missing, face price otherwise")
+    func seatPrices() {
+        let table = ["2500": 2703]
+        #expect(PriceDisplay.seatPrice(faceMinor: 2500, mode: "all_in", table: table) == 2703)
+        #expect(PriceDisplay.seatPrice(faceMinor: 4000, mode: "all_in", table: table) == nil)
+        #expect(PriceDisplay.seatPrice(faceMinor: 0, mode: "all_in", table: table) == 0)
+        #expect(PriceDisplay.seatPrice(faceMinor: 2500, mode: "itemised", table: nil) == 2500)
+        #expect(PriceDisplay.seatPrice(faceMinor: 2500, mode: nil, table: table) == 2500)
+    }
+
+    @Test("Old JSON without the new fields still decodes; new JSON decodes with them")
+    func decoding() throws {
+        let old = #"""
+        {"id":"e","title":"T","slug":"t","category":"c","venue":{"name":"V","city":"C","country":"US"},
+         "organizer":"O","nextSessionAt":null,"fromPriceMinor":2500,"currency":"USD"}
+        """#
+        let oldCard = try JSONDecoder.etg.decode(EventSummary.self, from: Data(old.utf8))
+        #expect(oldCard.priceDisplayMode == nil && oldCard.fromPriceWithheld == nil)
+
+        let new = #"""
+        {"id":"e","title":"T","slug":"t","category":"c","venue":{"name":"V","city":"C","country":"US"},
+         "organizer":"O","nextSessionAt":null,"fromPriceMinor":null,"currency":"USD",
+         "priceDisplayMode":"all_in","fromPriceIncludesFees":false,"fromPriceWithheld":true}
+        """#
+        let newCard = try JSONDecoder.etg.decode(EventSummary.self, from: Data(new.utf8))
+        #expect(newCard.fromPriceWithheld == true)
+        #expect(PriceDisplay.listing(minor: newCard.fromPriceMinor, mode: newCard.priceDisplayMode, includesFees: newCard.fromPriceIncludesFees, withheld: newCard.fromPriceWithheld) == .seePrices)
+
+        let map = #"""
+        {"view":"seats","sessionId":"s","sections":[],"categories":[],
+         "priceDisplayMode":"all_in","allInPriceMinorByPrice":{"2500":2703}}
+        """#
+        let decoded = try JSONDecoder.etg.decode(SeatMap.self, from: Data(map.utf8))
+        #expect(decoded.allInPriceMinorByPrice?["2500"] == 2703)
+    }
+}

@@ -11,6 +11,11 @@ export const ticketTypeSchema = z.object({
   name: z.string(),
   /** Integer minor units. */
   priceMinor: z.number().int(),
+  /**
+   * The one-ticket total with every fee in it (#785). Sent in an all-in market (the US); the
+   * app shows it instead of the face price. Optional: an older API did not send it.
+   */
+  allInPriceMinor: z.number().int().nullish(),
   currency: z.string(),
   /** Hard per-order cap the API enforces; the stepper must not exceed it. */
   maxPerOrder: z.number().int(),
@@ -62,6 +67,8 @@ export const eventDetailSchema = z.object({
    * always comes from the API's own quote.
    */
   feeMode: z.string(),
+  /** 'all_in' (the US) or 'itemised'. An open string; absent means itemised (#785). */
+  priceDisplayMode: z.string().nullish(),
   /**
    * DEMO or TEST on catalogue the platform seeded for QA. The website labels it "Sample
    * event" / "Test event"; the app does the same, so nobody books a showcase by mistake.

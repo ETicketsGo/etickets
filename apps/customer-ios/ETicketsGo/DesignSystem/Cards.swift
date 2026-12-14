@@ -82,7 +82,7 @@ struct EventCard: View {
             .font(ETGFont.subheadline)
             .foregroundStyle(ETGColor.muted)
             .lineLimit(1)
-            if let price = Formatters.fromPrice(minor: event.fromPriceMinor, currency: event.currency) {
+            if let price = PriceDisplay.listingText(minor: event.fromPriceMinor, currency: event.currency, mode: event.priceDisplayMode, includesFees: event.fromPriceIncludesFees, withheld: event.fromPriceWithheld) {
                 Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
             }
         }

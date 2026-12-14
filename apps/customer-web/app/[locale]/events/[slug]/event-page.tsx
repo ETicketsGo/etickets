@@ -27,6 +27,7 @@ import {
   venueAddressLine,
   venueMapQuery,
   allInFeesMinor,
+  cardPriceFromTicket,
   headlinePriceMinor,
   isAllInDisplay,
   preQuoteTotalMinor,
@@ -399,15 +400,11 @@ export function EventDetailPage() {
       },
       organizer: event.organizer.name,
       nextSessionAt: event.sessions[0]?.startsAt ?? null,
-      // The price the card would show: all-in for a US event (#785), as the browse card does.
-      fromPriceMinor: event.sessions[0]?.ticketTypes[0]
-        ? headlinePriceMinor(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
-        : null,
+      // The price the card would show: all-in or withheld for a US event (#785), as the
+      // browse card does; never a face price a US card could show.
+      ...cardPriceFromTicket(event.sessions[0]?.ticketTypes[0], event.priceDisplayMode),
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
       priceDisplayMode: event.priceDisplayMode ?? 'itemised',
-      fromPriceIncludesFees: event.sessions[0]?.ticketTypes[0]
-        ? ticketIncludesFees(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
-        : false,
       imagePath: event.imagePath ?? null,
       imageVariants: event.imageVariants ?? null,
     });
@@ -675,17 +672,19 @@ export function EventDetailPage() {
   const allIn = isAllInDisplay(event.priceDisplayMode) && !event.isFree;
   const headline = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
     headlinePriceMinor(t, allIn ? event.priceDisplayMode : 'itemised');
-  /** Whether the API gave no all-in price for this ticket: shown "$X + fees" (fail closed). */
+  /** Whether the API gave no all-in price for this ticket: no number is shown (fail closed). */
   const lacksAllIn = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
     allIn && !ticketIncludesFees(t, event.priceDisplayMode);
-  /** One ticket's price as shown: all-in, or - failing closed - "$25.00 + fees". */
+  /**
+   * One ticket's price as shown: all-in, or - failing closed - no number at all ("Price shown
+   * at checkout"; #785 phase 2 ruled out "$25.00 + fees"). The ticket stays bookable: the
+   * quote below prices it, with every fee, as soon as it is chosen.
+   */
   const ticketPrice = (
     t: { priceMinor: number; allInPriceMinor?: number | null; currency: string },
     digits?: number,
-  ) => {
-    const price = money(headline(t), t.currency, undefined, digits);
-    return lacksAllIn(t) ? sf('event.plusFees', { price }) : price;
-  };
+  ) =>
+    lacksAllIn(t) ? sf('event.priceAtCheckout') : money(headline(t), t.currency, undefined, digits);
   /** "$25.00 ticket + $2.03 fees" under a US ticket's all-in price; nothing elsewhere. */
   const allInBreakdown = (t: {
     priceMinor: number;
@@ -721,12 +720,24 @@ export function EventDetailPage() {
     tickets: cartTickets,
     extrasMinor: addOnSubtotal + bundleSubtotal,
   });
-  /** An add-on's or bundle's price: "$12.00 + fees" where ticket prices are all-in. */
-  const extraPrice = (minor: number, currency: string) => {
-    const price = money(minor, currency, undefined, cardFractionDigits);
-    return allIn && minor > 0 ? sf('event.plusFees', { price }) : price;
-  };
-  const fromText = event.isFree ? tx('state.free') : cheapest ? ticketPrice(cheapest) : null;
+  /**
+   * An add-on's or bundle's price. It has no all-in figure, so where ticket prices are all-in it
+   * shows no number (#785 phase 2): the quote prices it, with every fee, once it is added.
+   */
+  const extraPrice = (minor: number, currency: string) =>
+    allIn && minor > 0
+      ? sf('event.priceAtCheckout')
+      : money(minor, currency, undefined, cardFractionDigits);
+  /*
+    The "From" figure: the cheapest ticket's all-in price. If that ticket has none, no "From"
+    figure at all - a dearer ticket's all-in price is not the lowest price, and the face price
+    is below what the checkout charges.
+  */
+  const fromText = event.isFree
+    ? tx('state.free')
+    : cheapest && !lacksAllIn(cheapest)
+      ? ticketPrice(cheapest)
+      : null;
   // Dates still on sale: to come, or running for an event that sells while it runs.
   const futureSessions = event.sessions.filter((s) => sessionOnSale(s));
   const supportEmail = publishedDetail(BUSINESS_DETAILS.supportEmail);
@@ -899,19 +910,14 @@ export function EventDetailPage() {
                 {event.isFree ? (
                   <span className="text-brand-figure-sm text-brand-ink">{fromText}</span>
                 ) : (
-                  sf.rich(
-                    allIn && cheapest && !lacksAllIn(cheapest)
-                      ? 'event.fromPriceAllIn'
-                      : 'event.fromPrice',
-                    {
-                      price: fromText,
-                      strong: (chunks) => (
-                        <span className="text-brand-figure-sm tabular-nums text-brand-ink">
-                          {chunks}
-                        </span>
-                      ),
-                    },
-                  )
+                  sf.rich(allIn ? 'event.fromPriceAllIn' : 'event.fromPrice', {
+                    price: fromText,
+                    strong: (chunks) => (
+                      <span className="text-brand-figure-sm tabular-nums text-brand-ink">
+                        {chunks}
+                      </span>
+                    ),
+                  })
                 )}
               </p>
             ) : null}
@@ -1748,8 +1754,10 @@ export function EventDetailPage() {
                             ticketRow({
                               id: bundle.id,
                               name: bundle.name,
+                              // A saving worked out on prices before fees is not shown where
+                              // prices are all-in: the bundle has no all-in figure (#785).
                               meta:
-                                bundle.savingsMinor > 0 ? (
+                                bundle.savingsMinor > 0 && !allIn ? (
                                   <BrandStatusPill status="positive">
                                     {sf('event.bundleSave', {
                                       amount: money(

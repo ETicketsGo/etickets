@@ -30,6 +30,14 @@ import {
   type TicketType,
 } from '@/features/events/schema';
 import { requiresSeatSelection } from '@/features/events/seating';
+import {
+  ALL_IN_NOTE,
+  PRICE_AT_CHECKOUT,
+  fromTicketMinor,
+  isAllIn,
+  preQuoteTotalMinor,
+  ticketPrice,
+} from '@/features/pricing/price-display';
 import { eventPlace, isOnlineOnly, ONLINE } from '@/features/events/event-place';
 import {
   ENDED_BROWSE,
@@ -90,7 +98,19 @@ export default function EventDetailScreen() {
     : null;
 
   const totalQty = selected.reduce((n, r) => n + r.qty, 0);
+  // Face subtotal: only for the payment-setup rule below. What the buyer SEES is displayTotalMinor.
   const subtotalMinor = selected.reduce((n, r) => n + r.type.priceMinor * r.qty, 0);
+  // #785: in an all-in market (the US) the figures shown are all-in per ticket; else as before.
+  const priceMode = event?.priceDisplayMode;
+  const allIn = isAllIn(priceMode);
+  const displayTotalMinor = preQuoteTotalMinor(
+    selected.map((r) => ({
+      priceMinor: r.type.priceMinor,
+      allInPriceMinor: r.type.allInPriceMinor,
+      quantity: r.qty,
+    })),
+    priceMode,
+  );
   /*
     The organizer has not finished payment setup. The API refuses the payment, and the app
     used to find out only at "Pay", after holding the seats ("Something went wrong"). Said on
@@ -100,9 +120,8 @@ export default function EventDetailScreen() {
   const blockedByPayments = paidNotOnSale && subtotalMinor > 0;
   const currency = session?.ticketTypes[0]?.currency ?? 'INR';
   const fromMinor = useMemo(() => {
-    const prices = (session?.ticketTypes ?? []).filter(isOnSale).map((t) => t.priceMinor);
-    return prices.length ? Math.min(...prices) : null;
-  }, [session]);
+    return fromTicketMinor((session?.ticketTypes ?? []).filter(isOnSale), priceMode);
+  }, [session, priceMode]);
 
   if (isPending) return <EventSkeleton />;
 
@@ -352,12 +371,22 @@ export default function EventDetailScreen() {
                           {i > 0 ? <Separator /> : null}
                           <View className="flex-row items-center justify-between py-2">
                             <Text variant="card">{t.name}</Text>
-                            <Text variant="body" className="font-semibold" tabular>
-                              {formatMoney(t.priceMinor, t.currency)}
-                            </Text>
+                            {allIn ? (
+                              <TicketPriceText ticketType={t} mode={priceMode} />
+                            ) : (
+                              // India and every itemised market: exactly as before #785.
+                              <Text variant="body" className="font-semibold" tabular>
+                                {formatMoney(t.priceMinor, t.currency)}
+                              </Text>
+                            )}
                           </View>
                         </View>
                       ))}
+                      {allIn ? (
+                        <Text variant="meta" tone="muted">
+                          {ALL_IN_NOTE}
+                        </Text>
+                      ) : null}
                       <Text variant="meta" tone="muted">
                         Pick your exact seats on the seat map.
                       </Text>
@@ -370,11 +399,17 @@ export default function EventDetailScreen() {
                           <TicketTypeRow
                             ticketType={t}
                             timeZone={tz}
+                            mode={priceMode}
                             quantity={quantities[t.id] ?? 0}
                             onChange={(q) => setQuantities((cur) => ({ ...cur, [t.id]: q }))}
                           />
                         </View>
                       ))}
+                      {allIn ? (
+                        <Text variant="meta" tone="muted" className="pb-2">
+                          {ALL_IN_NOTE}
+                        </Text>
+                      ) : null}
                     </View>
                   )}
                 </>
@@ -391,9 +426,12 @@ export default function EventDetailScreen() {
               {totalQty > 0 ? (
                 <>
                   <Text variant="meta" tone="muted">
-                    {totalQty} {totalQty === 1 ? 'ticket' : 'tickets'}, before fees
+                    {totalQty} {totalQty === 1 ? 'ticket' : 'tickets'}
+                    {allIn ? ', fees included' : ', before fees'}
                   </Text>
-                  <Text variant="figureSm">{formatMoney(subtotalMinor, currency)}</Text>
+                  <Text variant="figureSm">
+                    {displayTotalMinor == null ? '-' : formatMoney(displayTotalMinor, currency)}
+                  </Text>
                 </>
               ) : fromMinor != null ? (
                 <Text variant="ui" tone="muted">
@@ -401,6 +439,11 @@ export default function EventDetailScreen() {
                   <Text variant="figureSm">
                     {fromMinor === 0 ? 'Free' : formatMoney(fromMinor, currency)}
                   </Text>
+                </Text>
+              ) : allIn && (session?.ticketTypes ?? []).some(isOnSale) ? (
+                // On sale, but no honest all-in figure for the cheapest ticket: no number (#785).
+                <Text variant="ui" tone="muted">
+                  {PRICE_AT_CHECKOUT}
                 </Text>
               ) : (
                 <Text variant="ui" tone="muted">
@@ -602,11 +645,13 @@ function DateTile({
 function TicketTypeRow({
   ticketType,
   timeZone,
+  mode,
   quantity,
   onChange,
 }: {
   ticketType: TicketType;
   timeZone?: string;
+  mode?: string | null;
   quantity: number;
   onChange: (q: number) => void;
 }) {
@@ -629,11 +674,7 @@ function TicketTypeRow({
           <Text variant="card" className="flex-1">
             {ticketType.name}
           </Text>
-          <Text variant="body" className="font-semibold" tabular>
-            {ticketType.priceMinor === 0
-              ? 'Free'
-              : formatMoney(ticketType.priceMinor, ticketType.currency)}
-          </Text>
+          <TicketPriceText ticketType={ticketType} mode={mode} />
         </View>
         <Text
           variant="eyebrow"
@@ -688,5 +729,40 @@ async function openDirections(event: EventDetail) {
   );
   await Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${query}`).catch(
     () => undefined,
+  );
+}
+
+/**
+ * One ticket's price. All-in market (#785): the all-in figure with a small "ticket + fees" line,
+ * or "Price shown at checkout" when the API sent none; free is "Free". Otherwise the face price.
+ */
+function TicketPriceText({ ticketType, mode }: { ticketType: TicketType; mode?: string | null }) {
+  const p = ticketPrice(ticketType, mode);
+  if (p.kind === 'free') {
+    return (
+      <Text variant="body" className="font-semibold" tabular>
+        Free
+      </Text>
+    );
+  }
+  if (p.kind === 'at-checkout') {
+    return (
+      <Text variant="meta" tone="muted">
+        {PRICE_AT_CHECKOUT}
+      </Text>
+    );
+  }
+  const cur = ticketType.currency;
+  return (
+    <View className="items-end">
+      <Text variant="body" className="font-semibold" tabular>
+        {formatMoney(p.minor, cur)}
+      </Text>
+      {p.ticketMinor != null && p.feesMinor != null ? (
+        <Text variant="meta" tone="muted" tabular>
+          {formatMoney(p.ticketMinor, cur)} ticket + {formatMoney(p.feesMinor, cur)} fees
+        </Text>
+      ) : null}
+    </View>
   );
 }

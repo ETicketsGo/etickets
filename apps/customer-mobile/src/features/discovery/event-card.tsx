@@ -12,6 +12,7 @@ import { EventArtworkFallback } from '@/features/events/event-artwork';
 import { ContentLabelPill } from '@/features/events/content-label';
 import type { EventSummary, MovieSummary } from './schema';
 import { eventPlace } from '@/features/events/event-place';
+import { listingPrice } from '@/features/pricing/price-display';
 
 /**
  * The storefront's event cards (DESIGN-SYSTEM.md section 4): the picture on top or at the
@@ -20,16 +21,22 @@ import { eventPlace } from '@/features/events/event-place';
  */
 
 const IMAGE_TRANSITION = 180;
+const SEE_PRICES = 'See prices';
 
 function eventFacts(event: EventSummary) {
   const tz = event.venue.timezone ?? undefined;
   const when = event.nextSessionAt ? formatEventWhen(event.nextSessionAt, tz) : null;
+  // #785: an all-in market shows the all-in figure, "Free" or "See prices", never a face price.
+  const lp = listingPrice(event);
   const price =
-    event.fromPriceMinor != null
-      ? event.fromPriceMinor === 0
-        ? 'Free'
-        : formatMoney(event.fromPriceMinor, event.currency)
-      : null;
+    lp.kind === 'free'
+      ? 'Free'
+      : lp.kind === 'see-prices'
+        ? SEE_PRICES
+        : lp.kind === 'from'
+          ? formatMoney(lp.minor, event.currency)
+          : null;
+  const inclFees = lp.kind === 'from' && lp.includesFees;
   const place = eventPlace(event);
   const where = place.full;
   // One announcement carrying everything a sighted customer gets from the card.
@@ -38,11 +45,15 @@ function eventFacts(event: EventSummary) {
     event.category,
     when ?? 'Dates to be announced',
     `at ${where}`,
-    price ? (price === 'Free' ? 'Free' : `from ${price}`) : null,
+    price
+      ? price === 'Free' || price === SEE_PRICES
+        ? price
+        : `from ${price}${inclFees ? ' including fees' : ''}`
+      : null,
   ]
     .filter(Boolean)
     .join('. ');
-  return { when, price, where, place, label };
+  return { when, price, inclFees, where, place, label };
 }
 
 function useOpenEvent(slug: string) {
@@ -53,8 +64,23 @@ function useOpenEvent(slug: string) {
   };
 }
 
-function Price({ price, onStage = false }: { price: string | null; onStage?: boolean }) {
+function Price({
+  price,
+  inclFees = false,
+  onStage = false,
+}: {
+  price: string | null;
+  inclFees?: boolean;
+  onStage?: boolean;
+}) {
   if (!price) return null;
+  if (price === SEE_PRICES) {
+    return (
+      <Text variant="ui" tone={onStage ? 'onStage2' : 'muted'}>
+        {SEE_PRICES}
+      </Text>
+    );
+  }
   if (price === 'Free') {
     return (
       <Text variant="ui" tone={onStage ? 'onStage' : 'primary'} className="font-semibold">
@@ -68,6 +94,7 @@ function Price({ price, onStage = false }: { price: string | null; onStage?: boo
       <Text variant="body" tone={onStage ? 'onStage' : 'primary'} className="font-bold" tabular>
         {price}
       </Text>
+      {inclFees ? ' incl. fees' : ''}
     </Text>
   );
 }
@@ -111,7 +138,7 @@ export function EventCard({ event, width = 260 }: { event: EventSummary; width?:
           {facts.when ? `${facts.when} - ` : ''}
           {facts.where}
         </Text>
-        <Price price={facts.price} />
+        <Price price={facts.price} inclFees={facts.inclFees} />
       </View>
     </Pressable>
   );
@@ -149,7 +176,7 @@ export function FeaturedEventCard({ event }: { event: EventSummary }) {
           {facts.when ? ' - ' : ''}
           {facts.where}
         </Text>
-        <Price price={facts.price} />
+        <Price price={facts.price} inclFees={facts.inclFees} />
       </View>
     </Pressable>
   );
@@ -184,7 +211,7 @@ export function EventRow({ event }: { event: EventSummary }) {
           {facts.when ? `${facts.when} - ` : ''}
           {facts.where}
         </Text>
-        <Price price={facts.price} />
+        <Price price={facts.price} inclFees={facts.inclFees} />
       </View>
     </Pressable>
   );
@@ -360,7 +387,7 @@ export function StageHero({ event }: { event: EventSummary }) {
             onPress={open}
             accessibilityLabel={`Book tickets, ${event.title}`}
           />
-          <Price price={facts.price} onStage />
+          <Price price={facts.price} inclFees={facts.inclFees} onStage />
         </View>
       </View>
     </View>

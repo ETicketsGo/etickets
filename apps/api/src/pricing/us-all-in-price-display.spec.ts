@@ -167,6 +167,12 @@ function harness(
 }
 
 const US_PLACE = { country: 'US', region: 'CA' };
+/**
+ * A US card with no honest all-in figure (#785 phase 2): NO number at all. Never the face price
+ * marked "+ fees", which owner ruled out as a fallback, and which an app build that predates the
+ * all-in fields would show as if it were the price.
+ */
+const WITHHELD = { priceMinor: null, includesFees: false, withheld: true };
 
 async function checkoutTotal(
   pricing: PricingService,
@@ -498,7 +504,11 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
           taxAdmissionLines([{ unitPriceMinor: 2_500, quantity: 1, taxCategory: category }]),
         );
         expect(q.taxMinor).toBeGreaterThan(0);
-        expect(card).toEqual({ priceMinor: q.totalMinor - q.taxMinor, includesFees: true });
+        expect(card).toEqual({
+          priceMinor: q.totalMinor - q.taxMinor,
+          includesFees: true,
+          withheld: false,
+        });
         cards[category] = card.priceMinor!;
       }
       if (rate === COST_RECOVERY) {
@@ -510,7 +520,7 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
     },
   );
 
-  it('a ticket the tax rules cannot rate shows its face price + fees, and the warning names the event', async () => {
+  it('a ticket the tax rules cannot rate shows no price (withheld), and the warning names the event', async () => {
     const { advertised } = harness(FLAT_2, {}, USD_RULES, { taxRules: admissionTaxRules });
     // No category: the checkout refuses this sale (TAX_CLASSIFICATION_MISSING).
     const card = await advertised.listingPrice(
@@ -520,7 +530,7 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
       US_PLACE,
       seller,
     );
-    expect(card).toEqual({ priceMinor: 2_500, includesFees: false });
+    expect(card).toEqual(WITHHELD);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ev-us'));
   });
 
@@ -529,12 +539,12 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
     prisma.feeRule.findMany.mockRejectedValueOnce(new Error('connection reset'));
     await expect(
       advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).resolves.toEqual({ priceMinor: 2_500, includesFees: false });
+    ).resolves.toEqual(WITHHELD);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ev-us'));
     // The next card asks again and gets the honest figure.
     await expect(
       advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).resolves.toEqual({ priceMinor: 2_703, includesFees: true });
+    ).resolves.toEqual({ priceMinor: 2_703, includesFees: true, withheld: false });
   });
 
   it('a failing processing-rate or fee-policy read fails closed too (nothing outside the guard)', async () => {
@@ -542,21 +552,21 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
     a.fees.rateFor.mockRejectedValueOnce(new Error('rate read failed'));
     expect(
       await a.advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).toEqual({ priceMinor: 2_500, includesFees: false });
+    ).toEqual(WITHHELD);
     const b = harness(FLAT_2, {}, USD_RULES, { policy: null });
     (
       b.advertised as unknown as { feePolicies: { allActive: jest.Mock } }
     ).feePolicies.allActive.mockRejectedValueOnce(new Error('policy read failed'));
     expect(
       await b.advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).toEqual({ priceMinor: 2_500, includesFees: false });
+    ).toEqual(WITHHELD);
   });
 
-  it('an external tax provider is never called from a card: the card says + fees', async () => {
+  it('an external tax provider is never called from a card: the card shows no price', async () => {
     const { advertised, prisma } = harness(COST_RECOVERY, { TAX_PROVIDER: 'external' });
     expect(
       await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).toEqual({ priceMinor: 2_500, includesFees: false });
+    ).toEqual(WITHHELD);
     expect(prisma.taxRule.findMany).not.toHaveBeenCalled();
   });
 
@@ -567,13 +577,13 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
       const { advertised } = harness(FLAT_2, {}, USD_RULES, { cinemaPolicies: [country] });
       expect(
         await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-      ).toEqual({ priceMinor: 2_500, includesFees: false });
+      ).toEqual(WITHHELD);
     }
     // A policy for another country leaves a US card all-in.
     const { advertised } = harness(FLAT_2, {}, USD_RULES, { cinemaPolicies: ['India'] });
     expect(
       await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
-    ).toEqual({ priceMinor: 2_703, includesFees: true });
+    ).toEqual({ priceMinor: 2_703, includesFees: true, withheld: false });
   });
 
   it('a venue with no region or country is priced where the checkout prices it (saleTaxPlace)', async () => {
@@ -611,16 +621,20 @@ describe('round 3: the card quotes what the ticket IS, and fails closed', () => 
         taxAdmissionLines([{ unitPriceMinor: 2_500, quantity: 1, taxCategory: null }]),
       );
       expect(checkout.bookingFeeMinor).toBe(300);
-      expect(card).toEqual({ priceMinor: checkout.totalMinor, includesFees: true });
+      expect(card).toEqual({
+        priceMinor: checkout.totalMinor,
+        includesFees: true,
+        withheld: false,
+      });
       expect(q.facts.supplierRegion).toBe('CA');
     }
   });
 
-  it('India never quotes, never reads, and is never marked + fees', async () => {
+  it('India never quotes, never reads, and is never withheld', async () => {
     const { advertised, prisma } = harness(FLAT_2);
     expect(
       await advertised.listingPrice(49_900, FeeMode.CUSTOMER_PAYS, 'INR', { country: 'India' }),
-    ).toEqual({ priceMinor: 49_900, includesFees: false });
+    ).toEqual({ priceMinor: 49_900, includesFees: false, withheld: false });
     expect(prisma.feeRule.findMany).not.toHaveBeenCalled();
     expect(prisma.cinemaPricingPolicy.findMany).not.toHaveBeenCalled();
   });

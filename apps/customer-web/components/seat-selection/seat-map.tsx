@@ -14,6 +14,7 @@ export type SeatMapProps = Omit<BuyerSeatMapProps, 'labels'>;
  */
 export function SeatMap(props: SeatMapProps) {
   const s = useTranslations('storefront.seats');
+  const noPrice = useTranslations('storefront.event')('priceAtCheckout');
   return (
     <BuyerSeatMap
       appearance="stage"
@@ -29,7 +30,8 @@ export function SeatMap(props: SeatMapProps) {
         mapLabel: s('mapLabel'),
         mapInstructions: s('mapInstructions'),
         seatName: (name) => s('seatName', { name }),
-        priceFrom: (price) => s('priceFrom', { price }),
+        // A price with no all-in figure is the words "Price shown at checkout": no "From".
+        priceFrom: (price) => (price === noPrice ? price : s('priceFrom', { price })),
         unitWords: { TABLES: s('unitTable'), BOXES: s('unitBox'), BOOTHS: s('unitBooth') },
         soldTogether: (unit, count) => s('unitSoldTogether', { unit, count }),
       }}
