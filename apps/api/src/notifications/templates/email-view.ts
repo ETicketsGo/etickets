@@ -118,6 +118,7 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
 /** Why the reader got this mail, where the general "booking or account action" is not true. */
 const WHY_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.FEEDBACK_REQUEST]: 'whyFeedback',
+  [NotificationType.ADMIN_MESSAGE]: 'whyAdminMessage',
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'whySupportInbox',
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'whySupport',
 };
@@ -263,6 +264,22 @@ export function buildEmailView(input: {
     .filter(Boolean)
     .join(' - ');
   let quoted: string[] | undefined;
+
+  /*
+    An administrator's letter: their paragraphs as written (a blank line starts a new one, a
+    single line break is a space). Plain text only, escaped by the renderer like every other
+    paragraph, so nothing typed in the console becomes markup or a link.
+  */
+  if (input.type === NotificationType.ADMIN_MESSAGE) {
+    const blocks = String(input.body ?? '')
+      .split(/\n\s*\n/)
+      .map((block) => block.replace(/\s*\n\s*/g, ' ').trim())
+      .filter(Boolean);
+    if (blocks.length) {
+      paragraphs = blocks;
+      preheader = blocks[0];
+    }
+  }
 
   /*
     The support mailbox's copy is the one message that is BOTH facts and prose: who wrote and

@@ -334,6 +334,19 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     status: 'live',
   },
 
+  [NotificationType.ADMIN_MESSAGE]: {
+    audience: 'customer',
+    purpose: 'A personal service message from the ETicketsGo team to one person.',
+    trigger: 'An administrator writes to one customer or organizer from the admin console.',
+    producer: 'retention/admin-message.service.ts',
+    recipients: 'The one account the administrator chose. Never a list.',
+    emailAddress: 'user.email',
+    required: ['messageId', 'subject', 'body'],
+    importance: 'normal',
+    privacy: 'personal',
+    status: 'live',
+  },
+
   // ── Organizers ─────────────────────────────────────────────────────────────────
   [NotificationType.TEAM_INVITATION]: {
     audience: 'organizer',

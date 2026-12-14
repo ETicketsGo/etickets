@@ -127,6 +127,8 @@ running service. No values are listed here.
 | `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker).                             |
 | `ORGANIZER_FEEDBACK_VIEW_ENABLED`                           | unset          | off                                | Organizers see event ratings and anonymous comments.                    |
 | `ORGANIZER_PLATFORM_FEEDBACK_ENABLED`                       | unset          | off                                | Organizer console asks "How is ETicketsGo working for you?".            |
+| `EXIT_FEEDBACK_ENABLED`                                     | unset          | off                                | Optional "why?" on account deletion and event cancel/delete/pause.      |
+| `ADMIN_DIRECT_EMAIL_ENABLED`                                | unset          | off                                | Admins may email one customer or organizer from the console.            |
 | `WHATSAPP_PROVIDER`, `WHATSAPP_PROVIDER_BY_MARKET`          | `log`, unset   | not live                           | `log`, `cloud` (Meta) or `msg91`.                                       |
 | `PUSH_PROVIDER`, `WEBPUSH_PROVIDER`                         | `log`, `log`   | not live                           | Mobile push (`fcm`, `expo`); web push has only a log placeholder.       |
 | `MFA_ENROLLMENT`                                            | `required`     | `deferred` (unverified)            | Whether admins must enrol in TOTP. Fee publish still needs MFA.         |

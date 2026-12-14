@@ -63,7 +63,7 @@ export class SendGridEmailTransport implements EmailTransport {
       // message, and the HTML is an alternative to it rather than a replacement for it.
       text: msg.text || msg.body,
       ...(msg.html ? { html: msg.html } : {}),
-      // Marketing mail only: the one-click unsubscribe pair. See `listUnsubscribeHeaders`.
+      // Mail a person can stop (campaigns, list-unsubscribe.ts types): the one-click pair.
       ...(listUnsubscribeHeaders(msg) ? { headers: listUnsubscribeHeaders(msg)! } : {}),
     });
     // SendGrid returns its queue id in a response header; absent, the send still happened.
@@ -209,7 +209,7 @@ export class SesEmailTransport implements EmailTransport {
               Text: { Data: msg.text || msg.body },
               ...(msg.html ? { Html: { Data: msg.html } } : {}),
             },
-            // Marketing mail only: the one-click unsubscribe pair. See `listUnsubscribeHeaders`.
+            // Mail a person can stop (campaigns, list-unsubscribe.ts types): the one-click pair.
             ...(listUnsubscribeHeaders(msg)
               ? {
                   Headers: Object.entries(listUnsubscribeHeaders(msg)!).map(([Name, Value]) => ({

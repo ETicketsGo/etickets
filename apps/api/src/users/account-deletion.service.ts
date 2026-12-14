@@ -1,11 +1,19 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { MemberStatus, Role, UserStatus } from '@eticketsgo/shared-types';
+import { FeedbackKind, MemberStatus, Role, UserStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import { SuppressionService } from '../notifications/delivery/suppression.service';
 import { currentConsent } from '../engagement/consent-purpose';
+import { retentionFlags } from '../retention/retention-rules';
+import {
+  ACCOUNT_DELETION_REASONS,
+  normaliseReason as knownReason,
+  scrubComment,
+  startOfUtcDay,
+} from '../retention/exit-feedback';
 
 /**
  * Self-service account deletion.
@@ -69,7 +77,10 @@ import { currentConsent } from '../engagement/consent-purpose';
 export class AccountDeletionService {
   private readonly logger = new Logger(AccountDeletionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   /**
    * Delete the caller's account.
@@ -82,7 +93,7 @@ export class AccountDeletionService {
     userId: string,
     // No IP or user agent: the deletion audit row must not retain anything that identifies
     // the person whose identity is being removed (see the audit entry below).
-    options: { reason?: string } = {},
+    options: { reason?: string; comment?: string } = {},
   ): Promise<{ status: 'DELETED'; deletedAt: string; alreadyDeleted: boolean }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -338,7 +349,43 @@ export class AccountDeletionService {
     // The identifier only — never the email that was just anonymised.
     this.logger.log(`Account deleted (self-service): user=${userId}`);
 
+    await this.recordLeavingFeedback(user.memberships.length > 0, options).catch((err) => {
+      // Optional feedback must never turn a completed deletion into an error.
+      this.logger.warn(`deletion feedback not stored - ${(err as Error).name}`);
+    });
+
     return { status: 'DELETED', deletedAt: deletedAt.toISOString(), alreadyDeleted: false };
+  }
+
+  /**
+   * "Why are you leaving?", kept WITHOUT the person (behind EXIT_FEEDBACK_ENABLED).
+   *
+   * A Feedback row with no user, no email, the reason code, the comment with addresses and
+   * numbers scrubbed, and `createdAt` rounded to the day, so it cannot be matched to this
+   * deletion's audit row by time. `audience` says whether the account belonged to an organizer
+   * team (there is no separate "close my organizer account" flow: an organizer leaves by
+   * deleting their account). Nothing is written when neither a reason nor a comment was given.
+   */
+  private async recordLeavingFeedback(
+    wasOrganizer: boolean,
+    options: { reason?: string; comment?: string },
+  ): Promise<void> {
+    if (!retentionFlags(this.config).exitFeedback) return;
+    const reason = knownReason(ACCOUNT_DELETION_REASONS, options.reason);
+    const comment = scrubComment(options.comment);
+    if (!reason && !comment) return;
+    await this.prisma.feedback.create({
+      data: {
+        kind: FeedbackKind.ACCOUNT_DELETION,
+        userId: null,
+        email: null,
+        subject: reason ?? 'OTHER',
+        message: comment ?? '',
+        status: 'CLOSED',
+        metadata: { reason: reason ?? 'OTHER', audience: wasOrganizer ? 'ORGANIZER' : 'CUSTOMER' },
+        createdAt: startOfUtcDay(new Date()),
+      },
+    });
   }
 
   /**
@@ -401,13 +448,7 @@ const ANONYMISED_ATTENDEE_FIELDS = {
  * typing their grievance into it would have that text retained in an audit table that
  * survives the deletion they just asked for.
  */
-const KNOWN_REASONS = new Set([
-  'NOT_USING',
-  'PRIVACY',
-  'TOO_MANY_EMAILS',
-  'FOUND_ALTERNATIVE',
-  'OTHER',
-]);
+const KNOWN_REASONS = new Set<string>(ACCOUNT_DELETION_REASONS);
 
 function normaliseReason(reason?: string): string | null {
   if (!reason) return null;

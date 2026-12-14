@@ -145,6 +145,14 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
     carries a link that stops them.
   */
   [NotificationType.FEEDBACK_REQUEST]: 'TRANSACTIONAL',
+
+  /*
+    A personal service message from an administrator to one person about their account, a
+    booking or their events (retention/admin-message.service.ts). Never bulk and never promotional,
+    so transactional: a marketing opt-out does not swallow it. A hard bounce or complaint on the
+    address (an ALL-scope suppression) still stops it, like every other email.
+  */
+  [NotificationType.ADMIN_MESSAGE]: 'TRANSACTIONAL',
 };
 
 export function messageClassOf(type: NotificationType): MessageClass {
@@ -254,6 +262,8 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // The acknowledgement goes back to whoever wrote, in whatever role they wrote.
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'CUSTOMER',
   [NotificationType.FEEDBACK_REQUEST]: 'CUSTOMER',
+  // To the account holder themselves, whatever their role: the email is the only channel.
+  [NotificationType.ADMIN_MESSAGE]: 'CUSTOMER',
 };
 
 /**

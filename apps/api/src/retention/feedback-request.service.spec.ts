@@ -20,11 +20,15 @@ function setup(
     unsubscribedFromAll?: boolean;
     review?: { id: string } | null;
     insertCount?: number;
+    openRow?: { id: string } | null;
+    claimCount?: number;
   } = {},
 ) {
   const config = { ...BASE_CONFIG, ...(opts.config ?? {}) };
   const tx = {
     eventFeedbackRequest: {
+      findUnique: jest.fn().mockResolvedValue(opts.openRow ?? null),
+      updateMany: jest.fn().mockResolvedValue({ count: opts.claimCount ?? 1 }),
       createMany: jest.fn().mockResolvedValue({ count: opts.insertCount ?? 1 }),
     },
   };
@@ -50,6 +54,9 @@ function setup(
     review: { findFirst: jest.fn().mockResolvedValue(opts.review ?? null) },
     eventFeedbackRequest: {
       createMany: jest.fn().mockResolvedValue({ count: opts.insertCount ?? 1 }),
+      // No row left open by an earlier failure, unless a test says so.
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      upsert: jest.fn().mockResolvedValue({}),
     },
     $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   };
@@ -165,16 +172,74 @@ describe('the "How was it?" sweep', () => {
     });
   });
 
-  it('keeps going when one person fails, and leaves them to the next tick', async () => {
-    const { service, notifications } = setup({
+  it('keeps going when one person fails, and records the failed attempt', async () => {
+    const { service, notifications, prisma } = setup({
       candidates: [
         { userId: 'u_1', eventId: 'ev_1' },
         { userId: 'u_2', eventId: 'ev_1' },
       ],
     });
-    notifications.send.mockRejectedValueOnce(new Error('boom'));
+    notifications.send.mockRejectedValueOnce(new TypeError('boom asha@example.test'));
     const summary = await service.runDue(NOW);
     expect(summary).toMatchObject({ considered: 2, sent: 1, failed: 1 });
+    // One more attempt, with the error's class only (never its message, which may hold an address).
+    expect(prisma.eventFeedbackRequest.upsert).toHaveBeenCalledWith({
+      where: { userId_eventId: { userId: 'u_1', eventId: 'ev_1' } },
+      create: { userId: 'u_1', eventId: 'ev_1', attempts: 1, lastError: 'TypeError' },
+      update: { attempts: { increment: 1 }, lastError: 'TypeError' },
+    });
+    // ... and the row is closed once the attempts reach the cap.
+    expect(prisma.eventFeedbackRequest.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'u_1',
+        eventId: 'ev_1',
+        sentAt: null,
+        skippedReason: null,
+        attempts: { gte: 3 },
+      },
+      data: { skippedReason: 'SEND_FAILED' },
+    });
+  });
+
+  it('claims a row left open by an earlier failure instead of inserting a second one', async () => {
+    const { service, tx, notifications } = setup({ openRow: { id: 'req_open' } });
+    const summary = await service.runDue(NOW);
+    expect(summary.sent).toBe(1);
+    expect(tx.eventFeedbackRequest.updateMany).toHaveBeenCalledWith({
+      where: { id: 'req_open', sentAt: null, skippedReason: null },
+      data: { sentAt: NOW },
+    });
+    expect(tx.eventFeedbackRequest.createMany).not.toHaveBeenCalled();
+    // The link is signed for the existing row, so it resolves.
+    const url = new URL(notifications.send.mock.calls[0][0].payload.ratingUrls[0]);
+    const claims = verifyFeedbackToken(
+      url.pathname.split('/').pop(),
+      feedbackKey({ get: (k: string) => BASE_CONFIG[k] }),
+      NOW,
+    );
+    expect(claims).toMatchObject({ requestId: 'req_open' });
+  });
+
+  it('sends nothing when another worker claimed the open row first', async () => {
+    const { service, notifications } = setup({ openRow: { id: 'req_open' }, claimCount: 0 });
+    const summary = await service.runDue(NOW);
+    expect(summary.sent).toBe(0);
+    expect(notifications.send).not.toHaveBeenCalled();
+  });
+
+  it('puts the one-click unsubscribe URL (the API endpoint) in the payload for the headers', async () => {
+    const { service, notifications } = setup({
+      config: { PUBLIC_API_URL: 'https://api.example.test' },
+    });
+    await service.runDue(NOW);
+    const payload = notifications.send.mock.calls[0][0].payload;
+    const url = new URL(payload.oneClickUnsubscribeUrl);
+    expect(url.origin).toBe('https://api.example.test');
+    expect(url.pathname).toMatch(/^\/api\/public\/unsubscribe\/[^/]+$/);
+    const token = url.pathname.split('/').pop();
+    expect(
+      verifyUnsubscribeToken(token, unsubscribeKey({ get: (k: string) => BASE_CONFIG[k] })),
+    ).toMatchObject({ scope: 'global', purpose: 'FEEDBACK_REQUESTS', userId: 'u_1' });
   });
 
   it('asks the database only for finished, real events and live bookings', async () => {
@@ -186,6 +251,9 @@ describe('the "How was it?" sweep', () => {
     expect(sql).toContain(`s."status" <> 'CANCELLED'`);
     expect(sql).toContain(`b."status" IN ('CONFIRMED', 'PARTIALLY_REFUNDED')`);
     expect(sql).toContain(`u."status" = 'ACTIVE'`);
-    expect(sql).toContain('NOT EXISTS');
+    // Open rows (failed, under the cap) come back; sent or skipped rows never do.
+    expect(sql).toContain(`r."sentAt" IS NULL AND r."skippedReason" IS NULL`);
+    // Failed people sort after fresh ones.
+    expect(sql).toContain(`ORDER BY COALESCE(r."attempts", 0) ASC`);
   });
 });

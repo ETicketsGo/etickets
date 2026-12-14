@@ -94,11 +94,12 @@ describe('the rating link', () => {
   it('records the rating as the person the link names, through the normal review rule', async () => {
     const { service, reviews } = eventFeedback();
     await service.submit(token, { rating: 4, comment: '  Great sound  ' });
-    expect(reviews.rateAs).toHaveBeenCalledWith('u_1', {
-      eventId: 'ev_1',
-      rating: 4,
-      comment: 'Great sound',
-    });
+    expect(reviews.rateAs).toHaveBeenCalledWith(
+      'u_1',
+      { eventId: 'ev_1', rating: 4, comment: 'Great sound' },
+      // On the event that was asked about, never an older review on another listing.
+      { onThisListing: true },
+    );
   });
 
   it('works once: a second use is refused', async () => {
@@ -183,7 +184,9 @@ describe('organizer feedback about ETicketsGo', () => {
   function platform(
     opts: { lastAskedAt?: Date | null; completed?: number; flagOff?: boolean } = {},
   ) {
-    const prisma = {
+    const prisma: Record<string, unknown> & {
+      organizerPlatformFeedback: { findFirst: jest.Mock; create: jest.Mock };
+    } = {
       organizerPlatformFeedback: {
         findFirst: jest
           .fn()
@@ -191,6 +194,8 @@ describe('organizer feedback about ETicketsGo', () => {
         create: jest.fn().mockResolvedValue({}),
       },
       event: { count: jest.fn().mockResolvedValue(opts.completed ?? 1) },
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $transaction: jest.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma)),
     };
     const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
     const service = new PlatformFeedbackService(

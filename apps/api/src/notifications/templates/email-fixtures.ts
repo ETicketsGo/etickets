@@ -341,6 +341,12 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       feedbackId: 'cmgsupportexample',
       email: 'asha@example.com',
     },
+    [NotificationType.ADMIN_MESSAGE]: {
+      messageId: 'example-admin-message',
+      recipientName: 'Asha',
+      subject: 'About your booking',
+      body: 'Hi Asha,\n\nThanks for writing to us. We have looked at your booking and the refund is on its way.\n\nThe ETicketsGo team',
+    },
     [NotificationType.FEEDBACK_REQUEST]: {
       eventId: 'cmeventexample',
       eventTitle: m.eventTitle,

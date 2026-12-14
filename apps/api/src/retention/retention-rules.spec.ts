@@ -20,8 +20,13 @@ describe('retention switches', () => {
       feedbackRequests: false,
       organizerFeedbackView: false,
       organizerPlatformFeedback: false,
+      exitFeedback: false,
+      adminDirectEmail: false,
     });
     expect(retentionFlags(undefined).feedbackRequests).toBe(false);
+    expect(retentionFlags(cfg({ EXIT_FEEDBACK_ENABLED: 'true' })).exitFeedback).toBe(true);
+    expect(retentionFlags(cfg({ ADMIN_DIRECT_EMAIL_ENABLED: 'yes' })).adminDirectEmail).toBe(false);
+    expect(retentionFlags(cfg({ ADMIN_DIRECT_EMAIL_ENABLED: 'true' })).adminDirectEmail).toBe(true);
     expect(retentionFlags(cfg({ FEEDBACK_REQUESTS_ENABLED: '1' })).feedbackRequests).toBe(false);
     expect(retentionFlags(cfg({ FEEDBACK_REQUESTS_ENABLED: 'TRUE' })).feedbackRequests).toBe(false);
     expect(retentionFlags(cfg({ FEEDBACK_REQUESTS_ENABLED: 'true' })).feedbackRequests).toBe(true);

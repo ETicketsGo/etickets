@@ -7,7 +7,12 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationService } from '../notifications/notification.service';
 import { CommunicationConsentService } from '../engagement/communication-consent.service';
 import { ConsentPurpose } from '../engagement/consent-purpose';
-import { signUnsubscribeToken, unsubscribeKey } from '../engagement/unsubscribe-token';
+import {
+  buildUnsubscribeLinks,
+  signUnsubscribeToken,
+  unsubscribeKey,
+  type UnsubscribeClaims,
+} from '../engagement/unsubscribe-token';
 import { redirectUrl } from '../common/console-urls';
 import { feedbackKey, signFeedbackToken } from './feedback-token';
 import {
@@ -31,6 +36,13 @@ interface Candidate {
 }
 
 /**
+ * How many times one person's request may fail before the sweep gives up on it. Each failure is
+ * recorded (`attempts`, `lastError`); at the cap the row is closed as SEND_FAILED, so a few
+ * addresses that always fail cannot hold the head of the queue and starve everybody behind them.
+ */
+export const FEEDBACK_REQUEST_MAX_ATTEMPTS = 3;
+
+/**
  * "How was it?" - one email per person and event, a few hours after the event's last show.
  *
  * ── WHO IS ASKED ───────────────────────────────────────────────────────────────────
@@ -47,6 +59,11 @@ interface Candidate {
  * written in ONE transaction, and the row is inserted with ON CONFLICT DO NOTHING. Two workers,
  * a retried job or a restart all agree in the database on exactly one row and one email. A
  * skipped person gets a row too, so the batch never stalls on the same people every tick.
+ *
+ * ── WHEN A SEND FAILS ──────────────────────────────────────────────────────────────
+ * The failure is written down (`attempts` + 1, `lastError`) on a row that is still open (no
+ * `sentAt`, no `skippedReason`), and failed people sort AFTER fresh ones. After
+ * FEEDBACK_REQUEST_MAX_ATTEMPTS the row is closed as SEND_FAILED and never picked again.
  */
 @Injectable()
 export class FeedbackRequestService {
@@ -62,7 +79,7 @@ export class FeedbackRequestService {
   /** The people due a request right now, oldest event ending first. Read only. */
   async dueCandidates(now: Date, limit: number): Promise<Candidate[]> {
     const { from, to } = feedbackWindow(now, feedbackTiming(this.config));
-    return this.prisma.$queryRaw<Candidate[]>`
+    const rows = await this.prisma.$queryRaw<Candidate[]>`
       WITH due AS (
         SELECT e."id" AS "eventId", MAX(s."endsAt") AS "lastEnd"
         FROM "Event" e
@@ -72,20 +89,22 @@ export class FeedbackRequestService {
         GROUP BY e."id"
         HAVING MAX(s."endsAt") >= ${from} AND MAX(s."endsAt") <= ${to}
       )
-      SELECT DISTINCT b."userId" AS "userId", b."eventId" AS "eventId", d."lastEnd"
+      SELECT DISTINCT b."userId" AS "userId", b."eventId" AS "eventId", d."lastEnd",
+             COALESCE(r."attempts", 0) AS "attempts"
       FROM due d
       JOIN "Booking" b ON b."eventId" = d."eventId"
       JOIN "User" u ON u."id" = b."userId"
+      LEFT JOIN "EventFeedbackRequest" r
+        ON r."userId" = b."userId" AND r."eventId" = b."eventId"
       WHERE b."userId" IS NOT NULL
         AND b."status" IN ('CONFIRMED', 'PARTIALLY_REFUNDED')
         AND u."status" = 'ACTIVE'
-        AND NOT EXISTS (
-          SELECT 1 FROM "EventFeedbackRequest" r
-          WHERE r."userId" = b."userId" AND r."eventId" = b."eventId"
-        )
-      ORDER BY d."lastEnd" ASC, b."eventId" ASC, b."userId" ASC
+        -- No row yet, or a row still open after a failed send (closed rows are sent or skipped).
+        AND (r."id" IS NULL OR (r."sentAt" IS NULL AND r."skippedReason" IS NULL))
+      ORDER BY COALESCE(r."attempts", 0) ASC, d."lastEnd" ASC, b."eventId" ASC, b."userId" ASC
       LIMIT ${limit}
     `;
+    return rows.map((r) => ({ userId: r.userId, eventId: r.eventId }));
   }
 
   /** One sweep. Does nothing at all unless FEEDBACK_REQUESTS_ENABLED is "true". */
@@ -104,12 +123,12 @@ export class FeedbackRequestService {
         if (outcome === 'sent') summary.sent += 1;
         else if (outcome === 'skipped') summary.skipped += 1;
       } catch (err) {
-        // One person's failure never stops the rest; with no row written they are retried.
+        // One person's failure never stops the rest. It is recorded, and capped (see above).
         summary.failed += 1;
+        const reason = failureLabel(err);
+        await this.recordFailure(candidate, reason).catch(() => undefined);
         this.logger.warn(
-          `feedback request for event ${candidate.eventId} failed, continuing - ${
-            err instanceof Error ? err.name : 'Error'
-          }`,
+          `feedback request for event ${candidate.eventId} failed, continuing - ${reason}`,
         );
       }
     }
@@ -162,8 +181,7 @@ export class FeedbackRequestService {
 
     const requestId = randomUUID();
     const locale = isLocale(user.locale ?? '') ? (user.locale as string) : DEFAULT_LOCALE;
-    const payload = this.payloadFor({
-      requestId,
+    const payloadInput = {
       userId: user.id,
       email,
       eventId: event.id,
@@ -171,14 +189,34 @@ export class FeedbackRequestService {
       organizationName: event.organization?.name ?? '',
       locale,
       now,
-    });
+    };
 
     return this.prisma.$transaction(async (tx) => {
-      const created = await tx.eventFeedbackRequest.createMany({
-        data: [{ id: requestId, userId: user.id, eventId: event.id, sentAt: now }],
-        skipDuplicates: true,
+      /*
+        Claim the request. A row left open by an earlier failed send is claimed with a
+        conditional update (the row lock makes two workers agree); otherwise a fresh row is
+        inserted, ON CONFLICT DO NOTHING. Either way exactly one caller goes on to send.
+      */
+      const open = await tx.eventFeedbackRequest.findUnique({
+        where: { userId_eventId: { userId: user.id, eventId: event.id } },
+        select: { id: true },
       });
-      if (created.count === 0) return 'duplicate' as const;
+      let id: string = requestId;
+      if (open) {
+        const claimed = await tx.eventFeedbackRequest.updateMany({
+          where: { id: open.id, sentAt: null, skippedReason: null },
+          data: { sentAt: now },
+        });
+        if (claimed.count === 0) return 'duplicate' as const;
+        id = open.id;
+      } else {
+        const created = await tx.eventFeedbackRequest.createMany({
+          data: [{ id: requestId, userId: user.id, eventId: event.id, sentAt: now }],
+          skipDuplicates: true,
+        });
+        if (created.count === 0) return 'duplicate' as const;
+      }
+      const payload = this.payloadFor({ ...payloadInput, requestId: id });
       await this.notifications.send(
         {
           type: NotificationType.FEEDBACK_REQUEST,
@@ -195,11 +233,38 @@ export class FeedbackRequestService {
   }
 
   private async recordSkip(candidate: Candidate, reason: FeedbackSkipReason): Promise<boolean> {
+    // A row left open by a failed send is closed with the reason; otherwise a new one.
+    const closed = await this.prisma.eventFeedbackRequest.updateMany({
+      where: { ...candidate, sentAt: null, skippedReason: null },
+      data: { skippedReason: reason },
+    });
+    if (closed.count > 0) return true;
     const created = await this.prisma.eventFeedbackRequest.createMany({
       data: [{ userId: candidate.userId, eventId: candidate.eventId, skippedReason: reason }],
       skipDuplicates: true,
     });
     return created.count > 0;
+  }
+
+  /**
+   * One more failed attempt for this person and event. At the cap the row is closed as
+   * SEND_FAILED, so the sweep stops picking it and the queue moves on.
+   */
+  private async recordFailure(candidate: Candidate, lastError: string): Promise<void> {
+    await this.prisma.eventFeedbackRequest.upsert({
+      where: { userId_eventId: candidate },
+      create: { ...candidate, attempts: 1, lastError },
+      update: { attempts: { increment: 1 }, lastError },
+    });
+    await this.prisma.eventFeedbackRequest.updateMany({
+      where: {
+        ...candidate,
+        sentAt: null,
+        skippedReason: null,
+        attempts: { gte: FEEDBACK_REQUEST_MAX_ATTEMPTS },
+      },
+      data: { skippedReason: 'SEND_FAILED' },
+    });
   }
 
   /** Rated this event, or - for a cinema listing - the same film through any listing. */
@@ -245,16 +310,14 @@ export class FeedbackRequestService {
       path: `${prefix}/feedback/${token}`,
       purpose: 'feedback page',
     });
-    const unsubscribeToken = signUnsubscribeToken(
-      {
-        userId: input.userId,
-        email: input.email,
-        scope: 'global',
-        organizationId: null,
-        purpose: ConsentPurpose.FEEDBACK_REQUESTS,
-      },
-      unsubscribeKey(config),
-    );
+    const claims: UnsubscribeClaims = {
+      userId: input.userId,
+      email: input.email,
+      scope: 'global',
+      organizationId: null,
+      purpose: ConsentPurpose.FEEDBACK_REQUESTS,
+    };
+    const unsubscribeToken = signUnsubscribeToken(claims, unsubscribeKey(config));
     const unsubscribeUrl = redirectUrl(config, {
       site: 'customer',
       path: `${prefix}/unsubscribe/${unsubscribeToken}`,
@@ -266,6 +329,34 @@ export class FeedbackRequestService {
       organizationName: input.organizationName,
       ratingUrls: [1, 2, 3, 4, 5].map((n) => `${page}?rating=${n}`),
       unsubscribeUrl,
+      /*
+        The RFC 8058 target for the List-Unsubscribe headers (set by the email channel, see
+        notifications/channels/list-unsubscribe.ts). Same claims, so it stops only these emails.
+      */
+      ...oneClickUrl(config, claims),
     };
+  }
+}
+
+/** A short, non-personal label for a failure: the error's class and code, never its message. */
+function failureLabel(err: unknown): string {
+  if (!(err instanceof Error)) return 'Error';
+  const code = (err as { code?: unknown }).code;
+  return `${err.name}${typeof code === 'string' ? `:${code}` : ''}`.slice(0, 120);
+}
+
+/**
+ * The API's one-click unsubscribe URL, or nothing. `buildUnsubscribeLinks` refuses to build one
+ * outside local development without PUBLIC_API_URL; a missing header must not cost the email,
+ * which still has the footer link.
+ */
+function oneClickUrl(
+  config: ConfigService,
+  claims: UnsubscribeClaims,
+): { oneClickUnsubscribeUrl?: string } {
+  try {
+    return { oneClickUnsubscribeUrl: buildUnsubscribeLinks(config, claims).oneClickUrl };
+  } catch {
+    return {};
   }
 }

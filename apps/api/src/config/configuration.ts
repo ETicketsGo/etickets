@@ -1345,6 +1345,16 @@ const envSchema = z.object({
   FEEDBACK_REQUESTS_ENABLED: z.string().optional(),
   ORGANIZER_FEEDBACK_VIEW_ENABLED: z.string().optional(),
   ORGANIZER_PLATFORM_FEEDBACK_ENABLED: z.string().optional(),
+  /*
+    Phase 2, also OFF unless exactly "true".
+      EXIT_FEEDBACK_ENABLED       optional "why?" when somebody deletes their account (and the
+                                  customer website's delete-account page), and when an organizer
+                                  cancels, deletes or pauses an event. Stored as Feedback.
+      ADMIN_DIRECT_EMAIL_ENABLED  administrators may email one customer or organizer a personal
+                                  message from the console (SUPPORT_MANAGE + fresh MFA, capped).
+  */
+  EXIT_FEEDBACK_ENABLED: z.string().optional(),
+  ADMIN_DIRECT_EMAIL_ENABLED: z.string().optional(),
   FEEDBACK_REQUEST_DELAY_HOURS: z.coerce.number().positive().optional(),
   FEEDBACK_REQUEST_MAX_AGE_HOURS: z.coerce.number().positive().optional(),
   /**

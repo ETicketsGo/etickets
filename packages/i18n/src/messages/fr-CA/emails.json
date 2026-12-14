@@ -465,7 +465,8 @@
     "privacyLabel": "Confidentialité",
     "technicalTitle": "Référence",
     "whyFeedback": "Vous recevez ce courriel parce que vous avez assisté à un événement réservé avec votre compte ETicketsGo.",
-    "unsubscribeFeedback": "Ne plus recevoir ces courriels"
+    "unsubscribeFeedback": "Ne plus recevoir ces courriels",
+    "whyAdminMessage": "Vous recevez ce courriel parce qu'un membre de l'équipe ETicketsGo vous a écrit personnellement au sujet de votre compte."
   },
   "leads": {
     "BOOKING_CONFIRMED": "Votre réservation est confirmée. Voici les détails. Présentez le code QR de vos billets à l'entrée.",
@@ -756,5 +757,9 @@
       "5": "5"
     },
     "choiceLabel": "Donner la note de {rating} sur 5"
+  },
+  "ADMIN_MESSAGE": {
+    "subject": "Un message d'ETicketsGo",
+    "body": "L'équipe ETicketsGo a un message pour vous."
   }
 }

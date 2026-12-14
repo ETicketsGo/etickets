@@ -480,6 +480,12 @@ export const NotificationType = {
    * when FEEDBACK_REQUESTS_ENABLED is on. Nobody who opted out of feedback requests gets it.
    */
   FEEDBACK_REQUEST: 'FEEDBACK_REQUEST',
+  /**
+   * A personal service message from an administrator to ONE customer or organizer: plain text
+   * with their name merged, in the branded layout. Email only, behind ADMIN_DIRECT_EMAIL_ENABLED,
+   * rate limited and audited. Never bulk, never marketing.
+   */
+  ADMIN_MESSAGE: 'ADMIN_MESSAGE',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 
@@ -585,6 +591,10 @@ export const FeedbackKind = {
   COMPLAINT: 'COMPLAINT',
   CSAT: 'CSAT',
   ORGANIZER_CSAT: 'ORGANIZER_CSAT',
+  /** Why somebody deleted their account. Stored with no link to the deleted identity. */
+  ACCOUNT_DELETION: 'ACCOUNT_DELETION',
+  /** Why an organizer cancelled, deleted or paused an event. */
+  EVENT_CHANGE: 'EVENT_CHANGE',
 } as const;
 export type FeedbackKind = (typeof FeedbackKind)[keyof typeof FeedbackKind];
 

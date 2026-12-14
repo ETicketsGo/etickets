@@ -44,8 +44,9 @@ export interface RenderedNotification {
    * A narrow, typed field rather than a free `headers` map: these two are the only custom
    * headers any message may carry, and a general map filled from a payload would let any
    * producer set any header under our name. Built by `buildUnsubscribeLinks`
-   * (engagement/unsubscribe-token.ts) and set only for marketing mail. No producer sets it
-   * today; transactional mail must never carry it.
+   * (engagement/unsubscribe-token.ts) and set only for mail a person can stop: campaigns, and
+   * the optional types allowlisted in `list-unsubscribe.ts` (set by the email channel). A
+   * ticket, a receipt or a sign-in code must never carry it.
    */
   listUnsubscribe?: { 'List-Unsubscribe': string; 'List-Unsubscribe-Post'?: string } | null;
   /**

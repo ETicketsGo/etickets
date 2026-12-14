@@ -520,6 +520,10 @@ enum NotificationType {
   /// "How was it?" after an event the person attended. Email only, once per person and event,
   /// behind FEEDBACK_REQUESTS_ENABLED. See retention/feedback-request.service.ts.
   FEEDBACK_REQUEST
+  /// A personal service message from an administrator to one customer or organizer. Email only,
+  /// plain text in the branded layout, behind ADMIN_DIRECT_EMAIL_ENABLED. See
+  /// retention/admin-message.service.ts.
+  ADMIN_MESSAGE
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).
@@ -3742,6 +3746,13 @@ enum FeedbackKind {
   COMPLAINT
   CSAT // customer satisfaction (rating)
   ORGANIZER_CSAT // organizer satisfaction (rating)
+  /// Why somebody deleted their account: a reason code in `subject` and an optional comment.
+  /// Stored with NO user, NO email and a day-rounded `createdAt`, so it cannot be joined back to
+  /// the deleted identity. Behind EXIT_FEEDBACK_ENABLED. Written CLOSED: not a support request.
+  ACCOUNT_DELETION
+  /// Why an organizer cancelled, deleted or paused an event: reason code, optional comment,
+  /// `metadata.action` and `metadata.eventId`. Behind EXIT_FEEDBACK_ENABLED. Written CLOSED.
+  EVENT_CHANGE
 }
 
 model Feedback {
@@ -7359,8 +7370,14 @@ model EventFeedbackRequest {
   event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
   /// When the email was queued. Null for a skipped row.
   sentAt        DateTime?
-  /// OPTED_OUT | UNSUBSCRIBED | ALREADY_REVIEWED | NO_EMAIL. Null for a sent row.
+  /// OPTED_OUT | UNSUBSCRIBED | ALREADY_REVIEWED | NO_EMAIL, or SEND_FAILED after the last
+  /// allowed attempt. Null for a sent row, and for a row still open after a failed send.
   skippedReason String?
+  /// Failed send attempts so far. The sweep gives up (SEND_FAILED) at a small cap, so a few
+  /// addresses that always fail cannot hold the head of the queue.
+  attempts      Int       @default(0)
+  /// The last failure, as an error class and code. Never a message body or an address.
+  lastError     String?
   /// When the one-time link was used to rate. A second use is refused.
   answeredAt    DateTime?
   createdAt     DateTime  @default(now())

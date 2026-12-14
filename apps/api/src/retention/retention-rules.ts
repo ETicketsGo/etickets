@@ -13,6 +13,14 @@ export interface RetentionFlags {
   organizerFeedbackView: boolean;
   /** Organizers are asked "How is ETicketsGo working for you?". */
   organizerPlatformFeedback: boolean;
+  /**
+   * Optional "why?" when somebody deletes their account (and the web page to do it), and when an
+   * organizer cancels, deletes or pauses an event. Stored as Feedback (ACCOUNT_DELETION,
+   * EVENT_CHANGE); see exit-feedback.service.ts.
+   */
+  exitFeedback: boolean;
+  /** Administrators may write a personal email to one customer or organizer. */
+  adminDirectEmail: boolean;
 }
 
 export function retentionFlags(config: Pick<ConfigService, 'get'> | undefined): RetentionFlags {
@@ -21,6 +29,8 @@ export function retentionFlags(config: Pick<ConfigService, 'get'> | undefined): 
     feedbackRequests: on('FEEDBACK_REQUESTS_ENABLED'),
     organizerFeedbackView: on('ORGANIZER_FEEDBACK_VIEW_ENABLED'),
     organizerPlatformFeedback: on('ORGANIZER_PLATFORM_FEEDBACK_ENABLED'),
+    exitFeedback: on('EXIT_FEEDBACK_ENABLED'),
+    adminDirectEmail: on('ADMIN_DIRECT_EMAIL_ENABLED'),
   };
 }
 

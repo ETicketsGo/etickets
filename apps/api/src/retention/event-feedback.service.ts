@@ -132,11 +132,16 @@ export class EventFeedbackService {
     }
     try {
       const comment = input.comment?.trim();
-      await this.reviews.rateAs(claims.userId, {
-        eventId: claims.eventId,
-        rating: input.rating,
-        ...(comment ? { comment } : {}),
-      });
+      // On the event that was asked about, so the organizer's view and "answered" agree.
+      await this.reviews.rateAs(
+        claims.userId,
+        {
+          eventId: claims.eventId,
+          rating: input.rating,
+          ...(comment ? { comment } : {}),
+        },
+        { onThisListing: true },
+      );
     } catch (err) {
       // Not recorded (no longer eligible, say a refund since): give the link back.
       await this.prisma.eventFeedbackRequest.update({

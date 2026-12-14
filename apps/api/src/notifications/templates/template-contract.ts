@@ -179,7 +179,13 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
   /* Which event, and the links to rate it: without the links the mail asks and offers no way. */
   [NotificationType.FEEDBACK_REQUEST]: {
     required: ['eventId', 'eventTitle', 'ratingUrls', 'unsubscribeUrl'],
-    optional: ['organizationName'],
+    optional: ['organizationName', 'oneClickUnsubscribeUrl'],
+  },
+
+  /* The admin's own words, already merged with the name. Without a body there is no message. */
+  [NotificationType.ADMIN_MESSAGE]: {
+    required: ['messageId', 'subject', 'body'],
+    optional: ['recipientName', 'replyTo'],
   },
 };
 

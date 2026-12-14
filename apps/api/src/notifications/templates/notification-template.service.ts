@@ -1120,6 +1120,16 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
+  /*
+    An administrator's own words to one person, already merged with their name by the sender
+    (retention/admin-message.service.ts). Nothing is added to the sentence: the layout carries the
+    branding, the footer says who wrote and why.
+  */
+  [NotificationType.ADMIN_MESSAGE]: (l, p) => ({
+    subject: str(p, 'subject', t(l, 'emails.ADMIN_MESSAGE.subject')),
+    body: str(p, 'body', t(l, 'emails.ADMIN_MESSAGE.body')),
+  }),
+
   [NotificationType.EVENT_REJECTED]: (l, p) => {
     const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
     return {

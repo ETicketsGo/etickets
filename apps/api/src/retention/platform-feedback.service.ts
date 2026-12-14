@@ -58,6 +58,11 @@ export class PlatformFeedbackService {
   /**
    * An answer or a dismissal. Refused quietly (recorded: false) when the person was asked
    * within the last 90 days, so a double submit or a stale tab never writes twice.
+   *
+   * The check and the insert run in one transaction holding a per-person advisory lock, so two
+   * concurrent submits (two tabs, a double click on a slow link) are serialised: the second
+   * waits, then sees the first row and records nothing. Without the lock both could read "not
+   * asked yet" and both insert.
    */
   async submit(
     user: RequestUser,
@@ -67,22 +72,30 @@ export class PlatformFeedbackService {
   ) {
     await this.access.assertMember(user, organizationId);
     if (!this.enabled) return { recorded: false };
-    const lastAskedAt = await this.lastAskedAt(user.id);
-    if (!shouldAskPlatformFeedback({ now, hasCompletedEvent: true, lastAskedAt })) {
-      return { recorded: false };
-    }
     const dismissed = input.dismissed === true || input.score === null || input.score === undefined;
     const comment = input.comment?.trim();
-    await this.prisma.organizerPlatformFeedback.create({
-      data: {
-        userId: user.id,
-        organizationId,
-        score: dismissed ? null : input.score,
-        comment: !dismissed && comment ? comment : null,
-        dismissed,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`platform-feedback:${user.id}`}))`;
+      const last = await tx.organizerPlatformFeedback.findFirst({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      const lastAskedAt = last?.createdAt ?? null;
+      if (!shouldAskPlatformFeedback({ now, hasCompletedEvent: true, lastAskedAt })) {
+        return { recorded: false };
+      }
+      await tx.organizerPlatformFeedback.create({
+        data: {
+          userId: user.id,
+          organizationId,
+          score: dismissed ? null : input.score,
+          comment: !dismissed && comment ? comment : null,
+          dismissed,
+        },
+      });
+      return { recorded: true };
     });
-    return { recorded: true };
   }
 
   /**

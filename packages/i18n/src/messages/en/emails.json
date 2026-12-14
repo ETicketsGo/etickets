@@ -465,7 +465,8 @@
     "privacyLabel": "Privacy",
     "technicalTitle": "Reference",
     "whyFeedback": "You got this because you went to an event booked with your ETicketsGo account.",
-    "unsubscribeFeedback": "Stop these emails"
+    "unsubscribeFeedback": "Stop these emails",
+    "whyAdminMessage": "You got this because a member of the ETicketsGo team wrote to you personally about your account."
   },
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details. Show the QR code on your tickets at the door.",
@@ -756,5 +757,9 @@
       "5": "5"
     },
     "choiceLabel": "Rate it {rating} out of 5"
+  },
+  "ADMIN_MESSAGE": {
+    "subject": "A message from ETicketsGo",
+    "body": "The ETicketsGo team has a message for you."
   }
 }
