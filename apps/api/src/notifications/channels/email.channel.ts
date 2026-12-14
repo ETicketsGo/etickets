@@ -13,6 +13,7 @@ import {
 } from './notification-channel.interface';
 import { EMAIL_TRANSPORT, EmailLogTransport, EmailTransport } from './transports/email.transport';
 import { replyToFor } from './reply-to';
+import { listUnsubscribeFor } from './list-unsubscribe';
 
 /**
  * Email channel. Delivery is delegated to an injected {@link EmailTransport},
@@ -70,6 +71,8 @@ export class EmailChannel implements NotificationChannel {
       ...msg,
       ...this.partsFor(msg),
       replyTo: replyToFor(msg.type, msg.payload),
+      // One-click unsubscribe headers, only for the optional types allowed them.
+      listUnsubscribe: msg.listUnsubscribe ?? listUnsubscribeFor(msg.type, msg.payload),
     });
   }
 

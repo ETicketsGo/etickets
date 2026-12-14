@@ -1105,6 +1105,31 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     }),
   }),
 
+  /*
+    "How was it?" The sentence names the event and, when known, the organizer; the five rating
+    links and the unsubscribe link are laid out by the email view, never put in the sentence.
+  */
+  [NotificationType.FEEDBACK_REQUEST]: (l, p) => {
+    const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
+    const organizer = str(p, 'organizationName').trim();
+    return {
+      subject: t(l, 'emails.FEEDBACK_REQUEST.subject', { event }),
+      body: organizer
+        ? t(l, 'emails.FEEDBACK_REQUEST.bodyWithOrganizer', { event, organizer })
+        : t(l, 'emails.FEEDBACK_REQUEST.body', { event }),
+    };
+  },
+
+  /*
+    An administrator's own words to one person, already merged with their name by the sender
+    (retention/admin-message.service.ts). Nothing is added to the sentence: the layout carries the
+    branding, the footer says who wrote and why.
+  */
+  [NotificationType.ADMIN_MESSAGE]: (l, p) => ({
+    subject: str(p, 'subject', t(l, 'emails.ADMIN_MESSAGE.subject')),
+    body: str(p, 'body', t(l, 'emails.ADMIN_MESSAGE.body')),
+  }),
+
   [NotificationType.EVENT_REJECTED]: (l, p) => {
     const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));
     return {

@@ -29,6 +29,13 @@ import {
 import { TicketPricesSection } from '@/components/events/ticket-prices-section';
 import { ManageTiles, OverviewLead } from '@/components/events/overview-lead';
 import { CancelEventDialog } from '@/components/events/cancel-event-dialog';
+import { PauseEventDialog } from '@/components/events/pause-event-dialog';
+import {
+  NO_WHY,
+  sendChangeWhy,
+  useExitOptions,
+  type ChangeWhy,
+} from '@/components/events/change-reason-fields';
 import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
 import { CancelEventResultDialog } from '@/components/events/cancel-event-result-dialog';
 import { timeAtVenue } from '@/components/events/event-list-model';
@@ -104,10 +111,20 @@ export default function EventOverview() {
       )(),
     onError,
   });
+  const [confirmPause, setConfirmPause] = useState(false);
+  // With the optional Why? switched off, Pause works as it always did: one click, no dialog.
+  const exitOptions = useExitOptions();
   const pause = useMutation({
-    mutationFn: () => api.events.pause(id),
-    onSuccess: onSuccess('Sales paused. Nobody can buy until you resume.'),
-    onError,
+    mutationFn: (why: ChangeWhy) => api.events.pause(id).then((r) => ({ r, why })),
+    onSuccess: ({ why }) => {
+      setConfirmPause(false);
+      onSuccess('Sales paused. Nobody can buy until you resume.')();
+      void sendChangeWhy(event?.organizationId, id, 'PAUSE', why);
+    },
+    onError: (e) => {
+      setConfirmPause(false);
+      onError(e);
+    },
   });
   const resume = useMutation({
     mutationFn: () => api.events.resume(id),
@@ -130,8 +147,9 @@ export default function EventOverview() {
   // What the cancellation did, kept open as a summary with the cash list, not a passing toast.
   const [cancelResult, setCancelResult] = useState<EventCancelResult | null>(null);
   const cancel = useMutation({
-    mutationFn: (reason: string) => api.events.cancel(id, reason),
-    onSuccess: (r) => {
+    mutationFn: ({ reason }: { reason: string; why: ChangeWhy }) => api.events.cancel(id, reason),
+    onSuccess: (r, { why }) => {
+      void sendChangeWhy(event?.organizationId, id, 'CANCEL', why);
       setConfirmCancel(false);
       setCancelResult(r);
       qc.invalidateQueries({ queryKey: ['event', id] });
@@ -144,8 +162,9 @@ export default function EventOverview() {
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useMutation({
-    mutationFn: (reason: string) => api.events.remove(id, reason),
-    onSuccess: (result) => {
+    mutationFn: ({ reason }: { reason: string; why: ChangeWhy }) => api.events.remove(id, reason),
+    onSuccess: (result, { why }) => {
+      void sendChangeWhy(event?.organizationId, id, 'DELETE', why);
       toast.push(deleteOutcomeMessage(result), 'success');
       qc.invalidateQueries({ queryKey: ['events'] });
       router.push('/organizer/events');
@@ -226,7 +245,7 @@ export default function EventOverview() {
         next={state.next}
         onSubmit={() => submit.mutate()}
         onResume={() => resume.mutate()}
-        onPause={() => pause.mutate()}
+        onPause={() => (exitOptions.data?.enabled ? setConfirmPause(true) : pause.mutate(NO_WHY))}
         onDelete={() => setConfirmDelete(true)}
         onCancel={can.ownerActions ? () => setConfirmCancel(true) : undefined}
         busy={{ submit: submit.isPending, resume: resume.isPending, pause: pause.isPending }}
@@ -319,13 +338,20 @@ export default function EventOverview() {
         </div>
       </div>
 
+      <PauseEventDialog
+        open={confirmPause}
+        title={event.title}
+        busy={pause.isPending}
+        onClose={() => setConfirmPause(false)}
+        onConfirm={(why) => pause.mutate(why)}
+      />
       <CancelEventDialog
         open={confirmCancel}
         eventId={id}
         title={event.title}
         busy={cancel.isPending}
         onClose={() => setConfirmCancel(false)}
-        onConfirm={(reason) => cancel.mutate(reason)}
+        onConfirm={(reason, why) => cancel.mutate({ reason, why })}
       />
       <CancelEventResultDialog
         result={cancelResult}
@@ -346,7 +372,7 @@ export default function EventOverview() {
         owningOrg={owningOrg}
         busy={remove.isPending}
         onClose={() => setConfirmDelete(false)}
-        onConfirm={(reason) => remove.mutate(reason)}
+        onConfirm={(reason, why) => remove.mutate({ reason, why })}
       />
     </div>
   );

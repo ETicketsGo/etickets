@@ -11,6 +11,7 @@ import {
   soldOfCapacity,
   type EventListRow,
 } from './event-list-model';
+import { RatingBadge, type EventRating } from './rating-badge';
 
 /**
  * The same events as rows, for scanning many at once.
@@ -31,6 +32,7 @@ export function EventTable({
   duplicatingId,
   onDuplicate,
   onDelete,
+  ratingOf,
 }: {
   rows: EventListRow[];
   /** False for a member who may not see money: the column is left out, not shown empty. */
@@ -40,6 +42,8 @@ export function EventTable({
   duplicatingId: string | null;
   onDuplicate: (e: EventListRow) => void;
   onDelete: (e: EventListRow) => void;
+  /** Average rating and count per event, when the ratings view is on. */
+  ratingOf?: (eventId: string) => EventRating | null;
 }) {
   const router = useRouter();
   const columns: Column<EventListRow>[] = [
@@ -108,6 +112,7 @@ export function EventTable({
           <div className="flex min-w-0 max-w-[11rem] flex-col items-start gap-1.5">
             <EventStateBadges event={e} />
             <SaleStatePill selling={sale.selling} unavailable={sale.unavailable} />
+            <RatingBadge rating={ratingOf?.(e.id)} />
           </div>
         );
       },

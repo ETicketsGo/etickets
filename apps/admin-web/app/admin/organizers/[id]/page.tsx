@@ -24,6 +24,7 @@ import { OrganizerStandingCard } from '@/components/organizer-standing-card';
 import { OrganizerReviewCard } from '@/components/organizer-review-card';
 import { OrganizerEventsCard } from '@/components/organizer-events-card';
 import { PlatformFeeCard } from '@/components/platform-fee-card';
+import { OrganizerMessagesCard } from '@/components/organizer-messages-card';
 import { OrganizerBankCard } from '@/components/organizer-bank-card';
 import { roleWords } from '@/lib/words';
 
@@ -151,6 +152,8 @@ export default function OrganizerDetail() {
 
       <LegalIdentityReviewCard organizationId={id} />
       <LegalIdentityCard organizationId={id} />
+
+      <OrganizerMessagesCard organizationId={id} />
 
       <Card title="Team">
         <DataTable

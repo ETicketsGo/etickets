@@ -930,6 +930,32 @@
     "residenceSave": "Enregistrer le pays",
     "residenceSaved": "Pays enregistré.",
     "detailsHeading": "Compte",
+    "deleteHeading": "Supprimer votre compte",
+    "deleteLead": "Retire votre nom, votre courriel, votre numéro de téléphone et vos préférences d'ETicketsGo. Cette action est irréversible.",
+    "deleteOpen": "Supprimer mon compte",
+    "deleteTitle": "Supprimer votre compte?",
+    "deleteFactsHeading": "Ce qui se passe",
+    "deleteFactSignedOut": "Vous êtes déconnecté de tous vos appareils en même temps.",
+    "deleteFactTickets": "Les billets déjà achetés restent valides. La suppression du compte ne les annule pas et ne les rembourse pas : conservez votre courriel de confirmation.",
+    "deleteFactData": "Votre nom, votre courriel, votre numéro de téléphone et vos préférences sont supprimés.",
+    "deleteFactRecords": "Le relevé de chaque achat est conservé à des fins fiscales et en cas de litige, sans votre nom ni votre courriel.",
+    "deleteFactNotifications": "Les notifications sur vos appareils cessent.",
+    "deleteReasonLegend": "Pourquoi partez-vous? (facultatif)",
+    "deleteReason": {
+      "NOT_USING": "Je ne l'utilise plus",
+      "PRIVACY": "Questions de vie privée",
+      "TOO_MANY_EMAILS": "Trop de courriels",
+      "FOUND_ALTERNATIVE": "J'utilise une autre application ou un autre site",
+      "HARD_TO_USE": "C'était difficile à utiliser",
+      "OTHER": "Autre chose"
+    },
+    "deleteCommentLabel": "Autre chose à ajouter? (facultatif)",
+    "deleteCommentHint": "N'inscrivez pas de renseignements personnels. Ce commentaire est conservé sans votre nom.",
+    "deleteConfirmWord": "SUPPRIMER",
+    "deleteConfirmLabel": "Saisissez {word} pour confirmer",
+    "deleteCancel": "Garder mon compte",
+    "deleteSubmit": "Supprimer mon compte",
+    "deleteFailed": "Nous n'avons pas pu supprimer votre compte. Veuillez réessayer.",
     "signOutEverywhereHeading": "Se déconnecter partout",
     "signOutEverywhereLead": "Met fin à toutes les sessions de ce compte : ce navigateur, l'application, la console des organisateurs et tout autre appareil. Vous devrez vous reconnecter.",
     "signOutEverywhere": "Se déconnecter de tous les appareils",
@@ -1047,7 +1073,10 @@
     "organizerPurposeFor": "{purpose} de {name}",
     "smsHeading": "Textos au sujet de mes réservations",
     "smsToggleLabel": "Textos au sujet de mes réservations",
-    "smsVerifyFirst": "Vérifiez d’abord votre numéro de mobile dans <link>votre profil</link>. Vous pourrez ensuite activer cette option."
+    "smsVerifyFirst": "Vérifiez d’abord votre numéro de mobile dans <link>votre profil</link>. Vous pourrez ensuite activer cette option.",
+    "feedbackHeading": "Avis après les événements",
+    "feedbackLead": "Quelques heures après un événement auquel vous avez assisté, nous pourrions vous écrire une fois pour vous demander comment c'était. Vous pouvez désactiver cette option en tout temps.",
+    "feedbackToggle": "Me demander mon avis sur les événements"
   },
   "following": {
     "heading": "Organisateurs suivis",
@@ -1316,7 +1345,8 @@
     "openSettings": "Ouvrir mes réglages",
     "invalidTitle": "Ce lien ne fonctionne pas",
     "invalidLead": "Utilisez le lien de votre dernier courriel, ou changez vos réglages de courriel dans votre compte.",
-    "error": "Nous n'avons pas pu le faire. Veuillez réessayer."
+    "error": "Nous n'avons pas pu le faire. Veuillez réessayer.",
+    "whatFeedback": "les courriels « Comment était-ce? » après les événements"
   },
   "latePayment": {
     "verifyingTitle": "Verification de votre paiement",
@@ -1362,5 +1392,29 @@
     "emptyHint": "Rien n'est en vente à {city} pour le moment. Consultez les événements ailleurs.",
     "browseAll": "Voir tous les événements",
     "moreShown": "Affichage des {shown} premiers événements."
+  },
+  "eventFeedback": {
+    "title": "Comment était {event}?",
+    "lead": "Votre note aide {organizer} et les personnes qui choisissent leurs sorties.",
+    "ratingLabel": "Votre note",
+    "ratingOption": "{rating} sur 5",
+    "scaleHint": "1 est faible, 5 est excellent.",
+    "commentLabel": "Autre chose à ajouter? (facultatif)",
+    "commentHint": "Votre note et votre commentaire sont affichés sur la page de l'événement avec votre nom.",
+    "submit": "Envoyer ma note",
+    "chooseRating": "Choisissez une note de 1 à 5.",
+    "doneTitle": "Merci pour votre note",
+    "doneLead": "Vous avez donné {rating} sur 5 à {event}.",
+    "alreadyTitle": "Nous avons déjà votre note",
+    "alreadyLead": "Merci. Vous avez déjà noté {event}, il n'y a rien d'autre à faire.",
+    "followLead": "Vous voulez savoir quand {organizer} a un nouvel événement?",
+    "follow": "Suivre {organizer}",
+    "following": "Vous suivez {organizer}",
+    "followSignIn": "Connectez-vous pour suivre",
+    "seeEvents": "Trouver d'autres événements",
+    "invalidTitle": "Ce lien ne fonctionne pas",
+    "invalidLead": "Il a peut-être expiré ou déjà servi. Vous pouvez toujours noter les événements auxquels vous avez assisté depuis vos réservations.",
+    "openBookings": "Ouvrir mes réservations",
+    "error": "Nous n'avons pas pu enregistrer votre note. Veuillez réessayer."
   }
 }

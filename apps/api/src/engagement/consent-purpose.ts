@@ -25,6 +25,15 @@ export const ConsentPurpose = {
   EARLY_ACCESS: 'EARLY_ACCESS',
   /** Email from one organizer with offers and discounts. */
   OFFERS: 'OFFERS',
+  /**
+   * "How was it?" emails from ETicketsGo after an event the person attended. Platform-wide
+   * (no organizer), stored in `CommunicationConsent` with a null organization.
+   *
+   * The one purpose whose default is YES: it is a question about a ticket the person bought,
+   * not marketing, so it is sent unless they said no. A withdrawal row (from the link in the
+   * email) stops it; see `feedbackRequestsAllowed` below. Never read as marketing consent.
+   */
+  FEEDBACK_REQUESTS: 'FEEDBACK_REQUESTS',
 } as const;
 export type ConsentPurpose = (typeof ConsentPurpose)[keyof typeof ConsentPurpose];
 
@@ -110,4 +119,16 @@ export function consentHistory(
     )
     .slice()
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+}
+
+/**
+ * Whether ETicketsGo may send this person "How was it?" emails.
+ *
+ * The opposite default to `currentConsent`: no row means YES, because these are about a ticket
+ * the person bought and say nothing to sell. The newest FEEDBACK_REQUESTS row decides once one
+ * exists, so a withdrawal stops them and only a later grant restarts them.
+ */
+export function feedbackRequestsAllowed(rows: readonly ConsentRecord[]): boolean {
+  const latest = currentConsent(rows, ConsentPurpose.FEEDBACK_REQUESTS, null);
+  return latest.decidedAt === null ? true : latest.granted;
 }

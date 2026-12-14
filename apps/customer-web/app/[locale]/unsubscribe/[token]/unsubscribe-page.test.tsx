@@ -123,6 +123,16 @@ describe('the unsubscribe page', () => {
     expect(host!.querySelector('a[href*="/account/notification-settings"]')).not.toBeNull();
   });
 
+  it('names "How was it?" emails when the link stops only those', async () => {
+    routes['GET /public/unsubscribe/tok'] = {
+      status: 200,
+      body: { ...preview, scope: 'global', purposes: ['FEEDBACK_REQUESTS'], organization: null },
+    };
+    await mount();
+    const what = host!.querySelector('[data-testid="unsubscribe-what"]')!.textContent!;
+    expect(what).toContain('"How was it?" emails');
+  });
+
   it('says plainly when the link does not verify', async () => {
     routes['GET /public/unsubscribe/tok'] = {
       status: 400,

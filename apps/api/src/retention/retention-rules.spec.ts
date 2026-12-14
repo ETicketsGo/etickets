@@ -1,0 +1,198 @@
+import { feedbackRequestsAllowed } from '../engagement/consent-purpose';
+import { unsubscribeKey } from '../engagement/unsubscribe-token';
+import { feedbackKey, signFeedbackToken, verifyFeedbackToken } from './feedback-token';
+import {
+  feedbackSkipReason,
+  feedbackTiming,
+  feedbackWindow,
+  netPromoterScore,
+  ratingSummary,
+  retentionFlags,
+  shouldAskPlatformFeedback,
+} from './retention-rules';
+
+const cfg = (values: Record<string, string | undefined>) => ({ get: (k: string) => values[k] });
+const DAY = 86_400_000;
+
+describe('retention switches', () => {
+  it('are all off unless set to exactly "true"', () => {
+    expect(retentionFlags(cfg({}))).toEqual({
+      feedbackRequests: false,
+      organizerFeedbackView: false,
+      organizerPlatformFeedback: false,
+      exitFeedback: false,
+      adminDirectEmail: false,
+    });
+    expect(retentionFlags(undefined).feedbackRequests).toBe(false);
+    expect(retentionFlags(cfg({ EXIT_FEEDBACK_ENABLED: 'true' })).exitFeedback).toBe(true);
+    expect(retentionFlags(cfg({ ADMIN_DIRECT_EMAIL_ENABLED: 'yes' })).adminDirectEmail).toBe(false);
+    expect(retentionFlags(cfg({ ADMIN_DIRECT_EMAIL_ENABLED: 'true' })).adminDirectEmail).toBe(true);
+    expect(retentionFlags(cfg({ FEEDBACK_REQUESTS_ENABLED: '1' })).feedbackRequests).toBe(false);
+    expect(retentionFlags(cfg({ FEEDBACK_REQUESTS_ENABLED: 'TRUE' })).feedbackRequests).toBe(false);
+    expect(retentionFlags(cfg({ FEEDBACK_REQUESTS_ENABLED: 'true' })).feedbackRequests).toBe(true);
+  });
+});
+
+describe('when a "How was it?" request is due', () => {
+  it('defaults to 3 hours after the last show, and never for one over 72 hours ago', () => {
+    const now = new Date('2026-12-14T12:00:00Z');
+    const { from, to } = feedbackWindow(now, feedbackTiming(cfg({})));
+    expect(to.toISOString()).toBe('2026-12-14T09:00:00.000Z');
+    expect(from.toISOString()).toBe('2026-12-11T12:00:00.000Z');
+  });
+
+  it('keeps the window open even when the limits are set the wrong way round', () => {
+    const timing = feedbackTiming(
+      cfg({ FEEDBACK_REQUEST_DELAY_HOURS: '24', FEEDBACK_REQUEST_MAX_AGE_HOURS: '6' }),
+    );
+    expect(timing.maxAgeHours).toBeGreaterThan(timing.delayHours);
+  });
+
+  it('ignores nonsense and falls back to the defaults', () => {
+    expect(
+      feedbackTiming(
+        cfg({ FEEDBACK_REQUEST_DELAY_HOURS: 'soon', FEEDBACK_REQUEST_MAX_AGE_HOURS: '-1' }),
+      ),
+    ).toEqual({ delayHours: 3, maxAgeHours: 72 });
+  });
+});
+
+describe('who is not asked', () => {
+  const ok = {
+    hasEmail: true,
+    feedbackRequestsAllowed: true,
+    unsubscribedFromAll: false,
+    alreadyReviewed: false,
+  };
+
+  it('asks somebody with nothing against it', () => {
+    expect(feedbackSkipReason(ok)).toBeNull();
+  });
+
+  it('skips a person who said no to feedback emails', () => {
+    expect(feedbackSkipReason({ ...ok, feedbackRequestsAllowed: false })).toBe('OPTED_OUT');
+  });
+
+  it('skips a person who unsubscribed from all ETicketsGo email', () => {
+    expect(feedbackSkipReason({ ...ok, unsubscribedFromAll: true })).toBe('UNSUBSCRIBED');
+  });
+
+  it('skips a person who already rated it', () => {
+    expect(feedbackSkipReason({ ...ok, alreadyReviewed: true })).toBe('ALREADY_REVIEWED');
+  });
+
+  it('skips an account with no address to send to', () => {
+    expect(feedbackSkipReason({ ...ok, hasEmail: false })).toBe('NO_EMAIL');
+  });
+});
+
+describe('the FEEDBACK_REQUESTS preference', () => {
+  const row = (granted: boolean, at: string) => ({
+    purpose: 'FEEDBACK_REQUESTS',
+    organizationId: null,
+    channel: 'email',
+    granted,
+    source: 'test',
+    policyVersion: null,
+    createdAt: new Date(at),
+  });
+
+  it('is yes when the person never decided (a question about their own ticket)', () => {
+    expect(feedbackRequestsAllowed([])).toBe(true);
+  });
+
+  it('is no after a withdrawal, and yes again only after a later grant', () => {
+    expect(feedbackRequestsAllowed([row(false, '2026-12-01')])).toBe(false);
+    expect(feedbackRequestsAllowed([row(false, '2026-12-01'), row(true, '2026-12-05')])).toBe(true);
+  });
+
+  it('is not changed by an organizer-scoped or marketing row', () => {
+    expect(
+      feedbackRequestsAllowed([
+        { ...row(false, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' },
+      ]),
+    ).toBe(true);
+  });
+});
+
+describe('the organizer platform question, at most once in 90 days', () => {
+  const now = new Date('2026-12-14T12:00:00Z');
+
+  it('waits until one of their events has finished', () => {
+    expect(shouldAskPlatformFeedback({ now, hasCompletedEvent: false, lastAskedAt: null })).toBe(
+      false,
+    );
+    expect(shouldAskPlatformFeedback({ now, hasCompletedEvent: true, lastAskedAt: null })).toBe(
+      true,
+    );
+  });
+
+  it('does not ask again within 90 days, answered or dismissed', () => {
+    const asked = (daysAgo: number) =>
+      shouldAskPlatformFeedback({
+        now,
+        hasCompletedEvent: true,
+        lastAskedAt: new Date(now.getTime() - daysAgo * DAY),
+      });
+    expect(asked(1)).toBe(false);
+    expect(asked(89)).toBe(false);
+    expect(asked(90)).toBe(true);
+    expect(asked(200)).toBe(true);
+  });
+});
+
+describe('figures', () => {
+  it('works out NPS from promoters (9-10) minus detractors (0-6)', () => {
+    expect(netPromoterScore([])).toBeNull();
+    expect(netPromoterScore([10, 9, 8, 7, 0])).toBe(20);
+    expect(netPromoterScore([0, 3, 6])).toBe(-100);
+  });
+
+  it('summarises 1-5 ratings with a distribution, ignoring anything off the scale', () => {
+    expect(ratingSummary([5, 4, 4, 1, 9])).toEqual({
+      average: 3.5,
+      count: 4,
+      distribution: { 1: 1, 2: 0, 3: 0, 4: 2, 5: 1 },
+    });
+    expect(ratingSummary([]).average).toBeNull();
+  });
+});
+
+describe('the signed rating link', () => {
+  const key = feedbackKey(cfg({ JWT_ACCESS_SECRET: 'jwt-secret-for-tests', APP_ENV: 'LOCAL' }));
+  const now = new Date('2026-12-14T12:00:00Z');
+  const claims = {
+    requestId: 'req_1',
+    userId: 'u_1',
+    eventId: 'ev_1',
+    issuedAt: now.getTime() / 1000,
+  };
+
+  it('round-trips who and which event', () => {
+    expect(verifyFeedbackToken(signFeedbackToken(claims, key), key, now)).toEqual(claims);
+  });
+
+  it('refuses an edited token, another key, and garbage', () => {
+    const token = signFeedbackToken(claims, key);
+    const [body, sig] = token.split('.');
+    const forged = Buffer.from(
+      JSON.stringify({ v: 1, r: 'req_1', u: 'someone_else', e: 'ev_1', t: claims.issuedAt }),
+    ).toString('base64url');
+    expect(verifyFeedbackToken(`${forged}.${sig}`, key, now)).toBeNull();
+    expect(verifyFeedbackToken(`${body}.${sig}`, Buffer.from('other'), now)).toBeNull();
+    for (const bad of ['', 'abc', 'a.b.c', `${'x'.repeat(2000)}.y`]) {
+      expect(verifyFeedbackToken(bad, key, now)).toBeNull();
+    }
+  });
+
+  it('expires after 30 days', () => {
+    const token = signFeedbackToken(claims, key);
+    expect(verifyFeedbackToken(token, key, new Date(now.getTime() + 29 * DAY))).not.toBeNull();
+    expect(verifyFeedbackToken(token, key, new Date(now.getTime() + 31 * DAY))).toBeNull();
+  });
+
+  it('uses a key of its own, not the unsubscribe key', () => {
+    const config = cfg({ JWT_ACCESS_SECRET: 'jwt-secret-for-tests', APP_ENV: 'LOCAL' });
+    expect(feedbackKey(config).equals(unsubscribeKey(config))).toBe(false);
+  });
+});

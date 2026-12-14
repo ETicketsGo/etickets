@@ -117,6 +117,8 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
 
 /** Why the reader got this mail, where the general "booking or account action" is not true. */
 const WHY_KEY: Partial<Record<NotificationType, string>> = {
+  [NotificationType.FEEDBACK_REQUEST]: 'whyFeedback',
+  [NotificationType.ADMIN_MESSAGE]: 'whyAdminMessage',
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'whySupportInbox',
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'whySupport',
 };
@@ -264,6 +266,22 @@ export function buildEmailView(input: {
   let quoted: string[] | undefined;
 
   /*
+    An administrator's letter: their paragraphs as written (a blank line starts a new one, a
+    single line break is a space). Plain text only, escaped by the renderer like every other
+    paragraph, so nothing typed in the console becomes markup or a link.
+  */
+  if (input.type === NotificationType.ADMIN_MESSAGE) {
+    const blocks = String(input.body ?? '')
+      .split(/\n\s*\n/)
+      .map((block) => block.replace(/\s*\n\s*/g, ' ').trim())
+      .filter(Boolean);
+    if (blocks.length) {
+      paragraphs = blocks;
+      preheader = blocks[0];
+    }
+  }
+
+  /*
     The support mailbox's copy is the one message that is BOTH facts and prose: who wrote and
     how to answer them, and then what they wrote, in their own words and their own line breaks.
     Neither repeats the other, so the rule above still holds. The message is quoted from the
@@ -282,6 +300,30 @@ export function buildEmailView(input: {
       .map((block) => block.trim())
       .filter(Boolean)
       .concat(truncated ? [t(locale, 'emails.SUPPORT_REQUEST_RECEIVED.truncated')] : []);
+  }
+
+  /*
+    "How was it?": five equal answers instead of one button, and a footer link that stops only
+    these emails. The links were built by the producer from this deployment's own storefront;
+    `safeHref` is still the last check, and a payload without them renders as plain text.
+  */
+  let choices: EmailView['choices'] = null;
+  let unsubscribe: EmailView['unsubscribe'] = null;
+  if (input.type === NotificationType.FEEDBACK_REQUEST) {
+    const urls = Array.isArray(payload.ratingUrls) ? payload.ratingUrls : [];
+    const items = urls
+      .slice(0, 5)
+      .map((raw, index) => ({
+        label: t(locale, `emails.FEEDBACK_REQUEST.choice.${index + 1}`),
+        title: t(locale, 'emails.FEEDBACK_REQUEST.choiceLabel', { rating: index + 1 }),
+        url: safeHref(typeof raw === 'string' ? raw : '') ?? '',
+      }))
+      .filter((item) => item.url);
+    if (items.length === 5) {
+      choices = { prompt: t(locale, 'emails.FEEDBACK_REQUEST.choicesPrompt'), items };
+    }
+    const stop = safeHref(field(payload, 'unsubscribeUrl'));
+    if (stop) unsubscribe = { label: t(locale, 'emails.layout.unsubscribeFeedback'), url: stop };
   }
 
   return {
@@ -310,6 +352,8 @@ export function buildEmailView(input: {
         }
       : null,
     links: legalLinks(locale, input.helpUrl),
+    ...(choices ? { choices } : {}),
+    ...(unsubscribe ? { unsubscribe } : {}),
     legal: t(locale, 'emails.layout.legal', { year: new Date().getFullYear() }),
     /*
       The company, from what the message is about: its currency, else a country a producer

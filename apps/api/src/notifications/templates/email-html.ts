@@ -142,6 +142,16 @@ export interface EmailView {
   technical?: { title: string; rows: EmailRow[] } | null;
   /** Legal and policy links in the footer (Terms, Privacy), already through `safeHref`. */
   links?: { label: string; url: string }[];
+  /**
+   * A row of equal answers, each its own link: today the 1-5 rating in a "How was it?" mail.
+   * Shown where the one button would be. Optional, so every other view is unchanged.
+   */
+  choices?: {
+    prompt: string;
+    items: { label: string; title: string; url: string }[];
+  } | null;
+  /** A link that stops this kind of mail, in the footer. Only optional mail carries one. */
+  unsubscribe?: { label: string; url: string } | null;
 }
 
 /** HTML-escapes a value. Ampersand first, or the other escapes are escaped again. */
@@ -325,6 +335,41 @@ function ctaBlock(cta: { label: string; url: string }): string {
 }
 
 /**
+ * Equal answers side by side, as a table of bordered cells so Outlook keeps the shape. Each
+ * cell is a full link with a `title` that says what it does ("Rate it 4 out of 5"), because a
+ * bare "4" read out by a screen reader says nothing about what pressing it means.
+ */
+/*
+  Five equal cells that share the width, at most 300px: fixed-width buttons scrolled sideways
+  on a 320px phone. Each cell stays at least 44px wide there, a full tap target.
+*/
+function choicesBlock(choices: NonNullable<EmailView['choices']>): string {
+  const items = choices.items
+    .map((item) => ({ ...item, href: safeHref(item.url) }))
+    .filter((item) => item.href);
+  if (!items.length) return '';
+  const cells = items
+    .map(
+      (item) => `<td align="center" width="20%" style="padding:0 3px;">
+                <a class="etg-choice" href="${escapeHtml(item.href!)}" title="${escapeHtml(item.title)}" aria-label="${escapeHtml(
+                  item.title,
+                )}" style="font-family:${FONT};display:block;padding:12px 0;border:1px solid ${BORDER};border-radius:10px;background:${PANEL_BG};color:${INK};font-size:18px;font-weight:700;text-decoration:none;text-align:center;">${escapeHtml(
+                  item.label,
+                )}</a>
+              </td>`,
+    )
+    .join('\n              ');
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;max-width:300px;margin:6px 0 8px;border-collapse:collapse;table-layout:fixed;">
+            <tr>
+              ${cells}
+            </tr>
+          </table>
+          <p style="font-family:${FONT};margin:0 0 18px;color:${MUTED};font-size:13px;line-height:1.5;">${escapeHtml(
+            choices.prompt,
+          )}</p>`;
+}
+
+/**
  * The whole message.
  *
  * `preheader` is the grey line a client prints beside the subject in the inbox list. Without
@@ -337,6 +382,7 @@ export function renderEmailHtml(view: EmailView): string {
   const help = view.help && safeHref(view.help.url) ? view.help : null;
   const cta = view.cta && safeHref(view.cta.url) ? view.cta : null;
   const links = (view.links ?? []).filter((l) => safeHref(l.url));
+  const unsubscribe = view.unsubscribe && safeHref(view.unsubscribe.url) ? view.unsubscribe : null;
   const small = (html: string, margin = '0 0 6px') =>
     `<p style="font-family:${FONT};margin:${margin};color:${MUTED};font-size:12px;line-height:1.6;">${html}</p>`;
   const footerLinks = [
@@ -349,6 +395,11 @@ export function renderEmailHtml(view: EmailView): string {
       (l) =>
         `<a href="${escapeHtml(l.url)}" style="color:${LINK};text-decoration:underline;">${escapeHtml(l.label)}</a>`,
     ),
+    ...(unsubscribe
+      ? [
+          `<a href="${escapeHtml(unsubscribe.url)}" style="color:${LINK};text-decoration:underline;">${escapeHtml(unsubscribe.label)}</a>`,
+        ]
+      : []),
   ].join(' &middot; ');
 
   return `<!doctype html>
@@ -368,6 +419,7 @@ export function renderEmailHtml(view: EmailView): string {
         .etg-mark .etg-wordmark { color: ${WORDMARK_ON_INK} !important; }
         .etg-mark .etg-dot { background: ${WORDMARK_GOLD_ON_INK} !important; }
         .etg-rows { background: #2A251F !important; border-color: #3D3830 !important; }
+        .etg-choice { background: #2A251F !important; border-color: #3D3830 !important; }
         .etg-notice td { background: #2A251F !important; }
         .etg-btn { background: ${WORDMARK_GOLD_ON_INK} !important; }
         .etg-btn-a { color: #16130F !important; }
@@ -410,6 +462,7 @@ export function renderEmailHtml(view: EmailView): string {
                 ${view.paragraphs.map(paragraph).join('\n                ')}
                 ${rowsTable(view.rows)}
                 ${quotedBlock(view.quoted)}
+                ${view.choices ? choicesBlock(view.choices) : ''}
                 ${cta ? ctaBlock(cta) : ''}
                 ${sectionsHtml(view.sections)}
                 ${technicalBlock(view.technical)}

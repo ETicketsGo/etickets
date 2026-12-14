@@ -463,7 +463,10 @@
     "legal": "ETicketsGo {year}",
     "termsLabel": "Terms",
     "privacyLabel": "Privacy",
-    "technicalTitle": "Reference"
+    "technicalTitle": "Reference",
+    "whyFeedback": "You got this because you went to an event booked with your ETicketsGo account.",
+    "unsubscribeFeedback": "Stop these emails",
+    "whyAdminMessage": "You got this because a member of the ETicketsGo team wrote to you personally about your account."
   },
   "leads": {
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details. Show the QR code on your tickets at the door.",
@@ -740,5 +743,23 @@
     "VIEW": "view-only",
     "GUEST": "guest",
     "TRANSFER": "transfer"
+  },
+  "FEEDBACK_REQUEST": {
+    "subject": "How was {event}?",
+    "body": "Thanks for going to {event}. How was it? Pick a rating below. It takes a few seconds, and you can add a comment on the next page if you like.",
+    "bodyWithOrganizer": "Thanks for going to {event}. How was it? Pick a rating below. It takes a few seconds, helps {organizer} plan what comes next, and you can add a comment on the next page if you like.",
+    "choicesPrompt": "1 is poor, 5 is excellent.",
+    "choice": {
+      "1": "1",
+      "2": "2",
+      "3": "3",
+      "4": "4",
+      "5": "5"
+    },
+    "choiceLabel": "Rate it {rating} out of 5"
+  },
+  "ADMIN_MESSAGE": {
+    "subject": "A message from ETicketsGo",
+    "body": "The ETicketsGo team has a message for you."
   }
 }

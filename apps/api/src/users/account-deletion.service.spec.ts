@@ -12,6 +12,7 @@ function makeService(
     ownerCounts?: { organizationId: string; _count: { _all: number } }[];
     consentRows?: unknown[];
     guestBookings?: { id: string }[];
+    config?: Record<string, string | undefined>;
   } = {},
 ) {
   const tx = {
@@ -28,6 +29,8 @@ function makeService(
     notificationPreference: { deleteMany: jest.fn() },
     notification: { deleteMany: jest.fn() },
     review: { deleteMany: jest.fn() },
+    eventFeedbackRequest: { deleteMany: jest.fn() },
+    organizerPlatformFeedback: { updateMany: jest.fn() },
     organizationMember: { deleteMany: jest.fn() },
     booking: {
       updateMany: jest.fn(),
@@ -36,7 +39,11 @@ function makeService(
     ticket: { updateMany: jest.fn() },
     marketingConsent: { updateMany: jest.fn() },
     ticketInvite: { updateMany: jest.fn() },
-    feedback: { updateMany: jest.fn() },
+    feedback: {
+      updateMany: jest.fn(),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
     user: { update: jest.fn() },
     auditLog: { create: jest.fn() },
   };
@@ -53,9 +60,12 @@ function makeService(
     },
     organizationMember: { groupBy: jest.fn().mockResolvedValue(opts.ownerCounts ?? []) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<void>) => fn(tx)),
+    // The same mocks as the transaction's, so a test reads one place whichever wrote.
+    feedback: tx.feedback,
   };
+  const config = opts.config ? ({ get: (k: string) => opts.config![k] } as never) : undefined;
 
-  return { service: new AccountDeletionService(prisma as never), prisma, tx };
+  return { service: new AccountDeletionService(prisma as never, config), prisma, tx };
 }
 
 describe('what is removed', () => {
@@ -143,6 +153,23 @@ describe('organizer follows and consent', () => {
       data: { userId: null },
     });
     expect(tx.communicationConsent).not.toHaveProperty('deleteMany');
+  });
+});
+
+describe('retention and feedback rows', () => {
+  it('deletes the "How was it?" requests, which say which events the person went to', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+  });
+
+  it('keeps platform feedback scores but removes the person and their comment', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    expect(tx.organizerPlatformFeedback.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u_1' },
+      data: { userId: null, comment: null },
+    });
   });
 });
 
@@ -616,6 +643,71 @@ describe('identity held outside the user row', () => {
       expect(tx.feedback.updateMany).toHaveBeenCalled();
       expect(prisma).not.toHaveProperty('marketingConsent');
       expect(prisma).not.toHaveProperty('booking');
+    });
+  });
+});
+
+describe('optional "why are you leaving?" (EXIT_FEEDBACK_ENABLED)', () => {
+  const on = { EXIT_FEEDBACK_ENABLED: 'true' };
+
+  it('stores the reason and scrubbed comment with no user, no email and only the day', async () => {
+    const { service, prisma } = makeService({ config: on });
+    await service.deleteMe('u_1', { reason: 'privacy', comment: 'Too many mails to a@b.co' });
+    expect(prisma.feedback.create).toHaveBeenCalledTimes(1);
+    const data = prisma.feedback.create.mock.calls[0][0].data;
+    expect(data).toMatchObject({
+      kind: 'ACCOUNT_DELETION',
+      userId: null,
+      email: null,
+      subject: 'PRIVACY',
+      message: 'Too many mails to [email removed]',
+      status: 'CLOSED',
+      metadata: { reason: 'PRIVACY', audience: 'CUSTOMER' },
+    });
+    // Nothing carries the moment: both stamps are the day, the id is random (a cuid embeds its
+    // creation time), the reference is random (not the support sequence).
+    expect((data.createdAt as Date).toISOString()).toMatch(/T00:00:00\.000Z$/);
+    expect(data.updatedAt).toEqual(data.createdAt);
+    expect(data.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    // No support reference either: the sequence number would date it between its neighbours.
+    expect(prisma.feedback.update).toHaveBeenCalledWith({
+      where: { id: data.id },
+      data: { reference: null, updatedAt: data.createdAt },
+    });
+    // Nothing in the row points back at the account.
+    expect(JSON.stringify(data)).not.toContain('u_1');
+  });
+
+  it('marks an organizer team member as ORGANIZER (they leave by deleting their account)', async () => {
+    const { service, prisma } = makeService({
+      config: on,
+      user: {
+        id: 'u_1',
+        email: 'asha@example.test',
+        status: 'ACTIVE',
+        memberships: [{ organizationId: 'o_1', role: 'ORGANIZER_STAFF', status: 'ACTIVE' }],
+      },
+    });
+    await service.deleteMe('u_1', { reason: 'NOT_USING' });
+    expect(prisma.feedback.create.mock.calls[0][0].data.metadata.audience).toBe('ORGANIZER');
+  });
+
+  it('writes nothing while the switch is off, or when nothing was said', async () => {
+    const off = makeService();
+    await off.service.deleteMe('u_1', { reason: 'PRIVACY', comment: 'bye' });
+    expect(off.prisma.feedback.create).not.toHaveBeenCalled();
+    const silent = makeService({ config: on });
+    await silent.service.deleteMe('u_1', {});
+    expect(silent.prisma.feedback.create).not.toHaveBeenCalled();
+  });
+
+  it('still reports the deletion done when storing the feedback fails', async () => {
+    const { service, prisma } = makeService({ config: on });
+    prisma.feedback.create.mockRejectedValueOnce(new Error('db down'));
+    await expect(service.deleteMe('u_1', { reason: 'PRIVACY' })).resolves.toMatchObject({
+      status: 'DELETED',
     });
   });
 });

@@ -3,7 +3,8 @@
 -- Why: Prisma reads an enum column strictly. Once a row carries a NotificationType value the
 -- older release does not know (LATE_PAYMENT_UPDATE from migration 162, PAYOUT_READY and
 -- PAYOUT_PAID from 163, EVENT_CANCELLED_BY_ADMIN from 20261212180000,
--- EVENT_LIFECYCLE_CHANGED from 20261213120000), the older api and worker throw on every query that loads it - the
+-- EVENT_LIFECYCLE_CHANGED from 20261213120000, FEEDBACK_REQUEST from 20261217090000,
+-- ADMIN_MESSAGE from 20261218090000), the older api and worker throw on every query that loads it - the
 -- notification feed, delivery retries, the ops console. The enum VALUE cannot be removed from
 -- Postgres, but the ROWS can be moved aside and put back afterwards, unchanged.
 --
@@ -11,6 +12,10 @@
 -- NotificationDelivery rows and any NotificationPreference rows into the etg_rollback schema as
 -- JSON (exact copies), then deletes them from the live tables. Nothing is changed, only moved.
 -- Run notification-types-unpark.sql after rolling FORWARD again to restore them.
+--
+-- Also parks Feedback rows of the kinds an older release cannot read (ACCOUNT_DELETION and
+-- EVENT_CHANGE from 20261218090000): the old support inbox loads every Feedback row. Switch
+-- EXIT_FEEDBACK_ENABLED off BEFORE running this, so no new ones are written meanwhile.
 --
 -- When: immediately BEFORE redeploying an api/worker that predates the newest type listed.
 -- Run as the database owner, with errors fatal (an unasserted transaction once committed half
@@ -47,7 +52,9 @@ INSERT INTO park_types (t) VALUES
   ('PAYOUT_READY'),
   ('PAYOUT_PAID'),
   ('EVENT_CANCELLED_BY_ADMIN'),
-  ('EVENT_LIFECYCLE_CHANGED');
+  ('EVENT_LIFECYCLE_CHANGED'),
+  ('FEEDBACK_REQUEST'),
+  ('ADMIN_MESSAGE');
 
 INSERT INTO etg_rollback.parked_notification (id, type, row)
 SELECT n.id, n.type::text, to_jsonb(n)
@@ -67,6 +74,19 @@ FROM "NotificationPreference" p
 WHERE p.type::text IN (SELECT t FROM park_types)
 ON CONFLICT (id) DO NOTHING;
 
+CREATE TABLE IF NOT EXISTS etg_rollback.parked_feedback (
+  id text PRIMARY KEY,
+  kind text NOT NULL,
+  row jsonb NOT NULL,
+  parked_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO etg_rollback.parked_feedback (id, kind, row)
+SELECT f.id, f.kind::text, to_jsonb(f)
+FROM "Feedback" f
+WHERE f.kind::text IN ('ACCOUNT_DELETION', 'EVENT_CHANGE')
+ON CONFLICT (id) DO NOTHING;
+DELETE FROM "Feedback" WHERE id IN (SELECT id FROM etg_rollback.parked_feedback);
+
 -- Deliveries go with their notification (ON DELETE CASCADE), after being copied above.
 DELETE FROM "Notification" WHERE id IN (SELECT id FROM etg_rollback.parked_notification);
 DELETE FROM "NotificationPreference" WHERE id IN (SELECT id FROM etg_rollback.parked_notification_preference);
@@ -80,6 +100,11 @@ SELECT 'parked notifications', count(*) FROM etg_rollback.parked_notification
 UNION ALL
 SELECT 'parked deliveries', count(*) FROM etg_rollback.parked_notification_delivery
 UNION ALL
-SELECT 'parked preferences', count(*) FROM etg_rollback.parked_notification_preference;
+SELECT 'parked preferences', count(*) FROM etg_rollback.parked_notification_preference
+UNION ALL
+SELECT 'live feedback rows of parked kinds (must be 0)',
+       (SELECT count(*) FROM "Feedback" WHERE kind::text IN ('ACCOUNT_DELETION', 'EVENT_CHANGE'))
+UNION ALL
+SELECT 'parked feedback', count(*) FROM etg_rollback.parked_feedback;
 
 COMMIT;

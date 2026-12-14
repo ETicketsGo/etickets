@@ -24,6 +24,7 @@ import {
   ShowCancellationFanoutService,
   CancellationRefundsService,
   ShowReminderService,
+  FeedbackRequestService,
   PrismaService,
   RazorpayWebhookProcessor,
   LateCaptureService,
@@ -155,6 +156,14 @@ const SELLABILITY_SWEEP_MS =
 const RAW_REMINDER_MS = Number(process.env.NOTIFICATION_REMINDER_INTERVAL_MS ?? 300_000);
 const REMINDER_SWEEP_MS =
   Number.isFinite(RAW_REMINDER_MS) && RAW_REMINDER_MS > 0 ? RAW_REMINDER_MS : 300_000;
+/*
+  "How was it?" emails. Fifteen minutes: the send window is hours wide (FEEDBACK_REQUEST_DELAY_HOURS
+  to FEEDBACK_REQUEST_MAX_AGE_HOURS after the last show), so nothing is late by a tick, and the
+  query only finds people with no request row yet. A no-op unless FEEDBACK_REQUESTS_ENABLED.
+*/
+const RAW_FEEDBACK_MS = Number(process.env.FEEDBACK_REQUEST_INTERVAL_MS ?? 15 * 60_000);
+const FEEDBACK_SWEEP_MS =
+  Number.isFinite(RAW_FEEDBACK_MS) && RAW_FEEDBACK_MS > 0 ? RAW_FEEDBACK_MS : 15 * 60_000;
 const RAW_METRICS_MS = Number(process.env.QUEUE_METRICS_INTERVAL_MS ?? 15_000);
 const QUEUE_METRICS_MS =
   Number.isFinite(RAW_METRICS_MS) && RAW_METRICS_MS > 0 ? RAW_METRICS_MS : 15_000;
@@ -256,6 +265,7 @@ async function main(): Promise<void> {
   const cancellationFanout = app.get(ShowCancellationFanoutService);
   const cancellationRefunds = app.get(CancellationRefundsService);
   const reminders = app.get(ShowReminderService);
+  const feedbackRequests = app.get(FeedbackRequestService);
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
   const stuckPayments = app.get(StuckPaymentReconciliationService);
@@ -498,6 +508,20 @@ async function main(): Promise<void> {
     {
       repeat: { every: SELLABILITY_SWEEP_MS },
       jobId: 'event-sellability-sweep',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+    },
+  );
+
+  // "How was it?" emails. Registered always, a no-op unless FEEDBACK_REQUESTS_ENABLED=true.
+  await queue.add(
+    'feedback-requests',
+    {},
+    {
+      repeat: { every: FEEDBACK_SWEEP_MS },
+      jobId: 'feedback-requests',
       removeOnComplete: 50,
       removeOnFail: 50,
       attempts: 3,
@@ -886,6 +910,14 @@ async function main(): Promise<void> {
       if (job.name === 'notification-cancellation-fanout') {
         const summary = await cancellationFanout.sweep();
         if (summary.notified > 0) log('info', 'show cancellation fanout', { ...summary });
+        return summary;
+      }
+      if (job.name === 'feedback-requests') {
+        // Once per person and event, decided in the database (see FeedbackRequestService).
+        const summary = await feedbackRequests.runDue(new Date());
+        if (summary.sent > 0 || summary.failed > 0) {
+          log('info', 'feedback requests', { ...summary });
+        }
         return summary;
       }
       if (job.name === 'notification-reminders') {

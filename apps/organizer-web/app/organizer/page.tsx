@@ -12,6 +12,7 @@ import {
   type AnalyticsOrganizerMarket,
 } from '@eticketsgo/web-kit';
 import { useOrg } from '@/components/org-context';
+import { PlatformFeedbackCard } from '@/components/platform-feedback-card';
 import { isForbidden } from '@/lib/org-permissions';
 import type { EventListRow } from '@/components/events/event-list-model';
 import { greetingDate, pendingActions, recentActivity } from './_dashboard/model';
@@ -323,6 +324,7 @@ export default function OrganizerDashboard() {
             canAct={canCreate}
             perGroup={2}
           />
+          <PlatformFeedbackCard organizationId={activeOrg.id} />
           {/* Below `xl` it would sit between Needs you and the events; there it waits its turn. */}
           <div className="hidden xl:block">
             <RecentActivity groups={activity} failed={feedQ.isError} />

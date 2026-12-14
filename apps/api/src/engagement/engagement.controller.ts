@@ -13,6 +13,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { policyJurisdictionFor } from '@eticketsgo/shared-types';
@@ -25,6 +26,7 @@ import { CommunicationConsentService } from './communication-consent.service';
 import { UnsubscribeService } from './unsubscribe.service';
 import { AudienceSummaryService } from './audience-summary.service';
 import { ConsentPurpose, ORGANIZER_PURPOSES } from './consent-purpose';
+import { retentionFlags } from '../retention/retention-rules';
 
 const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -149,13 +151,14 @@ export class MeCommunicationConsentController {
   constructor(
     private readonly consent: CommunicationConsentService,
     private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
   ) {}
 
   @Get()
   @ApiOperation({ summary: 'My marketing email consent, per organizer consent, and history.' })
   async get(@CurrentUser() user: RequestUser) {
     const subject = { userId: user.id, email: user.email };
-    const [marketingEmail, rows, follows, history] = await Promise.all([
+    const [marketingEmail, rows, follows, history, feedbackRequests] = await Promise.all([
       this.consent.platformMarketingEmail(subject),
       this.consent.scopedRows(subject),
       this.prisma.organizerFollow.findMany({
@@ -163,6 +166,7 @@ export class MeCommunicationConsentController {
         select: { organizationId: true },
       }),
       this.consent.history(subject),
+      this.consent.feedbackRequests(subject),
     ]);
     const orgIds = [
       ...new Set([
@@ -197,6 +201,15 @@ export class MeCommunicationConsentController {
     const names = new Map(orgs.map((o) => [o.id, o.name]));
     return {
       marketingEmail: { granted: marketingEmail.granted, decidedAt: marketingEmail.decidedAt },
+      /**
+       * "How was it?" emails after events. On unless the person said no. `offered` is false
+       * while the emails are switched off for everyone, so the settings page hides a switch
+       * that would do nothing.
+       */
+      feedbackRequests: {
+        ...feedbackRequests,
+        offered: retentionFlags(this.config).feedbackRequests,
+      },
       organizers,
       history: history.map((h) => ({
         purpose: h.purpose,
@@ -231,6 +244,30 @@ export class MeCommunicationConsentController {
         country: policyJurisdictionFor(body.country),
         // The account-wide setting: the one decision that may lift a global unsubscribe.
         accountWide: true,
+      },
+    );
+    return this.get(user);
+  }
+
+  @Put('feedback-requests')
+  @ApiOperation({ summary: 'Allow or stop "How was it?" emails after events.' })
+  async setFeedbackRequests(
+    @CurrentUser() user: RequestUser,
+    @Body(new ZodValidationPipe(marketingEmailSchema)) body: z.infer<typeof marketingEmailSchema>,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    await this.consent.record(
+      { userId: user.id, email: user.email },
+      { purpose: ConsentPurpose.FEEDBACK_REQUESTS, organizationId: null, granted: body.granted },
+      {
+        source: body.granted
+          ? 'account-settings:feedback-requests'
+          : 'withdrawn-by-user:feedback-requests',
+        ipAddress: ip,
+        userAgent,
+        actorUserId: user.id,
+        country: policyJurisdictionFor(body.country),
       },
     );
     return this.get(user);

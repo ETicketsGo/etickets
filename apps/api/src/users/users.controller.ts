@@ -34,7 +34,14 @@ export const updateProfileSchema = z
  * outlives the deletion they just requested.
  */
 const deleteAccountSchema = z
-  .object({ reason: z.string().trim().max(200).optional() })
+  .object({
+    reason: z.string().trim().max(200).optional(),
+    /*
+      Optional "anything else?" Kept only while EXIT_FEEDBACK_ENABLED is on, and then with no
+      link to the account (see AccountDeletionService.recordLeavingFeedback). Never audited.
+    */
+    comment: z.string().trim().max(1000).optional(),
+  })
   .optional()
   .default({});
 
@@ -81,10 +88,10 @@ export class UsersController {
   @ApiResponse({ status: 409, description: 'ACCOUNT_DELETION_BLOCKED — sole organization owner.' })
   deleteMe(
     @CurrentUser('id') userId: string,
-    @Body(new ZodValidationPipe(deleteAccountSchema)) body: { reason?: string },
+    @Body(new ZodValidationPipe(deleteAccountSchema)) body: { reason?: string; comment?: string },
   ) {
     // No IP or user agent is passed on: the deletion audit row keeps neither.
-    return this.accountDeletion.deleteMe(userId, { reason: body?.reason });
+    return this.accountDeletion.deleteMe(userId, { reason: body?.reason, comment: body?.comment });
   }
 
   /*

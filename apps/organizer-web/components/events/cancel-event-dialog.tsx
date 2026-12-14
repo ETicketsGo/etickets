@@ -10,6 +10,7 @@ import {
   Skeleton,
   Textarea,
 } from '@eticketsgo/web-kit';
+import { ChangeReasonFields, NO_WHY, useExitOptions, type ChangeWhy } from './change-reason-fields';
 import { previewLines, processingCostLine } from '@/lib/cancel-impact';
 
 /**
@@ -30,10 +31,12 @@ export function CancelEventDialog({
   title: string;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (reason: string) => void;
+  onConfirm: (reason: string, why: ChangeWhy) => void;
 }) {
   const [reason, setReason] = useState('');
   const [sure, setSure] = useState(false);
+  const [why, setWhy] = useState<ChangeWhy>(NO_WHY);
+  const exitOptions = useExitOptions();
   const [error, setError] = useState<string | undefined>();
   /*
     The impact, asked fresh each time the dialog opens: a counter sale a minute ago changes the
@@ -52,7 +55,7 @@ export function CancelEventDialog({
       setError('Say why in a few words.');
       return;
     }
-    onConfirm(reason.trim());
+    onConfirm(reason.trim(), why);
   };
 
   return (
@@ -122,6 +125,12 @@ export function CancelEventDialog({
             setReason(e.target.value);
             setError(undefined);
           }}
+        />
+        <ChangeReasonFields
+          options={exitOptions.data}
+          value={why}
+          onChange={setWhy}
+          idPrefix="cancel-event"
         />
         <label className="flex items-start gap-2.5 text-brand-control text-text-primary">
           <input

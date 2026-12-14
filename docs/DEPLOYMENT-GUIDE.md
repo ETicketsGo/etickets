@@ -124,6 +124,11 @@ running service. No values are listed here.
 | `SMS_PROVIDER`, `SMS_PROVIDER_BY_MARKET`                    | `log`, unset   | India routed to MSG91              | Per-market SMS provider (`log`, `twilio`, `msg91`).                     |
 | `SMS_TRANSACTIONAL_TYPES`, `SMS_TRANSACTIONAL_MARKETS`      | unset, `IN`    | OTP plus three types, India only   | Which transactional messages may go by SMS, and where.                  |
 | `NOTIFICATION_REMINDERS_ENABLED`                            | unset          | off                                | Show reminder messages.                                                 |
+| `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker).                             |
+| `ORGANIZER_FEEDBACK_VIEW_ENABLED`                           | unset          | off                                | Organizers see event ratings and anonymous comments.                    |
+| `ORGANIZER_PLATFORM_FEEDBACK_ENABLED`                       | unset          | off                                | Organizer console asks "How is ETicketsGo working for you?".            |
+| `EXIT_FEEDBACK_ENABLED`                                     | unset          | off                                | Optional "why?" on account deletion and event cancel/delete/pause.      |
+| `ADMIN_DIRECT_EMAIL_ENABLED`                                | unset          | off                                | Admins may email one customer or organizer from the console.            |
 | `WHATSAPP_PROVIDER`, `WHATSAPP_PROVIDER_BY_MARKET`          | `log`, unset   | not live                           | `log`, `cloud` (Meta) or `msg91`.                                       |
 | `PUSH_PROVIDER`, `WEBPUSH_PROVIDER`                         | `log`, `log`   | not live                           | Mobile push (`fcm`, `expo`); web push has only a log placeholder.       |
 | `MFA_ENROLLMENT`                                            | `required`     | `deferred` (unverified)            | Whether admins must enrol in TOTP. Fee publish still needs MFA.         |
@@ -140,6 +145,8 @@ running service. No values are listed here.
 | `AI_PROVIDER`                                               | `disabled`     | unverified                         | `disabled`, `openai`, `anthropic`.                                      |
 | `PILOT_MODE`                                                | unset          | unverified                         | Controlled pilot limits and automatic pause.                            |
 | `TAX_PROVIDER`                                              | `manual`       | `manual`; India GST rules inactive | Tax source; read in `apps/api/src/tax/tax.module.ts`.                   |
+
+Rolling back past migration `20261218090000_retention_feedback_phase2`: switch `EXIT_FEEDBACK_ENABLED` and `ADMIN_DIRECT_EMAIL_ENABLED` off first, then run `scripts/deploy/rollback/notification-types-park.sql`. It parks ADMIN_MESSAGE notifications and the ACCOUNT_DELETION / EVENT_CHANGE feedback rows the older support inbox cannot read; `notification-types-unpark.sql` puts them back after rolling forward.
 
 The billing gate and the other boot checks are listed in
 [architecture/ARCHITECTURE.md](architecture/ARCHITECTURE.md#56-configuration-gates-fail-closed-at-boot).

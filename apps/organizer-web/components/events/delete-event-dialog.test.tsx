@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DeleteEventDialog, deleteDialogCopy, deleteOutcomeMessage } from './delete-event-dialog';
 
 /*
@@ -7,6 +8,10 @@ import { DeleteEventDialog, deleteDialogCopy, deleteOutcomeMessage } from './del
   deleted; an event the ETicketsGo team has seen is archived, and the organizer is asked why
   (on PROD an approved, published event was deleted with nothing left to trace it, 2026-12-13).
 */
+const withClient = (ui: React.ReactElement) => (
+  <QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>
+);
+
 describe('the delete event dialog', () => {
   it('deletes a fresh draft outright, with no reason asked', () => {
     const copy = deleteDialogCopy('DELETE', 'Scratch draft');
@@ -39,11 +44,11 @@ describe('the delete event dialog', () => {
   it('renders the reason box only when the event will be archived, in plain ASCII', () => {
     const props = { open: true, busy: false, onClose: () => {}, onConfirm: () => {} };
     const archive = renderToStaticMarkup(
-      <DeleteEventDialog {...props} title="Pipecleaners Workshop" removal="ARCHIVE" />,
+      withClient(<DeleteEventDialog {...props} title="Pipecleaners Workshop" removal="ARCHIVE" />),
     );
     expect(archive).toContain('Why are you deleting it?');
     const remove = renderToStaticMarkup(
-      <DeleteEventDialog {...props} title="Scratch" removal="DELETE" />,
+      withClient(<DeleteEventDialog {...props} title="Scratch" removal="DELETE" />),
     );
     expect(remove).not.toContain('Why are you deleting it?');
     for (const removal of ['ARCHIVE', 'DELETE'] as const) {

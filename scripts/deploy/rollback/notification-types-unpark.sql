@@ -28,6 +28,20 @@ SELECT (jsonb_populate_record(NULL::"NotificationPreference", row)).*
 FROM etg_rollback.parked_notification_preference
 ON CONFLICT DO NOTHING;
 
+-- Exit feedback parked by the same script (created there; IF NOT EXISTS for older parks).
+CREATE TABLE IF NOT EXISTS etg_rollback.parked_feedback (
+  id text PRIMARY KEY,
+  kind text NOT NULL,
+  row jsonb NOT NULL,
+  parked_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO "Feedback"
+SELECT (jsonb_populate_record(NULL::"Feedback", row)).*
+FROM etg_rollback.parked_feedback
+ON CONFLICT DO NOTHING;
+DELETE FROM etg_rollback.parked_feedback p
+WHERE EXISTS (SELECT 1 FROM "Feedback" x WHERE x.id = p.id);
+
 DELETE FROM etg_rollback.parked_notification_delivery d
 WHERE EXISTS (SELECT 1 FROM "NotificationDelivery" x WHERE x.id = d.id);
 DELETE FROM etg_rollback.parked_notification p
@@ -40,6 +54,8 @@ SELECT 'still parked notifications (expect 0)' AS check, count(*) AS n FROM etg_
 UNION ALL
 SELECT 'still parked deliveries (expect 0)', count(*) FROM etg_rollback.parked_notification_delivery
 UNION ALL
-SELECT 'still parked preferences (expect 0)', count(*) FROM etg_rollback.parked_notification_preference;
+SELECT 'still parked preferences (expect 0)', count(*) FROM etg_rollback.parked_notification_preference
+UNION ALL
+SELECT 'still parked feedback (expect 0)', count(*) FROM etg_rollback.parked_feedback;
 
 COMMIT;

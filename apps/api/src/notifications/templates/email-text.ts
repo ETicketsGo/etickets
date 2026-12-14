@@ -20,6 +20,14 @@ export function renderEmailText(view: EmailView): string {
   if (view.rows.length) blocks.push(view.rows.map(rowLine).join('\n'));
   if (view.quoted?.length)
     blocks.push(view.quoted.map((q) => `> ${q.replace(/\n/g, '\n> ')}`).join('\n>\n'));
+  const choices = (view.choices?.items ?? []).filter((item) => safeHref(item.url));
+  if (choices.length) {
+    blocks.push(
+      [view.choices!.prompt, ...choices.map((item) => `${item.title}: ${safeHref(item.url)}`)].join(
+        '\n',
+      ),
+    );
+  }
   const cta = view.cta && safeHref(view.cta.url);
   if (view.cta && cta) blocks.push(`${view.cta.label}: ${cta}`);
   for (const section of view.sections ?? []) {
@@ -34,6 +42,8 @@ export function renderEmailText(view: EmailView): string {
     blocks.push([view.technical.title, ...view.technical.rows.map(rowLine)].join('\n'));
   }
   const help = view.help ? `${view.help.prompt} ${view.help.label}: ${view.help.url}` : '';
-  blocks.push([view.footerNote, help].filter(Boolean).join('\n'));
+  const unsubscribeUrl = view.unsubscribe && safeHref(view.unsubscribe.url);
+  const unsubscribe = unsubscribeUrl ? `${view.unsubscribe!.label}: ${unsubscribeUrl}` : '';
+  blocks.push([view.footerNote, help, unsubscribe].filter(Boolean).join('\n'));
   return `${blocks.filter((b) => b.trim() !== '').join('\n\n')}\n`;
 }
