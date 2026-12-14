@@ -138,7 +138,7 @@ describe('what organizers see', () => {
     ]);
   });
 
-  it('is anonymous: never selects who wrote a comment, and returns no name or id', async () => {
+  it('never selects who wrote a comment, and returns no name or id', async () => {
     const { service, prisma } = eventFeedback();
     const result = await service.forOrganizer(USER, 'ev_1');
     for (const call of prisma.review.findMany.mock.calls) {

@@ -9,7 +9,7 @@ import type { ConfigService } from '@nestjs/config';
 export interface RetentionFlags {
   /** The worker sends "How was it?" emails. */
   feedbackRequests: boolean;
-  /** Organizers see their events' ratings and anonymous comments. */
+  /** Organizers see their events' ratings and comments, without the author's name. */
   organizerFeedbackView: boolean;
   /** Organizers are asked "How is ETicketsGo working for you?". */
   organizerPlatformFeedback: boolean;

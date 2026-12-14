@@ -8,8 +8,9 @@ import { api, Card, MetricCard, Skeleton, dateOnly } from '@eticketsgo/web-kit';
  * What attendees said about this event: the average, the 1-5 spread, how many rated it, and
  * their comments.
  *
- * Anonymous on purpose. The API sends no name, email or id with a comment, and this panel
- * never asks for one: the console is where an organizer could otherwise join a comment to an
+ * No author in the console. The API sends no name, email or id with a comment, and this panel
+ * never asks for one. This is not anonymity: the same review is public on the event page under
+ * the author's name, and the panel's note says so. The point is narrower: the console is where an organizer could otherwise join a comment to an
  * order and a phone number. Draws nothing while the ratings view is switched off, or for a
  * member the API refuses.
  */
@@ -80,7 +81,8 @@ export function EventFeedbackPanel({ eventId }: { eventId: string }) {
             <div>
               <h3 className="mb-1 text-brand-control font-semibold text-text-primary">Comments</h3>
               <p className="mb-3 text-brand-meta text-text-muted">
-                Shown without names, so people can say what they think.
+                Names are not shown here. Reviews with a comment also appear on your public event
+                page under the reviewer's name.
               </p>
               {f.comments.length === 0 ? (
                 <p className="text-brand-ui text-text-muted">Nobody has left a comment yet.</p>

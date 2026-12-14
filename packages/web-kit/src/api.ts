@@ -2029,7 +2029,7 @@ export const api = {
    * its switch is off, so a console can hide the panel without a separate flag lookup.
    */
   retention: {
-    /** One event's average, 1-5 spread, count and anonymous comments. Owners and managers. */
+    /** One event's average, 1-5 spread, count and comments without author. Owners and managers. */
     eventFeedback: (eventId: string) =>
       request<EventFeedbackView>(`/events/${encodeURIComponent(eventId)}/feedback`),
     /** Average and count per event of the organization, for the events list. */
@@ -11139,7 +11139,7 @@ export interface CancellationCostPage {
   meta: { page: number; pageSize: number; total: number; totalPages: number };
 }
 
-/** One event's ratings for its organizer. Comments carry no author: they are anonymous. */
+/** One event's ratings for its organizer. Comments carry no author here (the public event page shows it). */
 export type EventFeedbackView =
   | { enabled: false }
   | {

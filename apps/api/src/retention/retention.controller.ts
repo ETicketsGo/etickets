@@ -62,7 +62,7 @@ export class PublicEventFeedbackController {
   }
 }
 
-/** An event's ratings for its organizer: figures and anonymous comments. Owners and managers. */
+/** An event's ratings for its organizer: figures and comments without the author's name. Owners and managers. */
 @ApiTags('organizations')
 @ApiBearerAuth()
 @Controller()
@@ -70,7 +70,7 @@ export class OrganizerEventFeedbackController {
   constructor(private readonly feedback: EventFeedbackService) {}
 
   @Get('events/:id/feedback')
-  @ApiOperation({ summary: 'Average, 1-5 spread, count and anonymous comments for one event.' })
+  @ApiOperation({ summary: 'Average, 1-5 spread, count and comments (no author) for one event.' })
   forEvent(@CurrentUser() user: RequestUser, @Param('id', idParam) id: string) {
     return this.feedback.forOrganizer(user, id);
   }

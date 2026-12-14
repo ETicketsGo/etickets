@@ -170,7 +170,8 @@ export class EventFeedbackService {
         where: { eventId, comment: { not: null } },
         orderBy: { createdAt: 'desc' },
         take: ORGANIZER_COMMENT_LIMIT,
-        // Deliberately no user, no userId, no id: nothing that leads back to the buyer.
+        // No user, no userId, no id: the console does not join a comment to an order. Not anonymity:
+        // the review is public on the event page under the author's name.
         select: { rating: true, comment: true, createdAt: true },
       }),
       this.prisma.eventFeedbackRequest.count({ where: { eventId, sentAt: { not: null } } }),
