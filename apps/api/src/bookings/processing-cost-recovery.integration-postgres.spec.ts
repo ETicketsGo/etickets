@@ -330,6 +330,39 @@ describe('integration-real-postgres: processing fee cost recovery', () => {
     240_000,
   );
 
+  maybe(
+    'a smaller coupon after a bigger one: the processing fee follows the cost, the booking fee never rises',
+    async () => {
+      // Review finding: the old whole-fee ceiling held the processing fee at the value it had
+      // under the bigger discount, so the total rose but the fee did not (14c short on $11.48).
+      await setMode('COST_RECOVERY');
+      const e = await event(1_000);
+      const b = await book(e, 2);
+      const big = `CB${seq}${Date.now()}`.slice(0, 20);
+      const small = `CS${seq}${Date.now()}`.slice(0, 20);
+      await db!.coupon.createMany({
+        data: [
+          { organizationId: orgId, code: big, type: 'FIXED', value: 1_500, currency: CUR },
+          { organizationId: orgId, code: small, type: 'FIXED', value: 100, currency: CUR },
+        ],
+      });
+      await bookings.applyCoupon(null, b.id, big, { guestSessionVerified: true });
+      const afterBig = await db!.booking.findUniqueOrThrow({ where: { id: b.id } });
+      expect(afterBig.paymentFeeMinor).toBe(providerCostMinor(afterBig.totalMinor, STRIPE));
+
+      await bookings.applyCoupon(null, b.id, small, { guestSessionVerified: true });
+      const afterSmall = await db!.booking.findUniqueOrThrow({ where: { id: b.id } });
+      expect(afterSmall.discountMinor).toBe(100);
+      expect(afterSmall.totalMinor).toBeGreaterThan(afterBig.totalMinor);
+      // Covers Stripe's cost on the new, larger total, exactly.
+      expect(afterSmall.paymentFeeMinor).toBe(providerCostMinor(afterSmall.totalMinor, STRIPE));
+      expect(afterSmall.paymentFeeMinor).toBeGreaterThan(afterBig.paymentFeeMinor);
+      // The booking fee keeps the old charge as its ceiling.
+      expect(afterSmall.bookingFeeMinor).toBeLessThanOrEqual(afterBig.bookingFeeMinor);
+    },
+    240_000,
+  );
+
   maybe('ORGANIZER_PAYS: the cost on what the buyer pays, with no gross-up', async () => {
     await setMode('COST_RECOVERY');
     const e = await event(1_000, false, 'ORGANIZER_PAYS');

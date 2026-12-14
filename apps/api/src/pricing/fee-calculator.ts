@@ -410,6 +410,12 @@ export interface FeeCalcInput {
    */
   paymentFeeOverrideMinor?: number;
   /**
+   * The most the booking fee may be, whatever the bands say (a re-priced cost-recovery booking
+   * keeps the booking fee it was charged at most). The processing fee is then worked out on the
+   * capped booking fee. Omitted or null: no ceiling.
+   */
+  maxBookingFeeMinor?: number | null;
+  /**
    * Paid tickets in the order, for a COMBINED or FIXED_PER_TICKET band's per-ticket part. Every
    * other band type (FLAT included: it is per order) ignores it. Omitted means one, which is what a single-ticket price (the advertised "from"
    * price) is.
@@ -572,13 +578,19 @@ export function calculateFees(input: FeeCalcInput): FeeCalcResult {
     if (charge) flatCharged = true;
     return { ...p, feeMinor: charge ? p.feeMinor : 0 };
   });
-  const bookingFeeMinor = feeBands.reduce((sum, p) => sum + p.feeMinor, 0);
+  const bandsFeeMinor = feeBands.reduce((sum, p) => sum + p.feeMinor, 0);
+  const bookingFeeMinor =
+    input.maxBookingFeeMinor === undefined || input.maxBookingFeeMinor === null
+      ? bandsFeeMinor
+      : Math.min(bandsFeeMinor, Math.max(0, input.maxBookingFeeMinor));
   // The snapshot of how a per-ticket fee was worked out, when ONE per-ticket band priced the
   // whole order - the only shape it has ever described. A cart spread over several bands
   // reports each in `feeBands` instead.
   const only = feeBands.length === 1 ? feeBands[0] : null;
+  // A booking fee held under its ceiling is no longer what the bands say, so (like a fee a
+  // jurisdiction caps) its per-ticket breakdown is not carried.
   const combined =
-    only && isPerTicketType(only.tier.type)
+    bookingFeeMinor === bandsFeeMinor && only && isPerTicketType(only.tier.type)
       ? perTicketFeeParts(only.tier, only.amountMinor, only.ticketCount)
       : null;
   // Tax comes last because it is levied on what the customer is actually charged: the

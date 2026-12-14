@@ -35,6 +35,13 @@ export interface PolicyEffect {
    * is not permitted, which is a real answer and not a missing one.
    */
   maxOnlineFeeMinor: number | null;
+  /**
+   * A ceiling on the BOOKING fee alone, leaving the processing fee to be worked out on top of
+   * it. Set only when an existing cost-recovery booking is re-priced (a coupon applied or
+   * removed): the booking fee must not rise above what was charged, but the processing fee has
+   * to follow the provider's cost on the new total, which `maxOnlineFeeMinor` would hold down.
+   */
+  maxBookingFeeMinor?: number | null;
   /** Restated so a caller does not have to re-derive it from the resolution. */
   complianceStatus: PricingComplianceStatus;
   /** One sentence, for an audit entry and an organizer-facing panel. */

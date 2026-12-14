@@ -193,6 +193,24 @@ describe('cost recovery on the card', () => {
     expect(by('By method: card')?.value).toBe('USD 10.00 collected, cost USD 11.00');
     // A missing cost is Unknown, never 0.
     expect(by('By method: not stated')?.value).toBe('USD 5.00 collected, cost Unknown');
+    // No international payment recorded: Unknown, never 0.00 (older payments have no flag).
+    const none = processingSplitLines(
+      {
+        payments: 1,
+        processingFeesMinor: 100,
+        knownCostPayments: 1,
+        unknownCostPayments: 0,
+        providerCostMinor: 100,
+        processingFeesOnKnownMinor: 100,
+        differenceMinor: 0,
+        internationalPayments: 0,
+        internationalExtraMinor: 0,
+      },
+      usd,
+    );
+    expect(none.find((l) => l.label === 'International extra cost (absorbed)')?.value).toBe(
+      'Unknown',
+    );
   });
 
   it('an older api without the new fields shows the old four lines only', () => {

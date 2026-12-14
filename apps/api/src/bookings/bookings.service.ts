@@ -28,6 +28,7 @@ import {
   bookingProcessingRate,
   bookingProcessingSnapshot,
 } from '../pricing/processing-fee-settings.service';
+import { isCostRecovery } from '../pricing/fee-calculator';
 import { PricingService, buyerFees, type PricedFees } from '../pricing/pricing.service';
 import {
   FeePolicyUnavailableError,
@@ -1914,6 +1915,14 @@ export class BookingsService {
 
       The booking carries what it was priced under. That is what it stays priced under.
     */
+    const soldAtRate = bookingProcessingRate(booking);
+    /*
+      A cost-recovery processing fee follows the provider's cost on the new total, so it cannot
+      sit under the old fee: removing a coupon raises the total and the provider's cost with it.
+      There only the BOOKING fee keeps the old charge as its ceiling. A booking priced under a
+      regulated jurisdiction keeps the whole-fee ceiling as before: that limit is the law's.
+    */
+    const followCost = isCostRecovery(soldAtRate) && booking.complianceStatus === 'NOT_REGULATED';
     const snapshotEffect: PolicyEffect = {
       maintenanceMinor: booking.maintenanceMinor,
       maintenanceTreatment: booking.maintenanceTreatment,
@@ -1922,7 +1931,8 @@ export class BookingsService {
       maintenanceTaxCategory: null,
       // The fee already charged is the ceiling: a coupon must not become an opportunity to
       // charge MORE fee than the original policy permitted.
-      maxOnlineFeeMinor: booking.customerFeeMinor,
+      maxOnlineFeeMinor: followCost ? null : booking.customerFeeMinor,
+      maxBookingFeeMinor: followCost ? booking.bookingFeeMinor : null,
       complianceStatus: booking.complianceStatus,
       explanation: 'Re-priced under the policy snapshot recorded on this booking.',
     };
@@ -1963,7 +1973,7 @@ export class BookingsService {
         priced applies to new bookings only. A booking from before the snapshot was priced at
         the old 2%, which is what `bookingProcessingRate` answers for it.
       */
-      bookingProcessingRate(booking),
+      soldAtRate,
     );
 
     await this.prisma.$transaction(async (tx) => {

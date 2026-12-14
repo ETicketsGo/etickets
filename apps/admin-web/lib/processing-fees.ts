@@ -204,10 +204,12 @@ export function processingSplitLines(
       ? [
           {
             label: 'International extra cost (absorbed)',
-            value: m(s.internationalExtraMinor ?? 0),
+            // Never 0.00 when nothing is recorded: payments from before the international flag
+            // was recorded do not say whether the card was international.
+            value: s.internationalPayments ? m(s.internationalExtraMinor ?? 0) : 'Unknown',
             note: s.internationalPayments
               ? `On ${plural(s.internationalPayments, 'international payment')}: what the provider kept minus the domestic rate on the same amount. Buyers are charged the domestic cost.`
-              : 'No international payment with a recorded cost.',
+              : 'No international payment with a recorded cost yet. Older payments do not say whether the card was international.',
             muted: true,
           },
         ]

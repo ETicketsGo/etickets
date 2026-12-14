@@ -299,6 +299,9 @@ export class PricingService {
         // WAIVE policy waives the booking fee only, never the processing fee).
         processingRate: paymentFeeRate,
         ...(paymentFeeOverrideMinor !== undefined ? { paymentFeeOverrideMinor } : {}),
+        ...(policy?.maxBookingFeeMinor != null
+          ? { maxBookingFeeMinor: policy.maxBookingFeeMinor }
+          : {}),
         // Each paid ticket's fee band is chosen by its own price (fee-calculator.ts).
         ...(admissionLines
           ? {
