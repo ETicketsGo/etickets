@@ -376,7 +376,10 @@ describe('integration-real-postgres: organizer acquisition CRM', () => {
 
   let followUpId = '';
   maybe('logs outreach (never sends it) and schedules a follow-up with it', async () => {
+    // Pinned to midday India time (06:30 UTC) three days out: the follow-up's day is the lead's
+    // (Asia/Kolkata), and "now + 3 days" lands on a day boundary when CI runs near 18:30 UTC.
     const due = new Date(Date.now() + 3 * 86_400_000);
+    due.setUTCHours(6, 30, 0, 0);
     const since = new Date();
     const r = await h.as('agentB').post(`/admin/crm/leads/${leadB}/activities`, {
       type: 'CALL',

@@ -39,6 +39,7 @@ import {
   type Column,
   type MarketRevenueRow,
   type ReportCsvName,
+  type PerformanceReportRange,
   type ReportRange,
   type OrganizerRevenueRow,
   type ReportSalesFigures,
@@ -102,7 +103,7 @@ function ExportCsvButton({
   params,
 }: {
   report: ReportCsvName;
-  params?: ReportRange & { limit?: number };
+  params?: PerformanceReportRange & { limit?: number };
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -352,7 +353,7 @@ function MarketCard({ row }: { row: MarketRevenueRow }) {
   );
 }
 
-function ByMarketSection({ range }: { range: ReportRange }) {
+function ByMarketSection({ range }: { range: PerformanceReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'by-market', range],
     queryFn: () => api.admin.reports.byMarket(range),
@@ -410,7 +411,7 @@ function ByMarketSection({ range }: { range: ReportRange }) {
   );
 }
 
-function DailyRevenueSection({ range }: { range: ReportRange }) {
+function DailyRevenueSection({ range }: { range: PerformanceReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'daily-revenue', range],
     queryFn: () => api.admin.reports.dailyRevenue(range),
@@ -459,7 +460,7 @@ function sharedNames(rows: OrganizerRevenueRow[]): Set<string> {
   return new Set([...ids].filter(([, set]) => set.size > 1).map(([name]) => name));
 }
 
-function OrganizerRevenueSection({ range }: { range: ReportRange }) {
+function OrganizerRevenueSection({ range }: { range: PerformanceReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'organizer-revenue', range],
     queryFn: () => api.admin.reports.organizerRevenue({ ...range, limit: 50 }),
@@ -1108,7 +1109,7 @@ function TaxSection({ range }: { range: ReportRange }) {
   );
 }
 
-function TopExperiencesSection({ range }: { range: ReportRange }) {
+function TopExperiencesSection({ range }: { range: PerformanceReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'top-experiences', range],
     queryFn: () => api.admin.reports.topExperiences({ ...range, limit: 20 }),
@@ -1183,7 +1184,7 @@ function TopExperiencesSection({ range }: { range: ReportRange }) {
   );
 }
 
-function GrowthSection({ range }: { range: ReportRange }) {
+function GrowthSection({ range }: { range: PerformanceReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'growth', range],
     queryFn: () => api.admin.reports.growth(range),
@@ -1239,7 +1240,7 @@ function GrowthSection({ range }: { range: ReportRange }) {
   );
 }
 
-function PaymentHealthSection({ range }: { range: ReportRange }) {
+function PaymentHealthSection({ range }: { range: PerformanceReportRange }) {
   const query = useQuery({
     queryKey: ['admin', 'reports', 'payment-health', range],
     queryFn: () => api.admin.reports.paymentHealth(range),
@@ -1340,6 +1341,13 @@ function PaymentHealthSection({ range }: { range: ReportRange }) {
 
 const TABS_ID = 'business-reports';
 
+/*
+  Events an admin flagged as platform tests sold real tickets, so the money-owed tab group always
+  counts them. The sales and platform-health reports can leave them out on request, to read how
+  the business is doing. Off by default: the numbers do not change unless somebody chooses.
+*/
+const PERFORMANCE_GROUPS: ReadonlySet<string> = new Set(['Sales', 'Platform health']);
+
 export default function AdminReports() {
   const [tab, setTab] = useState<TabKey>('by-market');
   const [preset, setPreset] = useState<Preset>('30');
@@ -1347,8 +1355,14 @@ export default function AdminReports() {
   const [draftTo, setDraftTo] = useState(TODAY);
   const [range, setRange] = useState<ReportRange>({ from: isoDaysAgo(30), to: TODAY });
 
+  const [leaveOutTests, setLeaveOutTests] = useState(false);
+
   const rangeApplies = tab !== 'settlement';
   const current = TABS.find((t) => t.key === tab)!;
+  const performance = PERFORMANCE_GROUPS.has(current.group);
+  const performanceRange: PerformanceReportRange = leaveOutTests
+    ? { ...range, excludeTestEvents: true }
+    : range;
 
   const choosePreset = (next: Preset) => {
     setPreset(next);
@@ -1394,6 +1408,26 @@ export default function AdminReports() {
           )}
         </div>
 
+        {performance && (
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-brand-ui text-text-secondary">
+              <input
+                type="checkbox"
+                checked={leaveOutTests}
+                onChange={(e) => setLeaveOutTests(e.target.checked)}
+              />
+              Leave out test events
+            </label>
+            {leaveOutTests ? <StatusPill tone="warning">Test events left out</StatusPill> : null}
+          </div>
+        )}
+        {performance && leaveOutTests && (
+          <p className="text-brand-meta text-text-muted">
+            Bookings and money of events marked as platform tests are not in these figures.
+            Settlement, refunds, fees, tax and payouts still count them.
+          </p>
+        )}
+
         {rangeApplies && preset === 'custom' && (
           <Card>
             <form
@@ -1429,16 +1463,16 @@ export default function AdminReports() {
           </Card>
         )}
 
-        {tab === 'by-market' && <ByMarketSection range={range} />}
-        {tab === 'daily-revenue' && <DailyRevenueSection range={range} />}
-        {tab === 'organizer-revenue' && <OrganizerRevenueSection range={range} />}
+        {tab === 'by-market' && <ByMarketSection range={performanceRange} />}
+        {tab === 'daily-revenue' && <DailyRevenueSection range={performanceRange} />}
+        {tab === 'organizer-revenue' && <OrganizerRevenueSection range={performanceRange} />}
         {tab === 'settlement' && <SettlementSection />}
         {tab === 'refunds' && <RefundsSection range={range} />}
         {tab === 'platform-fees' && <PlatformFeesSection range={range} />}
         {tab === 'tax' && <TaxSection range={range} />}
-        {tab === 'top-experiences' && <TopExperiencesSection range={range} />}
-        {tab === 'growth' && <GrowthSection range={range} />}
-        {tab === 'payment-health' && <PaymentHealthSection range={range} />}
+        {tab === 'top-experiences' && <TopExperiencesSection range={performanceRange} />}
+        {tab === 'growth' && <GrowthSection range={performanceRange} />}
+        {tab === 'payment-health' && <PaymentHealthSection range={performanceRange} />}
       </TabPanel>
     </div>
   );

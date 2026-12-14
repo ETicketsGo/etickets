@@ -4362,11 +4362,11 @@ export const api = {
 
     // ─── Business-operations reports (admin-only, read-only) ───
     reports: {
-      dailyRevenue: (params?: ReportRange) =>
+      dailyRevenue: (params?: PerformanceReportRange) =>
         request<DailyRevenueReport>(`/admin/reports/daily-revenue${qs(params ?? {})}`),
-      byMarket: (params?: ReportRange) =>
+      byMarket: (params?: PerformanceReportRange) =>
         request<MarketRevenueReport>(`/admin/reports/by-market${qs(params ?? {})}`),
-      organizerRevenue: (params?: ReportRange & { limit?: number }) =>
+      organizerRevenue: (params?: PerformanceReportRange & { limit?: number }) =>
         request<OrganizerRevenueReport>(`/admin/reports/organizer-revenue${qs(params ?? {})}`),
       settlement: () => request<SettlementReport>('/admin/reports/settlement'),
       refunds: (params?: ReportRange) =>
@@ -4374,22 +4374,25 @@ export const api = {
       platformFees: (params?: ReportRange) =>
         request<PlatformFeesReport>(`/admin/reports/platform-fees${qs(params ?? {})}`),
       tax: (params?: ReportRange) => request<TaxReport>(`/admin/reports/tax${qs(params ?? {})}`),
-      topExperiences: (params?: ReportRange & { limit?: number }) =>
+      topExperiences: (params?: PerformanceReportRange & { limit?: number }) =>
         request<TopExperiencesReport>(`/admin/reports/top-experiences${qs(params ?? {})}`),
-      growth: (params?: ReportRange) =>
+      growth: (params?: PerformanceReportRange) =>
         request<GrowthReport>(`/admin/reports/growth${qs(params ?? {})}`),
-      paymentHealth: (params?: ReportRange) =>
+      paymentHealth: (params?: PerformanceReportRange) =>
         request<PaymentHealthReport>(`/admin/reports/payment-health${qs(params ?? {})}`),
 
       /** Absolute URL for a report's CSV export (bearer auth still required). */
-      csvUrl: (report: ReportCsvName, params?: ReportRange & { limit?: number }) =>
+      csvUrl: (report: ReportCsvName, params?: PerformanceReportRange & { limit?: number }) =>
         `${apiUrl()}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
 
       /**
        * Fetch a report's CSV with the bearer token and trigger a browser download.
        * Used instead of a naked link so the admin-gated endpoint stays authorized.
        */
-      downloadCsv: async (report: ReportCsvName, params?: ReportRange & { limit?: number }) => {
+      downloadCsv: async (
+        report: ReportCsvName,
+        params?: PerformanceReportRange & { limit?: number },
+      ) => {
         const res = await fetch(
           `${apiUrl()}/admin/reports/${report}${qs({ ...(params ?? {}), format: 'csv' })}`,
           { headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {} },
@@ -4400,7 +4403,7 @@ export const api = {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `${report}.csv`;
+        a.download = params?.excludeTestEvents ? `${report}_no-test-events.csv` : `${report}.csv`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -10363,6 +10366,11 @@ export type ReportRange = {
   from?: string;
   to?: string;
 };
+/**
+ * The business performance reports (sales, top experiences, growth, payments) can leave out the
+ * events an admin flagged as platform tests. The money-owed reports never take this.
+ */
+export type PerformanceReportRange = ReportRange & { excludeTestEvents?: boolean };
 /** Reports that support a `?format=csv` export. */
 export type ReportCsvName =
   'daily-revenue' | 'by-market' | 'organizer-revenue' | 'refunds' | 'settlement';
@@ -10435,12 +10443,16 @@ export interface MarketRevenueRow extends ReportSalesFigures {
 }
 
 export interface MarketRevenueReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   markets: MarketRevenueRow[];
 }
 
 export interface DailyRevenueReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   /**
@@ -10467,6 +10479,8 @@ export interface OrganizerRevenueRow extends ReportSalesFigures {
   currency: string;
 }
 export interface OrganizerRevenueReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   organizers: OrganizerRevenueRow[];
@@ -10671,6 +10685,8 @@ export interface TopExperienceRow {
   venueSalesMinor: number;
 }
 export interface TopExperiencesReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   /** What the ranking counts and what it is not (a money report). Shown above the table. */
@@ -10678,6 +10694,8 @@ export interface TopExperiencesReport {
   experiences: TopExperienceRow[];
 }
 export interface GrowthReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   retention: { totalCustomers: number; repeatCustomers: number; rate: number };
@@ -10687,6 +10705,8 @@ export interface GrowthReport {
 }
 
 export interface PaymentHealthReport {
+  /** True when events flagged as platform tests were left out (`excludeTestEvents`). */
+  testEventsLeftOut?: boolean;
   from: string;
   to: string;
   overallSuccessRate: number | null;

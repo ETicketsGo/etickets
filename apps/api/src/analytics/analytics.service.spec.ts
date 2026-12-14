@@ -425,6 +425,19 @@ describe('AnalyticsService.venue', () => {
     expect(r.revenue?.grossMinor).toBe(100000);
   });
 
+  it('counts events and dates without archived events, but money still reads every sale', async () => {
+    const { service, prisma } = makeService();
+    await service.venue(owner, 'v1');
+    expect(prisma.event.count).toHaveBeenCalledWith({
+      where: { venueId: 'v1', status: { not: 'ARCHIVED' } },
+    });
+    expect(prisma.eventSession.count).toHaveBeenCalledWith({
+      where: { event: { venueId: 'v1', status: { not: 'ARCHIVED' } } },
+    });
+    const revenueWhere = (prisma.booking.aggregate as jest.Mock).mock.calls[0][0].where;
+    expect(JSON.stringify(revenueWhere)).not.toContain('ARCHIVED');
+  });
+
   it('withholds revenue from a member who may not see money, and never runs the query', async () => {
     /*
       The organization dashboard already withheld money from check-in staff; this endpoint

@@ -816,8 +816,12 @@ export class AnalyticsService {
     const showFinancials = await this.canViewFinancials(user, venue.organizationId);
 
     const [eventCount, sessionCount, revenue, occupancy] = await Promise.all([
-      this.prisma.event.count({ where: { venueId } }),
-      this.prisma.eventSession.count({ where: { event: { venueId } } }),
+      // Counts of what the venue runs: archived (retired) events are left out. Money and
+      // occupancy below still read every sale, archived or not.
+      this.prisma.event.count({ where: { venueId, status: { not: EventStatus.ARCHIVED } } }),
+      this.prisma.eventSession.count({
+        where: { event: { venueId, status: { not: EventStatus.ARCHIVED } } },
+      }),
       showFinancials ? this.revenue({ event: { venueId } }) : Promise.resolve(null),
       // Reserved dates from their sellable seats, others from ticket stock: as the event page.
       capacityByEvent(this.prisma, Prisma.sql`e."venueId" = ${venueId}`),

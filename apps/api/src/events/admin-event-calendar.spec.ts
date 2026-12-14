@@ -106,7 +106,22 @@ describe('admin calendar: the query', () => {
           lt: new Date('2026-11-01T00:00:00.000Z'),
         },
       },
+      { event: { status: { not: 'ARCHIVED' } } },
     ]);
+  });
+
+  it('leaves archived events out unless the operator picks the Archived status', () => {
+    const all = adminCalendarWhere({ from: '2026-10-01', to: '2026-10-31' }) as {
+      AND: Record<string, unknown>[];
+    };
+    expect(all.AND).toContainEqual({ event: { status: { not: 'ARCHIVED' } } });
+    const archived = adminCalendarWhere({
+      from: '2026-10-01',
+      to: '2026-10-31',
+      status: 'ARCHIVED' as never,
+    }) as { AND: Record<string, unknown>[] };
+    expect(archived.AND).toContainEqual({ event: { status: 'ARCHIVED' } });
+    expect(archived.AND).not.toContainEqual({ event: { status: { not: 'ARCHIVED' } } });
   });
 
   it('puts every filter in AND, so none overwrites another', () => {
