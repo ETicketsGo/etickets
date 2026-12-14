@@ -207,6 +207,7 @@ describe('integration-real-postgres: one sale-eligibility truth', () => {
       {
         forListing: (x: unknown) => x,
         forTicket: async () => 15_000,
+        listingPrice: async () => ({ priceMinor: 15_000, includesFees: false }),
         modeFor: () => 'itemised',
       } as never,
       eligibility,

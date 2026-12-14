@@ -65,6 +65,7 @@
   "pill": {
     "from": "à partir de {price}",
     "fromAllIn": "à partir de {price}, frais inclus",
+    "fromPlusFees": "à partir de {price} + frais",
     "free": "Gratuit",
     "lateNight": "Séance de nuit"
   },

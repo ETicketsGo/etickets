@@ -26,6 +26,7 @@ import {
   useToast,
   venueAddressLine,
   headlinePriceMinor,
+  ticketIncludesFees,
   type BrandStatus,
 } from '@eticketsgo/web-kit';
 import { api, tokenStore } from '@/lib/api';
@@ -161,6 +162,9 @@ export default function TicketDetailPage() {
         : null,
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
       priceDisplayMode: event.priceDisplayMode ?? 'itemised',
+      fromPriceIncludesFees: event.sessions[0]?.ticketTypes[0]
+        ? ticketIncludesFees(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
+        : false,
     });
     setSaved(nowSaved);
     toast.push(nowSaved ? td('savedToWishlist') : td('removedFromWishlist'), 'success');

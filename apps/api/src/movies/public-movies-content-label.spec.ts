@@ -30,6 +30,7 @@ function makeService() {
   } as never;
   return new PublicMoviesService(prisma, cache, {
     forTicket: async (x: unknown) => x,
+    listingPrice: async (x: unknown) => ({ priceMinor: x, includesFees: false }),
     modeFor: () => 'itemised',
   } as never);
 }

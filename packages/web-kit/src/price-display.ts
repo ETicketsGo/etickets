@@ -15,6 +15,29 @@ export function isAllInDisplay(mode: PriceDisplayMode | null | undefined): boole
 }
 
 /**
+ * Whether a listing's "from" price includes every mandatory fee. Only when the market shows
+ * prices all-in AND the API says it worked the all-in figure out: anything else (the quote
+ * failed, an older API) is the face price, which an all-in market must label "+ fees".
+ */
+export function listingIncludesFees(card: {
+  priceDisplayMode?: PriceDisplayMode | null;
+  fromPriceIncludesFees?: boolean | null;
+}): boolean {
+  return isAllInDisplay(card.priceDisplayMode) && card.fromPriceIncludesFees === true;
+}
+
+/**
+ * Whether a listing in an all-in market could only give the face price (FAIL CLOSED, #785):
+ * the storefront then shows it as "$X + fees", never as if it were the total.
+ */
+export function listingNeedsPlusFees(card: {
+  priceDisplayMode?: PriceDisplayMode | null;
+  fromPriceIncludesFees?: boolean | null;
+}): boolean {
+  return isAllInDisplay(card.priceDisplayMode) && card.fromPriceIncludesFees !== true;
+}
+
+/**
  * The headline price of one ticket: its all-in price where the market shows one and the API
  * sent it, else the face price - exactly what was shown before.
  */
@@ -28,8 +51,22 @@ export function headlinePriceMinor(
 }
 
 /**
+ * Whether one ticket's headline price includes every mandatory fee: an all-in market and an
+ * all-in price from the API (or nothing to pay). False in an all-in market when the API could
+ * only give the face price - shown "$X + fees" - and always false in an itemised market.
+ */
+export function ticketIncludesFees(
+  ticket: { priceMinor: number; allInPriceMinor?: number | null },
+  mode: PriceDisplayMode | null | undefined,
+): boolean {
+  if (!isAllInDisplay(mode)) return false;
+  return ticket.priceMinor <= 0 || typeof ticket.allInPriceMinor === 'number';
+}
+
+/**
  * A face price as the seat map should draw it: its all-in price from the layout's table in an
- * all-in market, the face price otherwise (or when the table has no entry for it).
+ * all-in market, the face price in an itemised one. NULL in an all-in market when the table
+ * has no entry for it (the API could not work it out): the map then says "$X + fees".
  */
 export function seatMapPriceMinor(
   faceMinor: number,
@@ -40,10 +77,11 @@ export function seatMapPriceMinor(
       }
     | null
     | undefined,
-): number {
+): number | null {
   if (!layout || !isAllInDisplay(layout.priceDisplayMode)) return faceMinor;
+  if (faceMinor <= 0) return faceMinor;
   const allIn = layout.allInPriceMinorByPrice?.[String(faceMinor)];
-  return typeof allIn === 'number' ? allIn : faceMinor;
+  return typeof allIn === 'number' ? allIn : null;
 }
 
 /**
@@ -66,7 +104,7 @@ export function allInFeesMinor(ticket: {
  * face subtotal would be lower than the checkout charges, so it is the sum of the tickets'
  * all-in prices (each the one-ticket checkout total; a bigger order never pays more each), and
  * `null` - no figure at all - while the cart holds add-ons or bundles, which have no all-in
- * price. The quote, when it comes, replaces this.
+ * price, or a ticket the API could not give an all-in price for. The quote, when it comes, replaces this.
  */
 export function preQuoteTotalMinor(input: {
   mode: PriceDisplayMode | null | undefined;
@@ -79,5 +117,9 @@ export function preQuoteTotalMinor(input: {
     return input.tickets.reduce((sum, t) => sum + t.priceMinor * t.quantity, 0) + extras;
   }
   if (extras > 0) return null;
+  // A paid ticket with no all-in price (the API failed closed): no honest total before the quote.
+  if (input.tickets.some((t) => t.priceMinor > 0 && typeof t.allInPriceMinor !== 'number')) {
+    return null;
+  }
   return input.tickets.reduce((sum, t) => sum + headlinePriceMinor(t, input.mode) * t.quantity, 0);
 }

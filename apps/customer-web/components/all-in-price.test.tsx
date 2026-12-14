@@ -54,7 +54,14 @@ function html(node: ReactElement): string {
 describe('listing card price', () => {
   it('a US card leads with the all-in price and says it includes fees', () => {
     const el = render(
-      <FromPrice event={{ fromPriceMinor: 2_703, currency: 'USD', priceDisplayMode: 'all_in' }} />,
+      <FromPrice
+        event={{
+          fromPriceMinor: 2_703,
+          currency: 'USD',
+          priceDisplayMode: 'all_in',
+          fromPriceIncludesFees: true,
+        }}
+      />,
     );
     expect(el.textContent).toBe('From $27.03 incl. fees');
     expect(el.querySelector('[data-testid="price-incl-fees"]')).not.toBeNull();
@@ -73,6 +80,37 @@ describe('listing card price', () => {
     );
   });
 
+  it('a US card the API could not price all-in shows the face price + fees (fail closed)', () => {
+    for (const fromPriceIncludesFees of [false, undefined]) {
+      const el = render(
+        <FromPrice
+          event={{
+            fromPriceMinor: 2_500,
+            currency: 'USD',
+            priceDisplayMode: 'all_in',
+            fromPriceIncludesFees,
+          }}
+        />,
+      );
+      expect(el.textContent).toBe('From $25.00 + fees');
+      expect(el.querySelector('[data-testid="price-plus-fees"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="price-incl-fees"]')).toBeNull();
+      act(() => root?.unmount());
+    }
+    const fr = render(
+      <FromPrice
+        event={{
+          fromPriceMinor: 2_500,
+          currency: 'USD',
+          priceDisplayMode: 'all_in',
+          fromPriceIncludesFees: false,
+        }}
+      />,
+      'fr-CA',
+    );
+    expect(fr.textContent).toContain('+ frais');
+  });
+
   it('a free US event still just says Free', () => {
     const el = render(
       <FromPrice event={{ fromPriceMinor: 0, currency: 'USD', priceDisplayMode: 'all_in' }} />,
@@ -82,7 +120,14 @@ describe('listing card price', () => {
 
   it('French (Quebec) says the fees are included too', () => {
     const el = render(
-      <FromPrice event={{ fromPriceMinor: 2_703, currency: 'USD', priceDisplayMode: 'all_in' }} />,
+      <FromPrice
+        event={{
+          fromPriceMinor: 2_703,
+          currency: 'USD',
+          priceDisplayMode: 'all_in',
+          fromPriceIncludesFees: true,
+        }}
+      />,
       'fr-CA',
     );
     expect(el.textContent).toContain('frais inclus');

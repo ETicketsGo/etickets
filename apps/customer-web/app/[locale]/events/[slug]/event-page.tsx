@@ -30,6 +30,7 @@ import {
   headlinePriceMinor,
   isAllInDisplay,
   preQuoteTotalMinor,
+  ticketIncludesFees,
 } from '@eticketsgo/web-kit';
 import { api, ApiRequestError } from '@/lib/api';
 import { useFormat } from '@/lib/format';
@@ -404,6 +405,9 @@ export function EventDetailPage() {
         : null,
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
       priceDisplayMode: event.priceDisplayMode ?? 'itemised',
+      fromPriceIncludesFees: event.sessions[0]?.ticketTypes[0]
+        ? ticketIncludesFees(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
+        : false,
       imagePath: event.imagePath ?? null,
       imageVariants: event.imageVariants ?? null,
     });
@@ -671,6 +675,17 @@ export function EventDetailPage() {
   const allIn = isAllInDisplay(event.priceDisplayMode) && !event.isFree;
   const headline = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
     headlinePriceMinor(t, allIn ? event.priceDisplayMode : 'itemised');
+  /** Whether the API gave no all-in price for this ticket: shown "$X + fees" (fail closed). */
+  const lacksAllIn = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
+    allIn && !ticketIncludesFees(t, event.priceDisplayMode);
+  /** One ticket's price as shown: all-in, or - failing closed - "$25.00 + fees". */
+  const ticketPrice = (
+    t: { priceMinor: number; allInPriceMinor?: number | null; currency: string },
+    digits?: number,
+  ) => {
+    const price = money(headline(t), t.currency, undefined, digits);
+    return lacksAllIn(t) ? sf('event.plusFees', { price }) : price;
+  };
   /** "$25.00 ticket + $2.03 fees" under a US ticket's all-in price; nothing elsewhere. */
   const allInBreakdown = (t: {
     priceMinor: number;
@@ -711,11 +726,7 @@ export function EventDetailPage() {
     const price = money(minor, currency, undefined, cardFractionDigits);
     return allIn && minor > 0 ? sf('event.plusFees', { price }) : price;
   };
-  const fromText = event.isFree
-    ? tx('state.free')
-    : cheapest
-      ? money(headline(cheapest), cheapest.currency)
-      : null;
+  const fromText = event.isFree ? tx('state.free') : cheapest ? ticketPrice(cheapest) : null;
   // Dates still on sale: to come, or running for an event that sells while it runs.
   const futureSessions = event.sessions.filter((s) => sessionOnSale(s));
   const supportEmail = publishedDetail(BUSINESS_DETAILS.supportEmail);
@@ -737,9 +748,7 @@ export function EventDetailPage() {
       return {
         id: t.id,
         name: t.name,
-        price: event.isFree
-          ? tx('state.free')
-          : money(headline(t), t.currency, undefined, cardFractionDigits),
+        price: event.isFree ? tx('state.free') : ticketPrice(t, cardFractionDigits),
         meta: (
           <>
             <TicketAvailability
@@ -890,14 +899,19 @@ export function EventDetailPage() {
                 {event.isFree ? (
                   <span className="text-brand-figure-sm text-brand-ink">{fromText}</span>
                 ) : (
-                  sf.rich(allIn ? 'event.fromPriceAllIn' : 'event.fromPrice', {
-                    price: fromText,
-                    strong: (chunks) => (
-                      <span className="text-brand-figure-sm tabular-nums text-brand-ink">
-                        {chunks}
-                      </span>
-                    ),
-                  })
+                  sf.rich(
+                    allIn && cheapest && !lacksAllIn(cheapest)
+                      ? 'event.fromPriceAllIn'
+                      : 'event.fromPrice',
+                    {
+                      price: fromText,
+                      strong: (chunks) => (
+                        <span className="text-brand-figure-sm tabular-nums text-brand-ink">
+                          {chunks}
+                        </span>
+                      ),
+                    },
+                  )
                 )}
               </p>
             ) : null}
@@ -1607,12 +1621,7 @@ export function EventDetailPage() {
                               .map((t) => ({
                                 id: t.id,
                                 name: t.name,
-                                price: money(
-                                  headline(t),
-                                  t.currency,
-                                  undefined,
-                                  cardFractionDigits,
-                                ),
+                                price: ticketPrice(t, cardFractionDigits),
                                 meta: (
                                   <>
                                     <TicketAvailability

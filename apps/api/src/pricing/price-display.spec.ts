@@ -2,6 +2,17 @@ import { FeeMode } from '@eticketsgo/shared-types';
 import { AdvertisedPriceService } from './advertised-price.service';
 import { DEFAULT_FEE_TIERS } from './fee-calculator';
 import { advertisedPriceMinor, parsePriceDisplayMode } from './price-display';
+import { invalidateAdvertisedPrices } from './advertised-price-cache';
+
+// The all-in inputs are cached for up to 30 s per process; every test starts cold.
+beforeEach(() => invalidateAdvertisedPrices());
+
+/** The reads an all-in card's quote makes: fee bands, tax rules, regulated-cinema check. */
+const db = (rules: unknown[] = [], findMany = jest.fn().mockResolvedValue(rules)) => ({
+  feeRule: { findMany },
+  taxRule: { findMany: jest.fn().mockResolvedValue([]) },
+  cinemaPricingPolicy: { count: jest.fn().mockResolvedValue(0) },
+});
 
 /**
  * What a LISTING advertises.
@@ -14,7 +25,7 @@ import { advertisedPriceMinor, parsePriceDisplayMode } from './price-display';
 
 const svc = (mode?: string, rules: unknown[] = []) =>
   new AdvertisedPriceService(
-    { feeRule: { findMany: jest.fn().mockResolvedValue(rules) } } as never,
+    db(rules) as never,
     { get: (key: string) => (key === 'PRICE_DISPLAY_MODE' ? mode : undefined) } as never,
   );
 
@@ -102,18 +113,23 @@ describe('AdvertisedPriceService', () => {
     expect(await service.forTicket(100_000, FeeMode.CUSTOMER_PAYS, 'INR')).toBe(107_100);
   });
 
-  it('reads the live fee rules for every all-in card, and none in an itemised market', async () => {
-    // A cached band went on advertising an old, lower fee after an administrator raised it
-    // (#785 review). The read is small and only happens where prices are shown all-in.
+  it('reads the fee rules once per cache window, none in an itemised market, and again once cleared', async () => {
+    // A listing of many cards costs one read of the bands, not one per card (#785 review). An
+    // administrator's change clears the cache, so a raised fee is advertised at once.
     const findMany = jest.fn().mockResolvedValue([]);
     const service = new AdvertisedPriceService(
-      { feeRule: { findMany } } as never,
+      db([], findMany) as never,
       { get: () => undefined } as never,
     );
     for (let i = 0; i < 3; i++) await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR');
     expect(findMany).not.toHaveBeenCalled();
-    for (let i = 0; i < 3; i++) await service.forTicket(5_000, FeeMode.CUSTOMER_PAYS, 'USD');
-    expect(findMany).toHaveBeenCalledTimes(3);
+    for (const price of [5_000, 6_000, 7_000]) {
+      await service.forTicket(price, FeeMode.CUSTOMER_PAYS, 'USD');
+    }
+    expect(findMany).toHaveBeenCalledTimes(1);
+    invalidateAdvertisedPrices();
+    await service.forTicket(5_000, FeeMode.CUSTOMER_PAYS, 'USD');
+    expect(findMany).toHaveBeenCalledTimes(2);
   });
 
   it('quotes the bands of the venue, not every band in the currency', async () => {

@@ -4579,6 +4579,11 @@ export interface PublicEventCard {
    * older API or a saved card, which reads as 'itemised'.
    */
   priceDisplayMode?: PriceDisplayMode;
+  /**
+   * True only when `fromPriceMinor` includes every mandatory fee. In an all-in market, anything
+   * else means the API could only give the face price: show it as "$X + fees" (#785).
+   */
+  fromPriceIncludesFees?: boolean;
   /** The organizer's image, as a path for `apiAssetUrl`. Absent on saved cards from before. */
   imagePath?: string | null;
   /** The cover's copies; see `eventImageSource`. Absent on saved cards from before. */
@@ -6303,6 +6308,8 @@ export interface PublicShowRow {
   fromPriceMinor: number | null;
   /** 'all_in' when `fromPriceMinor` includes every mandatory fee (#785). Absent: 'itemised'. */
   priceDisplayMode?: PriceDisplayMode;
+  /** As on an event card: false in an all-in market means a face price, shown "+ fees". */
+  fromPriceIncludesFees?: boolean;
   seatingType: 'RESERVED' | 'GENERAL_ADMISSION';
   availability: ShowAvailability;
   /** Null for general admission, which has no seat rows. */

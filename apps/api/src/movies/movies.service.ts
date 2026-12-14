@@ -24,6 +24,7 @@ import { showTimezone } from '../spaces/space-owner';
 import type { RequestUser } from '../common/decorators';
 import { contentLabelFor, contentLabelPolicy, demoFirst } from '../common/content-label';
 import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
+import { ticketTaxCategory } from '../bookings/sale-tax-place';
 
 const ORGANIZER_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -127,6 +128,8 @@ export interface PublicShowDto {
   fromPriceMinor: number | null;
   /** 'all_in' when `fromPriceMinor` includes every mandatory fee (a US show, issue #785). */
   priceDisplayMode: PriceDisplayMode;
+  /** True only when `fromPriceMinor` includes every mandatory fee (#785). */
+  fromPriceIncludesFees: boolean;
   seatingType: SeatingType;
   availability: ShowAvailability;
   seatsAvailable: number | null;
@@ -677,13 +680,13 @@ export class PublicMoviesService {
       stays synchronous, and so a listing of thirty showtimes does not become thirty
       sequential awaits.
     */
-    const advertisedBySession = new Map<string, number | null>(
+    const advertisedBySession = new Map(
       await Promise.all(
         sessions.map(
           async (session) =>
             [
               session.id,
-              await this.advertised.forTicket(
+              await this.advertised.listingPrice(
                 session.ticketTypes[0]?.priceMinor ?? null,
                 session.event.feeMode as FeeMode,
                 session.ticketTypes[0]?.currency ?? 'INR',
@@ -692,6 +695,11 @@ export class PublicMoviesService {
                   region: session.event.venue.region,
                 },
                 { eventId: session.event.id, organizationId: session.event.organizationId },
+                {
+                  taxCategory: session.ticketTypes[0]
+                    ? ticketTaxCategory(session.ticketTypes[0], session.event)
+                    : null,
+                },
               ),
             ] as const,
         ),
@@ -756,7 +764,9 @@ export class PublicMoviesService {
         format: session.screen?.screenType ?? null,
         language: movie.language,
         currency: cheapest?.currency ?? 'INR',
-        fromPriceMinor: advertisedBySession.get(session.id) ?? null,
+        fromPriceMinor: advertisedBySession.get(session.id)?.priceMinor ?? null,
+        // False in an all-in market means the all-in figure could not be worked out (#785).
+        fromPriceIncludesFees: advertisedBySession.get(session.id)?.includesFees ?? false,
         priceDisplayMode: this.advertised.modeFor(
           cheapest?.currency ?? 'INR',
           session.event.venue.country,

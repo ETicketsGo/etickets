@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { FeeMode } from '@eticketsgo/shared-types';
 import { AdvertisedPriceService } from './advertised-price.service';
 import type { ProcessingFeeRate } from './fee-calculator';
@@ -8,8 +9,11 @@ import {
 } from './price-display';
 import { providerRateOf } from './processing-fee-settings.service';
 import { PricingService } from './pricing.service';
-import type { FeePolicyRow } from './fee-policy';
+import { selectFeePolicy, type FeePolicyRow } from './fee-policy';
 import { POLICY_END_MARGIN_MS, POLICY_ORDER_MARGIN } from './advertised-price.service';
+import { invalidateAdvertisedPrices } from './advertised-price-cache';
+import { ManualTaxProvider } from '../tax/providers/manual-tax.provider';
+import { taxAdmissionLines } from '../bookings/sale-tax-place';
 
 /**
  * US all-in ticket pricing (issue #785, FTC 16 CFR Part 464).
@@ -56,37 +60,60 @@ const USD_SEEDED_FLAT_RULES = [
   { minMinor: 5_000, maxMinor: null, feeMinor: 199, country: 'United States', region: '*' },
 ];
 
-/** US sales tax of 8.625%, ADDED on tickets and fees (exclusive), as a US state levies it. */
-function salesTax(rateBps: number) {
-  return {
-    quote: jest.fn(async (req: { netSubtotalMinor: number; customerFeeMinor: number }) => {
-      if (rateBps === 0) return { taxLines: [], taxMinor: 0, taxAddedMinor: 0 };
-      const baseMinor = req.netSubtotalMinor + req.customerFeeMinor;
-      const amountMinor = Math.round((baseMinor * rateBps) / 10_000);
-      return {
-        taxLines: [
-          {
-            label: 'Sales tax',
-            rateBasisPoints: rateBps,
-            baseMinor,
-            amountMinor,
-            basis: 'TICKETS_AND_FEES',
-            inclusive: false,
-          },
-        ],
-        taxMinor: amountMinor,
-        taxAddedMinor: amountMinor,
-      };
-    }),
-  };
-}
+/** An ungrouped US sales tax ADDED on tickets and fees (exclusive), as a US state levies it. */
+const salesTaxRule = (rateBasisPoints: number) => ({
+  id: 'tax-us',
+  label: 'Sales tax',
+  rateBasisPoints,
+  appliesTo: 'TICKETS_AND_FEES',
+  country: '*',
+  region: '*',
+  currency: 'USD',
+  priority: 10,
+  active: true,
+  effectiveFrom: null,
+  effectiveTo: null,
+  taxGroup: '',
+  category: '*',
+  minUnitMinor: null,
+  maxUnitMinor: null,
+  inclusive: false,
+  split: 'NONE',
+});
+
+/**
+ * Admission tax that depends on WHAT the ticket is (a grouped, per-category rule): a concert
+ * and a sports fixture are taxed differently, and a ticket with no category is refused.
+ */
+const admissionTaxRules = [
+  {
+    ...salesTaxRule(1_000),
+    id: 'tax-concert',
+    taxGroup: 'ADMISSION',
+    category: 'CONCERT',
+    appliesTo: 'TICKETS',
+  },
+  {
+    ...salesTaxRule(400),
+    id: 'tax-sports',
+    taxGroup: 'ADMISSION',
+    category: 'SPORTS',
+    appliesTo: 'TICKETS',
+  },
+];
 
 function harness(
   rate: ProcessingFeeRate,
   env: Record<string, string | undefined> = {},
   usdRules: unknown[] = USD_RULES,
-  opts: { taxBps?: number; policy?: FeePolicyRow | null; withPricing?: boolean } = {},
+  opts: {
+    taxRules?: unknown[];
+    policy?: FeePolicyRow | null;
+    cinemaPolicies?: number;
+  } = {},
 ) {
+  // A harness is a new state of the database: start from a cold advertised-price cache.
+  invalidateAdvertisedPrices();
   let rules = usdRules;
   const prisma = {
     feeRule: {
@@ -94,11 +121,22 @@ function harness(
         where.currency === 'USD' ? rules : [],
       ),
     },
+    taxRule: { findMany: jest.fn(async () => opts.taxRules ?? []) },
+    cinemaPricingPolicy: { count: jest.fn(async () => opts.cinemaPolicies ?? 0) },
   };
-  const fees = { rateFor: async () => rate, cachedRateFor: async () => rate };
-  const tax = salesTax(opts.taxBps ?? 0);
+  const fees = { rateFor: jest.fn(async () => rate), cachedRateFor: async () => rate };
+  // The checkout rates tax with the manual provider over the same rows the card reads.
+  const tax = new ManualTaxProvider(prisma as never);
+  const policies = opts.policy ? [opts.policy] : [];
   const resolver =
-    opts.policy === undefined ? undefined : { resolve: jest.fn(async () => opts.policy ?? null) };
+    opts.policy === undefined
+      ? undefined
+      : {
+          allActive: jest.fn(async () => policies),
+          resolve: jest.fn(async (currency: string, ctx: Parameters<typeof selectFeePolicy>[2]) =>
+            selectFeePolicy(policies, currency, ctx),
+          ),
+        };
   const config = configOf(env);
   const pricing = new PricingService(
     prisma as never,
@@ -112,12 +150,11 @@ function harness(
     config as never,
     resolver as never,
     fees as never,
-    opts.withPricing === false ? undefined : pricing,
   );
   const setRules = (next: unknown[]) => {
     rules = next;
   };
-  return { advertised, pricing, prisma, setRules };
+  return { advertised, pricing, prisma, fees, setRules };
 }
 
 const US_PLACE = { country: 'US', region: 'CA' };
@@ -329,26 +366,28 @@ describe('the display mode changes no charged amount', () => {
 describe('review fixes: the card is never below the checkout', () => {
   const seller = { eventId: 'ev1', organizationId: 'org1' };
 
-  it('a fee band raised at runtime shows on the next card (no stale band cache)', async () => {
-    for (const withPricing of [true, false]) {
-      const { advertised, pricing, setRules } = harness(FLAT_2, {}, USD_RULES, { withPricing });
-      const before = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE);
-      setRules([{ ...USD_RULES[0], feeMinor: 400 }]);
-      const after = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE);
-      expect(after).toBeGreaterThan(before!);
-      expect(after).toBe(await checkoutTotal(pricing, 2_500, 1));
-    }
+  it('a fee band raised by an administrator shows on the next card (the write clears the cache)', async () => {
+    const { advertised, pricing, setRules } = harness(FLAT_2);
+    const before = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE);
+    setRules([{ ...USD_RULES[0], feeMinor: 400 }]);
+    // What every fee-rule, schedule, rate, policy and tax-rule writer calls after its write.
+    invalidateAdvertisedPrices();
+    const after = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE);
+    expect(after).toBeGreaterThan(before!);
+    expect(after).toBe(await checkoutTotal(pricing, 2_500, 1));
   });
 
   it.each([
     ['FLAT 2.9% + 30c', FLAT_29_30],
     ['COST_RECOVERY', COST_RECOVERY],
   ] as [string, ProcessingFeeRate][])(
-    '%s with 8.625%% added sales tax: card == checkout total less that tax',
+    '%s with 8.63%% added sales tax: card == checkout total less that tax',
     async (_n, rate) => {
       // Cost recovery grosses the processing fee up on the total INCLUDING added tax, so a card
       // worked out without tax quoted a smaller fee than the checkout charged.
-      const { advertised, pricing } = harness(rate, {}, USD_RULES, { taxBps: 862.5 as never });
+      const { advertised, pricing } = harness(rate, {}, USD_RULES, {
+        taxRules: [salesTaxRule(863)],
+      });
       for (const price of [1_000, 2_500, 12_000]) {
         const card = (await advertised.forTicket(price, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE))!;
         const q = await pricing.quote(price, FeeMode.CUSTOMER_PAYS, 0, 'USD', US_PLACE, [
@@ -410,5 +449,147 @@ describe('review fixes: the card is never below the checkout', () => {
       { context: { ...seller, at: new Date() } },
     );
     expect(card).toBe(q.totalMinor);
+  });
+});
+
+describe('round 3: the card quotes what the ticket IS, and fails closed', () => {
+  const seller = { eventId: 'ev-us', organizationId: 'org-us' };
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => warn.mockRestore());
+
+  it.each([
+    ['FLAT 2.9% + 30c', FLAT_29_30],
+    ['COST_RECOVERY', COST_RECOVERY],
+  ] as [string, ProcessingFeeRate][])(
+    "%s: a per-category admission tax - each category's card == its checkout less added tax",
+    async (_n, rate) => {
+      const { advertised, pricing } = harness(rate, {}, USD_RULES, {
+        taxRules: admissionTaxRules,
+      });
+      const cards: Record<string, number> = {};
+      for (const category of ['CONCERT', 'SPORTS']) {
+        const card = await advertised.listingPrice(
+          2_500,
+          FeeMode.CUSTOMER_PAYS,
+          'USD',
+          US_PLACE,
+          seller,
+          { taxCategory: category },
+        );
+        // The checkout's own admission lines, built the way BookingsService builds them.
+        const q = await pricing.quote(
+          2_500,
+          FeeMode.CUSTOMER_PAYS,
+          0,
+          'USD',
+          US_PLACE,
+          taxAdmissionLines([{ unitPriceMinor: 2_500, quantity: 1, taxCategory: category }]),
+        );
+        expect(q.taxMinor).toBeGreaterThan(0);
+        expect(card).toEqual({ priceMinor: q.totalMinor - q.taxMinor, includesFees: true });
+        cards[category] = card.priceMinor!;
+      }
+      if (rate === COST_RECOVERY) {
+        // The gross-up covers the tax too, so the category moves the card - which is why it
+        // must be the ticket's own category, not none.
+        expect(cards.CONCERT).toBeGreaterThan(cards.SPORTS);
+      }
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a ticket the tax rules cannot rate shows its face price + fees, and the warning names the event', async () => {
+    const { advertised } = harness(FLAT_2, {}, USD_RULES, { taxRules: admissionTaxRules });
+    // No category: the checkout refuses this sale (TAX_CLASSIFICATION_MISSING).
+    const card = await advertised.listingPrice(
+      2_500,
+      FeeMode.CUSTOMER_PAYS,
+      'USD',
+      US_PLACE,
+      seller,
+    );
+    expect(card).toEqual({ priceMinor: 2_500, includesFees: false });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ev-us'));
+  });
+
+  it('any failure inside the quote (a database error) fails closed, and is not remembered', async () => {
+    const { advertised, prisma } = harness(FLAT_2);
+    prisma.feeRule.findMany.mockRejectedValueOnce(new Error('connection reset'));
+    await expect(
+      advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+    ).resolves.toEqual({ priceMinor: 2_500, includesFees: false });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ev-us'));
+    // The next card asks again and gets the honest figure.
+    await expect(
+      advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+    ).resolves.toEqual({ priceMinor: 2_703, includesFees: true });
+  });
+
+  it('a failing processing-rate or fee-policy read fails closed too (nothing outside the guard)', async () => {
+    const a = harness(FLAT_2);
+    a.fees.rateFor.mockRejectedValueOnce(new Error('rate read failed'));
+    expect(
+      await a.advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+    ).toEqual({ priceMinor: 2_500, includesFees: false });
+    const b = harness(FLAT_2, {}, USD_RULES, { policy: null });
+    (
+      b.advertised as unknown as { feePolicies: { allActive: jest.Mock } }
+    ).feePolicies.allActive.mockRejectedValueOnce(new Error('policy read failed'));
+    expect(
+      await b.advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+    ).toEqual({ priceMinor: 2_500, includesFees: false });
+  });
+
+  it('an external tax provider is never called from a card: the card says + fees', async () => {
+    const { advertised, prisma } = harness(COST_RECOVERY, { TAX_PROVIDER: 'external' });
+    expect(
+      await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+    ).toEqual({ priceMinor: 2_500, includesFees: false });
+    expect(prisma.taxRule.findMany).not.toHaveBeenCalled();
+  });
+
+  it('an active cinema pricing policy in the market degrades the card (its effect is not modelled)', async () => {
+    const { advertised, prisma } = harness(FLAT_2, {}, USD_RULES, { cinemaPolicies: 1 });
+    expect(
+      await advertised.listingPrice(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+    ).toEqual({ priceMinor: 2_500, includesFees: false });
+    expect(prisma.cinemaPricingPolicy.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ status: 'ACTIVE', currency: { in: ['USD', '*'] } }),
+    });
+  });
+
+  it('India never quotes, never reads, and is never marked + fees', async () => {
+    const { advertised, prisma } = harness(FLAT_2);
+    expect(
+      await advertised.listingPrice(49_900, FeeMode.CUSTOMER_PAYS, 'INR', { country: 'India' }),
+    ).toEqual({ priceMinor: 49_900, includesFees: false });
+    expect(prisma.feeRule.findMany).not.toHaveBeenCalled();
+    expect(prisma.cinemaPricingPolicy.count).not.toHaveBeenCalled();
+  });
+
+  it('many cards cost one read of each input; the same ticket is quoted once', async () => {
+    const { advertised, prisma, fees } = harness(FLAT_2, {}, USD_RULES, { policy: null });
+    const resolver = (advertised as unknown as { feePolicies: { allActive: jest.Mock } })
+      .feePolicies;
+    await Promise.all(
+      Array.from({ length: 24 }, (_, i) =>
+        advertised.listingPrice(
+          1_000 + i * 100,
+          FeeMode.CUSTOMER_PAYS,
+          'USD',
+          US_PLACE,
+          { eventId: `ev${i}`, organizationId: 'org' },
+          { taxCategory: null },
+        ),
+      ),
+    );
+    expect(prisma.feeRule.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.taxRule.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.cinemaPricingPolicy.count).toHaveBeenCalledTimes(1);
+    expect(fees.rateFor).toHaveBeenCalledTimes(1);
+    expect(resolver.allActive).toHaveBeenCalledTimes(1);
   });
 });

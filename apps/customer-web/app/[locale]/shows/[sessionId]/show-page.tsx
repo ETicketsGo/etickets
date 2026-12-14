@@ -618,21 +618,32 @@ export function SeatSelectionPage() {
   /*
     Before the quote arrives (or if it fails), a US show must not show the face subtotal as the
     total: it is lower than the checkout will charge. The seats' all-in prices are summed
-    instead - each the one-ticket checkout total, which a bigger order never exceeds (#785).
+    instead - each the one-ticket checkout total, which a bigger order never exceeds (#785). If
+    any seat has no all-in price (the API failed closed) there is no honest total yet: null,
+    and the pay bar shows the seats' price "+ fees" until the quote arrives.
   */
-  const fallbackTotal =
-    preQuoteTotalMinor({
-      mode: layout?.priceDisplayMode,
-      tickets: Array.from(grouped.entries()).map(([catId, entry]) => {
-        const face = categoriesById.get(catId)?.priceMinor ?? 0;
-        return {
-          priceMinor: face,
-          allInPriceMinor: seatMapPriceMinor(face, layout),
-          quantity: entry.seatIds.length,
-        };
-      }),
-    }) ?? total;
+  const preQuoteTotal = preQuoteTotalMinor({
+    mode: layout?.priceDisplayMode,
+    tickets: Array.from(grouped.entries()).map(([catId, entry]) => {
+      const face = categoriesById.get(catId)?.priceMinor ?? 0;
+      return {
+        priceMinor: face,
+        allInPriceMinor: seatMapPriceMinor(face, layout),
+        quantity: entry.seatIds.length,
+      };
+    }),
+  });
+  const fallbackTotal = isAllInDisplay(layout?.priceDisplayMode)
+    ? preQuoteTotal
+    : (preQuoteTotal ?? total);
   const payableMinor = quote?.totalMinor ?? fallbackTotal;
+  /** A face price as the map draws it: all-in, or - with no all-in figure - "$25.00 + fees". */
+  const seatPrice = (minor: number, source: Parameters<typeof seatMapPriceMinor>[1]) => {
+    const shown = seatMapPriceMinor(minor, source);
+    return shown === null
+      ? sf('event.plusFees', { price: money(minor, currency) })
+      : money(shown, currency);
+  };
   /*
     One decision about decimals for the basket, the breakdown and the pay bar, so the seats'
     line and the breakdown print one figure one way: "Rs 500.00" above "Rs 500.00", never
@@ -644,7 +655,7 @@ export function SeatSelectionPage() {
         ([catId, entry]) => (categoriesById.get(catId)?.priceMinor ?? 0) * entry.seatIds.length,
       ),
       total,
-      fallbackTotal,
+      ...(fallbackTotal === null ? [] : [fallbackTotal]),
       ...(quote
         ? [
             quote.subtotalMinor,
@@ -778,7 +789,7 @@ export function SeatSelectionPage() {
               sections={layout.sections}
               landmarks={layout.landmarks}
               onSelect={chooseSection}
-              formatPrice={(minor) => money(seatMapPriceMinor(minor, layout), currency)}
+              formatPrice={(minor) => seatPrice(minor, layout)}
               pendingSectionId={isFetching ? sectionId : null}
             />
           </div>
@@ -921,7 +932,7 @@ export function SeatSelectionPage() {
                   selected={selectedSet}
                   stranded={stranded}
                   onTap={tap}
-                  formatMinor={(minor) => money(seatMapPriceMinor(minor, layout), currency)}
+                  formatMinor={(minor) => seatPrice(minor, layout)}
                   seatStatusLabel={seatStatusLabel}
                   kindLabel={(kind) => (SEAT_KIND_KEY[kind] ? s(SEAT_KIND_KEY[kind]) : null)}
                 />
@@ -949,7 +960,7 @@ export function SeatSelectionPage() {
                 sections={venue.sections}
                 landmarks={venue.landmarks}
                 onSelect={chooseSection}
-                formatPrice={(minor) => money(seatMapPriceMinor(minor, venue), currency)}
+                formatPrice={(minor) => seatPrice(minor, venue)}
                 activeSectionId={sectionId}
                 pendingSectionId={isFetching ? sectionId : null}
                 listWhenNarrow={false}
@@ -1186,7 +1197,11 @@ export function SeatSelectionPage() {
         <BookingBar
           count={selected.length}
           seats={selectedLabels.join(', ')}
-          amount={money(payableMinor, currency, undefined, basketDigits)}
+          amount={
+            payableMinor === null
+              ? sf('event.plusFees', { price: money(total, currency, undefined, basketDigits) })
+              : money(payableMinor, currency, undefined, basketDigits)
+          }
           pending={book.isPending}
           disabled={payDisabled}
           onPay={startBooking}

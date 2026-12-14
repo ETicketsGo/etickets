@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import { MARKETS } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
@@ -392,6 +393,7 @@ export class ProcessingFeesService {
       };
       await this.audit.recordInTransaction(tx, entry);
     });
+    invalidateAdvertisedPrices();
     if (entry) this.audit.afterCommit(entry);
     // This process's listing cache forgets at once; other processes within a minute. Checkout
     // never caches the rate.

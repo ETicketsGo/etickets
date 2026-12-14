@@ -17,6 +17,7 @@ import type {
 } from './recommendation-strategy.interface';
 import { PUBLIC_ORGANIZER } from '../../organizations/public-organizer';
 import { sessionMayBeOnSaleWhere } from '../../events/sales-window';
+import { ticketTaxCategory } from '../../bookings/sale-tax-place';
 
 /**
  * Shared read helpers for recommendation strategies. All reads are scoped to
@@ -112,7 +113,19 @@ export async function fetchEventCards(
   return Promise.all(
     events.map(async (e) => {
       const currency = e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR';
-      const base = e.sessions[0]?.ticketTypes[0]?.priceMinor ?? null;
+      const ticket = e.sessions[0]?.ticketTypes[0] ?? null;
+      const base = ticket?.priceMinor ?? null;
+      // Fails closed to the face price with includesFees false; never throws (#785).
+      const price = advertised
+        ? await advertised.listingPrice(
+            base,
+            e.feeMode as FeeMode,
+            currency,
+            { country: e.venue.country, region: e.venue.region },
+            { eventId: e.id, organizationId: e.organizationId },
+            { taxCategory: ticket ? ticketTaxCategory(ticket, e) : null },
+          )
+        : { priceMinor: base, includesFees: false };
       return {
         id: e.id,
         contentLabel: contentLabelFor(e.organizationId),
@@ -127,15 +140,8 @@ export async function fetchEventCards(
         imagePath: coverImagePath(e.id, e.images),
         imageVariants: coverImageVariants(e.id, e.images),
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
-        fromPriceMinor: advertised
-          ? await advertised.forTicket(
-              base,
-              e.feeMode as FeeMode,
-              currency,
-              { country: e.venue.country, region: e.venue.region },
-              { eventId: e.id, organizationId: e.organizationId },
-            )
-          : base,
+        fromPriceMinor: price.priceMinor,
+        fromPriceIncludesFees: price.includesFees,
         currency,
         // As on the browse listing: whether that price includes every mandatory fee (#785).
         priceDisplayMode: advertised

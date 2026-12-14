@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import type { Prisma } from '@prisma/client';
 import { marketFor, regionFor } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -491,6 +492,8 @@ export class CinemaPricingPoliciesService {
       where: { id },
       data: { status: 'ACTIVE' },
     });
+    // Listings stop quoting all-in prices in this market at once (advertised-price.service).
+    invalidateAdvertisedPrices();
     await this.audit.record({
       actorUserId,
       action: 'CINEMA_PRICING_POLICY_ACTIVATED',
@@ -527,7 +530,7 @@ export class CinemaPricingPoliciesService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const replaced = await this.prisma.$transaction(async (tx) => {
       /*
         Both writes or neither. A superseded old row with no replacement leaves the scope
         uncovered, and every cinema in it fails closed until somebody notices — which is
@@ -554,6 +557,8 @@ export class CinemaPricingPoliciesService {
       });
       return row;
     });
+    invalidateAdvertisedPrices();
+    return replaced;
   }
 
   /** Withdraw a policy without replacing it. The scope then fails closed, deliberately. */
@@ -563,6 +568,7 @@ export class CinemaPricingPoliciesService {
       where: { id },
       data: { status: 'DISABLED' },
     });
+    invalidateAdvertisedPrices();
     await this.audit.record({
       actorUserId,
       action: 'CINEMA_PRICING_POLICY_DISABLED',

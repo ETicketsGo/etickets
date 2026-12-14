@@ -41,6 +41,7 @@ const card = (id: string, patch: Partial<PublicEventCardLike> = {}): PublicEvent
   imagePath: null,
   imageVariants: null,
   priceDisplayMode: 'itemised',
+  fromPriceIncludesFees: false,
   ...patch,
 });
 

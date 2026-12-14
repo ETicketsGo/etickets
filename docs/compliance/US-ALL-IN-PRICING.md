@@ -26,13 +26,18 @@ method.
 `apps/api/src/pricing/us-all-in-price-display.spec.ts`.
 
 - **One ticket.** The all-in figure IS the checkout quote for one ticket at that event, less only the tax
-  added on top (`AdvertisedPriceService.allInForTicket` calls `PricingService.quote`). It uses:
-  - the live fee bands for the venue (nothing cached);
-  - the live per-market processing rate, FLAT or COST_RECOVERY. A COST_RECOVERY gross-up includes the added
-    tax, as checkout's does; this is tested with 8.625% sales tax;
+  added on top (`AdvertisedPriceService.allInForTicket` runs `PricingService.quote`). It uses the same
+  inputs as the checkout:
+  - the fee bands for the venue;
+  - the per-market processing rate, FLAT or COST_RECOVERY. A COST_RECOVERY gross-up includes the added
+    tax, as checkout's does; this is tested with an 8.63% sales tax;
+  - the ticket's own tax category (`ticketTaxCategory`, as checkout passes it) and the organizer's
+    registered region, so a per-category tax rule rates the card exactly as it rates the order (tested
+    with two categories at different rates);
   - the event's fee policy.
 
-  So the card equals the checkout's pre-tax amount for one ticket, at the moment the card is produced.
+  So the card equals the checkout's pre-tax amount for one ticket, with the configuration as it stood when
+  the card was produced (see the cache window below).
 
 - **Two or more tickets.** The checkout prices the whole order. Any part charged once per ORDER is shared
   between the tickets: the seeded US booking-fee bands are FLAT per order, and so is a fixed 30c or the
@@ -50,12 +55,31 @@ method.
 - **Fee waivers and overrides.** A card uses a waiver only while it is safely alive: more than 1 hour from
   its end and more than 5 orders from its cap. Otherwise the card shows the price without the waiver, which
   is never lower than the charge.
-- **Bounded staleness, plainly.** The card's own numbers are read live. Some catalogue responses are cached
-  for anonymous visitors: the cinema catalogue for 60 s and the discovery sections for 45 s. If an
-  administrator raises a fee band or the processing rate, those listings can show the old, lower all-in
-  figure for up to a minute. The event page, the seat map and every quote are not cached. A quote made
-  under an older fee schedule is refused at booking and re-quoted (fee-version check), so nobody is
-  charged a total they were not shown.
+- **Cache window, plainly.** A card's quote inputs (fee bands, tax rules, processing rate, active fee
+  policies, whether a cinema pricing policy is active) and each card's result are cached in the API process
+  for at most 30 s (`apps/api/src/pricing/advertised-price-cache.ts`), so a page of 24 cards costs about 5
+  reads, not 24 quotes, and an event with 30 dates x 4 ticket types is quoted 4 times (tested).
+  - Every admin write to fee rules, fee schedules, processing settings, fee policies, tax rules and cinema
+    pricing policies clears the cache at once in the process that made the change. Another API replica
+    clears its copy within 30 s.
+  - A waiver's order count (`usedOrders`) moves with every booking and does not clear the cache; the
+    5-order margin above covers that window.
+  - Separately, some catalogue responses are cached for anonymous visitors: the cinema catalogue for 60 s
+    and the discovery sections for 45 s.
+  - So after an administrator raises a fee, a listing can show the old, lower all-in figure for up to about
+    a minute. Every quote at checkout is live, and a quote made under an older fee schedule is refused at
+    booking and re-quoted (fee-version check), so nobody is charged a total they were not shown.
+- **FAIL CLOSED.** If a card's all-in figure cannot be worked out honestly, that card shows the face price
+  marked "$X + fees" (API: `fromPriceIncludesFees: false`, or no `allInPriceMinor` / no entry in
+  `allInPriceMinorByPrice`). The API logs a warning naming the event. It never shows a lower figure and
+  never fails the whole page. This happens when:
+  - the quote fails for any reason (a database error, a tax rule that cannot rate the ticket);
+  - the platform uses an external tax provider (`TAX_PROVIDER=external`): listings never call it;
+  - an ACTIVE cinema pricing policy covers the market. The checkout may add a maintenance charge or cap
+    the fee there, and the card does not model that.
+
+  Each card is priced on its own, so one failure affects only that card (tested). Structured data then
+  carries no offer for that date, and a cart total before the quote shows "$X + fees" or "-".
 
 **How the mode is chosen** (`apps/api/src/pricing/price-display.ts`, `PriceDisplayPolicy`):
 
@@ -71,24 +95,27 @@ reads nothing extra. Its storefront markup is byte-identical (component snapshot
 
 | Surface                                                                                    | US (all_in)                                                                                                                                                                                            | India                    |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
-| Listing, search, home, recommendation, organizer-page cards                                | "From $27.02 incl. fees" (all-in `fromPriceMinor` + `priceDisplayMode`)                                                                                                                                | unchanged                |
-| Cinema showtime pills                                                                      | "from $X incl. fees"                                                                                                                                                                                   | unchanged                |
+| Listing, search, home, recommendation, organizer-page cards                                | "From $27.02 incl. fees" (all-in `fromPriceMinor` + `priceDisplayMode` + `fromPriceIncludesFees`); fail closed: "From $25.00 + fees"                                                                   | unchanged                |
+| Cinema showtime pills                                                                      | "from $X incl. fees"; fail closed: "from $X + fees"                                                                                                                                                    | unchanged                |
 | Event page: hero "From" price, ticket-type picker, seated price list                       | all-in price as the headline. Under it, smaller: "$25.00 ticket + $2.02 fees". Above the list: "Prices include all fees. Any sales tax is shown at checkout."                                          | unchanged                |
 | Event page: add-ons and bundles                                                            | NO all-in figure: labelled "$12.00 + fees". With any on the page, the note reads "Ticket prices include all fees. Add-on and bundle prices are shown before fees. The total below includes every fee." | unchanged                |
-| Seat map and venue overview: block, category and zone prices                               | all-in (`allInPriceMinorByPrice` on the seat layout)                                                                                                                                                   | unchanged                |
+| Seat map and venue overview: block, category and zone prices                               | all-in (`allInPriceMinorByPrice` on the seat layout); a price missing from that table: "$X + fees"                                                                                                     | unchanged                |
 | Basket lines on the seat page                                                              | face price x seats, as the itemised breakdown under the quoted total                                                                                                                                   | unchanged                |
 | Cart total BEFORE the quote arrives, or if it fails (event page, seat page, phone pay bar) | the sum of the tickets' all-in prices; with add-ons or bundles in the cart, "-" (no figure) until the quote arrives                                                                                    | face subtotal, as before |
 | Quote and checkout breakdown, Review & pay, confirmation                                   | the total (= the quote) is the only figure-size amount; booking fee, processing fee and tax are itemised below it                                                                                      | unchanged                |
-| Structured data (search engines)                                                           | Offer price is the all-in price                                                                                                                                                                        | unchanged                |
+| Structured data (search engines)                                                           | Offer price is the all-in price; no offer when any paid ticket of that date has none                                                                                                                   | unchanged                |
 | Emails                                                                                     | after purchase, they show the amount charged and its breakdown; no change                                                                                                                              | unchanged                |
 
 **API (additive only, older clients unaffected):**
 
 - `priceDisplayMode` on event cards, event detail, showtime rows and seat layouts;
+- `fromPriceIncludesFees` on event cards and showtime rows: true only when `fromPriceMinor` includes every
+  mandatory fee;
 - `allInPriceMinor` on each event-detail ticket type;
 - `allInPriceMinorByPrice` on the seat layout.
 
-On US events `fromPriceMinor` is now the all-in figure.
+On US events `fromPriceMinor` is the all-in figure, unless `fromPriceIncludesFees` is false (fail closed:
+the face price).
 
 **Gaps that need an owner decision before US promotion:**
 

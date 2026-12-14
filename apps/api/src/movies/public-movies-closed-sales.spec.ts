@@ -17,6 +17,7 @@ const passthroughCache = () =>
 const advertised = {
   forListing: (x: unknown) => x,
   forTicket: async () => 25000,
+  listingPrice: async () => ({ priceMinor: 25000, includesFees: false }),
   modeFor: () => 'itemised',
 } as never;
 
