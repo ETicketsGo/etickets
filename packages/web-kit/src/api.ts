@@ -879,6 +879,8 @@ export interface PublicFeeSchedule {
   bands: PublicFeeBand[];
   hasRegionalBands: boolean;
   paymentProcessingBps: number;
+  /** The processing fee's fixed part, once per order (minor units). Absent on older APIs. */
+  paymentProcessingFixedMinor?: number;
   scheduleVersion: string;
   operator: string;
 }
@@ -3983,6 +3985,26 @@ export const api = {
      * change through `feeSchedules` (draft, submit, approve); the old single-band writes answer
      * 410 Gone.
      */
+    /**
+     * The payment processing fee per market. Changing one needs the fee-schedule duties and a
+     * fresh second factor (the shared step-up handler asks), a reason, and the rate last read.
+     */
+    processingFees: {
+      list: () => request<{ markets: ProcessingFeeMarket[] }>('/admin/processing-fees'),
+      update: (
+        currency: string,
+        body: {
+          percentBps: number;
+          fixedMinor: number;
+          reason: string;
+          expected: { percentBps: number; fixedMinor: number };
+        },
+      ) =>
+        request<ProcessingFeeMarket>(`/admin/processing-fees/${encodeURIComponent(currency)}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        }),
+    },
     feeRules: (opts: { includeDeleted?: boolean } = {}) =>
       request<FeeRule[]>(`/admin/fee-rules${opts.includeDeleted ? '?includeDeleted=true' : ''}`),
 
@@ -8386,6 +8408,8 @@ export interface FinanceOverview {
     notYetInPayoutMinor: number;
     failedPayouts: number;
     openDisputes: number;
+    /** Processing collected vs recorded provider cost. Absent on older APIs. */
+    processingSplit?: ProcessingFeeSplit | null;
   }>;
   topUnpaid: Array<{
     organizationId: string;
@@ -10418,7 +10442,64 @@ export interface PlatformFeesReport {
       feesGivenBackMinor: number;
     };
     series: { day: string; bookingFeesMinor: number; paymentFeesMinor: number }[];
+    /** Processing collected vs the provider's recorded cost. Absent on older APIs. */
+    processing?: ProcessingFeeSplit | null;
   }[];
+}
+
+/**
+ * Payment processing split four ways, per currency: processing fees collected
+ * (`Booking.paymentFeeMinor`), the provider's RECORDED cost (`Payment.processingFeeMinor`, never
+ * estimated), payments with no recorded cost, and the difference over the known ones only.
+ */
+export interface ProcessingFeeSplit {
+  currency: string;
+  payments: number;
+  processingFeesMinor: number;
+  /** Given back to buyers by completed cancellation refunds; the provider keeps its cost. */
+  processingFeesReturnedMinor: number;
+  knownCostPayments: number;
+  unknownCostPayments: number;
+  providerCostMinor: number;
+  /** Fees KEPT (charged minus given back) on the payments with a recorded cost. */
+  processingFeesOnKnownMinor: number;
+  differenceMinor: number;
+}
+
+/** One change to a market's processing fee (append-only history). */
+export interface ProcessingFeeChange {
+  id: string;
+  currency: string;
+  oldPercentBps: number | null;
+  oldFixedMinor: number | null;
+  newPercentBps: number;
+  newFixedMinor: number;
+  reason: string;
+  actorUserId: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
+/** A market's processing fee as the admin fee management shows it. */
+export interface ProcessingFeeMarket {
+  currency: string;
+  market: string;
+  percentBps: number;
+  fixedMinor: number;
+  configured: boolean;
+  updatedAt: string | null;
+  updatedByUserId: string | null;
+  updatedByName: string | null;
+  provider: {
+    name: string;
+    percentBps: number;
+    fixedMinor: number;
+    taxOnFeeBps: number;
+    label: string;
+  };
+  /** An active tax rule taxes the platform's fees in this market (shown as a warning). */
+  taxOnFeesActive: boolean;
+  history: ProcessingFeeChange[];
 }
 /** Tax on documents: charged on sale documents, given back on credit notes, and the net. */
 export interface TaxReportAmounts {

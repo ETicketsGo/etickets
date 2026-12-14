@@ -884,10 +884,35 @@ describe('BusinessReportsService.platformFees', () => {
               bookings: 6n,
             },
           ])
-          .mockResolvedValueOnce([]),
+          .mockResolvedValueOnce([])
+          // The processing split (processing-fee-split.ts): 5 captured payments, 3 with a cost.
+          .mockResolvedValueOnce([
+            {
+              currency: 'INR',
+              payments: 5n,
+              collected: 1000n,
+              known: 3n,
+              unknown: 2n,
+              cost: 590n,
+              collectedknown: 600n,
+            },
+          ]),
       },
     });
     const r = await service.platformFees(FROM, TO);
+    // Four figures, never mixed: collected, recorded provider cost, unknown count, difference
+    // over the known payments only (600 - 590), never an estimate for the unknown two.
+    expect(r.byCurrency[0].processing).toEqual({
+      currency: 'INR',
+      payments: 5,
+      processingFeesMinor: 1000,
+      processingFeesReturnedMinor: 0,
+      knownCostPayments: 3,
+      unknownCostPayments: 2,
+      providerCostMinor: 590,
+      processingFeesOnKnownMinor: 600,
+      differenceMinor: 10,
+    });
     // Booking fee and payment processing are two figures: processing is never platform income.
     expect(r.byCurrency[0].totals).toEqual({
       bookingFeesMinor: 3000,

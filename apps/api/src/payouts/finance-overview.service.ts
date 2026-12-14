@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { holdsBooking } from '../refunds/cancellation-cost-rules';
+import { processingFeeSplit, type ProcessingFeeSplit } from '../finance/processing-fee-split';
 import {
   organizerCostOf,
   organizerShareOfRefund,
@@ -69,6 +70,12 @@ export interface FinanceOverviewCurrency {
   notYetInPayoutMinor: number;
   failedPayouts: number;
   openDisputes: number;
+  /**
+   * Payment processing split four ways (`processingFeeSplit`): processing fees collected, the
+   * provider's recorded cost, how many payments have no recorded cost, and the difference over
+   * the known ones only. Null when the currency has no captured online payment.
+   */
+  processingSplit: ProcessingFeeSplit | null;
 }
 
 export interface FinanceOverview {
@@ -105,7 +112,7 @@ export class FinanceOverviewService {
   ): Promise<FinanceOverview> {
     const orgs = organizationIds ? { organizationId: { in: organizationIds } } : {};
     const sold = { paymentMethod: 'ONLINE' as const, confirmedAt: { not: null }, ...orgs };
-    const [bookings, payments, unknownCost, refunds, payouts, disputes, pendingCosts] =
+    const [bookings, payments, unknownCost, refunds, payouts, disputes, pendingCosts, split] =
       await Promise.all([
         this.prisma.booking.groupBy({
           by: ['organizationId', 'currency'],
@@ -167,6 +174,7 @@ export class FinanceOverviewService {
           _count: { _all: true, amountMinor: true },
           _sum: { amountMinor: true },
         }),
+        processingFeeSplit(this.prisma, { organizationIds }),
       ]);
 
     const up = (c: string | null | undefined) => (c ?? 'INR').toUpperCase();
@@ -197,6 +205,7 @@ export class FinanceOverviewService {
       notYetInPayoutMinor: 0,
       failedPayouts: 0,
       openDisputes: 0,
+      processingSplit: null,
     });
     const byCur = new Map<string, FinanceOverviewCurrency>();
     const cur = (c: string) => {
@@ -271,6 +280,7 @@ export class FinanceOverviewService {
         if (p.status === 'UNDECIDED') c.cancellationProcessingUndecided += p._count._all;
       }
     }
+    for (const sp of split) cur(sp.currency).processingSplit = sp;
     for (const c of byCur.values()) {
       c.organizerEarningsMinor =
         c.ticketSalesMinor - c.discountMinor - c.organizerFeesMinor - c.organizerRefundShareMinor;

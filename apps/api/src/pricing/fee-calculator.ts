@@ -308,8 +308,47 @@ export const DEFAULT_FEE_TIERS: FeeTier[] = [
   { minMinor: 100_000, maxMinor: null, feeMinor: 2_000 }, // ₹1000+ -> ₹20 max
 ];
 
-/** Mock payment processing fee in basis points (2%). */
+/**
+ * The payment processing fee every booking was charged before it became a per-market setting
+ * (2%, no fixed part). Still the answer for a currency with no stored setting and for a booking
+ * made before the rate was snapshotted (`Booking.paymentFeeBps` null).
+ */
 export const DEFAULT_PAYMENT_FEE_BPS = 200;
+
+/** How a market's payment processing fee is charged: a percentage plus a fixed part per booking. */
+export interface ProcessingFeeRate {
+  /** Percentage of (tickets after discount + booking fee), in basis points: 250 is 2.5%. */
+  percentBps: number;
+  /** Charged once per booking (never per ticket), in minor units: 30 is 30 cents. */
+  fixedMinor: number;
+}
+
+/** Today's rate, and the fallback for any currency without a stored setting. */
+export const DEFAULT_PROCESSING_FEE_RATE: Readonly<ProcessingFeeRate> = Object.freeze({
+  percentBps: DEFAULT_PAYMENT_FEE_BPS,
+  fixedMinor: 0,
+});
+
+/**
+ * The payment processing fee on one booking.
+ *
+ *   round half up(percentBps x base / 10000) + fixedMinor
+ *
+ * where `base` is the tickets after discount plus the booking fee (the amount before this fee
+ * and before tax). Rounded ONCE, to a whole minor unit (paisa, cent); `Math.round` on a
+ * non-negative number rounds .5 up. The fixed part is added once per booking whatever the
+ * number of tickets, and nothing at all is charged when there is nothing to pay (a free event,
+ * free tickets, a 100% coupon): a free booking stays free.
+ */
+export function processingFeeMinor(
+  netSubtotalMinor: number,
+  bookingFeeMinor: number,
+  rate: ProcessingFeeRate,
+): number {
+  if (netSubtotalMinor <= 0) return 0;
+  const base = netSubtotalMinor + bookingFeeMinor;
+  return Math.round((rate.percentBps * base) / 10_000) + rate.fixedMinor;
+}
 
 /** One kind of ticket in an order, for choosing its fee band. */
 export interface FeeLine {
@@ -334,6 +373,8 @@ export interface FeeCalcInput {
   discountMinor?: number;
   tiers?: FeeTier[];
   paymentFeeBps?: number;
+  /** The fixed part of the processing fee, once per booking, in minor units. Default 0. */
+  paymentFeeFixedMinor?: number;
   /**
    * Paid tickets in the order, for a COMBINED or FIXED_PER_TICKET band's per-ticket part. Every
    * other band type (FLAT included: it is per order) ignores it. Omitted means one, which is what a single-ticket price (the advertised "from"
@@ -506,7 +547,10 @@ export function calculateFees(input: FeeCalcInput): FeeCalcResult {
     only && isPerTicketType(only.tier.type)
       ? perTicketFeeParts(only.tier, only.amountMinor, only.ticketCount)
       : null;
-  const paymentFeeMinor = Math.round((bps * (netSubtotalMinor + bookingFeeMinor)) / 10_000);
+  const paymentFeeMinor = processingFeeMinor(netSubtotalMinor, bookingFeeMinor, {
+    percentBps: bps,
+    fixedMinor: input.paymentFeeFixedMinor ?? 0,
+  });
   const totalFees = bookingFeeMinor + paymentFeeMinor;
 
   let customerFeeMinor = 0;

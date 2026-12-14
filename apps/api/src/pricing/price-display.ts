@@ -43,6 +43,8 @@ export interface AdvertisedPriceInput {
   feeMode: FeeMode;
   tiers?: FeeTier[];
   paymentFeeBps?: number;
+  /** The processing fee's fixed part per booking (one ticket advertised = one booking). */
+  paymentFeeFixedMinor?: number;
   currency?: string;
 }
 
@@ -62,6 +64,7 @@ export function advertisedPriceMinor(input: AdvertisedPriceInput): number {
     feeMode: input.feeMode,
     tiers: input.tiers,
     paymentFeeBps: input.paymentFeeBps,
+    paymentFeeFixedMinor: input.paymentFeeFixedMinor,
     currency: input.currency,
   });
   // `totalMinor` is net subtotal + the customer's share of fees, with no tax configured.

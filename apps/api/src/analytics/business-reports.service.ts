@@ -63,6 +63,7 @@ function dayKey(d: Date | string): string {
 
 // CSV serialization is shared, injection-safe, and lives in one place.
 import { toCsv } from '../common/csv';
+import { processingFeeSplit } from '../finance/processing-fee-split';
 export { toCsv };
 
 // ─────────────────────────── Report shapes ───────────────────────────
@@ -1091,8 +1092,9 @@ export class BusinessReportsService {
   // ─────────────────────── 5. Platform fees ───────────────────────
 
   async platformFees(from: Date, to: Date) {
-    // Reuse dailyRevenue (which reuses the revenue aggregate) — no new query.
+    // Reuse dailyRevenue (which reuses the revenue aggregate), plus the processing split.
     const daily = await this.dailyRevenue(from, to);
+    const split = await processingFeeSplit(this.prisma, { from, to });
     return {
       from,
       to,
@@ -1114,6 +1116,12 @@ export class BusinessReportsService {
           // Booking fees and processing a cancellation gave back to buyers.
           feesGivenBackMinor: c.totals.feesGivenBackMinor,
         },
+        /*
+          Processing split four ways for bookings confirmed in the range with a captured payment:
+          processing fees collected, the provider's recorded cost (never estimated), payments
+          with no recorded cost, and the difference over the known ones only.
+        */
+        processing: split.find((s) => s.currency === c.currency) ?? null,
         series: c.series.map((s) => ({
           day: s.day,
           bookingFeesMinor: s.bookingFeesMinor,

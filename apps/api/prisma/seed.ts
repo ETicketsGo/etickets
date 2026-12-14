@@ -285,6 +285,17 @@ async function main() {
       tiers.map((t) => ({ ...t, currency, country: countryForCurrency(currency) })),
     ),
   });
+  // The processing fee per market, at the rate the migration seeds (2%, no fixed part): the
+  // reset above emptied the rows the migration wrote. Changed afterwards through the admin.
+  for (const currency of ['INR', 'USD']) {
+    const reason = 'Seeded: the rate every booking had before it was configurable.';
+    await prisma.processingFeeSetting.create({
+      data: { currency, percentBps: 200, fixedMinor: 0, reason },
+    });
+    await prisma.processingFeeSettingChange.create({
+      data: { currency, newPercentBps: 200, newFixedMinor: 0, reason },
+    });
+  }
 
   console.log('Seeding payment platform (providers, routes, merchants)...');
   await seedPaymentPlatform();

@@ -351,12 +351,23 @@ export class PlatformFeePoliciesService {
     };
     const subtotalMinor = Math.max(0, Math.round(input.subtotalMinor));
     const ticketCount = input.ticketCount ?? 1;
-    const schedule = calculateFees({ subtotalMinor, feeMode, tiers, currency, ticketCount });
+    // The market's live processing fee rate, as checkout charges it (a policy never changes it).
+    const rate = await this.pricing.processingRate(currency);
+    const processing = { paymentFeeBps: rate.percentBps, paymentFeeFixedMinor: rate.fixedMinor };
+    const schedule = calculateFees({
+      subtotalMinor,
+      feeMode,
+      tiers,
+      currency,
+      ticketCount,
+      ...processing,
+    });
     const outcome = calculateFeesWithPolicy({
       subtotalMinor,
       feeMode,
       currency,
       ticketCount,
+      ...processing,
       baseTiers: tiers,
       policy: { ...draft, applied: appliedFeePolicy(draft) },
     });
@@ -484,11 +495,14 @@ export class PlatformFeePoliciesService {
         );
         feeScheduleVersion = version;
         const subtotalMinor = row._min.priceMinor ?? 0;
+        const rate = await this.pricing.processingRate(currency);
         const outcome = calculateFeesWithPolicy({
           subtotalMinor,
           feeMode,
           currency,
           ticketCount: 1,
+          paymentFeeBps: rate.percentBps,
+          paymentFeeFixedMinor: rate.fixedMinor,
           baseTiers: tiers,
           policy: resolved ? { ...resolved, applied: appliedFeePolicy(resolved) } : null,
         });

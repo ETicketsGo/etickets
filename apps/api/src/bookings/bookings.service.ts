@@ -24,6 +24,7 @@ import {
 import type { InventoryLine } from '../inventory/inventory-strategy.interface';
 import type { CreateBookingInput, QuoteBookingInput } from '@eticketsgo/validation';
 import { PrismaService } from '../prisma/prisma.service';
+import { bookingProcessingRate } from '../pricing/processing-fee-settings.service';
 import { PricingService, buyerFees, type PricedFees } from '../pricing/pricing.service';
 import {
   FeePolicyUnavailableError,
@@ -935,6 +936,12 @@ export class BookingsService {
           subtotalMinor: subtotal,
           bookingFeeMinor: fees.bookingFeeMinor,
           paymentFeeMinor: fees.paymentFeeMinor,
+          /*
+            The processing fee RATE it was priced at, beside the amount: a re-price of this
+            booking (a coupon at checkout) uses it, never a rate an administrator set later.
+          */
+          paymentFeeBps: fees.paymentFeeRate?.percentBps ?? null,
+          paymentFeeFixedMinor: fees.paymentFeeRate?.fixedMinor ?? null,
           discountMinor: fees.discountMinor,
           customerFeeMinor: fees.customerFeeMinor,
           organizerFeeMinor: fees.organizerFeeMinor,
@@ -1948,6 +1955,12 @@ export class BookingsService {
           ? await this.prisma.platformFeePolicy.findUnique({ where: { id: booking.feePolicyId } })
           : null,
       },
+      /*
+        The processing fee rate from the SNAPSHOT too: a rate changed after this booking was
+        priced applies to new bookings only. A booking from before the snapshot was priced at
+        the old 2%, which is what `bookingProcessingRate` answers for it.
+      */
+      bookingProcessingRate(booking),
     );
 
     await this.prisma.$transaction(async (tx) => {

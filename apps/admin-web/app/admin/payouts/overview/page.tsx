@@ -26,6 +26,7 @@ import {
   type FinanceOverview,
 } from '@eticketsgo/web-kit';
 import { MoneySection } from '@/components/finance-ui';
+import { processingSplitLines } from '@/lib/processing-fees';
 
 type Cur = FinanceOverview['currencies'][number];
 
@@ -139,9 +140,9 @@ function CurrencyBlock({ c }: { c: Cur }) {
               ? [
                   { label: 'Booking fees (ETicketsGo)', value: m(c.bookingFeesMinor) },
                   {
-                    label: 'Payment processing',
+                    label: 'Processing fees collected',
                     value: m(c.paymentFeesMinor),
-                    note: 'Charged by Razorpay or Stripe and passed through. Not platform income.',
+                    note: 'The processing fee charged on each booking (set per market). What Razorpay or Stripe kept is the provider cost below.',
                   },
                 ]
               : []),
@@ -166,6 +167,14 @@ function CurrencyBlock({ c }: { c: Cur }) {
             },
           ]}
         />
+        {c.processingSplit && (
+          <MoneySection
+            title="Processing: collected vs provider cost"
+            description="Booking fees are not in these figures."
+            testId={`processing-split-${c.currency}`}
+            lines={processingSplitLines(c.processingSplit, m)}
+          />
+        )}
         <MoneySection
           title="What organizers are owed"
           lines={[
