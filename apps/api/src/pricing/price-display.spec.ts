@@ -102,17 +102,18 @@ describe('AdvertisedPriceService', () => {
     expect(await service.forTicket(100_000, FeeMode.CUSTOMER_PAYS, 'INR')).toBe(107_100);
   });
 
-  it('reads fee rules once per currency, not once per card', async () => {
-    // A listing page renders dozens of cards. A query per card to compute an advertised
-    // price would be a self-inflicted N+1 on the browse path.
+  it('reads the live fee rules for every all-in card, and none in an itemised market', async () => {
+    // A cached band went on advertising an old, lower fee after an administrator raised it
+    // (#785 review). The read is small and only happens where prices are shown all-in.
     const findMany = jest.fn().mockResolvedValue([]);
     const service = new AdvertisedPriceService(
       { feeRule: { findMany } } as never,
-      { get: (key: string) => (key === 'PRICE_DISPLAY_MODE' ? 'all_in' : undefined) } as never,
+      { get: () => undefined } as never,
     );
-    for (let i = 0; i < 20; i++) await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR');
-    await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'USD');
-    expect(findMany).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 3; i++) await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR');
+    expect(findMany).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) await service.forTicket(5_000, FeeMode.CUSTOMER_PAYS, 'USD');
+    expect(findMany).toHaveBeenCalledTimes(3);
   });
 
   it('quotes the bands of the venue, not every band in the currency', async () => {

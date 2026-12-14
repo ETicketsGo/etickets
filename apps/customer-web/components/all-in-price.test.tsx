@@ -113,3 +113,24 @@ describe('US checkout', () => {
     expect(el.textContent).toContain('$25.00');
   });
 });
+
+describe('total before the quote arrives (#785 review)', () => {
+  it('shows no figure when there is no honest all-in total yet', () => {
+    const el = render(
+      <PriceBreakdown quote={null} fallbackTotalMinor={null} fallbackCurrency="USD" />,
+    );
+    expect(el.querySelector('[data-testid="price-total"]')!.textContent).toBe('-');
+  });
+
+  it('shows the all-in fallback it is given, and India keeps its face subtotal', () => {
+    const us = render(
+      <PriceBreakdown quote={null} fallbackTotalMinor={5_404} fallbackCurrency="USD" />,
+    );
+    expect(us.querySelector('[data-testid="price-total"]')!.textContent).toBe('$54.04');
+    act(() => root?.unmount());
+    const india = render(
+      <PriceBreakdown quote={null} fallbackTotalMinor={79_900} fallbackCurrency="INR" />,
+    );
+    expect(india.querySelector('[data-testid="price-total"]')!.textContent).toBe('₹799');
+  });
+});

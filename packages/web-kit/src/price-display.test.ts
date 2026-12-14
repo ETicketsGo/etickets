@@ -3,6 +3,7 @@ import {
   allInFeesMinor,
   headlinePriceMinor,
   isAllInDisplay,
+  preQuoteTotalMinor,
   seatMapPriceMinor,
 } from './price-display';
 
@@ -41,5 +42,17 @@ describe('all-in price display helpers (#785)', () => {
     expect(allInFeesMinor({ priceMinor: 2_500, allInPriceMinor: 2_703 })).toBe(203);
     expect(allInFeesMinor({ priceMinor: 0, allInPriceMinor: 0 })).toBeNull();
     expect(allInFeesMinor({ priceMinor: 2_500 })).toBeNull();
+  });
+});
+
+describe('pre-quote total (#785 review)', () => {
+  const tickets = [{ priceMinor: 2_500, allInPriceMinor: 2_702, quantity: 2 }];
+  it('India: the face subtotal and extras, as before', () => {
+    expect(preQuoteTotalMinor({ mode: 'itemised', tickets, extrasMinor: 300 })).toBe(5_300);
+  });
+  it('US: never the face subtotal - the all-in prices, or nothing with extras in the cart', () => {
+    expect(preQuoteTotalMinor({ mode: 'all_in', tickets })).toBe(5_404);
+    expect(preQuoteTotalMinor({ mode: 'all_in', tickets, extrasMinor: 300 })).toBeNull();
+    expect(preQuoteTotalMinor({ mode: 'all_in', tickets: [] })).toBe(0);
   });
 });

@@ -6,21 +6,56 @@ primary source (several state sites refused the research tool).
 
 ## What the platform does now
 
-**The rule in one line.** For a US event (venue in the US, or ticket currency USD), every price a buyer sees
-before checkout is the TOTAL price for one ticket: the face price plus the booking fee plus the payment
-processing fee. Every online buyer pays both fees, whatever the payment method. That total is the largest
-price on the screen. The face price and the fees follow in smaller type as the breakdown. Sales tax, where
-any applies, is listed separately in the checkout breakdown before payment (16 CFR 464.2(c)). Optional
-add-ons keep their own price.
+**The rule.** This applies to a US event: the venue is in the US, or the tickets are priced in USD. Before
+checkout, every ticket price the buyer sees is the total for ONE ticket. That total is the face price plus
+the booking fee plus the payment processing fee. Every online buyer pays both fees, whatever the payment
+method.
 
-**Display only.** No amount charged, fee rate, rounding rule or PROD fee setting changed. Tests prove three
-things: the quote is identical under every display setting; the pinned totals from before this change still
-hold; and the one-ticket all-in price equals the checkout total to the cent. That holds for FLAT 2%, FLAT
-2.9% + 30c and COST_RECOVERY (`apps/api/src/pricing/us-all-in-price-display.spec.ts`).
+- The total is the largest price shown. The face price and the fees follow in smaller type.
+- Sales tax added on top is left out of that total. It is listed separately in the checkout breakdown before
+  payment (16 CFR 464.2(c)).
+- Add-ons and bundles have no all-in price yet. They are labelled "$X + fees", and the note above the list
+  says so (see the table below).
 
-**Where the number comes from.** The server works out the all-in figure with the same calculator, fee bands,
-venue scope, fee policy and per-market processing rate (`ProcessingFeeSetting`, FLAT or COST_RECOVERY) that
-`POST /bookings/quote` uses (`AdvertisedPriceService.allInForTicket`). The storefront does no fee arithmetic.
+**Display only.** No amount charged, fee rate, rounding rule or PROD fee setting changed. Tests prove:
+
+- quotes are identical under every display setting;
+- the totals pinned from before this change still hold (USD $27.03 / $54.06 / $135.15, INR Rs 519.18).
+
+**How the all-in figure relates to the charge.** These are the exact conditions; each is pinned by
+`apps/api/src/pricing/us-all-in-price-display.spec.ts`.
+
+- **One ticket.** The all-in figure IS the checkout quote for one ticket at that event, less only the tax
+  added on top (`AdvertisedPriceService.allInForTicket` calls `PricingService.quote`). It uses:
+  - the live fee bands for the venue (nothing cached);
+  - the live per-market processing rate, FLAT or COST_RECOVERY. A COST_RECOVERY gross-up includes the added
+    tax, as checkout's does; this is tested with 8.625% sales tax;
+  - the event's fee policy.
+
+  So the card equals the checkout's pre-tax amount for one ticket, at the moment the card is produced.
+
+- **Two or more tickets.** The checkout prices the whole order. Any part charged once per ORDER is shared
+  between the tickets: the seeded US booking-fee bands are FLAT per order, and so is a fixed 30c or the
+  provider's fixed fee under COST_RECOVERY. The order total is therefore at most the per-ticket all-in price
+  times the number of tickets.
+  - Tested for 2 and 5 tickets with the seeded FLAT bands, FLAT 2% and COST_RECOVERY.
+  - With per-ticket bands and a percentage-only processing fee the order is linear: exactly that many
+    all-in prices (tested).
+  - With per-ticket bands and a per-order fixed part, rounding can put the total up to 1 cent per ticket
+    above n x all-in (tested bound). This is not the seeded US schedule; flagged for counsel (question 3).
+
+  For the quantity actually chosen, the event page and seat page show the checkout's own quote, before any
+  personal information is asked for.
+
+- **Fee waivers and overrides.** A card uses a waiver only while it is safely alive: more than 1 hour from
+  its end and more than 5 orders from its cap. Otherwise the card shows the price without the waiver, which
+  is never lower than the charge.
+- **Bounded staleness, plainly.** The card's own numbers are read live. Some catalogue responses are cached
+  for anonymous visitors: the cinema catalogue for 60 s and the discovery sections for 45 s. If an
+  administrator raises a fee band or the processing rate, those listings can show the old, lower all-in
+  figure for up to a minute. The event page, the seat map and every quote are not cached. A quote made
+  under an older fee schedule is refused at booking and re-quoted (fee-version check), so nobody is
+  charged a total they were not shown.
 
 **How the mode is chosen** (`apps/api/src/pricing/price-display.ts`, `PriceDisplayPolicy`):
 
@@ -29,40 +64,42 @@ venue scope, fee policy and per-market processing rate (`ProcessingFeeSetting`, 
 2. The built-in market default: `US` and `USD` are `all_in`.
 3. `PRICE_DISPLAY_MODE`, the old global setting, for every other market (PROD: `itemised`).
 
-India therefore stays `itemised`, exactly as before. Its API output carries `allInPriceMinor: null`, and its
-storefront markup is byte-identical (component snapshot test).
+India therefore stays `itemised`, exactly as before. Its API output carries `allInPriceMinor: null` and
+reads nothing extra. Its storefront markup is byte-identical (component snapshot test).
 
 **Surfaces**
 
-| Surface                                                              | US (all_in)                                                                                                                                                   | India     |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| Listing, search, home, recommendation, organizer-page cards          | "From $27.02 incl. fees" (the server sends the all-in `fromPriceMinor` and `priceDisplayMode`)                                                                | unchanged |
-| Cinema showtime pills                                                | "from $X incl. fees"                                                                                                                                          | unchanged |
-| Event page: hero "From" price, ticket-type picker, seated price list | all-in price as the headline. Under it, smaller: "$25.00 ticket + $2.02 fees". Above the list: "Prices include all fees. Any sales tax is shown at checkout." | unchanged |
-| Seat map and venue overview: block, category and zone prices         | all-in (`allInPriceMinorByPrice` on the seat layout)                                                                                                          | unchanged |
-| Basket lines on the seat page                                        | face price x seats, as the itemised breakdown under the quoted total                                                                                          | unchanged |
-| Quote and checkout breakdown, Review & pay, confirmation             | the total (= the quote) is the only figure-size amount; booking fee, processing fee and tax are itemised below it                                             | unchanged |
-| Structured data (search engines)                                     | Offer price is the all-in price                                                                                                                               | unchanged |
-| Emails                                                               | after purchase, they show the amount charged and its breakdown; no change                                                                                     | unchanged |
+| Surface                                                                                    | US (all_in)                                                                                                                                                                                            | India                    |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| Listing, search, home, recommendation, organizer-page cards                                | "From $27.02 incl. fees" (all-in `fromPriceMinor` + `priceDisplayMode`)                                                                                                                                | unchanged                |
+| Cinema showtime pills                                                                      | "from $X incl. fees"                                                                                                                                                                                   | unchanged                |
+| Event page: hero "From" price, ticket-type picker, seated price list                       | all-in price as the headline. Under it, smaller: "$25.00 ticket + $2.02 fees". Above the list: "Prices include all fees. Any sales tax is shown at checkout."                                          | unchanged                |
+| Event page: add-ons and bundles                                                            | NO all-in figure: labelled "$12.00 + fees". With any on the page, the note reads "Ticket prices include all fees. Add-on and bundle prices are shown before fees. The total below includes every fee." | unchanged                |
+| Seat map and venue overview: block, category and zone prices                               | all-in (`allInPriceMinorByPrice` on the seat layout)                                                                                                                                                   | unchanged                |
+| Basket lines on the seat page                                                              | face price x seats, as the itemised breakdown under the quoted total                                                                                                                                   | unchanged                |
+| Cart total BEFORE the quote arrives, or if it fails (event page, seat page, phone pay bar) | the sum of the tickets' all-in prices; with add-ons or bundles in the cart, "-" (no figure) until the quote arrives                                                                                    | face subtotal, as before |
+| Quote and checkout breakdown, Review & pay, confirmation                                   | the total (= the quote) is the only figure-size amount; booking fee, processing fee and tax are itemised below it                                                                                      | unchanged                |
+| Structured data (search engines)                                                           | Offer price is the all-in price                                                                                                                                                                        | unchanged                |
+| Emails                                                                                     | after purchase, they show the amount charged and its breakdown; no change                                                                                                                              | unchanged                |
 
 **API (additive only, older clients unaffected):**
 
 - `priceDisplayMode` on event cards, event detail, showtime rows and seat layouts;
 - `allInPriceMinor` on each event-detail ticket type;
 - `allInPriceMinorByPrice` on the seat layout.
-  On US events `fromPriceMinor` is now the all-in figure. This was already the behaviour under `all_in`, and the
-  mobile app shows it as before.
 
-**Not covered yet:**
+On US events `fromPriceMinor` is now the all-in figure.
 
-- The native mobile apps (customer-mobile, customer-ios) still show ticket-type face prices on their own
-  event and seat screens. They need an app release that reads `allInPriceMinor` and `priceDisplayMode`.
-  Until then, US events sold through the apps lead with the face price on those screens. The app checkout
-  still shows the quoted total.
-- Multi-ticket orders: the per-ticket all-in price is exact for one ticket. Booking-fee bands are FLAT (once
-  per order) in the seeded US schedule. A buyer of 2 or 5 tickets therefore pays at most the advertised
-  per-ticket price each, never more, and the event page shows the exact quoted total for the chosen
-  quantity before any personal information is asked for.
+**Gaps that need an owner decision before US promotion:**
+
+- **Mobile apps (OWNER DECISION).** The native apps (customer-mobile, customer-ios) still show ticket-type
+  face prices on their own event and seat screens. They need an app release that reads `allInPriceMinor`
+  and `priceDisplayMode`. Until then, a US event viewed in the apps leads with the face price on those
+  screens, although the app checkout shows the quoted total. Decide before promoting US events: ship that
+  release, or keep US sales web-only.
+- **Add-ons and bundles have no all-in price** (labelled "+ fees", see above). A bundle that contains
+  tickets is arguably a ticket price under 16 CFR 464. Counsel should confirm whether "+ fees" is enough, or
+  whether bundles need a server-side all-in price before they are offered on US events.
 
 ## Regulatory research (checked 2026-12-14)
 

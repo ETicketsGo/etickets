@@ -29,6 +29,7 @@ import {
   allInFeesMinor,
   headlinePriceMinor,
   isAllInDisplay,
+  preQuoteTotalMinor,
 } from '@eticketsgo/web-kit';
 import { api, ApiRequestError } from '@/lib/api';
 import { useFormat } from '@/lib/format';
@@ -686,6 +687,29 @@ export function EventDetailPage() {
         })}
       </span>
     );
+  };
+  /*
+    The total shown before the quote arrives (or if it fails). In an all-in market it must not
+    be the face subtotal - that is lower than the checkout will charge - so it is the sum of the
+    tickets' all-in prices (each the one-ticket checkout total; a bigger order pays at most
+    that), and no figure at all while the cart holds add-ons or bundles, which have none.
+  */
+  const cartTickets = (session?.ticketTypes ?? []).map((t) => ({
+    priceMinor: t.priceMinor,
+    allInPriceMinor: t.allInPriceMinor,
+    quantity: qty[t.id] ?? 0,
+  }));
+  const shownMode = allIn ? event.priceDisplayMode : 'itemised';
+  const fallbackTicketsTotal = preQuoteTotalMinor({ mode: shownMode, tickets: cartTickets });
+  const fallbackCartTotal = preQuoteTotalMinor({
+    mode: shownMode,
+    tickets: cartTickets,
+    extrasMinor: addOnSubtotal + bundleSubtotal,
+  });
+  /** An add-on's or bundle's price: "$12.00 + fees" where ticket prices are all-in. */
+  const extraPrice = (minor: number, currency: string) => {
+    const price = money(minor, currency, undefined, cardFractionDigits);
+    return allIn && minor > 0 ? sf('event.plusFees', { price }) : price;
   };
   const fromText = event.isFree
     ? tx('state.free')
@@ -1400,7 +1424,9 @@ export function EventDetailPage() {
                     data-testid="all-in-note"
                     className="mt-2 text-center text-brand-meta text-brand-ink-2"
                   >
-                    {sf('event.allInNote')}
+                    {addOns.length + bundles.length > 0
+                      ? sf('event.allInNoteExtras')
+                      : sf('event.allInNote')}
                   </p>
                 ) : null}
 
@@ -1626,7 +1652,7 @@ export function EventDetailPage() {
                             free={event.isFree}
                             quote={quoteQ.data?.fees}
                             loading={quoteQ.isFetching}
-                            fallbackTotalMinor={ticketSubtotal}
+                            fallbackTotalMinor={fallbackTicketsTotal}
                             fallbackCurrency={zoneTicketTypes[0]?.currency}
                             fractionDigits={cardFractionDigits}
                           />
@@ -1687,7 +1713,8 @@ export function EventDetailPage() {
                                   {tx('state.soldOut')}
                                 </BrandStatusPill>
                               ) : null,
-                              price: money(a.priceMinor, a.currency, undefined, cardFractionDigits),
+                              // No all-in figure for an add-on: said plainly in a US cart (#785).
+                              price: extraPrice(a.priceMinor, a.currency),
                               value: addOnQty[a.id] ?? 0,
                               max: Math.max(
                                 0,
@@ -1735,12 +1762,7 @@ export function EventDetailPage() {
                                     })}
                                   </p>
                                 ) : null,
-                              price: money(
-                                bundle.priceFromMinor,
-                                bundle.currency,
-                                undefined,
-                                cardFractionDigits,
-                              ),
+                              price: extraPrice(bundle.priceFromMinor, bundle.currency),
                               value: bundleQty[bundle.id] ?? 0,
                               max: bundle.maxPerOrder,
                               disabled: false,
@@ -1779,7 +1801,7 @@ export function EventDetailPage() {
                           free={event.isFree}
                           quote={quoteQ.data?.fees}
                           loading={quoteQ.isFetching}
-                          fallbackTotalMinor={subtotal}
+                          fallbackTotalMinor={fallbackCartTotal}
                           /*
                           What the tickets on this page are priced in, so the total before any
                           quote matches the prices above it. Without this the breakdown had no

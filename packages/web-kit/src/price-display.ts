@@ -58,3 +58,26 @@ export function allInFeesMinor(ticket: {
   const fees = ticket.allInPriceMinor - ticket.priceMinor;
   return fees > 0 ? fees : null;
 }
+
+/**
+ * The total a cart shows BEFORE the checkout's quote arrives (or if it fails).
+ *
+ * Itemised (India): the face subtotal plus extras, exactly as before. All-in (the US, #785): the
+ * face subtotal would be lower than the checkout charges, so it is the sum of the tickets'
+ * all-in prices (each the one-ticket checkout total; a bigger order never pays more each), and
+ * `null` - no figure at all - while the cart holds add-ons or bundles, which have no all-in
+ * price. The quote, when it comes, replaces this.
+ */
+export function preQuoteTotalMinor(input: {
+  mode: PriceDisplayMode | null | undefined;
+  tickets: { priceMinor: number; allInPriceMinor?: number | null; quantity: number }[];
+  /** Add-ons and bundles in the cart, at their face price. */
+  extrasMinor?: number;
+}): number | null {
+  const extras = input.extrasMinor ?? 0;
+  if (!isAllInDisplay(input.mode)) {
+    return input.tickets.reduce((sum, t) => sum + t.priceMinor * t.quantity, 0) + extras;
+  }
+  if (extras > 0) return null;
+  return input.tickets.reduce((sum, t) => sum + headlinePriceMinor(t, input.mode) * t.quantity, 0);
+}

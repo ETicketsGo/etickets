@@ -138,6 +138,8 @@
     "fromPriceAllIn": "À partir de <strong>{price}</strong>, frais inclus",
     "allInNote": "Les prix incluent tous les frais. Les taxes de vente applicables sont indiquées au paiement.",
     "allInBreakdown": "Billet {price} + frais {fees}",
+    "allInNoteExtras": "Le prix des billets inclut tous les frais. Le prix des options et des forfaits est indiqué avant frais. Le total ci-dessous inclut tous les frais. Les taxes de vente applicables sont indiquées au paiement.",
+    "plusFees": "{price} + frais",
     "byOrganizer": "Par {name}",
     "chooseDate": "Choisissez une date",
     "sessionNumber": "Séance {n}",

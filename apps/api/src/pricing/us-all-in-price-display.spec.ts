@@ -8,6 +8,8 @@ import {
 } from './price-display';
 import { providerRateOf } from './processing-fee-settings.service';
 import { PricingService } from './pricing.service';
+import type { FeePolicyRow } from './fee-policy';
+import { POLICY_END_MARGIN_MS, POLICY_ORDER_MARGIN } from './advertised-price.service';
 
 /**
  * US all-in ticket pricing (issue #785, FTC 16 CFR Part 464).
@@ -54,37 +56,68 @@ const USD_SEEDED_FLAT_RULES = [
   { minMinor: 5_000, maxMinor: null, feeMinor: 199, country: 'United States', region: '*' },
 ];
 
+/** US sales tax of 8.625%, ADDED on tickets and fees (exclusive), as a US state levies it. */
+function salesTax(rateBps: number) {
+  return {
+    quote: jest.fn(async (req: { netSubtotalMinor: number; customerFeeMinor: number }) => {
+      if (rateBps === 0) return { taxLines: [], taxMinor: 0, taxAddedMinor: 0 };
+      const baseMinor = req.netSubtotalMinor + req.customerFeeMinor;
+      const amountMinor = Math.round((baseMinor * rateBps) / 10_000);
+      return {
+        taxLines: [
+          {
+            label: 'Sales tax',
+            rateBasisPoints: rateBps,
+            baseMinor,
+            amountMinor,
+            basis: 'TICKETS_AND_FEES',
+            inclusive: false,
+          },
+        ],
+        taxMinor: amountMinor,
+        taxAddedMinor: amountMinor,
+      };
+    }),
+  };
+}
+
 function harness(
   rate: ProcessingFeeRate,
   env: Record<string, string | undefined> = {},
   usdRules: unknown[] = USD_RULES,
+  opts: { taxBps?: number; policy?: FeePolicyRow | null; withPricing?: boolean } = {},
 ) {
+  let rules = usdRules;
   const prisma = {
     feeRule: {
       findMany: jest.fn(async ({ where }: { where: { currency: string } }) =>
-        where.currency === 'USD' ? usdRules : [],
+        where.currency === 'USD' ? rules : [],
       ),
     },
   };
   const fees = { rateFor: async () => rate, cachedRateFor: async () => rate };
-  const tax = {
-    quote: jest.fn().mockResolvedValue({ taxLines: [], taxMinor: 0, taxAddedMinor: 0 }),
-  };
+  const tax = salesTax(opts.taxBps ?? 0);
+  const resolver =
+    opts.policy === undefined ? undefined : { resolve: jest.fn(async () => opts.policy ?? null) };
   const config = configOf(env);
-  const advertised = new AdvertisedPriceService(
-    prisma as never,
-    config as never,
-    undefined,
-    fees as never,
-  );
   const pricing = new PricingService(
     prisma as never,
     tax as never,
     config as never,
-    undefined,
+    resolver as never,
     fees as never,
   );
-  return { advertised, pricing, prisma };
+  const advertised = new AdvertisedPriceService(
+    prisma as never,
+    config as never,
+    resolver as never,
+    fees as never,
+    opts.withPricing === false ? undefined : pricing,
+  );
+  const setRules = (next: unknown[]) => {
+    rules = next;
+  };
+  return { advertised, pricing, prisma, setRules };
 }
 
 const US_PLACE = { country: 'US', region: 'CA' };
@@ -290,5 +323,92 @@ describe('the display mode changes no charged amount', () => {
     expect(await checkoutTotal(pricing, 49_900, 1, 'INR', { country: 'India', region: 'TG' })).toBe(
       51_918,
     );
+  });
+});
+
+describe('review fixes: the card is never below the checkout', () => {
+  const seller = { eventId: 'ev1', organizationId: 'org1' };
+
+  it('a fee band raised at runtime shows on the next card (no stale band cache)', async () => {
+    for (const withPricing of [true, false]) {
+      const { advertised, pricing, setRules } = harness(FLAT_2, {}, USD_RULES, { withPricing });
+      const before = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE);
+      setRules([{ ...USD_RULES[0], feeMinor: 400 }]);
+      const after = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE);
+      expect(after).toBeGreaterThan(before!);
+      expect(after).toBe(await checkoutTotal(pricing, 2_500, 1));
+    }
+  });
+
+  it.each([
+    ['FLAT 2.9% + 30c', FLAT_29_30],
+    ['COST_RECOVERY', COST_RECOVERY],
+  ] as [string, ProcessingFeeRate][])(
+    '%s with 8.625%% added sales tax: card == checkout total less that tax',
+    async (_n, rate) => {
+      // Cost recovery grosses the processing fee up on the total INCLUDING added tax, so a card
+      // worked out without tax quoted a smaller fee than the checkout charged.
+      const { advertised, pricing } = harness(rate, {}, USD_RULES, { taxBps: 862.5 as never });
+      for (const price of [1_000, 2_500, 12_000]) {
+        const card = (await advertised.forTicket(price, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE))!;
+        const q = await pricing.quote(price, FeeMode.CUSTOMER_PAYS, 0, 'USD', US_PLACE, [
+          { unitPriceMinor: price, quantity: 1 },
+        ]);
+        expect(q.taxMinor).toBeGreaterThan(0);
+        expect(card).toBe(q.totalMinor - q.taxMinor);
+        // Price + both fees, exactly as charged; tax is the only thing left out.
+        expect(card).toBe(q.netSubtotalMinor + q.customerFeeMinor);
+      }
+    },
+  );
+
+  const WAIVE = (over: Partial<FeePolicyRow>): FeePolicyRow => ({
+    id: 'p1',
+    scope: 'EVENT',
+    eventId: 'ev1',
+    organizationId: 'org1',
+    kind: 'WAIVE',
+    currency: null,
+    startsAt: new Date(0),
+    endsAt: null,
+    maxOrders: null,
+    usedOrders: 0,
+    status: 'ACTIVE',
+    version: 1,
+    ...over,
+  });
+
+  it('a waiver that could end before checkout is not advertised', async () => {
+    const noPolicy = await harness(FLAT_2).advertised.forTicket(
+      2_500,
+      FeeMode.CUSTOMER_PAYS,
+      'USD',
+      US_PLACE,
+      seller,
+    );
+    const nearEnd = WAIVE({ endsAt: new Date(Date.now() + POLICY_END_MARGIN_MS / 2) });
+    const nearCap = WAIVE({ maxOrders: 100, usedOrders: 100 - POLICY_ORDER_MARGIN });
+    for (const policy of [nearEnd, nearCap]) {
+      const { advertised } = harness(FLAT_2, {}, USD_RULES, { policy });
+      expect(
+        await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller),
+      ).toBe(noPolicy);
+    }
+    // A waiver well inside its limits still lowers the card, as it lowers the checkout.
+    const healthy = WAIVE({ maxOrders: 100, usedOrders: 10 });
+    const { advertised, pricing } = harness(FLAT_2, {}, USD_RULES, { policy: healthy });
+    const card = await advertised.forTicket(2_500, FeeMode.CUSTOMER_PAYS, 'USD', US_PLACE, seller);
+    expect(card).toBeLessThan(noPolicy!);
+    const q = await pricing.quote(
+      2_500,
+      FeeMode.CUSTOMER_PAYS,
+      0,
+      'USD',
+      US_PLACE,
+      [{ unitPriceMinor: 2_500, quantity: 1 }],
+      undefined,
+      { context: { ...seller, at: new Date() } },
+    );
+    expect(card).toBe(q.totalMinor);
   });
 });

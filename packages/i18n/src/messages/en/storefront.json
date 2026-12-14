@@ -138,6 +138,8 @@
     "fromPriceAllIn": "From <strong>{price}</strong> incl. fees",
     "allInNote": "Prices include all fees. Any sales tax is shown at checkout.",
     "allInBreakdown": "{price} ticket + {fees} fees",
+    "allInNoteExtras": "Ticket prices include all fees. Add-on and bundle prices are shown before fees. The total below includes every fee. Any sales tax is shown at checkout.",
+    "plusFees": "{price} + fees",
     "byOrganizer": "By {name}",
     "chooseDate": "Choose a date",
     "sessionNumber": "Session {n}",

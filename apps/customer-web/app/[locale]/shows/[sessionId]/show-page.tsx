@@ -21,6 +21,7 @@ import {
   brandChipClasses,
   type SelectableSeat,
   isAllInDisplay,
+  preQuoteTotalMinor,
   seatMapPriceMinor,
 } from '@eticketsgo/web-kit';
 import { api, ApiRequestError, type SeatLayout, type SeatLayoutResponse } from '@/lib/api';
@@ -614,7 +615,24 @@ export function SeatSelectionPage() {
   });
 
   const payDisabled = selected.length === 0 || book.isPending || isFetching || salesClosed;
-  const payableMinor = quote?.totalMinor ?? total;
+  /*
+    Before the quote arrives (or if it fails), a US show must not show the face subtotal as the
+    total: it is lower than the checkout will charge. The seats' all-in prices are summed
+    instead - each the one-ticket checkout total, which a bigger order never exceeds (#785).
+  */
+  const fallbackTotal =
+    preQuoteTotalMinor({
+      mode: layout?.priceDisplayMode,
+      tickets: Array.from(grouped.entries()).map(([catId, entry]) => {
+        const face = categoriesById.get(catId)?.priceMinor ?? 0;
+        return {
+          priceMinor: face,
+          allInPriceMinor: seatMapPriceMinor(face, layout),
+          quantity: entry.seatIds.length,
+        };
+      }),
+    }) ?? total;
+  const payableMinor = quote?.totalMinor ?? fallbackTotal;
   /*
     One decision about decimals for the basket, the breakdown and the pay bar, so the seats'
     line and the breakdown print one figure one way: "Rs 500.00" above "Rs 500.00", never
@@ -626,6 +644,7 @@ export function SeatSelectionPage() {
         ([catId, entry]) => (categoriesById.get(catId)?.priceMinor ?? 0) * entry.seatIds.length,
       ),
       total,
+      fallbackTotal,
       ...(quote
         ? [
             quote.subtotalMinor,
@@ -1115,7 +1134,7 @@ export function SeatSelectionPage() {
               <PriceBreakdown
                 quote={quote}
                 loading={quoteQ.isFetching}
-                fallbackTotalMinor={total}
+                fallbackTotalMinor={fallbackTotal}
                 fallbackCurrency={currency}
                 totalLabel={sf('event.totalSeats', { count: selected.length })}
                 emptyNote={sf('event.priceAddSeat')}
