@@ -88,7 +88,8 @@ export function processingSplitLines(
     },
     {
       label: 'Given back on cancellations',
-      value: (s.processingFeesReturnedMinor ?? 0) ? `- ${m(s.processingFeesReturnedMinor ?? 0)}` : m(0),
+      value:
+        (s.processingFeesReturnedMinor ?? 0) ? `- ${m(s.processingFeesReturnedMinor ?? 0)}` : m(0),
       note: 'Refunded to buyers when a show or event was cancelled. The provider still kept its cost.',
       muted: true,
     },
