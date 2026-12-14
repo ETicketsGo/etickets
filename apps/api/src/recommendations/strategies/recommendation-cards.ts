@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { contentLabelFor } from '../../common/content-label';
 import type { PrismaService } from '../../prisma/prisma.service';
-import type { AdvertisedPriceService } from '../../pricing/advertised-price.service';
+import {
+  cardQuoteInputs,
+  type AdvertisedPriceService,
+} from '../../pricing/advertised-price.service';
 import { cardVenue } from '../../events/public-events.service';
 import {
   EVENT_IMAGE_URL_SELECT,
@@ -86,7 +89,8 @@ export async function fetchEventCards(
       // browse cards do — QA found these cards in the reader's browser time.
       // `region` is carried for the fee bands the advertised price is built from, not shown.
       venue: { select: { name: true, city: true, country: true, region: true, timezone: true } },
-      organization: { select: { name: true } },
+      // The registered address: where the checkout prices an event with no venue country/region.
+      organization: { select: { name: true, registeredCountry: true, registeredRegion: true } },
       images: { select: EVENT_IMAGE_URL_SELECT, orderBy: eventImageOrder(), take: 1 },
       /*
         The same "still on" rule as the browse listing and the event page: the next session that
@@ -112,7 +116,21 @@ export async function fetchEventCards(
   return Promise.all(
     events.map(async (e) => {
       const currency = e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR';
-      const base = e.sessions[0]?.ticketTypes[0]?.priceMinor ?? null;
+      const ticket = e.sessions[0]?.ticketTypes[0] ?? null;
+      const base = ticket?.priceMinor ?? null;
+      // The checkout's own place, seller and ticket facts (saleTaxPlace, ticketTaxCategory).
+      const quote = cardQuoteInputs(e, ticket);
+      // Fails closed to the face price with includesFees false; never throws (#785).
+      const price = advertised
+        ? await advertised.listingPrice(
+            base,
+            e.feeMode as FeeMode,
+            currency,
+            quote.place,
+            quote.seller,
+            quote.facts,
+          )
+        : { priceMinor: base, includesFees: false };
       return {
         id: e.id,
         contentLabel: contentLabelFor(e.organizationId),
@@ -127,16 +145,13 @@ export async function fetchEventCards(
         imagePath: coverImagePath(e.id, e.images),
         imageVariants: coverImageVariants(e.id, e.images),
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
-        fromPriceMinor: advertised
-          ? await advertised.forTicket(
-              base,
-              e.feeMode as FeeMode,
-              currency,
-              { country: e.venue.country, region: e.venue.region },
-              { eventId: e.id, organizationId: e.organizationId },
-            )
-          : base,
+        fromPriceMinor: price.priceMinor,
+        fromPriceIncludesFees: price.includesFees,
         currency,
+        // As on the browse listing: whether that price includes every mandatory fee (#785).
+        priceDisplayMode: advertised
+          ? advertised.modeFor(currency, quote.place.country)
+          : ('itemised' as const),
       };
     }),
   );

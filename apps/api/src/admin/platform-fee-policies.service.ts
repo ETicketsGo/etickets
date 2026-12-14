@@ -1,4 +1,5 @@
 import { isActiveSuperAdmin, selfApprovalReason, type SelfApprovalRequest } from './self-approval';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { Prisma, type PlatformFeePolicy } from '@prisma/client';
 import { AdminPermission, FeeMode, NotificationType } from '@eticketsgo/shared-types';
@@ -648,6 +649,7 @@ export class PlatformFeePoliciesService {
       await this.audit.recordInTransaction(tx, audit);
       return row;
     });
+    invalidateAdvertisedPrices();
     this.audit.afterCommit(audit);
     await this.notifyApprovers('POLICY_SUBMITTED', created, actorUserId, reason);
     return (await this.views([created], now))[0]!;
@@ -755,6 +757,7 @@ export class PlatformFeePoliciesService {
       committed.eventId = event.id;
       return after;
     });
+    invalidateAdvertisedPrices();
     this.audit.afterCommit(audit);
     await this.notifyDecision('APPROVED', row, row.createdByUserId, actorUserId, note, committed);
     return (await this.views([row], now))[0]!;
@@ -1166,6 +1169,7 @@ export class PlatformFeePoliciesService {
       await this.audit.recordInTransaction(tx, audit);
       return { row: after, eventId: event.id };
     });
+    invalidateAdvertisedPrices();
     this.audit.afterCommit(audit);
     return out;
   }

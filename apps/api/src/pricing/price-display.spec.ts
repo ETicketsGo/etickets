@@ -2,6 +2,17 @@ import { FeeMode } from '@eticketsgo/shared-types';
 import { AdvertisedPriceService } from './advertised-price.service';
 import { DEFAULT_FEE_TIERS } from './fee-calculator';
 import { advertisedPriceMinor, parsePriceDisplayMode } from './price-display';
+import { invalidateAdvertisedPrices } from './advertised-price-cache';
+
+// The all-in inputs are cached for up to 30 s per process; every test starts cold.
+beforeEach(() => invalidateAdvertisedPrices());
+
+/** The reads an all-in card's quote makes: fee bands, tax rules, regulated-cinema check. */
+const db = (rules: unknown[] = [], findMany = jest.fn().mockResolvedValue(rules)) => ({
+  feeRule: { findMany },
+  taxRule: { findMany: jest.fn().mockResolvedValue([]) },
+  cinemaPricingPolicy: { findMany: jest.fn().mockResolvedValue([]) },
+});
 
 /**
  * What a LISTING advertises.
@@ -14,8 +25,8 @@ import { advertisedPriceMinor, parsePriceDisplayMode } from './price-display';
 
 const svc = (mode?: string, rules: unknown[] = []) =>
   new AdvertisedPriceService(
-    { feeRule: { findMany: jest.fn().mockResolvedValue(rules) } } as never,
-    { get: () => mode } as never,
+    db(rules) as never,
+    { get: (key: string) => (key === 'PRICE_DISPLAY_MODE' ? mode : undefined) } as never,
   );
 
 describe('parsePriceDisplayMode', () => {
@@ -76,13 +87,13 @@ describe('advertisedPriceMinor', () => {
 });
 
 describe('AdvertisedPriceService', () => {
-  it('is a pass-through by default and never touches the database', async () => {
+  it('is a pass-through by default in India and never touches the database', async () => {
     const findMany = jest.fn();
     const service = new AdvertisedPriceService(
       { feeRule: { findMany } } as never,
       { get: () => undefined } as never,
     );
-    expect(service.isPassThrough).toBe(true);
+    expect(service.modeFor('INR', 'India')).toBe('itemised');
     expect(await service.forTicket(79_900, FeeMode.CUSTOMER_PAYS, 'INR')).toBe(79_900);
     // The default costs nothing on the hottest path in the product.
     expect(findMany).not.toHaveBeenCalled();
@@ -102,16 +113,22 @@ describe('AdvertisedPriceService', () => {
     expect(await service.forTicket(100_000, FeeMode.CUSTOMER_PAYS, 'INR')).toBe(107_100);
   });
 
-  it('reads fee rules once per currency, not once per card', async () => {
-    // A listing page renders dozens of cards. A query per card to compute an advertised
-    // price would be a self-inflicted N+1 on the browse path.
+  it('reads the fee rules once per cache window, none in an itemised market, and again once cleared', async () => {
+    // A listing of many cards costs one read of the bands, not one per card (#785 review). An
+    // administrator's change clears the cache, so a raised fee is advertised at once.
     const findMany = jest.fn().mockResolvedValue([]);
     const service = new AdvertisedPriceService(
-      { feeRule: { findMany } } as never,
-      { get: () => 'all_in' } as never,
+      db([], findMany) as never,
+      { get: () => undefined } as never,
     );
-    for (let i = 0; i < 20; i++) await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR');
-    await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'USD');
+    for (let i = 0; i < 3; i++) await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR');
+    expect(findMany).not.toHaveBeenCalled();
+    for (const price of [5_000, 6_000, 7_000]) {
+      await service.forTicket(price, FeeMode.CUSTOMER_PAYS, 'USD');
+    }
+    expect(findMany).toHaveBeenCalledTimes(1);
+    invalidateAdvertisedPrices();
+    await service.forTicket(5_000, FeeMode.CUSTOMER_PAYS, 'USD');
     expect(findMany).toHaveBeenCalledTimes(2);
   });
 

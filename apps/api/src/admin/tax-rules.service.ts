@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { invalidateAdvertisedPrices } from '../pricing/advertised-price-cache';
 import type { TaxBase } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -110,6 +111,7 @@ export class TaxRulesService {
         active: input.active ?? false,
       },
     });
+    invalidateAdvertisedPrices();
 
     await this.audit.record({
       actorUserId,
@@ -170,6 +172,7 @@ export class TaxRulesService {
     this.assertBandShape(next);
 
     const updated = await this.prisma.taxRule.update({ where: { id }, data: next });
+    invalidateAdvertisedPrices();
     await this.audit.record({
       actorUserId,
       action: patch.active === undefined ? 'TAX_RULE_UPDATED' : 'TAX_RULE_TOGGLED',
@@ -234,6 +237,7 @@ export class TaxRulesService {
         },
       }),
     ]);
+    invalidateAdvertisedPrices();
 
     await this.audit.record({
       actorUserId,
@@ -270,6 +274,7 @@ export class TaxRulesService {
     }
 
     await this.prisma.taxRule.delete({ where: { id } });
+    invalidateAdvertisedPrices();
     await this.audit.record({
       actorUserId,
       action: 'TAX_RULE_DELETED',

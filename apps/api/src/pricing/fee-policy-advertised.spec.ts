@@ -1,13 +1,16 @@
 import { FeeMode } from '@eticketsgo/shared-types';
 import { AdvertisedPriceService } from './advertised-price.service';
 import { PricingService } from './pricing.service';
-import type { FeePolicyRow } from './fee-policy';
+import { selectFeePolicy, type FeePolicyRow } from './fee-policy';
+import { invalidateAdvertisedPrices } from './advertised-price-cache';
+
+beforeEach(() => invalidateAdvertisedPrices());
 
 /**
  * The card and the checkout resolve the SAME fee policy, through the same resolver.
  *
- * `AdvertisedPriceService` keeps its own copy of the fee bands (cached for the process), and
- * used to be the place a card and the checkout drifted apart. A waiver that only the checkout
+ * The card picks from every active policy with `selectFeePolicy`; the checkout asks the resolver,
+ * which applies the same function. A card and the checkout used to drift apart here. A waiver that only the checkout
  * knew about would advertise "from Rs 525" and charge Rs 510.
  */
 
@@ -27,8 +30,20 @@ const WAIVE: FeePolicyRow = {
 };
 
 function harness(policy: FeePolicyRow | null) {
-  const prisma = { feeRule: { findMany: jest.fn().mockResolvedValue([]) } };
-  const resolver = { resolve: jest.fn().mockResolvedValue(policy) };
+  // A new set of policies is a policy write, which clears the shared cache in the service.
+  invalidateAdvertisedPrices();
+  const prisma = {
+    feeRule: { findMany: jest.fn().mockResolvedValue([]) },
+    taxRule: { findMany: jest.fn().mockResolvedValue([]) },
+    cinemaPricingPolicy: { findMany: jest.fn().mockResolvedValue([]) },
+  };
+  const rows = policy ? [policy] : [];
+  const resolver = {
+    allActive: jest.fn().mockResolvedValue(rows),
+    resolve: jest.fn(async (currency: string, ctx: Parameters<typeof selectFeePolicy>[2]) =>
+      selectFeePolicy(rows, currency, ctx),
+    ),
+  };
   const config = { get: (k: string) => (k === 'PRICE_DISPLAY_MODE' ? 'all_in' : undefined) };
   const advertised = new AdvertisedPriceService(
     prisma as never,
@@ -86,7 +101,7 @@ describe('advertised price follows the fee policy the checkout applies', () => {
   it('a card with no seller asks for no policy (every existing caller is unchanged)', async () => {
     const { advertised, resolver } = harness(WAIVE);
     expect(await advertised.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR')).toBe(52_530);
-    expect(resolver.resolve).not.toHaveBeenCalled();
+    expect(resolver.allActive).not.toHaveBeenCalled();
   });
 
   it('quote without a policy selection is byte-for-byte the old result (no new keys)', async () => {

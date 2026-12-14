@@ -3,6 +3,8 @@
 import { Moon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
+  listingIncludesFees,
+  listingNeedsPlusFees,
   isBookable,
   isLateNight,
   showTimeZone,
@@ -28,6 +30,12 @@ const pillShape =
 export function ShowtimePill({ show }: { show: PublicShowRow }) {
   const t = useTranslations('showtimes');
   const { money, locale } = useFormat();
+  const state = useTranslations('common.state');
+  // A US show's price already includes every mandatory fee (#785); the pill says so. If the
+  // API could only give the ticket price, the pill says "+ fees" instead (fail closed).
+  const paid = (show.fromPriceMinor ?? 0) > 0;
+  const allIn = paid && listingIncludesFees(show);
+  const plusFees = paid && listingNeedsPlusFees(show);
 
   const zone = showTimeZone(show);
   const time = showtimeLabel(show.startsAt, { timeZone: zone, locale });
@@ -79,7 +87,11 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
     screen,
     status,
     lateNight ? t('pill.lateNight') : null,
-    price === null ? null : show.fromPriceMinor === 0 ? price : t('pill.from', { price }),
+    price === null
+      ? null
+      : show.fromPriceMinor === 0
+        ? price
+        : t(allIn ? 'pill.fromAllIn' : plusFees ? 'pill.fromPlusFees' : 'pill.from', { price }),
   ]
     .filter(Boolean)
     .join(', ');
@@ -107,7 +119,12 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
         <span className="mt-0.5 flex max-w-full items-center justify-center gap-1 text-brand-meta tabular-nums text-brand-ink-2">
           {screen && <span className="truncate">{screen}</span>}
           {screen && price && <span aria-hidden>-</span>}
-          {price && <span className="shrink-0">{price}</span>}
+          {price && (
+            <span className="shrink-0">
+              {price}
+              {allIn ? ` ${state('inclFees')}` : plusFees ? ` ${state('plusFees')}` : null}
+            </span>
+          )}
         </span>
       )}
       {limited && (

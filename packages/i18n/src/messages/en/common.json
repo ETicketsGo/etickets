@@ -27,6 +27,8 @@
     "soldOut": "Sold out",
     "free": "Free",
     "from": "From",
+    "inclFees": "incl. fees",
+    "plusFees": "+ fees",
     "notFound": "Not found"
   },
   "notFoundPage": {

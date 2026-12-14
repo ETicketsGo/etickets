@@ -204,7 +204,12 @@ describe('integration-real-postgres: one sale-eligibility truth', () => {
       db as never,
       // No cache: the list must reflect the fixture just written.
       { getOrSet: (_k: string, _t: number, produce: () => Promise<unknown>) => produce() } as never,
-      { forListing: (x: unknown) => x, forTicket: async () => 15_000 } as never,
+      {
+        forListing: (x: unknown) => x,
+        forTicket: async () => 15_000,
+        listingPrice: async () => ({ priceMinor: 15_000, includesFees: false }),
+        modeFor: () => 'itemised',
+      } as never,
       eligibility,
     );
     readiness = new PilotReadinessService(

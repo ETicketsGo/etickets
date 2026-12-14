@@ -4626,6 +4626,12 @@ export interface EventGallery {
 /** What kind of content a listing is, outside production. See the API's common/content-label.ts. */
 export type ContentLabel = 'DEMO' | 'TEST';
 
+/**
+ * How a market shows prices (#785). 'all_in': the total with every mandatory fee is THE price,
+ * the breakdown secondary (US, FTC 16 CFR 464). 'itemised': the ticket price, fees at checkout.
+ */
+export type PriceDisplayMode = 'all_in' | 'itemised';
+
 export interface PublicEventCard {
   id: string;
   /**
@@ -4656,6 +4662,17 @@ export interface PublicEventCard {
   nextSessionAt: string | null;
   fromPriceMinor: number | null;
   currency: string;
+  /**
+   * How `fromPriceMinor` was worked out for the event's market (#785): 'all_in' (the US: the
+   * price includes every mandatory fee) or 'itemised' (fees shown at checkout). Absent on an
+   * older API or a saved card, which reads as 'itemised'.
+   */
+  priceDisplayMode?: PriceDisplayMode;
+  /**
+   * True only when `fromPriceMinor` includes every mandatory fee. In an all-in market, anything
+   * else means the API could only give the face price: show it as "$X + fees" (#785).
+   */
+  fromPriceIncludesFees?: boolean;
   /** The organizer's image, as a path for `apiAssetUrl`. Absent on saved cards from before. */
   imagePath?: string | null;
   /** The cover's copies; see `eventImageSource`. Absent on saved cards from before. */
@@ -4699,6 +4716,8 @@ export interface PublicEvent extends EventDetails {
   description: string | null;
   refundPolicy: string | null;
   feeMode: string;
+  /** How this event's prices are shown (#785). Absent on an older API: 'itemised'. */
+  priceDisplayMode?: PriceDisplayMode;
   /** Nobody is charged: no checkout, no fees, tickets issued the moment they book. */
   isFree: boolean;
   /** The organizer takes cash at the venue, so the buyer may reserve and pay on arrival. */
@@ -4775,6 +4794,11 @@ export interface PublicEvent extends EventDetails {
       id: string;
       name: string;
       priceMinor: number;
+      /**
+       * One ticket with every mandatory fee in it (booking + processing), as checkout charges
+       * it, where the market shows prices all-in (#785). Null or absent elsewhere.
+       */
+      allInPriceMinor?: number | null;
       currency: string;
       maxPerOrder: number;
       available: number;
@@ -6019,6 +6043,14 @@ interface SeatLayoutBase {
   seatMapId: string;
   /** The VENUE's country, for anything that must behave differently by market. */
   country: string | null;
+  /** How this show's prices are shown (#785). Absent on an older API: 'itemised'. */
+  priceDisplayMode?: PriceDisplayMode;
+  /**
+   * In an all-in market, each face price on this map (a category's, a block's from/to, a
+   * zone's) with its one-ticket all-in price, keyed by the face price in minor units. Null or
+   * absent where prices are itemised.
+   */
+  allInPriceMinorByPrice?: Record<string, number> | null;
   /** `id` is the seat category id; `ticketTypeId` is the session's price tier for it. */
   categories: {
     id: string;
@@ -6361,8 +6393,12 @@ export interface PublicShowRow {
   /** From the film: every screening of a film reports the same language today. */
   language: string;
   currency: string;
-  /** The cheapest ticket, as advertised (all-in where the fee mode requires it). */
+  /** The cheapest ticket, as advertised (all-in where the market requires it). */
   fromPriceMinor: number | null;
+  /** 'all_in' when `fromPriceMinor` includes every mandatory fee (#785). Absent: 'itemised'. */
+  priceDisplayMode?: PriceDisplayMode;
+  /** As on an event card: false in an all-in market means a face price, shown "+ fees". */
+  fromPriceIncludesFees?: boolean;
   seatingType: 'RESERVED' | 'GENERAL_ADMISSION';
   availability: ShowAvailability;
   /** Null for general admission, which has no seat rows. */

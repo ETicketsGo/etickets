@@ -40,6 +40,8 @@ const card = (id: string, patch: Partial<PublicEventCardLike> = {}): PublicEvent
   currency: 'INR',
   imagePath: null,
   imageVariants: null,
+  priceDisplayMode: 'itemised',
+  fromPriceIncludesFees: false,
   ...patch,
 });
 

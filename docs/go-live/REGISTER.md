@@ -134,6 +134,7 @@ browse page complies with nothing.
 
 ```
 PRICE_DISPLAY_MODE=itemised            # itemised | all_in
+# PRICE_DISPLAY_MODE_BY_MARKET=        # optional, e.g. USD=all_in,INR=itemised (US is all_in by default, #785)
 ```
 
 `all_in` applies to **every** listing surface at once — browse, organizer page, movie
@@ -241,16 +242,17 @@ check is trusted. They are on your checklist above instead.
 
 New in this change:
 
-| Variable                            | Default    | Effect                                                              |
-| ----------------------------------- | ---------- | ------------------------------------------------------------------- |
-| `ALLOW_UNDELIVERABLE_NOTIFICATIONS` | `false`    | Disarms the mail guard. Migrations and smoke checks only.           |
-| `TAX_PROVIDER`                      | `manual`   | `manual` \| `external`. An unknown value is refused, not defaulted. |
-| `TAX_EXTERNAL_VENDOR`               | —          | Label recorded on the booking's audit trail.                        |
-| `TAX_EXTERNAL_ENDPOINT`             | —          | Required when `external`. Boot fails without it.                    |
-| `TAX_EXTERNAL_API_KEY`              | —          | Required when `external`. Boot fails without it.                    |
-| `TAX_EXTERNAL_TIMEOUT_MS`           | `4000`     | Bounded — this call is in the checkout path.                        |
-| `TAX_EXTERNAL_FAIL_OPEN`            | `false`    | `true` = proceed with zero tax during an outage.                    |
-| `PRICE_DISPLAY_MODE`                | `itemised` | `all_in` includes mandatory fees in advertised prices.              |
+| Variable                            | Default    | Effect                                                                                      |
+| ----------------------------------- | ---------- | ------------------------------------------------------------------------------------------- |
+| `ALLOW_UNDELIVERABLE_NOTIFICATIONS` | `false`    | Disarms the mail guard. Migrations and smoke checks only.                                   |
+| `TAX_PROVIDER`                      | `manual`   | `manual` \| `external`. An unknown value is refused, not defaulted.                         |
+| `TAX_EXTERNAL_VENDOR`               | —          | Label recorded on the booking's audit trail.                                                |
+| `TAX_EXTERNAL_ENDPOINT`             | —          | Required when `external`. Boot fails without it.                                            |
+| `TAX_EXTERNAL_API_KEY`              | —          | Required when `external`. Boot fails without it.                                            |
+| `TAX_EXTERNAL_TIMEOUT_MS`           | `4000`     | Bounded — this call is in the checkout path.                                                |
+| `TAX_EXTERNAL_FAIL_OPEN`            | `false`    | `true` = proceed with zero tax during an outage.                                            |
+| `PRICE_DISPLAY_MODE`                | `itemised` | `all_in` includes mandatory fees in advertised prices.                                      |
+| `PRICE_DISPLAY_MODE_BY_MARKET`      | unset      | Per-market override, e.g. `USD=all_in,INR=itemised`. US/USD are `all_in` by default (#785). |
 
 Already present, listed because they are go-live gates:
 

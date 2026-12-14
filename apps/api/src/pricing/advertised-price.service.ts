@@ -1,156 +1,338 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { FeeMode } from '@eticketsgo/shared-types';
+import { marketFor, type FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
+import { ManualTaxProvider } from '../tax/providers/manual-tax.provider';
+import type { TaxProvider } from '../tax/tax-provider.interface';
+import { cachedAdvertised } from './advertised-price-cache';
+import { saleTaxPlace, ticketTaxCategory, type TaxPlaceEvent } from '../bookings/sale-tax-place';
 import {
-  applicableTiers,
-  DEFAULT_FEE_TIERS,
-  feeTierFromRule,
-  type FeePlace,
-  type FeeTier,
-} from './fee-calculator';
-import {
-  advertisedPriceMinor,
-  parsePriceDisplayMode,
-  type PriceDisplayMode,
-} from './price-display';
-import { policyFeeTiers, type FeePolicyRow } from './fee-policy';
+  isRegulated,
+  type PolicyContext,
+  type PolicyRow,
+} from './cinema-policy/cinema-pricing-policy.resolver';
+import { DEFAULT_PROCESSING_FEE_RATE, type FeePlace } from './fee-calculator';
+import { PriceDisplayPolicy, type PriceDisplayMode } from './price-display';
+import { selectFeePolicy, type FeePolicyRow } from './fee-policy';
 import { FeePolicyResolver } from './fee-policy-resolver.service';
 import { ProcessingFeeSettingsService } from './processing-fee-settings.service';
+import { PricingService } from './pricing.service';
 
 /**
- * How long a listing trusts a resolved fee policy. Unlike the fee bands, policies start, end
- * and run out by themselves, so they are not cached for the process lifetime. A minute keeps a
- * listing page to one lookup per event per minute and lets an expired waiver leave the card
- * within a minute of leaving the checkout (which never caches).
+ * A fee waiver or override is advertised only while it is safely alive: not within this long of
+ * its end, and not within `POLICY_ORDER_MARGIN` orders of its cap. A card is read before the
+ * buyer reaches checkout (and its inputs may be cached for `ADVERTISED_PRICE_TTL_MS`), so a
+ * waiver that could run out in between would advertise a price lower than the one charged.
+ * Leaving it out only ever makes the advertised price the HIGHER of the two.
  */
-const POLICY_TTL_MS = 60_000;
+export const POLICY_END_MARGIN_MS = 60 * 60_000;
+export const POLICY_ORDER_MARGIN = 5;
+
+/** Whether a resolved fee policy may lower an advertised price (see the margins above). */
+export function advertisablePolicy(policy: FeePolicyRow | null, now: Date): FeePolicyRow | null {
+  if (!policy) return null;
+  if (policy.endsAt && policy.endsAt.getTime() - now.getTime() <= POLICY_END_MARGIN_MS) {
+    return null;
+  }
+  if (policy.maxOrders !== null && policy.maxOrders - policy.usedOrders <= POLICY_ORDER_MARGIN) {
+    return null;
+  }
+  return policy;
+}
+
+/** What a ticket is, for the card's quote: the same facts the checkout prices it by. */
+export interface AdvertisedTicketFacts {
+  /** The ticket's effective tax category (`ticketTaxCategory`), as checkout passes it. */
+  taxCategory?: string | null;
+  /** The organizer's registered region, the checkout's `supplierRegion`. */
+  supplierRegion?: string | null;
+}
+
+/** What a card needs to know about its event to quote like the checkout. */
+export interface AdvertisedEvent extends TaxPlaceEvent {
+  id: string;
+  organizationId: string;
+  taxCategory?: string | null;
+}
 
 /**
- * The price a listing advertises, under whichever display mode is configured.
+ * The place, seller and ticket facts a card quotes with - derived by the checkout's own
+ * functions (`saleTaxPlace`, `ticketTaxCategory`), so a venue with no country or region on
+ * file falls back to the organizer's registered address exactly as the checkout does, and the
+ * card is priced on the same fee band, tax rules and cinema scope as the order.
+ */
+export function cardQuoteInputs(
+  event: AdvertisedEvent,
+  ticket: { taxCategory?: string | null } | null,
+  at: Date = new Date(),
+): {
+  place: FeePlace;
+  seller: { eventId: string; organizationId: string };
+  facts: AdvertisedTicketFacts;
+} {
+  const sale = saleTaxPlace(event, null, at);
+  return {
+    place: { country: sale.country ?? null, region: sale.region ?? null },
+    seller: { eventId: event.id, organizationId: event.organizationId },
+    facts: {
+      taxCategory: ticketTaxCategory(ticket, event),
+      supplierRegion: sale.supplierRegion ?? null,
+    },
+  };
+}
+
+/** A listing's price for one ticket, and whether every mandatory fee is inside it. */
+export interface ListingPrice {
+  priceMinor: number | null;
+  /**
+   * True: `priceMinor` is the all-in total. False in an all-in market when no honest all-in
+   * figure could be worked out (the quote failed, or a regulated cinema): `priceMinor` is then
+   * the FACE price and the storefront must say "+ fees". Always false in an itemised market.
+   */
+  includesFees: boolean;
+}
+
+/**
+ * The price a listing advertises, under the display mode of the event's market.
  *
- * ── WHY ONE SERVICE RATHER THAN THE HELPER AT EACH CALL SITE ───────────────────────
- * A buyer sees "from ₹799" on a search result, a recommendation carousel, a movie page and
- * an event card. If some of those apply the all-in rule and others do not, the platform is
- * advertising two different prices for the same ticket — which is worse than advertising
- * the bare price consistently, and is precisely the exposure the all-in rules exist to
- * address. Funnelling every surface through one object makes that mistake visible: a new
- * listing endpoint either injects this or it does not.
+ * ── THE ALL-IN PRICE IS THE CHECKOUT'S OWN QUOTE (issue #785) ──────────────────────
+ * In an all-in market the price is `PricingService.quote` for one ticket - the same class, the
+ * same code - with the ticket's tax category, less only tax ADDED on top (government charges
+ * may be shown separately under 16 CFR 464). The quote's configuration reads (fee bands, tax
+ * rules, the processing rate, active fee policies) go through a shared cache of at most 30 s
+ * that every writer of those tables clears (`advertised-price-cache.ts`), so a listing of 24
+ * events costs a handful of reads, not a quote's worth per card.
  *
- * Fee tiers are cached for the process lifetime per currency. They are configuration that
- * changes on the order of never, and a listing page renders dozens of cards — a query per
- * card to compute an advertised price would be a self-inflicted N+1 on the hottest path in
- * the product.
+ * ── FAIL CLOSED ────────────────────────────────────────────────────────────────────
+ * Anything that stops an honest figure - a tax rule that cannot rate the ticket, a quote that
+ * fails, a database error, an external tax service (never called from a listing), a regulated
+ * cinema whose checkout applies a policy effect - makes THAT card show the face price marked
+ * "+ fees" (`includesFees: false`) and logs a warning with the event id. Never a lower all-in
+ * figure, and never an error that takes the whole listing down.
  */
 @Injectable()
 export class AdvertisedPriceService {
-  private readonly mode: PriceDisplayMode;
-  private readonly tierCache = new Map<string, FeeTier[]>();
-  private readonly policyCache = new Map<string, { at: number; policy: FeePolicyRow | null }>();
+  private readonly policy: PriceDisplayPolicy;
+  private readonly logger = new Logger(AdvertisedPriceService.name);
+  private readonly cardPricing: PricingService;
+  private readonly externalTax: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
     config: ConfigService,
     /** Optional on the end, as in PricingService; PricingModule always provides it. */
     @Optional() private readonly feePolicies?: FeePolicyResolver,
-    /** The market's processing fee rate (cached a minute); absent, the default 2%. */
+    /** The market's processing fee rate; absent, the default 2%. */
     @Optional() private readonly processingFees?: ProcessingFeeSettingsService,
   ) {
     // Parsed once, at construction. An unrecognised value is refused rather than defaulted,
     // because defaulting would advertise the wrong price in whichever market it was set for.
-    this.mode = parsePriceDisplayMode(config.get<string>('PRICE_DISPLAY_MODE'));
-  }
-
-  /** True when the configured mode leaves prices exactly as they are stored. */
-  get isPassThrough(): boolean {
-    return this.mode === 'itemised';
+    this.policy = new PriceDisplayPolicy(
+      config.get<string>('PRICE_DISPLAY_MODE'),
+      config.get<string>('PRICE_DISPLAY_MODE_BY_MARKET'),
+    );
+    this.externalTax = (config.get<string>('TAX_PROVIDER') ?? 'manual') === 'external';
+    /*
+      The checkout's PricingService, built over cached configuration reads. Only `feeRule` and
+      the tax rules are read through it; the processing rate and the fee policy are passed in
+      (the resolver is handed over only so a pinned policy is honoured; it is never asked).
+    */
+    const cachedReads = {
+      feeRule: {
+        findMany: (args: unknown) =>
+          cachedAdvertised(`feeRule|${JSON.stringify(args)}`, () =>
+            this.prisma.feeRule.findMany(args as never),
+          ),
+      },
+      taxRule: {
+        findMany: (args: unknown) =>
+          cachedAdvertised(`taxRule|${JSON.stringify(args)}`, () =>
+            this.prisma.taxRule.findMany(args as never),
+          ),
+      },
+    };
+    // With an external tax provider no card is quoted at all (see quoteOneTicket); this
+    // provider is only a guard that it is never called from a listing.
+    const tax: TaxProvider = this.externalTax
+      ? new NoListingTax()
+      : new ManualTaxProvider(cachedReads as never);
+    this.cardPricing = new PricingService(cachedReads as never, tax, config, this.feePolicies);
   }
 
   /**
-   * The bands this listing's price is built from - the ones that apply AT THE VENUE.
-   *
-   * The place used to be left out here, so a card added up every band configured for the
-   * currency while checkout used only the ones scoped to the venue. With one India-scoped
-   * band beside the national schedule the card advertised one fee and the checkout charged
-   * another, which is the exact thing this service exists to prevent.
-   *
-   * The cache is keyed by place as well, because two venues in the same currency can now
-   * legitimately resolve different bands.
+   * How prices are shown for an event sold in this currency at a venue in this country
+   * (issue #785): `all_in` in the US, the configured mode elsewhere.
    */
-  private async tiersFor(currency: string, place: FeePlace = {}): Promise<FeeTier[]> {
-    const key = `${currency}|${place.country ?? '*'}|${place.region ?? '*'}`;
-    const cached = this.tierCache.get(key);
-    if (cached) return cached;
-    const rules = await this.prisma.feeRule.findMany({
-      where: { active: true, currency },
-      orderBy: { minMinor: 'asc' },
-    });
-    const applicable = applicableTiers(rules, place);
-    const tiers = applicable.length ? applicable.map(feeTierFromRule) : DEFAULT_FEE_TIERS;
-    this.tierCache.set(key, tiers);
-    return tiers;
+  modeFor(currency: string | null | undefined, country?: string | null): PriceDisplayMode {
+    return this.policy.modeFor({ currency, countryCode: marketFor(country)?.code ?? null });
   }
 
   /**
-   * The advertised price for one ticket. Returns the input unchanged in `itemised` mode,
-   * without touching the database — so the default costs nothing.
+   * A listing's price for one ticket. Itemised market (India): the face price, nothing read.
+   * All-in market: the all-in total, or - failing closed - the face price with
+   * `includesFees: false`. Never throws.
    */
+  async listingPrice(
+    basePriceMinor: number | null,
+    feeMode: FeeMode,
+    currency = 'INR',
+    place: FeePlace = {},
+    seller: { eventId?: string | null; organizationId?: string | null } = {},
+    facts: AdvertisedTicketFacts = {},
+  ): Promise<ListingPrice> {
+    if (this.modeFor(currency, place.country) !== 'all_in') {
+      return { priceMinor: basePriceMinor, includesFees: false };
+    }
+    const allIn = await this.allInForTicket(
+      basePriceMinor,
+      feeMode,
+      currency,
+      place,
+      seller,
+      facts,
+    );
+    return allIn === null
+      ? { priceMinor: basePriceMinor, includesFees: false }
+      : { priceMinor: allIn, includesFees: true };
+  }
+
+  /** `listingPrice(...).priceMinor`, for callers that only need the number. */
   async forTicket(
     basePriceMinor: number | null,
     feeMode: FeeMode,
     currency = 'INR',
-    /** The venue's country and region, so the card quotes the fee the checkout will charge. */
     place: FeePlace = {},
-    /**
-     * The event and its organizer, so a fee waiver or override shows on the card exactly as
-     * the checkout will apply it (same resolver, same precedence). Omitted, none is applied.
-     */
     seller: { eventId?: string | null; organizationId?: string | null } = {},
+    facts: AdvertisedTicketFacts = {},
   ): Promise<number | null> {
-    if (basePriceMinor === null || this.isPassThrough) return basePriceMinor;
-    // The processing fee as checkout charges it for one ticket: this market's rate.
-    const rate = this.processingFees ? await this.processingFees.cachedRateFor(currency) : null;
-    const processing = rate ? { processingRate: rate } : {};
-    const base = advertisedPriceMinor({
-      basePriceMinor,
-      mode: this.mode,
-      feeMode,
-      tiers: await this.tiersFor(currency, place),
-      currency,
-      ...processing,
-    });
-    const policy = await this.policyFor(currency, seller);
-    if (!policy) return base;
-    /*
-      The lower of the two, as the checkout charges (`calculateFeesWithPolicy`): an override
-      only ever lowers the booking fee, and the advertised total rises and falls with it.
-    */
-    return Math.min(
-      base,
-      advertisedPriceMinor({
-        basePriceMinor,
-        mode: this.mode,
-        feeMode,
-        tiers: policyFeeTiers(policy),
-        currency,
-        ...processing,
-      }),
-    );
+    return (await this.listingPrice(basePriceMinor, feeMode, currency, place, seller, facts))
+      .priceMinor;
   }
 
+  /**
+   * One ticket's ALL-IN price - the checkout quote for one ticket less any tax added on top -
+   * whatever the market's mode. Null when no honest figure can be given (see FAIL CLOSED).
+   * Never throws. A free ticket (or none) is returned as it is.
+   */
+  async allInForTicket(
+    basePriceMinor: number | null,
+    feeMode: FeeMode,
+    currency = 'INR',
+    place: FeePlace = {},
+    seller: { eventId?: string | null; organizationId?: string | null } = {},
+    facts: AdvertisedTicketFacts = {},
+  ): Promise<number | null> {
+    if (basePriceMinor === null || basePriceMinor <= 0) return basePriceMinor;
+    const key = JSON.stringify([
+      'card',
+      basePriceMinor,
+      feeMode,
+      currency,
+      place.country ?? null,
+      place.region ?? null,
+      seller.eventId ?? null,
+      seller.organizationId ?? null,
+      facts.taxCategory ?? null,
+      facts.supplierRegion ?? null,
+    ]);
+    try {
+      return await cachedAdvertised(key, () =>
+        this.quoteOneTicket(basePriceMinor, feeMode, currency, place, seller, facts),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `All-in price unavailable for event ${seller.eventId ?? '-'} (${currency} ${basePriceMinor}); ` +
+          `showing the ticket price + fees. ${(err as Error)?.message ?? err}`,
+      );
+      return null;
+    }
+  }
+
+  private async quoteOneTicket(
+    basePriceMinor: number,
+    feeMode: FeeMode,
+    currency: string,
+    place: FeePlace,
+    seller: { eventId?: string | null; organizationId?: string | null },
+    facts: AdvertisedTicketFacts,
+  ): Promise<number> {
+    const now = new Date();
+    if (this.externalTax) {
+      // A listing never calls an external tax service (a request per card), so it cannot know
+      // the tax a gross-up or an inclusive rate would need: every card says "+ fees".
+      throw new Error('tax comes from an external provider, which listings never call');
+    }
+    if (await this.regulatedCinemaMarket(place.country)) {
+      // The checkout may add a maintenance charge or cap the fee here; not modelled on a card.
+      throw new Error('a cinema pricing policy is active in this market');
+    }
+    const rate = await cachedAdvertised(`rate|${currency}`, async () =>
+      this.processingFees
+        ? this.processingFees.rateFor(currency)
+        : { ...DEFAULT_PROCESSING_FEE_RATE },
+    );
+    const policy = advertisablePolicy(await this.policyFor(currency, seller, now), now);
+    const quote = await this.cardPricing.quote(
+      basePriceMinor,
+      feeMode,
+      0,
+      currency,
+      {
+        country: place.country ?? null,
+        region: place.region ?? null,
+        supplierRegion: facts.supplierRegion ?? null,
+        customerRegion: null,
+        at: now,
+      },
+      [{ unitPriceMinor: basePriceMinor, quantity: 1, category: facts.taxCategory ?? null }],
+      undefined,
+      { pinned: policy },
+      rate,
+    );
+    // Tax added on top is shown separately (and before payment) at checkout; tax already
+    // inside the price stays in it.
+    const addedTax = quote.taxLines
+      .filter((line) => !line.inclusive)
+      .reduce((sum, line) => sum + line.amountMinor, 0);
+    return quote.totalMinor - addedTax;
+  }
+
+  /** The policy the checkout would pick for this seller now, from the cached active set. */
   private async policyFor(
     currency: string,
     seller: { eventId?: string | null; organizationId?: string | null },
+    at: Date,
   ): Promise<FeePolicyRow | null> {
     if (!this.feePolicies || (!seller.eventId && !seller.organizationId)) return null;
-    const key = `${currency}|${seller.eventId ?? '-'}|${seller.organizationId ?? '-'}`;
-    const now = Date.now();
-    const cached = this.policyCache.get(key);
-    if (cached && now - cached.at < POLICY_TTL_MS) return cached.policy;
-    const policy = await this.feePolicies.resolve(currency, { ...seller, at: new Date(now) });
-    // Bounded: a listing walks many events, and nothing else ever evicts.
-    if (this.policyCache.size > 5_000) this.policyCache.clear();
-    this.policyCache.set(key, { at: now, policy });
-    return policy;
+    const resolver = this.feePolicies;
+    const active = await cachedAdvertised('policies|active', () => resolver.allActive());
+    return selectFeePolicy(active, currency, { ...seller, at });
+  }
+
+  /**
+   * Whether the checkout could apply a cinema pricing policy in this country: the checkout's
+   * own test (`isRegulated`, a case-insensitive match of the policy's country or '*'), asked of
+   * the country as stored AND its market code and name. That is a superset of what the checkout
+   * matches, so a spelling difference can only degrade a card to "+ fees", never under-price it.
+   * One cached read of the ACTIVE policies serves every card.
+   */
+  private async regulatedCinemaMarket(country?: string | null): Promise<boolean> {
+    const active = await cachedAdvertised('cinemaPolicies|active', () =>
+      this.prisma.cinemaPricingPolicy.findMany({ where: { status: 'ACTIVE' } }),
+    );
+    if (active.length === 0) return false;
+    const market = marketFor(country);
+    const spellings = [country ?? null, market?.code ?? null, market?.name ?? null];
+    return spellings.some((spelling) =>
+      isRegulated(active as unknown as PolicyRow[], { country: spelling } as PolicyContext),
+    );
+  }
+}
+
+/** The tax "provider" a listing uses when the real one is an external service: never called. */
+class NoListingTax implements TaxProvider {
+  readonly name = 'none-for-listings';
+  async quote(): Promise<never> {
+    throw new Error('listings do not call the external tax provider');
   }
 }

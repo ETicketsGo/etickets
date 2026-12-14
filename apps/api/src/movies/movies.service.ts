@@ -12,7 +12,8 @@ import { Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { countryAliases } from '../common/country';
-import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import { AdvertisedPriceService, cardQuoteInputs } from '../pricing/advertised-price.service';
+import type { PriceDisplayMode } from '../pricing/price-display';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { CacheService } from '../cache/cache.service';
@@ -124,6 +125,10 @@ export interface PublicShowDto {
   language: string;
   currency: string;
   fromPriceMinor: number | null;
+  /** 'all_in' when `fromPriceMinor` includes every mandatory fee (a US show, issue #785). */
+  priceDisplayMode: PriceDisplayMode;
+  /** True only when `fromPriceMinor` includes every mandatory fee (#785). */
+  fromPriceIncludesFees: boolean;
   seatingType: SeatingType;
   availability: ShowAvailability;
   seatsAvailable: number | null;
@@ -618,7 +623,14 @@ export class PublicMoviesService {
         orderBy: [{ startsAt: 'asc' }],
         take: limit,
         include: {
-          event: { include: { venue: true } },
+          // The organizer's registered address: where the checkout prices a show whose venue
+          // has no country or region on file (`saleTaxPlace`).
+          event: {
+            include: {
+              venue: true,
+              organization: { select: { registeredCountry: true, registeredRegion: true } },
+            },
+          },
           // The space's venue too: the show's zone is the venue's first (`showTimezone`).
           screen: {
             include: { cinema: true, venue: { select: { timezone: true, country: true } } },
@@ -674,24 +686,23 @@ export class PublicMoviesService {
       stays synchronous, and so a listing of thirty showtimes does not become thirty
       sequential awaits.
     */
-    const advertisedBySession = new Map<string, number | null>(
+    const advertisedBySession = new Map(
       await Promise.all(
-        sessions.map(
-          async (session) =>
-            [
-              session.id,
-              await this.advertised.forTicket(
-                session.ticketTypes[0]?.priceMinor ?? null,
-                session.event.feeMode as FeeMode,
-                session.ticketTypes[0]?.currency ?? 'INR',
-                {
-                  country: session.event.venue.country,
-                  region: session.event.venue.region,
-                },
-                { eventId: session.event.id, organizationId: session.event.organizationId },
-              ),
-            ] as const,
-        ),
+        sessions.map(async (session) => {
+          // The checkout's own place, seller and ticket facts (saleTaxPlace, ticketTaxCategory).
+          const q = cardQuoteInputs(session.event, session.ticketTypes[0] ?? null);
+          return [
+            session.id,
+            await this.advertised.listingPrice(
+              session.ticketTypes[0]?.priceMinor ?? null,
+              session.event.feeMode as FeeMode,
+              session.ticketTypes[0]?.currency ?? 'INR',
+              q.place,
+              q.seller,
+              q.facts,
+            ),
+          ] as const;
+        }),
       ),
     );
 
@@ -753,7 +764,13 @@ export class PublicMoviesService {
         format: session.screen?.screenType ?? null,
         language: movie.language,
         currency: cheapest?.currency ?? 'INR',
-        fromPriceMinor: advertisedBySession.get(session.id) ?? null,
+        fromPriceMinor: advertisedBySession.get(session.id)?.priceMinor ?? null,
+        // False in an all-in market means the all-in figure could not be worked out (#785).
+        fromPriceIncludesFees: advertisedBySession.get(session.id)?.includesFees ?? false,
+        priceDisplayMode: this.advertised.modeFor(
+          cheapest?.currency ?? 'INR',
+          session.event.venue.country ?? session.event.organization?.registeredCountry,
+        ),
         seatingType: reserved ? ('RESERVED' as const) : ('GENERAL_ADMISSION' as const),
         // Paused outranks seat counts: a closed show should not advertise seats it will
         // not sell. Otherwise, nothing on sale is sold out from a customer's point of

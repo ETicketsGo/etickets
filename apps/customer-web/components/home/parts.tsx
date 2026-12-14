@@ -14,6 +14,8 @@ import {
   type PublicEventCard,
   type PublicMovieCard,
   whenAlreadyFailed,
+  listingIncludesFees,
+  listingNeedsPlusFees,
 } from '@eticketsgo/web-kit';
 import { Link } from '@/i18n/navigation';
 import { ContentLabelBadge } from '../content-label-badge';
@@ -108,7 +110,10 @@ export function FromPrice({
   event,
   size = 'ui',
 }: {
-  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency'>;
+  event: Pick<
+    PublicEventCard,
+    'fromPriceMinor' | 'currency' | 'priceDisplayMode' | 'fromPriceIncludesFees'
+  >;
   size?: 'ui' | 'figure';
 }) {
   const t = useTranslations('common.state');
@@ -125,6 +130,16 @@ export function FromPrice({
       <span className={`whitespace-nowrap tabular-nums ${amount}`}>
         {money(event.fromPriceMinor, event.currency)}
       </span>
+      {/*
+        A US card's price is already the total with every mandatory fee in it (the API worked
+        it out, #785); the words say so. If the API could only give the ticket price, the card
+        says "+ fees" instead of passing it off as the total. An Indian card is unchanged.
+      */}
+      {listingIncludesFees(event) ? (
+        <span data-testid="price-incl-fees"> {t('inclFees')}</span>
+      ) : listingNeedsPlusFees(event) ? (
+        <span data-testid="price-plus-fees"> {t('plusFees')}</span>
+      ) : null}
     </span>
   );
 }
@@ -138,7 +153,10 @@ export function PriceOrState({
   event,
   state,
 }: {
-  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency'>;
+  event: Pick<
+    PublicEventCard,
+    'fromPriceMinor' | 'currency' | 'priceDisplayMode' | 'fromPriceIncludesFees'
+  >;
   state?: Buyability;
 }) {
   const common = useTranslations('common.state');

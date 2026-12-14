@@ -114,6 +114,8 @@ export interface EventForStructuredData {
   } | null;
   timeZone?: string | null;
   organizer?: { name?: string | null; website?: string | null } | null;
+  /** 'all_in' for a US event (#785): an offer then quotes only all-in prices, or none. */
+  priceDisplayMode?: 'all_in' | 'itemised' | null;
   sessions?: {
     id: string;
     startsAt: string;
@@ -123,6 +125,8 @@ export interface EventForStructuredData {
     seatBased?: boolean;
     ticketTypes?: {
       priceMinor: number;
+      /** A US ticket's all-in price (#785); the offer quotes it where it is sent. */
+      allInPriceMinor?: number | null;
       currency: string;
       available?: number | null;
       saleState?: 'ON_SALE' | 'NOT_YET' | 'CLOSED';
@@ -206,13 +210,22 @@ function availabilityOf(session: Session): string | null {
   return null;
 }
 
-function offersFor(session: Session, url: string): JsonLd | null {
+function offersFor(session: Session, url: string, allIn = false): JsonLd | null {
   const types = session.ticketTypes ?? [];
   if (types.length === 0) return null;
+  // An all-in market with a paid ticket the API could give no all-in price for: no offer at all,
+  // rather than a face price a search result would show as the price (fail closed, #785).
+  if (allIn && types.some((t) => t.priceMinor > 0 && typeof t.allInPriceMinor !== 'number')) {
+    return null;
+  }
   const currency = types[0].currency;
   // Prices in two currencies cannot be one offer; say nothing rather than mix them.
   if (!currency || types.some((t) => t.currency !== currency)) return null;
-  const minors = types.map((t) => t.priceMinor);
+  // The price a search result shows is an advertised price: all-in where the API sent one
+  // (a US event, #785), the ticket price otherwise - exactly as before for India.
+  const minors = types.map((t) =>
+    typeof t.allInPriceMinor === 'number' ? t.allInPriceMinor : t.priceMinor,
+  );
   const low = majorUnits(Math.min(...minors), currency);
   const high = majorUnits(Math.max(...minors), currency);
   if (low === null || high === null) return null;
@@ -281,7 +294,7 @@ export function buildEventJsonLd(
     const startDate = isoWithOffset(s.startsAt, zone);
     if (!startDate) return [];
     const endDate = s.endsAt ? isoWithOffset(s.endsAt, zone) : null;
-    const offers = offersFor(s, ctx.pageUrl);
+    const offers = offersFor(s, ctx.pageUrl, event.priceDisplayMode === 'all_in');
     const scheduled = s.status === 'SCHEDULED' || s.status === 'PAUSED';
     return [
       {
