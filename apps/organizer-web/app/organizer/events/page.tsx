@@ -21,6 +21,7 @@ import {
 import type { EventSaleState } from '@eticketsgo/shared-types';
 import { useOrg } from '@/components/org-context';
 import { DeleteEventDialog, deleteOutcomeMessage } from '@/components/events/delete-event-dialog';
+import { sendChangeWhy, type ChangeWhy } from '@/components/events/change-reason-fields';
 import { useWorkspace } from '@/components/workspace-chrome';
 import { eventSaleStates } from '@/lib/sale-state';
 import { EventCard } from '@/components/events/event-card';
@@ -173,8 +174,10 @@ export default function OrganizerEvents() {
   });
 
   const remove = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.events.remove(id, reason),
-    onSuccess: (result) => {
+    mutationFn: ({ id, reason }: { id: string; reason: string; why: ChangeWhy }) =>
+      api.events.remove(id, reason),
+    onSuccess: (result, { id, why }) => {
+      void sendChangeWhy(activeOrg.id, id, 'DELETE', why);
       toast.push(deleteOutcomeMessage(result), 'success');
       qc.invalidateQueries({ queryKey: ['events', activeOrg.id] });
       setDeleting(null);
@@ -709,7 +712,7 @@ export default function OrganizerEvents() {
         removal={deleting?.removal}
         busy={remove.isPending}
         onClose={() => setDeleting(null)}
-        onConfirm={(reason) => deleting && remove.mutate({ id: deleting.id, reason })}
+        onConfirm={(reason, why) => deleting && remove.mutate({ id: deleting.id, reason, why })}
       />
     </div>
   );

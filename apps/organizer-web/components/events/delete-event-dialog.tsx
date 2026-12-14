@@ -8,6 +8,7 @@ import {
   type EventRemovalMode,
   type EventRemoveResult,
 } from '@eticketsgo/web-kit';
+import { ChangeReasonFields, NO_WHY, useExitOptions, type ChangeWhy } from './change-reason-fields';
 
 /**
  * What the delete dialog says, for what "Delete" will do to this event.
@@ -62,12 +63,17 @@ export function DeleteEventDialog({
   owningOrg?: string | null;
   busy: boolean;
   onClose: () => void;
-  onConfirm: (reason: string) => void;
+  onConfirm: (reason: string, why: ChangeWhy) => void;
 }) {
   const [reason, setReason] = useState('');
+  const [why, setWhy] = useState<ChangeWhy>(NO_WHY);
+  const exitOptions = useExitOptions();
   // A fresh reason each time the dialog opens, for whichever event it is about.
   useEffect(() => {
-    if (open) setReason('');
+    if (open) {
+      setReason('');
+      setWhy(NO_WHY);
+    }
   }, [open, title]);
   const copy = deleteDialogCopy(removal, owningOrg ? `${title} in ${owningOrg}` : title);
   const missing = copy.askReason && reason.trim().length < 3;
@@ -85,7 +91,7 @@ export function DeleteEventDialog({
             variant="danger"
             loading={busy}
             disabled={missing}
-            onClick={() => onConfirm(reason.trim())}
+            onClick={() => onConfirm(reason.trim(), why)}
           >
             {copy.confirm}
           </Button>
@@ -104,6 +110,12 @@ export function DeleteEventDialog({
             onChange={(e) => setReason(e.target.value)}
           />
         ) : null}
+        <ChangeReasonFields
+          options={exitOptions.data}
+          value={why}
+          onChange={setWhy}
+          idPrefix="delete-event"
+        />
       </div>
     </Dialog>
   );

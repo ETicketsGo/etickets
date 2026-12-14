@@ -1144,6 +1144,9 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify({ countryOfResidence }),
       }),
+    /** Delete the signed-in account. The reason and comment are optional and stored without a name. */
+    deleteAccount: (body: { reason?: string; comment?: string } = {}) =>
+      request<{ status: string }>('/users/me', { method: 'DELETE', body: JSON.stringify(body) }),
     adminList: (params: PageParams & UserDirectoryFilters) =>
       request<Paged<AdminUser>>(`/users${qs(params)}`),
     directorySummary: () => request<UserDirectorySummary>('/users/directory-summary'),
@@ -2057,6 +2060,20 @@ export const api = {
     /** Admin: organizers' answers about ETicketsGo, with the average and NPS. */
     adminPlatformFeedback: (range: { from?: string; to?: string } = {}) =>
       request<PlatformFeedbackList>(`/admin/retention/platform-feedback${qs(range)}`),
+    /** Admin: ratings, NPS, deletion and event-change reasons, support counts and weekly trend. */
+    adminFeedbackDashboard: (range: { from?: string; to?: string } = {}) =>
+      request<FeedbackDashboard>(`/admin/retention/feedback-dashboard${qs(range)}`),
+    /** Whether the optional "why?" questions are on, and the codes they offer. */
+    exitOptions: () => request<ExitOptions>('/feedback/exit-options'),
+    /** Why an event was cancelled, deleted or paused. Call after the action succeeded. */
+    recordEventChange: (
+      organizationId: string,
+      body: { eventId: string; action: EventChangeAction; reason?: string; comment?: string },
+    ) =>
+      request<{ recorded: boolean }>(
+        `/organizations/${encodeURIComponent(organizationId)}/event-change-feedback`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
   },
 
   /**
@@ -3508,6 +3525,21 @@ export const api = {
         request<{ userId: string; sessionsRevoked: number }>(
           `/admin/users/${userId}/revoke-sessions`,
           { method: 'POST', body: JSON.stringify({ reason }) },
+        ),
+    },
+    /** What the platform has sent one person or organizer team, and one-to-one messages. */
+    communications: {
+      forUser: (userId: string) =>
+        request<UserCommunications>(`/admin/communications/users/${encodeURIComponent(userId)}`),
+      forOrganization: (organizationId: string) =>
+        request<OrganizationCommunications>(
+          `/admin/communications/organizations/${encodeURIComponent(organizationId)}`,
+        ),
+      /** Needs a recent authenticator code (the shared step-up handler asks for one). */
+      send: (userId: string, body: { subject: string; body: string }) =>
+        request<{ messageId: string; status: string }>(
+          `/admin/communications/users/${encodeURIComponent(userId)}/messages`,
+          { method: 'POST', body: JSON.stringify(body) },
         ),
     },
     platformAnalytics: () => request<PlatformAnalytics>('/admin/analytics/platform'),
@@ -11190,6 +11222,97 @@ export interface RetentionReport {
   organizers: { active: number; returning: number; returningRate: number | null };
   feedbackRequests: { sent: number; answered: number; answerRate: number | null };
   ratings: { average: number | null; count: number };
+}
+
+export type EventChangeAction = 'CANCEL' | 'DELETE' | 'PAUSE';
+
+export interface ExitOptions {
+  enabled: boolean;
+  accountDeletionReasons: string[];
+  eventChangeReasons: string[];
+  eventChangeActions: string[];
+}
+
+export interface CommunicationItem {
+  id: string;
+  type: string;
+  channel: string;
+  subject: string | null;
+  status: string;
+  deliveryStatus: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  recipientName?: string | null;
+}
+
+export interface UserCommunications {
+  directEmailEnabled: boolean;
+  recipient: { id: string; name: string | null; email: string | null; status: string };
+  items: CommunicationItem[];
+}
+
+export interface OrganizationCommunications {
+  directEmailEnabled: boolean;
+  organization: { id: string; name: string };
+  contacts: { id: string; name: string | null; email: string | null; role: string }[];
+  items: CommunicationItem[];
+}
+
+export interface ReasonCount {
+  reason: string;
+  count: number;
+}
+
+export interface FeedbackDashboard {
+  from: string;
+  to: string;
+  ratings: {
+    average: number | null;
+    count: number;
+    lowestRated: {
+      eventId: string;
+      title: string;
+      organizationName: string;
+      average: number;
+      count: number;
+    }[];
+    lowestRatedMinCount: number;
+  };
+  platform: { answered: number; dismissed: number; average: number | null; nps: number | null };
+  accountDeletions: {
+    total: number;
+    byAudience: { CUSTOMER: number; ORGANIZER: number };
+    reasons: ReasonCount[];
+    comments: { id: string; reason: string; comment: string; day: string; audience: string }[];
+  };
+  eventChanges: {
+    total: number;
+    byAction: { CANCEL: number; DELETE: number; PAUSE: number };
+    reasons: ReasonCount[];
+    comments: {
+      id: string;
+      action: string;
+      reason: string;
+      comment: string;
+      eventTitle: string | null;
+      organizationName: string | null;
+      createdAt: string;
+    }[];
+  };
+  support: {
+    total: number;
+    open: number;
+    byKind: { kind: string; total: number; open: number }[];
+  };
+  trend: {
+    week: string;
+    ratings: number;
+    average: number | null;
+    deletions: number;
+    eventChanges: number;
+    support: number;
+  }[];
 }
 
 export interface PlatformFeedbackList {

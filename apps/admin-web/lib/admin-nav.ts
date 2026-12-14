@@ -17,6 +17,7 @@ import {
   Landmark,
   LayoutDashboard,
   LifeBuoy,
+  MessageSquareHeart,
   MessageSquareText,
   Percent,
   KeyRound,
@@ -134,6 +135,15 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         icon: Repeat,
         needs: 'ORGANIZER_READ',
         keywords: ['repeat buyers', 'returning organizers', 'nps', 'feedback', 'ratings'],
+      },
+      // GET /admin/retention/feedback-dashboard - retention.controller, ORGANIZER_READ. Aggregates
+      // and comments without names.
+      {
+        label: 'Feedback',
+        href: '/admin/feedback',
+        icon: MessageSquareHeart,
+        needs: 'ORGANIZER_READ',
+        keywords: ['ratings', 'nps', 'reasons', 'deleted accounts', 'cancelled events', 'comments'],
       },
     ],
   },

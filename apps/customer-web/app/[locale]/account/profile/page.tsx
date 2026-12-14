@@ -25,6 +25,7 @@ import { RESIDENCE_COUNTRIES } from '@eticketsgo/shared-types';
 import { api as wk } from '@eticketsgo/web-kit';
 import { OrganizerEmailStep } from '@/components/organizer-email-step';
 import { useSignOut } from '@/lib/use-shell-auth';
+import { DeleteAccountSection } from '@/components/delete-account-section';
 
 /*
   The profile on the brand layer: the same three panels (name and email, mobile number,
@@ -354,6 +355,8 @@ export default function ProfilePage() {
               {t('signOutEverywhere')}
             </BrandButton>
           </section>
+
+          <DeleteAccountSection />
         </>
       )}
     </AccountPage>
