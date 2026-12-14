@@ -134,7 +134,7 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
                 onChange={(e) => setNote(e.target.value)}
               />
               {selfApproving ? (
-                <div className="space-y-2 rounded-md border border-border-subtle p-3">
+                <div className="space-y-2 rounded-md border border-border p-3">
                   <label className="flex items-start gap-2 text-brand-ui text-text-primary">
                     <input
                       type="checkbox"
