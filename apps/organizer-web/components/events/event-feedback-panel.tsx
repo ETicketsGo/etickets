@@ -82,7 +82,7 @@ export function EventFeedbackPanel({ eventId }: { eventId: string }) {
               <h3 className="mb-1 text-brand-control font-semibold text-text-primary">Comments</h3>
               <p className="mb-3 text-brand-meta text-text-muted">
                 Names are not shown here. Reviews with a comment also appear on your public event
-                page under the reviewer's name.
+                page under the reviewer&apos;s name.
               </p>
               {f.comments.length === 0 ? (
                 <p className="text-brand-ui text-text-muted">Nobody has left a comment yet.</p>
