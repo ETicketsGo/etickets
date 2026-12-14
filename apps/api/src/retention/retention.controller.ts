@@ -216,6 +216,8 @@ export class ExitFeedbackController {
 @ApiTags('admin')
 @ApiBearerAuth()
 @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+// The floor for the whole controller; each route below overrides it with its own capability.
+@RequiresAdmin(AdminPermission.BOOKING_READ)
 @Controller('admin/communications')
 export class AdminCommunicationsController {
   constructor(private readonly messages: AdminMessageService) {}
