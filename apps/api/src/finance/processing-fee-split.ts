@@ -9,8 +9,13 @@ import type { PrismaService } from '../prisma/prisma.service';
  *   - provider cost: what Razorpay / Stripe actually kept (`Payment.processingFeeMinor`, recorded
  *     after the payment from the provider's own figure). NEVER estimated here: a payment whose
  *     cost is not recorded is counted as unknown, not given a published-rate guess;
- *   - the difference, worked out ONLY over payments whose cost is known (collected on those
- *     minus their cost), so an unknown cost can never make the margin look better or worse;
+ *   - processing fees given back: a show or event cancellation refunds the buyer everything,
+ *     the processing fee included, while the provider keeps its cost (RefundsService puts the
+ *     fees in `platformFeeRefundedMinor`). A buyer's own refund keeps the fee. So a booking with a
+ *     COMPLETED cancellation refund kept none of its processing fee;
+ *   - the difference, worked out ONLY over payments whose cost is known (fees KEPT on those
+ *     minus their cost), so an unknown cost can never make the margin look better or worse, and
+ *     a refunded fee is never counted as covering a cost the provider still charged;
  *   - how many payments are known and unknown, so a reader sees how much the difference covers.
  *
  * The booking fee is not part of this: it is reported on its own beside it.
@@ -19,15 +24,17 @@ export interface ProcessingFeeSplit {
   currency: string;
   /** Captured online payments counted. */
   payments: number;
-  /** Processing fees charged on those bookings (all of them). */
+  /** Processing fees charged on those bookings (all of them), before any refund. */
   processingFeesMinor: number;
+  /** Of those, given back to buyers by a completed cancellation refund. */
+  processingFeesReturnedMinor: number;
   /** Payments with the provider's actual fee recorded. */
   knownCostPayments: number;
   /** Payments whose provider fee is not recorded (yet, or ever: older than the recorder). */
   unknownCostPayments: number;
   /** The provider's actual fees, on the known payments only. */
   providerCostMinor: number;
-  /** Processing fees charged on the bookings of the known payments. */
+  /** Processing fees KEPT (charged minus given back) on the bookings of the known payments. */
   processingFeesOnKnownMinor: number;
   /** `processingFeesOnKnownMinor - providerCostMinor`: positive means processing covered the cost. */
   differenceMinor: number;
@@ -39,6 +46,7 @@ interface Row {
   currency: string | null;
   payments: bigint | null;
   collected: bigint | null;
+  returned: bigint | null;
   known: bigint | null;
   unknown: bigint | null;
   cost: bigint | null;
@@ -63,19 +71,32 @@ export async function processingFeeSplit(
         ? Prisma.sql`AND b."organizationId" IN (${Prisma.join(opts.organizationIds)})`
         : Prisma.sql`AND FALSE`
       : Prisma.empty;
+  /*
+    A cancellation refund returns whatever is left of the booking, fees included, in one go
+    (RefundsService: amount = total - earlier refunds), so one COMPLETED cancellation refund
+    means the whole processing fee went back. Refunds still in flight do not count yet.
+  */
   const rows = await prisma.$queryRaw<Row[]>`
-    SELECT UPPER(COALESCE(b."currency", 'INR')) AS currency,
+    SELECT UPPER(COALESCE(f."currency", 'INR')) AS currency,
       COUNT(*)::bigint AS payments,
-      COALESCE(SUM(b."paymentFeeMinor"), 0)::bigint AS collected,
-      COUNT(*) FILTER (WHERE p."processingFeeMinor" IS NOT NULL)::bigint AS known,
-      COUNT(*) FILTER (WHERE p."processingFeeMinor" IS NULL)::bigint AS unknown,
-      COALESCE(SUM(p."processingFeeMinor"), 0)::bigint AS cost,
-      COALESCE(SUM(b."paymentFeeMinor") FILTER (WHERE p."processingFeeMinor" IS NOT NULL), 0)::bigint AS collectedknown
+      COALESCE(SUM(f."fee"), 0)::bigint AS collected,
+      COALESCE(SUM(f."fee") FILTER (WHERE f."returned"), 0)::bigint AS returned,
+      COUNT(*) FILTER (WHERE f."cost" IS NOT NULL)::bigint AS known,
+      COUNT(*) FILTER (WHERE f."cost" IS NULL)::bigint AS unknown,
+      COALESCE(SUM(f."cost"), 0)::bigint AS cost,
+      COALESCE(SUM(f."fee") FILTER (WHERE f."cost" IS NOT NULL AND NOT f."returned"), 0)::bigint AS collectedknown
+    FROM (
+      SELECT b."currency", COALESCE(b."paymentFeeMinor", 0) AS "fee", p."processingFeeMinor" AS "cost",
+        EXISTS (
+          SELECT 1 FROM "Refund" r
+          WHERE r."bookingId" = b."id" AND r."sessionCancelled" AND r."status"::text = 'COMPLETED'
+        ) AS "returned"
     FROM "Booking" b
     JOIN "Payment" p ON p."bookingId" = b."id"
     WHERE b."paymentMethod" = 'ONLINE' AND b."confirmedAt" IS NOT NULL
       AND p."status"::text IN ${CAPTURED}
       ${range} ${orgs}
+    ) f
     GROUP BY 1
     ORDER BY 1`;
   return rows.map((r) => {
@@ -85,6 +106,7 @@ export async function processingFeeSplit(
       currency: r.currency ?? 'INR',
       payments: Number(r.payments ?? 0),
       processingFeesMinor: Number(r.collected ?? 0),
+      processingFeesReturnedMinor: Number(r.returned ?? 0),
       knownCostPayments: Number(r.known ?? 0),
       unknownCostPayments: Number(r.unknown ?? 0),
       providerCostMinor,

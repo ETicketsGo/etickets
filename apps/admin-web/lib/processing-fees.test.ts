@@ -58,6 +58,7 @@ describe('processing fee card words and numbers', () => {
       {
         payments: 5,
         processingFeesMinor: 1_000,
+        processingFeesReturnedMinor: 63,
         knownCostPayments: 3,
         unknownCostPayments: 2,
         providerCostMinor: 590,
@@ -68,11 +69,12 @@ describe('processing fee card words and numbers', () => {
     );
     expect(lines.map((l) => [l.label, l.value])).toEqual([
       ['Processing fees collected', 'USD 10.00'],
+      ['Given back on cancellations', '- USD 0.63'],
       ['Provider cost (recorded)', 'USD 5.90'],
-      ['Processing fees on those payments', 'USD 6.00'],
-      ['Difference (collected minus provider cost)', 'USD 0.10'],
+      ['Processing fees kept on those payments', 'USD 6.00'],
+      ['Difference (kept minus provider cost)', 'USD 0.10'],
     ]);
-    expect(lines[1].note).toContain('2 payments without one: unknown, not estimated.');
+    expect(lines[2].note).toContain('2 payments without one: unknown, not estimated.');
     const negative = processingSplitLines(
       {
         payments: 1,
@@ -85,8 +87,9 @@ describe('processing fee card words and numbers', () => {
       },
       usd,
     );
-    expect(negative[3].value).toBe('- USD 0.41');
-    expect(negative[1].note).toBe("On the 1 payment, the provider's own figure.");
+    expect(negative[1].value).toBe('USD 0.00'); // an api without the field: nothing given back
+    expect(negative[4].value).toBe('- USD 0.41');
+    expect(negative[2].note).toBe("On the 1 payment, the provider's own figure.");
     // Nothing recorded yet: the figures say Unknown, never 0.00.
     const none = processingSplitLines(
       {
@@ -100,6 +103,12 @@ describe('processing fee card words and numbers', () => {
       },
       usd,
     );
-    expect(none.map((l) => l.value)).toEqual(['USD 113.07', 'Unknown', 'Unknown', 'Unknown']);
+    expect(none.map((l) => l.value)).toEqual([
+      'USD 113.07',
+      'USD 0.00',
+      'Unknown',
+      'Unknown',
+      'Unknown',
+    ]);
   });
 });

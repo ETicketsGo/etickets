@@ -10456,9 +10456,12 @@ export interface ProcessingFeeSplit {
   currency: string;
   payments: number;
   processingFeesMinor: number;
+  /** Given back to buyers by completed cancellation refunds; the provider keeps its cost. */
+  processingFeesReturnedMinor: number;
   knownCostPayments: number;
   unknownCostPayments: number;
   providerCostMinor: number;
+  /** Fees KEPT (charged minus given back) on the payments with a recorded cost. */
   processingFeesOnKnownMinor: number;
   differenceMinor: number;
 }

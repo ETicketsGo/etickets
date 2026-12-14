@@ -66,6 +66,8 @@ export function exampleFee(baseMinor: number, percentBps: number, fixedMinor: nu
 export interface ProcessingSplitView {
   payments: number;
   processingFeesMinor: number;
+  /** Optional so an api from before this field still renders (shown as nothing given back). */
+  processingFeesReturnedMinor?: number;
   knownCostPayments: number;
   unknownCostPayments: number;
   providerCostMinor: number;
@@ -85,6 +87,12 @@ export function processingSplitLines(
       note: `On ${plural(s.payments, 'captured payment')}, whoever bore the fee.`,
     },
     {
+      label: 'Given back on cancellations',
+      value: (s.processingFeesReturnedMinor ?? 0) ? `- ${m(s.processingFeesReturnedMinor ?? 0)}` : m(0),
+      note: 'Refunded to buyers when a show or event was cancelled. The provider still kept its cost.',
+      muted: true,
+    },
+    {
       label: 'Provider cost (recorded)',
       value: s.knownCostPayments ? m(s.providerCostMinor) : 'Unknown',
       note: !s.knownCostPayments
@@ -94,12 +102,12 @@ export function processingSplitLines(
           : `On ${s.knownCostPayments === 1 ? 'the' : 'all'} ${plural(s.knownCostPayments, 'payment')}, the provider's own figure.`,
     },
     {
-      label: 'Processing fees on those payments',
+      label: 'Processing fees kept on those payments',
       value: s.knownCostPayments ? m(s.processingFeesOnKnownMinor) : 'Unknown',
       muted: true,
     },
     {
-      label: 'Difference (collected minus provider cost)',
+      label: 'Difference (kept minus provider cost)',
       value: !s.knownCostPayments
         ? 'Unknown'
         : s.differenceMinor < 0

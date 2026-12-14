@@ -906,6 +906,7 @@ describe('BusinessReportsService.platformFees', () => {
       currency: 'INR',
       payments: 5,
       processingFeesMinor: 1000,
+      processingFeesReturnedMinor: 0,
       knownCostPayments: 3,
       unknownCostPayments: 2,
       providerCostMinor: 590,

@@ -369,12 +369,31 @@ describe('integration-real-postgres: processing fee per market, snapshot on the 
       expect(d('providerCostMinor')).toBe(70);
       expect(d('processingFeesOnKnownMinor')).toBe(75);
       expect(d('differenceMinor')).toBe(5);
+      expect(d('processingFeesReturnedMinor')).toBe(0);
+
+      // The show is cancelled: the buyer gets the processing fee back, the provider keeps its
+      // cost. The fee is still counted as charged, but shown as given back and no longer
+      // counted as covering the cost (review F1: it used to show +5 here instead of -70).
+      await refunds.openForCancelledSession(known.id, 'Show cancelled (test)');
+      await db!.refund.updateMany({
+        where: { bookingId: known.id, sessionCancelled: true },
+        data: { status: 'COMPLETED' },
+      });
+      const after = (await processingFeeSplit(db!, { organizationIds: [orgId] })).find(
+        (s) => s.currency === CUR,
+      )!;
+      const a = (k: keyof typeof after) => (after[k] as number) - ((before?.[k] as number) ?? 0);
+      expect(a('processingFeesMinor')).toBe(75 + 75);
+      expect(a('processingFeesReturnedMinor')).toBe(75);
+      expect(a('providerCostMinor')).toBe(70);
+      expect(a('processingFeesOnKnownMinor')).toBe(0);
+      expect(a('differenceMinor')).toBe(-70);
 
       // The admin finance overview carries the same split, beside its unchanged totals.
       const o = await overview.overview(new Date(), [orgId]);
       const nzd = o.currencies.find((c) => c.currency === CUR)!;
-      expect(nzd.processingSplit).toEqual(split);
-      expect(nzd.paymentFeesMinor).toBe(split.processingFeesMinor);
+      expect(nzd.processingSplit).toEqual(after);
+      expect(nzd.paymentFeesMinor).toBe(after.processingFeesMinor);
     },
   );
 });
