@@ -200,6 +200,10 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /organizations/:id/feedback/events': 'NONE',
   'GET /organizations/:id/platform-feedback/prompt': 'NONE',
   'POST /organizations/:id/platform-feedback': 'NONE',
+  // Why an event was cancelled, deleted or paused: owners and managers of the organization.
+  'POST /organizations/:id/event-change-feedback': 'NONE',
+  // Whether the optional "why?" questions are on. A switch, no organization, no data.
+  'GET /feedback/exit-options': 'SELF',
   'POST /events/:id/resume': 'NONE',
   'GET /organizer-calendar': 'NONE',
   'GET /organizer-calendar/sale-eligibility': 'NONE',
