@@ -123,6 +123,8 @@ export interface EventForStructuredData {
     seatBased?: boolean;
     ticketTypes?: {
       priceMinor: number;
+      /** A US ticket's all-in price (#785); the offer quotes it where it is sent. */
+      allInPriceMinor?: number | null;
       currency: string;
       available?: number | null;
       saleState?: 'ON_SALE' | 'NOT_YET' | 'CLOSED';
@@ -212,7 +214,11 @@ function offersFor(session: Session, url: string): JsonLd | null {
   const currency = types[0].currency;
   // Prices in two currencies cannot be one offer; say nothing rather than mix them.
   if (!currency || types.some((t) => t.currency !== currency)) return null;
-  const minors = types.map((t) => t.priceMinor);
+  // The price a search result shows is an advertised price: all-in where the API sent one
+  // (a US event, #785), the ticket price otherwise - exactly as before for India.
+  const minors = types.map((t) =>
+    typeof t.allInPriceMinor === 'number' ? t.allInPriceMinor : t.priceMinor,
+  );
   const low = majorUnits(Math.min(...minors), currency);
   const high = majorUnits(Math.max(...minors), currency);
   if (low === null || high === null) return null;

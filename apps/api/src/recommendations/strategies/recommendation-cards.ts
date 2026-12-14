@@ -137,6 +137,10 @@ export async function fetchEventCards(
             )
           : base,
         currency,
+        // As on the browse listing: whether that price includes every mandatory fee (#785).
+        priceDisplayMode: advertised
+          ? advertised.modeFor(currency, e.venue.country)
+          : ('itemised' as const),
       };
     }),
   );

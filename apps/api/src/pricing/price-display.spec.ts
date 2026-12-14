@@ -15,7 +15,7 @@ import { advertisedPriceMinor, parsePriceDisplayMode } from './price-display';
 const svc = (mode?: string, rules: unknown[] = []) =>
   new AdvertisedPriceService(
     { feeRule: { findMany: jest.fn().mockResolvedValue(rules) } } as never,
-    { get: () => mode } as never,
+    { get: (key: string) => (key === 'PRICE_DISPLAY_MODE' ? mode : undefined) } as never,
   );
 
 describe('parsePriceDisplayMode', () => {
@@ -76,13 +76,13 @@ describe('advertisedPriceMinor', () => {
 });
 
 describe('AdvertisedPriceService', () => {
-  it('is a pass-through by default and never touches the database', async () => {
+  it('is a pass-through by default in India and never touches the database', async () => {
     const findMany = jest.fn();
     const service = new AdvertisedPriceService(
       { feeRule: { findMany } } as never,
       { get: () => undefined } as never,
     );
-    expect(service.isPassThrough).toBe(true);
+    expect(service.modeFor('INR', 'India')).toBe('itemised');
     expect(await service.forTicket(79_900, FeeMode.CUSTOMER_PAYS, 'INR')).toBe(79_900);
     // The default costs nothing on the hottest path in the product.
     expect(findMany).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ describe('AdvertisedPriceService', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const service = new AdvertisedPriceService(
       { feeRule: { findMany } } as never,
-      { get: () => 'all_in' } as never,
+      { get: (key: string) => (key === 'PRICE_DISPLAY_MODE' ? 'all_in' : undefined) } as never,
     );
     for (let i = 0; i < 20; i++) await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'INR');
     await service.forTicket(50_000, FeeMode.CUSTOMER_PAYS, 'USD');

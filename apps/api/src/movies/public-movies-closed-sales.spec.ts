@@ -14,7 +14,11 @@ const passthroughCache = () =>
     getOrSet: jest.fn((_k: string, _t: number, producer: () => Promise<unknown>) => producer()),
   }) as never;
 
-const advertised = { forListing: (x: unknown) => x, forTicket: async () => 25000 } as never;
+const advertised = {
+  forListing: (x: unknown) => x,
+  forTicket: async () => 25000,
+  modeFor: () => 'itemised',
+} as never;
 
 /** sessionStates answer for a show: open, or closed with no sellable ticket type. */
 function answer(sessionId: string, open: boolean) {

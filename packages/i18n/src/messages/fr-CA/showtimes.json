@@ -64,6 +64,7 @@
   },
   "pill": {
     "from": "à partir de {price}",
+    "fromAllIn": "à partir de {price}, frais inclus",
     "free": "Gratuit",
     "lateNight": "Séance de nuit"
   },

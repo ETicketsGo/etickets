@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   BookingStatus,
   EventStatus,
+  type FeeMode,
   ExperienceType,
   NotificationType,
   Role,
@@ -29,6 +30,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
 import { BUYER_SALE_NOT_OPEN } from '../pricing/cinema-policy/sale-eligibility';
 import { CinemaPricingPolicyService } from '../pricing/cinema-policy/cinema-pricing-policy.service';
+import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import type { PriceDisplayMode } from '../pricing/price-display';
 import {
   ceilingFrom,
   priceOutsideBand,
@@ -536,7 +539,56 @@ export class ShowsService {
       not recorded. Optional and last, like the rest: absent, unrecorded fees are estimated.
     */
     @Optional() private readonly feePreview?: ProcessingFeePreviewService,
+    /*
+      The all-in price of each seat price for a US show (issue #785). Optional and last, like
+      the rest: absent, the seat map shows ticket prices as it always did.
+    */
+    @Optional() private readonly advertised?: AdvertisedPriceService,
   ) {}
+
+  /**
+   * How the seat map shows prices for this show, and - where its market shows them all-in (the
+   * US, issue #785) - every face price on the map with its one-ticket all-in price: the face
+   * price plus every mandatory fee, from the same calculator the checkout uses. Keyed by the
+   * face price because every price the map draws (a category, a block's from/to, a zone) is one
+   * of the session's ticket prices, and for one event the all-in price depends on nothing else.
+   */
+  private async seatMapPriceDisplay(
+    session: {
+      ticketTypes: { priceMinor: number; currency: string }[];
+      event?: {
+        id: string;
+        organizationId: string;
+        feeMode: string;
+        venue: { country: string | null; region: string | null } | null;
+      } | null;
+    },
+    extraPrices: number[],
+  ): Promise<{
+    priceDisplayMode: PriceDisplayMode;
+    allInPriceMinorByPrice: Record<string, number> | null;
+  }> {
+    const currency = session.ticketTypes[0]?.currency ?? null;
+    const venue = session.event?.venue ?? null;
+    const mode = this.advertised ? this.advertised.modeFor(currency, venue?.country) : 'itemised';
+    if (mode !== 'all_in' || !this.advertised || !session.event || !currency) {
+      return { priceDisplayMode: mode, allInPriceMinorByPrice: null };
+    }
+    const event = session.event;
+    const prices = [...new Set([...session.ticketTypes.map((t) => t.priceMinor), ...extraPrices])];
+    const table: Record<string, number> = {};
+    for (const price of prices) {
+      const allIn = await this.advertised.allInForTicket(
+        price,
+        event.feeMode as FeeMode,
+        currency,
+        { country: venue?.country, region: venue?.region },
+        { eventId: event.id, organizationId: event.organizationId },
+      );
+      if (allIn !== null) table[String(price)] = allIn;
+    }
+    return { priceDisplayMode: mode, allInPriceMinorByPrice: table };
+  }
 
   /** Minimum gap between two shows on one screen. See SHOW_TURNAROUND_MINUTES. */
   private get turnaroundMinutes(): number {
@@ -3278,7 +3330,15 @@ export class ShowsService {
         // and no one else. Derived from the venue rather than from the currency: currency
         // follows the venue on this platform, and reading that relationship backwards is an
         // inference where a fact is available.
-        event: { select: { venue: { select: { country: true } } } },
+        // The event's fee terms too, for the all-in seat prices of a US show (#785).
+        event: {
+          select: {
+            id: true,
+            organizationId: true,
+            feeMode: true,
+            venue: { select: { country: true, region: true } },
+          },
+        },
         // Skipped for the overview: a grouped count answers it without the rows.
         showSeats: !isSectionedOverview,
         seatMap: {
@@ -3356,6 +3416,11 @@ export class ShowsService {
       colorHex: c.colorHex,
       priceMinor: priceFor(c.id, c.basePriceMinor),
     }));
+    // 'all_in' for a US show: the map leads with each face price's all-in figure (#785).
+    const priceDisplay = await this.seatMapPriceDisplay(
+      session,
+      categories.map((c) => c.priceMinor),
+    );
 
     const focal = {
       kind: seatMap.focalPoint,
@@ -3388,6 +3453,7 @@ export class ShowsService {
         landmarks: asLandmarks(seatMap.landmarks),
         categories,
         country: session.event?.venue?.country ?? null,
+        ...priceDisplay,
         // No `sections[].rows` at all, deliberately: the client cannot accidentally render
         // a half-loaded seat grid, because there is nothing there to half-render.
         sections: [
@@ -3508,6 +3574,7 @@ export class ShowsService {
       landmarks: asLandmarks(seatMap.landmarks),
       categories,
       country: session.event?.venue?.country ?? null,
+      ...priceDisplay,
       sections: (seatMap.sections as DetailedSection[])
         .map((s) => ({
           ...s,

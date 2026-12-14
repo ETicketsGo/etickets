@@ -450,6 +450,12 @@ export class PublicEventsService {
             { eventId: e.id, organizationId: e.organizationId },
           ),
           currency,
+          /*
+            How `fromPriceMinor` was worked out for this event's market (issue #785): 'all_in'
+            (a US event: the price includes every mandatory fee) or 'itemised' (India: the
+            ticket price, fees shown at checkout). Additive; an older client ignores it.
+          */
+          priceDisplayMode: this.advertised.modeFor(currency, e.venue.country),
         };
       }),
     );
@@ -641,6 +647,38 @@ export class PublicEventsService {
         )
       : new Map<string, number>();
 
+    /*
+      ── THE ALL-IN PRICE OF EACH TICKET (issue #785) ──────────────────────────────────
+      In a market whose prices are shown all-in (the US), each ticket type also carries its
+      price with every mandatory fee in it, worked out by the same calculator, bands, fee
+      policy and processing rate as the checkout. The storefront shows it as THE price and the
+      face price as part of the breakdown. Null in an itemised market (India), where nothing is
+      looked up and the page is exactly as before.
+    */
+    const priceCurrency = sessions.flatMap((x) => x.ticketTypes)[0]?.currency ?? null;
+    const priceDisplayMode = this.advertised.modeFor(priceCurrency, event.venue?.country);
+    const allInByType = new Map<string, number | null>(
+      await Promise.all(
+        sessions
+          .flatMap((x) => x.ticketTypes)
+          .map(
+            async (t) =>
+              [
+                t.id,
+                this.advertised.modeFor(t.currency, event.venue?.country) === 'all_in'
+                  ? await this.advertised.allInForTicket(
+                      t.priceMinor,
+                      event.feeMode as FeeMode,
+                      t.currency,
+                      { country: event.venue?.country, region: event.venue?.region },
+                      { eventId: event.id, organizationId: event.organization.id },
+                    )
+                  : null,
+              ] as const,
+          ),
+      ),
+    );
+
     return {
       id: event.id,
       contentLabel: contentLabelFor(event.organization.id),
@@ -656,6 +694,12 @@ export class PublicEventsService {
       description: event.description,
       refundPolicy: event.refundPolicy,
       feeMode: event.feeMode,
+      /*
+        'all_in' (a US event): every price on the page leads with the total including every
+        mandatory fee (`ticketTypes[].allInPriceMinor`), the breakdown secondary. 'itemised'
+        (India): the ticket price, fees itemised at checkout. Additive (#785).
+      */
+      priceDisplayMode,
       // So the buyer is told "Free" rather than "₹0.00", and the checkout can skip itself.
       isFree: event.isFree,
       attendanceMode: event.attendanceMode,
@@ -737,6 +781,8 @@ export class PublicEventsService {
             id: t.id,
             name: t.name,
             priceMinor: t.priceMinor,
+            /** One ticket with every mandatory fee in it; null where prices are itemised. */
+            allInPriceMinor: allInByType.get(t.id) ?? null,
             currency: t.currency,
             maxPerOrder: t.maxPerOrder,
             inventoryKind: t.seatZoneId ? ('ZONE' as const) : ('SEAT' as const),
@@ -899,6 +945,11 @@ export class PublicEventsService {
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
         fromPriceMinor: advertisedByEvent.get(e.id) ?? null,
         currency: e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+        // As on the browse listing: whether that price includes every mandatory fee (#785).
+        priceDisplayMode: this.advertised.modeFor(
+          e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+          e.venue.country,
+        ),
       })),
     };
   }

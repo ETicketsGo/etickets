@@ -43,6 +43,7 @@ const card = (id: string): PublicEventCardLike => ({
   currency: 'INR',
   imagePath: null,
   imageVariants: null,
+  priceDisplayMode: 'itemised',
 });
 
 const ids = (cards: PublicEventCardLike[]) => cards.map((c) => c.id);

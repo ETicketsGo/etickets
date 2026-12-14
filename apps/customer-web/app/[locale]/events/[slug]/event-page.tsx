@@ -26,6 +26,9 @@ import {
   errorMessage,
   venueAddressLine,
   venueMapQuery,
+  allInFeesMinor,
+  headlinePriceMinor,
+  isAllInDisplay,
 } from '@eticketsgo/web-kit';
 import { api, ApiRequestError } from '@/lib/api';
 import { useFormat } from '@/lib/format';
@@ -351,7 +354,11 @@ export function EventDetailPage() {
     const fees = quoteQ.data?.fees;
     return moneyFractionDigits(
       [
-        ...(session?.ticketTypes ?? []).map((t) => t.priceMinor),
+        ...(session?.ticketTypes ?? []).flatMap((t) =>
+          typeof t.allInPriceMinor === 'number'
+            ? [t.priceMinor, t.allInPriceMinor]
+            : [t.priceMinor],
+        ),
         ...addOns.map((a) => a.priceMinor),
         ...bundles.flatMap((b) => [b.priceFromMinor, b.savingsMinor]),
         subtotal,
@@ -390,8 +397,12 @@ export function EventDetailPage() {
       },
       organizer: event.organizer.name,
       nextSessionAt: event.sessions[0]?.startsAt ?? null,
-      fromPriceMinor: event.sessions[0]?.ticketTypes[0]?.priceMinor ?? null,
+      // The price the card would show: all-in for a US event (#785), as the browse card does.
+      fromPriceMinor: event.sessions[0]?.ticketTypes[0]
+        ? headlinePriceMinor(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
+        : null,
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+      priceDisplayMode: event.priceDisplayMode ?? 'itemised',
       imagePath: event.imagePath ?? null,
       imageVariants: event.imageVariants ?? null,
     });
@@ -650,10 +661,36 @@ export function EventDetailPage() {
     (low, t) => (low === null || t.priceMinor < low.priceMinor ? t : low),
     null,
   );
+  /*
+    ── ALL-IN IN THE US (#785, FTC 16 CFR 464) ───────────────────────────────────────
+    A US event's every ticket price leads with its total: the face price plus every fee each
+    online buyer must pay, worked out by the API with the checkout's calculator. The face
+    price and the fees follow as a smaller line. An Indian event is shown exactly as before.
+  */
+  const allIn = isAllInDisplay(event.priceDisplayMode) && !event.isFree;
+  const headline = (t: { priceMinor: number; allInPriceMinor?: number | null }) =>
+    headlinePriceMinor(t, allIn ? event.priceDisplayMode : 'itemised');
+  /** "$25.00 ticket + $2.03 fees" under a US ticket's all-in price; nothing elsewhere. */
+  const allInBreakdown = (t: {
+    priceMinor: number;
+    allInPriceMinor?: number | null;
+    currency: string;
+  }) => {
+    const fees = allIn ? allInFeesMinor(t) : null;
+    if (fees === null) return null;
+    return (
+      <span data-testid="all-in-breakdown" className="block text-brand-meta text-brand-ink-3">
+        {sf('event.allInBreakdown', {
+          price: money(t.priceMinor, t.currency, undefined, cardFractionDigits),
+          fees: money(fees, t.currency, undefined, cardFractionDigits),
+        })}
+      </span>
+    );
+  };
   const fromText = event.isFree
     ? tx('state.free')
     : cheapest
-      ? money(cheapest.priceMinor, cheapest.currency)
+      ? money(headline(cheapest), cheapest.currency)
       : null;
   // Dates still on sale: to come, or running for an event that sells while it runs.
   const futureSessions = event.sessions.filter((s) => sessionOnSale(s));
@@ -678,15 +715,18 @@ export function EventDetailPage() {
         name: t.name,
         price: event.isFree
           ? tx('state.free')
-          : money(t.priceMinor, t.currency, undefined, cardFractionDigits),
+          : money(headline(t), t.currency, undefined, cardFractionDigits),
         meta: (
-          <TicketAvailability
-            available={t.available}
-            saleState={t.saleState}
-            salesStartAt={t.salesStartAt}
-            zone={zone}
-            tone="caps"
-          />
+          <>
+            <TicketAvailability
+              available={t.available}
+              saleState={t.saleState}
+              salesStartAt={t.salesStartAt}
+              zone={zone}
+              tone="caps"
+            />
+            {allInBreakdown(t)}
+          </>
         ),
         unavailable,
         max: unavailable ? 0 : Math.min(t.maxPerOrder, t.available),
@@ -826,7 +866,7 @@ export function EventDetailPage() {
                 {event.isFree ? (
                   <span className="text-brand-figure-sm text-brand-ink">{fromText}</span>
                 ) : (
-                  sf.rich('event.fromPrice', {
+                  sf.rich(allIn ? 'event.fromPriceAllIn' : 'event.fromPrice', {
                     price: fromText,
                     strong: (chunks) => (
                       <span className="text-brand-figure-sm tabular-nums text-brand-ink">
@@ -1354,6 +1394,15 @@ export function EventDetailPage() {
                     {shownWhen.zone ? ` ${shownWhen.zone}` : ''} - {place(event).full}
                   </p>
                 ) : null}
+                {allIn ? (
+                  // Said once, above every price in the card: each one is the total (#785).
+                  <p
+                    data-testid="all-in-note"
+                    className="mt-2 text-center text-brand-meta text-brand-ink-2"
+                  >
+                    {sf('event.allInNote')}
+                  </p>
+                ) : null}
 
                 {/*
                 ── DATES AS A LIST, NOT A SCROLLING ROW OF CHIPS ─────────────────────────
@@ -1533,19 +1582,22 @@ export function EventDetailPage() {
                                 id: t.id,
                                 name: t.name,
                                 price: money(
-                                  t.priceMinor,
+                                  headline(t),
                                   t.currency,
                                   undefined,
                                   cardFractionDigits,
                                 ),
                                 meta: (
-                                  <TicketAvailability
-                                    available={t.available}
-                                    saleState={t.saleState}
-                                    salesStartAt={t.salesStartAt}
-                                    zone={zone}
-                                    tone="caps"
-                                  />
+                                  <>
+                                    <TicketAvailability
+                                      available={t.available}
+                                      saleState={t.saleState}
+                                      salesStartAt={t.salesStartAt}
+                                      zone={zone}
+                                      tone="caps"
+                                    />
+                                    {allInBreakdown(t)}
+                                  </>
                                 ),
                               }))}
                           />

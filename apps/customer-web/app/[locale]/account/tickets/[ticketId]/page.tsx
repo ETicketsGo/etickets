@@ -25,6 +25,7 @@ import {
   useCountdown,
   useToast,
   venueAddressLine,
+  headlinePriceMinor,
   type BrandStatus,
 } from '@eticketsgo/web-kit';
 import { api, tokenStore } from '@/lib/api';
@@ -154,8 +155,12 @@ export default function TicketDetailPage() {
       },
       organizer: event.organizer.name,
       nextSessionAt: event.sessions[0]?.startsAt ?? null,
-      fromPriceMinor: event.sessions[0]?.ticketTypes[0]?.priceMinor ?? null,
+      // As the browse card shows it: all-in for a US event (#785).
+      fromPriceMinor: event.sessions[0]?.ticketTypes[0]
+        ? headlinePriceMinor(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
+        : null,
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
+      priceDisplayMode: event.priceDisplayMode ?? 'itemised',
     });
     setSaved(nowSaved);
     toast.push(nowSaved ? td('savedToWishlist') : td('removedFromWishlist'), 'success');

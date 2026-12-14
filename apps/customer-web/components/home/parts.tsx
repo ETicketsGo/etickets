@@ -14,6 +14,7 @@ import {
   type PublicEventCard,
   type PublicMovieCard,
   whenAlreadyFailed,
+  isAllInDisplay,
 } from '@eticketsgo/web-kit';
 import { Link } from '@/i18n/navigation';
 import { ContentLabelBadge } from '../content-label-badge';
@@ -108,7 +109,7 @@ export function FromPrice({
   event,
   size = 'ui',
 }: {
-  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency'>;
+  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency' | 'priceDisplayMode'>;
   size?: 'ui' | 'figure';
 }) {
   const t = useTranslations('common.state');
@@ -125,6 +126,13 @@ export function FromPrice({
       <span className={`whitespace-nowrap tabular-nums ${amount}`}>
         {money(event.fromPriceMinor, event.currency)}
       </span>
+      {/*
+        A US card's price is already the total with every mandatory fee in it (the API worked
+        it out, #785); the words say so. An Indian card is unchanged.
+      */}
+      {isAllInDisplay(event.priceDisplayMode) ? (
+        <span data-testid="price-incl-fees"> {t('inclFees')}</span>
+      ) : null}
     </span>
   );
 }
@@ -138,7 +146,7 @@ export function PriceOrState({
   event,
   state,
 }: {
-  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency'>;
+  event: Pick<PublicEventCard, 'fromPriceMinor' | 'currency' | 'priceDisplayMode'>;
   state?: Buyability;
 }) {
   const common = useTranslations('common.state');

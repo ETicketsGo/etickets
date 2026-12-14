@@ -13,6 +13,7 @@ import type { FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { countryAliases } from '../common/country';
 import { AdvertisedPriceService } from '../pricing/advertised-price.service';
+import type { PriceDisplayMode } from '../pricing/price-display';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { CacheService } from '../cache/cache.service';
@@ -124,6 +125,8 @@ export interface PublicShowDto {
   language: string;
   currency: string;
   fromPriceMinor: number | null;
+  /** 'all_in' when `fromPriceMinor` includes every mandatory fee (a US show, issue #785). */
+  priceDisplayMode: PriceDisplayMode;
   seatingType: SeatingType;
   availability: ShowAvailability;
   seatsAvailable: number | null;
@@ -754,6 +757,10 @@ export class PublicMoviesService {
         language: movie.language,
         currency: cheapest?.currency ?? 'INR',
         fromPriceMinor: advertisedBySession.get(session.id) ?? null,
+        priceDisplayMode: this.advertised.modeFor(
+          cheapest?.currency ?? 'INR',
+          session.event.venue.country,
+        ),
         seatingType: reserved ? ('RESERVED' as const) : ('GENERAL_ADMISSION' as const),
         // Paused outranks seat counts: a closed show should not advertise seats it will
         // not sell. Otherwise, nothing on sale is sold out from a customer's point of

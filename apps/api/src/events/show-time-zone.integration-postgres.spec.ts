@@ -39,7 +39,7 @@ type Client = InstanceType<typeof PrismaClient>;
 const allowAll = { assertMember: async () => undefined } as never;
 const noAudit = { record: async () => undefined } as never;
 const cfg = { get: () => 15 } as never;
-const advertised = { forTicket: async () => null } as never;
+const advertised = { forTicket: async () => null, modeFor: () => 'itemised' } as never;
 
 describe('integration-real-postgres: whose clock a show is on', () => {
   const url = loadDatabaseUrl();

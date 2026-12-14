@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { FeeMode } from '@eticketsgo/shared-types';
+import { marketFor, type FeeMode } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   applicableTiers,
@@ -9,11 +9,7 @@ import {
   type FeePlace,
   type FeeTier,
 } from './fee-calculator';
-import {
-  advertisedPriceMinor,
-  parsePriceDisplayMode,
-  type PriceDisplayMode,
-} from './price-display';
+import { advertisedPriceMinor, PriceDisplayPolicy, type PriceDisplayMode } from './price-display';
 import { policyFeeTiers, type FeePolicyRow } from './fee-policy';
 import { FeePolicyResolver } from './fee-policy-resolver.service';
 import { ProcessingFeeSettingsService } from './processing-fee-settings.service';
@@ -44,7 +40,7 @@ const POLICY_TTL_MS = 60_000;
  */
 @Injectable()
 export class AdvertisedPriceService {
-  private readonly mode: PriceDisplayMode;
+  private readonly policy: PriceDisplayPolicy;
   private readonly tierCache = new Map<string, FeeTier[]>();
   private readonly policyCache = new Map<string, { at: number; policy: FeePolicyRow | null }>();
 
@@ -58,12 +54,19 @@ export class AdvertisedPriceService {
   ) {
     // Parsed once, at construction. An unrecognised value is refused rather than defaulted,
     // because defaulting would advertise the wrong price in whichever market it was set for.
-    this.mode = parsePriceDisplayMode(config.get<string>('PRICE_DISPLAY_MODE'));
+    this.policy = new PriceDisplayPolicy(
+      config.get<string>('PRICE_DISPLAY_MODE'),
+      config.get<string>('PRICE_DISPLAY_MODE_BY_MARKET'),
+    );
   }
 
-  /** True when the configured mode leaves prices exactly as they are stored. */
-  get isPassThrough(): boolean {
-    return this.mode === 'itemised';
+  /**
+   * How prices are shown for an event sold in this currency at a venue in this country
+   * (issue #785): `all_in` in the US, the configured mode elsewhere. Sent to the storefront
+   * beside every price so it can say "incl. fees" and keep the fee breakdown secondary.
+   */
+  modeFor(currency: string | null | undefined, country?: string | null): PriceDisplayMode {
+    return this.policy.modeFor({ currency, countryCode: marketFor(country)?.code ?? null });
   }
 
   /**
@@ -92,10 +95,29 @@ export class AdvertisedPriceService {
   }
 
   /**
-   * The advertised price for one ticket. Returns the input unchanged in `itemised` mode,
-   * without touching the database — so the default costs nothing.
+   * The advertised price for one ticket, in the display mode of its market. Returns the input
+   * unchanged where that mode is `itemised` (India today), without touching the database - so
+   * those markets cost nothing and advertise exactly what they did before.
    */
   async forTicket(
+    basePriceMinor: number | null,
+    feeMode: FeeMode,
+    currency = 'INR',
+    place: FeePlace = {},
+    seller: { eventId?: string | null; organizationId?: string | null } = {},
+  ): Promise<number | null> {
+    if (this.modeFor(currency, place.country) !== 'all_in') return basePriceMinor;
+    return this.allInForTicket(basePriceMinor, feeMode, currency, place, seller);
+  }
+
+  /**
+   * One ticket's ALL-IN price - face price plus every fee the buyer must pay (booking fee and
+   * processing fee, as the checkout charges them for one ticket) - whatever the market's mode.
+   * Tax is not in it: 16 CFR 464 lets government charges be shown separately, and the buyer's
+   * tax is not known while they browse. Same calculator, bands, policy and processing rate as
+   * `POST /bookings/quote`, so for one ticket it IS the checkout total before tax.
+   */
+  async allInForTicket(
     basePriceMinor: number | null,
     feeMode: FeeMode,
     currency = 'INR',
@@ -107,13 +129,14 @@ export class AdvertisedPriceService {
      */
     seller: { eventId?: string | null; organizationId?: string | null } = {},
   ): Promise<number | null> {
-    if (basePriceMinor === null || this.isPassThrough) return basePriceMinor;
+    if (basePriceMinor === null) return basePriceMinor;
+    const mode: PriceDisplayMode = 'all_in';
     // The processing fee as checkout charges it for one ticket: this market's rate.
     const rate = this.processingFees ? await this.processingFees.cachedRateFor(currency) : null;
     const processing = rate ? { processingRate: rate } : {};
     const base = advertisedPriceMinor({
       basePriceMinor,
-      mode: this.mode,
+      mode,
       feeMode,
       tiers: await this.tiersFor(currency, place),
       currency,
@@ -129,7 +152,7 @@ export class AdvertisedPriceService {
       base,
       advertisedPriceMinor({
         basePriceMinor,
-        mode: this.mode,
+        mode,
         feeMode,
         tiers: policyFeeTiers(policy),
         currency,

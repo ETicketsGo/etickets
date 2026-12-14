@@ -64,6 +64,7 @@
   },
   "pill": {
     "from": "from {price}",
+    "fromAllIn": "from {price} incl. fees",
     "free": "Free",
     "lateNight": "Late-night show"
   },

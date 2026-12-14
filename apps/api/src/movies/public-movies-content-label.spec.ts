@@ -28,7 +28,10 @@ function makeService() {
     },
     $queryRaw: jest.fn().mockResolvedValue([]),
   } as never;
-  return new PublicMoviesService(prisma, cache, { forTicket: async (x: unknown) => x } as never);
+  return new PublicMoviesService(prisma, cache, {
+    forTicket: async (x: unknown) => x,
+    modeFor: () => 'itemised',
+  } as never);
 }
 
 describe('public film catalogue content labels', () => {

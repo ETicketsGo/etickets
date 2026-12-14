@@ -3,6 +3,7 @@
 import { Moon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
+  isAllInDisplay,
   isBookable,
   isLateNight,
   showTimeZone,
@@ -28,6 +29,9 @@ const pillShape =
 export function ShowtimePill({ show }: { show: PublicShowRow }) {
   const t = useTranslations('showtimes');
   const { money, locale } = useFormat();
+  const state = useTranslations('common.state');
+  // A US show's price already includes every mandatory fee (#785); the pill says so.
+  const allIn = isAllInDisplay(show.priceDisplayMode) && (show.fromPriceMinor ?? 0) > 0;
 
   const zone = showTimeZone(show);
   const time = showtimeLabel(show.startsAt, { timeZone: zone, locale });
@@ -79,7 +83,11 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
     screen,
     status,
     lateNight ? t('pill.lateNight') : null,
-    price === null ? null : show.fromPriceMinor === 0 ? price : t('pill.from', { price }),
+    price === null
+      ? null
+      : show.fromPriceMinor === 0
+        ? price
+        : t(allIn ? 'pill.fromAllIn' : 'pill.from', { price }),
   ]
     .filter(Boolean)
     .join(', ');
@@ -107,7 +115,12 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
         <span className="mt-0.5 flex max-w-full items-center justify-center gap-1 text-brand-meta tabular-nums text-brand-ink-2">
           {screen && <span className="truncate">{screen}</span>}
           {screen && price && <span aria-hidden>-</span>}
-          {price && <span className="shrink-0">{price}</span>}
+          {price && (
+            <span className="shrink-0">
+              {price}
+              {allIn ? ` ${state('inclFees')}` : null}
+            </span>
+          )}
         </span>
       )}
       {limited && (
