@@ -101,7 +101,10 @@ export default function RetentionPage() {
       ) : !r ? (
         <Skeleton className="h-40 w-full" />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="retention-figures">
+        <div
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          data-testid="retention-figures"
+        >
           <StatCard
             label="Repeat buyers"
             value={percent(r.customers.repeatRate)}
@@ -139,7 +142,10 @@ export default function RetentionPage() {
           <Skeleton className="h-32 w-full" />
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3" data-testid="platform-feedback-figures">
+            <div
+              className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+              data-testid="platform-feedback-figures"
+            >
               <StatCard
                 label="Net Promoter Score"
                 value={p.nps === null ? '-' : p.nps}
