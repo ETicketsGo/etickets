@@ -389,11 +389,39 @@ describe('integration-real-postgres: processing fee per market, snapshot on the 
       expect(a('processingFeesOnKnownMinor')).toBe(0);
       expect(a('differenceMinor')).toBe(-70);
 
+      // ORGANIZER_PAYS, the buyer refunded one of two tickets before the show was cancelled:
+      // that ticket's part of the organizer's fee is kept (RefundsService returns the organizer's
+      // fee pro-rata to the tickets cancelled), so half the processing fee is still ours.
+      // Review F1 recheck: the first fix counted all of it as given back.
+      const org = await book(e, 2);
+      const orgRow = await db!.booking.findUniqueOrThrow({ where: { id: org.id } });
+      const fee = orgRow.paymentFeeMinor;
+      const orgFee = orgRow.bookingFeeMinor + fee;
+      await db!.booking.update({
+        where: { id: org.id },
+        data: { customerFeeMinor: 0, organizerFeeMinor: orgFee },
+      });
+      await pay(org.id, 80);
+      await refunds.openForCancelledSession(org.id, 'Show cancelled (test)');
+      await db!.refund.updateMany({
+        where: { bookingId: org.id, sessionCancelled: true },
+        data: { status: 'COMPLETED', organizerFeeReturnedMinor: Math.round(orgFee / 2) },
+      });
+      const third = (await processingFeeSplit(db!, { organizationIds: [orgId] })).find(
+        (s) => s.currency === CUR,
+      )!;
+      const t = (k: keyof typeof third) => (third[k] as number) - ((after[k] as number) ?? 0);
+      const back = Math.round((fee * Math.round(orgFee / 2)) / orgFee);
+      expect(t('processingFeesMinor')).toBe(fee);
+      expect(t('processingFeesReturnedMinor')).toBe(back);
+      expect(t('processingFeesOnKnownMinor')).toBe(fee - back);
+      expect(t('differenceMinor')).toBe(fee - back - 80);
+
       // The admin finance overview carries the same split, beside its unchanged totals.
       const o = await overview.overview(new Date(), [orgId]);
       const nzd = o.currencies.find((c) => c.currency === CUR)!;
-      expect(nzd.processingSplit).toEqual(after);
-      expect(nzd.paymentFeesMinor).toBe(after.processingFeesMinor);
+      expect(nzd.processingSplit).toEqual(third);
+      expect(nzd.paymentFeesMinor).toBe(third.processingFeesMinor);
     },
   );
 });

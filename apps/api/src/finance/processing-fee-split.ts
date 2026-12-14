@@ -11,8 +11,8 @@ import type { PrismaService } from '../prisma/prisma.service';
  *     cost is not recorded is counted as unknown, not given a published-rate guess;
  *   - processing fees given back: a show or event cancellation refunds the buyer everything,
  *     the processing fee included, while the provider keeps its cost (RefundsService puts the
- *     fees in `platformFeeRefundedMinor`). A buyer's own refund keeps the fee. So a booking with a
- *     COMPLETED cancellation refund kept none of its processing fee;
+ *     fees in `platformFeeRefundedMinor`). A buyer's own refund keeps the fee, and so does the
+ *     organizer's share of it on tickets the buyer refunded before the cancellation (see below);
  *   - the difference, worked out ONLY over payments whose cost is known (fees KEPT on those
  *     minus their cost), so an unknown cost can never make the margin look better or worse, and
  *     a refunded fee is never counted as covering a cost the provider still charged;
@@ -72,30 +72,51 @@ export async function processingFeeSplit(
         : Prisma.sql`AND FALSE`
       : Prisma.empty;
   /*
-    A cancellation refund returns whatever is left of the booking, fees included, in one go
-    (RefundsService: amount = total - earlier refunds), so one COMPLETED cancellation refund
-    means the whole processing fee went back. Refunds still in flight do not count yet.
+    What a show or event cancellation gave back of each booking's processing fee, worked out
+    from the refunds themselves rather than assumed:
+      - the BUYER's share of the fees (`customerFeeMinor`) comes back whole, because a
+        cancellation refund returns whatever is left of the booking (RefundsService: amount =
+        total - earlier refunds; a buyer's own refund returns only tickets and tax);
+      - the ORGANIZER's share (`organizerFeeMinor`, ORGANIZER_PAYS / SHARED) comes back only as
+        far as the cancellation refunds say (`organizerFeeReturnedMinor`), which is pro-rata to
+        the tickets cancelled, so tickets a buyer refunded earlier keep their part.
+    The processing fee is part of both shares in the same proportion, so the share of all fees
+    given back is applied to it. Only COMPLETED cancellation refunds count; in-flight ones not yet.
   */
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT UPPER(COALESCE(f."currency", 'INR')) AS currency,
       COUNT(*)::bigint AS payments,
       COALESCE(SUM(f."fee"), 0)::bigint AS collected,
-      COALESCE(SUM(f."fee") FILTER (WHERE f."returned"), 0)::bigint AS returned,
+      COALESCE(SUM(f."returned"), 0)::bigint AS returned,
       COUNT(*) FILTER (WHERE f."cost" IS NOT NULL)::bigint AS known,
       COUNT(*) FILTER (WHERE f."cost" IS NULL)::bigint AS unknown,
       COALESCE(SUM(f."cost"), 0)::bigint AS cost,
-      COALESCE(SUM(f."fee") FILTER (WHERE f."cost" IS NOT NULL AND NOT f."returned"), 0)::bigint AS collectedknown
+      COALESCE(SUM(f."fee" - f."returned") FILTER (WHERE f."cost" IS NOT NULL), 0)::bigint AS collectedknown
     FROM (
-      SELECT b."currency", COALESCE(b."paymentFeeMinor", 0) AS "fee", p."processingFeeMinor" AS "cost",
-        EXISTS (
-          SELECT 1 FROM "Refund" r
-          WHERE r."bookingId" = b."id" AND r."sessionCancelled" AND r."status"::text = 'COMPLETED'
-        ) AS "returned"
+      SELECT g."currency", g."fee", g."cost",
+        CASE WHEN NOT g."cancelled" OR g."fee" = 0 THEN 0
+          ELSE LEAST(g."fee", COALESCE(
+            ROUND(g."fee"::numeric * (g."customerFee" + g."orgReturned")
+              / NULLIF(g."customerFee" + g."organizerFee", 0)),
+            g."fee"))::bigint
+        END AS "returned"
+      FROM (
+        SELECT b."currency", COALESCE(b."paymentFeeMinor", 0) AS "fee", p."processingFeeMinor" AS "cost",
+          b."customerFeeMinor" AS "customerFee", b."organizerFeeMinor" AS "organizerFee",
+          c."bookingId" IS NOT NULL AS "cancelled",
+          COALESCE(c."orgReturned", 0) AS "orgReturned"
     FROM "Booking" b
     JOIN "Payment" p ON p."bookingId" = b."id"
+    LEFT JOIN (
+      SELECT r."bookingId", SUM(r."organizerFeeReturnedMinor") AS "orgReturned"
+      FROM "Refund" r
+      WHERE r."sessionCancelled" AND r."status"::text = 'COMPLETED'
+      GROUP BY r."bookingId"
+    ) c ON c."bookingId" = b."id"
     WHERE b."paymentMethod" = 'ONLINE' AND b."confirmedAt" IS NOT NULL
       AND p."status"::text IN ${CAPTURED}
       ${range} ${orgs}
+      ) g
     ) f
     GROUP BY 1
     ORDER BY 1`;
