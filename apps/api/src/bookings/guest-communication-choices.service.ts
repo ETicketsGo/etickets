@@ -83,7 +83,7 @@ export class GuestCommunicationChoicesService {
         buyerEmail: true,
         guestSessionHash: true,
         organizationId: true,
-        organization: { select: { name: true } },
+        event: { select: { organization: { select: { name: true } } } },
       },
     });
     if (!booking) {
@@ -104,7 +104,7 @@ export class GuestCommunicationChoicesService {
       );
     }
     const locale = input.locale || 'en';
-    const organizer = booking.organization?.name ?? '';
+    const organizer = booking.event?.organization?.name ?? '';
     // Unknown wording is refused, not stored: a consent row must say what was shown.
     if (guestChoiceText(input.wordingVersion, locale, 'feedbackRequests', organizer) === null) {
       throw new AppException(

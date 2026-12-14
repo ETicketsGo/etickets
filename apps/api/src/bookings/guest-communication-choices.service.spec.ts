@@ -25,7 +25,7 @@ function setup(
           buyerEmail: 'Guest.Buyer@Example.test',
           guestSessionHash: 'h',
           organizationId: 'org_1',
-          organization: { name: 'Treasure Valley Arts' },
+          event: { organization: { name: 'Treasure Valley Arts' } },
           ...(opts.booking ?? {}),
         };
   const tx = { marker: 'tx' };
