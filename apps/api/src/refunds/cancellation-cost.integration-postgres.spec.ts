@@ -335,6 +335,59 @@ describe('integration-real-postgres: organizer cancellation processing cost', ()
     expect(summary.cancellationCosts).toEqual([{ currency: 'INR', chargedMinor: 236, pending: 0 }]);
   });
 
+  it('(a2) a fee recorded on the payment at capture carries its tax too, without asking the provider (#779)', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const lost = await sellWithFees(w, w.a1, 10_000);
+    await db!.payment.update({
+      where: { bookingId: lost.id },
+      data: { processingFeeMinor: 236, processingFeeTaxMinor: 36 },
+    });
+    await refund(w, lost.id, 10_300, { platformFeeRefundedMinor: 300, byOrganizer: true });
+    const askedBefore = asked.length;
+
+    // Recorded straight from the payment: the fee and its tax, nothing left to ask.
+    expect(await costs.sweep()).toMatchObject({ recorded: 1, charged: 0 });
+    const [row] = await costRows(w);
+    expect(row).toMatchObject({
+      status: 'CHARGED',
+      amountMinor: 236,
+      providerTaxMinor: 36,
+      source: 'payment_record',
+    });
+    expect(asked).toHaveLength(askedBefore);
+  });
+
+  it('(a3) a fee recorded on the payment after the cost was opened carries its tax too (#779)', async () => {
+    if (!guard()) return;
+    const w = await newWorld();
+    const lost = await sellWithFees(w, w.a1, 10_000);
+    await refund(w, lost.id, 10_300, { platformFeeRefundedMinor: 300, byOrganizer: true });
+    // The provider has no figure yet: the cost opens PENDING.
+    fees.set(await paymentRef(lost.id), { kind: 'NOT_YET', reason: 'not settled yet' });
+    expect(await costs.sweep()).toMatchObject({ recorded: 1, charged: 0 });
+    // Then the payment's fee and tax are recorded (processing-fee-recorder), and it is due again.
+    await db!.payment.update({
+      where: { bookingId: lost.id },
+      data: { processingFeeMinor: 236, processingFeeTaxMinor: 36 },
+    });
+    await db!.cancellationProcessingCost.updateMany({
+      where: { bookingId: lost.id },
+      data: { nextAttemptAt: null },
+    });
+    const askedBefore = asked.length;
+
+    expect(await costs.sweep()).toMatchObject({ charged: 1 });
+    const [row] = await costRows(w);
+    expect(row).toMatchObject({
+      status: 'CHARGED',
+      amountMinor: 236,
+      providerTaxMinor: 36,
+      source: 'payment_record',
+    });
+    expect(asked).toHaveLength(askedBefore);
+  });
+
   it('(b) a whole cancelled event that never pays out: the cost is owed back (negative payout)', async () => {
     if (!guard()) return;
     const w = await newWorld();

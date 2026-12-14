@@ -212,6 +212,31 @@ function salesBookings(from: Date, to: Date): Prisma.Sql {
 }
 
 /**
+ * "Leave out test events": an option of the business performance reports only (sales, top
+ * experiences, growth, payments). An event an admin flagged as a platform test
+ * (`Event.testMarkedAt`) sold real bookings through real providers, so finance, payouts,
+ * settlement, refunds, fees, tax and reconciliation always count them. This option only takes
+ * them out of "how is the business doing", and only when an operator asks: off by default.
+ */
+export interface PerformanceReportOptions {
+  excludeTestEvents?: boolean;
+}
+
+/** The SQL condition for `PerformanceReportOptions`, on a query that has the booking as `b`. */
+export function testEventCondition(opts: PerformanceReportOptions = {}): Prisma.Sql {
+  return opts.excludeTestEvents
+    ? Prisma.sql`AND NOT EXISTS (
+        SELECT 1 FROM "Event" te WHERE te."id" = b."eventId" AND te."testMarkedAt" IS NOT NULL
+      )`
+    : Prisma.empty;
+}
+
+/** The same condition for a Prisma `Booking` where. */
+function testEventWhere(opts: PerformanceReportOptions = {}): Prisma.BookingWhereInput {
+  return opts.excludeTestEvents ? { event: { testMarkedAt: null } } : {};
+}
+
+/**
  * The refunds a sales report counts: COMPLETED refunds of ONLINE bookings, dated by `updatedAt`.
  *
  * The same population and date basis as the payout ledger's refund windows. `Refund` has no
@@ -325,6 +350,8 @@ export interface DailyRevenueReport {
   to: Date;
   /** One entry per currency traded in the window, largest gross first. */
   byCurrency: CurrencyRevenueReport[];
+  /** True when events flagged as platform tests were left out at the reader's request. */
+  testEventsLeftOut: boolean;
 }
 
 /**
@@ -370,6 +397,8 @@ export interface MarketRevenueReport {
   to: Date;
   /** Markets with sales first, largest gross first; then the configured markets with none. */
   markets: MarketRevenueRow[];
+  /** True when events flagged as platform tests were left out at the reader's request. */
+  testEventsLeftOut: boolean;
 }
 
 /**
@@ -551,7 +580,7 @@ export class BusinessReportsService {
    * end less the capped total lost before its start. Consecutive ranges therefore add up to
    * exactly what the ledger deducts.
    */
-  private async lostChargebacks(from: Date, to: Date) {
+  private async lostChargebacks(from: Date, to: Date, opts: PerformanceReportOptions = {}) {
     const disputes = await this.prisma.dispute.findMany({
       where: { status: 'LOST' },
       select: {
@@ -579,7 +608,11 @@ export class BusinessReportsService {
     const inRange = [...lostBy.entries()].filter(([, l]) => l.lastLostAt);
     if (inRange.length === 0) return [];
     const bookings = await this.prisma.booking.findMany({
-      where: { id: { in: inRange.map(([id]) => id) }, paymentMethod: 'ONLINE' },
+      where: {
+        id: { in: inRange.map(([id]) => id) },
+        paymentMethod: 'ONLINE',
+        ...testEventWhere(opts),
+      },
       select: {
         id: true,
         organizationId: true,
@@ -631,7 +664,11 @@ export class BusinessReportsService {
       .filter((r) => r.lostMinor > 0);
   }
 
-  async dailyRevenue(from: Date, to: Date): Promise<DailyRevenueReport> {
+  async dailyRevenue(
+    from: Date,
+    to: Date,
+    opts: PerformanceReportOptions = {},
+  ): Promise<DailyRevenueReport> {
     /*
       Every query here carries `currency` in its GROUP BY: a rupee and a dollar are never added.
 
@@ -645,7 +682,7 @@ export class BusinessReportsService {
                b."currency" AS currency,
                ${SALES_COLUMNS}
         FROM "Booking" b
-        WHERE ${salesBookings(from, to)}
+        WHERE ${salesBookings(from, to)} ${testEventCondition(opts)}
         GROUP BY 1, 2 ORDER BY 1 ASC
       `,
       this.prisma.$queryRaw<({ day: Date; currency: string } & ReportRefundRow)[]>`
@@ -655,10 +692,10 @@ export class BusinessReportsService {
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
         ${REFUND_COST_JOIN}
-        WHERE ${reportRefunds(from, to)}
+        WHERE ${reportRefunds(from, to)} ${testEventCondition(opts)}
         GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1 ASC
       `,
-      this.lostChargebacks(from, to),
+      this.lostChargebacks(from, to, opts),
     ]);
 
     /** currency → day → point. */
@@ -686,12 +723,18 @@ export class BusinessReportsService {
       byCurrency: reports.sort(
         (a, b) => b.totals.grossMinor - a.totals.grossMinor || a.currency.localeCompare(b.currency),
       ),
+      testEventsLeftOut: Boolean(opts.excludeTestEvents),
     };
   }
 
   // ─────────────────────── 2. Organizer revenue (Top Organizers) ───────────────────────
 
-  async organizerRevenue(from: Date, to: Date, limit?: number) {
+  async organizerRevenue(
+    from: Date,
+    to: Date,
+    limit?: number,
+    opts: PerformanceReportOptions = {},
+  ) {
     const [salesRows, refundGroups, lost] = await Promise.all([
       /*
         Grouped by organization AND currency.
@@ -706,7 +749,7 @@ export class BusinessReportsService {
                b."currency" AS currency,
                ${SALES_COLUMNS}
         FROM "Booking" b
-        WHERE ${salesBookings(from, to)}
+        WHERE ${salesBookings(from, to)} ${testEventCondition(opts)}
         GROUP BY 1, 2
       `,
       // Refunds carry no currency of their own; the booking they returned money from does.
@@ -717,10 +760,10 @@ export class BusinessReportsService {
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
         ${REFUND_COST_JOIN}
-        WHERE ${reportRefunds(from, to)}
+        WHERE ${reportRefunds(from, to)} ${testEventCondition(opts)}
         GROUP BY 1, 2, 3, 4, 5, 6, 7
       `,
-      this.lostChargebacks(from, to),
+      this.lostChargebacks(from, to, opts),
     ]);
 
     const key = (organizationId: string, currency: string) => `${organizationId}|${currency}`;
@@ -803,7 +846,7 @@ export class BusinessReportsService {
         return n <= limit;
       });
     }
-    return { from, to, organizers };
+    return { from, to, organizers, testEventsLeftOut: Boolean(opts.excludeTestEvents) };
   }
 
   // ─────────────────────── 3. Settlement / outstanding payouts ───────────────────────
@@ -874,7 +917,11 @@ export class BusinessReportsService {
    * in the Emirates, and it is the Emirates that decides the currency, the tax and the provider
    * that took the money.
    */
-  async marketRevenue(from: Date, to: Date): Promise<MarketRevenueReport> {
+  async marketRevenue(
+    from: Date,
+    to: Date,
+    opts: PerformanceReportOptions = {},
+  ): Promise<MarketRevenueReport> {
     const [sales, refunds, lost] = await Promise.all([
       this.prisma.$queryRaw<
         ({
@@ -892,7 +939,7 @@ export class BusinessReportsService {
         FROM "Booking" b
         JOIN "Event" e ON e."id" = b."eventId"
         JOIN "Venue" v ON v."id" = e."venueId"
-        WHERE ${salesBookings(from, to)}
+        WHERE ${salesBookings(from, to)} ${testEventCondition(opts)}
         GROUP BY 1, 2
       `,
       this.prisma.$queryRaw<({ country: string | null; currency: string } & ReportRefundRow)[]>`
@@ -904,10 +951,10 @@ export class BusinessReportsService {
         JOIN "Event" e ON e."id" = b."eventId"
         JOIN "Venue" v ON v."id" = e."venueId"
         ${REFUND_COST_JOIN}
-        WHERE ${reportRefunds(from, to)}
+        WHERE ${reportRefunds(from, to)} ${testEventCondition(opts)}
         GROUP BY 1, 2, 3, 4, 5, 6, 7
       `,
-      this.lostChargebacks(from, to),
+      this.lostChargebacks(from, to, opts),
     ]);
 
     const rows = new Map<string, MarketRevenueRow>();
@@ -971,12 +1018,17 @@ export class BusinessReportsService {
         ...[...rows.values()].sort((a, b) => b.grossMinor - a.grossMinor),
         ...idle.sort((a, b) => a.country.localeCompare(b.country)),
       ],
+      testEventsLeftOut: Boolean(opts.excludeTestEvents),
     };
   }
 
   /** The same rows as a spreadsheet, for somebody who has to add a column of their own. */
-  async marketRevenueCsv(from: Date, to: Date): Promise<string> {
-    const report = await this.marketRevenue(from, to);
+  async marketRevenueCsv(
+    from: Date,
+    to: Date,
+    opts: PerformanceReportOptions = {},
+  ): Promise<string> {
+    const report = await this.marketRevenue(from, to, opts);
     return toCsv(
       [
         'country',
@@ -1348,7 +1400,7 @@ export class BusinessReportsService {
    * settled in payouts; cash collected at the venue stays with the organizer and is never paid
    * out. Summing them into one "gross" read as payout money it was not.
    */
-  async topExperiences(from: Date, to: Date, limit = 10) {
+  async topExperiences(from: Date, to: Date, limit = 10, opts: PerformanceReportOptions = {}) {
     // Ranked in SQL (group + order + take), then one title lookup and one split by payment
     // method for just those events. Grouped by currency too, so an amount is one currency and
     // says which. The ranking is by booking count, which has no unit.
@@ -1357,6 +1409,7 @@ export class BusinessReportsService {
     const where: Prisma.BookingWhereInput = {
       confirmedAt: { gte: from, lte: to },
       NOT: { paymentMethod: 'CASH', status: 'CANCELLED', cashReturnedAt: { not: null } },
+      ...testEventWhere(opts),
     };
     const grouped = await this.prisma.booking.groupBy({
       by: ['eventId', 'currency'],
@@ -1392,6 +1445,7 @@ export class BusinessReportsService {
         'Both amounts are ticket value before coupons. Online sales are settled in payouts; ' +
         'sales paid at the venue stay with the organizer and are not paid out. For money ' +
         'figures use By market or By organizer.',
+      testEventsLeftOut: Boolean(opts.excludeTestEvents),
       experiences: grouped.map((g) => {
         const e = eventById.get(g.eventId);
         const online = split(g.eventId, g.currency, 'ONLINE');
@@ -1414,7 +1468,7 @@ export class BusinessReportsService {
 
   // ─────────────────────── 8. Growth & retention ───────────────────────
 
-  async growth(from: Date, to: Date) {
+  async growth(from: Date, to: Date, opts: PerformanceReportOptions = {}) {
     const [retention, newUsersRaw, newBookingsRaw, newOrganizersRaw] = await Promise.all([
       // Reuse: platform retention / repeat-customer block (all-time).
       this.analytics.repeatCustomers({}),
@@ -1425,9 +1479,9 @@ export class BusinessReportsService {
         GROUP BY 1 ORDER BY 1 ASC
       `,
       this.prisma.$queryRaw<{ day: Date; count: bigint }[]>`
-        SELECT date_trunc('day', "createdAt") AS day, COUNT(*)::bigint AS count
-        FROM "Booking"
-        WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
+        SELECT date_trunc('day', b."createdAt") AS day, COUNT(*)::bigint AS count
+        FROM "Booking" b
+        WHERE b."createdAt" >= ${from} AND b."createdAt" <= ${to} ${testEventCondition(opts)}
         GROUP BY 1 ORDER BY 1 ASC
       `,
       this.prisma.$queryRaw<{ day: Date; count: bigint }[]>`
@@ -1444,6 +1498,8 @@ export class BusinessReportsService {
       newUsers: newUsersRaw.map((r) => ({ day: dayKey(r.day), count: Number(r.count) })),
       newBookings: newBookingsRaw.map((r) => ({ day: dayKey(r.day), count: Number(r.count) })),
       newOrganizers: newOrganizersRaw.map((r) => ({ day: dayKey(r.day), count: Number(r.count) })),
+      // Only new bookings are narrowed: users, organizers and retention belong to no event.
+      testEventsLeftOut: Boolean(opts.excludeTestEvents),
     };
   }
 
@@ -1459,12 +1515,12 @@ export class BusinessReportsService {
    *
    * Grouped by provider and by the facts the rules read, then classified in memory.
    */
-  async paymentHealth(from: Date, to: Date) {
+  async paymentHealth(from: Date, to: Date, opts: PerformanceReportOptions = {}) {
     const rows = await this.prisma.$queryRaw<(PaymentOutcomeFactRow & { provider: string })[]>`
       SELECT p.provider AS provider, ${PAYMENT_OUTCOME_FACTS}, COUNT(*) AS count
       FROM "Payment" p
       JOIN "Booking" b ON b."id" = p."bookingId"
-      WHERE p."createdAt" >= ${from} AND p."createdAt" <= ${to}
+      WHERE p."createdAt" >= ${from} AND p."createdAt" <= ${to} ${testEventCondition(opts)}
       GROUP BY p.provider, ${PAYMENT_OUTCOME_FACTS_GROUP}`;
     const byProvider = tallyPaymentOutcomes(rows, (r) => r.provider);
     const providers = [...byProvider.entries()].map(([provider, o]) => {
@@ -1496,13 +1552,18 @@ export class BusinessReportsService {
       /** Every payment in the window by what became of it, all providers. */
       outcomes: totals,
       providers: providers.sort((a, b) => b.succeeded + b.failed - (a.succeeded + a.failed)),
+      testEventsLeftOut: Boolean(opts.excludeTestEvents),
     };
   }
 
   // ─────────────────────── CSV export builders ───────────────────────
 
-  async dailyRevenueCsv(from: Date, to: Date): Promise<string> {
-    const r = await this.dailyRevenue(from, to);
+  async dailyRevenueCsv(
+    from: Date,
+    to: Date,
+    opts: PerformanceReportOptions = {},
+  ): Promise<string> {
+    const r = await this.dailyRevenue(from, to, opts);
     /*
       `currency` is the first column, not a footnote.
       
@@ -1516,8 +1577,13 @@ export class BusinessReportsService {
     );
   }
 
-  async organizerRevenueCsv(from: Date, to: Date, limit?: number): Promise<string> {
-    const r = await this.organizerRevenue(from, to, limit);
+  async organizerRevenueCsv(
+    from: Date,
+    to: Date,
+    limit?: number,
+    opts: PerformanceReportOptions = {},
+  ): Promise<string> {
+    const r = await this.organizerRevenue(from, to, limit, opts);
     // `currency` leads, as in the daily revenue export: a column of mixed units is summed in a
     // spreadsheet the moment it is opened.
     return toCsv(

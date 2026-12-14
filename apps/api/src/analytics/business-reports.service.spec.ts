@@ -1437,3 +1437,164 @@ describe('AdminBusinessReportsController role-gating', () => {
     expect(roles).toEqual([Role.ADMIN, Role.SUPER_ADMIN]);
   });
 });
+
+describe('Leave out test events (business performance reports only)', () => {
+  /** Every SQL text the service sent, nested fragments included. */
+  const allSql = (prisma: { $queryRaw: unknown }) =>
+    (prisma.$queryRaw as jest.Mock).mock.calls
+      .map(
+        (call: unknown[]) =>
+          (call[0] as string[]).join('?') +
+          call
+            .slice(1)
+            .map((v) =>
+              v && typeof v === 'object' && 'strings' in v
+                ? (v as { strings: string[] }).strings.join('?')
+                : '',
+            )
+            .join(' '),
+      )
+      .join('\n');
+
+  it('is off by default: no report reads testMarkedAt and none says it left anything out', async () => {
+    const { service, prisma } = makeService();
+    const results = [
+      await service.dailyRevenue(FROM, TO),
+      await service.marketRevenue(FROM, TO),
+      await service.organizerRevenue(FROM, TO),
+      await service.growth(FROM, TO),
+      await service.paymentHealth(FROM, TO),
+      await service.topExperiences(FROM, TO),
+    ];
+    expect(allSql(prisma)).not.toContain('testMarkedAt');
+    expect(JSON.stringify((prisma.booking.groupBy as jest.Mock).mock.calls)).not.toContain(
+      'testMarkedAt',
+    );
+    for (const r of results) expect(r.testEventsLeftOut).toBe(false);
+  });
+
+  it('when asked, every sales, refund, booking and payment query leaves test events out', async () => {
+    const { service, prisma } = makeService();
+    const on = { excludeTestEvents: true };
+    const results = [
+      await service.dailyRevenue(FROM, TO, on),
+      await service.marketRevenue(FROM, TO, on),
+      await service.organizerRevenue(FROM, TO, undefined, on),
+      await service.paymentHealth(FROM, TO, on),
+    ];
+    const calls = (prisma.$queryRaw as jest.Mock).mock.calls.length;
+    // 2 per sales report (sales + refunds), 1 for payments.
+    expect(calls).toBe(7);
+    const every = (prisma.$queryRaw as jest.Mock).mock.calls.map((call: unknown[]) =>
+      call
+        .slice(1)
+        .some(
+          (v) =>
+            !!v &&
+            typeof v === 'object' &&
+            'strings' in v &&
+            (v as { strings: string[] }).strings.join('').includes('"testMarkedAt" IS NOT NULL'),
+        ),
+    );
+    expect(every).toEqual(Array(7).fill(true));
+    for (const r of results) expect(r.testEventsLeftOut).toBe(true);
+
+    await service.topExperiences(FROM, TO, 10, on);
+    expect((prisma.booking.groupBy as jest.Mock).mock.calls[0][0].where).toMatchObject({
+      event: { testMarkedAt: null },
+    });
+  });
+
+  it('Growth narrows only new bookings: users and organizers belong to no event', async () => {
+    const { service, prisma } = makeService();
+    await service.growth(FROM, TO, { excludeTestEvents: true });
+    const sqls = (prisma.$queryRaw as jest.Mock).mock.calls.map((call: unknown[]) =>
+      call
+        .slice(1)
+        .map((v) =>
+          v && typeof v === 'object' && 'strings' in v
+            ? (v as { strings: string[] }).strings.join('')
+            : '',
+        )
+        .join('')
+        .concat((call[0] as string[]).join('?')),
+    );
+    expect(sqls.filter((s: string) => s.includes('testMarkedAt'))).toHaveLength(1);
+    expect(sqls.find((s: string) => s.includes('testMarkedAt'))).toContain('FROM "Booking" b');
+  });
+
+  it('a lost chargeback on a test event is left out with it', async () => {
+    const { service, prisma } = makeService({
+      prisma: {
+        dispute: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              amountMinor: 500,
+              bookingId: 'b1',
+              resolvedAt: LOST_IN,
+              updatedAt: LOST_IN,
+              payment: null,
+            },
+          ]),
+        },
+      },
+    });
+    await service.dailyRevenue(FROM, TO, { excludeTestEvents: true });
+    expect((prisma.booking.findMany as jest.Mock).mock.calls[0][0].where).toMatchObject({
+      event: { testMarkedAt: null },
+    });
+  });
+
+  it('finance totals ignore it: fees, refunds, tax and settlement never read testMarkedAt', async () => {
+    const { service, prisma } = makeService({
+      prisma: {
+        taxRule: { count: jest.fn().mockResolvedValue(0) },
+        payment: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    await service.platformFees(FROM, TO);
+    await service.refunds(FROM, TO);
+    await service.settlement();
+    expect(allSql(prisma)).not.toContain('testMarkedAt');
+  });
+
+  it('the controller passes it to the performance reports only, never to the money-owed ones', async () => {
+    const reports = {
+      dailyRevenue: jest.fn(),
+      marketRevenue: jest.fn(),
+      organizerRevenue: jest.fn(),
+      topExperiences: jest.fn(),
+      growth: jest.fn(),
+      paymentHealth: jest.fn(),
+      settlement: jest.fn(),
+      refunds: jest.fn(),
+      platformFees: jest.fn(),
+      tax: jest.fn(),
+    };
+    const c = new AdminBusinessReportsController(reports as never);
+    const q = { from: '2026-07-01', to: '2026-07-31', excludeTestEvents: 'true' } as never;
+    const res = {} as never;
+    await c.dailyRevenue(q, res);
+    await c.byMarket(q, res);
+    await c.organizerRevenue(q, res);
+    c.topExperiences(q);
+    c.growth(q);
+    c.paymentHealth(q);
+    const on = { excludeTestEvents: true };
+    expect(reports.dailyRevenue.mock.calls[0][2]).toEqual(on);
+    expect(reports.marketRevenue.mock.calls[0][2]).toEqual(on);
+    expect(reports.organizerRevenue.mock.calls[0][3]).toEqual(on);
+    expect(reports.topExperiences.mock.calls[0][3]).toEqual(on);
+    expect(reports.growth.mock.calls[0][2]).toEqual(on);
+    expect(reports.paymentHealth.mock.calls[0][2]).toEqual(on);
+
+    await c.settlement(q, res);
+    await c.refunds(q, res);
+    c.platformFees(q);
+    c.tax(q);
+    expect(reports.settlement).toHaveBeenCalledWith();
+    expect(reports.refunds.mock.calls[0]).toHaveLength(2);
+    expect(reports.platformFees.mock.calls[0]).toHaveLength(2);
+    expect(reports.tax.mock.calls[0]).toHaveLength(2);
+  });
+});

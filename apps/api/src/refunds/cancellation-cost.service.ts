@@ -76,13 +76,19 @@ export type CancellationCostDecision =
       status: CostStatus;
       costBearer: CostBearer | null;
       amountMinor: number | null;
+      /** The tax inside `amountMinor` (GST on Razorpay's fee), when the payment recorded it. */
+      providerTaxMinor: number | null;
       source: string | null;
       note: string | null;
     };
 
 export interface CancellationCostFacts {
   paymentMethod: string;
-  payment: { amountMinor: number; processingFeeMinor: number | null } | null;
+  payment: {
+    amountMinor: number;
+    processingFeeMinor: number | null;
+    processingFeeTaxMinor?: number | null;
+  } | null;
   /** The cancellation's recorded bearer; null when nobody decided. */
   costBearer: CostBearer | null;
 }
@@ -103,6 +109,7 @@ export function decideCancellationCost(f: CancellationCostFacts): CancellationCo
     status,
     costBearer: f.costBearer,
     amountMinor: known ? fee : null,
+    providerTaxMinor: known ? (f.payment.processingFeeTaxMinor ?? null) : null,
     source: known ? 'payment_record' : null,
     note:
       status === 'UNDECIDED'
@@ -195,7 +202,14 @@ export class CancellationCostService {
             id: true,
             currency: true,
             paymentMethod: true,
-            payment: { select: { id: true, amountMinor: true, processingFeeMinor: true } },
+            payment: {
+              select: {
+                id: true,
+                amountMinor: true,
+                processingFeeMinor: true,
+                processingFeeTaxMinor: true,
+              },
+            },
             eventSession: {
               select: { cancellationResponsibility: true, cancellationCostBearer: true },
             },
@@ -228,6 +242,7 @@ export class CancellationCostService {
             costBearer: decision.costBearer,
             responsibility: b.eventSession?.cancellationResponsibility ?? null,
             amountMinor: decision.amountMinor,
+            providerTaxMinor: decision.providerTaxMinor,
             source: decision.source,
             note: decision.note,
             resolvedAt:
@@ -262,7 +277,14 @@ export class CancellationCostService {
         costBearer: true,
         attempts: true,
         currency: true,
-        payment: { select: { provider: true, providerRef: true, processingFeeMinor: true } },
+        payment: {
+          select: {
+            provider: true,
+            providerRef: true,
+            processingFeeMinor: true,
+            processingFeeTaxMinor: true,
+          },
+        },
       },
       orderBy: { createdAt: 'asc' },
       take,
@@ -745,7 +767,12 @@ export class CancellationCostService {
 
   private async ask(row: {
     currency: string;
-    payment: { provider: string; providerRef: string | null; processingFeeMinor: number | null };
+    payment: {
+      provider: string;
+      providerRef: string | null;
+      processingFeeMinor: number | null;
+      processingFeeTaxMinor: number | null;
+    };
   }): Promise<
     | { kind: 'CHARGED'; amountMinor: number; taxMinor: number | null; source: string }
     | { kind: 'PENDING'; note: string }
@@ -755,7 +782,8 @@ export class CancellationCostService {
       return {
         kind: 'CHARGED',
         amountMinor: p.processingFeeMinor,
-        taxMinor: null,
+        // The tax on the provider's fee, recorded with it at capture (null when it was not).
+        taxMinor: p.processingFeeTaxMinor,
         source: 'payment_record',
       };
     }
