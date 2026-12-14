@@ -250,6 +250,26 @@ export default function OrganizerEvents() {
     retry: 1,
   });
   useEffect(() => remember(salesQ.data), [salesQ.data]);
+  /*
+    Ratings per event, one request for the whole organization. The API answers `enabled: false`
+    while the ratings view is switched off, and a member who may not see it gets a refusal:
+    either way no badge is drawn, and nothing else on the page waits for this.
+  */
+  const ratingsQ = useQuery({
+    queryKey: ['organizer-event-ratings', activeOrg.id],
+    queryFn: () => api.retention.eventsSummary(activeOrg.id),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const ratings = useMemo(
+    () =>
+      new Map(
+        ratingsQ.data?.enabled ? ratingsQ.data.events.map((r) => [r.eventId, r] as const) : [],
+      ),
+    [ratingsQ.data],
+  );
+  const ratingOf = (eventId: string) => ratings.get(eventId) ?? null;
+
   const saleOf = (eventId: string) => ({
     selling: sellingStateOf(answers.get(eventId)),
     unavailable: !answers.has(eventId) && (salesQ.isError || allSalesQ.isError),
@@ -633,6 +653,7 @@ export default function OrganizerEvents() {
                   event={e}
                   selling={sale.selling}
                   saleUnavailable={sale.unavailable}
+                  rating={ratingOf(e.id)}
                   priority={i < 5}
                   duplicating={duplicatingId === e.id}
                   onDuplicate={() => duplicate.mutate(e.id)}
@@ -652,6 +673,7 @@ export default function OrganizerEvents() {
                   event={e}
                   selling={sale.selling}
                   saleUnavailable={sale.unavailable}
+                  rating={ratingOf(e.id)}
                   priority={i < 4}
                   duplicating={duplicatingId === e.id}
                   onDuplicate={() => duplicate.mutate(e.id)}
@@ -666,6 +688,7 @@ export default function OrganizerEvents() {
           rows={pageRows}
           showSales={showSales}
           saleOf={saleOf}
+          ratingOf={ratingOf}
           duplicatingId={duplicatingId}
           onDuplicate={(e) => duplicate.mutate(e.id)}
           onDelete={(e) => setDeleting(e)}

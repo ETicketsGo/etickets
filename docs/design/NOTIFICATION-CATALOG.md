@@ -40,6 +40,7 @@ and an address at every send with an email leg (`catalog/notification-catalog.sp
 | REFUND_REQUESTED | A refund request was received; what happens next. | A refund is requested (when the buyer is to be told). | The buyer. | booking.buyerEmail | email, inbox, push | reference, refundId, amountMinor, currency | normal | financial | live | yes |
 | SUPPORT_REQUEST_ACKNOWLEDGED | We received your message; your reference. | Contact or help form submitted. | The reply address typed in the form. | the reply address in the form | email, inbox | reference | normal | personal | live | yes |
 | LATE_PAYMENT_UPDATE | Money arrived after the booking ended; it is being returned. | A payment captured after its hold expired, at each refund stage. | The payer. | booking.buyerEmail | email, inbox, push | stage, amountMinor, currency | high | financial | live | yes |
+| FEEDBACK_REQUEST | How was the event? Five rating links and a link to stop these emails. | A few hours after the last show of an event the person attended. | Account holders with a live booking, who have not opted out or rated it. | user.email | email, inbox | eventId, eventTitle, ratingUrls, unsubscribeUrl | normal | personal | live | yes |
 
 ## Organizers
 

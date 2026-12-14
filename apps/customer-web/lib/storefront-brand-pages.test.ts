@@ -224,6 +224,8 @@ describe('Explore, Movies, the film page and My tickets are on the brand layer',
   are BrandPage - or, for the flow's own shells, `data-brand="customer"` directly.
 */
 const MOVED_PAGES = [
+  // The "How was it?" rating link (retention phase 1): one panel, like sign-in.
+  'app/[locale]/feedback/[token]/page.tsx',
   'app/[locale]/login/page.tsx',
   'app/[locale]/register/page.tsx',
   'app/[locale]/forgot-password/page.tsx',

@@ -76,7 +76,11 @@ export class UnsubscribeService {
   }
 
   private purposesOf(claims: UnsubscribeClaims): string[] {
-    if (claims.scope === 'global') return [ConsentPurpose.MARKETING_EMAIL];
+    if (claims.scope === 'global') {
+      return claims.purpose === ConsentPurpose.FEEDBACK_REQUESTS
+        ? [ConsentPurpose.FEEDBACK_REQUESTS]
+        : [ConsentPurpose.MARKETING_EMAIL];
+    }
     return claims.purpose === ALL_ORGANIZER_PURPOSES ? [...ORGANIZER_PURPOSES] : [claims.purpose];
   }
 
@@ -111,7 +115,17 @@ export class UnsubscribeService {
       actorUserId: null,
     };
 
-    if (claims.scope === 'global') {
+    if (claims.scope === 'global' && claims.purpose === ConsentPurpose.FEEDBACK_REQUESTS) {
+      /*
+        Only the "How was it?" emails stop. Not marketing, not any organizer, and no
+        suppression row: a suppression is about an address, and this is about one kind of mail.
+      */
+      await this.consent.record(
+        subject,
+        { purpose: ConsentPurpose.FEEDBACK_REQUESTS, organizationId: null, granted: false },
+        decisionContext,
+      );
+    } else if (claims.scope === 'global') {
       await this.consent.record(
         subject,
         { purpose: ConsentPurpose.MARKETING_EMAIL, organizationId: null, granted: false },
@@ -208,6 +222,9 @@ export class UnsubscribeService {
       });
     }
     this.logger.log(`unsubscribed ${preview.emailMask} scope=${claims.scope} via ${source}`);
+    // Listeners are campaign stats. Leaving the feedback emails is not a campaign unsubscribe.
+    if (claims.purpose === ConsentPurpose.FEEDBACK_REQUESTS)
+      return { ...preview, unsubscribed: true };
     await this.hooks?.emit({
       scope: claims.scope,
       organizationId: claims.organizationId,

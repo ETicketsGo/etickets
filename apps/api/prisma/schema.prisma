@@ -517,6 +517,9 @@ enum NotificationType {
   /// A payment arrived for a booking that could not take it (the hold had lapsed). One type,
   /// four stages in the payload: received, refund started, refund completed, refund delayed.
   LATE_PAYMENT_UPDATE
+  /// "How was it?" after an event the person attended. Email only, once per person and event,
+  /// behind FEEDBACK_REQUESTS_ENABLED. See retention/feedback-request.service.ts.
+  FEEDBACK_REQUEST
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).
@@ -680,6 +683,10 @@ model User {
   organizerFollows           OrganizerFollow[]
   organizerPreferences       OrganizerNotificationPreference[]
   communicationConsents      CommunicationConsent[]
+  /// "How was it?" requests sent to this person (one per event). Deleted with the account.
+  eventFeedbackRequests      EventFeedbackRequest[]
+  /// What this person, as an organizer, told us about ETicketsGo. Unlinked on deletion.
+  platformFeedback           OrganizerPlatformFeedback[]
 
   @@index([status])
 }
@@ -1178,6 +1185,8 @@ model Organization {
   /// the organizer; see `engagement/audience-summary.service.ts`.
   followers               OrganizerFollow[]
   followerPreferences     OrganizerNotificationPreference[]
+  /// What this organizer's team told us about ETicketsGo ("How is it working for you?").
+  platformFeedback        OrganizerPlatformFeedback[]
 
   @@index([status])
 }
@@ -1823,14 +1832,16 @@ model Event {
   /// Why, as typed.
   testReason         String?
 
-  sessions    EventSession[]
-  bookings    Booking[]
-  reviews     Review[]
-  addOns      AddOn[]
-  bundles     Bundle[]
-  settlements Settlement[]
+  sessions         EventSession[]
+  bookings         Booking[]
+  reviews          Review[]
+  /// "How was it?" emails sent about this event, one per attendee account.
+  feedbackRequests EventFeedbackRequest[]
+  addOns           AddOn[]
+  bundles          Bundle[]
+  settlements      Settlement[]
   /// The event's images, cover first by `position`. Up to ten.
-  images      EventImage[]
+  images           EventImage[]
 
   @@index([organizationId])
   @@index([status])
@@ -2213,32 +2224,32 @@ model Booking {
   feeMode        FeeMode @default(CUSTOMER_PAYS)
 
   // Immutable money snapshot (minor units) so historical bookings never drift.
-  subtotalMinor        Int
-  bookingFeeMinor      Int              @default(0)
-  paymentFeeMinor      Int              @default(0)
+  subtotalMinor         Int
+  bookingFeeMinor       Int              @default(0)
+  paymentFeeMinor       Int              @default(0)
   /// The processing fee RATE that priced `paymentFeeMinor`: percent in basis points (250 = 2.5%)
   /// and a fixed part per booking, in minor units. Snapshotted so a re-price of this booking (a
   /// coupon at checkout) uses the rate it was sold at, never a rate set later. Null on bookings
   /// made before the rate was configurable: those were all priced at 200 bps, no fixed part.
-  paymentFeeBps        Int?
-  paymentFeeFixedMinor Int?
+  paymentFeeBps         Int?
+  paymentFeeFixedMinor  Int?
   /// How `paymentFeeMinor` was worked out: FLAT (`paymentFeeBps` + `paymentFeeFixedMinor`) or
   /// COST_RECOVERY (the provider's cost on the total charged, at the provider rates below). Null
   /// on bookings made before the mode existed: those are FLAT.
-  paymentFeeMode            String?
+  paymentFeeMode        String?
   /// COST_RECOVERY only: the provider's rates and rounding that priced the fee, so a re-price
   /// (a coupon at checkout) uses them, never rates set later.
-  providerFeeModel          String?
-  providerFeeBps            Int?
-  providerFeeFixedMinor     Int?
-  providerFeeTaxBps         Int?
-  discountMinor        Int              @default(0)
-  customerFeeMinor     Int              @default(0)
-  organizerFeeMinor    Int              @default(0)
+  providerFeeModel      String?
+  providerFeeBps        Int?
+  providerFeeFixedMinor Int?
+  providerFeeTaxBps     Int?
+  discountMinor         Int              @default(0)
+  customerFeeMinor      Int              @default(0)
+  organizerFeeMinor     Int              @default(0)
   /// Tax the CUSTOMER pays, summed from `taxLines`. Zero until somebody activates a
   /// TaxRule — no rate is assumed anywhere in this codebase.
-  taxMinor             Int              @default(0)
-  taxLines             BookingTaxLine[]
+  taxMinor              Int              @default(0)
+  taxLines              BookingTaxLine[]
 
   /// ── Statutory maintenance charge, snapshotted ────────────────────────────────────
   /// Its OWN column, never folded into the subtotal or the fee columns. Two reasons, both
@@ -3916,32 +3927,32 @@ model FeeRule {
 /// every change is written to `ProcessingFeeSettingChange`. Changes price new bookings only: a
 /// booking keeps the amount (and rate) it was sold at.
 model ProcessingFeeSetting {
-  currency        String   @id
-  percentBps      Int
-  fixedMinor      Int      @default(0)
+  currency            String   @id
+  percentBps          Int
+  fixedMinor          Int      @default(0)
   /// FLAT (`percentBps` + `fixedMinor`, the deploy default) or COST_RECOVERY (the provider's
   /// cost on the total charged, at the provider rates below). Switched only by an administrator.
-  mode                String @default("FLAT")
+  mode                String   @default("FLAT")
   /// The payment provider's own rates in this market: percent, fixed part, tax on its fee.
   /// What COST_RECOVERY recovers; FLAT ignores them. Null reads as the published rate.
   providerPercentBps  Int?
   providerFixedMinor  Int?
   providerTaxOnFeeBps Int?
-  updatedByUserId String?
-  reason          String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  updatedByUserId     String?
+  reason              String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 }
 
 /// The history of processing fee changes: who, when, old, new and why. Append-only: a database
 /// trigger refuses UPDATE and DELETE (migration 20261215090000_processing_fee_per_market).
 model ProcessingFeeSettingChange {
-  id            String   @id @default(cuid())
-  currency      String
-  oldPercentBps Int?
-  oldFixedMinor Int?
-  newPercentBps Int
-  newFixedMinor Int
+  id                     String   @id @default(cuid())
+  currency               String
+  oldPercentBps          Int?
+  oldFixedMinor          Int?
+  newPercentBps          Int
+  newFixedMinor          Int
   /// Mode and provider rates before and after. Null on rows written before cost recovery.
   oldMode                String?
   newMode                String?
@@ -3951,10 +3962,10 @@ model ProcessingFeeSettingChange {
   newProviderPercentBps  Int?
   newProviderFixedMinor  Int?
   newProviderTaxOnFeeBps Int?
-  reason        String
+  reason                 String
   /// Null only for the row the migration wrote when it seeded today's rate.
-  actorUserId   String?
-  createdAt     DateTime @default(now())
+  actorUserId            String?
+  createdAt              DateTime @default(now())
 
   @@index([currency, createdAt])
 }
@@ -7329,4 +7340,54 @@ model CancellationProcessingCost {
 
   @@index([organizationId, status])
   @@index([status, nextAttemptAt])
+}
+
+/// One "How was it?" request: this person, this event, decided once.
+///
+/// The unique pair is the whole idempotency story: the sweep inserts the row and enqueues the
+/// email in one transaction, so a restarted worker, an overlapping tick or two workers produce
+/// one row and one message. A person who is skipped (opted out, already reviewed) also gets a
+/// row, with `skippedReason` and no `sentAt`, so they are not re-examined every tick.
+///
+/// The rating itself is NOT stored here: it is an ordinary `Review`, the same one the event page
+/// shows. `answeredAt` marks the one-time link as used. Deleted with the account.
+model EventFeedbackRequest {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId       String
+  event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  /// When the email was queued. Null for a skipped row.
+  sentAt        DateTime?
+  /// OPTED_OUT | UNSUBSCRIBED | ALREADY_REVIEWED | NO_EMAIL. Null for a sent row.
+  skippedReason String?
+  /// When the one-time link was used to rate. A second use is refused.
+  answeredAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@unique([userId, eventId])
+  @@index([eventId])
+  @@index([createdAt])
+}
+
+/// "How is ETicketsGo working for you?" from one organizer team member: 0-10 and a comment.
+///
+/// A dismissal is a row too (`score` null, `dismissed` true), because the 90-day cap counts
+/// being ASKED, not answering: somebody who closed the card should not see it again tomorrow.
+/// On account deletion the row loses its person and its comment; the score stays for the
+/// platform's average.
+model OrganizerPlatformFeedback {
+  id             String       @id @default(cuid())
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  /// 0-10, the standard likelihood-to-recommend scale. Null when the card was dismissed.
+  score          Int?
+  comment        String?
+  dismissed      Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }

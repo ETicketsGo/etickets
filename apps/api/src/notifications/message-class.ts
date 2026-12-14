@@ -136,6 +136,15 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   // A reply to a message the person just sent, and the staff copy of it. Neither sells anything.
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'TRANSACTIONAL',
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'TRANSACTIONAL',
+
+  /*
+    "How was it?" after an event the person attended. A question about a ticket they bought,
+    with nothing to sell, so not a commercial message. It is still optional mail: the producer
+    (retention/feedback-request.service.ts) sends it only to people who have not said no to
+    feedback emails (FEEDBACK_REQUESTS) or unsubscribed from all ETicketsGo email, and every one
+    carries a link that stops them.
+  */
+  [NotificationType.FEEDBACK_REQUEST]: 'TRANSACTIONAL',
 };
 
 export function messageClassOf(type: NotificationType): MessageClass {
@@ -244,6 +253,7 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'ADMIN',
   // The acknowledgement goes back to whoever wrote, in whatever role they wrote.
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'CUSTOMER',
+  [NotificationType.FEEDBACK_REQUEST]: 'CUSTOMER',
 };
 
 /**

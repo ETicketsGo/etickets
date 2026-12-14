@@ -345,6 +345,16 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     urgency: 'ROUTINE',
     guaranteed: [E],
   },
+  /*
+    "How was it?": email only. Its five rating buttons and its unsubscribe link only make sense
+    in an email, and nobody needs a push or an SMS asking for a rating. The sender asks for
+    `email` explicitly, so the inbox row the policy layer adds is never written either.
+  */
+  [NotificationType.FEEDBACK_REQUEST]: {
+    channels: [E],
+    urgency: 'ROUTINE',
+    guaranteed: [E],
+  },
 };
 
 /** Email + inbox + push, and never a paid channel. What an unlisted type gets. */

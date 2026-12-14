@@ -23,6 +23,7 @@ import {
   Mail,
   Receipt,
   ReceiptText,
+  Repeat,
   RotateCcw,
   Scale,
   ScrollText,
@@ -125,6 +126,14 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         icon: BarChart3,
         needs: 'FINANCE_READ',
         keywords: ['analytics', 'revenue'],
+      },
+      // GET /admin/retention/* - retention.controller, ORGANIZER_READ. Aggregates, no customer named.
+      {
+        label: 'Retention',
+        href: '/admin/retention',
+        icon: Repeat,
+        needs: 'ORGANIZER_READ',
+        keywords: ['repeat buyers', 'returning organizers', 'nps', 'feedback', 'ratings'],
       },
     ],
   },

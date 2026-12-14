@@ -28,6 +28,7 @@ export type {
   FollowingList,
   CommunicationConsentView,
   UnsubscribePreview,
+  EventFeedbackLinkPreview,
 } from '@eticketsgo/web-kit';
 export type {
   PublicEvent,
@@ -261,4 +262,10 @@ export const api = {
   ) => wk.communicationConsent.setOrganizer(organizationId, purpose, granted),
   unsubscribePreview: (token: string) => wk.unsubscribe.preview(token),
   unsubscribeConfirm: (token: string) => wk.unsubscribe.confirm(token),
+  // "How was it?" emails: an opt-out, so no decision means yes.
+  setFeedbackRequests: (granted: boolean) => wk.communicationConsent.setFeedbackRequests(granted),
+  // The rating page behind those emails. The signed link is the authority; no sign-in.
+  eventFeedbackPreview: (token: string) => wk.eventFeedbackLink.preview(token),
+  eventFeedbackSubmit: (token: string, body: { rating: number; comment?: string }) =>
+    wk.eventFeedbackLink.submit(token, body),
 };

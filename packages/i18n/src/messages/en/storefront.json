@@ -1047,7 +1047,10 @@
     "organizerPurposeFor": "{purpose} from {name}",
     "smsHeading": "Text messages about my bookings",
     "smsToggleLabel": "SMS about my bookings",
-    "smsVerifyFirst": "Verify your mobile number in <link>your profile</link> first. Then you can turn this on."
+    "smsVerifyFirst": "Verify your mobile number in <link>your profile</link> first. Then you can turn this on.",
+    "feedbackHeading": "Feedback after events",
+    "feedbackLead": "A few hours after an event you went to, we may email you once to ask how it was. You can turn this off at any time.",
+    "feedbackToggle": "Ask me how events went"
   },
   "following": {
     "heading": "Following",
@@ -1316,7 +1319,8 @@
     "openSettings": "Open my settings",
     "invalidTitle": "This link does not work",
     "invalidLead": "Use the link in your latest email, or change your email settings in your account.",
-    "error": "We could not do that. Please try again."
+    "error": "We could not do that. Please try again.",
+    "whatFeedback": "\"How was it?\" emails after events"
   },
   "latePayment": {
     "verifyingTitle": "Checking your payment",
@@ -1362,5 +1366,29 @@
     "emptyHint": "Nothing is on sale in {city} right now. Look at events in other places.",
     "browseAll": "Browse all events",
     "moreShown": "Showing the first {shown} events."
+  },
+  "eventFeedback": {
+    "title": "How was {event}?",
+    "lead": "Your rating helps {organizer} and other people choosing what to go to.",
+    "ratingLabel": "Your rating",
+    "ratingOption": "{rating} out of 5",
+    "scaleHint": "1 is poor, 5 is excellent.",
+    "commentLabel": "Anything you want to add? (optional)",
+    "commentHint": "Your rating and comment are shown on the event page with your name.",
+    "submit": "Send rating",
+    "chooseRating": "Choose a rating from 1 to 5.",
+    "doneTitle": "Thanks for your rating",
+    "doneLead": "You gave {event} {rating} out of 5.",
+    "alreadyTitle": "We already have your rating",
+    "alreadyLead": "Thanks. You rated {event} already, so there is nothing more to do.",
+    "followLead": "Want to hear when {organizer} has a new event?",
+    "follow": "Follow {organizer}",
+    "following": "You follow {organizer}",
+    "followSignIn": "Sign in to follow",
+    "seeEvents": "Find more events",
+    "invalidTitle": "This link does not work",
+    "invalidLead": "It may have expired or already been used. You can still rate events you went to from your bookings.",
+    "openBookings": "Open my bookings",
+    "error": "We could not save your rating. Please try again."
   }
 }

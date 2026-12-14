@@ -30,6 +30,7 @@ import { currentConsent } from '../engagement/consent-purpose';
  *   - notification history  → delivered messages contain event and booking detail
  *   - reviews               → public content authored by a person, not a business record
  *   - organizer follows and per-organizer preferences → who somebody follows is personal
+ *   - "How was it?" request rows → which events somebody went to; their links stop working
  *
  * Kept as evidence, unlinked from the account:
  *   - communication consent rows (organizer email permissions). Any permission that was
@@ -52,6 +53,8 @@ import { currentConsent } from '../engagement/consent-purpose';
  *   - marketing consent     → email and phone snapshot; the consent evidence stays
  *   - ticket invites        → the recipient email/phone on invites to this person
  *   - feedback / support    → the sender email; the request itself stays
+ *   - organizer platform feedback → the person and their comment; the 0-10 score stays in
+ *                             the platform's average with no one behind it
  *
  * Left untouched deliberately: booking amounts, currencies, references, payment and
  * settlement rows, ticket serials, check-in facts. Those are the records being retained.
@@ -126,6 +129,14 @@ export class AccountDeletionService {
       await tx.notificationPreference.deleteMany({ where: { userId } });
       await tx.notification.deleteMany({ where: { userId } });
       await tx.review.deleteMany({ where: { userId } });
+      // "How was it?" requests say which events this person went to. No retention basis.
+      await tx.eventFeedbackRequest.deleteMany({ where: { userId } });
+      // What they told us about ETicketsGo as an organizer: the score stays, unattributed; the
+      // comment goes, because free text can name the person or the people they work with.
+      await tx.organizerPlatformFeedback.updateMany({
+        where: { userId },
+        data: { userId: null, comment: null },
+      });
 
       // Following is personal data with no retention basis.
       await tx.organizerFollow.deleteMany({ where: { userId } });

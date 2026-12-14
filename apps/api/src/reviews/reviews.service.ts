@@ -31,6 +31,16 @@ export class ReviewsService {
    * before it (see `movieRatingsFor`).
    */
   async create(user: RequestUser, input: CreateReviewInput) {
+    return this.rateAs(user.id, input);
+  }
+
+  /**
+   * The same rule for a person identified some other way than a session: today the signed
+   * one-time link in a "How was it?" email (retention/event-feedback.service.ts). Every check
+   * above still applies - the link names WHO, never whether they may rate.
+   */
+  async rateAs(userId: string, input: CreateReviewInput) {
+    const user = { id: userId };
     const now = new Date();
     const [event, bookings] = await Promise.all([
       this.prisma.event.findUnique({

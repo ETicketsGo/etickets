@@ -14,6 +14,7 @@ import {
 import { EventStatePill } from './event-state-badges';
 import { EventActions } from './event-actions';
 import { imageCategoryOf, scheduleSummary, type EventListRow } from './event-list-model';
+import { RatingBadge, type EventRating } from './rating-badge';
 
 /** The events' sales, one line per currency. Never a total across currencies. */
 export function SalesLines({ event }: { event: EventListRow }) {
@@ -94,11 +95,14 @@ export function EventCard({
   onDuplicate,
   onDelete,
   priority = false,
+  rating,
 }: {
   event: EventListRow;
   /** The server's unified sale state for this event; null while it is being asked. */
   selling: SellingState | null;
   saleUnavailable?: boolean;
+  /** Average rating and count, when the ratings view is on and someone has rated it. */
+  rating?: EventRating | null;
   duplicating: boolean;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -172,8 +176,9 @@ export function EventCard({
           </div>
         </dl>
 
-        <div className="mt-2.5 flex min-w-0">
+        <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-1.5">
           <SaleStatePill selling={selling} unavailable={saleUnavailable} />
+          <RatingBadge rating={rating} />
         </div>
 
         <div className="mt-auto space-y-2.5 pt-3">

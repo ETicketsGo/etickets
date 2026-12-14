@@ -3,7 +3,7 @@
 -- Why: Prisma reads an enum column strictly. Once a row carries a NotificationType value the
 -- older release does not know (LATE_PAYMENT_UPDATE from migration 162, PAYOUT_READY and
 -- PAYOUT_PAID from 163, EVENT_CANCELLED_BY_ADMIN from 20261212180000,
--- EVENT_LIFECYCLE_CHANGED from 20261213120000), the older api and worker throw on every query that loads it - the
+-- EVENT_LIFECYCLE_CHANGED from 20261213120000, FEEDBACK_REQUEST from 20261217090000), the older api and worker throw on every query that loads it - the
 -- notification feed, delivery retries, the ops console. The enum VALUE cannot be removed from
 -- Postgres, but the ROWS can be moved aside and put back afterwards, unchanged.
 --
@@ -47,7 +47,8 @@ INSERT INTO park_types (t) VALUES
   ('PAYOUT_READY'),
   ('PAYOUT_PAID'),
   ('EVENT_CANCELLED_BY_ADMIN'),
-  ('EVENT_LIFECYCLE_CHANGED');
+  ('EVENT_LIFECYCLE_CHANGED'),
+  ('FEEDBACK_REQUEST');
 
 INSERT INTO etg_rollback.parked_notification (id, type, row)
 SELECT n.id, n.type::text, to_jsonb(n)

@@ -14,6 +14,7 @@ import {
   ConsentPurpose,
   ORGANIZER_PURPOSES,
   currentConsent,
+  feedbackRequestsAllowed,
   isOrganizerPurpose,
   type ConsentRecord,
   type CurrentConsent,
@@ -117,6 +118,33 @@ export class CommunicationConsentService {
           accountWide: context.accountWide === true,
         },
       );
+    } else if (decision.purpose === ConsentPurpose.FEEDBACK_REQUESTS) {
+      /*
+        "How was it?" emails from ETicketsGo. Platform-wide, so never with an organizer, and
+        never touching any suppression: saying no to feedback requests is not leaving marketing.
+      */
+      if (decision.organizationId) {
+        throw new AppException(
+          ErrorCodes.VALIDATION_FAILED,
+          'Feedback requests are not scoped to an organizer.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const db = tx ?? this.prisma;
+      await db.communicationConsent.create({
+        data: {
+          userId: subject.userId ?? null,
+          subjectHash: CommunicationConsentService.subjectHash(subject.email),
+          organizationId: null,
+          purpose: ConsentPurpose.FEEDBACK_REQUESTS,
+          channel,
+          granted: decision.granted,
+          source: context.source,
+          policyVersion,
+          ipAddress: context.ipAddress ?? null,
+          userAgent: context.userAgent?.slice(0, 300) ?? null,
+        },
+      });
     } else {
       if (!decision.organizationId || !isOrganizerPurpose(decision.purpose)) {
         throw new AppException(
@@ -204,6 +232,34 @@ export class CommunicationConsentService {
         createdAt: true,
       },
     });
+  }
+
+  /**
+   * Whether "How was it?" emails may go to this person: no withdrawal on file (the default is
+   * yes, see `feedbackRequestsAllowed`). Matched by account OR by email hash, like every read.
+   */
+  async feedbackRequests(
+    subject: ConsentSubject,
+  ): Promise<{ granted: boolean; decidedAt: Date | null }> {
+    const subjectHash = SuppressionService.match('email', subject.email);
+    const rows = await this.prisma.communicationConsent.findMany({
+      where: {
+        purpose: ConsentPurpose.FEEDBACK_REQUESTS,
+        organizationId: null,
+        OR: [...(subject.userId ? [{ userId: subject.userId }] : []), { subjectHash }],
+      },
+      select: {
+        purpose: true,
+        organizationId: true,
+        channel: true,
+        granted: true,
+        source: true,
+        policyVersion: true,
+        createdAt: true,
+      },
+    });
+    const latest = currentConsent(rows, ConsentPurpose.FEEDBACK_REQUESTS, null);
+    return { granted: feedbackRequestsAllowed(rows), decidedAt: latest.decidedAt };
   }
 
   /** The current state of every organizer purpose for one organizer. */

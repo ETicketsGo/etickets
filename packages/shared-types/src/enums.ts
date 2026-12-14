@@ -474,6 +474,12 @@ export const NotificationType = {
    * BOOKING_CONFIRMED, from the confirmation itself.
    */
   LATE_PAYMENT_UPDATE: 'LATE_PAYMENT_UPDATE',
+  /**
+   * "How was it?" after an event the person attended: five rating links and an unsubscribe
+   * link. Email only, sent once per person and event by the feedback-request sweep, and only
+   * when FEEDBACK_REQUESTS_ENABLED is on. Nobody who opted out of feedback requests gets it.
+   */
+  FEEDBACK_REQUEST: 'FEEDBACK_REQUEST',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

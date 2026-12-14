@@ -117,6 +117,7 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
 
 /** Why the reader got this mail, where the general "booking or account action" is not true. */
 const WHY_KEY: Partial<Record<NotificationType, string>> = {
+  [NotificationType.FEEDBACK_REQUEST]: 'whyFeedback',
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'whySupportInbox',
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'whySupport',
 };
@@ -284,6 +285,30 @@ export function buildEmailView(input: {
       .concat(truncated ? [t(locale, 'emails.SUPPORT_REQUEST_RECEIVED.truncated')] : []);
   }
 
+  /*
+    "How was it?": five equal answers instead of one button, and a footer link that stops only
+    these emails. The links were built by the producer from this deployment's own storefront;
+    `safeHref` is still the last check, and a payload without them renders as plain text.
+  */
+  let choices: EmailView['choices'] = null;
+  let unsubscribe: EmailView['unsubscribe'] = null;
+  if (input.type === NotificationType.FEEDBACK_REQUEST) {
+    const urls = Array.isArray(payload.ratingUrls) ? payload.ratingUrls : [];
+    const items = urls
+      .slice(0, 5)
+      .map((raw, index) => ({
+        label: t(locale, `emails.FEEDBACK_REQUEST.choice.${index + 1}`),
+        title: t(locale, 'emails.FEEDBACK_REQUEST.choiceLabel', { rating: index + 1 }),
+        url: safeHref(typeof raw === 'string' ? raw : '') ?? '',
+      }))
+      .filter((item) => item.url);
+    if (items.length === 5) {
+      choices = { prompt: t(locale, 'emails.FEEDBACK_REQUEST.choicesPrompt'), items };
+    }
+    const stop = safeHref(field(payload, 'unsubscribeUrl'));
+    if (stop) unsubscribe = { label: t(locale, 'emails.layout.unsubscribeFeedback'), url: stop };
+  }
+
   return {
     locale,
     subject: input.subject,
@@ -310,6 +335,8 @@ export function buildEmailView(input: {
         }
       : null,
     links: legalLinks(locale, input.helpUrl),
+    ...(choices ? { choices } : {}),
+    ...(unsubscribe ? { unsubscribe } : {}),
     legal: t(locale, 'emails.layout.legal', { year: new Date().getFullYear() }),
     /*
       The company, from what the message is about: its currency, else a country a producer

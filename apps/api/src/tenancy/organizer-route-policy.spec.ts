@@ -195,6 +195,11 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /events/:id/cancel-preview': 'NONE',
   /** Review status and changes awaiting approval. Owner only (loadOwnedEvent); staff use the admin route. */
   'GET /events/:id/review-status': 'NONE',
+  // ── Retention and feedback (ratings without buyer identity; the organizer's own answers) ──
+  'GET /events/:id/feedback': 'NONE',
+  'GET /organizations/:id/feedback/events': 'NONE',
+  'GET /organizations/:id/platform-feedback/prompt': 'NONE',
+  'POST /organizations/:id/platform-feedback': 'NONE',
   'POST /events/:id/resume': 'NONE',
   'GET /organizer-calendar': 'NONE',
   'GET /organizer-calendar/sale-eligibility': 'NONE',
@@ -222,6 +227,7 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'PUT /me/following/:organizationId/preferences': 'SELF',
   'GET /me/communication-consent': 'SELF',
   'PUT /me/communication-consent/marketing-email': 'SELF',
+  'PUT /me/communication-consent/feedback-requests': 'SELF',
   'PUT /me/communication-consent/organizers/:organizationId': 'SELF',
   // Aggregates only, owners and managers. Staff who are not members are refused.
   'GET /organizations/:id/audience/summary': 'NONE',

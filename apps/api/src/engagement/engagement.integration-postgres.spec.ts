@@ -447,6 +447,50 @@ describe('integration-real-postgres: organizer follows and communication consent
     },
   );
 
+  maybe('a feedback-only unsubscribe stops "How was it?" emails and nothing else', async () => {
+    const lena = await makeUser('lena');
+    const subject = { userId: lena.id, email: lena.email };
+    await consent.record(
+      subject,
+      { purpose: 'MARKETING_EMAIL', organizationId: null, granted: true },
+      ctx,
+    );
+    const marketing = new MarketingConsentService(db as never);
+    // Never decided: feedback requests are allowed.
+    expect((await consent.feedbackRequests(subject)).granted).toBe(true);
+
+    const token = signUnsubscribeToken(
+      {
+        userId: lena.id,
+        email: lena.email,
+        scope: 'global',
+        organizationId: null,
+        purpose: 'FEEDBACK_REQUESTS',
+      },
+      unsubscribeKey(config),
+    );
+    expect((await unsubscribe.preview(token)).purposes).toEqual(['FEEDBACK_REQUESTS']);
+    await unsubscribe.unsubscribe(token, { oneClick: false });
+
+    expect((await consent.feedbackRequests(subject)).granted).toBe(false);
+    // Marketing is untouched, and no address-level suppression was written.
+    expect(await marketing.mayReceiveMarketing(subject, 'email')).toBe(true);
+    expect(await consent.globalMarketingUnsubscribed(lena.email)).toBe(false);
+    expect(
+      await db!.suppressedDestination.count({
+        where: { destinationHash: SuppressionService.hash('email', lena.email) },
+      }),
+    ).toBe(0);
+
+    // Turning them back on from the account restarts them.
+    await consent.record(
+      subject,
+      { purpose: 'FEEDBACK_REQUESTS', organizationId: null, granted: true },
+      ctx,
+    );
+    expect((await consent.feedbackRequests(subject)).granted).toBe(true);
+  });
+
   maybe(
     'account deletion removes follows and keeps consent evidence without the person',
     async () => {

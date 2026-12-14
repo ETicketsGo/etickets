@@ -124,6 +124,9 @@ running service. No values are listed here.
 | `SMS_PROVIDER`, `SMS_PROVIDER_BY_MARKET`                    | `log`, unset   | India routed to MSG91              | Per-market SMS provider (`log`, `twilio`, `msg91`).                     |
 | `SMS_TRANSACTIONAL_TYPES`, `SMS_TRANSACTIONAL_MARKETS`      | unset, `IN`    | OTP plus three types, India only   | Which transactional messages may go by SMS, and where.                  |
 | `NOTIFICATION_REMINDERS_ENABLED`                            | unset          | off                                | Show reminder messages.                                                 |
+| `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker).                             |
+| `ORGANIZER_FEEDBACK_VIEW_ENABLED`                           | unset          | off                                | Organizers see event ratings and anonymous comments.                    |
+| `ORGANIZER_PLATFORM_FEEDBACK_ENABLED`                       | unset          | off                                | Organizer console asks "How is ETicketsGo working for you?".            |
 | `WHATSAPP_PROVIDER`, `WHATSAPP_PROVIDER_BY_MARKET`          | `log`, unset   | not live                           | `log`, `cloud` (Meta) or `msg91`.                                       |
 | `PUSH_PROVIDER`, `WEBPUSH_PROVIDER`                         | `log`, `log`   | not live                           | Mobile push (`fcm`, `expo`); web push has only a log placeholder.       |
 | `MFA_ENROLLMENT`                                            | `required`     | `deferred` (unverified)            | Whether admins must enrol in TOTP. Fee publish still needs MFA.         |

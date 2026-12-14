@@ -28,6 +28,8 @@ function makeService(
     notificationPreference: { deleteMany: jest.fn() },
     notification: { deleteMany: jest.fn() },
     review: { deleteMany: jest.fn() },
+    eventFeedbackRequest: { deleteMany: jest.fn() },
+    organizerPlatformFeedback: { updateMany: jest.fn() },
     organizationMember: { deleteMany: jest.fn() },
     booking: {
       updateMany: jest.fn(),
@@ -143,6 +145,23 @@ describe('organizer follows and consent', () => {
       data: { userId: null },
     });
     expect(tx.communicationConsent).not.toHaveProperty('deleteMany');
+  });
+});
+
+describe('retention and feedback rows', () => {
+  it('deletes the "How was it?" requests, which say which events the person went to', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+  });
+
+  it('keeps platform feedback scores but removes the person and their comment', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    expect(tx.organizerPlatformFeedback.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u_1' },
+      data: { userId: null, comment: null },
+    });
   });
 });
 

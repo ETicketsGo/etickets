@@ -341,6 +341,13 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       feedbackId: 'cmgsupportexample',
       email: 'asha@example.com',
     },
+    [NotificationType.FEEDBACK_REQUEST]: {
+      eventId: 'cmeventexample',
+      eventTitle: m.eventTitle,
+      organizationName: m.organizationName,
+      ratingUrls: [1, 2, 3, 4, 5].map((n) => `${SITE}/feedback/example-token?rating=${n}`),
+      unsubscribeUrl: `${SITE}/unsubscribe/example-token`,
+    },
     [NotificationType.SETTLEMENT_RELEASED]: {
       settlementId: 'cmsettlementexample',
       amountMinor: m.payoutMinor,

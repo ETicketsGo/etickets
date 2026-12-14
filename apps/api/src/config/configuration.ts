@@ -1333,6 +1333,20 @@ const envSchema = z.object({
     to message somebody.
   */
   NOTIFICATION_REMINDER_LEAD_HOURS: z.coerce.number().default(24),
+  /*
+    Retention and feedback, phase 1. Every switch is OFF unless set to exactly "true".
+      FEEDBACK_REQUESTS_ENABLED            the worker emails "How was it?" after events.
+      ORGANIZER_FEEDBACK_VIEW_ENABLED      organizers see ratings and anonymous comments.
+      ORGANIZER_PLATFORM_FEEDBACK_ENABLED  organizers are asked how ETicketsGo is working.
+    The two numbers bound WHEN a request goes: this many hours after the event's last show, and
+    never for a show that ended longer ago than the second (so switching it on does not email
+    about every event that ever finished).
+  */
+  FEEDBACK_REQUESTS_ENABLED: z.string().optional(),
+  ORGANIZER_FEEDBACK_VIEW_ENABLED: z.string().optional(),
+  ORGANIZER_PLATFORM_FEEDBACK_ENABLED: z.string().optional(),
+  FEEDBACK_REQUEST_DELAY_HOURS: z.coerce.number().positive().optional(),
+  FEEDBACK_REQUEST_MAX_AGE_HOURS: z.coerce.number().positive().optional(),
   /**
    * Random path secret in the SNS subscription endpoint for SES events.
    *

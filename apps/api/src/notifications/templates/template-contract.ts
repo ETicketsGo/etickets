@@ -175,6 +175,12 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
     required: ['eventTitle', 'amountMinor', 'currency'],
     optional: ['startsAt', 'timeZone', 'reason', 'heldUntil'],
   },
+
+  /* Which event, and the links to rate it: without the links the mail asks and offers no way. */
+  [NotificationType.FEEDBACK_REQUEST]: {
+    required: ['eventId', 'eventTitle', 'ratingUrls', 'unsubscribeUrl'],
+    optional: ['organizationName'],
+  },
 };
 
 export interface ContractViolation {
