@@ -13,6 +13,7 @@ import {
   calculateFees,
   DEFAULT_PROCESSING_FEE_RATE,
   feeTierFromRule,
+  isCostRecovery,
   type FeeTierType,
   type ProcessingFeeRate,
 } from './fee-calculator';
@@ -74,6 +75,12 @@ export interface PublicFeeSchedule {
   paymentProcessingBps: number;
   /** ...plus this fixed amount once per order (minor units; 0 when there is none). */
   paymentProcessingFixedMinor: number;
+  /**
+   * FLAT: the two above. COST_RECOVERY: the line is the payment provider's own cost on the total
+   * the buyer pays, at `paymentProcessingProvider`'s rates (its tax on the fee included).
+   */
+  paymentProcessingMode: 'FLAT' | 'COST_RECOVERY';
+  paymentProcessingProvider: { percentBps: number; fixedMinor: number; taxOnFeeBps: number } | null;
   /** Changes whenever the published schedule changes. */
   scheduleVersion: string;
   /** The company that operates ETicketsGo in this market (registry in shared-types). */
@@ -176,6 +183,15 @@ export class PublicFeesService {
       hasRegionalBands,
       paymentProcessingBps: rate.percentBps,
       paymentProcessingFixedMinor: rate.fixedMinor,
+      // COST_RECOVERY: the fee is the provider's cost on the total charged, at these rates.
+      paymentProcessingMode: isCostRecovery(rate) ? 'COST_RECOVERY' : 'FLAT',
+      paymentProcessingProvider: isCostRecovery(rate)
+        ? {
+            percentBps: rate.provider.percentBps,
+            fixedMinor: rate.provider.fixedMinor,
+            taxOnFeeBps: rate.provider.taxOnFeeBps,
+          }
+        : null,
       scheduleVersion: scheduleFingerprint(rows),
       operator: (LEGAL_ENTITIES[market.code] ?? LEGAL_ENTITIES.US).legalName,
     };
@@ -201,8 +217,7 @@ export class PublicFeesService {
     const paidTickets = paidTicketCount(input.lines);
     const rate = await this.processingRate(market.currency);
     const fees = calculateFees({
-      paymentFeeBps: rate.percentBps,
-      paymentFeeFixedMinor: rate.fixedMinor,
+      processingRate: rate,
       subtotalMinor,
       discountMinor: input.discountMinor ?? 0,
       feeMode: FeeMode.CUSTOMER_PAYS,

@@ -912,6 +912,11 @@ describe('BusinessReportsService.platformFees', () => {
       providerCostMinor: 590,
       processingFeesOnKnownMinor: 600,
       differenceMinor: 10,
+      providerTaxMinor: 0,
+      providerTaxKnownPayments: 0,
+      internationalPayments: 0,
+      internationalExtraMinor: 0,
+      byMethod: [],
     });
     // Booking fee and payment processing are two figures: processing is never platform income.
     expect(r.byCurrency[0].totals).toEqual({

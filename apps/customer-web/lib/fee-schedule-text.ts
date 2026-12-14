@@ -52,6 +52,39 @@ export function processingRateText(
   return fixedMinor ? `${pct} + ${money(fixedMinor, currency)}` : pct;
 }
 
+/**
+ * The payment processing line of a published schedule, in words. FLAT: a share of the tickets
+ * plus the platform fee. COST_RECOVERY: the provider's own cost on everything paid, nothing added.
+ */
+export function processingScheduleText(s: {
+  currency: string;
+  paymentProcessingBps: number;
+  paymentProcessingFixedMinor?: number | null;
+  paymentProcessingMode?: 'FLAT' | 'COST_RECOVERY';
+  paymentProcessingProvider?: {
+    percentBps: number;
+    fixedMinor: number;
+    taxOnFeeBps: number;
+  } | null;
+}): string {
+  const p = s.paymentProcessingProvider;
+  if (s.paymentProcessingMode === 'COST_RECOVERY' && p) {
+    const tax = p.taxOnFeeBps ? ` plus ${percentText(p.taxOnFeeBps)}% GST on it` : '';
+    return `Payment processing: covers the cost of processing your payment, exactly what the payment provider charges us (${processingRateText(p.percentBps, p.fixedMinor, s.currency)} of the total you pay${tax}), nothing added. Shown as its own line at checkout.`;
+  }
+  return s.paymentProcessingFixedMinor
+    ? `Payment processing: ${processingRateText(s.paymentProcessingBps, s.paymentProcessingFixedMinor, s.currency)} per order (the percentage is of the tickets plus the platform fee), shown as its own line at checkout.`
+    : `Payment processing: ${processingRateText(s.paymentProcessingBps, 0, s.currency)} of the tickets plus the platform fee, shown as its own line at checkout.`;
+}
+
+/** The short label of the processing line in the estimate. */
+export function processingLabel(s: Parameters<typeof processingScheduleText>[0]): string {
+  if (s.paymentProcessingMode === 'COST_RECOVERY' && s.paymentProcessingProvider) {
+    return 'Payment processing (at cost)';
+  }
+  return `Payment processing (${processingRateText(s.paymentProcessingBps, s.paymentProcessingFixedMinor, s.currency)})`;
+}
+
 /** "12.34" -> 1234 minor units, or null when it is not a non-negative amount. */
 export function toMinor(text: string): number | null {
   const t = text.trim();

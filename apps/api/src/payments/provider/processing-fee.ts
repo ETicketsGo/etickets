@@ -18,7 +18,13 @@ export interface RazorpayPaymentFee {
   /** Razorpay's fee on the payment, its GST INCLUDED (`tax` is the GST part of it). */
   fee?: number | string | null;
   tax?: number | string | null;
+  /** card, upi, netbanking, wallet, emi, cardless_emi, paylater. */
+  method?: string | null;
+  international?: boolean | null;
 }
+
+const methodOf = (v: unknown): string | null =>
+  typeof v === 'string' && v.trim() !== '' ? v.trim().toLowerCase() : null;
 
 const asInt = (v: number | string | null | undefined): number | null => {
   if (v === null || v === undefined || v === '') return null;
@@ -53,6 +59,8 @@ export function razorpayProcessingFee(p: RazorpayPaymentFee): ProcessingFeeLooku
     taxMinor: Math.min(tax, fee),
     currency: String(p.currency ?? '').toUpperCase(),
     source: 'razorpay_payment_fee',
+    method: methodOf(p.method),
+    international: typeof p.international === 'boolean' ? p.international : null,
   };
 }
 
@@ -88,8 +96,20 @@ export interface StripeBalanceTransactionFee {
  * Stripe writes the fee on the charge's balance transaction, which exists once the charge has
  * succeeded; a charge whose balance transaction is not created yet has no fee to read.
  */
+/** The fields of a Stripe charge this reads: how the buyer paid, and the card's country. */
+export interface StripeChargeMethod {
+  payment_method_details?: {
+    type?: string | null;
+    card?: { country?: string | null } | null;
+  } | null;
+}
+
+/** The country a Stripe account in each currency is in, to tell a foreign card. */
+const HOME_COUNTRY: Record<string, string> = { USD: 'US', CAD: 'CA', GBP: 'GB', AUD: 'AU' };
+
 export function stripeProcessingFee(
   bt: StripeBalanceTransactionFee | string | null | undefined,
+  charge?: StripeChargeMethod | null,
 ): ProcessingFeeLookup {
   if (!bt || typeof bt === 'string') {
     return {
@@ -110,5 +130,20 @@ export function stripeProcessingFee(
     taxMinor: Math.min(Math.max(0, tax), fee),
     currency: String(bt.currency ?? '').toUpperCase(),
     source: 'stripe_balance_transaction',
+    ...stripeMethod(charge, String(bt.currency ?? '').toUpperCase()),
+  };
+}
+
+function stripeMethod(
+  charge: StripeChargeMethod | null | undefined,
+  currency: string,
+): { method: string | null; international: boolean | null } {
+  const details = charge?.payment_method_details ?? null;
+  const method = methodOf(details?.type);
+  const country = details?.card?.country ? String(details.card.country).toUpperCase() : null;
+  const home = HOME_COUNTRY[currency] ?? null;
+  return {
+    method,
+    international: method === 'card' && country && home ? country !== home : null,
   };
 }

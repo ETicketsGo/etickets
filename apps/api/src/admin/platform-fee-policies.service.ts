@@ -353,7 +353,7 @@ export class PlatformFeePoliciesService {
     const ticketCount = input.ticketCount ?? 1;
     // The market's live processing fee rate, as checkout charges it (a policy never changes it).
     const rate = await this.pricing.processingRate(currency);
-    const processing = { paymentFeeBps: rate.percentBps, paymentFeeFixedMinor: rate.fixedMinor };
+    const processing = { processingRate: rate };
     const schedule = calculateFees({
       subtotalMinor,
       feeMode,
@@ -501,8 +501,7 @@ export class PlatformFeePoliciesService {
           feeMode,
           currency,
           ticketCount: 1,
-          paymentFeeBps: rate.percentBps,
-          paymentFeeFixedMinor: rate.fixedMinor,
+          processingRate: rate,
           baseTiers: tiers,
           policy: resolved ? { ...resolved, applied: appliedFeePolicy(resolved) } : null,
         });

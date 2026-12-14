@@ -1,5 +1,6 @@
 import { countryMatches, FeeMode, type MaintenanceTreatment } from '@eticketsgo/shared-types';
 import { computeTax, type TaxLine, type TaxPlace, type TaxRuleInput } from './tax-calculator';
+import { costRecoveryFeeMinor, type ProviderCostRate } from './processing-cost';
 
 /**
  * How a band charges: a fixed amount per order (FLAT), a share of the order (PERCENT), both
@@ -315,12 +316,32 @@ export const DEFAULT_FEE_TIERS: FeeTier[] = [
  */
 export const DEFAULT_PAYMENT_FEE_BPS = 200;
 
-/** How a market's payment processing fee is charged: a percentage plus a fixed part per booking. */
+/**
+ * How a market's processing fee is worked out:
+ *   - FLAT: a percentage of (tickets after discount + booking fee) plus a fixed part, as every
+ *     booking was priced before cost recovery (`percentBps`, `fixedMinor`);
+ *   - COST_RECOVERY: exactly the payment provider's cost on what the buyer is charged
+ *     (`provider`, see processing-cost.ts). Never more: it is not a revenue source.
+ */
+export type ProcessingFeeMode = 'FLAT' | 'COST_RECOVERY';
+
+/** How a market's payment processing fee is charged. */
 export interface ProcessingFeeRate {
-  /** Percentage of (tickets after discount + booking fee), in basis points: 250 is 2.5%. */
+  /** Omitted is FLAT: every rate written before cost recovery. */
+  mode?: ProcessingFeeMode;
+  /** FLAT: percentage of (tickets after discount + booking fee), in basis points: 250 is 2.5%. */
   percentBps: number;
-  /** Charged once per booking (never per ticket), in minor units: 30 is 30 cents. */
+  /** FLAT: charged once per booking (never per ticket), in minor units: 30 is 30 cents. */
   fixedMinor: number;
+  /** The provider's rates: what COST_RECOVERY recovers. Ignored by FLAT. */
+  provider?: ProviderCostRate | null;
+}
+
+/** Whether a rate prices by the provider's cost (and has the provider's rates to do it). */
+export function isCostRecovery(
+  rate: ProcessingFeeRate | null | undefined,
+): rate is ProcessingFeeRate & { provider: ProviderCostRate } {
+  return !!rate && rate.mode === 'COST_RECOVERY' && !!rate.provider;
 }
 
 /** Today's rate, and the fallback for any currency without a stored setting. */
@@ -375,6 +396,19 @@ export interface FeeCalcInput {
   paymentFeeBps?: number;
   /** The fixed part of the processing fee, once per booking, in minor units. Default 0. */
   paymentFeeFixedMinor?: number;
+  /**
+   * The whole processing fee rate. When given it wins over `paymentFeeBps` and
+   * `paymentFeeFixedMinor`; a COST_RECOVERY rate prices the fee at the provider's cost on what
+   * the buyer is charged here (tickets after discount, their share of the fees, and the tax
+   * these `taxRules` add).
+   */
+  processingRate?: ProcessingFeeRate;
+  /**
+   * The processing fee already worked out by the caller (PricingService, whose tax is
+   * asynchronous, finds the cost-recovery fee itself and passes each candidate here). Zero
+   * whenever there is nothing to pay.
+   */
+  paymentFeeOverrideMinor?: number;
   /**
    * Paid tickets in the order, for a COMBINED or FIXED_PER_TICKET band's per-ticket part. Every
    * other band type (FLAT included: it is per order) ignores it. Omitted means one, which is what a single-ticket price (the advertised "from"
@@ -547,36 +581,40 @@ export function calculateFees(input: FeeCalcInput): FeeCalcResult {
     only && isPerTicketType(only.tier.type)
       ? perTicketFeeParts(only.tier, only.amountMinor, only.ticketCount)
       : null;
-  const paymentFeeMinor = processingFeeMinor(netSubtotalMinor, bookingFeeMinor, {
-    percentBps: bps,
-    fixedMinor: input.paymentFeeFixedMinor ?? 0,
-  });
-  const totalFees = bookingFeeMinor + paymentFeeMinor;
-
-  let customerFeeMinor = 0;
-  let organizerFeeMinor = 0;
-  switch (input.feeMode) {
-    case FeeMode.CUSTOMER_PAYS:
-      customerFeeMinor = totalFees;
-      break;
-    case FeeMode.ORGANIZER_PAYS:
-      organizerFeeMinor = totalFees;
-      break;
-    case FeeMode.SHARED:
-      customerFeeMinor = Math.ceil(totalFees / 2);
-      organizerFeeMinor = totalFees - customerFeeMinor;
-      break;
-  }
-
   // Tax comes last because it is levied on what the customer is actually charged: the
   // discounted ticket price plus whatever share of the fees they bear. Computing it earlier
   // would tax money the customer never pays.
-  const { taxLines, taxMinor } = computeTax({
-    netSubtotalMinor,
-    customerFeeMinor,
-    rules: input.taxRules ?? [],
-    place: { currency: input.currency ?? 'INR', ...(input.taxPlace ?? {}) },
-  });
+  const taxOn = (customerFeeMinor: number) =>
+    computeTax({
+      netSubtotalMinor,
+      customerFeeMinor,
+      rules: input.taxRules ?? [],
+      place: { currency: input.currency ?? 'INR', ...(input.taxPlace ?? {}) },
+    });
+  const rate: ProcessingFeeRate = input.processingRate ?? {
+    percentBps: bps,
+    fixedMinor: input.paymentFeeFixedMinor ?? 0,
+  };
+  let paymentFeeMinor: number;
+  if (netSubtotalMinor <= 0) {
+    // A free booking stays free, whatever the mode.
+    paymentFeeMinor = 0;
+  } else if (input.paymentFeeOverrideMinor !== undefined) {
+    paymentFeeMinor = Math.max(0, Math.round(input.paymentFeeOverrideMinor));
+  } else if (isCostRecovery(rate)) {
+    // The provider's cost on what the buyer is charged with this fee in it (processing-cost.ts).
+    paymentFeeMinor = costRecoveryFeeMinor((f) => {
+      const share = splitFees(input.feeMode, bookingFeeMinor + f).customerFeeMinor;
+      return netSubtotalMinor + share + taxOn(share).taxMinor;
+    }, rate.provider);
+  } else {
+    paymentFeeMinor = processingFeeMinor(netSubtotalMinor, bookingFeeMinor, rate);
+  }
+  const { customerFeeMinor, organizerFeeMinor } = splitFees(
+    input.feeMode,
+    bookingFeeMinor + paymentFeeMinor,
+  );
+  const { taxLines, taxMinor } = taxOn(customerFeeMinor);
 
   return {
     currency: input.currency ?? 'INR',
@@ -593,6 +631,25 @@ export function calculateFees(input: FeeCalcInput): FeeCalcResult {
     ...(combined ? { platformFeeBreakdown: breakdownOf(combined) } : {}),
     feeBands,
   };
+}
+
+/** Who bears the fees under a fee mode: SHARED gives the buyer the larger half. */
+export function splitFees(
+  feeMode: FeeMode,
+  totalFeesMinor: number,
+): { customerFeeMinor: number; organizerFeeMinor: number } {
+  switch (feeMode) {
+    case FeeMode.CUSTOMER_PAYS:
+      return { customerFeeMinor: totalFeesMinor, organizerFeeMinor: 0 };
+    case FeeMode.ORGANIZER_PAYS:
+      return { customerFeeMinor: 0, organizerFeeMinor: totalFeesMinor };
+    case FeeMode.SHARED: {
+      const customerFeeMinor = Math.ceil(totalFeesMinor / 2);
+      return { customerFeeMinor, organizerFeeMinor: totalFeesMinor - customerFeeMinor };
+    }
+    default:
+      return { customerFeeMinor: 0, organizerFeeMinor: 0 };
+  }
 }
 
 /** A ticket kind as the band rule reads it: its price, how many, and their amount. */

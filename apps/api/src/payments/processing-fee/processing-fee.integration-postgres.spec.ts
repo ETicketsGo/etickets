@@ -259,11 +259,17 @@ describe('integration-real-postgres: actual processing fee', () => {
       taxMinor: 36,
       currency: 'INR',
       source: 'razorpay_payment_fee',
+      method: 'netbanking',
+      international: false,
     });
     expect((await confirm(id, ref, 10_000)).status).toBe('CONFIRMED');
     await sweep();
+    // With the fee: its GST part, how the buyer paid and that it was domestic (#779).
     expect(await paymentOf(id)).toMatchObject({
       processingFeeMinor: 236,
+      processingFeeTaxMinor: 36,
+      providerPaymentMethod: 'netbanking',
+      providerInternational: false,
       processingFeeState: 'RECORDED',
     });
   });

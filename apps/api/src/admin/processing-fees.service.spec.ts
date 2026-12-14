@@ -7,7 +7,9 @@ import { ProcessingFeesService } from './processing-fees.service';
  * Changing the processing fee: who may, what is refused, and what is recorded.
  */
 
-function harness(current: { percentBps: number; fixedMinor: number } | null) {
+function harness(
+  current: ({ percentBps: number; fixedMinor: number } & Record<string, unknown>) | null,
+) {
   const writes: Record<string, unknown[]> = { upsert: [], change: [], audit: [] };
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue(current ? [current] : []),
@@ -48,6 +50,15 @@ describe('ProcessingFeesService.update', () => {
         oldFixedMinor: 0,
         newPercentBps: 300,
         newFixedMinor: 30,
+        // Mode and provider rates are recorded on every change, unchanged here.
+        oldMode: 'FLAT',
+        newMode: 'FLAT',
+        oldProviderPercentBps: 290,
+        oldProviderFixedMinor: 30,
+        oldProviderTaxOnFeeBps: 0,
+        newProviderPercentBps: 290,
+        newProviderFixedMinor: 30,
+        newProviderTaxOnFeeBps: 0,
         reason: USA.reason,
         actorUserId: 'admin-1',
       },
@@ -160,5 +171,108 @@ describe('ProcessingFeesController permissions', () => {
       AdminPermission.PLATFORM_CONFIG,
       AdminPermission.FEE_SCHEDULE_APPROVE,
     ]);
+  });
+});
+
+describe('ProcessingFeesService.update: switching to cost recovery', () => {
+  const STRIPE = { percentBps: 290, fixedMinor: 30, taxOnFeeBps: 0 };
+  const SWITCH = {
+    ...SEEDED,
+    mode: 'COST_RECOVERY' as const,
+    provider: STRIPE,
+    reason: 'Owner decision: recover the provider cost only',
+  };
+
+  it('switches the mode with a reason, keeping the flat rate and recording both modes', async () => {
+    const h = harness({ ...SEEDED, mode: 'FLAT' });
+    await h.service.update('admin-1', 'USD', {
+      ...SWITCH,
+      expected: { ...SEEDED, mode: 'FLAT', provider: STRIPE },
+    });
+    expect(h.writes.upsert[0]).toMatchObject({
+      update: {
+        percentBps: 200,
+        fixedMinor: 0,
+        mode: 'COST_RECOVERY',
+        providerPercentBps: 290,
+        providerFixedMinor: 30,
+        providerTaxOnFeeBps: 0,
+      },
+    });
+    expect(h.writes.change[0]).toMatchObject({
+      data: { oldMode: 'FLAT', newMode: 'COST_RECOVERY', reason: SWITCH.reason },
+    });
+    expect(h.writes.audit[0]).toMatchObject({
+      metadata: {
+        before: { mode: 'FLAT' },
+        after: { mode: 'COST_RECOVERY', provider: STRIPE },
+        modeChanged: true,
+      },
+    });
+  });
+
+  it('refuses a mode change sent without the mode the administrator saw', async () => {
+    const h = harness({ ...SEEDED, mode: 'FLAT' });
+    await expect(
+      h.service.update('admin-1', 'USD', { ...SWITCH, expected: SEEDED }),
+    ).rejects.toMatchObject({ response: { details: { reason: 'EXPECTED_REQUIRED' } } });
+    expect(h.writes.upsert).toHaveLength(0);
+  });
+
+  it('refuses when the mode was switched by somebody else since it was read', async () => {
+    const h = harness({ ...SEEDED, mode: 'COST_RECOVERY' });
+    await expect(
+      h.service.update('admin-1', 'USD', {
+        ...SWITCH,
+        mode: 'FLAT',
+        expected: { ...SEEDED, mode: 'FLAT', provider: STRIPE },
+      }),
+    ).rejects.toMatchObject({ response: { details: { reason: 'PROCESSING_FEE_MOVED' } } });
+  });
+
+  it('refuses provider rates out of bounds', async () => {
+    const h = harness({ ...SEEDED, mode: 'FLAT' });
+    await expect(
+      h.service.update('admin-1', 'USD', {
+        ...SWITCH,
+        provider: { ...STRIPE, taxOnFeeBps: 3_001 },
+        expected: { ...SEEDED, mode: 'FLAT', provider: STRIPE },
+      }),
+    ).rejects.toMatchObject({ response: { details: { reason: 'PROVIDER_RANGE' } } });
+  });
+
+  it('refuses a save that changes nothing (same mode and rates)', async () => {
+    const h = harness({ ...SEEDED, mode: 'COST_RECOVERY' });
+    await expect(
+      h.service.update('admin-1', 'USD', {
+        ...SWITCH,
+        expected: { ...SEEDED, mode: 'COST_RECOVERY', provider: STRIPE },
+      }),
+    ).rejects.toMatchObject({ response: { details: { reason: 'UNCHANGED' } } });
+  });
+
+  it('lists the mode and the stored provider rates (published rate where none is stored)', async () => {
+    const h = harness(null);
+    h.prisma.processingFeeSetting.findMany.mockResolvedValue([
+      {
+        currency: 'INR',
+        percentBps: 200,
+        fixedMinor: 0,
+        mode: 'FLAT',
+        providerPercentBps: 200,
+        providerFixedMinor: 0,
+        providerTaxOnFeeBps: 1800,
+        updatedAt: new Date(0),
+        updatedByUserId: null,
+      },
+    ]);
+    const { markets } = await h.service.list();
+    const inr = markets.find((m) => m.currency === 'INR')!;
+    const usd = markets.find((m) => m.currency === 'USD')!;
+    expect([inr.mode, inr.providerRates]).toEqual([
+      'FLAT',
+      { percentBps: 200, fixedMinor: 0, taxOnFeeBps: 1800 },
+    ]);
+    expect(usd.providerRates).toEqual(STRIPE);
   });
 });

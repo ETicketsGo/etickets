@@ -1,5 +1,5 @@
 import { FeeMode } from '@eticketsgo/shared-types';
-import { calculateFees, type FeeTier } from './fee-calculator';
+import { calculateFees, type FeeTier, type ProcessingFeeRate } from './fee-calculator';
 
 /**
  * How a price is advertised BEFORE checkout — on a listing card, an event page, a search
@@ -45,6 +45,8 @@ export interface AdvertisedPriceInput {
   paymentFeeBps?: number;
   /** The processing fee's fixed part per booking (one ticket advertised = one booking). */
   paymentFeeFixedMinor?: number;
+  /** The whole processing rate (wins over the two above): COST_RECOVERY is priced as checkout does. */
+  processingRate?: ProcessingFeeRate;
   currency?: string;
 }
 
@@ -65,6 +67,7 @@ export function advertisedPriceMinor(input: AdvertisedPriceInput): number {
     tiers: input.tiers,
     paymentFeeBps: input.paymentFeeBps,
     paymentFeeFixedMinor: input.paymentFeeFixedMinor,
+    ...(input.processingRate ? { processingRate: input.processingRate } : {}),
     currency: input.currency,
   });
   // `totalMinor` is net subtotal + the customer's share of fees, with no tax configured.

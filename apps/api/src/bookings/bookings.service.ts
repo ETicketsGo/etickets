@@ -24,7 +24,10 @@ import {
 import type { InventoryLine } from '../inventory/inventory-strategy.interface';
 import type { CreateBookingInput, QuoteBookingInput } from '@eticketsgo/validation';
 import { PrismaService } from '../prisma/prisma.service';
-import { bookingProcessingRate } from '../pricing/processing-fee-settings.service';
+import {
+  bookingProcessingRate,
+  bookingProcessingSnapshot,
+} from '../pricing/processing-fee-settings.service';
 import { PricingService, buyerFees, type PricedFees } from '../pricing/pricing.service';
 import {
   FeePolicyUnavailableError,
@@ -940,8 +943,8 @@ export class BookingsService {
             The processing fee RATE it was priced at, beside the amount: a re-price of this
             booking (a coupon at checkout) uses it, never a rate an administrator set later.
           */
-          paymentFeeBps: fees.paymentFeeRate?.percentBps ?? null,
-          paymentFeeFixedMinor: fees.paymentFeeRate?.fixedMinor ?? null,
+          // With the mode, and for COST_RECOVERY the provider rates and rounding that priced it.
+          ...bookingProcessingSnapshot(fees.paymentFeeRate),
           discountMinor: fees.discountMinor,
           customerFeeMinor: fees.customerFeeMinor,
           organizerFeeMinor: fees.organizerFeeMinor,

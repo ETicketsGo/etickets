@@ -153,6 +153,11 @@ export class ProcessingFeeRecorderService {
         where: open,
         data: {
           processingFeeMinor: fee.feeMinor,
+          // What the provider states beside its fee (issue #779): its tax part, how the buyer
+          // paid and whether it was international. Null where the provider does not say.
+          processingFeeTaxMinor: fee.taxMinor ?? null,
+          providerPaymentMethod: fee.method ?? null,
+          providerInternational: fee.international ?? null,
           processingFeeState: 'RECORDED',
           processingFeeAttempts: attempts,
           processingFeeCheckedAt: now,

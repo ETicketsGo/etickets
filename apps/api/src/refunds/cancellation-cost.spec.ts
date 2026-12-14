@@ -305,7 +305,46 @@ describe('reading the provider fee', () => {
       taxMinor: 36,
       currency: 'INR',
       source: 'razorpay_payment_fee',
+      method: null,
+      international: null,
     });
+  });
+
+  it('Razorpay: how the buyer paid and whether it was international, when stated (#779)', () => {
+    expect(
+      razorpayProcessingFee({
+        status: 'captured',
+        currency: 'INR',
+        fee: 4_598,
+        tax: 0,
+        method: 'CARD',
+        international: true,
+      }),
+    ).toMatchObject({ method: 'card', international: true });
+    expect(
+      razorpayProcessingFee({
+        status: 'captured',
+        currency: 'INR',
+        fee: 484,
+        tax: 74,
+        method: 'upi',
+      }),
+    ).toMatchObject({ method: 'upi', international: null, taxMinor: 74 });
+  });
+
+  it('Stripe: the method, and a card from outside the account country is international', () => {
+    const bt = { id: 'txn_1', currency: 'usd', fee: 94, fee_details: [] };
+    expect(
+      stripeProcessingFee(bt, {
+        payment_method_details: { type: 'card', card: { country: 'GB' } },
+      }),
+    ).toMatchObject({ method: 'card', international: true });
+    expect(
+      stripeProcessingFee(bt, {
+        payment_method_details: { type: 'card', card: { country: 'US' } },
+      }),
+    ).toMatchObject({ method: 'card', international: false });
+    expect(stripeProcessingFee(bt)).toMatchObject({ method: null, international: null });
   });
 
   it('Razorpay: no fee before capture, or when the fee is not stated', () => {
@@ -346,6 +385,8 @@ describe('reading the provider fee', () => {
       taxMinor: 0,
       currency: 'USD',
       source: 'stripe_balance_transaction',
+      method: null,
+      international: null,
     });
   });
 

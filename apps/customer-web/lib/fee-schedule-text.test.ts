@@ -3,7 +3,9 @@ import {
   bandFeeText,
   bandRangeText,
   percentText,
+  processingLabel,
   processingRateText,
+  processingScheduleText,
   toMinor,
 } from './fee-schedule-text';
 
@@ -52,5 +54,27 @@ describe('processingRateText', () => {
   });
   it('adds the fixed part per order when there is one', () => {
     expect(processingRateText(300, 30, 'USD')).toBe('3% + $0.30');
+  });
+});
+
+describe('the processing line of a published schedule', () => {
+  const flat = { currency: 'USD', paymentProcessingBps: 200, paymentProcessingFixedMinor: 0 };
+  it('FLAT (and an older api without a mode) reads as before', () => {
+    expect(processingScheduleText(flat)).toContain('2% of the tickets plus the platform fee');
+    expect(processingLabel(flat)).toBe('Payment processing (2%)');
+  });
+  it('COST_RECOVERY says it covers the cost, at the provider rate, nothing added', () => {
+    const cr = {
+      ...flat,
+      paymentProcessingMode: 'COST_RECOVERY' as const,
+      paymentProcessingProvider: { percentBps: 200, fixedMinor: 0, taxOnFeeBps: 1800 },
+      currency: 'INR',
+    };
+    const text = processingScheduleText(cr);
+    expect(text).toContain('covers the cost of processing your payment');
+    expect(text).toContain('plus 18% GST on it');
+    expect(text).toContain('nothing added');
+    expect(processingLabel(cr)).toBe('Payment processing (at cost)');
+    expect(/^[\x20-\x7E]*$/.test(text)).toBe(true);
   });
 });

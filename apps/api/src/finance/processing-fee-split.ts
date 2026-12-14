@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { providerCostMinor as providerCostOf } from '../pricing/processing-cost';
+import { providerRateOf } from '../pricing/processing-fee-settings.service';
 
 /**
  * Payment processing, split four ways for finance, per currency.
@@ -18,8 +20,24 @@ import type { PrismaService } from '../prisma/prisma.service';
  *     a refunded fee is never counted as covering a cost the provider still charged;
  *   - how many payments are known and unknown, so a reader sees how much the difference covers.
  *
+ *   - the provider's TAX inside its cost (Razorpay's GST on its fee), where it was recorded;
+ *   - the international extra: on payments the provider treated as international (a foreign
+ *     card), what it kept minus what the same payment would have cost at the market's domestic
+ *     provider rate. ABSORBED (owner, 2026-12-14: buyers are charged the domestic cost) but
+ *     reported, so it is seen;
+ *   - the same split per payment method (upi, card, netbanking, ...) where the provider stated it.
+ *
  * The booking fee is not part of this: it is reported on its own beside it.
  */
+export interface ProcessingFeeMethodSplit {
+  /** As the provider states it, lower case; 'unknown' where it did not. */
+  method: string;
+  payments: number;
+  processingFeesMinor: number;
+  knownCostPayments: number;
+  providerCostMinor: number;
+}
+
 export interface ProcessingFeeSplit {
   currency: string;
   /** Captured online payments counted. */
@@ -38,6 +56,16 @@ export interface ProcessingFeeSplit {
   processingFeesOnKnownMinor: number;
   /** `processingFeesOnKnownMinor - providerCostMinor`: positive means processing covered the cost. */
   differenceMinor: number;
+  /** The provider's tax (GST on its fee) inside `providerCostMinor`, where it was recorded. */
+  providerTaxMinor: number;
+  /** Known-cost payments whose tax part was recorded (older ones were not). */
+  providerTaxKnownPayments: number;
+  /** Known-cost payments the provider treated as international. */
+  internationalPayments: number;
+  /** On those: actual cost minus the domestic-rate cost of the same amount. Absorbed. */
+  internationalExtraMinor: number;
+  /** Per payment method, largest first. */
+  byMethod: ProcessingFeeMethodSplit[];
 }
 
 const CAPTURED = Prisma.sql`('SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED')`;
@@ -51,6 +79,23 @@ interface Row {
   unknown: bigint | null;
   cost: bigint | null;
   collectedknown: bigint | null;
+  tax: bigint | null;
+  taxknown: bigint | null;
+}
+
+interface MethodRow {
+  currency: string | null;
+  method: string | null;
+  payments: bigint | null;
+  collected: bigint | null;
+  known: bigint | null;
+  cost: bigint | null;
+}
+
+interface IntlRow {
+  currency: string | null;
+  amount: number | null;
+  cost: number | null;
 }
 
 /**
@@ -91,9 +136,11 @@ export async function processingFeeSplit(
       COUNT(*) FILTER (WHERE f."cost" IS NOT NULL)::bigint AS known,
       COUNT(*) FILTER (WHERE f."cost" IS NULL)::bigint AS unknown,
       COALESCE(SUM(f."cost"), 0)::bigint AS cost,
-      COALESCE(SUM(f."fee" - f."returned") FILTER (WHERE f."cost" IS NOT NULL), 0)::bigint AS collectedknown
+      COALESCE(SUM(f."fee" - f."returned") FILTER (WHERE f."cost" IS NOT NULL), 0)::bigint AS collectedknown,
+      COALESCE(SUM(f."tax") FILTER (WHERE f."cost" IS NOT NULL), 0)::bigint AS tax,
+      COUNT(*) FILTER (WHERE f."cost" IS NOT NULL AND f."tax" IS NOT NULL)::bigint AS taxknown
     FROM (
-      SELECT g."currency", g."fee", g."cost",
+      SELECT g."currency", g."fee", g."cost", g."tax",
         CASE WHEN NOT g."cancelled" OR g."fee" = 0 THEN 0
           ELSE LEAST(g."fee", COALESCE(
             ROUND(g."fee"::numeric * (g."customerFee" + g."orgReturned")
@@ -102,6 +149,7 @@ export async function processingFeeSplit(
         END AS "returned"
       FROM (
         SELECT b."currency", COALESCE(b."paymentFeeMinor", 0) AS "fee", p."processingFeeMinor" AS "cost",
+          p."processingFeeTaxMinor" AS "tax",
           b."customerFeeMinor" AS "customerFee", b."organizerFeeMinor" AS "organizerFee",
           c."bookingId" IS NOT NULL AS "cancelled",
           COALESCE(c."orgReturned", 0) AS "orgReturned"
@@ -120,11 +168,64 @@ export async function processingFeeSplit(
     ) f
     GROUP BY 1
     ORDER BY 1`;
+  // The same payments, per method and (international ones with a known cost) one by one.
+  const scope = Prisma.sql`
+    FROM "Booking" b
+    JOIN "Payment" p ON p."bookingId" = b."id"
+    WHERE b."paymentMethod" = 'ONLINE' AND b."confirmedAt" IS NOT NULL
+      AND p."status"::text IN ${CAPTURED}
+      ${range} ${orgs}`;
+  const methodRows: MethodRow[] =
+    (await prisma.$queryRaw<MethodRow[]>`
+    SELECT UPPER(COALESCE(b."currency", 'INR')) AS currency,
+      COALESCE(LOWER(p."providerPaymentMethod"), 'unknown') AS method,
+      COUNT(*)::bigint AS payments,
+      COALESCE(SUM(COALESCE(b."paymentFeeMinor", 0)), 0)::bigint AS collected,
+      COUNT(*) FILTER (WHERE p."processingFeeMinor" IS NOT NULL)::bigint AS known,
+      COALESCE(SUM(p."processingFeeMinor"), 0)::bigint AS cost
+    ${scope}
+    GROUP BY 1, 2
+    ORDER BY 1, 3 DESC, 2`) ?? [];
+  const intlRows: IntlRow[] =
+    (await prisma.$queryRaw<IntlRow[]>`
+    SELECT UPPER(COALESCE(b."currency", 'INR')) AS currency,
+      p."amountMinor" AS amount, p."processingFeeMinor" AS cost
+    ${scope}
+      AND p."providerInternational" IS TRUE AND p."processingFeeMinor" IS NOT NULL`) ?? [];
+  const settings =
+    (await prisma.$queryRaw<
+      {
+        currency: string;
+        providerPercentBps: number | null;
+        providerFixedMinor: number | null;
+        providerTaxOnFeeBps: number | null;
+      }[]
+    >`SELECT "currency", "providerPercentBps", "providerFixedMinor", "providerTaxOnFeeBps"
+    FROM "ProcessingFeeSetting"`) ?? [];
+  const domesticRate = (currency: string) =>
+    providerRateOf(currency, settings.find((x) => x.currency === currency) ?? null);
+
   return rows.map((r) => {
+    const currency = r.currency ?? 'INR';
+    const intl = intlRows.filter((i) => (i.currency ?? 'INR') === currency);
+    const rate = domesticRate(currency);
+    const internationalExtraMinor = intl.reduce(
+      (sum, i) => sum + (Number(i.cost ?? 0) - providerCostOf(Number(i.amount ?? 0), rate)),
+      0,
+    );
+    const byMethod = methodRows
+      .filter((m) => (m.currency ?? 'INR') === currency)
+      .map((m) => ({
+        method: m.method ?? 'unknown',
+        payments: Number(m.payments ?? 0),
+        processingFeesMinor: Number(m.collected ?? 0),
+        knownCostPayments: Number(m.known ?? 0),
+        providerCostMinor: Number(m.cost ?? 0),
+      }));
     const providerCostMinor = Number(r.cost ?? 0);
     const processingFeesOnKnownMinor = Number(r.collectedknown ?? 0);
     return {
-      currency: r.currency ?? 'INR',
+      currency,
       payments: Number(r.payments ?? 0),
       processingFeesMinor: Number(r.collected ?? 0),
       processingFeesReturnedMinor: Number(r.returned ?? 0),
@@ -133,6 +234,11 @@ export async function processingFeeSplit(
       providerCostMinor,
       processingFeesOnKnownMinor,
       differenceMinor: processingFeesOnKnownMinor - providerCostMinor,
+      providerTaxMinor: Number(r.tax ?? 0),
+      providerTaxKnownPayments: Number(r.taxknown ?? 0),
+      internationalPayments: intl.length,
+      internationalExtraMinor,
+      byMethod,
     };
   });
 }

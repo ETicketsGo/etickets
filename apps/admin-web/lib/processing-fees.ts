@@ -62,6 +62,64 @@ export function exampleFee(baseMinor: number, percentBps: number, fixedMinor: nu
   return Math.round((percentBps * baseMinor) / 10_000) + fixedMinor;
 }
 
+/** "18" -> 1800 (tax on the provider's fee). Null unless 0 to 30 with at most two decimals. */
+export function parseTaxPercent(raw: string): number | null {
+  const text = raw.trim();
+  if (text === '') return 0;
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
+  const bps = Math.round(Number(text) * 100);
+  return bps >= 0 && bps <= 3_000 ? bps : null;
+}
+
+export interface ProviderRatesView {
+  percentBps: number;
+  fixedMinor: number;
+  taxOnFeeBps: number;
+}
+
+/** "2% + 18% GST on the fee" or "2.9% + $0.30". */
+export function providerRatesText(p: ProviderRatesView, currency: string): string {
+  const parts = [`${bpsText(p.percentBps)}%`];
+  if (p.fixedMinor) parts.push(money(p.fixedMinor, currency));
+  const tax = p.taxOnFeeBps ? ` + ${bpsText(p.taxOnFeeBps)}% GST on the fee` : '';
+  return `${parts.join(' + ')}${tax}`;
+}
+
+/**
+ * The provider's cost on a payment, rounded as the provider rounds it (the api's
+ * pricing/processing-cost.ts, calibrated against recorded QA payments): Razorpay (INR) rounds
+ * its fee up and charges GST as two halves each rounded half up; Stripe rounds half up.
+ */
+export function providerCost(amountMinor: number, p: ProviderRatesView, currency: string): number {
+  if (!(amountMinor > 0)) return 0;
+  const half = (n: number, d: number) => Math.floor((2 * n + d) / (2 * d));
+  if (currency.toUpperCase() === 'INR') {
+    const fee = Math.floor((amountMinor * p.percentBps + 9_999) / 10_000) + p.fixedMinor;
+    return fee + 2 * half(fee * p.taxOnFeeBps, 20_000);
+  }
+  const fee = half(amountMinor * p.percentBps, 10_000) + p.fixedMinor;
+  return fee + half(fee * p.taxOnFeeBps, 10_000);
+}
+
+/**
+ * The cost-recovery fee a buyer pays on an order of `baseMinor` (tickets + booking fee, no tax):
+ * the least F that covers the provider's cost on everything charged, F included.
+ */
+export function costRecoveryExample(
+  baseMinor: number,
+  p: ProviderRatesView,
+  currency: string,
+): number {
+  if (baseMinor <= 0) return 0;
+  let f = 0;
+  for (let i = 0; i < 64; i++) {
+    const next = providerCost(baseMinor + f, p, currency);
+    if (next <= f) return f;
+    f = next;
+  }
+  return f;
+}
+
 /** The four-way processing split, as lines for a money section. */
 export interface ProcessingSplitView {
   payments: number;
@@ -73,6 +131,17 @@ export interface ProcessingSplitView {
   providerCostMinor: number;
   processingFeesOnKnownMinor: number;
   differenceMinor: number;
+  providerTaxMinor?: number;
+  providerTaxKnownPayments?: number;
+  internationalPayments?: number;
+  internationalExtraMinor?: number;
+  byMethod?: {
+    method: string;
+    payments: number;
+    processingFeesMinor: number;
+    knownCostPayments: number;
+    providerCostMinor: number;
+  }[];
 }
 
 export function processingSplitLines(
@@ -119,5 +188,35 @@ export function processingSplitLines(
         : 'Shown once a provider cost is recorded.',
       strong: true,
     },
+    ...(s.providerTaxMinor !== undefined
+      ? [
+          {
+            label: 'Provider tax inside its cost (GST)',
+            value: s.providerTaxKnownPayments ? m(s.providerTaxMinor) : 'Unknown',
+            note: s.providerTaxKnownPayments
+              ? `Part of the provider cost above, on ${plural(s.providerTaxKnownPayments, 'payment')} where the provider stated it.`
+              : 'Not stated by the provider on any payment yet.',
+            muted: true,
+          },
+        ]
+      : []),
+    ...(s.internationalPayments !== undefined
+      ? [
+          {
+            label: 'International extra cost (absorbed)',
+            value: m(s.internationalExtraMinor ?? 0),
+            note: s.internationalPayments
+              ? `On ${plural(s.internationalPayments, 'international payment')}: what the provider kept minus the domestic rate on the same amount. Buyers are charged the domestic cost.`
+              : 'No international payment with a recorded cost.',
+            muted: true,
+          },
+        ]
+      : []),
+    ...(s.byMethod ?? []).map((b) => ({
+      label: `By method: ${b.method === 'unknown' ? 'not stated' : b.method}`,
+      value: `${m(b.processingFeesMinor)} collected, cost ${b.knownCostPayments ? m(b.providerCostMinor) : 'Unknown'}`,
+      note: `${plural(b.payments, 'payment')}${b.knownCostPayments && b.knownCostPayments < b.payments ? `, cost recorded on ${b.knownCostPayments}` : ''}.`,
+      muted: true,
+    })),
   ];
 }
