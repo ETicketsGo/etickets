@@ -17,6 +17,12 @@ import {
 } from '../retention/exit-feedback';
 
 /**
+ * The longest the deletion answer waits for the optional "why are you leaving?" save. The
+ * account is already deleted by then; this only bounds how long the person waits.
+ */
+export const EXIT_FEEDBACK_WAIT_MS = 2_000;
+
+/**
  * Self-service account deletion.
  *
  * ── WHY THIS ANONYMISES RATHER THAN HARD-DELETES ──────────────────────────────────
@@ -350,10 +356,26 @@ export class AccountDeletionService {
     // The identifier only — never the email that was just anonymised.
     this.logger.log(`Account deleted (self-service): user=${userId}`);
 
-    await this.recordLeavingFeedback(user.memberships.length > 0, options).catch((err) => {
-      // Optional feedback must never turn a completed deletion into an error.
-      this.logger.warn(`deletion feedback not stored - ${(err as Error).name}`);
-    });
+    /*
+      The deletion has COMMITTED above; the optional feedback is written only afterwards, so it
+      can never block it. It must not delay the answer either: a failure is logged and dropped,
+      and a save that hangs is not waited for beyond EXIT_FEEDBACK_WAIT_MS (it may still land).
+    */
+    const feedback = this.recordLeavingFeedback(user.memberships.length > 0, options).catch(
+      (err) => {
+        // Optional feedback must never turn a completed deletion into an error.
+        this.logger.warn(`deletion feedback not stored - ${(err as Error).name}`);
+      },
+    );
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      feedback,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, EXIT_FEEDBACK_WAIT_MS);
+        timer.unref?.();
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
 
     return { status: 'DELETED', deletedAt: deletedAt.toISOString(), alreadyDeleted: false };
   }
