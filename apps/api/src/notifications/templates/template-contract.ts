@@ -185,7 +185,7 @@ export const TEMPLATE_CONTRACTS: Partial<Record<NotificationType, TemplateContra
   /* The admin's own words, already merged with the name. Without a body there is no message. */
   [NotificationType.ADMIN_MESSAGE]: {
     required: ['messageId', 'subject', 'body'],
-    optional: ['recipientName', 'replyTo'],
+    optional: ['recipientName', 'replyTo', 'organizationId'],
   },
 };
 

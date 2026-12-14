@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
@@ -361,8 +362,8 @@ export class AccountDeletionService {
    * "Why are you leaving?", kept WITHOUT the person (behind EXIT_FEEDBACK_ENABLED).
    *
    * A Feedback row with no user, no email, the reason code, the comment with addresses and
-   * numbers scrubbed, and `createdAt` rounded to the day, so it cannot be matched to this
-   * deletion's audit row by time. `audience` says whether the account belonged to an organizer
+   * numbers scrubbed, a random id, no support reference, and both timestamps rounded to the day, so it
+   * cannot be matched to this deletion's audit row by time or by order. `audience` says whether the account belonged to an organizer
    * team (there is no separate "close my organizer account" flow: an organizer leaves by
    * deleting their account). Nothing is written when neither a reason nor a comment was given.
    */
@@ -374,17 +375,37 @@ export class AccountDeletionService {
     const reason = knownReason(ACCOUNT_DELETION_REASONS, options.reason);
     const comment = scrubComment(options.comment);
     if (!reason && !comment) return;
-    await this.prisma.feedback.create({
-      data: {
-        kind: FeedbackKind.ACCOUNT_DELETION,
-        userId: null,
-        email: null,
-        subject: reason ?? 'OTHER',
-        message: comment ?? '',
-        status: 'CLOSED',
-        metadata: { reason: reason ?? 'OTHER', audience: wasOrganizer ? 'ORGANIZER' : 'CUSTOMER' },
-        createdAt: startOfUtcDay(new Date()),
-      },
+    /*
+      Nothing on the row may carry the moment of the deletion, which the audit row (naming the
+      account) records to the millisecond: a random id (a cuid embeds its creation time), both
+      timestamps set to the day, and no support reference (see below).
+    */
+    const day = startOfUtcDay(new Date());
+    const id = randomUUID();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.feedback.create({
+        data: {
+          id,
+          kind: FeedbackKind.ACCOUNT_DELETION,
+          userId: null,
+          email: null,
+          subject: reason ?? 'OTHER',
+          message: comment ?? '',
+          status: 'CLOSED',
+          metadata: {
+            reason: reason ?? 'OTHER',
+            audience: wasOrganizer ? 'ORGANIZER' : 'CUSTOMER',
+          },
+          createdAt: day,
+          updatedAt: day,
+        },
+      });
+      // The insert trigger stamps the next support reference, whose place in the sequence
+      // would date the row between its neighbours. This is not a support request: no reference.
+      await tx.feedback.update({
+        where: { id },
+        data: { reference: null, updatedAt: day },
+      });
     });
   }
 

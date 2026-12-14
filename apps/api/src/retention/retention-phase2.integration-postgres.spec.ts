@@ -2,7 +2,11 @@ import { FeedbackRequestService, FEEDBACK_REQUEST_MAX_ATTEMPTS } from './feedbac
 import { EventFeedbackService } from './event-feedback.service';
 import { PlatformFeedbackService } from './platform-feedback.service';
 import { ExitFeedbackService } from './exit-feedback.service';
-import { AdminMessageService, ADMIN_MESSAGES_PER_RECIPIENT_PER_DAY } from './admin-message.service';
+import {
+  AdminMessageService,
+  ADMIN_MESSAGES_PER_ADMIN_PER_DAY,
+  ADMIN_MESSAGES_PER_RECIPIENT_PER_DAY,
+} from './admin-message.service';
 import { FeedbackDashboardService } from './feedback-dashboard.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { AccountDeletionService } from '../users/account-deletion.service';
@@ -94,7 +98,18 @@ describe('integration-real-postgres: retention phase 2', () => {
         },
       })
     ).id;
-    for (const name of ['f1', 'f2', 'f3', 'viewer', 'leaver', 'reader', 'admin', 'organizer']) {
+    for (const name of [
+      'f1',
+      'f2',
+      'f3',
+      'viewer',
+      'leaver',
+      'reader',
+      'admin',
+      'organizer',
+      'busyAdmin',
+      'teamMember',
+    ]) {
       ids.users[name] = (
         await db.user.create({
           data: {
@@ -297,7 +312,11 @@ describe('integration-real-postgres: retention phase 2', () => {
     const { viewer } = ids.users;
     const reviews = new ReviewsService(db as never);
     // Rated the film last week through cinema A's listing, from the event page.
-    await reviews.create({ id: viewer } as never, { eventId: ids.events.listingA, rating: 2 });
+    await reviews.create({ id: viewer } as never, {
+      eventId: ids.events.listingA,
+      rating: 2,
+      comment: 'Loved the songs',
+    });
     // Asked about cinema B's listing, answers through the link.
     // (The sweeps above already asked the viewer about B; make sure the row is a fresh send.)
     const request = await db.eventFeedbackRequest.upsert({
@@ -317,17 +336,20 @@ describe('integration-real-postgres: retention phase 2', () => {
     );
     const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
     const feedback = new EventFeedbackService(db as never, reviews, access as never, config);
-    await feedback.submit(token, { rating: 5, comment: 'Great sound' });
+    // No comment this time: the one they wrote before is kept, not wiped.
+    await feedback.submit(token, { rating: 5 });
 
     const onB = await feedback.forOrganizer({ id: 'x' } as never, ids.events.listingB);
     const onA = await feedback.forOrganizer({ id: 'x' } as never, ids.events.listingA);
     // B's organizer sees the answer its request got; A no longer counts this viewer.
     expect(onB).toMatchObject({ count: 1, average: 5 });
     expect(onA).toMatchObject({ count: 0 });
-    // Still one voice for the film.
-    expect(
-      await db.review.count({ where: { userId: viewer, event: { movieId: ids.movie } } }),
-    ).toBe(1);
+    // Still one voice for the film, with the earlier comment carried over.
+    const film = await db.review.findMany({
+      where: { userId: viewer, event: { movieId: ids.movie } },
+    });
+    expect(film).toHaveLength(1);
+    expect(film[0]).toMatchObject({ eventId: ids.events.listingB, comment: 'Loved the songs' });
   });
 
   it('stores deletion feedback with nothing pointing back at the account', async () => {
@@ -349,9 +371,15 @@ describe('integration-real-postgres: retention phase 2', () => {
       status: 'CLOSED',
     });
     expect(row.message).toContain('[email removed]');
-    expect(row.createdAt.toISOString()).toMatch(/T00:00:00\.000Z$/);
     expect(JSON.stringify(row)).not.toContain(leaver);
-    expect(row.reference).toMatch(/^ETG-SUP-/);
+    // No stored field carries the moment of the deletion: day-only timestamps, a random id
+    // (a cuid embeds its creation time) and no support reference (the sequence would date it).
+    for (const [field, value] of Object.entries(row)) {
+      if (value instanceof Date)
+        expect(`${field}=${value.toISOString()}`).toMatch(/T00:00:00\.000Z$/);
+    }
+    expect(row.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(row.reference).toBeNull();
   });
 
   it('records event-change feedback, keeps it out of the support inbox, shows it on the dashboard', async () => {
@@ -473,4 +501,129 @@ describe('integration-real-postgres: retention phase 2', () => {
       }),
     ).toBe(1);
   });
+
+  it('holds the per-admin daily cap when one admin sends in parallel (review: lock per admin)', async () => {
+    if (!guard()) return;
+    const recipients: string[] = [];
+    for (let i = 0; i < ADMIN_MESSAGES_PER_ADMIN_PER_DAY + 3; i += 1) {
+      recipients.push(
+        (
+          await db.user.create({
+            data: {
+              email: `cap${i}+${suffix}@example.test`,
+              passwordHash: 'x',
+              fullName: `Cap ${i}`,
+            },
+          })
+        ).id,
+      );
+    }
+    Object.assign(ids.users, Object.fromEntries(recipients.map((id, i) => [`cap${i}`, id])));
+    const service = new AdminMessageService(
+      db as never,
+      writingNotifications() as never,
+      new NotificationTemplateService(),
+      new AuditService(db as never),
+      undefined,
+      config,
+    );
+    const admin = { id: ids.users.busyAdmin } as never;
+    const sends = await Promise.allSettled(
+      recipients.map((id) => service.send(admin, id, { subject: 'Hi', body: 'Hello {name}' })),
+    );
+    expect(sends.filter((s) => s.status === 'fulfilled')).toHaveLength(
+      ADMIN_MESSAGES_PER_ADMIN_PER_DAY,
+    );
+    expect(
+      await db.auditLog.count({
+        where: { actorUserId: ids.users.busyAdmin, action: 'ADMIN_MESSAGE_SENT' },
+      }),
+    ).toBe(ADMIN_MESSAGES_PER_ADMIN_PER_DAY);
+  }, 60_000);
+
+  it("an organizer's history shows only messages about that organizer, since the person joined", async () => {
+    if (!guard()) return;
+    const member = ids.users.teamMember;
+    const joinedAt = new Date(NOW.getTime() - 10 * 24 * HOUR);
+    await db.organizationMember.create({
+      data: {
+        organizationId: ids.org,
+        userId: member,
+        role: 'ORGANIZER_MANAGER',
+        createdAt: joinedAt,
+      },
+    });
+    await db.organizationMember.create({
+      data: { organizationId: ids.otherOrg, userId: member, role: 'ORGANIZER_MANAGER' },
+    });
+    const note = (payload: Record<string, unknown>, type = 'PAYOUT_READY', createdAt = NOW) =>
+      db.notification.create({
+        data: { userId: member, type, channel: 'email', payload, status: 'SENT', createdAt },
+      });
+    const mine = [
+      await note({ organizationId: ids.org, payoutId: 'p1' }),
+      await note({ eventId: ids.events.rated }, 'EVENT_APPROVED'),
+      await note(
+        { organizationId: ids.org, messageId: 'm1', subject: 'About your payouts', body: 'x' },
+        'ADMIN_MESSAGE',
+      ),
+    ].map((n: { id: string }) => n.id);
+    // Not this organizer's: the other team, the other team's event, a personal admin letter,
+    // and anything from before the person joined.
+    await note({ organizationId: ids.otherOrg, payoutId: 'p2' });
+    await note({ eventId: ids.events.listingB }, 'EVENT_APPROVED');
+    await note({ messageId: 'm2', subject: 'Personal', body: 'x' }, 'ADMIN_MESSAGE');
+    await note(
+      { organizationId: ids.org, payoutId: 'p0' },
+      'PAYOUT_READY',
+      new Date(joinedAt.getTime() - HOUR),
+    );
+
+    const service = new AdminMessageService(
+      db as never,
+      writingNotifications() as never,
+      new NotificationTemplateService(),
+      new AuditService(db as never),
+      undefined,
+      config,
+    );
+    const history = await service.historyForOrganization({ id: ids.users.admin } as never, ids.org);
+    expect(history.items.map((i) => i.id).sort()).toEqual([...mine].sort());
+    expect(history.items.every((i) => i.recipientName === 'teamMember Person')).toBe(true);
+
+    // Writing from the organizer page files the message under the organizer...
+    await service.send({ id: ids.users.admin } as never, member, {
+      subject: 'From the organizer page',
+      body: 'Hi {name}',
+      organizationId: ids.org,
+    });
+    const after = await service.historyForOrganization({ id: ids.users.admin } as never, ids.org);
+    expect(after.items.some((i) => i.subject === 'From the organizer page')).toBe(true);
+    // ...and only for somebody on that team.
+    await expect(
+      service.send({ id: ids.users.admin } as never, ids.users.reader, {
+        subject: 'x',
+        body: 'y',
+        organizationId: ids.org,
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
 });
+
+/** Stands in for NotificationService: writes the Notification row in the caller's transaction. */
+function writingNotifications() {
+  return {
+    send: jest.fn(async (input: Record<string, unknown>, tx: Client) => {
+      await tx.notification.create({
+        data: {
+          userId: input.userId,
+          type: input.type,
+          channel: 'email',
+          toEmail: input.toEmail,
+          payload: input.payload,
+          status: 'SENT',
+        },
+      });
+    }),
+  };
+}

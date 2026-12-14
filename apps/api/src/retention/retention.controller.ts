@@ -58,6 +58,8 @@ const adminMessageSchema = z
       .max(150)
       .refine((v) => !/[\r\n]/.test(v), 'One line only.'),
     body: z.string().trim().min(1).max(5000),
+    /** Set when written from an organizer's page: files it under that organizer. */
+    organizationId: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 

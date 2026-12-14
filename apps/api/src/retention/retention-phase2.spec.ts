@@ -269,6 +269,9 @@ describe('admin personal email', () => {
       },
       ip: '203.0.113.9',
     });
+    // Locks: the admin first, then the recipient, so both daily caps hold under parallel sends.
+    const locks = tx.$executeRaw.mock.calls.map((c: unknown[]) => String(c[1]));
+    expect(locks).toEqual(['admin-message-actor:adm_1', 'admin-message:u_1']);
     // The body never goes to the audit log.
     expect(JSON.stringify(audit.recordInTransaction.mock.calls[0][1])).not.toContain('All sorted');
   });

@@ -102,7 +102,7 @@ export class FeedbackDashboardService {
         },
         orderBy: { createdAt: 'desc' },
         take: COMMENT_LIMIT,
-        select: { id: true, subject: true, message: true, createdAt: true, metadata: true },
+        select: { subject: true, message: true, createdAt: true, metadata: true },
       }),
       this.prisma.$queryRaw<{ action: string; reason: string; count: number }[]>`
         SELECT COALESCE(f."metadata"->>'action', 'CANCEL') AS action,
@@ -176,8 +176,8 @@ export class FeedbackDashboardService {
           ORGANIZER: sumWhere(deletionReasons, (row) => row.audience === 'ORGANIZER'),
         },
         reasons: rankReasons(deletionReasons),
+        // No id: the row is anonymous, and its id is nobody's business on a screen.
         comments: deletionComments.map((c) => ({
-          id: c.id,
           reason: c.subject ?? 'OTHER',
           comment: c.message,
           day: c.createdAt,

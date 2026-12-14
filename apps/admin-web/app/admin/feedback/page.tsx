@@ -256,8 +256,8 @@ export default function FeedbackPage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card title="Latest comments from people who left">
               <CommentList
-                items={d.accountDeletions.comments.map((c) => ({
-                  key: c.id,
+                items={d.accountDeletions.comments.map((c, i) => ({
+                  key: `${c.day}-${i}`,
                   heading: `${c.audience === 'ORGANIZER' ? 'Organizer' : 'Customer'}, ${reasonLabel(ACCOUNT_DELETION_REASON_LABELS, c.reason)}`,
                   when: c.day,
                   text: c.comment,

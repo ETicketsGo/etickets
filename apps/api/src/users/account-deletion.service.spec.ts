@@ -39,7 +39,11 @@ function makeService(
     ticket: { updateMany: jest.fn() },
     marketingConsent: { updateMany: jest.fn() },
     ticketInvite: { updateMany: jest.fn() },
-    feedback: { updateMany: jest.fn() },
+    feedback: {
+      updateMany: jest.fn(),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
     user: { update: jest.fn() },
     auditLog: { create: jest.fn() },
   };
@@ -56,7 +60,8 @@ function makeService(
     },
     organizationMember: { groupBy: jest.fn().mockResolvedValue(opts.ownerCounts ?? []) },
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<void>) => fn(tx)),
-    feedback: { create: jest.fn().mockResolvedValue({}) },
+    // The same mocks as the transaction's, so a test reads one place whichever wrote.
+    feedback: tx.feedback,
   };
   const config = opts.config ? ({ get: (k: string) => opts.config![k] } as never) : undefined;
 
@@ -659,7 +664,18 @@ describe('optional "why are you leaving?" (EXIT_FEEDBACK_ENABLED)', () => {
       status: 'CLOSED',
       metadata: { reason: 'PRIVACY', audience: 'CUSTOMER' },
     });
+    // Nothing carries the moment: both stamps are the day, the id is random (a cuid embeds its
+    // creation time), the reference is random (not the support sequence).
     expect((data.createdAt as Date).toISOString()).toMatch(/T00:00:00\.000Z$/);
+    expect(data.updatedAt).toEqual(data.createdAt);
+    expect(data.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    // No support reference either: the sequence number would date it between its neighbours.
+    expect(prisma.feedback.update).toHaveBeenCalledWith({
+      where: { id: data.id },
+      data: { reference: null, updatedAt: data.createdAt },
+    });
     // Nothing in the row points back at the account.
     expect(JSON.stringify(data)).not.toContain('u_1');
   });

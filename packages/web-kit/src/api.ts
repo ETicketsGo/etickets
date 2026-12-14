@@ -3536,7 +3536,7 @@ export const api = {
           `/admin/communications/organizations/${encodeURIComponent(organizationId)}`,
         ),
       /** Needs a recent authenticator code (the shared step-up handler asks for one). */
-      send: (userId: string, body: { subject: string; body: string }) =>
+      send: (userId: string, body: { subject: string; body: string; organizationId?: string }) =>
         request<{ messageId: string; status: string }>(
           `/admin/communications/users/${encodeURIComponent(userId)}/messages`,
           { method: 'POST', body: JSON.stringify(body) },
@@ -11284,7 +11284,7 @@ export interface FeedbackDashboard {
     total: number;
     byAudience: { CUSTOMER: number; ORGANIZER: number };
     reasons: ReasonCount[];
-    comments: { id: string; reason: string; comment: string; day: string; audience: string }[];
+    comments: { reason: string; comment: string; day: string; audience: string }[];
   };
   eventChanges: {
     total: number;

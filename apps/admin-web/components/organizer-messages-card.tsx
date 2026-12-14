@@ -65,6 +65,7 @@ export function OrganizerMessagesCard({ organizationId }: { organizationId: stri
           email: c.email,
         }))}
         invalidate={[key]}
+        organizationId={data?.organization.id}
       />
     </Card>
   );

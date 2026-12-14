@@ -86,7 +86,7 @@ export class AdminMessageService {
   async send(
     admin: RequestUser,
     recipientId: string,
-    input: { subject: string; body: string },
+    input: { subject: string; body: string; organizationId?: string },
     context: { ip?: string | null } = {},
     now = new Date(),
   ): Promise<{ messageId: string; status: 'QUEUED' }> {
@@ -120,6 +120,24 @@ export class AdminMessageService {
       );
     }
 
+    // Written from an organizer's page: the person must be on that team, and the message is
+    // filed under the organizer so it shows in the organizer's history.
+    if (input.organizationId) {
+      const member = await this.prisma.organizationMember.findUnique({
+        where: {
+          organizationId_userId: { organizationId: input.organizationId, userId: user.id },
+        },
+        select: { id: true },
+      });
+      if (!member) {
+        throw new AppException(
+          ErrorCodes.NOT_FOUND,
+          'This person is not on that organizer team.',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+    }
+
     const messageId = randomUUID();
     const subject = mergeName(input.subject, user.fullName)
       .replace(/[\r\n]+/g, ' ')
@@ -129,6 +147,9 @@ export class AdminMessageService {
     const since = new Date(now.getTime() - DAY_MS);
 
     await this.prisma.$transaction(async (tx) => {
+      // Admin first, then recipient, always in that order: both caps hold under parallel sends,
+      // and two sends can never wait on each other's lock.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`admin-message-actor:${admin.id}`}))`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`admin-message:${user.id}`}))`;
       const [toRecipient, byAdmin] = await Promise.all([
         tx.notification.count({
@@ -168,6 +189,7 @@ export class AdminMessageService {
             subject,
             body,
             recipientName: user.fullName,
+            ...(input.organizationId ? { organizationId: input.organizationId } : {}),
             // An answer goes to the support mailbox, not the no-reply sender.
             ...(this.supportInbox() ? { replyTo: this.supportInbox() } : {}),
           },
@@ -181,7 +203,12 @@ export class AdminMessageService {
         entityType: 'User',
         entityId: user.id,
         // The subject, never the body: the audit log is not a second copy of the letter.
-        metadata: { messageId, subject, bodyLength: body.length },
+        metadata: {
+          messageId,
+          subject,
+          bodyLength: body.length,
+          ...(input.organizationId ? { organizationId: input.organizationId } : {}),
+        },
         ip: context.ip ?? null,
       });
     });
@@ -204,7 +231,7 @@ export class AdminMessageService {
     if (!user) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Account not found.', HttpStatus.NOT_FOUND);
     }
-    const items = await this.rows({ userId });
+    const items = (await this.rows({ userId })).map(({ about: _about, ...rest }) => rest);
     await this.audit.record({
       actorUserId: admin.id,
       action: 'ADMIN_VIEWED_COMMUNICATIONS',
@@ -221,8 +248,10 @@ export class AdminMessageService {
   }
 
   /**
-   * An organizer's messages: organizer-facing notifications to its team members, and admin
-   * messages to them. Not the members' own ticket emails: those are theirs as customers.
+   * An organizer's messages: organizer-facing notifications to its team members that are about
+   * THIS organizer (the payload names it, or one of its events), sent while they were on the
+   * team, and admin messages written from this organizer's page. Not the members' own ticket
+   * emails, and not what they got as members of another organizer.
    */
   async historyForOrganization(
     admin: RequestUser,
@@ -238,6 +267,7 @@ export class AdminMessageService {
           select: {
             role: true,
             status: true,
+            createdAt: true,
             user: { select: { id: true, fullName: true, email: true, status: true } },
           },
         },
@@ -252,11 +282,32 @@ export class AdminMessageService {
       (t) => MESSAGE_AUDIENCE[t] === 'ORGANIZER' || t === NotificationType.ADMIN_MESSAGE,
     );
     const names = new Map(members.map((m) => [m.user.id, m.user.fullName]));
-    const items = userIds.length
-      ? (await this.rows({ userId: { in: userIds }, type: { in: organizerTypes } }, true)).map(
-          (row) => ({ ...row, recipientName: names.get(row.recipientId ?? '') ?? null }),
-        )
+    const joined = new Map(members.map((m) => [m.user.id, m.createdAt]));
+    const candidates = userIds.length
+      ? await this.rows({ userId: { in: userIds }, type: { in: organizerTypes } }, true, 500)
       : [];
+    const eventIds = [
+      ...new Set(candidates.map((r) => r.about.eventId).filter((v): v is string => !!v)),
+    ];
+    const ownEvents = new Set(
+      eventIds.length
+        ? (
+            await this.prisma.event.findMany({
+              where: { id: { in: eventIds }, organizationId },
+              select: { id: true },
+            })
+          ).map((e) => e.id)
+        : [],
+    );
+    const items = candidates
+      .filter((row) => {
+        const since = joined.get(row.recipientId ?? '');
+        if (!since || row.createdAt < since) return false;
+        if (row.about.organizationId) return row.about.organizationId === organizationId;
+        return !!row.about.eventId && ownEvents.has(row.about.eventId);
+      })
+      .slice(0, 100)
+      .map((row) => ({ ...row, recipientName: names.get(row.recipientId ?? '') ?? null }));
     await this.audit.record({
       actorUserId: admin.id,
       organizationId,
@@ -278,18 +329,24 @@ export class AdminMessageService {
             (m.role === Role.ORGANIZER_OWNER || m.role === Role.ORGANIZER_MANAGER),
         )
         .map((m) => ({ id: m.user.id, name: m.user.fullName, email: m.user.email, role: m.role })),
-      items: items.map(({ recipientId: _ignored, ...rest }) => rest),
+      items: items.map(({ recipientId: _ignored, about: _about, ...rest }) => rest),
     };
   }
 
   private async rows(
     where: Record<string, unknown>,
     withRecipient = false,
-  ): Promise<(CommunicationRow & { recipientId?: string | null })[]> {
+    take = 100,
+  ): Promise<
+    (CommunicationRow & {
+      recipientId?: string | null;
+      about: { organizationId: string | null; eventId: string | null };
+    })[]
+  > {
     const rows = await this.prisma.notification.findMany({
       where: { ...where, channel: { not: 'in_app' } },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take,
       select: {
         id: true,
         userId: true,
@@ -318,6 +375,7 @@ export class AdminMessageService {
       createdAt: n.createdAt,
       sentAt: n.sentAt,
       ...(withRecipient ? { recipientId: n.userId } : {}),
+      about: aboutOf(n.payload),
     }));
   }
 
@@ -333,4 +391,13 @@ export class AdminMessageService {
       return type;
     }
   }
+}
+
+/** Which organizer and event a stored payload says it is about. */
+function aboutOf(payload: unknown): { organizationId: string | null; eventId: string | null } {
+  const p = (payload ?? {}) as Record<string, unknown>;
+  return {
+    organizationId: typeof p.organizationId === 'string' ? p.organizationId : null,
+    eventId: typeof p.eventId === 'string' ? p.eventId : null,
+  };
 }

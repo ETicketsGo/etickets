@@ -182,4 +182,30 @@ describe('integration-real-postgres: notification rollback park / unpark', () =>
     expect(await deliveries()).toEqual(before.d);
     expect(await preferences()).toEqual(before.p);
   });
+
+  it('parks exit feedback (kinds the older support inbox cannot read) and restores it exactly', async () => {
+    if (!available) return;
+    const rows = async () =>
+      (db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ j: unknown }>>)(
+        `SELECT to_jsonb(f) AS j FROM "Feedback" f WHERE f."subject" = $1 ORDER BY f.id`,
+        stamp,
+      );
+    for (const kind of ['EVENT_CHANGE', 'ACCOUNT_DELETION', 'CONTACT']) {
+      await db!.feedback.create({
+        data: { kind, subject: stamp, message: `m ${kind}`, status: 'CLOSED', metadata: { a: 1 } },
+      });
+    }
+    const before = await rows();
+    expect(before).toHaveLength(3);
+
+    await runScript(db!, PARK);
+    const live = await (
+      db!.$queryRawUnsafe as (q: string, ...v: unknown[]) => Promise<Array<{ kind: string }>>
+    )(`SELECT kind::text AS kind FROM "Feedback" WHERE subject = $1`, stamp);
+    expect(live.map((r) => r.kind)).toEqual(['CONTACT']);
+
+    await runScript(db!, UNPARK);
+    expect(await rows()).toEqual(before);
+    await db!.feedback.deleteMany({ where: { subject: stamp } });
+  });
 });

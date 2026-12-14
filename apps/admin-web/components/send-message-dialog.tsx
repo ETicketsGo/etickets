@@ -44,6 +44,7 @@ export function SendMessageDialog({
   onClose,
   recipients,
   invalidate,
+  organizationId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -51,6 +52,8 @@ export function SendMessageDialog({
   recipients: MessageRecipient[];
   /** Query keys to refresh after a send, so the history shows the new message. */
   invalidate: unknown[][];
+  /** Set on an organizer's page: the message is filed under that organizer. */
+  organizationId?: string;
 }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -75,7 +78,11 @@ export function SendMessageDialog({
 
   const send = useMutation({
     mutationFn: () =>
-      api.admin.communications.send(to!.id, { subject: subject.trim(), body: body.trim() }),
+      api.admin.communications.send(to!.id, {
+        subject: subject.trim(),
+        body: body.trim(),
+        ...(organizationId ? { organizationId } : {}),
+      }),
     onSuccess: () => {
       toast.push('Message queued. It is sent in a moment.', 'success');
       for (const key of invalidate) void qc.invalidateQueries({ queryKey: key });

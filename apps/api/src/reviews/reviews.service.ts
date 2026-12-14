@@ -75,19 +75,23 @@ export class ReviewsService {
 
     if (event.movieId && opts.onThisListing) {
       const movieId = event.movieId;
+      // A rating with no comment keeps what they wrote before, wherever they wrote it.
+      const previous = input.comment
+        ? null
+        : await this.prisma.review.findFirst({
+            where: { userId: user.id, event: { movieId }, comment: { not: null } },
+            orderBy: { updatedAt: 'desc' },
+            select: { comment: true },
+          });
+      const comment = input.comment ?? previous?.comment ?? undefined;
       const [, review] = await this.prisma.$transaction([
         this.prisma.review.deleteMany({
           where: { userId: user.id, eventId: { not: input.eventId }, event: { movieId } },
         }),
         this.prisma.review.upsert({
           where: { eventId_userId: { eventId: input.eventId, userId: user.id } },
-          create: {
-            eventId: input.eventId,
-            userId: user.id,
-            rating: input.rating,
-            comment: input.comment,
-          },
-          update: { rating: input.rating, comment: input.comment },
+          create: { eventId: input.eventId, userId: user.id, rating: input.rating, comment },
+          update: { rating: input.rating, comment },
           select: REVIEW_SELECT,
         }),
       ]);
