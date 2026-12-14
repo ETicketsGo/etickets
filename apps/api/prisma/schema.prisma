@@ -2222,6 +2222,16 @@ model Booking {
   /// made before the rate was configurable: those were all priced at 200 bps, no fixed part.
   paymentFeeBps        Int?
   paymentFeeFixedMinor Int?
+  /// How `paymentFeeMinor` was worked out: FLAT (`paymentFeeBps` + `paymentFeeFixedMinor`) or
+  /// COST_RECOVERY (the provider's cost on the total charged, at the provider rates below). Null
+  /// on bookings made before the mode existed: those are FLAT.
+  paymentFeeMode            String?
+  /// COST_RECOVERY only: the provider's rates and rounding that priced the fee, so a re-price
+  /// (a coupon at checkout) uses them, never rates set later.
+  providerFeeModel          String?
+  providerFeeBps            Int?
+  providerFeeFixedMinor     Int?
+  providerFeeTaxBps         Int?
   discountMinor        Int              @default(0)
   customerFeeMinor     Int              @default(0)
   organizerFeeMinor    Int              @default(0)
@@ -2576,6 +2586,14 @@ model Payment {
   // How many times the provider was asked, and when last: the recorder's retry schedule.
   processingFeeAttempts     Int?
   processingFeeCheckedAt    DateTime?
+  // The provider's TAX inside `processingFeeMinor` (Razorpay `tax`: GST on its fee; Stripe
+  // fee_details of type tax). Written with the fee, by the same recorder. Null when not stated.
+  processingFeeTaxMinor     Int?
+  // How the buyer paid, as the provider states it (upi, card, netbanking, wallet, emi, ...),
+  // and whether the provider treated the payment as international (a foreign card): written
+  // with the fee. Null when not stated. International extra cost is absorbed, but reported.
+  providerPaymentMethod     String?
+  providerInternational     Boolean?
   // What the organizer is eligible to receive (the transfer base, before reserve).
   organizerNetMinor         Int       @default(0)
   // Cumulative amount refunded so far (guards refunds against exceeding the capture).
@@ -3901,6 +3919,14 @@ model ProcessingFeeSetting {
   currency        String   @id
   percentBps      Int
   fixedMinor      Int      @default(0)
+  /// FLAT (`percentBps` + `fixedMinor`, the deploy default) or COST_RECOVERY (the provider's
+  /// cost on the total charged, at the provider rates below). Switched only by an administrator.
+  mode                String @default("FLAT")
+  /// The payment provider's own rates in this market: percent, fixed part, tax on its fee.
+  /// What COST_RECOVERY recovers; FLAT ignores them. Null reads as the published rate.
+  providerPercentBps  Int?
+  providerFixedMinor  Int?
+  providerTaxOnFeeBps Int?
   updatedByUserId String?
   reason          String?
   createdAt       DateTime @default(now())
@@ -3916,6 +3942,15 @@ model ProcessingFeeSettingChange {
   oldFixedMinor Int?
   newPercentBps Int
   newFixedMinor Int
+  /// Mode and provider rates before and after. Null on rows written before cost recovery.
+  oldMode                String?
+  newMode                String?
+  oldProviderPercentBps  Int?
+  oldProviderFixedMinor  Int?
+  oldProviderTaxOnFeeBps Int?
+  newProviderPercentBps  Int?
+  newProviderFixedMinor  Int?
+  newProviderTaxOnFeeBps Int?
   reason        String
   /// Null only for the row the migration wrote when it seeded today's rate.
   actorUserId   String?

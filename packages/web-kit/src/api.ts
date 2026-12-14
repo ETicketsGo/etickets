@@ -881,6 +881,13 @@ export interface PublicFeeSchedule {
   paymentProcessingBps: number;
   /** The processing fee's fixed part, once per order (minor units). Absent on older APIs. */
   paymentProcessingFixedMinor?: number;
+  /** COST_RECOVERY: the line is the provider's own cost on the total paid. Absent on older APIs. */
+  paymentProcessingMode?: 'FLAT' | 'COST_RECOVERY';
+  paymentProcessingProvider?: {
+    percentBps: number;
+    fixedMinor: number;
+    taxOnFeeBps: number;
+  } | null;
   scheduleVersion: string;
   operator: string;
 }
@@ -3996,8 +4003,15 @@ export const api = {
         body: {
           percentBps: number;
           fixedMinor: number;
+          mode?: ProcessingFeeMode;
+          provider?: ProviderRates;
           reason: string;
-          expected: { percentBps: number; fixedMinor: number };
+          expected: {
+            percentBps: number;
+            fixedMinor: number;
+            mode?: ProcessingFeeMode;
+            provider?: ProviderRates;
+          };
         },
       ) =>
         request<ProcessingFeeMarket>(`/admin/processing-fees/${encodeURIComponent(currency)}`, {
@@ -10464,6 +10478,20 @@ export interface ProcessingFeeSplit {
   /** Fees KEPT (charged minus given back) on the payments with a recorded cost. */
   processingFeesOnKnownMinor: number;
   differenceMinor: number;
+  /** The provider's tax (GST on its fee) inside its cost, where recorded. Absent on older APIs. */
+  providerTaxMinor?: number;
+  providerTaxKnownPayments?: number;
+  /** Known-cost payments the provider treated as international, and their extra cost (absorbed). */
+  internationalPayments?: number;
+  internationalExtraMinor?: number;
+  /** Per payment method as the provider stated it ('unknown' where it did not). */
+  byMethod?: {
+    method: string;
+    payments: number;
+    processingFeesMinor: number;
+    knownCostPayments: number;
+    providerCostMinor: number;
+  }[];
 }
 
 /** One change to a market's processing fee (append-only history). */
@@ -10474,10 +10502,25 @@ export interface ProcessingFeeChange {
   oldFixedMinor: number | null;
   newPercentBps: number;
   newFixedMinor: number;
+  /** Absent or null on rows written before cost recovery. */
+  oldMode?: string | null;
+  newMode?: string | null;
+  oldProvider?: ProviderRates | null;
+  newProvider?: ProviderRates | null;
   reason: string;
   actorUserId: string | null;
   actorName: string | null;
   createdAt: string;
+}
+
+/** FLAT: percent + fixed part. COST_RECOVERY: the provider's own cost on the total charged. */
+export type ProcessingFeeMode = 'FLAT' | 'COST_RECOVERY';
+
+/** A payment provider's rates in one market: percent, fixed part, tax on its fee. */
+export interface ProviderRates {
+  percentBps: number;
+  fixedMinor: number;
+  taxOnFeeBps: number;
 }
 
 /** A market's processing fee as the admin fee management shows it. */
@@ -10487,6 +10530,10 @@ export interface ProcessingFeeMarket {
   percentBps: number;
   fixedMinor: number;
   configured: boolean;
+  /** Absent on older APIs: FLAT. */
+  mode?: ProcessingFeeMode;
+  /** The provider's rates stored for this market (what COST_RECOVERY recovers). */
+  providerRates?: ProviderRates;
   updatedAt: string | null;
   updatedByUserId: string | null;
   updatedByName: string | null;

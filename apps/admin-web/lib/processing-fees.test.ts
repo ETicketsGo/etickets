@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   bpsText,
+  costRecoveryExample,
   exampleFee,
+  parseTaxPercent,
+  providerCost,
+  providerRatesText,
   fixedField,
   parseFixed,
   parsePercent,
@@ -110,5 +114,118 @@ describe('processing fee card words and numbers', () => {
       'Unknown',
       'Unknown',
     ]);
+  });
+});
+
+describe('cost recovery on the card', () => {
+  const STRIPE = { percentBps: 290, fixedMinor: 30, taxOnFeeBps: 0 };
+  const RAZORPAY = { percentBps: 200, fixedMinor: 0, taxOnFeeBps: 1800 };
+
+  it('reads the tax on the provider fee, 0 to 30%', () => {
+    expect(parseTaxPercent('18')).toBe(1800);
+    expect(parseTaxPercent('')).toBe(0);
+    expect(parseTaxPercent('30.01')).toBeNull();
+    expect(parseTaxPercent('x')).toBeNull();
+  });
+
+  it('describes the provider rates', () => {
+    expect(providerRatesText(RAZORPAY, 'INR')).toContain('2% + 18% GST on the fee');
+    expect(providerRatesText(STRIPE, 'USD')).toMatch(/^2\.9% \+ .*0\.30$/);
+  });
+
+  it('rounds as the providers do (same as the api, calibrated on QA payments)', () => {
+    expect(providerCost(21_013, RAZORPAY, 'INR')).toBe(497);
+    expect(providerCost(20_500, RAZORPAY, 'INR')).toBe(484);
+    expect(providerCost(2_192, STRIPE, 'USD')).toBe(94);
+    expect(providerCost(1_162, STRIPE, 'USD')).toBe(64);
+    expect(providerCost(0, STRIPE, 'USD')).toBe(0);
+  });
+
+  it('the example is the least fee covering the cost on the whole payment', () => {
+    for (const [base, p, c] of [
+      [1_000, STRIPE, 'USD'],
+      [1_000, RAZORPAY, 'INR'],
+      [123_457, RAZORPAY, 'INR'],
+    ] as const) {
+      const f = costRecoveryExample(base, p, c);
+      expect(f).toBeGreaterThanOrEqual(providerCost(base + f, p, c));
+      expect(f - 1).toBeLessThan(providerCost(base + f - 1, p, c));
+    }
+    expect(costRecoveryExample(0, STRIPE, 'USD')).toBe(0);
+  });
+
+  it('the split shows provider GST, the absorbed international extra, and each method', () => {
+    const lines = processingSplitLines(
+      {
+        payments: 3,
+        processingFeesMinor: 1_500,
+        knownCostPayments: 3,
+        unknownCostPayments: 0,
+        providerCostMinor: 1_600,
+        processingFeesOnKnownMinor: 1_500,
+        differenceMinor: -100,
+        providerTaxMinor: 200,
+        providerTaxKnownPayments: 3,
+        internationalPayments: 1,
+        internationalExtraMinor: 120,
+        byMethod: [
+          {
+            method: 'card',
+            payments: 2,
+            processingFeesMinor: 1_000,
+            knownCostPayments: 2,
+            providerCostMinor: 1_100,
+          },
+          {
+            method: 'unknown',
+            payments: 1,
+            processingFeesMinor: 500,
+            knownCostPayments: 0,
+            providerCostMinor: 0,
+          },
+        ],
+      },
+      usd,
+    );
+    const by = (label: string) => lines.find((l) => l.label === label);
+    expect(by('Provider tax inside its cost (GST)')?.value).toBe('USD 2.00');
+    expect(by('International extra cost (absorbed)')?.value).toBe('USD 1.20');
+    expect(by('By method: card')?.value).toBe('USD 10.00 collected, cost USD 11.00');
+    // A missing cost is Unknown, never 0.
+    expect(by('By method: not stated')?.value).toBe('USD 5.00 collected, cost Unknown');
+    // No international payment recorded: Unknown, never 0.00 (older payments have no flag).
+    const none = processingSplitLines(
+      {
+        payments: 1,
+        processingFeesMinor: 100,
+        knownCostPayments: 1,
+        unknownCostPayments: 0,
+        providerCostMinor: 100,
+        processingFeesOnKnownMinor: 100,
+        differenceMinor: 0,
+        internationalPayments: 0,
+        internationalExtraMinor: 0,
+      },
+      usd,
+    );
+    expect(none.find((l) => l.label === 'International extra cost (absorbed)')?.value).toBe(
+      'Unknown',
+    );
+  });
+
+  it('an older api without the new fields shows the old four lines only', () => {
+    const lines = processingSplitLines(
+      {
+        payments: 1,
+        processingFeesMinor: 100,
+        knownCostPayments: 1,
+        unknownCostPayments: 0,
+        providerCostMinor: 90,
+        processingFeesOnKnownMinor: 100,
+        differenceMinor: 10,
+      },
+      usd,
+    );
+    expect(lines).toHaveLength(5);
   });
 });

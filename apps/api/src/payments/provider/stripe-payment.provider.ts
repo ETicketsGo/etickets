@@ -1,7 +1,11 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
-import { stripeProcessingFee, type StripeBalanceTransactionFee } from './processing-fee';
+import {
+  stripeProcessingFee,
+  type StripeBalanceTransactionFee,
+  type StripeChargeMethod,
+} from './processing-fee';
 import { AppException, ErrorCodes } from '../../common/errors';
 import { redirectUrl } from '../../common/console-urls';
 import { stripeReversalFailure } from './reversal-outcome';
@@ -526,6 +530,7 @@ export class StripePaymentProvider implements PaymentProvider {
     }
     return stripeProcessingFee(
       charge.balance_transaction as StripeBalanceTransactionFee | string | null,
+      charge as unknown as StripeChargeMethod,
     );
   }
 

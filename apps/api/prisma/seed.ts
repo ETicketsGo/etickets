@@ -287,13 +287,38 @@ async function main() {
   });
   // The processing fee per market, at the rate the migration seeds (2%, no fixed part): the
   // reset above emptied the rows the migration wrote. Changed afterwards through the admin.
+  // FLAT, with the provider's own rates stored for cost recovery (as migration
+  // 20261216090000_processing_cost_recovery fills them): Razorpay 2% + 18% GST, Stripe 2.9% + 30c.
+  const providerRates: Record<string, [number, number, number]> = {
+    INR: [200, 0, 1800],
+    USD: [290, 30, 0],
+  };
   for (const currency of ['INR', 'USD']) {
     const reason = 'Seeded: the rate every booking had before it was configurable.';
+    const [providerPercentBps, providerFixedMinor, providerTaxOnFeeBps] = providerRates[currency];
     await prisma.processingFeeSetting.create({
-      data: { currency, percentBps: 200, fixedMinor: 0, reason },
+      data: {
+        currency,
+        percentBps: 200,
+        fixedMinor: 0,
+        mode: 'FLAT',
+        providerPercentBps,
+        providerFixedMinor,
+        providerTaxOnFeeBps,
+        reason,
+      },
     });
     await prisma.processingFeeSettingChange.create({
-      data: { currency, newPercentBps: 200, newFixedMinor: 0, reason },
+      data: {
+        currency,
+        newPercentBps: 200,
+        newFixedMinor: 0,
+        newMode: 'FLAT',
+        newProviderPercentBps: providerPercentBps,
+        newProviderFixedMinor: providerFixedMinor,
+        newProviderTaxOnFeeBps: providerTaxOnFeeBps,
+        reason,
+      },
     });
   }
 

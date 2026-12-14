@@ -110,9 +110,7 @@ export class AdvertisedPriceService {
     if (basePriceMinor === null || this.isPassThrough) return basePriceMinor;
     // The processing fee as checkout charges it for one ticket: this market's rate.
     const rate = this.processingFees ? await this.processingFees.cachedRateFor(currency) : null;
-    const processing = rate
-      ? { paymentFeeBps: rate.percentBps, paymentFeeFixedMinor: rate.fixedMinor }
-      : {};
+    const processing = rate ? { processingRate: rate } : {};
     const base = advertisedPriceMinor({
       basePriceMinor,
       mode: this.mode,

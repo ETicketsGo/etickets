@@ -261,6 +261,33 @@ describe('COMBINED platform fee policies', () => {
     expect(out.fees.platformFeeBreakdown).toMatchObject({ ticketCount: 1, fixedPartMinor: 500 });
   });
 
+  it('a booking-fee ceiling limits what is charged, never the schedule a waiver is measured from', () => {
+    // A WAIVE-pinned booking re-priced for a coupon carries its charged booking fee (0) as the
+    // ceiling. The waiver must still record the schedule's Rs 50 as given up, not 0.
+    const out = calculateFeesWithPolicy({
+      subtotalMinor: RS(1_000),
+      ticketCount: 1,
+      feeMode: FeeMode.CUSTOMER_PAYS,
+      baseTiers: flatSchedule,
+      maxBookingFeeMinor: 0,
+      policy: { kind: 'WAIVE', applied: applied('WAIVE') } as never,
+    });
+    expect(out.fees.bookingFeeMinor).toBe(0);
+    expect(out.policy?.kind).toBe('WAIVE');
+    expect(out.baseBookingFeeMinor).toBe(RS(50));
+    expect(out.feeWaivedMinor).toBe(RS(50));
+    // With no policy the ceiling holds the charged booking fee down.
+    const capped = calculateFeesWithPolicy({
+      subtotalMinor: RS(1_000),
+      ticketCount: 1,
+      feeMode: FeeMode.CUSTOMER_PAYS,
+      baseTiers: flatSchedule,
+      maxBookingFeeMinor: RS(20),
+      policy: null,
+    });
+    expect(capped.fees.bookingFeeMinor).toBe(RS(20));
+  });
+
   it('never charges more than the schedule: compared on the whole order, ticket count included', () => {
     // 3 tickets: 3% of Rs 3,000 + 3 x Rs 5 = Rs 105, above the Rs 50 schedule fee.
     const out = calculateFeesWithPolicy({

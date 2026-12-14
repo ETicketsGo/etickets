@@ -7,6 +7,7 @@ import { scheduleFingerprint } from './fee-schedule-fingerprint';
 import {
   DEFAULT_FEE_TIERS,
   DEFAULT_PROCESSING_FEE_RATE,
+  isCostRecovery,
   type ProcessingFeeRate,
   scheduleTiers,
   type FeeCalcResult,
@@ -22,6 +23,7 @@ import {
   type FeePolicyRow,
 } from './fee-policy';
 import { FeePolicyResolver } from './fee-policy-resolver.service';
+import { costRecoveryFeeMinorAsync } from './processing-cost';
 import {
   isDefaultProcessingRate,
   ProcessingFeeSettingsService,
@@ -70,7 +72,13 @@ export type PricedFees = FeeCalcResult & {
 export function feeVersion(scheduleVersion: string, rate: ProcessingFeeRate): string {
   if (isDefaultProcessingRate(rate)) return scheduleVersion;
   return createHash('sha256')
-    .update(JSON.stringify([scheduleVersion, rate.percentBps, rate.fixedMinor]))
+    .update(
+      JSON.stringify(
+        isCostRecovery(rate)
+          ? [scheduleVersion, 'COST_RECOVERY', rate.provider]
+          : [scheduleVersion, rate.percentBps, rate.fixedMinor],
+      ),
+    )
     .digest('hex')
     .slice(0, 16);
 }
@@ -273,101 +281,144 @@ export class PricingService {
     // Fees first, with no tax, because tax is levied on what the customer is actually
     // charged — the discounted ticket price plus their share of the fees. A fee policy
     // replaces the BOOKING fee only; the payment fee and tax below are computed from it.
-    const override = calculateFeesWithPolicy({
-      subtotalMinor,
-      feeMode,
-      discountMinor,
-      currency,
-      ticketCount: paidTicketCount(admissionLines),
-      // The processing fee: the same rate whether or not a policy lowers the booking fee (a
-      // WAIVE policy waives the booking fee only, never the processing fee).
-      paymentFeeBps: paymentFeeRate.percentBps,
-      paymentFeeFixedMinor: paymentFeeRate.fixedMinor,
-      // Each paid ticket's fee band is chosen by its own price (fee-calculator.ts).
-      ...(admissionLines
-        ? {
-            lines: admissionLines.map((l) => ({
-              unitPriceMinor: l.unitPriceMinor,
-              quantity: l.quantity,
-            })),
-          }
-        : {}),
-      baseTiers: tiers,
-      policy: feePolicyRow ? { ...feePolicyRow, applied: appliedFeePolicy(feePolicyRow) } : null,
-    });
-    // The per-band detail stays inside pricing: checkout reports the fee lines it always has.
-    const { feeBands: _feeBands, ...uncapped } = override.fees;
-    void _feeBands;
-
     /*
-      ── A JURISDICTION MAY LIMIT OR FORBID THE PLATFORM'S FEE ────────────────────────
-      Applied here, BEFORE tax, because tax is levied on what the customer is actually
-      charged. Capping afterwards would tax a fee nobody paid.
-
-      `maxOnlineFeeMinor === null` means unrestricted and the tiers stand exactly as before.
-      Zero is a real answer — the fee is not permitted, or the jurisdiction's position has
-      not been confirmed and the platform declines to assume its own schedule is lawful
-      there. Whatever the customer is not charged, the organizer does not absorb either:
-      this reduces the charge, it does not move it.
+      Everything from the fees to the tax, for one processing fee. FLAT prices once at the
+      market's percentage. COST_RECOVERY searches the least fee that covers the provider's cost
+      on the total the buyer is then charged (processing-cost.ts), re-running this with each
+      candidate: tax added on top of the fee is part of that total, and the tax provider is
+      asynchronous, so the search runs here rather than inside the pure calculator.
     */
-    const cap = policy?.maxOnlineFeeMinor ?? null;
-    // A capped fee is no longer what its per-ticket terms say, so its breakdown is not carried.
-    const { platformFeeBreakdown: _breakdown, ...uncappedPlain } = uncapped;
-    void _breakdown;
-    const fees =
-      cap === null || uncapped.customerFeeMinor <= cap
-        ? uncapped
-        : {
-            ...uncappedPlain,
-            customerFeeMinor: cap,
-            // Kept proportional so the itemisation still explains the total it belongs to.
-            bookingFeeMinor: Math.min(uncapped.bookingFeeMinor, cap),
-            paymentFeeMinor: Math.max(0, cap - Math.min(uncapped.bookingFeeMinor, cap)),
-          };
-
-    const maintenanceMinor = policy?.maintenanceMinor ?? 0;
-    const maintenanceAddedMinor = policy?.maintenanceAddedMinor ?? 0;
-
-    /*
-      Tax comes from the configured provider rather than from a rule table read inline.
-
-      With TAX_PROVIDER=manual — the default — the provider reads exactly the same TaxRule
-      rows this method used to read, so the result is unchanged. The indirection buys the
-      thing that matters later: swapping to a tax service for the US market becomes a
-      configuration change and an adapter, with no edit to the money model, the booking, the
-      receipt or the refund path.
-    */
-    const { taxLines, taxMinor, taxAddedMinor } = await this.quoteTax({
-      // Spread first, then pin the currency: `taxPlace.currency` is nullable and a caller
-      // leaving it unset must not blank out the currency the quote is actually priced in.
-      /*
-        The platform's own state is configuration, not something a caller knows — so it is
-        stamped here rather than threaded through every call site. A caller that already set
-        one wins, which keeps the seam testable.
-      */
-      context: {
-        platformRegion: this.config.get<string>('PLATFORM_TAX_REGION') ?? null,
-        ...taxPlace,
+    const priceAt = async (paymentFeeOverrideMinor?: number) => {
+      const override = calculateFeesWithPolicy({
+        subtotalMinor,
+        feeMode,
+        discountMinor,
         currency,
-      },
-      netSubtotalMinor: fees.netSubtotalMinor,
+        ticketCount: paidTicketCount(admissionLines),
+        // The processing fee: the same rate whether or not a policy lowers the booking fee (a
+        // WAIVE policy waives the booking fee only, never the processing fee).
+        processingRate: paymentFeeRate,
+        ...(paymentFeeOverrideMinor !== undefined ? { paymentFeeOverrideMinor } : {}),
+        ...(policy?.maxBookingFeeMinor != null
+          ? { maxBookingFeeMinor: policy.maxBookingFeeMinor }
+          : {}),
+        // Each paid ticket's fee band is chosen by its own price (fee-calculator.ts).
+        ...(admissionLines
+          ? {
+              lines: admissionLines.map((l) => ({
+                unitPriceMinor: l.unitPriceMinor,
+                quantity: l.quantity,
+              })),
+            }
+          : {}),
+        baseTiers: tiers,
+        policy: feePolicyRow ? { ...feePolicyRow, applied: appliedFeePolicy(feePolicyRow) } : null,
+      });
+      // The per-band detail stays inside pricing: checkout reports the fee lines it always has.
+      const { feeBands: _feeBands, ...uncapped } = override.fees;
+      void _feeBands;
+
       /*
-        The pre-discount subtotal, so tax is charged on what the buyer pays. Tickets are rated
-        per line at their list price (a price band is decided by the ticket's price), and
-        without this a coupon lowered the total but not the GST: ₹100 off a ₹799 seat left the
-        tax base at the full price — invoices overstated tax on every discounted booking (QA).
+        ── A JURISDICTION MAY LIMIT OR FORBID THE PLATFORM'S FEE ────────────────────────
+        Applied here, BEFORE tax, because tax is levied on what the customer is actually
+        charged. Capping afterwards would tax a fee nobody paid.
+
+        `maxOnlineFeeMinor === null` means unrestricted and the tiers stand exactly as before.
+        Zero is a real answer — the fee is not permitted, or the jurisdiction's position has
+        not been confirmed and the platform declines to assume its own schedule is lawful
+        there. Whatever the customer is not charged, the organizer does not absorb either:
+        this reduces the charge, it does not move it.
       */
-      grossSubtotalMinor: subtotalMinor,
-      customerFeeMinor: fees.customerFeeMinor,
+      const cap = policy?.maxOnlineFeeMinor ?? null;
+      // A capped fee is no longer what its per-ticket terms say, so its breakdown is not carried.
+      const { platformFeeBreakdown: _breakdown, ...uncappedPlain } = uncapped;
+      void _breakdown;
+      const fees =
+        cap === null || uncapped.customerFeeMinor <= cap
+          ? uncapped
+          : {
+              ...uncappedPlain,
+              customerFeeMinor: cap,
+              // Kept proportional so the itemisation still explains the total it belongs to.
+              bookingFeeMinor: Math.min(uncapped.bookingFeeMinor, cap),
+              paymentFeeMinor: Math.max(0, cap - Math.min(uncapped.bookingFeeMinor, cap)),
+            };
+
+      const maintenanceMinor = policy?.maintenanceMinor ?? 0;
+      const maintenanceAddedMinor = policy?.maintenanceAddedMinor ?? 0;
+
       /*
-        Rated whether the charge is inside the ticket price or added to it. A TaxRule
-        naming MAINTENANCE decides if it is taxed at all — the platform asserts nothing
-        about that, and passing it only makes the question answerable by configuration.
+        Tax comes from the configured provider rather than from a rule table read inline.
+
+        With TAX_PROVIDER=manual — the default — the provider reads exactly the same TaxRule
+        rows this method used to read, so the result is unchanged. The indirection buys the
+        thing that matters later: swapping to a tax service for the US market becomes a
+        configuration change and an adapter, with no edit to the money model, the booking, the
+        receipt or the refund path.
       */
+      const { taxLines, taxMinor, taxAddedMinor } = await this.quoteTax({
+        // Spread first, then pin the currency: `taxPlace.currency` is nullable and a caller
+        // leaving it unset must not blank out the currency the quote is actually priced in.
+        /*
+          The platform's own state is configuration, not something a caller knows — so it is
+          stamped here rather than threaded through every call site. A caller that already set
+          one wins, which keeps the seam testable.
+        */
+        context: {
+          platformRegion: this.config.get<string>('PLATFORM_TAX_REGION') ?? null,
+          ...taxPlace,
+          currency,
+        },
+        netSubtotalMinor: fees.netSubtotalMinor,
+        /*
+          The pre-discount subtotal, so tax is charged on what the buyer pays. Tickets are rated
+          per line at their list price (a price band is decided by the ticket's price), and
+          without this a coupon lowered the total but not the GST: ₹100 off a ₹799 seat left the
+          tax base at the full price — invoices overstated tax on every discounted booking (QA).
+        */
+        grossSubtotalMinor: subtotalMinor,
+        customerFeeMinor: fees.customerFeeMinor,
+        /*
+          Rated whether the charge is inside the ticket price or added to it. A TaxRule
+          naming MAINTENANCE decides if it is taxed at all — the platform asserts nothing
+          about that, and passing it only makes the question answerable by configuration.
+        */
+        maintenanceMinor,
+        admissionLines,
+        lines: [{ reference: 'tickets', kind: 'admission', amountMinor: fees.netSubtotalMinor }],
+      });
+      return {
+        override,
+        fees,
+        maintenanceMinor,
+        maintenanceAddedMinor,
+        taxLines,
+        taxMinor,
+        taxAddedMinor,
+      };
+    };
+    const chargedTotal = (p: Awaited<ReturnType<typeof priceAt>>) =>
+      p.fees.netSubtotalMinor + p.fees.customerFeeMinor + p.maintenanceAddedMinor + p.taxAddedMinor;
+    let priced: Awaited<ReturnType<typeof priceAt>>;
+    if (isCostRecovery(paymentFeeRate)) {
+      let last: Awaited<ReturnType<typeof priceAt>> | undefined;
+      await costRecoveryFeeMinorAsync(async (f) => {
+        last = await priceAt(f);
+        return chargedTotal(last);
+      }, paymentFeeRate.provider);
+      priced = last!;
+    } else {
+      priced = await priceAt();
+    }
+    const {
+      override,
+      fees,
       maintenanceMinor,
-      admissionLines,
-      lines: [{ reference: 'tickets', kind: 'admission', amountMinor: fees.netSubtotalMinor }],
-    });
+      maintenanceAddedMinor,
+      taxLines,
+      taxMinor,
+      taxAddedMinor,
+    } = priced;
 
     /*
       `taxAddedMinor`, not `taxMinor`.

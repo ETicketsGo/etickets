@@ -164,6 +164,10 @@ export type ProcessingFeeLookup =
       currency: string;
       /** Where the figure came from, for the record. */
       source: string;
+      /** How the buyer paid (upi, card, netbanking, wallet, emi, ...), lower case; null when not stated. */
+      method?: string | null;
+      /** Whether the provider treated the payment as international (a foreign card); null when not stated. */
+      international?: boolean | null;
     }
   | { kind: 'NOT_YET'; reason: string };
 

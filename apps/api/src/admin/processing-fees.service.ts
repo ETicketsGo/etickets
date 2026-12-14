@@ -3,13 +3,26 @@ import { MARKETS } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { AppException, ErrorCodes } from '../common/errors';
-import { DEFAULT_PROCESSING_FEE_RATE, type ProcessingFeeRate } from '../pricing/fee-calculator';
-import { ProcessingFeeSettingsService } from '../pricing/processing-fee-settings.service';
-import { PROVIDER_RATES, rateFor } from '../payments/processing-fee/processing-fee-rates';
+import { DEFAULT_PROCESSING_FEE_RATE, type ProcessingFeeMode } from '../pricing/fee-calculator';
+import {
+  ProcessingFeeSettingsService,
+  providerModelFor,
+  providerRateOf,
+} from '../pricing/processing-fee-settings.service';
+import { PROVIDER_RATES } from '../payments/processing-fee/processing-fee-rates';
 
 /** The bounds an administrator may set: 0% to 10%, a fixed part of 0 to 1,000 minor units. */
 export const MAX_PROCESSING_PERCENT_BPS = 1_000;
 export const MAX_PROCESSING_FIXED_MINOR = 1_000;
+/** Tax on the provider's fee: 0% to 30% (India GST is 18%). */
+export const MAX_PROVIDER_TAX_BPS = 3_000;
+
+/** The provider's rates an administrator stores for a market. */
+export interface ProviderRatesInput {
+  percentBps: number;
+  fixedMinor: number;
+  taxOnFeeBps: number;
+}
 
 /** The markets always shown on the admin page: the two the platform sells in today. */
 export const LIVE_PROCESSING_MARKETS = ['INR', 'USD'] as const;
@@ -21,6 +34,10 @@ export interface ProcessingFeeChangeView {
   oldFixedMinor: number | null;
   newPercentBps: number;
   newFixedMinor: number;
+  oldMode: string | null;
+  newMode: string | null;
+  oldProvider: ProviderRatesInput | null;
+  newProvider: ProviderRatesInput | null;
   reason: string;
   actorUserId: string | null;
   actorName: string | null;
@@ -34,6 +51,10 @@ export interface ProcessingFeeMarketView {
   fixedMinor: number;
   /** False when no row is stored and the default (2%, no fixed part) prices this market. */
   configured: boolean;
+  /** FLAT prices at percentBps + fixedMinor; COST_RECOVERY at the provider's cost (`providerRates`). */
+  mode: ProcessingFeeMode;
+  /** The provider's rates stored for this market: what COST_RECOVERY recovers. */
+  providerRates: ProviderRatesInput;
   updatedAt: string | null;
   updatedByUserId: string | null;
   updatedByName: string | null;
@@ -57,10 +78,30 @@ export interface ProcessingFeeMarketView {
 export interface UpdateProcessingFeeInput {
   percentBps: number;
   fixedMinor: number;
+  /** Omitted: unchanged. */
+  mode?: ProcessingFeeMode;
+  /** Omitted: unchanged. */
+  provider?: ProviderRatesInput;
   reason: string;
-  /** The rate the administrator saw: refused when somebody changed it since. */
-  expected: ProcessingFeeRate;
+  /**
+   * What the administrator saw: refused when somebody changed it since. Mode and provider rates
+   * are required here whenever the change sets them.
+   */
+  expected: {
+    percentBps: number;
+    fixedMinor: number;
+    mode?: ProcessingFeeMode;
+    provider?: ProviderRatesInput;
+  };
 }
+
+const sameProvider = (a: ProviderRatesInput, b: ProviderRatesInput) =>
+  a.percentBps === b.percentBps && a.fixedMinor === b.fixedMinor && a.taxOnFeeBps === b.taxOnFeeBps;
+const providerOnly = (p: ProviderRatesInput): ProviderRatesInput => ({
+  percentBps: p.percentBps,
+  fixedMinor: p.fixedMinor,
+  taxOnFeeBps: p.taxOnFeeBps,
+});
 
 const bad = (message: string, reason: string) =>
   new AppException(ErrorCodes.VALIDATION_FAILED, message, HttpStatus.BAD_REQUEST, { reason });
@@ -140,7 +181,7 @@ export class ProcessingFeesService {
     const markets: ProcessingFeeMarketView[] = [];
     for (const currency of currencies) {
       const row = rows.find((r) => r.currency === currency) ?? null;
-      const providerKey = rateFor(null, currency) ?? 'stripe';
+      const providerKey = providerModelFor(currency);
       const p = PROVIDER_RATES[providerKey];
       markets.push({
         currency,
@@ -148,6 +189,8 @@ export class ProcessingFeesService {
         percentBps: row?.percentBps ?? DEFAULT_PROCESSING_FEE_RATE.percentBps,
         fixedMinor: row?.fixedMinor ?? DEFAULT_PROCESSING_FEE_RATE.fixedMinor,
         configured: row !== null,
+        mode: row?.mode === 'COST_RECOVERY' ? 'COST_RECOVERY' : 'FLAT',
+        providerRates: providerOnly(providerRateOf(currency, row)),
         updatedAt: row?.updatedAt.toISOString() ?? null,
         updatedByUserId: row?.updatedByUserId ?? null,
         updatedByName: nameOf(row?.updatedByUserId ?? null),
@@ -169,6 +212,24 @@ export class ProcessingFeesService {
             oldFixedMinor: h.oldFixedMinor,
             newPercentBps: h.newPercentBps,
             newFixedMinor: h.newFixedMinor,
+            oldMode: h.oldMode,
+            newMode: h.newMode,
+            oldProvider:
+              h.oldProviderPercentBps === null
+                ? null
+                : {
+                    percentBps: h.oldProviderPercentBps,
+                    fixedMinor: h.oldProviderFixedMinor ?? 0,
+                    taxOnFeeBps: h.oldProviderTaxOnFeeBps ?? 0,
+                  },
+            newProvider:
+              h.newProviderPercentBps === null
+                ? null
+                : {
+                    percentBps: h.newProviderPercentBps,
+                    fixedMinor: h.newProviderFixedMinor ?? 0,
+                    taxOnFeeBps: h.newProviderTaxOnFeeBps ?? 0,
+                  },
             reason: h.reason,
             actorUserId: h.actorUserId,
             actorName: nameOf(h.actorUserId),
@@ -201,6 +262,29 @@ export class ProcessingFeesService {
     ) {
       throw bad('The fixed amount must be between 0 and 10.00.', 'FIXED_RANGE');
     }
+    if (input.mode !== undefined && input.mode !== 'FLAT' && input.mode !== 'COST_RECOVERY') {
+      throw bad('The mode must be FLAT or COST_RECOVERY.', 'MODE');
+    }
+    if (input.provider) {
+      const p = input.provider;
+      const ok = (v: number, max: number) => Number.isInteger(v) && v >= 0 && v <= max;
+      if (
+        !ok(p.percentBps, MAX_PROCESSING_PERCENT_BPS) ||
+        !ok(p.fixedMinor, MAX_PROCESSING_FIXED_MINOR) ||
+        !ok(p.taxOnFeeBps, MAX_PROVIDER_TAX_BPS)
+      ) {
+        throw bad(
+          "The provider's rates must be 0% to 10%, a fixed part of 0 to 10.00, and tax of 0% to 30%.",
+          'PROVIDER_RANGE',
+        );
+      }
+    }
+    if (
+      (input.mode !== undefined && input.expected.mode === undefined) ||
+      (input.provider !== undefined && input.expected.provider === undefined)
+    ) {
+      throw bad('Send the mode and provider rates you saw with the change.', 'EXPECTED_REQUIRED');
+    }
     if (reason.length < 10) {
       throw bad('Say why the fee is changing (10 characters or more).', 'REASON_REQUIRED');
     }
@@ -209,14 +293,33 @@ export class ProcessingFeesService {
     await this.prisma.$transaction(async (tx) => {
       // Locked for the transaction, so two administrators saving at once cannot both pass the
       // "expected" check and each overwrite the other.
-      const rows = await tx.$queryRaw<{ percentBps: number; fixedMinor: number }[]>`
-        SELECT "percentBps", "fixedMinor" FROM "ProcessingFeeSetting"
+      const rows = await tx.$queryRaw<
+        {
+          percentBps: number;
+          fixedMinor: number;
+          mode: string;
+          providerPercentBps: number | null;
+          providerFixedMinor: number | null;
+          providerTaxOnFeeBps: number | null;
+        }[]
+      >`
+        SELECT "percentBps", "fixedMinor", "mode", "providerPercentBps", "providerFixedMinor",
+          "providerTaxOnFeeBps"
+        FROM "ProcessingFeeSetting"
         WHERE "currency" = ${currency} FOR UPDATE`;
       const current = rows[0] ?? null;
       const before = current ?? DEFAULT_PROCESSING_FEE_RATE;
+      const beforeMode: ProcessingFeeMode =
+        current?.mode === 'COST_RECOVERY' ? 'COST_RECOVERY' : 'FLAT';
+      const beforeProvider = providerOnly(providerRateOf(currency, current));
+      const afterMode = input.mode ?? beforeMode;
+      const afterProvider = input.provider ? providerOnly(input.provider) : beforeProvider;
       if (
         before.percentBps !== input.expected.percentBps ||
-        before.fixedMinor !== input.expected.fixedMinor
+        before.fixedMinor !== input.expected.fixedMinor ||
+        (input.expected.mode !== undefined && input.expected.mode !== beforeMode) ||
+        (input.expected.provider !== undefined &&
+          !sameProvider(input.expected.provider, beforeProvider))
       ) {
         throw new AppException(
           ErrorCodes.CONFLICT,
@@ -225,13 +328,28 @@ export class ProcessingFeesService {
           { reason: 'PROCESSING_FEE_MOVED' },
         );
       }
-      if (before.percentBps === percentBps && before.fixedMinor === fixedMinor) {
+      if (
+        before.percentBps === percentBps &&
+        before.fixedMinor === fixedMinor &&
+        beforeMode === afterMode &&
+        sameProvider(beforeProvider, afterProvider)
+      ) {
         throw bad('That is the current processing fee: nothing to change.', 'UNCHANGED');
       }
+      const values = {
+        percentBps,
+        fixedMinor,
+        mode: afterMode,
+        providerPercentBps: afterProvider.percentBps,
+        providerFixedMinor: afterProvider.fixedMinor,
+        providerTaxOnFeeBps: afterProvider.taxOnFeeBps,
+        updatedByUserId: actorUserId,
+        reason,
+      };
       await tx.processingFeeSetting.upsert({
         where: { currency },
-        create: { currency, percentBps, fixedMinor, updatedByUserId: actorUserId, reason },
-        update: { percentBps, fixedMinor, updatedByUserId: actorUserId, reason },
+        create: { currency, ...values },
+        update: values,
       });
       await tx.processingFeeSettingChange.create({
         data: {
@@ -240,6 +358,14 @@ export class ProcessingFeesService {
           oldFixedMinor: current?.fixedMinor ?? null,
           newPercentBps: percentBps,
           newFixedMinor: fixedMinor,
+          oldMode: current ? beforeMode : null,
+          newMode: afterMode,
+          oldProviderPercentBps: current ? beforeProvider.percentBps : null,
+          oldProviderFixedMinor: current ? beforeProvider.fixedMinor : null,
+          oldProviderTaxOnFeeBps: current ? beforeProvider.taxOnFeeBps : null,
+          newProviderPercentBps: afterProvider.percentBps,
+          newProviderFixedMinor: afterProvider.fixedMinor,
+          newProviderTaxOnFeeBps: afterProvider.taxOnFeeBps,
           reason,
           actorUserId,
         },
@@ -251,8 +377,14 @@ export class ProcessingFeesService {
         entityId: currency,
         metadata: {
           currency,
-          before: { percentBps: before.percentBps, fixedMinor: before.fixedMinor },
-          after: { percentBps, fixedMinor },
+          before: {
+            percentBps: before.percentBps,
+            fixedMinor: before.fixedMinor,
+            mode: beforeMode,
+            provider: { ...beforeProvider },
+          },
+          after: { percentBps, fixedMinor, mode: afterMode, provider: { ...afterProvider } },
+          modeChanged: beforeMode !== afterMode,
           wasConfigured: current !== null,
           reason,
           appliesTo: 'NEW_BOOKINGS_ONLY',
