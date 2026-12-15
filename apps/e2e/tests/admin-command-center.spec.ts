@@ -33,6 +33,7 @@ const EXPECTED_HREF: Record<string, RegExp> = {
   // Cancellation processing costs nobody decided yet: they hold the organizer's payout.
   'cancellation-costs-undecided': /\/admin\/cancellation-costs\?status=UNDECIDED$/,
   'organizers-pending': /\/admin\/organizers\?status=PENDING$/,
+  'organizers-legal-review': /\/admin\/organizers\?legalIdentity=PENDING_REVIEW$/,
   'events-review': /\/admin\/events\?status=UNDER_REVIEW$/,
   'complaints-open': /\/admin\/support\?kind=COMPLAINT&status=OPEN$/,
   'payments-failed-7d':
