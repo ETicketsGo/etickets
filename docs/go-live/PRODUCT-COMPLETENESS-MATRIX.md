@@ -57,7 +57,7 @@ Evidence paths are relative to the repository root. "Tracker X" means the row `X
 - **Real code gaps are few and small:** a forced-update check for the app, error reporting in the
   three web apps, signed Apple/Google Wallet passes, an organizer "you sold tickets" notice, a
   "download my data" option, saved events that follow the account, join links for online events.
-- **Open P0 (3):** the first real organizer payout is not recorded as paid; GST is not charged on
+- **Open P0 (2):** GST is not charged on
   India sales while real sales happen; the platform has twice gone fully offline because of the
   Railway usage limit, and nothing alerted.
 - **Not verified on real hardware or in signed-in PROD:** door scanners, the signed-in PROD walk,
@@ -67,8 +67,8 @@ Counts (rows in the matrix below):
 
 | Status         | Rows |
 | -------------- | ---- |
-| PROD verified  | 18   |
-| QA verified    | 76   |
+| PROD verified  | 19   |
+| QA verified    | 75   |
 | Not configured | 7    |
 | Disabled       | 9    |
 | Partial        | 21   |
@@ -79,7 +79,7 @@ Counts (rows in the matrix below):
 
 | Priority | Rows | Open |
 | -------- | ---- | ---- |
-| P0       | 23   | 3    |
+| P0       | 23   | 2    |
 | P1       | 64   | 15   |
 | P2       | 43   | 24   |
 | P3       | 26   | 19   |
@@ -149,24 +149,24 @@ Counts (rows in the matrix below):
 
 ### 5. Payments, wallets, UPI, refunds, settlements, payouts
 
-| Id     | Feature                                                                 | Status        | Pri | Open | Evidence                                                                                                              | Gap / next step                                                                                            |
-| ------ | ----------------------------------------------------------------------- | ------------- | --- | ---- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| PAY-01 | India: Razorpay checkout (UPI, cards, net banking, wallets, UPI QR)     | PROD verified | P0  | no   | `docs/PRODUCT-CURRENT-STATE.md` (first real UPI payment 2026-10-17); Tracker IND-NOTIFY                               | Methods shown are what the Razorpay account has switched on                                                |
-| PAY-02 | USA: Stripe hosted card checkout                                        | QA verified   | P1  | yes  | `apps/api/src/payments/provider/stripe-payment.provider.ts`; `apps/e2e/tests/qa-usd-stripe.spec.ts`; Tracker PAY-US-2 | No live USD sale or refund in PROD yet. Owner: one controlled live USD sale and refund                     |
-| PAY-03 | Apple Pay / Google Pay on US checkout                                   | Unverified    | P2  | yes  | Stripe Checkout shows them when switched on in the Stripe Dashboard                                                   | Owner: switch on in Stripe; check once on a phone                                                          |
-| PAY-04 | Refunds: request, approve, provider refund, partial, cancellation fee   | PROD verified | P0  | no   | `apps/api/src/refunds/`; Tracker REC-519 (Razorpay refund processed in PROD)                                          |                                                                                                            |
-| PAY-05 | Buyer asks for a refund from the account or app                         | QA verified   | P2  | no   | `REFUND_REQUESTED` notification; `apps/customer-mobile/docs/KNOWN-LIMITATIONS.md`                                     |                                                                                                            |
-| PAY-06 | Chargebacks / disputes: captured from webhooks, admin list, notices     | Unverified    | P1  | yes  | `apps/api/src/payments/dispute/`; `razorpay-webhook.processor.ts:226`; `/admin/disputes`                              | No dispute ever exercised. Owner: confirm dispute events are subscribed on both webhooks; 1-page runbook   |
-| PAY-07 | Settlement ledger, payout allocation, finance reconciliation            | QA verified   | P0  | no   | `Settlement`, `PayoutAllocation` models; `/admin/finance-reconciliation`                                              |                                                                                                            |
-| PAY-08 | India organizer payout (manual bank transfer, founder can pay)          | QA verified   | P0  | yes  | #796 (founder payouts, QA-proven); Tracker PROD-MONEY-1 (no PROD payout)                                              | First real organizer (event of 2026-11-29) owed since 2026-12-06; payment not recorded. Owner: pay, record |
-| PAY-09 | US organizer payout (manual)                                            | QA verified   | P1  | no   | Tracker "USA manual payout lifecycle" (QA certified)                                                                  | No US organizer sales in PROD yet                                                                          |
-| PAY-10 | Automatic transfers (Razorpay Route, Stripe Connect transfers)          | Disabled      | P3  | no   | `PAYOUT_EXECUTION_ENABLED`, `RAZORPAY_ROUTE_ENABLED` unset (Tracker IND-3)                                            | Owner's standing gate; manual payouts are enough                                                           |
-| PAY-11 | Processing fee (flat 2% in both markets)                                | PROD verified | P1  | no   | `ProcessingFeeSetting` model; PROD release 2026-12-14                                                                 | Cost-recovery mode off until legal/tax confirm                                                             |
-| PAY-12 | Receipts for buyers; organizer receipts                                 | QA verified   | P1  | no   | `apps/api/src/receipts/`; `/account/receipts`; `/organizer/receipts`                                                  |                                                                                                            |
-| PAY-13 | Pay at the venue / cash                                                 | Unverified    | P3  | yes  | `CASH_PAYMENTS_ENABLED`; Tracker SEAT-1 (pay at venue for a whole unit)                                               |                                                                                                            |
-| PAY-14 | Organizer subscription plans (Pro, Premium)                             | Disabled      | P3  | no   | `BILLING_ENABLED` off (`docs/PRODUCT-CURRENT-STATE.md` section 8)                                                     | Owner decision                                                                                             |
-| PAY-15 | Payout bank reference shown to organizer; duplicate "mark paid" audited | Partial       | P3  | yes  | Tracker PAY-3, PAY-4                                                                                                  | Code                                                                                                       |
-| PAY-16 | A free booking creates a USD settlement even in India                   | Partial       | P2  | yes  | Tracker FIN-3                                                                                                         | Code                                                                                                       |
+| Id     | Feature                                                                 | Status        | Pri | Open | Evidence                                                                                                                            | Gap / next step                                                                                          |
+| ------ | ----------------------------------------------------------------------- | ------------- | --- | ---- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| PAY-01 | India: Razorpay checkout (UPI, cards, net banking, wallets, UPI QR)     | PROD verified | P0  | no   | `docs/PRODUCT-CURRENT-STATE.md` (first real UPI payment 2026-10-17); Tracker IND-NOTIFY                                             | Methods shown are what the Razorpay account has switched on                                              |
+| PAY-02 | USA: Stripe hosted card checkout                                        | QA verified   | P1  | yes  | `apps/api/src/payments/provider/stripe-payment.provider.ts`; `apps/e2e/tests/qa-usd-stripe.spec.ts`; Tracker PAY-US-2               | No live USD sale or refund in PROD yet. Owner: one controlled live USD sale and refund                   |
+| PAY-03 | Apple Pay / Google Pay on US checkout                                   | Unverified    | P2  | yes  | Stripe Checkout shows them when switched on in the Stripe Dashboard                                                                 | Owner: switch on in Stripe; check once on a phone                                                        |
+| PAY-04 | Refunds: request, approve, provider refund, partial, cancellation fee   | PROD verified | P0  | no   | `apps/api/src/refunds/`; Tracker REC-519 (Razorpay refund processed in PROD)                                                        |                                                                                                          |
+| PAY-05 | Buyer asks for a refund from the account or app                         | QA verified   | P2  | no   | `REFUND_REQUESTED` notification; `apps/customer-mobile/docs/KNOWN-LIMITATIONS.md`                                                   |                                                                                                          |
+| PAY-06 | Chargebacks / disputes: captured from webhooks, admin list, notices     | Unverified    | P1  | yes  | `apps/api/src/payments/dispute/`; `razorpay-webhook.processor.ts:226`; `/admin/disputes`                                            | No dispute ever exercised. Owner: confirm dispute events are subscribed on both webhooks; 1-page runbook |
+| PAY-07 | Settlement ledger, payout allocation, finance reconciliation            | QA verified   | P0  | no   | `Settlement`, `PayoutAllocation` models; `/admin/finance-reconciliation`                                                            |                                                                                                          |
+| PAY-08 | India organizer payout (manual bank transfer, founder can pay)          | PROD verified | P0  | no   | PROD read-only check 2026-12-15: Payout table, Stitch & Spills, INR 5,535.00, status PAID (paidAt 2026-11-30); #796 founder payouts | Closed: first real organizer payout recorded as PAID in PROD                                             |
+| PAY-09 | US organizer payout (manual)                                            | QA verified   | P1  | no   | Tracker "USA manual payout lifecycle" (QA certified)                                                                                | No US organizer sales in PROD yet                                                                        |
+| PAY-10 | Automatic transfers (Razorpay Route, Stripe Connect transfers)          | Disabled      | P3  | no   | `PAYOUT_EXECUTION_ENABLED`, `RAZORPAY_ROUTE_ENABLED` unset (Tracker IND-3)                                                          | Owner's standing gate; manual payouts are enough                                                         |
+| PAY-11 | Processing fee (flat 2% in both markets)                                | PROD verified | P1  | no   | `ProcessingFeeSetting` model; PROD release 2026-12-14                                                                               | Cost-recovery mode off until legal/tax confirm                                                           |
+| PAY-12 | Receipts for buyers; organizer receipts                                 | QA verified   | P1  | no   | `apps/api/src/receipts/`; `/account/receipts`; `/organizer/receipts`                                                                |                                                                                                          |
+| PAY-13 | Pay at the venue / cash                                                 | Unverified    | P3  | yes  | `CASH_PAYMENTS_ENABLED`; Tracker SEAT-1 (pay at venue for a whole unit)                                                             |                                                                                                          |
+| PAY-14 | Organizer subscription plans (Pro, Premium)                             | Disabled      | P3  | no   | `BILLING_ENABLED` off (`docs/PRODUCT-CURRENT-STATE.md` section 8)                                                                   | Owner decision                                                                                           |
+| PAY-15 | Payout bank reference shown to organizer; duplicate "mark paid" audited | Partial       | P3  | yes  | Tracker PAY-3, PAY-4                                                                                                                | Code                                                                                                     |
+| PAY-16 | A free booking creates a USD settlement even in India                   | Partial       | P2  | yes  | Tracker FIN-3                                                                                                                       | Code                                                                                                     |
 
 ### 6. Notifications: push, in-app, SMS, email, preferences
 
@@ -405,22 +405,21 @@ Each of these needs an outside account, a credential, a setting or an owner deci
 
 Owner items are marked OWNER; the rest are code.
 
-1. OWNER - PAY-08: pay the first real organizer and record it (reference, date) in the admin.
-2. OWNER - I18N-05: GST decision with an accountant; then activate the India rules.
-3. OWNER - OPS-05 and OPS-04: Railway spend alert below the limit; an outside uptime monitor that
+1. OWNER - I18N-05: GST decision with an accountant; then activate the India rules.
+2. OWNER - OPS-05 and OPS-04: Railway spend alert below the limit; an outside uptime monitor that
    alerts the owner's phone.
-4. CODE - MOB-03 force update: `GET /public/app-config` returns the minimum version per platform;
+3. CODE - MOB-03 force update: `GET /public/app-config` returns the minimum version per platform;
    the app checks on start and shows a full-screen "Update" button. Ship in the next store build.
-5. CODE - NOTI-05 push: finish the in-flight PR. OWNER: Firebase, then set `PUSH_PROVIDER`.
-6. CODE - OPS-02 web error reporting (off until a DSN exists). OWNER: Sentry projects and DSNs for
+4. CODE - NOTI-05 push: finish the in-flight PR. OWNER: Firebase, then set `PUSH_PROVIDER`.
+5. CODE - OPS-02 web error reporting (off until a DSN exists). OWNER: Sentry projects and DSNs for
    API, web apps and the app (OPS-01, MOB-08).
-7. OWNER - SEC-08 grievance officer details; CODE: show them on privacy, terms and help.
-8. OWNER - SEC-01 admin access gate (DNS to Cloudflare).
-9. OWNER - OPS-10 signed-in PROD walk; CHK-06 one real scanner test; PAY-02 one live USD sale and
+6. OWNER - SEC-08 grievance officer details; CODE: show them on privacy, terms and help.
+7. OWNER - SEC-01 admin access gate (DNS to Cloudflare).
+8. OWNER - OPS-10 signed-in PROD walk; CHK-06 one real scanner test; PAY-02 one live USD sale and
    refund; PAY-06 confirm dispute webhooks plus a one-page dispute runbook.
-10. OWNER - I18N-06 US tax advice before the first paid US sale.
-11. OWNER - MOB-12 Play listing and review; MOB-11 decide the iOS path.
-12. P2 next: NOTI-09 reminders on; NOTI-11 daily sales summary; EVT-07 join links; DISC-05 saved
+9. OWNER - I18N-06 US tax advice before the first paid US sale.
+10. OWNER - MOB-12 Play listing and review; MOB-11 decide the iOS path.
+11. P2 next: NOTI-09 reminders on; NOTI-11 daily sales summary; EVT-07 join links; DISC-05 saved
     events on the account; TKT-04/05 signed wallet passes; SEC-05 data download; ORG-05 promo
     codes; SEC-11 branch protection; OPS-09 one rebuild drill on UAT.
 
@@ -428,7 +427,6 @@ Owner items are marked OWNER; the rest are code.
 
 | Where                     | Action                                                                                                       | Rows                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| Bank / admin console      | Pay the first organizer owed since 2026-12-06 and record it                                                  | PAY-08                  |
 | Accountant                | India GST on fees and tickets; US sales tax for Idaho                                                        | I18N-05, I18N-06        |
 | Railway                   | Usage limit with headroom and a spend alert below it                                                         | OPS-05                  |
 | Uptime service            | Free monitor on the storefront and `/api/health`, alerts to phone                                            | OPS-04                  |
@@ -453,7 +451,7 @@ Owner items are marked OWNER; the rest are code.
 
 ### Android (Google Play production)
 
-- [ ] No open P0 row in this matrix (PAY-08, I18N-05, OPS-05), or each accepted in writing.
+- [ ] No open P0 row in this matrix (I18N-05, OPS-05), or each accepted in writing.
 - [ ] MOB-03 force update shipped in the build being submitted.
 - [ ] NOTI-05 push: Firebase configured, `PUSH_PROVIDER` set on PROD, a test push received on a phone.
 - [ ] MOB-08 crash reporting: DSN in the EAS production profile; one test crash seen in Sentry.

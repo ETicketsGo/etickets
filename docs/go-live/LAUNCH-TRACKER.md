@@ -49,11 +49,10 @@ Every feature a buyer, organizer or app store expects, with status, priority and
 **Release gate: No app/store release while any P0/P1 row in the matrix is open unless the owner
 accepts it in writing.**
 
-Open P0 (3):
+Open P0 (2):
 
 | Row     | Item                                                                                | Type               |
 | ------- | ----------------------------------------------------------------------------------- | ------------------ |
-| PAY-08  | First real organizer payout (owed since 2026-12-06) not recorded as paid in PROD    | OWNER              |
 | I18N-05 | GST not charged on India sales while real sales happen                              | OWNER (accountant) |
 | OPS-05  | Railway usage limit removed every PROD deployment twice (~7 h each); no spend alert | OWNER (Railway)    |
 
