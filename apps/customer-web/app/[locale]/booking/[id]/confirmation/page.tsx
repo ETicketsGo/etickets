@@ -728,10 +728,13 @@ function AccountConfirmation() {
  * The server takes them only for a confirmed booking and only from this browser's session, so
  * this waits for CONFIRMED. Sent once: the stored copy is forgotten when the server answers,
  * whether it recorded them or refused them for good. A network failure keeps them for the next
- * visit. Nothing on the page depends on it, and nothing is shown: tickets do not wait for it.
+ * visit. Tickets do not wait for it. Returns true when the organizer-news box was ticked but not
+ * saved (a booking with nothing paid, or an earlier stop for that organizer), so the page can
+ * say so instead of dropping the choice silently.
  */
-function useSendGuestChoices(bookingId: string, anonSession: string, status?: string) {
+function useSendGuestChoices(bookingId: string, anonSession: string, status?: string): boolean {
   const sent = useRef(false);
+  const [newsNotSaved, setNewsNotSaved] = useState(false);
   useEffect(() => {
     if (sent.current || status !== 'CONFIRMED') return;
     const choices = guestChoicesFor(bookingId);
@@ -739,7 +742,10 @@ function useSendGuestChoices(bookingId: string, anonSession: string, status?: st
     sent.current = true;
     api
       .guestCommunicationChoices(bookingId, anonSession, choices)
-      .then(() => forgetGuestChoices(bookingId))
+      .then((result) => {
+        forgetGuestChoices(bookingId);
+        if (result?.notRecorded?.includes('ORGANIZER_UPDATES')) setNewsNotSaved(true);
+      })
       .catch((e: unknown) => {
         // A refusal (4xx) will not change on a retry; a network error might.
         if (e instanceof ApiRequestError && (e.status ?? 0) >= 400 && (e.status ?? 0) < 500) {
@@ -747,6 +753,7 @@ function useSendGuestChoices(bookingId: string, anonSession: string, status?: st
         }
       });
   }, [bookingId, anonSession, status]);
+  return newsNotSaved;
 }
 
 function GuestConfirmation({ id, anonSession }: { id: string; anonSession: string }) {
@@ -770,7 +777,7 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
       }),
   });
 
-  useSendGuestChoices(id, anonSession, view?.status);
+  const newsNotSaved = useSendGuestChoices(id, anonSession, view?.status);
 
   if (isError)
     return (
@@ -850,6 +857,15 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
         <div className="min-w-0 space-y-6">
           {confirmed && (
             <>
+              {newsNotSaved && (
+                <p
+                  className="text-brand-ui text-brand-ink-2"
+                  role="status"
+                  data-testid="guest-news-not-saved"
+                >
+                  {g('newsNotSaved')}
+                </p>
+              )}
               <GuestTickets view={view} printHref={`/booking/${view.id}/tickets/print`} />
               {/*
                 The one thing a guest needs that an account holder does not: a way back to this

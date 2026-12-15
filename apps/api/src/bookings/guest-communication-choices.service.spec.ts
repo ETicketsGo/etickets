@@ -15,6 +15,7 @@ function setup(
     proof?: 'BOUND' | 'UNBOUND' | null;
     wellFormed?: boolean;
     already?: { purpose: string }[];
+    organizerStop?: boolean;
   } = {},
 ) {
   const booking =
@@ -36,7 +37,10 @@ function setup(
     communicationConsent: { findMany: jest.fn().mockResolvedValue(opts.already ?? []) },
     $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
   };
-  const consent = { record: jest.fn().mockResolvedValue(undefined) };
+  const consent = {
+    record: jest.fn().mockResolvedValue(undefined),
+    organizerStopStands: jest.fn().mockResolvedValue(opts.organizerStop ?? false),
+  };
   const sessions = { verify: jest.fn().mockResolvedValue('proof' in opts ? opts.proof : 'BOUND') };
   const anon = { isWellFormed: jest.fn().mockReturnValue(opts.wellFormed ?? true) };
   const service = new GuestCommunicationChoicesService(
@@ -137,6 +141,31 @@ describe('guest checkout email choices', () => {
     expect(result).toEqual({ recorded: ['FEEDBACK_REQUESTS'], notRecorded: ['ORGANIZER_UPDATES'] });
     expect(consent.record).toHaveBeenCalledTimes(1);
     expect(consent.record.mock.calls[0][1].purpose).toBe('FEEDBACK_REQUESTS');
+  });
+
+  it('does not override a standing organizer-news stop for this address (follow screen, unsubscribe)', async () => {
+    const { service, consent } = setup({ organizerStop: true });
+    const result = await service.record('bk_1', TOKEN, BOTH, CTX);
+    expect(consent.organizerStopStands).toHaveBeenCalledWith(
+      'Guest.Buyer@Example.test',
+      'org_1',
+      'ORGANIZER_UPDATES',
+    );
+    expect(result).toEqual({ recorded: ['FEEDBACK_REQUESTS'], notRecorded: ['ORGANIZER_UPDATES'] });
+    expect(consent.record).toHaveBeenCalledTimes(1);
+    expect(consent.record.mock.calls[0][1].purpose).toBe('FEEDBACK_REQUESTS');
+  });
+
+  it('records the organizer-news tick when there is no earlier stop', async () => {
+    const { service, consent } = setup({ organizerStop: false });
+    const result = await service.record('bk_1', TOKEN, BOTH, CTX);
+    expect(result.recorded).toEqual(['FEEDBACK_REQUESTS', 'ORGANIZER_UPDATES']);
+    expect(result.notRecorded).toEqual([]);
+    expect(consent.record.mock.calls[1][1]).toMatchObject({
+      purpose: 'ORGANIZER_UPDATES',
+      organizationId: 'org_1',
+      granted: true,
+    });
   });
 
   it('loses a race on one choice quietly (unique booking + purpose), and keeps the other', async () => {

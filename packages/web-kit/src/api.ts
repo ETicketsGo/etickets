@@ -1394,12 +1394,15 @@ export const api = {
         locale?: string;
       },
     ) =>
-      request<{ recorded: string[] }>(`/bookings/guest/${id}/communication-choices`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-        headers: { 'x-anon-session': anonSession },
-        auth: false,
-      }),
+      request<{ recorded: string[]; notRecorded?: string[] }>(
+        `/bookings/guest/${id}/communication-choices`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: { 'x-anon-session': anonSession },
+          auth: false,
+        },
+      ),
   },
 
   payments: {

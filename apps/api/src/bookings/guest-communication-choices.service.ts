@@ -143,9 +143,24 @@ export class GuestCommunicationChoicesService {
       and it stops at the first unsubscribe.
     */
     const paid = Number(booking.totalMinor) > 0;
+    /*
+      A stop stands (re-review of #791): if this address turned this organizer's news off on
+      its own (the follow screen, an unsubscribe link), a guest tick does not turn it back on.
+      Writing the tick would make it the newest row, and campaigns and the follow screen read
+      the newest row. Nothing is written, and the buyer is told the choice was not saved.
+    */
+    const stopped =
+      input.organizerUpdates === true &&
+      paid &&
+      (await this.consent.organizerStopStands(
+        booking.buyerEmail,
+        booking.organizationId,
+        ConsentPurpose.ORGANIZER_UPDATES,
+      ));
     const notRecorded: GuestChoicesResult['notRecorded'] = [];
-    if (input.organizerUpdates === true && !paid) notRecorded.push('ORGANIZER_UPDATES');
-    if (input.organizerUpdates === true && paid) {
+    if (input.organizerUpdates === true && (!paid || stopped))
+      notRecorded.push('ORGANIZER_UPDATES');
+    if (input.organizerUpdates === true && paid && !stopped) {
       wanted.push({
         purpose: ConsentPurpose.ORGANIZER_UPDATES,
         organizationId: booking.organizationId,

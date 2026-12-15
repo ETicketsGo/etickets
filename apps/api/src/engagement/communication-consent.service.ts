@@ -375,6 +375,24 @@ export class CommunicationConsentService {
     ) as Record<OrganizerPurpose, CurrentConsent>;
   }
 
+  /**
+   * Whether this address has a standing stop on one organizer's purpose: the newest decision
+   * NOT made by a guest-checkout tick is a withdrawal (the follow screen, an unsubscribe link,
+   * one-click). A guest tick must not override it -- anyone who knows the address could make
+   * one -- so the guest-checkout path checks this and records nothing while it is true. Only
+   * the person's own signed-in choice lifts the stop.
+   */
+  async organizerStopStands(
+    email: string,
+    organizationId: string,
+    purpose: OrganizerPurpose,
+  ): Promise<boolean> {
+    const rows = await this.scopedRows({ userId: null, email }, organizationId);
+    const own = rows.filter((r) => r.source !== GUEST_CHECKOUT_SOURCE);
+    const state = currentConsent(own, purpose, organizationId);
+    return state.decidedAt !== null && !state.granted;
+  }
+
   /** Platform marketing email, read from its own store. */
   async platformMarketingEmail(subject: ConsentSubject): Promise<CurrentConsent> {
     const [state] = await this.marketing.stateFor(

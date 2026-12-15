@@ -89,6 +89,11 @@ the only marketing a guest can choose is the selling organizer's campaign email.
 - A guest choice never lifts a suppression: an earlier unsubscribe or complaint stays in force.
 - Organizer news is recorded only on a PAID booking. A free booking costs nothing, so it would let
   anybody sign a stranger up; the storefront does not offer that box on a free event.
+- The same stop rule holds for organizer news: if the address turned that organizer's news off
+  on its own (the follow screen, an unsubscribe link), a guest tick is not recorded, so campaigns
+  and the follow screen stay off. Only the person's own signed-in choice turns it back on.
+- When the organizer-news tick is not saved (nothing was paid, for example a full-discount code,
+  or a stop stands), the confirmation page says so in one line; tickets are not affected.
 - The "How was it?" tick counts only for the event it was ticked on. A stop (the unsubscribe
   link, one-click, or the account setting) stands over every guest tick, before or after it;
   only the person's own signed-in setting turns these emails back on. Guest ticks never decide
