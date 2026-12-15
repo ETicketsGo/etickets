@@ -223,6 +223,8 @@ describe('EventsService.remove', () => {
         data: expect.objectContaining({
           status: 'ARCHIVED',
           archiveReason: 'Cancelled, all refunded',
+          // Cancelled before the date was recorded: it gets one, which keeps it out of payouts.
+          cancelledAt: expect.any(Date),
         }),
       });
       expect(tx.event.deleteMany).not.toHaveBeenCalled();
@@ -248,18 +250,17 @@ describe('EventsService.remove', () => {
       expect(tx.event.update).not.toHaveBeenCalled();
     });
 
-    // Review of #793: ARCHIVED counts as finished for payouts, so anything kept would become
-    // the organizer's payout for a show that never ran.
-    it('is refused while a payment is not fully refunded (a kept cancellation fee)', async () => {
+    // Review of #793: a captured payment never refunded is still owed to the buyer.
+    it('is refused while a captured payment was not refunded', async () => {
       const { service, prisma, tx } = setup({ bookings: 0, settlements: 1, payments: 1 });
       prisma.event.findUnique.mockResolvedValue(CANCELLED);
       await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
-        details: { archiveBlockers: [expect.stringMatching(/kept fee counts\): 1$/)] },
+        details: { archiveBlockers: ['Payments not refunded: 1'] },
       });
       expect(prisma.payment.count).toHaveBeenCalledWith({
         where: {
           booking: { eventId: 'ev1' },
-          status: { in: ['PROCESSING', 'AUTHORIZED', 'SUCCEEDED', 'PARTIALLY_REFUNDED'] },
+          status: { in: ['PROCESSING', 'AUTHORIZED', 'SUCCEEDED'] },
         },
       });
       expect(tx.event.update).not.toHaveBeenCalled();
@@ -281,7 +282,7 @@ describe('EventsService.remove', () => {
       prisma.payment.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
       await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
         code: 'CONFLICT',
-        message: expect.stringMatching(/Payments not fully refunded/),
+        message: expect.stringMatching(/Payments not refunded: 1/),
       });
       expect(tx.$queryRawUnsafe).toHaveBeenCalled();
       expect(tx.event.update).not.toHaveBeenCalled();

@@ -2472,6 +2472,14 @@ export class EventsService {
             archivedByUserId: user.id,
             archiveReason: why,
             needsReviewOnResume: false,
+            /*
+              A cancelled event keeps a cancellation date once archived: it is what keeps its
+              money out of payouts (payableEventFilter), and an event cancelled before the
+              date was recorded gets the archive time.
+            */
+            ...(event.status === EventStatus.CANCELLED
+              ? { cancelledAt: fresh.cancelledAt ?? archivedAt }
+              : {}),
           },
         });
       });
@@ -2517,19 +2525,27 @@ export class EventsService {
   private async lockEventRow(
     tx: Prisma.TransactionClient,
     id: string,
-  ): Promise<{ id: string; status: string; publishedAt: Date | null } | null> {
-    const rows = await tx.$queryRaw<{ id: string; status: string; publishedAt: Date | null }[]>`
-      SELECT id, status::text AS status, "publishedAt" FROM "Event" WHERE id = ${id} FOR UPDATE`;
+  ): Promise<{
+    id: string;
+    status: string;
+    publishedAt: Date | null;
+    cancelledAt?: Date | null;
+  } | null> {
+    const rows = await tx.$queryRaw<
+      { id: string; status: string; publishedAt: Date | null; cancelledAt: Date | null }[]
+    >`
+      SELECT id, status::text AS status, "publishedAt", "cancelledAt"
+      FROM "Event" WHERE id = ${id} FOR UPDATE`;
     return rows[0] ?? null;
   }
 
   /**
    * Archive a cancelled event that has bookings, once no money is left with anyone.
    *
-   * ARCHIVED counts as finished for payouts (payableEventFilter), so whatever a booking kept
-   * would become the organizer's payout for a show that never ran. The rule is therefore that
-   * everything went back: no booking holding money, no payment captured and not fully
-   * refunded (a kept cancellation fee counts), no door cash unreturned, nothing in flight.
+   * Nothing may still be owed to a buyer: no booking holding money, no payment captured and
+   * not refunded, no door cash unreturned, nothing in flight. Whatever was kept by policy (a
+   * buyer's own cancellation fee) stays out of payouts after archiving because the event keeps
+   * its cancellation date (payableEventFilter excludes cancelledAt), exactly as while CANCELLED.
    * A cancelled event with nothing behind it at all is still deleted or archived as before.
    */
   private async archiveCancelled(
@@ -2564,7 +2580,7 @@ export class EventsService {
       db.payment.count({
         where: {
           booking: { eventId: id },
-          status: { in: ['PROCESSING', 'AUTHORIZED', 'SUCCEEDED', 'PARTIALLY_REFUNDED'] },
+          status: { in: ['PROCESSING', 'AUTHORIZED', 'SUCCEEDED'] },
         },
       }),
       db.booking.count({
@@ -2573,7 +2589,7 @@ export class EventsService {
     ]);
     const left: string[] = [];
     if (holding > 0) left.push(`Bookings not fully refunded: ${holding}`);
-    if (kept > 0) left.push(`Payments not fully refunded (a kept fee counts): ${kept}`);
+    if (kept > 0) left.push(`Payments not refunded: ${kept}`);
     if (cash > 0) left.push(`Door cash not marked as returned: ${cash}`);
     // The in-flight counts the test-event archive uses. Without raw SQL it refuses, never skips.
     const raw = db as unknown as Partial<Pick<Prisma.TransactionClient, '$queryRawUnsafe'>>;

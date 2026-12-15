@@ -585,6 +585,8 @@ export class PayoutsService {
   private finishedEventFilter(until: Date): Prisma.EventWhereInput {
     return {
       status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
+      // A cancelled event stays unpayable once archived: see payableEventFilter.
+      cancelledAt: null,
       sessions: { none: { endsAt: { gt: until } } },
     };
   }
@@ -593,6 +595,12 @@ export class PayoutsService {
     const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
     return {
       status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
+      /*
+        A CANCELLED event that was later archived is still a show that never ran: its money is
+        owed back, never paid out. Archiving records cancelledAt (when an old cancellation had
+        none), so this one clause keeps it out of totals, allocations and the held list alike.
+      */
+      cancelledAt: null,
       /*
         No session ending after the cutoff: the run is over AND the hold has expired. Written
         as `none` rather than comparing a stored "last session" so an added date extends the
@@ -1389,7 +1397,7 @@ export class PayoutsService {
       // not going ahead: a cancelled show owes refunds, not a payout, and listing it as
       // "held" would promise money that is never coming.
       NOT: { event: this.payableEventFilter(until, holdDays) },
-      event: { status: { not: EventStatus.CANCELLED } },
+      event: { status: { not: EventStatus.CANCELLED }, cancelledAt: null },
       /*
         Not a booking whose revenue a standing payout already carries. An event can become
         "not yet payable" again after it was paid - a session added, or an early release taken
