@@ -548,7 +548,10 @@ export function SeatSelectionPage() {
       if (guest.asGuest) {
         const buyer = guest.validate();
         if (!buyer) throw new Error('details');
-        return startGuestBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
+        return startGuestBooking(
+          { ...order, buyerName: buyer.name, buyerEmail: buyer.email },
+          guest.choices(),
+        );
       }
       const me = await api.me();
       /*
@@ -620,7 +623,7 @@ export function SeatSelectionPage() {
     total: it is lower than the checkout will charge. The seats' all-in prices are summed
     instead - each the one-ticket checkout total, which a bigger order never exceeds (#785). If
     any seat has no all-in price (the API failed closed) there is no honest total yet: null,
-    and the pay bar shows the seats' price "+ fees" until the quote arrives.
+    and the pay bar shows no figure ("-") until the quote arrives.
   */
   const preQuoteTotal = preQuoteTotalMinor({
     mode: layout?.priceDisplayMode,
@@ -637,12 +640,25 @@ export function SeatSelectionPage() {
     ? preQuoteTotal
     : (preQuoteTotal ?? total);
   const payableMinor = quote?.totalMinor ?? fallbackTotal;
-  /** A face price as the map draws it: all-in, or - with no all-in figure - "$25.00 + fees". */
+  /**
+   * A face price as the map draws it: all-in, or - with no all-in figure - no number at all
+   * ("Price shown at checkout"; #785 phase 2 ruled out "$25.00 + fees").
+   */
   const seatPrice = (minor: number, source: Parameters<typeof seatMapPriceMinor>[1]) => {
     const shown = seatMapPriceMinor(minor, source);
-    return shown === null
-      ? sf('event.plusFees', { price: money(minor, currency) })
-      : money(shown, currency);
+    return shown === null ? sf('event.priceAtCheckout') : money(shown, currency);
+  };
+  /*
+    A basket line's amount. Under a quote it is the face price x seats: the itemised breakdown
+    under the quoted total. Before the quote (or if it fails) a US show has no quoted total to
+    sit under, so the line is the seats' all-in price - or, with none, no number ("-").
+  */
+  const basketLine = (faceMinor: number, count: number) => {
+    if (quote || !isAllInDisplay(layout?.priceDisplayMode)) {
+      return money(faceMinor * count, currency, undefined, basketDigits);
+    }
+    const allInEach = seatMapPriceMinor(faceMinor, layout);
+    return allInEach === null ? '-' : money(allInEach * count, currency, undefined, basketDigits);
   };
   /*
     One decision about decimals for the basket, the breakdown and the pay bar, so the seats'
@@ -1001,12 +1017,7 @@ export function SeatSelectionPage() {
                         ) : null}
                       </div>
                       <span className="whitespace-nowrap text-brand-ui tabular-nums text-brand-ink">
-                        {money(
-                          (cat?.priceMinor ?? 0) * unit.count,
-                          currency,
-                          undefined,
-                          basketDigits,
-                        )}
+                        {basketLine(cat?.priceMinor ?? 0, unit.count)}
                       </span>
                     </li>
                   ));
@@ -1030,12 +1041,7 @@ export function SeatSelectionPage() {
                         </p>
                       </div>
                       <span className="whitespace-nowrap text-brand-ui tabular-nums text-brand-ink">
-                        {money(
-                          (cat?.priceMinor ?? 0) * (entry.seatIds.length - unitSeats),
-                          currency,
-                          undefined,
-                          basketDigits,
-                        )}
+                        {basketLine(cat?.priceMinor ?? 0, entry.seatIds.length - unitSeats)}
                       </span>
                     </li>,
                     ...unitLines,
@@ -1159,7 +1165,11 @@ export function SeatSelectionPage() {
             */}
             {(guest.asGuest || guest.needsContact) && selected.length > 0 && (
               <div className="mt-5">
-                <GuestBuyerFields state={guest} variant={guest.asGuest ? 'guest' : 'account'} />
+                <GuestBuyerFields
+                  state={guest}
+                  variant={guest.asGuest ? 'guest' : 'account'}
+                  organizerName={summary?.organizer?.name}
+                />
               </div>
             )}
 
@@ -1198,9 +1208,8 @@ export function SeatSelectionPage() {
           count={selected.length}
           seats={selectedLabels.join(', ')}
           amount={
-            payableMinor === null
-              ? sf('event.plusFees', { price: money(total, currency, undefined, basketDigits) })
-              : money(payableMinor, currency, undefined, basketDigits)
+            // No honest figure yet (a US seat with no all-in price): no number until the quote.
+            payableMinor === null ? '-' : money(payableMinor, currency, undefined, basketDigits)
           }
           pending={book.isPending}
           disabled={payDisabled}

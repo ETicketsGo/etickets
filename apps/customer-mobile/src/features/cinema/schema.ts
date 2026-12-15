@@ -53,12 +53,22 @@ export const seatCategorySchema = z.object({
   priceMinor: z.number().int(),
 });
 
+/**
+ * All-in price display (#785): in an all-in market (the US) the map's prices are shown from this
+ * table, keyed by the face priceMinor as a string. Optional: an older API did not send either.
+ */
+const seatLayoutPriceFields = {
+  priceDisplayMode: z.string().nullish(),
+  allInPriceMinorByPrice: z.record(z.string(), z.number()).nullish(),
+};
+
 /** Seats to pick from: a whole cinema, or one block of a large venue. */
 export const seatMapSchema = z.object({
   view: z.literal('seats'),
   sessionId: z.string(),
   categories: z.array(seatCategorySchema),
   sections: z.array(seatSectionSchema),
+  ...seatLayoutPriceFields,
   /**
    * What the audience faces: a cinema SCREEN, a stage (STAGE_END, STAGE_THRUST, ...), a
    * FIELD. Optional and a plain string, so an older API or a new kind cannot fail the
@@ -101,6 +111,7 @@ export const venueOverviewSchema = z.object({
   sessionId: z.string(),
   categories: z.array(seatCategorySchema),
   sections: z.array(venueSectionSummarySchema),
+  ...seatLayoutPriceFields,
 });
 
 /**

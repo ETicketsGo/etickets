@@ -6864,9 +6864,22 @@ model CommunicationConsent {
   policyVersion  String?
   ipAddress      String?
   userAgent      String?
+  /// The booking the choice was made on (guest checkout). A plain column, not a foreign key:
+  /// evidence, like `organizationId`.
+  bookingId      String?
+  /// The version of the words shown, e.g. `guest-checkout/v1` (see shared-types
+  /// `GUEST_CHOICES_VERSION`). Null for choices made before versions were recorded.
+  wordingVersion String?
+  /// The exact sentence shown next to the box, in the language it was shown in.
+  wordingText    String?
+  /// The language the words were shown in (`en`, `fr-CA`).
+  locale         String?
   createdAt      DateTime @default(now())
 
   @@index([subjectHash, purpose, organizationId, createdAt])
+  /// One guest-checkout choice per booking and purpose. Rows with no booking are not affected
+  /// (Postgres treats NULLs as distinct).
+  @@unique([bookingId, purpose])
   @@index([userId, purpose, organizationId, createdAt])
   @@index([organizationId, purpose, createdAt])
 }
@@ -7364,8 +7377,12 @@ model CancellationProcessingCost {
 /// shows. `answeredAt` marks the one-time link as used. Deleted with the account.
 model EventFeedbackRequest {
   id            String    @id @default(cuid())
-  userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The account asked. Null for a GUEST who opted in at checkout (then `bookingId` is set).
+  userId        String?
+  user          User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Guests only: the booking the request was sent for. One request per guest booking, and the
+  /// sweep picks one booking per address and event, so a guest is asked once per event.
+  bookingId     String?   @unique
   eventId       String
   event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
   /// When the email was queued. Null for a skipped row.
@@ -7380,6 +7397,10 @@ model EventFeedbackRequest {
   lastError     String?
   /// When the one-time link was used to rate. A second use is refused.
   answeredAt    DateTime?
+  /// Guests only: their 1-5 answer and optional comment. An account's answer is a `Review`;
+  /// a guest has no account to put a public review under, so it is kept here, unpublished.
+  guestRating   Int?
+  guestComment  String?
   createdAt     DateTime  @default(now())
 
   @@unique([userId, eventId])

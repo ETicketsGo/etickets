@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
 import { Chip, ListRow, Text } from '@/ui';
-import { formatMoney } from '@/services/locale';
+import { categoryPriceLabel } from './seat-legend';
 import { SEAT_STATE_LABEL } from './seat-colors';
 import { isSelectable, seatName, seatVisualState, type Seat, type SeatMap } from './schema';
 
@@ -91,7 +91,7 @@ export function SeatListView({
                       label={`Seat ${name}`}
                       value={
                         selectable
-                          ? `${category?.name ?? ''} - ${formatMoney(category?.priceMinor ?? 0, currency)}${
+                          ? `${category?.name ?? ''} - ${categoryPriceLabel(category?.priceMinor ?? 0, currency, map)}${
                               isSelected ? ', selected' : ''
                             }`
                           : SEAT_STATE_LABEL[state]

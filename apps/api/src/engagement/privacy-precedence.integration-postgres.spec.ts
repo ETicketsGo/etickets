@@ -15,6 +15,7 @@ import { CampaignDispatchService } from '../campaigns/campaign-dispatch.service'
 import { classifiedAudienceSql } from '../campaigns/campaign-audience';
 import { CommunicationConsentService } from './communication-consent.service';
 import { OrganizerFollowService } from './organizer-follow.service';
+import { GUEST_CHECKOUT_SOURCE } from './consent-purpose';
 import { UnsubscribeService } from './unsubscribe.service';
 import { signUnsubscribeToken, unsubscribeKey } from './unsubscribe-token';
 
@@ -507,4 +508,43 @@ describe('integration-real-postgres: unsubscribe, complaint and bounce precedenc
     });
     expect(seen[seen.length - 1].org).toBe(1);
   });
+
+  maybe(
+    'organizer news: a stop from the follow screen stands against a guest-checkout tick; no stop means the tick may record',
+    async () => {
+      const orgA = await makeOrg('gs-a');
+      const u = await follower('guest-stop', [orgA]);
+      // The switch writes a row only when it changes, and news is off by default: turn it on,
+      // then off, as the person on the follow screen would.
+      await allowOrganizer(u, orgA);
+      expect(await consent.organizerStopStands(u.email, orgA, 'ORGANIZER_UPDATES')).toBe(false);
+      await follows.setPreferences(u, orgA, { emailUpdates: false }, ctx);
+      expect(await consent.organizerStopStands(u.email, orgA, 'ORGANIZER_UPDATES')).toBe(true);
+
+      // Even a guest-checkout grant that is already on file (newer than the stop) does not
+      // count: only the person's own decisions are read for the stop.
+      await consent.record(
+        { userId: null, email: u.email },
+        { purpose: 'ORGANIZER_UPDATES', organizationId: orgA, granted: true },
+        { ...ctx, source: GUEST_CHECKOUT_SOURCE, liftSuppression: false },
+      );
+      expect(
+        await consent.organizerStopStands(u.email.toUpperCase(), orgA, 'ORGANIZER_UPDATES'),
+      ).toBe(true);
+
+      // The person's own signed-in choice lifts it. (Recorded directly: the follow screen
+      // would see the injected guest row above as "on" and write nothing; since this change
+      // no guest row can be written after a stop, so that state only exists in this test.)
+      await consent.record(
+        { userId: u.id, email: u.email },
+        { purpose: 'ORGANIZER_UPDATES', organizationId: orgA, granted: true },
+        { ...ctx, source: 'follow-screen' },
+      );
+      expect(await consent.organizerStopStands(u.email, orgA, 'ORGANIZER_UPDATES')).toBe(false);
+
+      // An address with no decision of its own has no stop: the guest tick may be recorded.
+      const fresh = await makeUser('guest-nostop');
+      expect(await consent.organizerStopStands(fresh.email, orgA, 'ORGANIZER_UPDATES')).toBe(false);
+    },
+  );
 });

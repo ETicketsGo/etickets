@@ -15,7 +15,7 @@ import {
   type PublicMovieCard,
   whenAlreadyFailed,
   listingIncludesFees,
-  listingNeedsPlusFees,
+  listingPriceWithheld,
 } from '@eticketsgo/web-kit';
 import { Link } from '@/i18n/navigation';
 import { ContentLabelBadge } from '../content-label-badge';
@@ -101,7 +101,7 @@ export function isTodayAt(iso: string | null, timeZone?: string | null): boolean
 }
 
 /**
- * "From Rs 999", "Free", or nothing.
+ * "From Rs 999", "Free", "See prices" (a US event with no honest all-in figure), or nothing.
  *
  * Nothing when the API has no price: "From -" reads as a page that failed to load. Always the
  * event's own currency; a group never mixes currencies, and its heading names the one it is in.
@@ -112,17 +112,33 @@ export function FromPrice({
 }: {
   event: Pick<
     PublicEventCard,
-    'fromPriceMinor' | 'currency' | 'priceDisplayMode' | 'fromPriceIncludesFees'
+    | 'fromPriceMinor'
+    | 'currency'
+    | 'priceDisplayMode'
+    | 'fromPriceIncludesFees'
+    | 'fromPriceWithheld'
   >;
   size?: 'ui' | 'figure';
 }) {
   const t = useTranslations('common.state');
   const { money } = useFormat();
-  if (event.fromPriceMinor == null) return null;
   const amount =
     size === 'figure'
       ? 'text-brand-figure-sm text-brand-ink'
       : 'text-brand-ui font-semibold text-brand-ink';
+  /*
+    A US card with no honest all-in figure shows no number at all (#785 phase 2): never the
+    ticket price alone, and never "$X + fees". The event stays bookable; its page and the
+    checkout show the total.
+  */
+  if (listingPriceWithheld(event)) {
+    return (
+      <span data-testid="price-withheld" className="text-brand-meta text-brand-ink-2">
+        {t('seePrices')}
+      </span>
+    );
+  }
+  if (event.fromPriceMinor == null) return null;
   if (event.fromPriceMinor === 0) return <span className={amount}>{t('free')}</span>;
   return (
     <span className="text-brand-meta text-brand-ink-3">
@@ -132,13 +148,10 @@ export function FromPrice({
       </span>
       {/*
         A US card's price is already the total with every mandatory fee in it (the API worked
-        it out, #785); the words say so. If the API could only give the ticket price, the card
-        says "+ fees" instead of passing it off as the total. An Indian card is unchanged.
+        it out, #785); the words say so. An Indian card is unchanged.
       */}
       {listingIncludesFees(event) ? (
         <span data-testid="price-incl-fees"> {t('inclFees')}</span>
-      ) : listingNeedsPlusFees(event) ? (
-        <span data-testid="price-plus-fees"> {t('plusFees')}</span>
       ) : null}
     </span>
   );
@@ -155,7 +168,11 @@ export function PriceOrState({
 }: {
   event: Pick<
     PublicEventCard,
-    'fromPriceMinor' | 'currency' | 'priceDisplayMode' | 'fromPriceIncludesFees'
+    | 'fromPriceMinor'
+    | 'currency'
+    | 'priceDisplayMode'
+    | 'fromPriceIncludesFees'
+    | 'fromPriceWithheld'
   >;
   state?: Buyability;
 }) {

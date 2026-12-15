@@ -9,6 +9,7 @@ import { useOnline } from '@/hooks/use-online';
 import { useNow } from '@/hooks/use-now';
 import { Card, StageBand, StageTag, Text, haptics } from '@/ui';
 import { formatMoney, formatShortTime } from '@/services/locale';
+import { isAllIn, listingPriceText } from '@/features/pricing/price-display';
 import { useMovie, useMovieShows } from '@/features/cinema/movie-api';
 import { ContentLabelPill } from '@/features/events/content-label';
 import { EventArtworkFallback } from '@/features/events/event-artwork';
@@ -277,8 +278,13 @@ function ShowtimeButton({ show, onPress }: { show: PublicShow; onPress: () => vo
   // Only shown when the SERVER says LIMITED. Nothing here infers urgency.
   const limited = show.availability === 'LIMITED';
   const time = formatShortTime(show.startsAt, show.cinema?.timezone ?? undefined);
-  const price =
-    show.fromPriceMinor != null ? formatMoney(show.fromPriceMinor, show.currency) : null;
+  // All-in markets (#785) get "From $X incl. fees", "Free" or "See prices"; others as before.
+  const fmt = (m: number) => formatMoney(m, show.currency);
+  const price = isAllIn(show.priceDisplayMode)
+    ? listingPriceText(show, fmt)
+    : show.fromPriceMinor != null
+      ? fmt(show.fromPriceMinor)
+      : null;
 
   return (
     <Pressable
@@ -288,7 +294,11 @@ function ShowtimeButton({ show, onPress }: { show: PublicShow; onPress: () => vo
         time,
         show.screen?.name,
         show.format,
-        price ? `from ${price}` : null,
+        price
+          ? price.startsWith('From ') || price === 'Free' || price === 'See prices'
+            ? price
+            : `from ${price}`
+          : null,
         soldOut ? 'sold out' : limited ? 'filling fast' : 'available',
       ]
         .filter(Boolean)

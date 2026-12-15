@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { NotificationType } from '@eticketsgo/shared-types';
 import { DEFAULT_LOCALE, isLocale } from '@eticketsgo/i18n';
@@ -30,10 +31,24 @@ export interface FeedbackSweepSummary {
   failed: number;
 }
 
-interface Candidate {
+/** An account to ask about one event. */
+interface AccountCandidate {
+  kind: 'account';
   userId: string;
   eventId: string;
 }
+
+/** A guest booking whose buyer may be asked (only if they opted in at checkout). */
+interface GuestCandidate {
+  kind: 'guest';
+  bookingId: string;
+  eventId: string;
+}
+
+type Candidate = AccountCandidate | GuestCandidate;
+
+/** Booking statuses that still hold tickets for the event. */
+const LIVE = Prisma.sql`('CONFIRMED', 'PARTIALLY_REFUNDED')`;
 
 /**
  * How many times one person's request may fail before the sweep gives up on it. Each failure is
@@ -49,10 +64,17 @@ export const FEEDBACK_REQUEST_MAX_ATTEMPTS = 3;
  * An ACTIVE account holding a live booking (CONFIRMED or PARTIALLY_REFUNDED) for an event that
  * is COMPLETED (its last session has ended, so not cancelled or archived) and is not a test
  * event, whose last non-cancelled session ended between `FEEDBACK_REQUEST_MAX_AGE_HOURS` and
- * `FEEDBACK_REQUEST_DELAY_HOURS` ago. Guests (no account) are not asked in phase 1.
+ * `FEEDBACK_REQUEST_DELAY_HOURS` ago.
  *
- * Then, per person: not if they said no to feedback emails, not if they unsubscribed from all
- * ETicketsGo email, not if they already rated it (see `feedbackSkipReason`).
+ * A GUEST (no account) is asked only if they ticked "Email me once after the event" at checkout on
+ * a booking of THIS event, and no stop (unsubscribe link, one-click, account settings) stands on
+ * the address (`guestFeedbackDecision`: no row means no; a tick never undoes a stop). One request
+ * per address and event, on their earliest live booking; an address that also holds the event
+ * through an ACTIVE account is asked as that account instead, never twice.
+ *
+ * Then, per person: not if they said no to feedback emails (or, for a guest, never said yes),
+ * not if they unsubscribed from all ETicketsGo email, not if the address is suppressed for
+ * optional mail (a bounce, a complaint), not if they already rated it (`feedbackSkipReason`).
  *
  * ── WHY IT CANNOT SEND TWICE ───────────────────────────────────────────────────────
  * The `EventFeedbackRequest` row (unique per person and event) and the queued notification are
@@ -76,10 +98,31 @@ export class FeedbackRequestService {
     @Optional() private readonly config?: ConfigService,
   ) {}
 
-  /** The people due a request right now, oldest event ending first. Read only. */
+  /**
+   * The people due a request right now, accounts and opted-in-looking guests together, fewest
+   * failed attempts first, then oldest event ending first. Read only.
+   */
   async dueCandidates(now: Date, limit: number): Promise<Candidate[]> {
     const { from, to } = feedbackWindow(now, feedbackTiming(this.config));
-    const rows = await this.prisma.$queryRaw<Candidate[]>`
+    const [accounts, guests] = await Promise.all([
+      this.dueAccounts(from, to, limit),
+      this.dueGuests(from, to, limit),
+    ]);
+    return [...accounts, ...guests]
+      .sort(
+        (a, b) =>
+          a.attempts - b.attempts ||
+          a.lastEnd.getTime() - b.lastEnd.getTime() ||
+          a.key.localeCompare(b.key),
+      )
+      .slice(0, limit)
+      .map((r) => r.candidate);
+  }
+
+  private async dueAccounts(from: Date, to: Date, limit: number) {
+    const rows = await this.prisma.$queryRaw<
+      { userId: string; eventId: string; lastEnd: Date; attempts: number }[]
+    >`
       WITH due AS (
         SELECT e."id" AS "eventId", MAX(s."endsAt") AS "lastEnd"
         FROM "Event" e
@@ -104,7 +147,73 @@ export class FeedbackRequestService {
       ORDER BY COALESCE(r."attempts", 0) ASC, d."lastEnd" ASC, b."eventId" ASC, b."userId" ASC
       LIMIT ${limit}
     `;
-    return rows.map((r) => ({ userId: r.userId, eventId: r.eventId }));
+    return rows
+      .filter((r) => r.userId)
+      .map((r) => ({
+        candidate: { kind: 'account' as const, userId: r.userId, eventId: r.eventId },
+        attempts: Number(r.attempts ?? 0),
+        lastEnd: new Date(r.lastEnd ?? 0),
+        key: `${r.eventId}:${r.userId}`,
+      }));
+  }
+
+  /**
+   * Guest bookings on finished events: one per address and event (the earliest live booking),
+   * skipping an address already asked through another booking of the same event and an address
+   * an ACTIVE account holds the event with (that account is asked). Consent is checked per
+   * candidate in `handleGuest`, where the keyed hash is available.
+   */
+  private async dueGuests(from: Date, to: Date, limit: number) {
+    const rows = await this.prisma.$queryRaw<
+      { bookingId: string; eventId: string; lastEnd: Date; attempts: number }[]
+    >`
+      WITH due AS (
+        SELECT e."id" AS "eventId", MAX(s."endsAt") AS "lastEnd"
+        FROM "Event" e
+        JOIN "EventSession" s ON s."eventId" = e."id" AND s."status" <> 'CANCELLED'
+        WHERE e."status" = 'COMPLETED'
+          AND e."testMarkedAt" IS NULL
+        GROUP BY e."id"
+        HAVING MAX(s."endsAt") >= ${from} AND MAX(s."endsAt") <= ${to}
+      ),
+      guest AS (
+        SELECT DISTINCT ON (lower(btrim(b."buyerEmail")), b."eventId")
+               b."id" AS "bookingId", b."eventId" AS "eventId",
+               lower(btrim(b."buyerEmail")) AS email, d."lastEnd" AS "lastEnd"
+        FROM due d
+        JOIN "Booking" b ON b."eventId" = d."eventId"
+        WHERE b."userId" IS NULL
+          AND b."status" IN ${LIVE}
+          AND position('@' in b."buyerEmail") > 1
+        ORDER BY lower(btrim(b."buyerEmail")), b."eventId", b."createdAt" ASC, b."id" ASC
+      )
+      SELECT g."bookingId", g."eventId", g."lastEnd", COALESCE(r."attempts", 0) AS "attempts"
+      FROM guest g
+      LEFT JOIN "EventFeedbackRequest" r ON r."bookingId" = g."bookingId"
+      WHERE (r."id" IS NULL OR (r."sentAt" IS NULL AND r."skippedReason" IS NULL))
+        AND NOT EXISTS (
+          SELECT 1 FROM "EventFeedbackRequest" r2
+          JOIN "Booking" b2 ON b2."id" = r2."bookingId"
+          WHERE b2."eventId" = g."eventId" AND r2."bookingId" <> g."bookingId"
+            AND lower(btrim(b2."buyerEmail")) = g.email
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "Booking" b3
+          JOIN "User" u3 ON u3."id" = b3."userId"
+          WHERE b3."eventId" = g."eventId" AND b3."status" IN ${LIVE}
+            AND u3."status" = 'ACTIVE' AND lower(btrim(u3."email")) = g.email
+        )
+      ORDER BY COALESCE(r."attempts", 0) ASC, g."lastEnd" ASC, g."eventId" ASC, g."bookingId" ASC
+      LIMIT ${limit}
+    `;
+    return rows
+      .filter((r) => r.bookingId)
+      .map((r) => ({
+        candidate: { kind: 'guest' as const, bookingId: r.bookingId, eventId: r.eventId },
+        attempts: Number(r.attempts ?? 0),
+        lastEnd: new Date(r.lastEnd ?? 0),
+        key: `${r.eventId}:${r.bookingId}`,
+      }));
   }
 
   /** One sweep. Does nothing at all unless FEEDBACK_REQUESTS_ENABLED is "true". */
@@ -141,6 +250,15 @@ export class FeedbackRequestService {
   }
 
   private async handle(candidate: Candidate, now: Date): Promise<'sent' | 'skipped' | 'duplicate'> {
+    return candidate.kind === 'guest'
+      ? this.handleGuest(candidate, now)
+      : this.handleAccount(candidate, now);
+  }
+
+  private async handleAccount(
+    candidate: AccountCandidate,
+    now: Date,
+  ): Promise<'sent' | 'skipped' | 'duplicate'> {
     const [user, event] = await Promise.all([
       this.prisma.user.findUnique({
         where: { id: candidate.userId },
@@ -160,18 +278,20 @@ export class FeedbackRequestService {
 
     const email = user.email?.trim() ?? '';
     const subject = { userId: user.id, email };
-    const [preference, unsubscribedFromAll, reviewed] = email
+    const [preference, unsubscribedFromAll, suppressed, reviewed] = email
       ? await Promise.all([
           this.consent.feedbackRequests(subject),
           this.consent.globalMarketingUnsubscribed(email),
+          this.consent.optionalEmailSuppressed(email),
           this.alreadyReviewed(user.id, event.id, event.movieId),
         ])
-      : [{ granted: false }, false, false];
+      : [{ granted: false }, false, false, false];
 
     const reason = feedbackSkipReason({
       hasEmail: email.includes('@'),
       feedbackRequestsAllowed: preference.granted,
       unsubscribedFromAll,
+      suppressed,
       alreadyReviewed: reviewed,
     });
     if (reason) {
@@ -232,15 +352,123 @@ export class FeedbackRequestService {
     });
   }
 
+  /**
+   * One guest booking. Asked only with a granted FEEDBACK_REQUESTS choice for the address (from
+   * guest checkout) that was not withdrawn since; otherwise a NOT_OPTED_IN row closes it.
+   */
+  private async handleGuest(
+    candidate: GuestCandidate,
+    now: Date,
+  ): Promise<'sent' | 'skipped' | 'duplicate'> {
+    const booking = await this.prisma.booking.findFirst({
+      where: { id: candidate.bookingId, userId: null },
+      select: {
+        id: true,
+        buyerEmail: true,
+        event: {
+          select: { id: true, title: true, organization: { select: { name: true } } },
+        },
+      },
+    });
+    if (!booking || !booking.event) return 'duplicate';
+    const email = booking.buyerEmail?.trim().toLowerCase() ?? '';
+    const hasEmail = email.includes('@');
+    const [decision, unsubscribedFromAll, suppressed] = hasEmail
+      ? await Promise.all([
+          this.consent.guestFeedbackForEvent(email, candidate.eventId),
+          this.consent.globalMarketingUnsubscribed(email),
+          this.consent.optionalEmailSuppressed(email),
+        ])
+      : [{ allowed: false as const, reason: 'NOT_OPTED_IN' as const }, false, false];
+
+    const reason = feedbackSkipReason({
+      hasEmail,
+      feedbackRequestsAllowed: decision.allowed,
+      guestNeverOptedIn: !decision.allowed && decision.reason === 'NOT_OPTED_IN',
+      unsubscribedFromAll,
+      suppressed,
+      // A guest has no public review to have written; the one-time link is the only way in.
+      alreadyReviewed: false,
+    });
+    if (reason) {
+      const wrote = await this.recordSkip(candidate, reason);
+      return wrote ? 'skipped' : 'duplicate';
+    }
+
+    // The language they chose the box in, so the email and the page match what they saw.
+    const choiceLocale = await this.consent.guestChoiceLocale(email);
+    const locale = choiceLocale && isLocale(choiceLocale) ? choiceLocale : DEFAULT_LOCALE;
+    const requestId = randomUUID();
+
+    return this.prisma.$transaction(async (tx) => {
+      const open = await tx.eventFeedbackRequest.findUnique({
+        where: { bookingId: booking.id },
+        select: { id: true },
+      });
+      let id: string = requestId;
+      if (open) {
+        const claimed = await tx.eventFeedbackRequest.updateMany({
+          where: { id: open.id, sentAt: null, skippedReason: null },
+          data: { sentAt: now },
+        });
+        if (claimed.count === 0) return 'duplicate' as const;
+        id = open.id;
+      } else {
+        const created = await tx.eventFeedbackRequest.createMany({
+          data: [
+            {
+              id: requestId,
+              userId: null,
+              bookingId: booking.id,
+              eventId: candidate.eventId,
+              sentAt: now,
+            },
+          ],
+          skipDuplicates: true,
+        });
+        if (created.count === 0) return 'duplicate' as const;
+      }
+      const payload = this.payloadFor({
+        requestId: id,
+        userId: null,
+        email,
+        eventId: booking.event.id,
+        eventTitle: booking.event.title,
+        organizationName: booking.event.organization?.name ?? '',
+        locale,
+        now,
+      });
+      await this.notifications.send(
+        {
+          type: NotificationType.FEEDBACK_REQUEST,
+          userId: null,
+          toEmail: email,
+          channels: ['email'],
+          locale,
+          bookingId: booking.id,
+          payload,
+          intentKey: `feedback-request:guest:${booking.id}`,
+        },
+        tx,
+      );
+      return 'sent' as const;
+    });
+  }
+
   private async recordSkip(candidate: Candidate, reason: FeedbackSkipReason): Promise<boolean> {
     // A row left open by a failed send is closed with the reason; otherwise a new one.
     const closed = await this.prisma.eventFeedbackRequest.updateMany({
-      where: { ...candidate, sentAt: null, skippedReason: null },
+      where: {
+        ...rowKey(candidate),
+        eventId: candidate.eventId,
+        sentAt: null,
+        skippedReason: null,
+      },
       data: { skippedReason: reason },
     });
     if (closed.count > 0) return true;
     const created = await this.prisma.eventFeedbackRequest.createMany({
-      data: [{ userId: candidate.userId, eventId: candidate.eventId, skippedReason: reason }],
+      data: [{ ...rowKey(candidate), eventId: candidate.eventId, skippedReason: reason }],
       skipDuplicates: true,
     });
     return created.count > 0;
@@ -252,13 +480,17 @@ export class FeedbackRequestService {
    */
   private async recordFailure(candidate: Candidate, lastError: string): Promise<void> {
     await this.prisma.eventFeedbackRequest.upsert({
-      where: { userId_eventId: candidate },
-      create: { ...candidate, attempts: 1, lastError },
+      where:
+        candidate.kind === 'guest'
+          ? { bookingId: candidate.bookingId }
+          : { userId_eventId: { userId: candidate.userId, eventId: candidate.eventId } },
+      create: { ...rowKey(candidate), eventId: candidate.eventId, attempts: 1, lastError },
       update: { attempts: { increment: 1 }, lastError },
     });
     await this.prisma.eventFeedbackRequest.updateMany({
       where: {
-        ...candidate,
+        ...rowKey(candidate),
+        eventId: candidate.eventId,
         sentAt: null,
         skippedReason: null,
         attempts: { gte: FEEDBACK_REQUEST_MAX_ATTEMPTS },
@@ -286,7 +518,8 @@ export class FeedbackRequestService {
    */
   payloadFor(input: {
     requestId: string;
-    userId: string;
+    /** Null for a guest: the request row (keyed by the booking) is the authority. */
+    userId: string | null;
     email: string;
     eventId: string;
     eventTitle: string;
@@ -359,4 +592,11 @@ function oneClickUrl(
   } catch {
     return {};
   }
+}
+
+/** The columns that identify a request row: the account, or the guest booking. */
+function rowKey(candidate: Candidate): { userId: string } | { bookingId: string } {
+  return candidate.kind === 'guest'
+    ? { bookingId: candidate.bookingId }
+    : { userId: candidate.userId };
 }

@@ -11,6 +11,11 @@ export const ticketTypeSchema = z.object({
   name: z.string(),
   /** Integer minor units. */
   priceMinor: z.number().int(),
+  /**
+   * The one-ticket total with every fee in it (#785). Sent in an all-in market (the US); the
+   * app shows it instead of the face price. Optional: an older API did not send it.
+   */
+  allInPriceMinor: z.number().int().nullish(),
   currency: z.string(),
   /** Hard per-order cap the API enforces; the stepper must not exceed it. */
   maxPerOrder: z.number().int(),
@@ -62,6 +67,8 @@ export const eventDetailSchema = z.object({
    * always comes from the API's own quote.
    */
   feeMode: z.string(),
+  /** 'all_in' (the US) or 'itemised'. An open string; absent means itemised (#785). */
+  priceDisplayMode: z.string().nullish(),
   /**
    * DEMO or TEST on catalogue the platform seeded for QA. The website labels it "Sample
    * event" / "Test event"; the app does the same, so nobody books a showcase by mistake.
@@ -111,4 +118,13 @@ export type EventDetail = z.infer<typeof eventDetailSchema>;
 /** Whether a ticket type can be picked now. An older API without saleState means yes. */
 export function isOnSale(t: Pick<TicketType, 'saleState'>): boolean {
   return !t.saleState || t.saleState.toUpperCase() === 'ON_SALE';
+}
+
+/**
+ * Whether the buyer can start choosing tickets: any ticket type is on sale. Not "is there a
+ * price to show": a US event whose cheapest ticket has no all-in figure shows no "From" price
+ * (#785) but must stay bookable.
+ */
+export function hasTicketOnSale(types: Pick<TicketType, 'saleState'>[] | undefined): boolean {
+  return (types ?? []).some(isOnSale);
 }

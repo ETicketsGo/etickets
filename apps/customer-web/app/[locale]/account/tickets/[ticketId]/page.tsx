@@ -25,8 +25,7 @@ import {
   useCountdown,
   useToast,
   venueAddressLine,
-  headlinePriceMinor,
-  ticketIncludesFees,
+  cardPriceFromTicket,
   type BrandStatus,
 } from '@eticketsgo/web-kit';
 import { api, tokenStore } from '@/lib/api';
@@ -156,15 +155,10 @@ export default function TicketDetailPage() {
       },
       organizer: event.organizer.name,
       nextSessionAt: event.sessions[0]?.startsAt ?? null,
-      // As the browse card shows it: all-in for a US event (#785).
-      fromPriceMinor: event.sessions[0]?.ticketTypes[0]
-        ? headlinePriceMinor(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
-        : null,
+      // As the browse card shows it: all-in, or withheld, for a US event (#785).
+      ...cardPriceFromTicket(event.sessions[0]?.ticketTypes[0], event.priceDisplayMode),
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
       priceDisplayMode: event.priceDisplayMode ?? 'itemised',
-      fromPriceIncludesFees: event.sessions[0]?.ticketTypes[0]
-        ? ticketIncludesFees(event.sessions[0].ticketTypes[0], event.priceDisplayMode)
-        : false,
     });
     setSaved(nowSaved);
     toast.push(nowSaved ? td('savedToWishlist') : td('removedFromWishlist'), 'success');

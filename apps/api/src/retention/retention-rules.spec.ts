@@ -1,4 +1,4 @@
-import { feedbackRequestsAllowed } from '../engagement/consent-purpose';
+import { feedbackRequestsAllowed, guestFeedbackDecision } from '../engagement/consent-purpose';
 import { unsubscribeKey } from '../engagement/unsubscribe-token';
 import { feedbackKey, signFeedbackToken, verifyFeedbackToken } from './feedback-token';
 import {
@@ -84,6 +84,19 @@ describe('who is not asked', () => {
   it('skips an account with no address to send to', () => {
     expect(feedbackSkipReason({ ...ok, hasEmail: false })).toBe('NO_EMAIL');
   });
+
+  it('skips an address with a bounce or a spam complaint on it', () => {
+    expect(feedbackSkipReason({ ...ok, suppressed: true })).toBe('SUPPRESSED');
+  });
+
+  it('says NOT_OPTED_IN for a guest who never ticked the box, OPTED_OUT for one who withdrew', () => {
+    expect(
+      feedbackSkipReason({ ...ok, feedbackRequestsAllowed: false, guestNeverOptedIn: true }),
+    ).toBe('NOT_OPTED_IN');
+    expect(
+      feedbackSkipReason({ ...ok, feedbackRequestsAllowed: false, guestNeverOptedIn: false }),
+    ).toBe('OPTED_OUT');
+  });
 });
 
 describe('the FEEDBACK_REQUESTS preference', () => {
@@ -112,6 +125,79 @@ describe('the FEEDBACK_REQUESTS preference', () => {
         { ...row(false, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' },
       ]),
     ).toBe(true);
+  });
+});
+
+describe('the FEEDBACK_REQUESTS choice for a guest (no account)', () => {
+  const row = (
+    granted: boolean,
+    at: string,
+    source = 'guest-checkout',
+    bookingId: string | null = 'bk_A',
+  ) => ({
+    purpose: 'FEEDBACK_REQUESTS',
+    organizationId: null,
+    channel: 'email',
+    granted,
+    source,
+    policyVersion: null,
+    createdAt: new Date(at),
+    bookingId,
+  });
+  const EVENT_A = new Set(['bk_A']);
+  const EVENT_B = new Set(['bk_B']);
+
+  it('is NO when the guest never ticked the box: silence is never consent', () => {
+    expect(guestFeedbackDecision([], EVENT_A)).toEqual({ allowed: false, reason: 'NOT_OPTED_IN' });
+  });
+
+  it('is yes for the event the box was ticked on, and only that event', () => {
+    const ticked = [row(true, '2026-12-01')];
+    expect(guestFeedbackDecision(ticked, EVENT_A)).toEqual({ allowed: true });
+    // A tick on event A never asks about a later booking of event B, of any organizer.
+    expect(guestFeedbackDecision(ticked, EVENT_B)).toEqual({
+      allowed: false,
+      reason: 'NOT_OPTED_IN',
+    });
+  });
+
+  it('keeps a stop in force over a LATER guest tick, by anyone paying with the address', () => {
+    const rows = [
+      row(true, '2026-12-01'),
+      row(false, '2026-12-02', 'unsubscribe-link', null),
+      row(true, '2026-12-05', 'guest-checkout', 'bk_B'),
+    ];
+    expect(guestFeedbackDecision(rows, EVENT_B)).toEqual({ allowed: false, reason: 'OPTED_OUT' });
+    expect(guestFeedbackDecision(rows, EVENT_A)).toEqual({ allowed: false, reason: 'OPTED_OUT' });
+  });
+
+  it('lets only the person, from their own account settings, lift a stop', () => {
+    const rows = [
+      row(false, '2026-12-02', 'unsubscribe-one-click', null),
+      row(true, '2026-12-03', 'account-settings:feedback-requests', null),
+      row(true, '2026-12-05', 'guest-checkout', 'bk_B'),
+    ];
+    expect(guestFeedbackDecision(rows, EVENT_B)).toEqual({ allowed: true });
+  });
+
+  it('is not granted by an organizer-scoped row', () => {
+    expect(
+      guestFeedbackDecision(
+        [{ ...row(true, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' }],
+        EVENT_A,
+      ),
+    ).toEqual({ allowed: false, reason: 'NOT_OPTED_IN' });
+  });
+
+  it('never lets a guest tick re-enable an ACCOUNT that said stop (same address)', () => {
+    const accountStop = {
+      ...row(false, '2026-12-02', 'withdrawn-by-user:feedback-requests'),
+      bookingId: null,
+    };
+    const laterGuestTick = row(true, '2026-12-05');
+    expect(feedbackRequestsAllowed([accountStop, laterGuestTick])).toBe(false);
+    // And a guest tick alone says nothing for the account (its default stands).
+    expect(feedbackRequestsAllowed([laterGuestTick])).toBe(true);
   });
 });
 
@@ -183,6 +269,14 @@ describe('the signed rating link', () => {
     for (const bad of ['', 'abc', 'a.b.c', `${'x'.repeat(2000)}.y`]) {
       expect(verifyFeedbackToken(bad, key, now)).toBeNull();
     }
+  });
+
+  it('round-trips a guest link, which names no person', () => {
+    const guest = { ...claims, userId: null };
+    const token = signFeedbackToken(guest, key);
+    const body = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'));
+    expect(body.u).toBeUndefined();
+    expect(verifyFeedbackToken(token, key, now)).toEqual(guest);
   });
 
   it('expires after 30 days', () => {

@@ -555,7 +555,7 @@ export class ShowsService {
    * of the session's ticket prices. Two ticket types at one face price but taxed differently
    * would quote differently; the map then shows the higher, so it never shows less than the
    * checkout charges. A price whose all-in figure cannot be worked out is left out of the
-   * table, and the map shows it as "$X + fees" (FAIL CLOSED, docs/compliance/US-ALL-IN-PRICING.md).
+   * table, and the map shows no number for it (FAIL CLOSED, docs/compliance/US-ALL-IN-PRICING.md).
    */
   private async seatMapPriceDisplay(
     session: {
@@ -613,7 +613,7 @@ export class ShowsService {
           );
         }),
       );
-      // Any figure missing: leave the price out so the map says "+ fees" rather than guess.
+      // Any figure missing: leave the price out so the map shows no number rather than guess.
       if (quotes.every((q): q is number => q !== null)) table[String(price)] = Math.max(...quotes);
     }
     return { priceDisplayMode: mode, allInPriceMinorByPrice: table };
@@ -3151,7 +3151,7 @@ export class ShowsService {
             experienceType: true,
             refundsEnabled: true,
             // Whether its organizer is public (organizations/public-organizer.ts).
-            organization: { select: { status: true } },
+            organization: { select: { status: true, name: true } },
             venue: { select: { name: true, city: true, country: true, timezone: true } },
             movie: {
               select: {
@@ -3247,6 +3247,8 @@ export class ShowsService {
         experienceType: session.event.experienceType,
         refundsEnabled: session.event.refundsEnabled,
       },
+      // Who sells it. Public already (the organizer's page), and named on the guest email box.
+      organizer: { name: session.event.organization?.name ?? '' },
       movie:
         movie && movie.status === 'PUBLISHED'
           ? {

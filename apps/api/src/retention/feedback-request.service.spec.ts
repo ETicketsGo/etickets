@@ -22,6 +22,12 @@ function setup(
     insertCount?: number;
     openRow?: { id: string } | null;
     claimCount?: number;
+    suppressed?: boolean;
+    /** Guest candidates (bookings) returned by the second query. */
+    guests?: { bookingId: string; eventId: string }[];
+    guestBooking?: { id: string; buyerEmail: string } | null;
+    guestDecision?: { allowed: true } | { allowed: false; reason: 'OPTED_OUT' | 'NOT_OPTED_IN' };
+    guestLocale?: string | null;
   } = {},
 ) {
   const config = { ...BASE_CONFIG, ...(opts.config ?? {}) };
@@ -32,8 +38,30 @@ function setup(
       createMany: jest.fn().mockResolvedValue({ count: opts.insertCount ?? 1 }),
     },
   };
+  const queryRaw = jest.fn();
+  if (opts.guests) {
+    // Accounts first, then guests: the two queries run in that order.
+    queryRaw.mockResolvedValueOnce(opts.candidates ?? []).mockResolvedValueOnce(opts.guests);
+  } else {
+    queryRaw.mockResolvedValue(opts.candidates ?? [{ userId: 'u_1', eventId: 'ev_1' }]);
+  }
   const prisma = {
-    $queryRaw: jest.fn().mockResolvedValue(opts.candidates ?? [{ userId: 'u_1', eventId: 'ev_1' }]),
+    $queryRaw: queryRaw,
+    booking: {
+      findFirst: jest.fn().mockResolvedValue(
+        opts.guestBooking === null
+          ? null
+          : {
+              id: opts.guestBooking?.id ?? 'bk_g1',
+              buyerEmail: opts.guestBooking?.buyerEmail ?? 'Guest.Buyer@Example.test',
+              event: {
+                id: 'ev_1',
+                title: 'Boise Jazz Night',
+                organization: { name: 'Treasure Valley Arts' },
+              },
+            },
+      ),
+    },
     user: {
       findUnique: jest
         .fn()
@@ -65,7 +93,12 @@ function setup(
     feedbackRequests: jest
       .fn()
       .mockResolvedValue({ granted: opts.feedbackAllowed ?? true, decidedAt: null }),
+    guestFeedbackForEvent: jest
+      .fn()
+      .mockResolvedValue(opts.guestDecision ?? { allowed: false, reason: 'NOT_OPTED_IN' }),
     globalMarketingUnsubscribed: jest.fn().mockResolvedValue(opts.unsubscribedFromAll ?? false),
+    optionalEmailSuppressed: jest.fn().mockResolvedValue(opts.suppressed ?? false),
+    guestChoiceLocale: jest.fn().mockResolvedValue(opts.guestLocale ?? null),
   };
   const service = new FeedbackRequestService(
     prisma as never,
@@ -151,6 +184,7 @@ describe('the "How was it?" sweep', () => {
   it.each([
     ['said no to feedback emails', { feedbackAllowed: false }, 'OPTED_OUT'],
     ['unsubscribed from all ETicketsGo email', { unsubscribedFromAll: true }, 'UNSUBSCRIBED'],
+    ['has a bounce or complaint on the address', { suppressed: true }, 'SUPPRESSED'],
     ['already rated the event', { review: { id: 'r_1' } }, 'ALREADY_REVIEWED'],
   ])('skips a person who %s, and remembers it', async (_label, opts, reason) => {
     const { service, prisma, notifications } = setup(opts);
@@ -255,5 +289,130 @@ describe('the "How was it?" sweep', () => {
     expect(sql).toContain(`r."sentAt" IS NULL AND r."skippedReason" IS NULL`);
     // Failed people sort after fresh ones.
     expect(sql).toContain(`ORDER BY COALESCE(r."attempts", 0) ASC`);
+  });
+});
+
+describe('the "How was it?" sweep for guests who opted in at checkout', () => {
+  const GUEST = { bookingId: 'bk_g1', eventId: 'ev_1' };
+  const OPTED_IN = { guestDecision: { allowed: true as const } };
+
+  it('asks a guest who ticked the box: one email-only message to the booking address', async () => {
+    const { service, tx, notifications, consent } = setup({
+      guests: [GUEST],
+      ...OPTED_IN,
+      guestLocale: 'fr-CA',
+    });
+    const summary = await service.runDue(NOW);
+    expect(summary).toMatchObject({ considered: 1, sent: 1 });
+    // The guest rule is asked for THIS event: a tick on another event does not count.
+    expect(consent.guestFeedbackForEvent).toHaveBeenCalledWith('guest.buyer@example.test', 'ev_1');
+    expect(consent.feedbackRequests).not.toHaveBeenCalled();
+    expect(tx.eventFeedbackRequest.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: null,
+          bookingId: 'bk_g1',
+          eventId: 'ev_1',
+          sentAt: NOW,
+        }),
+      ],
+      skipDuplicates: true,
+    });
+    const [input] = notifications.send.mock.calls[0];
+    expect(input).toMatchObject({
+      type: 'FEEDBACK_REQUEST',
+      userId: null,
+      toEmail: 'guest.buyer@example.test',
+      channels: ['email'],
+      locale: 'fr-CA',
+      bookingId: 'bk_g1',
+      intentKey: 'feedback-request:guest:bk_g1',
+    });
+    // The rating link names no person, and the unsubscribe link stops only these emails.
+    const url = new URL(input.payload.ratingUrls[0]);
+    expect(url.pathname.startsWith('/fr-CA/feedback/')).toBe(true);
+    const claims = verifyFeedbackToken(
+      url.pathname.split('/').pop(),
+      feedbackKey({ get: (k: string) => BASE_CONFIG[k] }),
+      NOW,
+    );
+    expect(claims).toMatchObject({ userId: null, eventId: 'ev_1' });
+    const unsub = verifyUnsubscribeToken(
+      new URL(input.payload.unsubscribeUrl).pathname.split('/').pop(),
+      unsubscribeKey({ get: (k: string) => BASE_CONFIG[k] }),
+    );
+    expect(unsub).toMatchObject({
+      scope: 'global',
+      purpose: 'FEEDBACK_REQUESTS',
+      userId: null,
+      email: 'guest.buyer@example.test',
+    });
+  });
+
+  it('sends nothing to a guest who never ticked the box, and closes the booking as NOT_OPTED_IN', async () => {
+    const { service, prisma, notifications } = setup({
+      guests: [GUEST],
+      guestDecision: { allowed: false, reason: 'NOT_OPTED_IN' },
+    });
+    const summary = await service.runDue(NOW);
+    expect(summary).toMatchObject({ sent: 0, skipped: 1 });
+    expect(notifications.send).not.toHaveBeenCalled();
+    expect(prisma.eventFeedbackRequest.createMany).toHaveBeenCalledWith({
+      data: [{ bookingId: 'bk_g1', eventId: 'ev_1', skippedReason: 'NOT_OPTED_IN' }],
+      skipDuplicates: true,
+    });
+  });
+
+  it.each([
+    [
+      'has a stop on the address (unsubscribe link or account setting)',
+      { guestDecision: { allowed: false as const, reason: 'OPTED_OUT' as const } },
+      'OPTED_OUT',
+    ],
+    ['unsubscribed from all ETicketsGo email', { unsubscribedFromAll: true }, 'UNSUBSCRIBED'],
+    ['has a bounce or complaint on the address', { suppressed: true }, 'SUPPRESSED'],
+  ])('sends nothing to an opted-in guest who %s', async (_label, extra, reason) => {
+    const { service, prisma, notifications } = setup({ guests: [GUEST], ...OPTED_IN, ...extra });
+    const summary = await service.runDue(NOW);
+    expect(summary).toMatchObject({ sent: 0, skipped: 1 });
+    expect(notifications.send).not.toHaveBeenCalled();
+    expect(prisma.eventFeedbackRequest.createMany).toHaveBeenCalledWith({
+      data: [{ bookingId: 'bk_g1', eventId: 'ev_1', skippedReason: reason }],
+      skipDuplicates: true,
+    });
+  });
+
+  it('does nothing for guests either while FEEDBACK_REQUESTS_ENABLED is off', async () => {
+    const { service, prisma, notifications } = setup({
+      guests: [GUEST],
+      ...OPTED_IN,
+      config: { FEEDBACK_REQUESTS_ENABLED: undefined },
+    });
+    await service.runDue(NOW);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(notifications.send).not.toHaveBeenCalled();
+  });
+
+  it('records a failed guest send against the booking, not an account', async () => {
+    const { service, prisma, notifications } = setup({ guests: [GUEST], ...OPTED_IN });
+    notifications.send.mockRejectedValueOnce(new TypeError('boom'));
+    const summary = await service.runDue(NOW);
+    expect(summary.failed).toBe(1);
+    expect(prisma.eventFeedbackRequest.upsert).toHaveBeenCalledWith({
+      where: { bookingId: 'bk_g1' },
+      create: { bookingId: 'bk_g1', eventId: 'ev_1', attempts: 1, lastError: 'TypeError' },
+      update: { attempts: { increment: 1 }, lastError: 'TypeError' },
+    });
+  });
+
+  it('asks for guests only on live bookings, one per address and event, never one an account holds', async () => {
+    const { service, prisma } = setup({ guests: [], candidates: [] });
+    await service.runDue(NOW);
+    const sql = (prisma.$queryRaw.mock.calls[1][0] as readonly string[]).join('?');
+    expect(sql).toContain(`b."userId" IS NULL`);
+    expect(sql).toContain(`DISTINCT ON (lower(btrim(b."buyerEmail")), b."eventId")`);
+    expect(sql).toContain(`e."testMarkedAt" IS NULL`);
+    expect(sql).toContain(`u3."status" = 'ACTIVE'`);
+    expect(sql).toContain(`r."sentAt" IS NULL AND r."skippedReason" IS NULL`);
   });
 });

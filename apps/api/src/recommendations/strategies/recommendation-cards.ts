@@ -120,7 +120,7 @@ export async function fetchEventCards(
       const base = ticket?.priceMinor ?? null;
       // The checkout's own place, seller and ticket facts (saleTaxPlace, ticketTaxCategory).
       const quote = cardQuoteInputs(e, ticket);
-      // Fails closed to the face price with includesFees false; never throws (#785).
+      // Fails closed to no price (withheld) in an all-in market; never throws (#785).
       const price = advertised
         ? await advertised.listingPrice(
             base,
@@ -130,7 +130,7 @@ export async function fetchEventCards(
             quote.seller,
             quote.facts,
           )
-        : { priceMinor: base, includesFees: false };
+        : { priceMinor: base, includesFees: false, withheld: false };
       return {
         id: e.id,
         contentLabel: contentLabelFor(e.organizationId),
@@ -147,6 +147,7 @@ export async function fetchEventCards(
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
         fromPriceMinor: price.priceMinor,
         fromPriceIncludesFees: price.includesFees,
+        fromPriceWithheld: price.withheld,
         currency,
         // As on the browse listing: whether that price includes every mandatory fee (#785).
         priceDisplayMode: advertised

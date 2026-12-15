@@ -472,8 +472,9 @@ export class PublicEventsService {
    * result is deterministic. Reuses a Prisma groupBy (no raw SQL).
    */
   /**
-   * A card's "from" price (#785): all-in in an all-in market, failing closed to the face price
-   * with `fromPriceIncludesFees: false` (the storefront says "+ fees"). Never throws.
+   * A card's "from" price (#785): all-in in an all-in market, failing closed to NO price
+   * (`fromPriceMinor: null`, `fromPriceWithheld: true`; the storefront says "See prices").
+   * Never throws.
    */
   private async cardPrice(
     e: AdvertisedEvent & {
@@ -487,6 +488,7 @@ export class PublicEventsService {
   ): Promise<{
     fromPriceMinor: number | null;
     fromPriceIncludesFees: boolean;
+    fromPriceWithheld: boolean;
     priceDisplayMode: PriceDisplayMode;
   }> {
     const ticket = e.sessions[0]?.ticketTypes[0] ?? null;
@@ -503,10 +505,14 @@ export class PublicEventsService {
     return {
       fromPriceMinor: price.priceMinor,
       /*
-        True only when `fromPriceMinor` includes every mandatory fee. False in an all-in market
-        means the all-in figure could not be worked out and the price is the ticket's alone.
+        True only when `fromPriceMinor` includes every mandatory fee.
       */
       fromPriceIncludesFees: price.includesFees,
+      /*
+        Added in #785 phase 2 (additive): true when a paid ticket has no honest all-in figure.
+        `fromPriceMinor` is then null, so an app build that predates these fields shows no price.
+      */
+      fromPriceWithheld: price.withheld,
       priceDisplayMode: this.advertised.modeFor(currency, place.country),
     };
   }
@@ -986,6 +992,7 @@ export class PublicEventsService {
         nextSessionAt: e.sessions[0]?.startsAt ?? null,
         fromPriceMinor: advertisedByEvent.get(e.id)?.fromPriceMinor ?? null,
         fromPriceIncludesFees: advertisedByEvent.get(e.id)?.fromPriceIncludesFees ?? false,
+        fromPriceWithheld: advertisedByEvent.get(e.id)?.fromPriceWithheld ?? false,
         currency: e.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
         // As on the browse listing: whether that price includes every mandatory fee (#785).
         priceDisplayMode:

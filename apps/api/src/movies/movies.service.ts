@@ -129,6 +129,11 @@ export interface PublicShowDto {
   priceDisplayMode: PriceDisplayMode;
   /** True only when `fromPriceMinor` includes every mandatory fee (#785). */
   fromPriceIncludesFees: boolean;
+  /**
+   * True when a paid ticket has no honest all-in figure in an all-in market: `fromPriceMinor` is
+   * then null and the storefront says "See prices" (#785 phase 2, additive).
+   */
+  fromPriceWithheld: boolean;
   seatingType: SeatingType;
   availability: ShowAvailability;
   seatsAvailable: number | null;
@@ -765,8 +770,8 @@ export class PublicMoviesService {
         language: movie.language,
         currency: cheapest?.currency ?? 'INR',
         fromPriceMinor: advertisedBySession.get(session.id)?.priceMinor ?? null,
-        // False in an all-in market means the all-in figure could not be worked out (#785).
         fromPriceIncludesFees: advertisedBySession.get(session.id)?.includesFees ?? false,
+        fromPriceWithheld: advertisedBySession.get(session.id)?.withheld ?? false,
         priceDisplayMode: this.advertised.modeFor(
           cheapest?.currency ?? 'INR',
           session.event.venue.country ?? session.event.organization?.registeredCountry,

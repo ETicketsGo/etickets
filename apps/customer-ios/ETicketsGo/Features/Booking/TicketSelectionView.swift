@@ -260,7 +260,7 @@ struct TicketSelectionView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(type.name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
-                        Text(type.priceMinor == 0 ? "Free" : Formatters.money(minor: type.priceMinor, currency: type.currency))
+                        Text(PriceDisplay.ticketText(type, mode: event.priceDisplayMode))
                             .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
                         if model.cap(type) == 0 {
                             Text("Sold out").font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.critical)
@@ -468,7 +468,7 @@ struct SeatPicker: View {
                 swatch(ETGColor.rule, "Taken")
             }
             ForEach(map.categories ?? []) { category in
-                Text("\(category.name) · \(Formatters.money(minor: category.priceMinor, currency: currency))")
+                Text("\(category.name) · \(PriceDisplay.seatPriceText(faceMinor: category.priceMinor, currency: currency, map: map))")
                     .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
             }
         }

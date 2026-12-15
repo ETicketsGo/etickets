@@ -219,7 +219,7 @@ struct ShowtimeRow: View {
             }
             .foregroundStyle(ETGColor.ink)
             Spacer()
-            if let price = Formatters.fromPrice(minor: show.fromPriceMinor, currency: show.currency) {
+            if let price = PriceDisplay.listingText(minor: show.fromPriceMinor, currency: show.currency, mode: show.priceDisplayMode, includesFees: show.fromPriceIncludesFees, withheld: show.fromPriceWithheld) {
                 Text(price).font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.inkSecondary)
             }
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(ETGColor.muted)
