@@ -3,6 +3,7 @@ import { useTheme } from '@/theme';
 import { Text } from '@/ui';
 import { formatMoney } from '@/services/locale';
 import {
+  isAllIn,
   PRICE_AT_CHECKOUT,
   seatPriceMinor,
   type SeatLayoutPriceInput,
@@ -95,5 +96,7 @@ export function categoryPriceLabel(
   layout: SeatLayoutPriceInput | null | undefined,
 ): string {
   const minor = seatPriceMinor(faceMinor, layout);
-  return minor == null ? PRICE_AT_CHECKOUT : formatMoney(minor, currency);
+  if (minor == null) return PRICE_AT_CHECKOUT;
+  const inclFees = isAllIn(layout?.priceDisplayMode) && faceMinor > 0;
+  return `${formatMoney(minor, currency)}${inclFees ? ' incl. fees' : ''}`;
 }

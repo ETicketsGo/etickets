@@ -121,7 +121,7 @@ struct EventDetailView: View {
         let sessions = EventDetailViewModel.upcomingSessions(event)
         return VStack(spacing: ETGSpace.sm) {
             if let lowest = EventDetailViewModel.lowestPrice(event),
-               let price = Formatters.fromPrice(minor: lowest.minor, currency: lowest.currency) {
+               let price = PriceDisplay.eventFromText(minor: lowest.minor, currency: lowest.currency, mode: event.priceDisplayMode) {
                 Text(price).font(ETGFont.subheadline.weight(.semibold)).foregroundStyle(ETGColor.ink)
             }
             if sessions.isEmpty || sessions.allSatisfy({ $0.ticketTypes.allSatisfy { $0.available == 0 } }) {
