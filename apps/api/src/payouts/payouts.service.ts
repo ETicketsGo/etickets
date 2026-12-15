@@ -1471,7 +1471,8 @@ export class PayoutsService {
           // A provider transfer that claimed the event reports it on the provider route instead.
           ...eventIdFilter(eventId, transferredEventIds),
           confirmedAt: { lte: until },
-          event: { status: EventStatus.CANCELLED },
+          // Cancelled, or cancelled and then archived (it keeps cancelledAt and stays unpayable).
+          event: { OR: [{ status: EventStatus.CANCELLED }, { cancelledAt: { not: null } }] },
         },
       },
       { key: 'cash', where: { ...cashWhere, status: { not: BookingStatus.CANCELLED } } },

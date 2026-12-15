@@ -234,6 +234,8 @@ describe('integration-real-postgres: payout holding-period overrides', () => {
     const summary = await payoutsFor(db!).summary(owner, w!.orgB);
     // Not promised as held either: it is never coming.
     expect(summary.heldRevenue.find((h) => h.eventId === w!.b1)).toBeUndefined();
+    // Still reported, on the "cancelled" line of what was not paid out.
+    expect(summary.currencies.reduce((t, c) => t + c.cancelled, 0)).toBeGreaterThan(0);
 
     const [p] = await payoutsFor(db!).generate(owner, w!.orgB);
     const alloc = await db!.payoutAllocation.findMany({ where: { payoutId: p.id } });
