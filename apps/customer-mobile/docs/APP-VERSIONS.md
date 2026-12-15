@@ -37,8 +37,8 @@ as normal. The check never delays start-up.
 
 If a minimum was raised by mistake, or a store problem means people cannot update, untick
 "Mandatory updates on" for that platform and save. Blocking stops for every app at its next check
-(a minute of cache, plus the app's own 6 hour spacing; closing and reopening the app checks at once).
-The optional sheet can still show; clear the latest version's message or lower nothing else needed.
+(about a minute of server cache; a blocked app checks again every time it is opened or brought
+back). The optional "update available" sheet is unaffected and can still be dismissed.
 
 ## Notes
 

@@ -22,7 +22,11 @@ export function UpdateGate() {
   useEffect(() => {
     void checkForUpdate(true);
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') void checkForUpdate(false);
+      // A blocked app re-checks every time it comes back, so turning the kill switch off (or the
+      // person updating) releases it at once instead of after the 6 hour spacing.
+      if (s === 'active') {
+        void checkForUpdate(useUpdateStore.getState().decision.kind === 'blocked');
+      }
     });
     return () => sub.remove();
   }, []);
