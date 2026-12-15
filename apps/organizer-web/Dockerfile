@@ -56,6 +56,11 @@ RUN npx turbo run build --filter=@eticketsgo/organizer-web
 # ---------- Stage 3: runtime (standalone) ----------
 FROM node:24.22.2-alpine AS runtime
 ENV NODE_ENV=production
+# Error reporting (OPS-01): the commit this image was built from names the Sentry release,
+# server side (GIT_SHA) and, via /runtime-config.js, in the browser. Declared HERE, after the build
+# stage, so a new commit does not invalidate the cached `next build`. The DSN is never baked in.
+ARG GIT_SHA=""
+ENV GIT_SHA=${GIT_SHA} NEXT_PUBLIC_SENTRY_RELEASE=${GIT_SHA}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 

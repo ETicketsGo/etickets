@@ -28,6 +28,9 @@ export const RUNTIME_CONFIG_KEYS = [
   'STOREFRONT_URL',
   'APP_RETURN_SCHEME',
   'APP_RETURN_SCHEME_ANDROID',
+  // The browser's Sentry DSN and release (public by design; empty = error reporting off).
+  'SENTRY_DSN',
+  'SENTRY_RELEASE',
 ] as const;
 
 export type RuntimeConfigKey = (typeof RUNTIME_CONFIG_KEYS)[number];
@@ -59,6 +62,16 @@ export function cleanRuntimeValue(key: RuntimeConfigKey, raw: unknown): string |
       return undefined;
     }
   }
+  if (key === 'SENTRY_DSN') {
+    // A DSN carries its public key as the URL's user name, which the URL keys above refuse.
+    try {
+      const u = new URL(v);
+      return u.protocol === 'https:' && u.username && !u.password ? v : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (key === 'SENTRY_RELEASE') return /^[\w.-]{1,64}$/.test(v) ? v : undefined;
   if (key === 'APP_ENV') return /^[A-Za-z_]{1,32}$/.test(v) ? v : undefined;
   if (key === 'APP_RETURN_SCHEME' || key === 'APP_RETURN_SCHEME_ANDROID') {
     return /^[a-z][a-z0-9+.-]{0,40}$/.test(v) ? v : undefined;
