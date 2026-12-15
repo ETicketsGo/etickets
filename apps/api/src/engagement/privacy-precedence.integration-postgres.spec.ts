@@ -532,8 +532,14 @@ describe('integration-real-postgres: unsubscribe, complaint and bounce precedenc
         await consent.organizerStopStands(u.email.toUpperCase(), orgA, 'ORGANIZER_UPDATES'),
       ).toBe(true);
 
-      // The person's own signed-in choice lifts it.
-      await allowOrganizer(u, orgA);
+      // The person's own signed-in choice lifts it. (Recorded directly: the follow screen
+      // would see the injected guest row above as "on" and write nothing; since this change
+      // no guest row can be written after a stop, so that state only exists in this test.)
+      await consent.record(
+        { userId: u.id, email: u.email },
+        { purpose: 'ORGANIZER_UPDATES', organizationId: orgA, granted: true },
+        { ...ctx, source: 'follow-screen' },
+      );
       expect(await consent.organizerStopStands(u.email, orgA, 'ORGANIZER_UPDATES')).toBe(false);
 
       // An address with no decision of its own has no stop: the guest tick may be recorded.
