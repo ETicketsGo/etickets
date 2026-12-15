@@ -86,7 +86,9 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
   const router = useRouter();
   const mayManage = useHolds('PAYOUT_MANAGE');
   const [confirm, setConfirm] = useState(false);
-  const [earlyRequest, setEarlyRequest] = useState(0);
+  // Which held event the "approve early payout" action asked for, by id: after a release the
+  // list reloads and a positional request would open the NEXT event's dialog unasked.
+  const [earlyRequest, setEarlyRequest] = useState<{ eventId: string; n: number } | null>(null);
   const cur = r.currency;
   const digits = moneyFractionDigits(
     [
@@ -316,7 +318,8 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                   // "Approve early payout": open the first held event's form right here. A link
                   // to #events did nothing when the held list was not on the page.
                   if (code !== 'HELD' || r.heldEvents.length === 0) return false;
-                  setEarlyRequest((n) => n + 1);
+                  const eventId = r.heldEvents[0].eventId;
+                  setEarlyRequest((prev) => ({ eventId, n: (prev?.n ?? 0) + 1 }));
                   document.getElementById('events')?.scrollIntoView({ behavior: 'smooth' });
                   return true;
                 }}
@@ -428,7 +431,7 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
       {r.heldEvents.length > 0 ? (
         <section id="events" className="scroll-mt-24 space-y-3" aria-label="Held events">
           <h3 className="font-semibold text-text-primary">Held events</h3>
-          {r.heldEvents.map((e, i) => (
+          {r.heldEvents.map((e) => (
             <div key={e.eventId} className="space-y-1">
               <p className="text-brand-ui text-text-secondary">
                 <span className="font-medium text-text-primary">{e.eventTitle}</span>:{' '}
@@ -440,8 +443,11 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
               <EventHoldCard
                 eventId={e.eventId}
                 title="Holding period · approve early payout"
-                openRequest={i === 0 ? earlyRequest : 0}
-                onChanged={() => void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] })}
+                openRequest={earlyRequest?.eventId === e.eventId ? earlyRequest.n : 0}
+                onChanged={() => {
+                  setEarlyRequest(null);
+                  void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] });
+                }}
               />
             </div>
           ))}
