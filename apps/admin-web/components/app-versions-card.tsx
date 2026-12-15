@@ -42,8 +42,8 @@ export function AppVersionsCard() {
       <p className="mb-4 text-brand-ui text-text-secondary">
         What the mobile app is told about its own version. The latest version shows people an
         optional update message. The minimum version blocks older apps until they update, and only
-        while "Mandatory updates on" is on (the emergency switch). Leave a platform empty and the
-        app shows nothing. The same for every market.
+        while the Mandatory updates switch is on (the emergency switch). Leave a platform empty and
+        the app shows nothing. The same for every market.
       </p>
       {q.isLoading && <p className="text-brand-ui text-text-secondary">Loading...</p>}
       {q.isError && <p className="text-brand-ui text-status-error">Could not load the versions.</p>}
