@@ -75,7 +75,7 @@ describe('where self-approval is allowed at all', () => {
     settlements, payment-provider promotion and staff duties keep dual control, so none of
     their code may import this module. A new caller has to be added here on purpose.
   */
-  it('only the booking-fee schedule and platform fee policy services use it', () => {
+  it('only the fee services and the legal-identity review use it', () => {
     const root = join(__dirname, '..');
     const users: string[] = [];
     const walk = (dir: string) => {
@@ -93,6 +93,7 @@ describe('where self-approval is allowed at all', () => {
     expect(users.sort()).toEqual([
       'admin/fee-schedules.service.ts',
       'admin/platform-fee-policies.service.ts',
+      'organizations/organizations.service.ts',
     ]);
   });
 });

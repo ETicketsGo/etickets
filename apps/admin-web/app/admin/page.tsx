@@ -350,7 +350,7 @@ export default function AdminDashboard() {
           {mayReadFigures && (
             <SectionCard
               title="How the platform is doing"
-              description="For information. Money is shown one currency at a time and is never added across currencies."
+              description="For information. Test events are left out. Money is shown one currency at a time and is never added across currencies."
             >
               {/*
             An error is only an error for somebody who was allowed to ask, and it is this

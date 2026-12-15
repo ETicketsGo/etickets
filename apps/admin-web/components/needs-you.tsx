@@ -115,6 +115,10 @@ function fetchCount(queue: AttentionQueue, now: Date): Promise<Count> {
       return api.admin
         .organizers({ ...one, status: 'PENDING' })
         .then((r) => ({ count: r.meta.total }));
+    case 'organizers-legal-review':
+      return api.admin
+        .organizers({ ...one, legalIdentity: 'PENDING_REVIEW' })
+        .then((r) => ({ count: r.meta.total }));
     case 'events-review':
       return api.admin
         .events({ ...one, status: 'UNDER_REVIEW' })

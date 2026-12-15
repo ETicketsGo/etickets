@@ -81,21 +81,29 @@ export default function OrganizerDetail() {
   if (orgQ.isLoading || !org) return <Skeleton className="h-64 w-full" />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         title={org.name}
         breadcrumbs={[{ label: 'Organizers', href: '/admin/organizers' }, { label: org.name }]}
       />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card title="Details" className="lg:col-span-2">
-          <dl className="grid grid-cols-2 gap-y-3 text-brand-ui">
+      {/*
+        Laid out to be read without scrolling (owner, 2026-12-14): anything waiting on a decision
+        first, then the short facts side by side, then the long lists. Nothing was removed.
+      */}
+      <LegalIdentityReviewCard organizationId={id} />
+
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <Card title="Details">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-brand-ui">
             <dt className="text-text-muted">Status</dt>
             <dd>
               <StatusBadge status={org.status} />
             </dd>
             <dt className="text-text-muted">Contact</dt>
-            <dd className="text-text-primary">{accountContactText(org.contactEmail) ?? '—'}</dd>
+            <dd className="break-all text-text-primary">
+              {accountContactText(org.contactEmail) ?? '—'}
+            </dd>
             <dt className="text-text-muted">Events</dt>
             <dd className="text-text-primary">{org._count?.events ?? 0}</dd>
             <dt className="text-text-muted">Members</dt>
@@ -108,8 +116,8 @@ export default function OrganizerDetail() {
         <OrganizerReviewCard org={org} />
 
         <Card title="Publishing">
-          <div className="space-y-3">
-            <p className="text-brand-ui text-text-secondary">
+          <div className="space-y-2">
+            <p className="text-brand-ui text-text-primary">
               {org.autoApproveEvents
                 ? 'Their events go live the moment they are submitted. Nobody reviews them.'
                 : 'Every event they submit waits for a reviewer before it can sell a ticket.'}
@@ -124,6 +132,7 @@ export default function OrganizerDetail() {
               somebody buys a ticket.
             </p>
             <Button
+              size="sm"
               variant={org.autoApproveEvents ? 'danger' : 'primary'}
               loading={autoApprove.isPending}
               disabled={autoApprove.isPending}
@@ -135,34 +144,33 @@ export default function OrganizerDetail() {
         </Card>
       </div>
 
-      {/* Where they are paid, masked, near the top: the founder pays organizers by hand and
-          should not have to go through Payouts to find it. */}
-      <OrganizerBankCard organizationId={id} organizationName={org.name} />
+      {/* Where they are paid (masked) beside their legal details: the founder pays organizers
+          by hand and checks one against the other. */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <OrganizerBankCard organizationId={id} organizationName={org.name} />
+        <LegalIdentityCard organizationId={id} />
+      </div>
 
-      {/*
-        What they run and what they are charged, on their own page: the events list scoped to
-        them, and the platform fee their new sales pay (inherited or overridden).
-      */}
+      {/* What they run: the events list scoped to them. */}
       <OrganizerEventsCard organizationId={id} />
-      <PlatformFeeCard scope="ORGANIZATION" targetId={id} />
 
-      {/* Beside Review and Publishing, because recording a seller's registration is part of
-          onboarding them — not a settings detail to be found later. */}
-      <OrganizerStandingCard organizationId={id} name={org.name} status={org.status} />
+      {/* What they are charged, and their registration standing (part of onboarding them). */}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <PlatformFeeCard scope="ORGANIZATION" targetId={id} />
+        <OrganizerStandingCard organizationId={id} name={org.name} status={org.status} />
+      </div>
 
-      <LegalIdentityReviewCard organizationId={id} />
-      <LegalIdentityCard organizationId={id} />
-
-      <OrganizerMessagesCard organizationId={id} />
-
-      <Card title="Team">
-        <DataTable
-          columns={columns}
-          rows={membersQ.data}
-          loading={membersQ.isLoading}
-          rowKey={(m) => m.id}
-        />
-      </Card>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <OrganizerMessagesCard organizationId={id} />
+        <Card title="Team">
+          <DataTable
+            columns={columns}
+            rows={membersQ.data}
+            loading={membersQ.isLoading}
+            rowKey={(m) => m.id}
+          />
+        </Card>
+      </div>
     </div>
   );
 }

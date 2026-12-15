@@ -121,6 +121,15 @@ export const ACTION_QUEUES: ActionQueue[] = [
     tone: 'normal',
   },
   {
+    key: 'organizers-legal-review',
+    label: (n) =>
+      plural(n, 'organizer whose legal details changed', 'organizers whose legal details changed'),
+    consequence: 'Their payouts are on hold until somebody approves the new details.',
+    href: '/admin/organizers?legalIdentity=PENDING_REVIEW',
+    needs: 'ORGANIZER_REVIEW',
+    tone: 'warning',
+  },
+  {
     key: 'events-review',
     label: (n) => plural(n, 'event waiting for review', 'events waiting for review'),
     consequence: 'The organizer has finished it and cannot put it on sale until it is approved.',

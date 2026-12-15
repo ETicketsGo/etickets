@@ -924,14 +924,26 @@ export class AnalyticsService {
     const [dashboard, movieCount, eventCount, retention, checkedInBookings] = await Promise.all([
       this.reports.adminDashboard(),
       this.prisma.event.count({
-        where: { experienceType: ExperienceType.MOVIE, status: EventStatus.PUBLISHED },
+        where: {
+          experienceType: ExperienceType.MOVIE,
+          status: EventStatus.PUBLISHED,
+          testMarkedAt: null,
+        },
       }),
       this.prisma.event.count({
-        where: { experienceType: ExperienceType.EVENT, status: EventStatus.PUBLISHED },
+        where: {
+          experienceType: ExperienceType.EVENT,
+          status: EventStatus.PUBLISHED,
+          testMarkedAt: null,
+        },
       }),
-      this.repeatCustomers({}),
+      // Test events left out, as on the dashboard (reports.adminDashboard).
+      this.repeatCustomers({ event: { testMarkedAt: null } }),
       this.prisma.booking.count({
-        where: { tickets: { some: { status: TicketStatus.CHECKED_IN } } },
+        where: {
+          tickets: { some: { status: TicketStatus.CHECKED_IN } },
+          event: { testMarkedAt: null },
+        },
       }),
     ]);
 

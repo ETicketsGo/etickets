@@ -23,7 +23,13 @@ import { AppException, ErrorCodes } from '../common/errors';
  * ── WHAT IT NEVER COVERS ───────────────────────────────────────────────────────────
  * Money movement and its controls keep dual control: payout execution, bank-account changes,
  * refunds, settlements, payment-provider promotion, staff duties. Those services do not call
- * this module, and a test asserts it.
+ * this module, and a test asserts it (an allowlist of the few files that may).
+ *
+ * One approval does reach the bank indirectly: an organizer's LEGAL IDENTITY change
+ * (organizations.service). Approving a name or legal-form change resets the verified accounts
+ * to a new version with no saver, so the same Super Admin may later verify them. What still
+ * guards that account: the organizer must re-confirm it, the sole-operator wait and evidence
+ * apply, and both steps are audited with the reason. Owner decision, 2026-12-14.
  *
  * The role is read from the DATABASE at the moment of approval, not from the session token: a
  * Super Admin demoted a minute ago must not approve on a token issued before.

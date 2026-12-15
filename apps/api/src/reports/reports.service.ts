@@ -354,6 +354,12 @@ export class ReportsService {
 
   /** Platform-wide admin dashboard (section 18). */
   async adminDashboard() {
+    /*
+      Test events are left out of every figure here (owner, 2026-12-14): the overview showed 65
+      bookings when the real business had far fewer. A test event is one an admin marked as
+      test (testMarkedAt); its records stay in finance and in the reports that keep them.
+    */
+    const realEvent = { event: { testMarkedAt: null } } as const;
     const [
       paidByCurrency,
       bookingsByCurrency,
@@ -374,7 +380,7 @@ export class ReportsService {
       */
       this.prisma.booking.groupBy({
         by: ['currency'],
-        where: { confirmedAt: { not: null } },
+        where: { confirmedAt: { not: null }, ...realEvent },
         _sum: { totalMinor: true, bookingFeeMinor: true, paymentFeeMinor: true },
         _count: { _all: true },
       }),
@@ -384,13 +390,14 @@ export class ReportsService {
         checkout had expired, so the United States did not exist on the page. "12 bookings,
         0 paid" is precisely the thing an admin needs to see.
       */
-      this.prisma.booking.groupBy({ by: ['currency'], _count: { _all: true } }),
+      this.prisma.booking.groupBy({ by: ['currency'], where: realEvent, _count: { _all: true } }),
       // A refund carries no currency of its own; it is in the currency of the booking it returns.
       this.prisma.$queryRaw<{ currency: string; amountMinor: bigint | number | null }[]>`
         SELECT b."currency" AS currency, COALESCE(SUM(r."amountMinor"), 0) AS "amountMinor"
         FROM "Refund" r
         JOIN "Booking" b ON b."id" = r."bookingId"
-        WHERE r."status" = 'COMPLETED'
+        JOIN "Event" e ON e."id" = b."eventId"
+        WHERE r."status" = 'COMPLETED' AND e."testMarkedAt" IS NULL
         GROUP BY b."currency"`,
       /*
         What became of every payment, by the currency of the booking it was for - the same
@@ -402,12 +409,14 @@ export class ReportsService {
         SELECT b."currency" AS currency, ${PAYMENT_OUTCOME_FACTS}, COUNT(*) AS count
         FROM "Payment" p
         JOIN "Booking" b ON b."id" = p."bookingId"
+        JOIN "Event" e ON e."id" = b."eventId"
+        WHERE e."testMarkedAt" IS NULL
         GROUP BY b."currency", ${PAYMENT_OUTCOME_FACTS_GROUP}`,
       // Where venues are, so a market being set up is listed before its first booking exists.
       this.prisma.venue.findMany({ distinct: ['country'], select: { country: true } }),
-      this.prisma.booking.count(),
+      this.prisma.booking.count({ where: realEvent }),
       this.prisma.organization.count({ where: { status: OrganizationStatus.APPROVED } }),
-      this.prisma.event.count({ where: { status: EventStatus.PUBLISHED } }),
+      this.prisma.event.count({ where: { status: EventStatus.PUBLISHED, testMarkedAt: null } }),
       this.prisma.payout.count({ where: { status: { in: ['PENDING', 'SCHEDULED'] } } }),
     ]);
 

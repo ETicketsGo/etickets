@@ -86,6 +86,9 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
   const router = useRouter();
   const mayManage = useHolds('PAYOUT_MANAGE');
   const [confirm, setConfirm] = useState(false);
+  // Which held event the "approve early payout" action asked for, by id: after a release the
+  // list reloads and a positional request would open the NEXT event's dialog unasked.
+  const [earlyRequest, setEarlyRequest] = useState<{ eventId: string; n: number } | null>(null);
   const cur = r.currency;
   const digits = moneyFractionDigits(
     [
@@ -309,7 +312,18 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
               <p className="text-brand-ui font-medium text-text-primary">
                 {hard.length > 0 ? 'What stops payment' : 'Worth knowing'}
               </p>
-              <Blockers items={r.blockers} />
+              <Blockers
+                items={r.blockers}
+                onAction={(code) => {
+                  // "Approve early payout": open the first held event's form right here. A link
+                  // to #events did nothing when the held list was not on the page.
+                  if (code !== 'HELD' || r.heldEvents.length === 0) return false;
+                  const eventId = r.heldEvents[0].eventId;
+                  setEarlyRequest((prev) => ({ eventId, n: (prev?.n ?? 0) + 1 }));
+                  document.getElementById('events')?.scrollIntoView({ behavior: 'smooth' });
+                  return true;
+                }}
+              />
             </div>
           ) : null}
           <Steps label={`Paying ${data.organization.name} in ${cur}`}>
@@ -429,7 +443,11 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
               <EventHoldCard
                 eventId={e.eventId}
                 title="Holding period · approve early payout"
-                onChanged={() => void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] })}
+                openRequest={earlyRequest?.eventId === e.eventId ? earlyRequest.n : 0}
+                onChanged={() => {
+                  setEarlyRequest(null);
+                  void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] });
+                }}
               />
             </div>
           ))}

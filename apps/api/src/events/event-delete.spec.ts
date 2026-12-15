@@ -12,9 +12,25 @@ import { EventsService } from './events.service';
 describe('EventsService.remove', () => {
   const owner = { id: 'u1', roles: [] } as never;
 
-  function setup(counts: { bookings?: number; settlements?: number; payouts?: number } = {}) {
+  function setup(
+    counts: {
+      bookings?: number;
+      settlements?: number;
+      payouts?: number;
+      payments?: number;
+      cash?: number;
+    } = {},
+  ) {
     const counters = {
-      booking: { count: jest.fn().mockResolvedValue(counts.bookings ?? 0) },
+      booking: {
+        // Door cash not returned is asked with its own filter; every other count is `bookings`.
+        count: jest.fn(async (args?: { where?: Record<string, unknown> }) =>
+          args?.where && 'cashCollectedAt' in args.where
+            ? (counts.cash ?? 0)
+            : (counts.bookings ?? 0),
+        ),
+      },
+      payment: { count: jest.fn().mockResolvedValue(counts.payments ?? 0) },
       settlement: { count: jest.fn().mockResolvedValue(counts.settlements ?? 0) },
       payout: { count: jest.fn().mockResolvedValue(counts.payouts ?? 0) },
     };
@@ -27,6 +43,8 @@ describe('EventsService.remove', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       auditLog: { count: jest.fn().mockResolvedValue(0) },
+      // The in-flight counts (TEST_EVENT_DEPENDENCY_SQL): none, unless a test says otherwise.
+      $queryRawUnsafe: jest.fn().mockResolvedValue([{}]),
       // The row locked FOR UPDATE: what the event looks like now (the outer read's mock).
       $queryRaw: jest.fn(async () => {
         const row = await prisma.event.findUnique();
@@ -50,6 +68,7 @@ describe('EventsService.remove', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       auditLog: { count: jest.fn().mockResolvedValue(0) },
+      $queryRawUnsafe: jest.fn().mockResolvedValue([{}]),
       $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
@@ -171,5 +190,124 @@ describe('EventsService.remove', () => {
     const { service, tx } = setup();
     tx.event.deleteMany.mockRejectedValue(Object.assign(new Error('fk'), { code: 'P2003' }));
     await expect(service.remove(owner, 'ev1')).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+  describe('a cancelled event (owner, 2026-12-14: Archive did nothing on one)', () => {
+    const CANCELLED = {
+      id: 'ev1',
+      organizationId: 'org1',
+      title: 'Open Mic',
+      status: 'CANCELLED',
+      publishedAt: new Date('2026-12-01T00:00:00Z'),
+    };
+
+    it('is archived once every booking is refunded and nothing is in flight', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      // The in-flight counts the test-event archive uses: all zero.
+      prisma.$queryRaw = jest.fn();
+      prisma.$queryRawUnsafe = jest.fn().mockResolvedValue([{}]);
+      await expect(service.remove(owner, 'ev1', 'Cancelled, all refunded')).resolves.toEqual({
+        ok: true,
+        outcome: 'ARCHIVED',
+        eventId: 'ev1',
+      });
+      // Money-holding bookings only: refunded, cancelled and expired ones do not stop it.
+      expect(prisma.booking.count).toHaveBeenCalledWith({
+        where: {
+          eventId: 'ev1',
+          status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'PARTIALLY_REFUNDED', 'DISPUTED'] },
+        },
+      });
+      expect(tx.event.update).toHaveBeenCalledWith({
+        where: { id: 'ev1', status: 'CANCELLED' },
+        data: expect.objectContaining({
+          status: 'ARCHIVED',
+          archiveReason: 'Cancelled, all refunded',
+          // Cancelled before the date was recorded: it gets one, which keeps it out of payouts.
+          cancelledAt: expect.any(Date),
+        }),
+      });
+      expect(tx.event.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('is refused, saying what is left, while a booking still holds money', async () => {
+      const { service, prisma, tx } = setup({ bookings: 2 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        message: expect.stringMatching(/cannot be archived yet.*not fully refunded: 2/),
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    it('is refused while a refund is still open', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      prisma.$queryRaw = jest.fn();
+      prisma.$queryRawUnsafe = jest.fn().mockResolvedValue([{ openRefunds: 1 }]);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        details: { archiveBlockers: [expect.stringMatching(/1$/)] },
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    // Review of #793: a captured payment never refunded is still owed to the buyer.
+    it('is refused while a captured payment was not refunded', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1, payments: 1 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        details: { archiveBlockers: ['Payments not refunded: 1'] },
+      });
+      expect(prisma.payment.count).toHaveBeenCalledWith({
+        where: {
+          booking: { eventId: 'ev1' },
+          status: { in: ['PROCESSING', 'AUTHORIZED', 'SUCCEEDED'] },
+        },
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    it('is refused while door cash is not marked as returned', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1, cash: 10 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        details: { archiveBlockers: ['Door cash not marked as returned: 10'] },
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    it('asks every money check again under the lock', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      // Clear before the lock, a captured payment lands before the archive commits.
+      prisma.payment.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        code: 'CONFLICT',
+        message: expect.stringMatching(/Payments not refunded: 1/),
+      });
+      expect(tx.$queryRawUnsafe).toHaveBeenCalled();
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses rather than skips when the in-flight checks cannot run', async () => {
+      const { service, prisma, tx } = setup({ bookings: 0, settlements: 1 });
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      delete prisma.$queryRawUnsafe;
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).rejects.toMatchObject({
+        details: { archiveBlockers: ['In-flight checks could not be run'] },
+      });
+      expect(tx.event.update).not.toHaveBeenCalled();
+    });
+
+    it('with nothing behind it at all, goes the ordinary way (archived once published)', async () => {
+      const { service, prisma, tx } = setup();
+      prisma.event.findUnique.mockResolvedValue(CANCELLED);
+      await expect(service.remove(owner, 'ev1', 'Cancelled')).resolves.toMatchObject({
+        ok: true,
+        outcome: 'ARCHIVED',
+      });
+      // The money checks still run once, under the lock, and find nothing.
+      expect(prisma.payment.count).toHaveBeenCalledTimes(1);
+      expect(tx.event.update).toHaveBeenCalled();
+    });
   });
 });
