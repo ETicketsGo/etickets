@@ -61,11 +61,14 @@ describe('PushLogTransport (default)', () => {
 });
 
 describe('FcmPushTransport', () => {
-  it('sends to a single payload.pushToken with subject/body as the notification', async () => {
-    await new FcmPushTransport(fcmConfig).send(msg());
+  it('sends the fixed lock-screen text and ids only, never the email body', async () => {
+    await new FcmPushTransport(fcmConfig).send(
+      msg({ payload: { pushToken: 'tok-abc', bookingId: 'bk-1', guestLink: 'https://x/secret' } }),
+    );
     expect(mockSend).toHaveBeenCalledWith({
       token: 'tok-abc',
-      notification: { title: 'Reminder', body: 'Your event is coming up.' },
+      notification: { title: 'Reminder', body: 'Your tickets are ready in the app.' },
+      data: { type: 'EVENT_REMINDER', bookingId: 'bk-1', path: 'booking/bk-1' },
     });
   });
 
@@ -73,7 +76,8 @@ describe('FcmPushTransport', () => {
     await new FcmPushTransport(fcmConfig).send(msg({ payload: { pushTokens: ['t1', 't2'] } }));
     expect(mockSendEachForMulticast).toHaveBeenCalledWith({
       tokens: ['t1', 't2'],
-      notification: { title: 'Reminder', body: 'Your event is coming up.' },
+      notification: { title: 'Reminder', body: 'Your tickets are ready in the app.' },
+      data: { type: 'EVENT_REMINDER' },
     });
   });
 

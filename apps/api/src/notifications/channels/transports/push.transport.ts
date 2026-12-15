@@ -79,12 +79,15 @@ export class FcmPushTransport implements PushTransport {
       );
       return { provider: this.name, skipped: true, reason: 'no_device' };
     }
-    const notification = { title: msg.subject, body: msg.body };
+    // Same lock-screen rules as Expo: fixed text and ids only (see push-content.ts).
+    const content = pushContent(msg);
+    const notification = { title: content.title, ...(content.body ? { body: content.body } : {}) };
+    const data = content.data;
     if (tokens.length === 1) {
-      const id = await this.messaging.send({ token: tokens[0], notification });
+      const id = await this.messaging.send({ token: tokens[0], notification, data });
       return { provider: this.name, providerMessageId: id };
     }
-    const result = await this.messaging.sendEachForMulticast({ tokens, notification });
+    const result = await this.messaging.sendEachForMulticast({ tokens, notification, data });
     if (result.failureCount > 0) {
       const firstError = result.responses.find((r) => !r.success)?.error ?? undefined;
       throw new Error(
