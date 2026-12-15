@@ -316,7 +316,10 @@ describe('integration-real-postgres: provider funds gate on every payout', () =>
       const beforeA = await db!.payout.count({ where: { organizationId: w!.orgA } });
       await expect(
         payoutsFor(pendingProvider).adminGenerate(founder, w!.orgA, w!.a2, { companyFunds: true }),
-      ).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/no captured payment/) });
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(/no captured payment/),
+      });
       expect(await db!.payout.count({ where: { organizationId: w!.orgA } })).toBe(beforeA);
       const before = await db!.payout.count({ where: { organizationId: w!.orgB } });
 

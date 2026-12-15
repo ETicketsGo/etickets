@@ -3893,7 +3893,11 @@ export const api = {
      * Prepare the organizer's payout without the organizer: one consolidated payout per currency
      * (or for one event). Sends no money. Asks for a fresh second factor (shared step-up handler).
      */
-    preparePayout: (organizationId: string, eventId?: string, opts: { companyFunds?: boolean } = {}) =>
+    preparePayout: (
+      organizationId: string,
+      eventId?: string,
+      opts: { companyFunds?: boolean } = {},
+    ) =>
       request<Payout[]>(`/admin/payouts/organizations/${organizationId}/prepare`, {
         method: 'POST',
         body: JSON.stringify({

@@ -568,13 +568,13 @@ export class PayoutsService {
             advanceable(p.funds!)
           ? { ...p, fundsWarning: fundsWaitingMessage(p.currency, p.funds!) }
           : {
-            ...p,
-            hold: {
-              code: 'PROVIDER_FUNDS_PENDING',
-              message: fundsWaitingMessage(p.currency, p.funds!),
-            } as unknown as P['hold'],
-            fundsWarning: null,
-          },
+              ...p,
+              hold: {
+                code: 'PROVIDER_FUNDS_PENDING',
+                message: fundsWaitingMessage(p.currency, p.funds!),
+              } as unknown as P['hold'],
+              fundsWarning: null,
+            },
     );
   }
 

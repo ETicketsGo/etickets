@@ -5,7 +5,6 @@ switched on only in QA for certification. Not in UAT or PROD.**
 Owner decision (2026-11-11): ETicketsGo has no operating staff team. The super admin is the
 platform operator. Launch must not depend on hiring or extra accounts.
 
-
 ## 0. Current policy (owner, 2026-12-15) - supersedes the steps below where they differ
 
 The Super Admin is the only operator and may initiate and approve their own actions. No
