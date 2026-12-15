@@ -14,6 +14,11 @@ export interface FeedbackPreview {
   event: { id: string; title: string; slug: string };
   organization: { id: string; name: string; slug: string | null };
   answered: boolean;
+  /**
+   * Whether the answer becomes a public review under the person's name (an account holder) or
+   * stays unpublished (a guest). The page says which, so a guest is never told their name shows.
+   */
+  publicReview: boolean;
 }
 
 /** A guest booking in these states still holds tickets, so its buyer may rate. */
@@ -99,7 +104,8 @@ export class EventFeedbackService {
   }
 
   async preview(token: string): Promise<FeedbackPreview> {
-    const request = await this.requestFor(this.claimsOrThrow(token));
+    const claims = this.claimsOrThrow(token);
+    const request = await this.requestFor(claims);
     return {
       event: {
         id: request.event.id,
@@ -112,6 +118,7 @@ export class EventFeedbackService {
         slug: request.event.organization.slug ?? null,
       },
       answered: !!request.answeredAt,
+      publicReview: claims.userId !== null,
     };
   }
 

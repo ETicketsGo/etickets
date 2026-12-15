@@ -147,7 +147,8 @@ export default function EventFeedbackPage() {
         <BrandTextarea
           id="event-feedback-comment"
           label={t('commentLabel')}
-          hint={t('commentHint')}
+          // Only an account holder's answer is published under their name; a guest's never is.
+          hint={t(data.publicReview === false ? 'commentHintPrivate' : 'commentHint')}
           rows={4}
           maxLength={1000}
           value={comment}
