@@ -95,7 +95,7 @@ export default function OrganizerDetail() {
 
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card title="Details">
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-brand-ui">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-brand-ui">
             <dt className="text-text-muted">Status</dt>
             <dd>
               <StatusBadge status={org.status} />
