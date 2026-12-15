@@ -1379,6 +1379,30 @@ export const api = {
         body: JSON.stringify(body),
         headers: anonSession ? { 'x-anon-session': anonSession } : undefined,
       }),
+    /**
+     * The optional email boxes a guest ticked at checkout. Sent once the booking is confirmed,
+     * by the browser that made it. Only ticked boxes are recorded; tickets and receipts are sent
+     * whatever is chosen.
+     */
+    communicationChoices: (
+      id: string,
+      anonSession: string,
+      body: {
+        feedbackRequests?: boolean;
+        organizerUpdates?: boolean;
+        wordingVersion: string;
+        locale?: string;
+      },
+    ) =>
+      request<{ recorded: string[]; notRecorded?: string[] }>(
+        `/bookings/guest/${id}/communication-choices`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: { 'x-anon-session': anonSession },
+          auth: false,
+        },
+      ),
   },
 
   payments: {
@@ -6456,6 +6480,8 @@ export interface PublicShowSummary {
     /** False means the organizer takes no cancellations for this event. */
     refundsEnabled: boolean;
   };
+  /** Who sells the show. Optional: an older API sends nothing. */
+  organizer?: { name: string };
   /** Set for a film screening whose film is published. */
   movie: {
     slug: string;

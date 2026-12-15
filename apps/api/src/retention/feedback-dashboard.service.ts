@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlatformFeedbackService } from './platform-feedback.service';
+import { ALL_RATINGS } from './retention-rules';
 import { startOfUtcDay as dayFloor } from './exit-feedback';
 
 /** Events need this many ratings before they can appear in "lowest rated". */
@@ -61,7 +62,7 @@ export class FeedbackDashboardService {
     ] = await Promise.all([
       this.prisma.$queryRaw<{ average: number | null; count: number }[]>`
         SELECT ROUND(AVG(v."rating")::numeric, 1)::float8 AS average, COUNT(*)::int AS count
-        FROM "Review" v
+        FROM ${ALL_RATINGS} v
         JOIN "Event" e ON e."id" = v."eventId"
         WHERE e."testMarkedAt" IS NULL
           AND v."createdAt" >= ${from} AND v."createdAt" <= ${to}`,
@@ -76,7 +77,7 @@ export class FeedbackDashboardService {
       >`
         SELECT e."id" AS "eventId", e."title", o."name" AS "organizationName",
                ROUND(AVG(v."rating")::numeric, 1)::float8 AS average, COUNT(*)::int AS count
-        FROM "Review" v
+        FROM ${ALL_RATINGS} v
         JOIN "Event" e ON e."id" = v."eventId"
         JOIN "Organization" o ON o."id" = e."organizationId"
         WHERE e."testMarkedAt" IS NULL
@@ -231,7 +232,7 @@ export class FeedbackDashboardService {
       r AS (
         SELECT date_trunc('week', v."createdAt") AS week, COUNT(*)::int AS n,
                ROUND(AVG(v."rating")::numeric, 1)::float8 AS average
-        FROM "Review" v JOIN "Event" e ON e."id" = v."eventId"
+        FROM ${ALL_RATINGS} v JOIN "Event" e ON e."id" = v."eventId"
         WHERE e."testMarkedAt" IS NULL AND v."createdAt" >= ${from} AND v."createdAt" <= ${to}
         GROUP BY 1
       ),

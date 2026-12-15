@@ -48,6 +48,7 @@ export * from './password-policy';
 export * from './account-identity';
 export * from './payment-failure';
 export * from './guest-booking';
+export * from './guest-communication-choices';
 export * from './event-images';
 export * from './sale-state';
 export * from './payout-provider-readiness';

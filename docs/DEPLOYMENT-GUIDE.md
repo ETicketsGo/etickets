@@ -124,7 +124,7 @@ running service. No values are listed here.
 | `SMS_PROVIDER`, `SMS_PROVIDER_BY_MARKET`                    | `log`, unset   | India routed to MSG91              | Per-market SMS provider (`log`, `twilio`, `msg91`).                     |
 | `SMS_TRANSACTIONAL_TYPES`, `SMS_TRANSACTIONAL_MARKETS`      | unset, `IN`    | OTP plus three types, India only   | Which transactional messages may go by SMS, and where.                  |
 | `NOTIFICATION_REMINDERS_ENABLED`                            | unset          | off                                | Show reminder messages.                                                 |
-| `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker).                             |
+| `FEEDBACK_REQUESTS_ENABLED`                                 | unset          | off                                | "How was it?" emails after events (worker); guests only if opted in.    |
 | `ORGANIZER_FEEDBACK_VIEW_ENABLED`                           | unset          | off                                | Organizers see event ratings and anonymous comments.                    |
 | `ORGANIZER_PLATFORM_FEEDBACK_ENABLED`                       | unset          | off                                | Organizer console asks "How is ETicketsGo working for you?".            |
 | `EXIT_FEEDBACK_ENABLED`                                     | unset          | off                                | Optional "why?" on account deletion and event cancel/delete/pause.      |
@@ -145,6 +145,8 @@ running service. No values are listed here.
 | `AI_PROVIDER`                                               | `disabled`     | unverified                         | `disabled`, `openai`, `anthropic`.                                      |
 | `PILOT_MODE`                                                | unset          | unverified                         | Controlled pilot limits and automatic pause.                            |
 | `TAX_PROVIDER`                                              | `manual`       | `manual`; India GST rules inactive | Tax source; read in `apps/api/src/tax/tax.module.ts`.                   |
+
+Rolling back past migration `20261219090000_guest_communication_choices`: keep `FEEDBACK_REQUESTS_ENABLED` off until rollback past this release is no longer needed. The older API's Prisma client cannot read a guest "How was it?" row (no account), so it must never have written one.
 
 Rolling back past migration `20261218090000_retention_feedback_phase2`: switch `EXIT_FEEDBACK_ENABLED` and `ADMIN_DIRECT_EMAIL_ENABLED` off first, then run `scripts/deploy/rollback/notification-types-park.sql`. It parks ADMIN_MESSAGE notifications and the ACCOUNT_DELETION / EVENT_CHANGE feedback rows the older support inbox cannot read; `notification-types-unpark.sql` puts them back after rolling forward.
 

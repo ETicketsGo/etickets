@@ -6,8 +6,8 @@ import { unsubscribeKey } from '../engagement/unsubscribe-token';
  * The signed link in a "How was it?" email.
  *
  * ── WHAT A TOKEN SAYS ──────────────────────────────────────────────────────────────
- * Which request (the `EventFeedbackRequest` row), which person and which event, and when it was
- * issued. HMAC-SHA256, so nobody can edit it to rate as somebody else or rate another event.
+ * Which request (the `EventFeedbackRequest` row), which person (none for a guest) and which
+ * event, and when it was issued. HMAC-SHA256, so nobody can edit it to rate as somebody else or rate another event.
  * It is a one-time link: the request row records when it was used, and a second use is refused.
  * It expires after `FEEDBACK_TOKEN_MAX_AGE_DAYS`: a rating link is a small credential (it writes
  * a review in somebody's name), so unlike an unsubscribe link it should not work for ever.
@@ -19,7 +19,11 @@ import { unsubscribeKey } from '../engagement/unsubscribe-token';
 
 export interface FeedbackClaims {
   requestId: string;
-  userId: string;
+  /**
+   * The account asked, or null for a guest who opted in at checkout. A guest token names no
+   * person: the request row (keyed by their booking) is what it is checked against.
+   */
+  userId: string | null;
   eventId: string;
   /** Seconds since the epoch. */
   issuedAt: number;
@@ -28,7 +32,8 @@ export interface FeedbackClaims {
 interface Wire {
   v: 1;
   r: string;
-  u: string;
+  /** Absent for a guest. */
+  u?: string;
   e: string;
   t: number;
 }
@@ -41,13 +46,13 @@ export function feedbackKey(config: Pick<ConfigService, 'get'>): Buffer {
 }
 
 export function signFeedbackToken(claims: FeedbackClaims, key: Buffer): string {
-  if (!claims.requestId || !claims.userId || !claims.eventId) {
+  if (!claims.requestId || !claims.eventId || claims.userId === '') {
     throw new Error('Invalid feedback claims.');
   }
   const wire: Wire = {
     v: 1,
     r: claims.requestId,
-    u: claims.userId,
+    ...(claims.userId ? { u: claims.userId } : {}),
     e: claims.eventId,
     t: Math.floor(claims.issuedAt),
   };
@@ -80,11 +85,10 @@ export function verifyFeedbackToken(
     !wire ||
     wire.v !== 1 ||
     typeof wire.r !== 'string' ||
-    typeof wire.u !== 'string' ||
+    (wire.u !== undefined && (typeof wire.u !== 'string' || !wire.u)) ||
     typeof wire.e !== 'string' ||
     typeof wire.t !== 'number' ||
     !wire.r ||
-    !wire.u ||
     !wire.e
   ) {
     return null;
@@ -92,5 +96,5 @@ export function verifyFeedbackToken(
   const ageSeconds = now.getTime() / 1000 - wire.t;
   // A small allowance for clock skew between the worker that signed and the API that checks.
   if (ageSeconds < -300 || ageSeconds > maxAgeDays * 86_400) return null;
-  return { requestId: wire.r, userId: wire.u, eventId: wire.e, issuedAt: wire.t };
+  return { requestId: wire.r, userId: wire.u ?? null, eventId: wire.e, issuedAt: wire.t };
 }

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ALL_RATINGS } from './retention-rules';
 
 /** A rate as a fraction 0-1, or null when there is nothing to divide by. */
 function rate(part: number, whole: number): number | null {
@@ -102,7 +103,7 @@ export class RetentionReportService {
       this.prisma.$queryRaw<{ average: number | null; count: number }[]>`
         SELECT ROUND(AVG(v."rating")::numeric, 1)::float8 AS average,
                COUNT(*)::int AS count
-        FROM "Review" v
+        FROM ${ALL_RATINGS} v
         JOIN "Event" e ON e."id" = v."eventId"
         WHERE e."testMarkedAt" IS NULL
           AND v."createdAt" >= ${from} AND v."createdAt" <= ${to}`,

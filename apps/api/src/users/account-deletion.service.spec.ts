@@ -1,4 +1,4 @@
-import { AccountDeletionService } from './account-deletion.service';
+import { AccountDeletionService, EXIT_FEEDBACK_WAIT_MS } from './account-deletion.service';
 import { AppException } from '../common/errors';
 
 /**
@@ -411,6 +411,74 @@ describe('organization owners', () => {
   });
 });
 
+describe('bookings, refunds and organizer businesses still in flight', () => {
+  it('deletes while an upcoming booking is held, without cancelling, refunding or re-owning it', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    // The account's bookings: only the buyer identity changes. Status (CONFIRMED stays
+    // CONFIRMED), amounts and the account link are untouched, so the ticket stays valid.
+    expect(tx.booking.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'u_1' },
+      data: { buyerName: 'Deleted user', buyerEmail: 'deleted+u_1@deleted.invalid' },
+    });
+    for (const [call] of tx.ticket.updateMany.mock.calls) {
+      for (const field of ['status', 'bookingId', 'serial', 'qrNonce', 'validFrom', 'validUntil']) {
+        expect(call.data).not.toHaveProperty(field);
+      }
+    }
+  });
+
+  it('leaves a pending refund to finish: no refund, payment or ledger row is reachable', async () => {
+    const { service, tx } = makeService();
+    await service.deleteMe('u_1');
+    for (const model of ['refund', 'refundRequest', 'payment', 'paymentIntent', 'ledgerEntry']) {
+      expect(tx).not.toHaveProperty(model);
+    }
+  });
+
+  it("never touches an organizer's organization, events, balance or payouts", async () => {
+    const { service, tx } = makeService({
+      user: {
+        id: 'u_1',
+        status: 'ACTIVE',
+        memberships: [{ organizationId: 'org_1', role: 'ORGANIZER_OWNER', status: 'ACTIVE' }],
+      },
+      ownerCounts: [{ organizationId: 'org_1', _count: { _all: 2 } }],
+    });
+    await service.deleteMe('u_1');
+    // Only this person's membership goes; the business, its upcoming events and the money it
+    // is owed stay with the remaining owner.
+    expect(tx.organizationMember.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+    for (const model of [
+      'organization',
+      'event',
+      'eventSession',
+      'payout',
+      'payoutAllocation',
+      'settlement',
+      'organizerBalance',
+    ]) {
+      expect(tx).not.toHaveProperty(model);
+    }
+  });
+
+  it('refuses a sole owner whose organization has upcoming events or money owed, changing nothing', async () => {
+    const { service, tx, prisma } = makeService({
+      user: {
+        id: 'u_1',
+        status: 'ACTIVE',
+        memberships: [{ organizationId: 'org_1', role: 'ORGANIZER_OWNER', status: 'ACTIVE' }],
+      },
+      ownerCounts: [{ organizationId: 'org_1', _count: { _all: 1 } }],
+    });
+    await expect(service.deleteMe('u_1')).rejects.toMatchObject({
+      code: 'ACCOUNT_DELETION_BLOCKED',
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('atomicity', () => {
   it('performs every mutation inside one transaction', async () => {
     const { service, prisma } = makeService();
@@ -556,6 +624,21 @@ describe('identity held outside the user row', () => {
       });
       expect(ticketCall?.data).not.toHaveProperty('status');
       expect(ticketCall?.data).not.toHaveProperty('serial');
+    });
+
+    it('removes "How was it?" requests (rating, comment) on the guest bookings it anonymises', async () => {
+      const { service, tx } = makeService({
+        user: verifiedUser,
+        guestBookings: [{ id: 'b_g1' }, { id: 'b_g2' }],
+      });
+
+      await service.deleteMe('u_1');
+
+      expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({
+        where: { bookingId: { in: ['b_g1', 'b_g2'] } },
+      });
+      // ... as well as the account's own.
+      expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
     });
 
     it('does not touch guest bookings when the email was never verified', async () => {
@@ -710,4 +793,24 @@ describe('optional "why are you leaving?" (EXIT_FEEDBACK_ENABLED)', () => {
       status: 'DELETED',
     });
   });
+  it('writes the feedback only after the deletion has committed', async () => {
+    const { service, prisma, tx } = makeService({ config: on });
+    const order: string[] = [];
+    tx.user.update.mockImplementation(async () => void order.push('deleted'));
+    prisma.feedback.create.mockImplementation(async () => void order.push('feedback'));
+    await service.deleteMe('u_1', { reason: 'PRIVACY' });
+    expect(order).toEqual(['deleted', 'feedback']);
+  });
+
+  it('does not keep the person waiting on a feedback save that hangs', async () => {
+    const { service, prisma, tx } = makeService({ config: on });
+    prisma.feedback.create.mockReturnValue(new Promise(() => undefined));
+    const started = Date.now();
+    await expect(service.deleteMe('u_1', { reason: 'PRIVACY' })).resolves.toMatchObject({
+      status: 'DELETED',
+    });
+    // Real timers: bounded by EXIT_FEEDBACK_WAIT_MS (plus the bcrypt hash), never the save.
+    expect(Date.now() - started).toBeLessThan(EXIT_FEEDBACK_WAIT_MS + 3_000);
+    expect(tx.user.update).toHaveBeenCalled();
+  }, 15_000);
 });

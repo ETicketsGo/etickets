@@ -47,13 +47,24 @@ describe('integration-real-postgres: retention and feedback', () => {
     tooOld: '',
     tooSoon: '',
     earlier: '',
+    guestDue: '',
+    guestBookings: {} as Record<string, string>,
     users: {} as Record<string, string>,
   };
 
   const notifications = { send: jest.fn().mockResolvedValue(undefined) };
+  /*
+    Accounts: the default yes. Guests: only the address that ticked the box at checkout
+    (guest-a), as the real `CommunicationConsentService.feedbackRequests` answers for a guest.
+  */
   const consent = {
     feedbackRequests: jest.fn().mockResolvedValue({ granted: true, decidedAt: null }),
+    guestFeedbackForEvent: jest.fn(async (email: string) =>
+      email.startsWith('guest-a+') ? { allowed: true } : { allowed: false, reason: 'NOT_OPTED_IN' },
+    ),
     globalMarketingUnsubscribed: jest.fn().mockResolvedValue(false),
+    optionalEmailSuppressed: jest.fn().mockResolvedValue(false),
+    guestChoiceLocale: jest.fn().mockResolvedValue(null),
   };
 
   beforeAll(async () => {
@@ -130,6 +141,8 @@ describe('integration-real-postgres: retention and feedback', () => {
     ids.tooSoon = await event('soon', 'COMPLETED', 1);
     // An earlier event of the same organizer, a month ago: makes Asha a repeat buyer.
     ids.earlier = await event('earlier', 'COMPLETED', 24 * 30);
+    // Guests only, so the account figures for `due` above stay as they were.
+    ids.guestDue = await event('guestdue', 'COMPLETED', 5);
 
     for (const name of ['asha', 'ravi', 'meera', 'kiran', 'gone']) {
       const u = await db.user.create({
@@ -143,18 +156,23 @@ describe('integration-real-postgres: retention and feedback', () => {
       ids.users[name] = u.id;
     }
 
-    const book = async (eventId: string, userId: string | null, status: string) => {
+    const book = async (
+      eventId: string,
+      userId: string | null,
+      status: string,
+      buyerEmail = `buyer+${suffix}@example.test`,
+    ) => {
       const session = await db!.eventSession.findFirst({
         where: { eventId, status: 'COMPLETED' },
       });
-      await db!.booking.create({
+      return db!.booking.create({
         data: {
           organizationId: ids.org,
           eventId,
           eventSessionId: session!.id,
           userId,
           buyerName: 'Buyer',
-          buyerEmail: `buyer+${suffix}@example.test`,
+          buyerEmail,
           subtotalMinor: 1000,
           totalMinor: 1000,
           holdExpiresAt: new Date(),
@@ -174,6 +192,27 @@ describe('integration-real-postgres: retention and feedback', () => {
       await book(other, asha, 'CONFIRMED');
     }
     await book(ids.earlier, asha, 'CONFIRMED');
+    // Guest A ticked the box and booked twice: asked once, on the earlier booking.
+    ids.guestBookings.a1 = (
+      await book(ids.guestDue, null, 'CONFIRMED', `guest-a+${suffix}@example.test`)
+    ).id;
+    ids.guestBookings.a2 = (
+      await book(ids.guestDue, null, 'CONFIRMED', `GUEST-A+${suffix}@example.test`)
+    ).id;
+    // Guest B did not tick it: never mailed.
+    ids.guestBookings.b = (
+      await book(ids.guestDue, null, 'CONFIRMED', `guest-b+${suffix}@example.test`)
+    ).id;
+    // A guest booking by Meera's address while her ACTIVE account also holds the event: she is
+    // asked as the account, never twice.
+    await book(ids.guestDue, meera, 'CONFIRMED');
+    ids.guestBookings.meera = (
+      await book(ids.guestDue, null, 'CONFIRMED', `meera+${suffix}@example.test`)
+    ).id;
+    // A refunded guest booking is not a live one.
+    ids.guestBookings.refunded = (
+      await book(ids.guestDue, null, 'REFUNDED', `guest-c+${suffix}@example.test`)
+    ).id;
     // Kiran was already asked about this event.
     await db.eventFeedbackRequest.create({
       data: { userId: kiran, eventId: ids.due, sentAt: new Date(NOW.getTime() - HOUR) },
@@ -217,10 +256,24 @@ describe('integration-real-postgres: retention and feedback', () => {
         c.eventId,
       ),
     );
+    const accounts = mine.filter((c) => c.kind === 'account');
     // Asha (confirmed, twice) and Meera (partly refunded). Not Ravi (refunded), not Kiran
-    // (already asked), not the deleted account, not the guest. Only the due event.
-    expect(mine.map((c) => c.eventId)).toEqual([ids.due, ids.due]);
-    expect(mine.map((c) => c.userId).sort()).toEqual([ids.users.asha, ids.users.meera].sort());
+    // (already asked), not the deleted account. Only the due event.
+    expect(accounts.map((c) => c.eventId)).toEqual([ids.due, ids.due]);
+    expect(accounts.map((c) => (c.kind === 'account' ? c.userId : '')).sort()).toEqual(
+      [ids.users.asha, ids.users.meera].sort(),
+    );
+    // The guest on `due` is a candidate as a guest; whether they are mailed is their choice.
+    expect(mine.filter((c) => c.kind === 'guest').map((c) => c.eventId)).toEqual([ids.due]);
+  });
+
+  it('finds one guest booking per address and event, never one an active account holds', async () => {
+    if (!guard()) return;
+    const found = await sweep().dueCandidates(NOW, 500);
+    const guests = found.filter((c) => c.eventId === ids.guestDue && c.kind === 'guest');
+    expect(guests.map((c) => (c.kind === 'guest' ? c.bookingId : '')).sort()).toEqual(
+      [ids.guestBookings.a1, ids.guestBookings.b].sort(),
+    );
   });
 
   it('sends once per person and event, even when two sweeps race', async () => {
@@ -240,6 +293,57 @@ describe('integration-real-postgres: retention and feedback', () => {
     // A third sweep finds nobody left for this event.
     const again = await sweep().dueCandidates(NOW, 500);
     expect(again.filter((c) => c.eventId === ids.due)).toHaveLength(0);
+  });
+
+  it('mails the guest who opted in once, records the one who did not, and finds neither again', async () => {
+    if (!guard()) return;
+    const rows = await db.eventFeedbackRequest.findMany({
+      where: { eventId: ids.guestDue, userId: null },
+      select: { bookingId: true, sentAt: true, skippedReason: true },
+    });
+    type Row = { bookingId: string; sentAt: Date | null; skippedReason: string | null };
+    const byBooking = new Map<string, Row>(rows.map((r: Row) => [r.bookingId, r]));
+    expect(rows).toHaveLength(2);
+    expect(byBooking.get(ids.guestBookings.a1)).toMatchObject({ skippedReason: null });
+    expect(byBooking.get(ids.guestBookings.a1)?.sentAt).toBeTruthy();
+    expect(byBooking.get(ids.guestBookings.b)).toMatchObject({
+      sentAt: null,
+      skippedReason: 'NOT_OPTED_IN',
+    });
+    // At most one email (another suite's sweep on the shared database may have sent it).
+    const guestMail = notifications.send.mock.calls.filter(
+      ([input]) => input.payload.eventId === ids.guestDue && input.userId === null,
+    );
+    expect(guestMail.length).toBeLessThanOrEqual(1);
+    for (const [input] of guestMail) {
+      expect(input).toMatchObject({
+        toEmail: `guest-a+${suffix}@example.test`,
+        bookingId: ids.guestBookings.a1,
+      });
+    }
+    const again = await sweep().dueCandidates(NOW, 500);
+    expect(again.filter((c) => c.eventId === ids.guestDue && c.kind === 'guest')).toHaveLength(0);
+  });
+
+  it('counts a guest answer in the organizer figures without naming anyone', async () => {
+    if (!guard()) return;
+    await db.eventFeedbackRequest.update({
+      where: { bookingId: ids.guestBookings.a1 },
+      data: { answeredAt: new Date(), guestRating: 4, guestComment: 'Lovely night' },
+    });
+    const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
+    const service = new EventFeedbackService(db as never, {} as never, access as never, config);
+    const detail = await service.forOrganizer({ id: 'x' } as never, ids.guestDue);
+    expect(detail).toMatchObject({ enabled: true, count: 1, average: 4 });
+    expect((detail as { comments: unknown[] }).comments).toEqual([
+      { rating: 4, comment: 'Lovely night', createdAt: expect.any(Date) },
+    ]);
+    const mine = await service.summaryForOrganization({ id: 'x' } as never, ids.org);
+    expect(mine.events.find((e) => e.eventId === ids.guestDue)).toEqual({
+      eventId: ids.guestDue,
+      average: 4,
+      count: 1,
+    });
   });
 
   it('gives organizers per-event averages for their own events only', async () => {

@@ -9,12 +9,17 @@ import { ACCOUNT_PANEL, BrandTextareaField, BrandTextField, PANEL_TITLE } from '
 import { useSignOut } from '@/lib/use-shell-auth';
 
 /**
- * "Delete your account" on the signed-in account page, with the optional reason. Shown only
- * while the platform has the leaving questions switched on (GET /feedback/exit-options); the
- * public /delete-account page remains the way to ask without signing in.
+ * "Delete your account" on the signed-in account page. Always shown to a signed-in person:
+ * deleting an account is a right, not a feature behind a switch. The optional "why are you
+ * leaving?" questions appear only while the platform has them switched on
+ * (GET /feedback/exit-options), and only then; if that check is off, slow or fails, the
+ * dialog simply has no questions. The public /delete-account page remains the way to ask
+ * without signing in.
  *
- * The reason and comment are optional and never block deletion. A sole organization owner is
- * refused by the API (409), and its message is shown here as it comes.
+ * The reason and comment are optional and never block deletion: with nothing chosen the
+ * request carries no reason and the API deletes the account the same way (one server rule,
+ * the same DELETE /users/me the Android app calls). A sole organization owner is refused by
+ * the API (409), and its message is shown here as it comes.
  */
 export function DeleteAccountSection() {
   const t = useTranslations('storefront.profile');
@@ -31,12 +36,14 @@ export function DeleteAccountSection() {
   const [typed, setTyped] = useState('');
   const [error, setError] = useState<string | null>(null);
   const word = t('deleteConfirmWord');
+  // Questions only while switched on. Deletion itself never waits for, or depends on, this.
+  const askWhy = options.data?.enabled === true;
 
   const remove = useMutation({
     mutationFn: () =>
       wk.users.deleteAccount({
-        ...(reason ? { reason } : {}),
-        ...(comment.trim() ? { comment: comment.trim() } : {}),
+        ...(askWhy && reason ? { reason } : {}),
+        ...(askWhy && comment.trim() ? { comment: comment.trim() } : {}),
       }),
     onSuccess: () => {
       setOpen(false);
@@ -44,8 +51,6 @@ export function DeleteAccountSection() {
     },
     onError: (e) => setError(errorMessage(e) || t('deleteFailed')),
   });
-
-  if (!options.data?.enabled) return null;
 
   const close = () => {
     if (remove.isPending) return;
@@ -110,32 +115,39 @@ export function DeleteAccountSection() {
               ))}
             </ul>
           </div>
-          <fieldset className="space-y-2">
-            <legend className="text-brand-ui font-medium text-brand-ink">
-              {t('deleteReasonLegend')}
-            </legend>
-            {options.data.accountDeletionReasons.map((code) => (
-              <label key={code} className="flex items-center gap-2.5 text-brand-ui text-brand-ink">
-                <input
-                  type="radio"
-                  name="delete-reason"
-                  value={code}
-                  checked={reason === code}
-                  onChange={() => setReason(code)}
-                />
-                <span>{t.has(`deleteReason.${code}`) ? t(`deleteReason.${code}`) : code}</span>
-              </label>
-            ))}
-          </fieldset>
-          <BrandTextareaField
-            id="delete-comment"
-            label={t('deleteCommentLabel')}
-            hint={t('deleteCommentHint')}
-            rows={3}
-            maxLength={1000}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
+          {askWhy ? (
+            <>
+              <fieldset className="space-y-2">
+                <legend className="text-brand-ui font-medium text-brand-ink">
+                  {t('deleteReasonLegend')}
+                </legend>
+                {(options.data?.accountDeletionReasons ?? []).map((code) => (
+                  <label
+                    key={code}
+                    className="flex items-center gap-2.5 text-brand-ui text-brand-ink"
+                  >
+                    <input
+                      type="radio"
+                      name="delete-reason"
+                      value={code}
+                      checked={reason === code}
+                      onChange={() => setReason(code)}
+                    />
+                    <span>{t.has(`deleteReason.${code}`) ? t(`deleteReason.${code}`) : code}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <BrandTextareaField
+                id="delete-comment"
+                label={t('deleteCommentLabel')}
+                hint={t('deleteCommentHint')}
+                rows={3}
+                maxLength={1000}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
+            </>
+          ) : null}
           <BrandTextField
             id="delete-confirm"
             label={t('deleteConfirmLabel', { word })}

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { ConfigService } from '@nestjs/config';
 
 /**
@@ -67,7 +68,8 @@ export function feedbackWindow(now: Date, timing: FeedbackTiming): { from: Date;
   };
 }
 
-export type FeedbackSkipReason = 'OPTED_OUT' | 'UNSUBSCRIBED' | 'ALREADY_REVIEWED' | 'NO_EMAIL';
+export type FeedbackSkipReason =
+  'OPTED_OUT' | 'NOT_OPTED_IN' | 'UNSUBSCRIBED' | 'SUPPRESSED' | 'ALREADY_REVIEWED' | 'NO_EMAIL';
 
 /**
  * Why one person must NOT be asked about one event, or null to ask.
@@ -79,14 +81,19 @@ export function feedbackSkipReason(facts: {
   hasEmail: boolean;
   /** No to "How was it?" emails, from the link in one or from their account. */
   feedbackRequestsAllowed: boolean;
+  /** A guest who never ticked the box at checkout (silence is no, for a guest). */
+  guestNeverOptedIn?: boolean;
   /** "Unsubscribe from all marketing email" is in force for the address. */
   unsubscribedFromAll: boolean;
+  /** Any other block on optional mail to the address: a hard bounce, a spam complaint. */
+  suppressed?: boolean;
   /** They rated the event (or, for a film, the film) already. */
   alreadyReviewed: boolean;
 }): FeedbackSkipReason | null {
   if (!facts.hasEmail) return 'NO_EMAIL';
-  if (!facts.feedbackRequestsAllowed) return 'OPTED_OUT';
+  if (!facts.feedbackRequestsAllowed) return facts.guestNeverOptedIn ? 'NOT_OPTED_IN' : 'OPTED_OUT';
   if (facts.unsubscribedFromAll) return 'UNSUBSCRIBED';
+  if (facts.suppressed) return 'SUPPRESSED';
   if (facts.alreadyReviewed) return 'ALREADY_REVIEWED';
   return null;
 }
@@ -144,3 +151,17 @@ export function ratingSummary(ratings: readonly number[]): {
     distribution,
   };
 }
+
+/**
+ * Every 1-5 rating as one SQL relation (`"eventId"`, `rating`, `comment`, `"createdAt"`):
+ * account reviews plus the answers of guests who opted in (kept on their request row, never
+ * published). Use it wherever ratings are counted or averaged, so guests are not left out.
+ */
+export const ALL_RATINGS = Prisma.sql`(
+  SELECT v."eventId", v."rating", v."comment", v."createdAt" FROM "Review" v
+  UNION ALL
+  SELECT g."eventId", g."guestRating" AS "rating", g."guestComment" AS "comment",
+         g."answeredAt" AS "createdAt"
+  FROM "EventFeedbackRequest" g
+  WHERE g."guestRating" IS NOT NULL AND g."answeredAt" IS NOT NULL
+)`;
