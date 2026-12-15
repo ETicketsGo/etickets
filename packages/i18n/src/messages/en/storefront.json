@@ -1409,6 +1409,7 @@
     "scaleHint": "1 is poor, 5 is excellent.",
     "commentLabel": "Anything you want to add? (optional)",
     "commentHint": "Your rating and comment are shown on the event page with your name.",
+    "commentHintPrivate": "Your rating and comment are not published. The organizer sees them without your name.",
     "submit": "Send rating",
     "chooseRating": "Choose a rating from 1 to 5.",
     "doneTitle": "Thanks for your rating",

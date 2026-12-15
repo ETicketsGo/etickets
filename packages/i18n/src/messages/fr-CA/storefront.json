@@ -1409,6 +1409,7 @@
     "scaleHint": "1 est faible, 5 est excellent.",
     "commentLabel": "Autre chose à ajouter? (facultatif)",
     "commentHint": "Votre note et votre commentaire sont affichés sur la page de l'événement avec votre nom.",
+    "commentHintPrivate": "Votre note et votre commentaire ne sont pas publiés. L'organisateur les voit sans votre nom.",
     "submit": "Envoyer ma note",
     "chooseRating": "Choisissez une note de 1 à 5.",
     "doneTitle": "Merci pour votre note",

@@ -107,6 +107,16 @@ describe('the event rating page', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
   });
 
+  it('tells a guest the answer is not published and never says their name shows', async () => {
+    routes['GET /public/event-feedback/tok'] = {
+      status: 200,
+      body: { ...preview, publicReview: false },
+    };
+    await mount();
+    expect(host!.textContent).toContain('not published');
+    expect(host!.textContent).not.toContain('with your name');
+  });
+
   it('records the rating once on Send, then offers to follow the organizer', async () => {
     routes['GET /public/event-feedback/tok'] = { status: 200, body: preview };
     routes['POST /public/event-feedback/tok'] = {
