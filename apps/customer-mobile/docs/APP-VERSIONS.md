@@ -26,7 +26,8 @@ as normal. The check never delays start-up.
 
 1. Publish the new build in the store and wait until you can download it from the public store page.
 2. In Admin, set the **latest version** to it, tick "This version is live in the store", and save.
-   Customers now get the optional prompt.
+   Customers now get the optional prompt. A latest version that is not ticked live is saved but
+   never shown to customers.
 3. Wait (days, not hours) while people update.
 4. Only then raise the **minimum supported version**, if old builds must stop working. The admin
    refuses a minimum above the last version you confirmed live, and a minimum above the latest.

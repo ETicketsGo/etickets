@@ -82,6 +82,19 @@ describe('AppVersionsService', () => {
     });
   });
 
+  it('offers only the version confirmed live in the store, never an unreleased one', async () => {
+    const { service } = harness({
+      platform: 'android',
+      minimumSupportedVersion: '1.0.0',
+      latestVersion: '1.3.0',
+      confirmedLatestVersion: '1.2.0',
+      storeUrl: 'https://play.google.com/store/apps/details?id=com.eticketsgo.customer',
+      mandatoryEnabled: false,
+      message: null,
+    });
+    expect(await service.publicConfig('android')).toMatchObject({ latestVersion: '1.2.0' });
+  });
+
   it('refuses the guard breach and writes nothing', async () => {
     const { service, upsert, audit } = harness({ confirmedLatestVersion: '1.0.0' });
     await expect(

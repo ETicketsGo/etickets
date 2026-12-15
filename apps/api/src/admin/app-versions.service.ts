@@ -53,7 +53,9 @@ export class AppVersionsService {
     return {
       platform,
       minimumSupportedVersion: row.minimumSupportedVersion,
-      latestVersion: row.latestVersion,
+      // Only a version confirmed live in the store is offered: an "update available" prompt for
+      // a version nobody can download yet sends people to a store page with nothing new.
+      latestVersion: row.confirmedLatestVersion,
       storeUrl: row.storeUrl,
       mandatoryEnabled: row.mandatoryEnabled,
       message: row.message,
