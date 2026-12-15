@@ -366,6 +366,17 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     urgency: 'ROUTINE',
     guaranteed: [E],
   },
+  /*
+    Yesterday's sales, to the people who run the organization: email and the console inbox,
+    never push or SMS. Nothing is guaranteed: this is a courtesy summary and each person can
+    turn it off entirely (channel by channel) in their notification preferences. The sender asks
+    for `email` and `in_app` explicitly.
+  */
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
+    channels: [E, A],
+    urgency: 'ROUTINE',
+    guaranteed: [],
+  },
 };
 
 /** Email + inbox + push, and never a paid channel. What an unlisted type gets. */
