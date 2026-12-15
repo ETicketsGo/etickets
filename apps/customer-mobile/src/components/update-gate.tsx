@@ -1,0 +1,68 @@
+import { useEffect } from 'react';
+import { AppState, Linking, Modal, View } from 'react-native';
+import { Button, Sheet, Text } from '@/ui';
+import {
+  checkForUpdate,
+  dismissOptionalUpdate,
+  useUpdateStore,
+} from '@/services/app-version-check';
+
+function openStore(url: string) {
+  void Linking.openURL(url).catch(() => undefined);
+}
+
+/**
+ * The update prompts. Renders nothing unless the API said this build is too old.
+ *  - blocked: a full screen with one button, no way to dismiss (Android back does nothing)
+ *  - optional: a sheet the customer can close; closing is remembered for that version
+ */
+export function UpdateGate() {
+  const decision = useUpdateStore((s) => s.decision);
+
+  useEffect(() => {
+    void checkForUpdate(true);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void checkForUpdate(false);
+    });
+    return () => sub.remove();
+  }, []);
+
+  if (decision.kind === 'blocked') {
+    return (
+      <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => undefined}>
+        <View className="flex-1 items-center justify-center bg-background-surface px-6">
+          <Text variant="d3" accessibilityRole="header" className="text-center">
+            Please update the app
+          </Text>
+          <Text tone="secondary" className="mt-3 text-center">
+            {decision.message ??
+              'This version of the app is too old to keep working. Update to carry on.'}
+          </Text>
+          <Button
+            label="Update"
+            fullWidth
+            className="mt-8"
+            onPress={() => openStore(decision.storeUrl)}
+          />
+        </View>
+      </Modal>
+    );
+  }
+
+  if (decision.kind === 'optional') {
+    const close = () => void dismissOptionalUpdate(decision.latestVersion);
+    return (
+      <Sheet visible onClose={close} title="A new version is available">
+        <Text tone="secondary">
+          {decision.message ?? 'Update for the latest fixes and improvements.'}
+        </Text>
+        <View className="mt-4 gap-2">
+          <Button label="Update" fullWidth onPress={() => openStore(decision.storeUrl)} />
+          <Button label="Not now" variant="quiet" fullWidth onPress={close} />
+        </View>
+      </Sheet>
+    );
+  }
+
+  return null;
+}

@@ -7429,3 +7429,20 @@ model OrganizerPlatformFeedback {
   @@index([userId, createdAt])
   @@index([createdAt])
 }
+
+/// What the mobile app is told about its own version, one row per platform ('android', 'ios').
+/// Market-independent. No row means no prompt at all. `confirmedLatestVersion` is the newest
+/// version an administrator ticked "this version is live in the store" for: a minimum is never
+/// raised above it, so nobody is forced onto a version they cannot download.
+model AppVersionConfig {
+  platform               String   @id
+  latestVersion          String
+  minimumSupportedVersion String
+  confirmedLatestVersion String?
+  storeUrl               String
+  mandatoryEnabled       Boolean  @default(false)
+  message                String?
+  updatedByUserId        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
