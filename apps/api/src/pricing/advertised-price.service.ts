@@ -83,13 +83,22 @@ export function cardQuoteInputs(
 
 /** A listing's price for one ticket, and whether every mandatory fee is inside it. */
 export interface ListingPrice {
+  /**
+   * The number a listing may show. In an all-in market: the all-in total, or NULL when no honest
+   * all-in figure could be worked out (#785 phase 2: "$X + fees" is not an accepted fallback, so
+   * no number is sent at all - an app release that predates the all-in fields then shows no
+   * price rather than the lower face price). In an itemised market: the face price, as before.
+   */
   priceMinor: number | null;
   /**
-   * True: `priceMinor` is the all-in total. False in an all-in market when no honest all-in
-   * figure could be worked out (the quote failed, or a regulated cinema): `priceMinor` is then
-   * the FACE price and the storefront must say "+ fees". Always false in an itemised market.
+   * True: `priceMinor` is the all-in total. Always false in an itemised market.
    */
   includesFees: boolean;
+  /**
+   * True only in an all-in market when the event has a paid ticket but no honest all-in figure:
+   * `priceMinor` is null and the storefront says "See prices" instead of a number.
+   */
+  withheld: boolean;
 }
 
 /**
@@ -106,9 +115,9 @@ export interface ListingPrice {
  * ── FAIL CLOSED ────────────────────────────────────────────────────────────────────
  * Anything that stops an honest figure - a tax rule that cannot rate the ticket, a quote that
  * fails, a database error, an external tax service (never called from a listing), a regulated
- * cinema whose checkout applies a policy effect - makes THAT card show the face price marked
- * "+ fees" (`includesFees: false`) and logs a warning with the event id. Never a lower all-in
- * figure, and never an error that takes the whole listing down.
+ * cinema whose checkout applies a policy effect - makes THAT card show no price at all
+ * (`priceMinor: null`, `withheld: true`; the storefront says "See prices") and logs a warning
+ * with the event id. Never a lower figure, and never an error that takes the whole listing down.
  */
 @Injectable()
 export class AdvertisedPriceService {
@@ -169,8 +178,8 @@ export class AdvertisedPriceService {
 
   /**
    * A listing's price for one ticket. Itemised market (India): the face price, nothing read.
-   * All-in market: the all-in total, or - failing closed - the face price with
-   * `includesFees: false`. Never throws.
+   * All-in market: the all-in total, or - failing closed - NO price (`priceMinor: null`,
+   * `withheld: true`). Never throws.
    */
   async listingPrice(
     basePriceMinor: number | null,
@@ -181,7 +190,7 @@ export class AdvertisedPriceService {
     facts: AdvertisedTicketFacts = {},
   ): Promise<ListingPrice> {
     if (this.modeFor(currency, place.country) !== 'all_in') {
-      return { priceMinor: basePriceMinor, includesFees: false };
+      return { priceMinor: basePriceMinor, includesFees: false, withheld: false };
     }
     const allIn = await this.allInForTicket(
       basePriceMinor,
@@ -191,9 +200,10 @@ export class AdvertisedPriceService {
       seller,
       facts,
     );
-    return allIn === null
-      ? { priceMinor: basePriceMinor, includesFees: false }
-      : { priceMinor: allIn, includesFees: true };
+    if (allIn !== null) return { priceMinor: allIn, includesFees: true, withheld: false };
+    // No ticket at all: nothing to show, as before. A paid ticket with no honest all-in figure:
+    // no number at all (never the face price, which is below the checkout total).
+    return { priceMinor: null, includesFees: false, withheld: basePriceMinor !== null };
   }
 
   /** `listingPrice(...).priceMinor`, for callers that only need the number. */
@@ -242,7 +252,7 @@ export class AdvertisedPriceService {
     } catch (err) {
       this.logger.warn(
         `All-in price unavailable for event ${seller.eventId ?? '-'} (${currency} ${basePriceMinor}); ` +
-          `showing the ticket price + fees. ${(err as Error)?.message ?? err}`,
+          `showing no price. ${(err as Error)?.message ?? err}`,
       );
       return null;
     }
@@ -259,7 +269,7 @@ export class AdvertisedPriceService {
     const now = new Date();
     if (this.externalTax) {
       // A listing never calls an external tax service (a request per card), so it cannot know
-      // the tax a gross-up or an inclusive rate would need: every card says "+ fees".
+      // the tax a gross-up or an inclusive rate would need: every card shows no price.
       throw new Error('tax comes from an external provider, which listings never call');
     }
     if (await this.regulatedCinemaMarket(place.country)) {
@@ -313,7 +323,7 @@ export class AdvertisedPriceService {
    * Whether the checkout could apply a cinema pricing policy in this country: the checkout's
    * own test (`isRegulated`, a case-insensitive match of the policy's country or '*'), asked of
    * the country as stored AND its market code and name. That is a superset of what the checkout
-   * matches, so a spelling difference can only degrade a card to "+ fees", never under-price it.
+   * matches, so a spelling difference can only withhold a card's price, never under-price it.
    * One cached read of the ACTIVE policies serves every card.
    */
   private async regulatedCinemaMarket(country?: string | null): Promise<boolean> {

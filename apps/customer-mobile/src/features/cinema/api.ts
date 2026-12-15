@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getParsed } from '@/services/http';
 import { SeatSelectionUnavailableError } from '@/features/events/seating';
+import { seatSelectionDisplayTotal } from '@/features/pricing/price-display';
 import { seatMapResponseSchema, type Seat, type SeatMap } from './schema';
 
 export const cinemaKeys = {
@@ -131,6 +132,20 @@ export function selectionTotalMinor(map: SeatMap, selectedSeatIds: string[]): nu
     const categoryId = categoryBySeat.get(id);
     return sum + (categoryId ? (priceByCategory.get(categoryId) ?? 0) : 0);
   }, 0);
+}
+
+/**
+ * The total to SHOW for a selection before the checkout's quote (#785): in an all-in market the
+ * sum of all-in prices, or null (no number) if any is missing; else the same as selectionTotalMinor.
+ */
+export function selectionDisplayTotalMinor(map: SeatMap, selectedSeatIds: string[]): number | null {
+  const categoryBySeat = new Map(flattenSeats(map).map((s) => [s.seat.id, s.seat.categoryId]));
+  const priceByCategory = new Map(map.categories.map((c) => [c.id, c.priceMinor]));
+  const faces = selectedSeatIds.map((id) => {
+    const categoryId = categoryBySeat.get(id);
+    return categoryId ? (priceByCategory.get(categoryId) ?? 0) : 0;
+  });
+  return seatSelectionDisplayTotal(faces, map);
 }
 
 /**

@@ -1,6 +1,7 @@
 # US all-in ticket pricing (issue #785)
 
-Status: implemented on branch `feat/us-all-in-pricing` (display only). Research and sources checked 2026-12-14.
+Status: phase 1 merged in PR #790; phase 2 (no "+ fees" fallback, native apps) on branch
+`feat/us-all-in-pricing-phase2` (display only). Research and sources checked 2026-12-14.
 This note is research for counsel, not legal advice. Items marked UNVERIFIED could not be confirmed against a
 primary source (several state sites refused the research tool).
 
@@ -14,8 +15,12 @@ method.
 - The total is the largest price shown. The face price and the fees follow in smaller type.
 - Sales tax added on top is left out of that total. It is listed separately in the checkout breakdown before
   payment (16 CFR 464.2(c)).
-- Add-ons and bundles have no all-in price yet. They are labelled "$X + fees", and the note above the list
-  says so (see the table below).
+- If no reliable all-in figure can be worked out, NO number is shown: a card says "See prices", a ticket row,
+  seat category or add-on says "Price shown at checkout", and a total before the quote is "-". "$X + fees" is
+  not used anywhere (owner decision, phase 2). The event stays bookable: the live quote shows the real total,
+  with every fee, as soon as a ticket is chosen, before any personal information is asked for.
+- Add-ons and bundles have no all-in price. On a US event they show no number; once added, the quote below
+  prices them with every fee.
 
 **Display only.** No amount charged, fee rate, rounding rule or PROD fee setting changed. Tests prove:
 
@@ -72,10 +77,11 @@ method.
   - So after an administrator raises a fee, a listing can show the old, lower all-in figure for up to about
     a minute. Every quote at checkout is live, and a quote made under an older fee schedule is refused at
     booking and re-quoted (fee-version check), so nobody is charged a total they were not shown.
-- **FAIL CLOSED.** If a card's all-in figure cannot be worked out honestly, that card shows the face price
-  marked "$X + fees" (API: `fromPriceIncludesFees: false`, or no `allInPriceMinor` / no entry in
-  `allInPriceMinorByPrice`). The API logs a warning naming the event. It never shows a lower figure and
-  never fails the whole page. This happens when:
+- **FAIL CLOSED: NO NUMBER (phase 2).** If a card's all-in figure cannot be worked out honestly, that card
+  shows no price at all (API: `fromPriceMinor: null` with `fromPriceWithheld: true`; on the event page no
+  `allInPriceMinor`; on the seat layout no entry in `allInPriceMinorByPrice`). The storefront says "See
+  prices" or "Price shown at checkout". The API logs a warning naming the event. It never shows a lower
+  figure, never shows the face price, and never fails the whole page. This happens when:
   - the quote fails for any reason (a database error, a tax rule that cannot rate the ticket);
   - the platform uses an external tax provider (`TAX_PROVIDER=external`): listings never call it;
   - an ACTIVE cinema pricing policy covers the market (matched as the checkout matches it, and across the
@@ -83,7 +89,7 @@ method.
     the fee there, and the card does not model that.
 
   Each card is priced on its own, so one failure affects only that card (tested). Structured data then
-  carries no offer for that date, and a cart total before the quote shows "$X + fees" or "-".
+  carries no offer for that date, and a cart total before the quote shows "-".
 
 **How the mode is chosen** (`apps/api/src/pricing/price-display.ts`, `PriceDisplayPolicy`):
 
@@ -95,42 +101,105 @@ method.
 India therefore stays `itemised`, exactly as before. Its API output carries `allInPriceMinor: null` and
 reads nothing extra. Its storefront markup is byte-identical (component snapshot test).
 
-**Surfaces**
+**Surfaces (phase 2 review of every customer-facing price, 2026-12-14)**
 
-| Surface                                                                                    | US (all_in)                                                                                                                                                                                            | India                    |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
-| Listing, search, home, recommendation, organizer-page cards                                | "From $27.02 incl. fees" (all-in `fromPriceMinor` + `priceDisplayMode` + `fromPriceIncludesFees`); fail closed: "From $25.00 + fees"                                                                   | unchanged                |
-| Cinema showtime pills                                                                      | "from $X incl. fees"; fail closed: "from $X + fees"                                                                                                                                                    | unchanged                |
-| Event page: hero "From" price, ticket-type picker, seated price list                       | all-in price as the headline. Under it, smaller: "$25.00 ticket + $2.02 fees". Above the list: "Prices include all fees. Any sales tax is shown at checkout."                                          | unchanged                |
-| Event page: add-ons and bundles                                                            | NO all-in figure: labelled "$12.00 + fees". With any on the page, the note reads "Ticket prices include all fees. Add-on and bundle prices are shown before fees. The total below includes every fee." | unchanged                |
-| Seat map and venue overview: block, category and zone prices                               | all-in (`allInPriceMinorByPrice` on the seat layout); a price missing from that table: "$X + fees"                                                                                                     | unchanged                |
-| Basket lines on the seat page                                                              | face price x seats, as the itemised breakdown under the quoted total                                                                                                                                   | unchanged                |
-| Cart total BEFORE the quote arrives, or if it fails (event page, seat page, phone pay bar) | the sum of the tickets' all-in prices; with add-ons or bundles in the cart, "-" (no figure) until the quote arrives                                                                                    | face subtotal, as before |
-| Quote and checkout breakdown, Review & pay, confirmation                                   | the total (= the quote) is the only figure-size amount; booking fee, processing fee and tax are itemised below it                                                                                      | unchanged                |
-| Structured data (search engines)                                                           | Offer price is the all-in price; no offer when any paid ticket of that date has none                                                                                                                   | unchanged                |
-| Emails                                                                                     | after purchase, they show the amount charged and its breakdown; no change                                                                                                                              | unchanged                |
+"Before" is main after PR #790. "After" is this branch. US = an event in an all-in market (venue in the US or
+priced in USD). India and every itemised market: unchanged on every row (tests named below).
+
+| Surface                                                                                            | File                                                                                                                                                                  | Before (US)                                                | After (US)                                                                                                                |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Home, Explore, search results, organizer page, "Recently viewed" / wishlist cards                  | `apps/customer-web/components/home/parts.tsx` (`FromPrice`), cards from `public-events.service.ts`                                                                    | "From $24.75 incl. fees"; fail closed "From $24.00 + fees" | "From $24.75 incl. fees"; fail closed "See prices" (no number)                                                            |
+| Recommendations ("You might also like")                                                            | `apps/api/src/recommendations/strategies/recommendation-cards.ts` -> `FromPrice`                                                                                      | as cards                                                   | as cards                                                                                                                  |
+| Saved card snapshot (recently viewed, wishlist)                                                    | `event-page.tsx`, `account/tickets/[ticketId]/page.tsx` via `cardPriceFromTicket`                                                                                     | face price + "+ fees" when no all-in                       | all-in, or withheld (no number); an older saved US card with a face price now shows "See prices"                          |
+| Movie / showtime pills                                                                             | `apps/customer-web/components/showtimes/showtime-pill.tsx`, `movies.service.ts`                                                                                       | "$20.00 + fees" fail closed                                | "see prices" (no number)                                                                                                  |
+| Event page: hero "From" and sticky bar                                                             | `apps/customer-web/app/[locale]/events/[slug]/event-page.tsx`                                                                                                         | "From $24.00 + fees" fail closed                           | no "From" figure when the cheapest ticket has no all-in price                                                             |
+| Event page: ticket categories, seated price list                                                   | same                                                                                                                                                                  | "$24.00 + fees" fail closed                                | "Price shown at checkout"                                                                                                 |
+| Event page: add-ons and bundles                                                                    | same                                                                                                                                                                  | "$12.00 + fees"                                            | "Price shown at checkout"; the quote prices them with fees once added                                                     |
+| Promotions: bundle "Save $X" pill                                                                  | same                                                                                                                                                                  | shown (a saving on prices before fees)                     | hidden on US events (no all-in figure to save against); India unchanged                                                   |
+| Promotions: coupon / discount                                                                      | `apps/customer-web/components/price-breakdown.tsx`                                                                                                                    | a line in the quoted breakdown                             | unchanged (under the quoted total)                                                                                        |
+| Seat selection: seat map blocks, category legend, venue overview                                   | `show-page.tsx`, `components/seat-selection/seat-map.tsx`, `venue-map.tsx`                                                                                            | "$20.00 + fees" fail closed                                | "Price shown at checkout" (no "From")                                                                                     |
+| Seat selection: basket lines before the quote                                                      | `show-page.tsx` (`basketLine`)                                                                                                                                        | face price x seats                                         | all-in x seats, or "-"; face x seats only under a quoted total                                                            |
+| Seat page pay bar / cart totals before the quote                                                   | `show-page.tsx`, `event-page.tsx`, `packages/web-kit/src/price-display.ts`                                                                                            | "$X + fees" or "-"                                         | "-"                                                                                                                       |
+| Checkout breakdown, Review & pay, confirmation, order and ticket pages                             | `price-breakdown.tsx`, `booking/[id]/*`, `account/*`                                                                                                                  | quoted total largest, fees itemised                        | unchanged                                                                                                                 |
+| Structured data                                                                                    | `apps/customer-web/lib/structured-data.ts`                                                                                                                            | all-in offer, none if any paid ticket lacks it             | unchanged                                                                                                                 |
+| Android app: event cards (home, search)                                                            | `apps/customer-mobile/src/features/discovery/event-card.tsx`                                                                                                          | face price "From $24.00"                                   | "From $24.75 incl. fees", or "See prices"                                                                                 |
+| Android app: movie showtimes                                                                       | `apps/customer-mobile/app/movie/[slug].tsx`                                                                                                                           | face price                                                 | all-in, or "See prices"                                                                                                   |
+| Android app: event page ticket rows, "From", bottom bar total                                      | `apps/customer-mobile/app/event/[slug].tsx`                                                                                                                           | face prices, "before fees"                                 | all-in with "$24.00 ticket + $0.75 fees" under it, the all-in note, or "Price shown at checkout"; bar total all-in or "-" |
+| Android app: seat legend, seat list, seat pay bar                                                  | `apps/customer-mobile/src/features/cinema/seat-legend.tsx`, `seat-list-view.tsx`, `app/session/[id]/seats.tsx`                                                        | face prices                                                | all-in, or "Price shown at checkout"; total all-in or "-"                                                                 |
+| Android app: checkout before the quote                                                             | `apps/customer-mobile/app/checkout.tsx`                                                                                                                               | face line amounts and face "Tickets" subtotal              | all-in amounts or "-"; face amounts only under the quoted total                                                           |
+| iOS app (UNBUILT, never released): cards, showtimes, event page, ticket selection, seat categories | `apps/customer-ios/ETicketsGo/Core/Models/Formatting.swift` (`PriceDisplay`), `Cards.swift`, `MoviesView.swift`, `EventDetailView.swift`, `TicketSelectionView.swift` | face prices                                                | same rules as Android; not compiled on Windows, so UNVERIFIED                                                             |
+| Emails                                                                                             | worker / API templates                                                                                                                                                | amount charged and its breakdown, after purchase           | unchanged                                                                                                                 |
+
+Tests that prove the rule:
+
+- API: `apps/api/src/pricing/us-all-in-price-display.spec.ts` (every failure mode returns `WITHHELD`: no number;
+  the card equals the checkout's one-ticket quote; India never withheld) and
+  `apps/api/src/events/us-all-in-listing-load.spec.ts` (a failing card is `fromPriceMinor: null`,
+  `fromPriceWithheld: true`; every other US card is above its face price; India cards keep the face price).
+- Web: `packages/web-kit/src/price-display.test.ts` (withheld rules, saved cards, India never withheld) and
+  `apps/customer-web/components/all-in-price.test.tsx` (card "See prices" with no digit, showtime pill, India
+  markup byte-identical, French copy).
+- Android: `apps/customer-mobile/src/features/pricing/__tests__/price-display.test.ts` (US never below the all-in
+  figure, missing all-in = no number, India and an older API unchanged, and the RELEASED app's schemas parse the
+  new API response; see below).
+- iOS: `AllInPriceDisplayTests` in `apps/customer-ios/ETicketsGoTests/ModelAndMockTests.swift` (unbuilt).
+
+On-screen check (branch API + customer-web on an isolated local database; one event moved to San Francisco at
+$24.00 / $46.00 / $93.00, the seeded film's sessions to USD $20 / $30 / $45): the US card showed "From $24.75
+incl. fees", the event page $24.75 / $47.22 / $94.95, and `/bookings/quote` for one ticket returned exactly
+2475, 4722 and 9495 (two General tickets: 4899, below 2 x 2475). The seat map showed $21.41 / $32.12 / $47.42.
+With the listing quote made to fail (`TAX_PROVIDER=external`), the same pages showed "See prices" and "Price
+shown at checkout" and no dollar figure. India's card stayed "From Rs 799". Screenshots at 1440 and 390 px are
+listed in the PR.
 
 **API (additive only, older clients unaffected):**
 
 - `priceDisplayMode` on event cards, event detail, showtime rows and seat layouts;
 - `fromPriceIncludesFees` on event cards and showtime rows: true only when `fromPriceMinor` includes every
   mandatory fee;
+- `fromPriceWithheld` (phase 2) on event cards and showtime rows: true when a paid ticket has no honest all-in
+  figure; `fromPriceMinor` is then `null`;
 - `allInPriceMinor` on each event-detail ticket type;
 - `allInPriceMinorByPrice` on the seat layout.
 
-On US events `fromPriceMinor` is the all-in figure, unless `fromPriceIncludesFees` is false (fail closed:
-the face price).
+On US events `fromPriceMinor` is the all-in figure, or `null` when it is withheld (phase 2; it was the face
+price in phase 1). No field was removed or changed type: `fromPriceMinor` was already nullable, and `null`
+already meant "no price to show".
+
+**Installed Android apps (backward compatibility).** The released app (versionCode 16 and earlier) parses
+these responses with zod objects that drop unknown keys, so the new fields cannot break it. A test parses the
+new API response with frozen copies of the released schemas
+(`apps/customer-mobile/src/features/pricing/fixtures/released-*.ts`). What an old app shows for a US event once
+this API is live:
+
+| Old app screen                             | Shows                                                                                    |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Event cards, search                        | "From $24.75" (the all-in figure, without the words "incl. fees"); nothing when withheld |
+| Movie showtimes                            | the all-in figure, or nothing when withheld                                              |
+| Event page ticket rows, "From", bottom bar | the FACE price ($24.00), with "before fees" on the bar: BELOW the total                  |
+| Seat legend, seat list, seat pay bar       | FACE prices: BELOW the total                                                             |
+| Checkout                                   | face line amounts until the quote arrives, then the quoted total and fee breakdown       |
+
+So an old app still shows a face price for a US event on the event page and the seat screens. The API cannot
+fix this without changing `priceMinor`, which old apps also use to build the cart. These screens become
+compliant only with the first Play release built from this branch (versionCode 17 or later). The app has NO
+minimum-version check today. Options (not implemented; owner decision):
+
+1. Keep US events web-only (or unpromoted in the app) until most installs have updated.
+2. Add a minimum-version check (an API field such as `minSupportedVersionCode`, and a "Please update" screen)
+   in the next release. It only protects releases after that one, so it does not help vc16.
+3. Use Google Play in-app updates (immediate flow) in the next release, same limit as option 2.
+4. Ask Play Console to prompt updates (high-priority update) for the release that carries this change.
 
 **Gaps that need an owner decision before US promotion:**
 
-- **Mobile apps (OWNER DECISION).** The native apps (customer-mobile, customer-ios) still show ticket-type
-  face prices on their own event and seat screens. They need an app release that reads `allInPriceMinor`
-  and `priceDisplayMode`. Until then, a US event viewed in the apps leads with the face price on those
-  screens, although the app checkout shows the quoted total. Decide before promoting US events: ship that
-  release, or keep US sales web-only.
-- **Add-ons and bundles have no all-in price** (labelled "+ fees", see above). A bundle that contains
-  tickets is arguably a ticket price under 16 CFR 464. Counsel should confirm whether "+ fees" is enough, or
-  whether bundles need a server-side all-in price before they are offered on US events.
+- **Mobile apps (OWNER DECISION).** Phase 2 adds the all-in display to the Android app (needs a Play
+  release, see "Installed Android apps" above) and to the iOS app (never built or released; the Swift was
+  written without a compiler and needs a Mac build and its tests run before any release).
+- **Add-ons and bundles have no all-in price**: on US events they show no number until added, when the quote
+  prices them with every fee. A server-side all-in price for them would let the page show a figure.
+- **Price filters** (if a listing filter by price is offered) still compare face prices; not a displayed
+  price, noted for completeness.
 
 ## Regulatory research (checked 2026-12-14)
 

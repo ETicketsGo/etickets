@@ -62,6 +62,11 @@ struct EventSummary: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let nextSessionAt: Date?
     let fromPriceMinor: Int?
     let currency: String
+    /// All-in price display (#785). `var` optionals so older JSON still decodes and
+    /// memberwise inits keep working. See PriceDisplay in Formatting.swift.
+    var priceDisplayMode: String? = nil
+    var fromPriceIncludesFees: Bool? = nil
+    var fromPriceWithheld: Bool? = nil
     let imagePath: String?
     let imageVariants: EventImageVariants?
 }
@@ -102,6 +107,8 @@ struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
     let priceMinor: Int
+    /// The one-ticket total with every fee in it, sent in an all-in market (#785). Display only.
+    var allInPriceMinor: Int? = nil
     let currency: String
     let maxPerOrder: Int
     let available: Int
@@ -141,6 +148,8 @@ struct EventDetail: Codable, Hashable, Identifiable, Sendable, HasEventImage {
     let description: String?
     let refundPolicy: String?
     let feeMode: String
+    /// "all_in" (the US) or "itemised"; absent means itemised (#785).
+    var priceDisplayMode: String? = nil
     let venue: DetailVenue
     let organizer: Organizer
     let sessions: [EventSession]
@@ -203,6 +212,9 @@ struct MovieShow: Codable, Hashable, Identifiable, Sendable {
     let language: String
     let currency: String
     let fromPriceMinor: Int?
+    var priceDisplayMode: String? = nil
+    var fromPriceIncludesFees: Bool? = nil
+    var fromPriceWithheld: Bool? = nil
     let seatingType: String
     let availability: String
     let seatsAvailable: Int?

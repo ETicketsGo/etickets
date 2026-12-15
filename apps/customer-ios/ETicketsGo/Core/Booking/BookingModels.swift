@@ -186,6 +186,9 @@ struct SeatMap: Codable, Hashable, Sendable {
     let sessionId: String
     let sections: [Section]
     let categories: [Category]?
+    /// All-in price display (#785): the table maps a face priceMinor (as a string) to its all-in price.
+    var priceDisplayMode: String? = nil
+    var allInPriceMinorByPrice: [String: Int]? = nil
 }
 
 /// GET /public/location/cities

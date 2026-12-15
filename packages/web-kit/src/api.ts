@@ -4669,10 +4669,15 @@ export interface PublicEventCard {
    */
   priceDisplayMode?: PriceDisplayMode;
   /**
-   * True only when `fromPriceMinor` includes every mandatory fee. In an all-in market, anything
-   * else means the API could only give the face price: show it as "$X + fees" (#785).
+   * True only when `fromPriceMinor` includes every mandatory fee (#785). In an all-in market a
+   * number without this is never shown (a saved card from before, say): "See prices" instead.
    */
   fromPriceIncludesFees?: boolean;
+  /**
+   * True in an all-in market when the event has a paid ticket but no honest all-in figure
+   * (#785 phase 2): `fromPriceMinor` is null and the card says "See prices". Absent: false.
+   */
+  fromPriceWithheld?: boolean;
   /** The organizer's image, as a path for `apiAssetUrl`. Absent on saved cards from before. */
   imagePath?: string | null;
   /** The cover's copies; see `eventImageSource`. Absent on saved cards from before. */
@@ -6397,8 +6402,10 @@ export interface PublicShowRow {
   fromPriceMinor: number | null;
   /** 'all_in' when `fromPriceMinor` includes every mandatory fee (#785). Absent: 'itemised'. */
   priceDisplayMode?: PriceDisplayMode;
-  /** As on an event card: false in an all-in market means a face price, shown "+ fees". */
+  /** As on an event card: true only when `fromPriceMinor` includes every mandatory fee. */
   fromPriceIncludesFees?: boolean;
+  /** As on an event card: a paid show with no honest all-in figure; the pill says "See prices". */
+  fromPriceWithheld?: boolean;
   seatingType: 'RESERVED' | 'GENERAL_ADMISSION';
   availability: ShowAvailability;
   /** Null for general admission, which has no seat rows. */

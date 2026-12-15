@@ -4,7 +4,7 @@ import { Moon } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   listingIncludesFees,
-  listingNeedsPlusFees,
+  listingPriceWithheld,
   isBookable,
   isLateNight,
   showTimeZone,
@@ -31,11 +31,11 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
   const t = useTranslations('showtimes');
   const { money, locale } = useFormat();
   const state = useTranslations('common.state');
-  // A US show's price already includes every mandatory fee (#785); the pill says so. If the
-  // API could only give the ticket price, the pill says "+ fees" instead (fail closed).
+  // A US show's price already includes every mandatory fee (#785); the pill says so. With no
+  // honest all-in figure the pill shows no number at all, just "see prices" (fail closed).
   const paid = (show.fromPriceMinor ?? 0) > 0;
   const allIn = paid && listingIncludesFees(show);
-  const plusFees = paid && listingNeedsPlusFees(show);
+  const withheld = listingPriceWithheld(show);
 
   const zone = showTimeZone(show);
   const time = showtimeLabel(show.startsAt, { timeZone: zone, locale });
@@ -43,8 +43,9 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
   const screen = show.format ?? show.screen?.name ?? null;
   const status = t(`status.${show.availability}`);
   // Always with the row's currency: `money` quietly assumes rupees otherwise.
-  const price =
-    show.fromPriceMinor == null
+  const price = withheld
+    ? t('pill.seePrices')
+    : show.fromPriceMinor == null
       ? null
       : show.fromPriceMinor === 0
         ? t('pill.free')
@@ -89,9 +90,9 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
     lateNight ? t('pill.lateNight') : null,
     price === null
       ? null
-      : show.fromPriceMinor === 0
+      : withheld || show.fromPriceMinor === 0
         ? price
-        : t(allIn ? 'pill.fromAllIn' : plusFees ? 'pill.fromPlusFees' : 'pill.from', { price }),
+        : t(allIn ? 'pill.fromAllIn' : 'pill.from', { price }),
   ]
     .filter(Boolean)
     .join(', ');
@@ -122,7 +123,7 @@ export function ShowtimePill({ show }: { show: PublicShowRow }) {
           {price && (
             <span className="shrink-0">
               {price}
-              {allIn ? ` ${state('inclFees')}` : plusFees ? ` ${state('plusFees')}` : null}
+              {allIn ? ` ${state('inclFees')}` : null}
             </span>
           )}
         </span>

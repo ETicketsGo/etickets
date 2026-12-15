@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import { DEFAULT_LOCALE, messagesFor } from '@eticketsgo/i18n';
 import { FromPrice } from './home/parts';
+import { ShowtimePill } from './showtimes/showtime-pill';
 import { PriceBreakdown, type QuotedFees } from './price-breakdown';
 
 /*
@@ -80,35 +81,58 @@ describe('listing card price', () => {
     );
   });
 
-  it('a US card the API could not price all-in shows the face price + fees (fail closed)', () => {
-    for (const fromPriceIncludesFees of [false, undefined]) {
+  it('a US card with no honest all-in figure shows NO number, just "See prices" (#785 phase 2)', () => {
+    const cards = [
+      // The API withheld it: no number at all.
+      { fromPriceMinor: null, fromPriceIncludesFees: false, fromPriceWithheld: true },
+      // A number the API does not vouch for as all-in (a card saved before): still no number.
+      { fromPriceMinor: 2_500, fromPriceIncludesFees: false },
+      { fromPriceMinor: 2_500 },
+    ];
+    for (const card of cards) {
       const el = render(
-        <FromPrice
-          event={{
-            fromPriceMinor: 2_500,
-            currency: 'USD',
-            priceDisplayMode: 'all_in',
-            fromPriceIncludesFees,
-          }}
-        />,
+        <FromPrice event={{ currency: 'USD', priceDisplayMode: 'all_in', ...card }} />,
       );
-      expect(el.textContent).toBe('From $25.00 + fees');
-      expect(el.querySelector('[data-testid="price-plus-fees"]')).not.toBeNull();
-      expect(el.querySelector('[data-testid="price-incl-fees"]')).toBeNull();
+      expect(el.textContent).toBe('See prices');
+      expect(el.textContent).not.toMatch(/\d/);
+      expect(el.textContent).not.toContain('+ fees');
+      expect(el.querySelector('[data-testid="price-withheld"]')).not.toBeNull();
       act(() => root?.unmount());
     }
     const fr = render(
       <FromPrice
         event={{
-          fromPriceMinor: 2_500,
+          fromPriceMinor: null,
           currency: 'USD',
           priceDisplayMode: 'all_in',
-          fromPriceIncludesFees: false,
+          fromPriceWithheld: true,
         }}
       />,
       'fr-CA',
     );
-    expect(fr.textContent).toContain('+ frais');
+    expect(fr.textContent).toBe('Voir les prix');
+  });
+
+  it('an Indian card is never withheld, whatever the flags say', () => {
+    const el = render(
+      <FromPrice
+        event={{
+          fromPriceMinor: 49_900,
+          currency: 'INR',
+          priceDisplayMode: 'itemised',
+          fromPriceIncludesFees: false,
+          fromPriceWithheld: false,
+        }}
+      />,
+    );
+    expect(el.textContent).toBe('From ₹499');
+  });
+
+  it('a US event with no ticket at all shows nothing, as before', () => {
+    const el = render(
+      <FromPrice event={{ fromPriceMinor: null, currency: 'USD', priceDisplayMode: 'all_in' }} />,
+    );
+    expect(el.textContent).toBe('');
   });
 
   it('a free US event still just says Free', () => {
@@ -177,5 +201,60 @@ describe('total before the quote arrives (#785 review)', () => {
       <PriceBreakdown quote={null} fallbackTotalMinor={79_900} fallbackCurrency="INR" />,
     );
     expect(india.querySelector('[data-testid="price-total"]')!.textContent).toBe('₹799');
+  });
+});
+
+describe('showtime pill price (#785 phase 2)', () => {
+  const show = (patch: Record<string, unknown>) =>
+    ({
+      sessionId: 's1',
+      startsAt: '2027-01-10T03:00:00Z',
+      availability: 'AVAILABLE',
+      format: null,
+      screen: null,
+      cinema: { id: 'c1', name: 'Hall', brand: null, timezone: 'America/New_York' },
+      currency: 'USD',
+      ...patch,
+    }) as never;
+
+  it('a US show with no honest all-in figure says "see prices", with no number', () => {
+    const el = render(
+      <ShowtimePill
+        show={show({
+          fromPriceMinor: null,
+          priceDisplayMode: 'all_in',
+          fromPriceIncludesFees: false,
+          fromPriceWithheld: true,
+        })}
+      />,
+    );
+    const link = el.querySelector('[data-testid="showtime"]')!;
+    expect(link.textContent).toContain('see prices');
+    expect(link.getAttribute('aria-label')).toContain('see prices');
+    expect(link.textContent).not.toContain('$');
+    expect(link.textContent).not.toContain('+ fees');
+  });
+
+  it('a US show with an all-in figure says it includes fees', () => {
+    const el = render(
+      <ShowtimePill
+        show={show({
+          fromPriceMinor: 1_836,
+          priceDisplayMode: 'all_in',
+          fromPriceIncludesFees: true,
+        })}
+      />,
+    );
+    expect(el.textContent).toContain('$18.36 incl. fees');
+  });
+
+  it('an Indian show is unchanged: the face price, no label', () => {
+    const el = render(
+      <ShowtimePill
+        show={show({ fromPriceMinor: 25_000, currency: 'INR', priceDisplayMode: 'itemised' })}
+      />,
+    );
+    expect(el.textContent).toContain('\u20b9250');
+    expect(el.textContent).not.toContain('fees');
   });
 });

@@ -4,7 +4,8 @@ import {
   headlinePriceMinor,
   isAllInDisplay,
   listingIncludesFees,
-  listingNeedsPlusFees,
+  listingPriceWithheld,
+  cardPriceFromTicket,
   preQuoteTotalMinor,
   seatMapPriceMinor,
   ticketIncludesFees,
@@ -78,21 +79,84 @@ describe('pre-quote total (#785 review)', () => {
   });
 });
 
-describe('fail closed: a price without its fees says so (#785 review, round 3)', () => {
-  it('a listing is "incl. fees" only when the API says so, "+ fees" otherwise in the US', () => {
+describe('fail closed: no number when there is no honest all-in figure (#785 phase 2)', () => {
+  it('a listing is "incl. fees" only when the API says so; otherwise no number in the US', () => {
     expect(listingIncludesFees({ priceDisplayMode: 'all_in', fromPriceIncludesFees: true })).toBe(
       true,
     );
-    expect(listingNeedsPlusFees({ priceDisplayMode: 'all_in', fromPriceIncludesFees: false })).toBe(
-      true,
-    );
-    // An API that did not say: not claimed as the total.
+    // The API withheld the price: no number.
+    expect(
+      listingPriceWithheld({
+        priceDisplayMode: 'all_in',
+        fromPriceMinor: null,
+        fromPriceIncludesFees: false,
+        fromPriceWithheld: true,
+      }),
+    ).toBe(true);
+    // A paid number the API does not vouch for as all-in (a card saved before): no number.
+    expect(
+      listingPriceWithheld({
+        priceDisplayMode: 'all_in',
+        fromPriceMinor: 2_500,
+        fromPriceIncludesFees: false,
+      }),
+    ).toBe(true);
+    expect(listingPriceWithheld({ priceDisplayMode: 'all_in', fromPriceMinor: 2_500 })).toBe(true);
     expect(listingIncludesFees({ priceDisplayMode: 'all_in' })).toBe(false);
-    expect(listingNeedsPlusFees({ priceDisplayMode: 'all_in' })).toBe(true);
-    // India: neither label, exactly as before.
+    // An all-in figure, a free event, or no ticket at all: not withheld.
+    expect(
+      listingPriceWithheld({
+        priceDisplayMode: 'all_in',
+        fromPriceMinor: 2_703,
+        fromPriceIncludesFees: true,
+      }),
+    ).toBe(false);
+    expect(listingPriceWithheld({ priceDisplayMode: 'all_in', fromPriceMinor: 0 })).toBe(false);
+    expect(listingPriceWithheld({ priceDisplayMode: 'all_in', fromPriceMinor: null })).toBe(false);
+    // India: never withheld, never labelled, exactly as before.
     expect(listingIncludesFees({ priceDisplayMode: 'itemised' })).toBe(false);
-    expect(listingNeedsPlusFees({ priceDisplayMode: 'itemised' })).toBe(false);
-    expect(listingNeedsPlusFees({})).toBe(false);
+    expect(
+      listingPriceWithheld({
+        priceDisplayMode: 'itemised',
+        fromPriceMinor: 49_900,
+        fromPriceWithheld: true,
+      }),
+    ).toBe(false);
+    expect(listingPriceWithheld({ fromPriceMinor: 49_900 })).toBe(false);
+  });
+
+  it('a saved card from an event page is all-in, withheld, or (India) the face price', () => {
+    expect(cardPriceFromTicket({ priceMinor: 2_500, allInPriceMinor: 2_703 }, 'all_in')).toEqual({
+      fromPriceMinor: 2_703,
+      fromPriceIncludesFees: true,
+      fromPriceWithheld: false,
+    });
+    // No all-in figure: no number is stored, so the saved card can never show the face price.
+    expect(cardPriceFromTicket({ priceMinor: 2_500, allInPriceMinor: null }, 'all_in')).toEqual({
+      fromPriceMinor: null,
+      fromPriceIncludesFees: false,
+      fromPriceWithheld: true,
+    });
+    expect(cardPriceFromTicket({ priceMinor: 0 }, 'all_in')).toEqual({
+      fromPriceMinor: 0,
+      fromPriceIncludesFees: true,
+      fromPriceWithheld: false,
+    });
+    expect(cardPriceFromTicket({ priceMinor: 49_900, allInPriceMinor: null }, 'itemised')).toEqual({
+      fromPriceMinor: 49_900,
+      fromPriceIncludesFees: false,
+      fromPriceWithheld: false,
+    });
+    expect(cardPriceFromTicket(null, 'all_in').fromPriceMinor).toBeNull();
+  });
+
+  it('a US number shown is never below the all-in figure for one ticket', () => {
+    for (const allIn of [2_703, 1_836, 101]) {
+      const t = { priceMinor: 2_500, allInPriceMinor: allIn };
+      const card = cardPriceFromTicket(t, 'all_in');
+      expect(card.fromPriceMinor).toBe(allIn);
+      expect(headlinePriceMinor(t, 'all_in')).toBe(allIn);
+    }
   });
 
   it('a ticket includes fees only with its all-in price (or when free)', () => {

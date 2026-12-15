@@ -2,6 +2,11 @@ import { View } from 'react-native';
 import { useTheme } from '@/theme';
 import { Text } from '@/ui';
 import { formatMoney } from '@/services/locale';
+import {
+  PRICE_AT_CHECKOUT,
+  seatPriceMinor,
+  type SeatLayoutPriceInput,
+} from '@/features/pricing/price-display';
 import { seatStyle } from './seat-colors';
 import type { SeatCategory, SeatVisualState } from './schema';
 
@@ -15,9 +20,12 @@ import type { SeatCategory, SeatVisualState } from './schema';
 export function SeatLegend({
   categories,
   currency,
+  layout,
 }: {
   categories: SeatCategory[];
   currency: string;
+  /** The seat map's all-in price table (#785); absent shows face prices as before. */
+  layout?: SeatLayoutPriceInput | null;
 }) {
   const { scheme } = useTheme();
 
@@ -69,7 +77,7 @@ export function SeatLegend({
                 }}
               />
               <Text variant="meta" tone="onStage2">
-                {c.name} - {formatMoney(c.priceMinor, currency)}
+                {c.name} - {categoryPriceLabel(c.priceMinor, currency, layout)}
                 {c.ticketTypeId ? '' : ' (not on sale)'}
               </Text>
             </View>
@@ -78,4 +86,14 @@ export function SeatLegend({
       ) : null}
     </View>
   );
+}
+
+/** A category's price: all-in where the market shows it, and never a number we do not have. */
+export function categoryPriceLabel(
+  faceMinor: number,
+  currency: string,
+  layout: SeatLayoutPriceInput | null | undefined,
+): string {
+  const minor = seatPriceMinor(faceMinor, layout);
+  return minor == null ? PRICE_AT_CHECKOUT : formatMoney(minor, currency);
 }
