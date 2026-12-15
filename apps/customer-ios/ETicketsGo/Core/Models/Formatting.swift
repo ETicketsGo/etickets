@@ -181,6 +181,13 @@ enum PriceDisplay {
         guard let minor = seatPrice(faceMinor: faceMinor, mode: map.priceDisplayMode, table: map.allInPriceMinorByPrice) else {
             return priceAtCheckout
         }
-        return Formatters.money(minor: minor, currency: currency, locale: locale)
+        let text = Formatters.money(minor: minor, currency: currency, locale: locale)
+        return isAllIn(map.priceDisplayMode) && faceMinor > 0 ? text + " incl. fees" : text
+    }
+
+    /// The event screen's "From" line: "From $27.03 incl. fees" in an all-in market, else as before.
+    static func eventFromText(minor: Int, currency: String, mode: String?, locale: Locale = .current) -> String? {
+        guard let text = Formatters.fromPrice(minor: minor, currency: currency, locale: locale) else { return nil }
+        return isAllIn(mode) && minor > 0 ? text + " incl. fees" : text
     }
 }
