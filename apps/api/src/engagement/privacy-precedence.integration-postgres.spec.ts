@@ -514,6 +514,10 @@ describe('integration-real-postgres: unsubscribe, complaint and bounce precedenc
     async () => {
       const orgA = await makeOrg('gs-a');
       const u = await follower('guest-stop', [orgA]);
+      // The switch writes a row only when it changes, and news is off by default: turn it on,
+      // then off, as the person on the follow screen would.
+      await allowOrganizer(u, orgA);
+      expect(await consent.organizerStopStands(u.email, orgA, 'ORGANIZER_UPDATES')).toBe(false);
       await follows.setPreferences(u, orgA, { emailUpdates: false }, ctx);
       expect(await consent.organizerStopStands(u.email, orgA, 'ORGANIZER_UPDATES')).toBe(true);
 
