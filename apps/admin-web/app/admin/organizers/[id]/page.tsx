@@ -160,7 +160,9 @@ export default function OrganizerDetail() {
         <OrganizerStandingCard organizationId={id} name={org.name} status={org.status} />
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+      {/* Full width: the messages table has a subject column that half a page squeezed to one
+          word per line (QA, 2026-12-14). */}
+      <div className="grid grid-cols-1 items-start gap-4">
         <OrganizerMessagesCard organizationId={id} />
         <Card title="Team">
           <DataTable
