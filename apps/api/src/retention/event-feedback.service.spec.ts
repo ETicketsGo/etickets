@@ -105,6 +105,8 @@ describe('the rating link', () => {
       event: { title: 'Boise Jazz Night' },
       organization: { name: 'Treasure Valley Arts' },
       answered: false,
+      // An account holder's answer becomes a public review under their name.
+      publicReview: true,
     });
     expect(prisma.eventFeedbackRequest.updateMany).not.toHaveBeenCalled();
     expect(reviews.rateAs).not.toHaveBeenCalled();

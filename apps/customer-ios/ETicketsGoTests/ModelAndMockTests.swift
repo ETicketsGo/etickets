@@ -224,6 +224,14 @@ struct AllInPriceDisplayTests {
         #expect(PriceDisplay.fromTicket([dear, cheap], mode: nil)?.minor == 2500)
     }
 
+    @Test("The event From line says incl. fees only in an all-in market")
+    func eventFromLine() {
+        #expect(PriceDisplay.eventFromText(minor: 2703, currency: "USD", mode: "all_in", locale: Locale(identifier: "en_US")) == "From $27.03 incl. fees")
+        #expect(PriceDisplay.eventFromText(minor: 0, currency: "USD", mode: "all_in") == "Free")
+        #expect(PriceDisplay.eventFromText(minor: 2500, currency: "USD", mode: nil, locale: Locale(identifier: "en_US")) == "From $25.00")
+        #expect(PriceDisplay.eventFromText(minor: 2500, currency: "USD", mode: "itemised", locale: Locale(identifier: "en_US")) == "From $25.00")
+    }
+
     @Test("Seat map: table lookup by face price, no number when missing, face price otherwise")
     func seatPrices() {
         let table = ["2500": 2703]

@@ -11304,6 +11304,8 @@ export interface EventFeedbackLinkPreview {
   event: { id: string; title: string; slug: string };
   organization: { id: string; name: string; slug: string | null };
   answered: boolean;
+  /** True: the answer becomes a public review under the person's name. False (a guest): unpublished. Older APIs omit it. */
+  publicReview?: boolean;
 }
 
 export interface RetentionReport {

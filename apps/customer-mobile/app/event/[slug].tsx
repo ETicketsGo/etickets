@@ -440,6 +440,7 @@ export default function EventDetailScreen() {
                   <Text variant="figureSm">
                     {fromMinor === 0 ? 'Free' : formatMoney(fromMinor, currency)}
                   </Text>
+                  {allIn && fromMinor !== 0 ? ' incl. fees' : ''}
                 </Text>
               ) : allIn && hasTicketOnSale(session?.ticketTypes) ? (
                 // On sale, but no honest all-in figure for the cheapest ticket: no number (#785).
@@ -520,6 +521,7 @@ function TitleBlock({
           <Text variant="figureSm">
             {fromMinor === 0 ? 'Free' : formatMoney(fromMinor, currency)}
           </Text>
+          {isAllIn(event.priceDisplayMode) && fromMinor !== 0 ? ' incl. fees' : ''}
         </Text>
       ) : null}
     </View>
