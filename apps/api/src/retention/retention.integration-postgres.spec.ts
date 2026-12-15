@@ -304,12 +304,8 @@ describe('integration-real-postgres: retention and feedback', () => {
       where: { eventId: ids.guestDue, userId: null },
       select: { bookingId: true, sentAt: true, skippedReason: true },
     });
-    const byBooking = new Map(
-      rows.map((r: { bookingId: string; sentAt: Date | null; skippedReason: string | null }) => [
-        r.bookingId,
-        r,
-      ]),
-    );
+    type Row = { bookingId: string; sentAt: Date | null; skippedReason: string | null };
+    const byBooking = new Map<string, Row>(rows.map((r: Row) => [r.bookingId, r]));
     expect(rows).toHaveLength(2);
     expect(byBooking.get(ids.guestBookings.a1)).toMatchObject({ skippedReason: null });
     expect(byBooking.get(ids.guestBookings.a1)?.sentAt).toBeTruthy();

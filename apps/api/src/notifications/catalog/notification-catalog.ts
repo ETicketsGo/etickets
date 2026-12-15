@@ -326,8 +326,9 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     purpose: 'How was the event? Five rating links and a link to stop these emails.',
     trigger: 'A few hours after the last show of an event the person attended.',
     producer: 'retention/feedback-request.service.ts',
-    recipients: 'Account holders with a live booking, who have not opted out or rated it.',
-    emailAddress: 'user.email',
+    recipients:
+      'Account holders with a live booking who have not opted out or rated it; guests only if they ticked the box at checkout and did not withdraw.',
+    emailAddress: 'user.email, or booking.buyerEmail for a guest',
     required: ['eventId', 'eventTitle', 'ratingUrls', 'unsubscribeUrl'],
     importance: 'normal',
     privacy: 'personal',

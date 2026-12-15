@@ -234,7 +234,7 @@ describe('integration-real-postgres: retention phase 2', () => {
     const failing = new Set([f1, f2]);
     const notifications = {
       send: jest.fn(async (input: { userId: string | null }) => {
-        if (failing.has(input.userId)) throw new TypeError('provider down');
+        if (input.userId && failing.has(input.userId)) throw new TypeError('provider down');
       }),
     };
     const sweep = new FeedbackRequestService(
