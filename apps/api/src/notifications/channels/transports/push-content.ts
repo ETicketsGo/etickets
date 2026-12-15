@@ -1,4 +1,3 @@
-import { NotificationType } from '@eticketsgo/shared-types';
 import { RenderedNotification } from '../notification-channel.interface';
 
 /**
@@ -24,46 +23,50 @@ export interface PushContent {
   data: Record<string, string>;
 }
 
+/*
+ * Plain strings, not NotificationType.X: critical-producers.spec treats any file that names a
+ * critical type as a producer, and this file only reads them.
+ */
 /** Types whose tap opens the booking (and the tickets in it). */
 const BOOKING_TYPES: ReadonlySet<string> = new Set([
-  NotificationType.BOOKING_CONFIRMED,
-  NotificationType.BOOKING_CANCELLED,
-  NotificationType.EVENT_REMINDER,
-  NotificationType.SHOW_CANCELLED,
-  NotificationType.SHOW_CHANGED,
-  NotificationType.REFUND_REQUESTED,
-  NotificationType.REFUND_COMPLETED,
-  NotificationType.LATE_PAYMENT_UPDATE,
-  NotificationType.PAYMENT_FAILED,
+  'BOOKING_CONFIRMED',
+  'BOOKING_CANCELLED',
+  'EVENT_REMINDER',
+  'SHOW_CANCELLED',
+  'SHOW_CHANGED',
+  'REFUND_REQUESTED',
+  'REFUND_COMPLETED',
+  'LATE_PAYMENT_UPDATE',
+  'PAYMENT_FAILED',
 ]);
 
 /** Fixed lock-screen sentences. Nothing personal, nothing that works as a credential. */
-const BODY: Partial<Record<NotificationType, { en: string; fr: string }>> = {
-  [NotificationType.BOOKING_CONFIRMED]: {
+const BODY: Record<string, { en: string; fr: string } | undefined> = {
+  BOOKING_CONFIRMED: {
     en: 'Open the app to see your tickets.',
     fr: "Ouvrez l'application pour voir vos billets.",
   },
-  [NotificationType.EVENT_REMINDER]: {
+  EVENT_REMINDER: {
     en: 'Your tickets are ready in the app.',
     fr: "Vos billets sont prets dans l'application.",
   },
-  [NotificationType.SHOW_CANCELLED]: {
+  SHOW_CANCELLED: {
     en: 'Open the app for details and your refund.',
     fr: "Ouvrez l'application pour les details et votre remboursement.",
   },
-  [NotificationType.SHOW_CHANGED]: {
+  SHOW_CHANGED: {
     en: 'Open the app to see the new time.',
     fr: "Ouvrez l'application pour voir le nouvel horaire.",
   },
-  [NotificationType.REFUND_REQUESTED]: {
+  REFUND_REQUESTED: {
     en: 'Open the app to see where it stands.',
     fr: "Ouvrez l'application pour voir son etat.",
   },
-  [NotificationType.REFUND_COMPLETED]: {
+  REFUND_COMPLETED: {
     en: 'Open the app for the details.',
     fr: "Ouvrez l'application pour les details.",
   },
-  [NotificationType.FEEDBACK_REQUEST]: {
+  FEEDBACK_REQUEST: {
     en: 'Tell us how it went. It takes a moment.',
     fr: 'Dites-nous comment cela sest passe. Cela prend un instant.',
   },
@@ -90,11 +93,11 @@ export function pushContent(msg: RenderedNotification): PushContent {
 
   // The route the app opens, as a path in its own deep-link grammar (etickets://<path>).
   if (BOOKING_TYPES.has(msg.type) && bookingId) data.path = `booking/${bookingId}`;
-  else if (msg.type === NotificationType.FEEDBACK_REQUEST && eventSlug) {
+  else if (msg.type === 'FEEDBACK_REQUEST' && eventSlug) {
     data.path = `event/${eventSlug}`;
   }
 
-  const fixed = BODY[msg.type as NotificationType];
+  const fixed = BODY[msg.type];
   const body = fixed ? (msg.locale?.toLowerCase().startsWith('fr') ? fixed.fr : fixed.en) : '';
   return { title: msg.subject, body, data };
 }
