@@ -193,8 +193,8 @@ export function BankAccounts() {
             <p className="mt-1 text-brand-meta text-text-muted">
               Verified by {row.verifiedBy.email || 'unknown'}
               {row.verifiedBy.id === user?.id
-                ? '. You verified this account: someone else must mark payouts to it as paid, unless sole-operator controls apply (owner confirmation, 48 hours, evidence).'
-                : '. They cannot mark payouts to this account as paid; a different person must.'}
+                ? '. You verified it, with the evidence below, so you can pay into it.'
+                : '.'}
             </p>
           ) : null}
           {row.verificationMethod ? (
@@ -212,10 +212,6 @@ export function BankAccounts() {
           ) : row.ownerConfirmedAt ? (
             <p className="mt-1 text-brand-meta text-status-success" data-testid="account-confirmed">
               Confirmed by the organizer on {dateOnly(row.ownerConfirmedAt)}
-            </p>
-          ) : row.status !== 'REJECTED' ? (
-            <p className="mt-1 text-brand-meta text-text-muted">
-              Not yet confirmed by the organizer
             </p>
           ) : null}
           {row.status === 'REJECTED' && row.rejectionReason ? (

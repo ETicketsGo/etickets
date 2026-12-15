@@ -272,6 +272,16 @@ describe('reviewing a changed identity', () => {
     expect(prisma.organization.update).not.toHaveBeenCalled();
   });
 
+  it('a Super Admin approving an organizer change resets the bank account with no saver, so they can verify it', async () => {
+    const { service, prisma } = setup(PENDING, { roles: ['ADMIN', 'SUPER_ADMIN'] });
+    await service.reviewLegalIdentity(STAFF_B, 'org-1', { decision: 'APPROVE', note: 'ok' });
+    expect(prisma.organizerPayoutAccount.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ verifiedAt: null, updatedByUserId: null }),
+      }),
+    );
+  });
+
   it('independent approval writes the new snapshot and sends the bank account back for verification', async () => {
     const { service, prisma, audit } = setup(PENDING);
     const r = await service.reviewLegalIdentity(STAFF_B, 'org-1', {
@@ -290,7 +300,7 @@ describe('reviewing a changed identity', () => {
       }),
     );
     // Verified under the old identity -> unverified, as a NEW version saved by the reviewer
-    // (so the reviewer cannot also verify it); the old version stays in history.
+    // (so an ordinary reviewer cannot also verify it); the old version stays in history.
     expect(prisma.organizerPayoutAccount.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

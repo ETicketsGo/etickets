@@ -3893,10 +3893,17 @@ export const api = {
      * Prepare the organizer's payout without the organizer: one consolidated payout per currency
      * (or for one event). Sends no money. Asks for a fresh second factor (shared step-up handler).
      */
-    preparePayout: (organizationId: string, eventId?: string) =>
+    preparePayout: (
+      organizationId: string,
+      eventId?: string,
+      opts: { companyFunds?: boolean } = {},
+    ) =>
       request<Payout[]>(`/admin/payouts/organizations/${organizationId}/prepare`, {
         method: 'POST',
-        body: JSON.stringify(eventId ? { eventId } : {}),
+        body: JSON.stringify({
+          ...(eventId ? { eventId } : {}),
+          ...(opts.companyFunds ? { companyFunds: true } : {}),
+        }),
       }),
     payout: (id: string) => request<PayoutDetail>(`/admin/payouts/${id}`),
     /** Which of a payout's payments the provider has settled to the platform. Read only. */
@@ -3904,8 +3911,7 @@ export const api = {
       request<ProviderFundsReport>(`/admin/payouts/${id}/provider-funds`),
     /**
      * `amountConfirmedMinor` (the amount typed again) is refused when it differs from the payout.
-     * `soleOperatorAttestation` is needed only when the payer also verified the bank account and
-     * founder-operated controls are on; the refusal (SEPARATION_OF_DUTIES) says what is missing.
+     * `companyFunds` (Super Admin only): pay before the provider has settled, from company funds.
      */
     markPayoutPaid: (
       id: string,
@@ -3913,7 +3919,7 @@ export const api = {
         reference?: string;
         note?: string;
         amountConfirmedMinor?: number;
-        soleOperatorAttestation?: boolean;
+        companyFunds?: boolean;
       } = {},
     ) =>
       request<Payout>(`/admin/payouts/${id}/pay`, { method: 'POST', body: JSON.stringify(body) }),
@@ -7725,7 +7731,7 @@ export interface Payout {
   } | null;
   /**
    * Recorded paid under founder-operated controls: the person who verified the bank account
-   * also recorded the payment, after the organizer's confirmation and the 48-hour wait.
+   * also recorded the payment.
    */
   soleOperator?: boolean;
   /**
@@ -7734,6 +7740,11 @@ export interface Payout {
    * failed or zero payout.
    */
   funds?: PayoutFunds | null;
+  /**
+   * Super Admin only: the provider has not settled all of this payout yet. A warning, not a
+   * hold: they may still pay it from company funds (owner policy 2026-12-15).
+   */
+  fundsWarning?: string | null;
   /** LEDGER (prepared, then paid) or EXTERNAL (a payment already made, recorded afterwards). */
   origin?: 'LEDGER' | 'EXTERNAL';
   /**

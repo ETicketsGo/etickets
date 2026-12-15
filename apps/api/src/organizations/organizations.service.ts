@@ -572,6 +572,8 @@ export class OrganizationsService {
       that refusal stands for everyone.
     */
     let selfApprovedReason: string | null = null;
+    // Read once, from the database: an active Super Admin outside the organization (see the reset).
+    const approverIsSuperAdmin = !isMember && (await isActiveSuperAdmin(this.prisma, admin.id));
     if (failure === 'SAME_PERSON' && !isMember && input.decision === 'APPROVE') {
       const superAdmin = await isActiveSuperAdmin(this.prisma, admin.id);
       if (superAdmin) {
@@ -641,8 +643,10 @@ export class OrganizationsService {
           data: {
             verifiedAt: null,
             verifiedByUserId: null,
-            // See the version below: no saver on a self-approved reset, so it can be verified.
-            updatedByUserId: selfApprovedReason ? null : admin.id,
+            // The approver is recorded as saver so they cannot also verify, EXCEPT an active Super
+            // Admin (owner policy 2026-12-15: one founder approves and verifies); the organizer
+            // entered these details, the Super Admin only reset them.
+            updatedByUserId: selfApprovedReason || approverIsSuperAdmin ? null : admin.id,
             version: { increment: 1 },
           },
         });
@@ -661,12 +665,8 @@ export class OrganizationsService {
             bankCode: a.bankCode,
             accountLast4: a.accountLast4,
             changedFields: ['legalIdentity'],
-            /*
-              The reviewer is recorded as the saver so the same person cannot also verify the
-              account. A self-approving sole operator would then be locked out of verifying it
-              for good, so that reset is recorded with no saver: the bank details themselves
-              were not re-entered by anybody, and every other verification rule still applies.
-            */
+            // History only: who reset this version (no one on a self-approval). Verification is
+            // decided on the account row, which carries no saver after a reset (see above).
             savedByUserId: selfApprovedReason ? null : admin.id,
           },
         });

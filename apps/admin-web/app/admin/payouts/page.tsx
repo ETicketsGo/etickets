@@ -220,7 +220,7 @@ export default function AdminPayouts() {
           </ButtonLink>
         }
         title="Payouts"
-        description="Pay organizers here: prepare the payout, transfer it from the platform's bank, then record the transfer with the bank's reference. Nothing is sent automatically. A payout is marked paid by someone other than the person who verified the bank account, or, where sole-operator controls are on, by the super admin after the organizer confirmed the account and 48 hours have passed."
+        description="Pay organizers here: prepare the payout, transfer it from the platform's bank, then record the transfer with the bank's reference. Nothing is sent automatically. The bank account must be verified first; where the provider has not settled yet, the Super Admin may pay from company funds."
       />
 
       <OrganizersToPay />

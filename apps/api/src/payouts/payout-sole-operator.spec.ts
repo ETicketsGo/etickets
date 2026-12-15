@@ -1,34 +1,27 @@
 import {
   SOLE_OPERATOR_UNMET_MESSAGES,
-  SOLE_OPERATOR_WAIT_MS,
   payoutDestinationVerdict,
   soleOperatorUnmet,
 } from './payout-account-safety';
 
 const now = new Date('2026-11-11T12:00:00Z');
-const longAgo = new Date(now.getTime() - SOLE_OPERATOR_WAIT_MS - 1000);
+const longAgo = new Date('2026-11-01T12:00:00Z');
 
 const met = {
   modeOn: true,
   actorIsSuperAdmin: true,
   actorIsMember: false,
   account: {
-    version: 3,
-    verifiedAt: longAgo,
-    ownerConfirmedAt: longAgo,
-    ownerConfirmedVersion: 3,
     verificationMethod: 'PENNY_DROP',
     verificationEvidence: 'PD-REF',
   },
   reference: 'UTR-1',
   amountConfirmedMinor: 500,
   netMinor: 500,
-  attested: true,
-  now,
 };
 
 describe('soleOperatorUnmet', () => {
-  it('applies only when every condition is met', () => {
+  it('applies when the verification evidence, reference and exact amount are there', () => {
     expect(soleOperatorUnmet(met)).toEqual([]);
   });
 
@@ -38,30 +31,20 @@ describe('soleOperatorUnmet', () => {
     expect(soleOperatorUnmet({ ...met, actorIsMember: true })).toEqual(['ORGANIZATION_MEMBER']);
   });
 
-  it('needs the organizer to have confirmed THIS version', () => {
-    expect(
-      soleOperatorUnmet({ ...met, account: { ...met.account, ownerConfirmedVersion: 2 } }),
-    ).toEqual(['NOT_CONFIRMED_BY_ORGANIZER']);
-    expect(
-      soleOperatorUnmet({ ...met, account: { ...met.account, ownerConfirmedAt: null } }),
-    ).toEqual(['NOT_CONFIRMED_BY_ORGANIZER']);
-  });
-
   it('needs recorded evidence', () => {
     expect(
       soleOperatorUnmet({ ...met, account: { ...met.account, verificationEvidence: null } }),
     ).toEqual(['NO_VERIFICATION_EVIDENCE']);
   });
 
-  it('needs a full 48 hours since verification', () => {
-    const justUnder = new Date(now.getTime() - SOLE_OPERATOR_WAIT_MS + 60_000);
-    expect(
-      soleOperatorUnmet({ ...met, account: { ...met.account, verifiedAt: justUnder } }),
-    ).toEqual(['WAITING_PERIOD']);
-    expect(SOLE_OPERATOR_WAIT_MS).toBe(48 * 60 * 60 * 1000);
+  it('asks for no waiting period, organizer re-confirmation or attestation (owner policy 2026-12-15)', () => {
+    const conditions = Object.keys(SOLE_OPERATOR_UNMET_MESSAGES);
+    expect(conditions).not.toContain('WAITING_PERIOD');
+    expect(conditions).not.toContain('NOT_CONFIRMED_BY_ORGANIZER');
+    expect(conditions).not.toContain('ATTESTATION_REQUIRED');
   });
 
-  it('needs the bank reference, the exact amount and the attestation', () => {
+  it('needs the bank reference and the exact amount', () => {
     expect(soleOperatorUnmet({ ...met, reference: null })).toEqual(['BANK_REFERENCE_REQUIRED']);
     expect(soleOperatorUnmet({ ...met, amountConfirmedMinor: undefined })).toEqual([
       'AMOUNT_NOT_CONFIRMED',
@@ -69,7 +52,6 @@ describe('soleOperatorUnmet', () => {
     expect(soleOperatorUnmet({ ...met, amountConfirmedMinor: 499 })).toEqual([
       'AMOUNT_NOT_CONFIRMED',
     ]);
-    expect(soleOperatorUnmet({ ...met, attested: false })).toEqual(['ATTESTATION_REQUIRED']);
   });
 
   it('has words for every condition', () => {
