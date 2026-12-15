@@ -6877,7 +6877,9 @@ model CommunicationConsent {
   createdAt      DateTime @default(now())
 
   @@index([subjectHash, purpose, organizationId, createdAt])
-  @@index([bookingId])
+  /// One guest-checkout choice per booking and purpose. Rows with no booking are not affected
+  /// (Postgres treats NULLs as distinct).
+  @@unique([bookingId, purpose])
   @@index([userId, purpose, organizationId, createdAt])
   @@index([organizationId, purpose, createdAt])
 }

@@ -15,7 +15,9 @@ import {
   ORGANIZER_PURPOSES,
   currentConsent,
   feedbackRequestsAllowed,
-  guestFeedbackRequestsAllowed,
+  GUEST_CHECKOUT_SOURCE,
+  guestFeedbackDecision,
+  type GuestFeedbackDecision,
   isOrganizerPurpose,
   type ConsentRecord,
   type CurrentConsent,
@@ -260,10 +262,9 @@ export class CommunicationConsentService {
   }
 
   /**
-   * Whether "How was it?" emails may go to this person. For an ACCOUNT: no withdrawal on file
-   * (the default is yes, see `feedbackRequestsAllowed`). For a GUEST (no `userId`): only a
-   * granted choice from checkout that was not withdrawn later (`guestFeedbackRequestsAllowed`).
-   * Matched by account OR by email hash, like every read.
+   * Whether "How was it?" emails may go to this ACCOUNT: no withdrawal on file (the default is
+   * yes, see `feedbackRequestsAllowed`; guest-checkout ticks are ignored). Matched by account OR
+   * by email hash, like every read. Guests are answered by `guestFeedbackForEvent`.
    */
   async feedbackRequests(
     subject: ConsentSubject,
@@ -285,11 +286,43 @@ export class CommunicationConsentService {
         createdAt: true,
       },
     });
-    const latest = currentConsent(rows, ConsentPurpose.FEEDBACK_REQUESTS, null);
-    return {
-      granted: subject.userId ? feedbackRequestsAllowed(rows) : guestFeedbackRequestsAllowed(rows),
-      decidedAt: latest.decidedAt,
-    };
+    // Guest-checkout ticks never decide for the account (see `feedbackRequestsAllowed`).
+    const own = rows.filter((r) => r.source !== GUEST_CHECKOUT_SOURCE);
+    const latest = currentConsent(own, ConsentPurpose.FEEDBACK_REQUESTS, null);
+    return { granted: feedbackRequestsAllowed(own), decidedAt: latest.decidedAt };
+  }
+
+  /**
+   * Whether a GUEST may be asked "How was it?" about one event (`guestFeedbackDecision`): a box
+   * ticked on a booking of THIS event, and no stop on the address that was not followed by an
+   * opt-in from the person's own account.
+   */
+  async guestFeedbackForEvent(email: string, eventId: string): Promise<GuestFeedbackDecision> {
+    const rows = await this.prisma.communicationConsent.findMany({
+      where: {
+        purpose: ConsentPurpose.FEEDBACK_REQUESTS,
+        organizationId: null,
+        subjectHash: SuppressionService.match('email', email),
+      },
+      select: {
+        purpose: true,
+        organizationId: true,
+        channel: true,
+        granted: true,
+        source: true,
+        policyVersion: true,
+        createdAt: true,
+        bookingId: true,
+      },
+    });
+    const tickedOn = rows.filter((r) => r.granted && r.bookingId).map((r) => r.bookingId as string);
+    const ofEvent = tickedOn.length
+      ? await this.prisma.booking.findMany({
+          where: { id: { in: tickedOn }, eventId },
+          select: { id: true },
+        })
+      : [];
+    return guestFeedbackDecision(rows, new Set(ofEvent.map((b) => b.id)));
   }
 
   /**

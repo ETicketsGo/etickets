@@ -4,12 +4,14 @@ import { guestChoiceText } from '@eticketsgo/shared-types';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import { CommunicationConsentService } from '../engagement/communication-consent.service';
-import { ConsentPurpose } from '../engagement/consent-purpose';
+import { ConsentPurpose, GUEST_CHECKOUT_SOURCE } from '../engagement/consent-purpose';
 import { AnonymousSessionService } from './orchestration/booking-owner';
 import { GuestSessionVerifier } from './guest-session';
 
-/** The source written on every row this service records. Set here, never by the client. */
-export const GUEST_CHECKOUT_SOURCE = 'guest-checkout';
+export { GUEST_CHECKOUT_SOURCE };
+
+/** The languages the boxes are shown in. Anything else is refused, never stored. */
+export const GUEST_CHOICE_LOCALES = ['en', 'fr-CA'] as const;
 
 export const guestChoicesSchema = z
   .object({
@@ -17,7 +19,7 @@ export const guestChoicesSchema = z
     organizerUpdates: z.boolean().optional(),
     /** The version of the words the buyer saw, e.g. `guest-checkout/v1`. */
     wordingVersion: z.string().trim().min(1).max(64),
-    locale: z.string().trim().max(16).optional(),
+    locale: z.enum(GUEST_CHOICE_LOCALES).optional(),
   })
   .strict();
 export type GuestChoicesInput = z.infer<typeof guestChoicesSchema>;
@@ -27,6 +29,12 @@ const PAID_STATUSES = ['CONFIRMED', 'PARTIALLY_REFUNDED'];
 
 export interface GuestChoicesResult {
   recorded: Array<'FEEDBACK_REQUESTS' | 'ORGANIZER_UPDATES'>;
+  /** Ticked but not recorded: organizer news on a free booking (see below). */
+  notRecorded: Array<'ORGANIZER_UPDATES'>;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return (err as { code?: unknown })?.code === 'P2002';
 }
 
 /**
@@ -40,10 +48,11 @@ export interface GuestChoicesResult {
  *
  * ── WHY ONLY AFTER PAYMENT, AND ONLY FROM THE BROWSER THAT BOOKED ──────────────────
  * A guest address is not verified. If a hold were enough, anybody could type a stranger's
- * address into checkout, tick the boxes and abandon the hold. So the booking must be paid for
- * (or a confirmed free booking), the caller must hold the session the booking was created with
- * (`BOUND`, as strictly as the claim route), and the address comes from the booking, never from
- * the request. A choice is recorded once per booking and purpose: a repeat (a reload, a retry) adds nothing.
+ * address into checkout, tick the boxes and abandon the hold. So the booking must be confirmed
+ * (organizer news: PAID, never free; the "How was it?" box may be on a free one), the caller
+ * must hold the session the booking was created with (`BOUND`, as strictly as the claim
+ * route), and the address comes from the booking, never from the request. A choice is recorded
+ * once per booking and purpose (unique index): a reload, a retry or a race adds nothing.
  *
  * ── WHAT IT NEVER DOES ─────────────────────────────────────────────────────────────
  * Lift a suppression. An earlier unsubscribe from this organizer, an "unsubscribe from all
@@ -83,6 +92,7 @@ export class GuestCommunicationChoicesService {
         buyerEmail: true,
         guestSessionHash: true,
         organizationId: true,
+        totalMinor: true,
         event: { select: { organization: { select: { name: true } } } },
       },
     });
@@ -126,14 +136,23 @@ export class GuestCommunicationChoicesService {
         text: guestChoiceText(input.wordingVersion, locale, 'feedbackRequests', organizer)!,
       });
     }
-    if (input.organizerUpdates === true) {
+    /*
+      Organizer news needs a PAID booking (independent review of #791). A free booking costs
+      nothing, so it would let anybody sign a stranger's address up to an organizer's campaigns.
+      The "How was it?" box is still taken on a free booking: it is one email about that event,
+      and it stops at the first unsubscribe.
+    */
+    const paid = Number(booking.totalMinor) > 0;
+    const notRecorded: GuestChoicesResult['notRecorded'] = [];
+    if (input.organizerUpdates === true && !paid) notRecorded.push('ORGANIZER_UPDATES');
+    if (input.organizerUpdates === true && paid) {
       wanted.push({
         purpose: ConsentPurpose.ORGANIZER_UPDATES,
         organizationId: booking.organizationId,
         text: guestChoiceText(input.wordingVersion, locale, 'organizerUpdates', organizer)!,
       });
     }
-    if (wanted.length === 0) return { recorded: [] };
+    if (wanted.length === 0) return { recorded: [], notRecorded };
 
     // Once per booking and purpose: a second call (a reload, a retry) adds nothing.
     const already = await this.prisma.communicationConsent.findMany({
@@ -142,33 +161,42 @@ export class GuestCommunicationChoicesService {
     });
     const done = new Set(already.map((r) => r.purpose));
     const recorded: GuestChoicesResult['recorded'] = [];
-    await this.prisma.$transaction(async (tx) => {
-      for (const choice of wanted) {
-        if (done.has(choice.purpose)) continue;
-        await this.consent.record(
-          { userId: null, email: booking.buyerEmail },
-          { purpose: choice.purpose, organizationId: choice.organizationId, granted: true },
-          {
-            source: GUEST_CHECKOUT_SOURCE,
-            ipAddress: context.ipAddress ?? null,
-            userAgent: context.userAgent ?? null,
-            actorUserId: null,
-            liftSuppression: false,
-            evidence: {
-              bookingId: booking.id,
-              wordingVersion: input.wordingVersion,
-              wordingText: choice.text,
-              locale,
+    for (const choice of wanted) {
+      if (done.has(choice.purpose)) continue;
+      /*
+        One transaction per choice, so a second request racing this one (two tabs, a retry)
+        hits the unique (bookingId, purpose) index on ONE choice and loses only that one: the
+        row and its audit entry roll back together, and the other request's row stands.
+      */
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await this.consent.record(
+            { userId: null, email: booking.buyerEmail },
+            { purpose: choice.purpose, organizationId: choice.organizationId, granted: true },
+            {
+              source: GUEST_CHECKOUT_SOURCE,
+              ipAddress: context.ipAddress ?? null,
+              userAgent: context.userAgent ?? null,
+              actorUserId: null,
+              liftSuppression: false,
+              evidence: {
+                bookingId: booking.id,
+                wordingVersion: input.wordingVersion,
+                wordingText: choice.text,
+                locale,
+              },
             },
-          },
-          tx,
-        );
+            tx,
+          );
+        });
         recorded.push(choice.purpose);
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
       }
-    });
+    }
     if (recorded.length) {
       this.logger.log(`guest choices recorded for booking ${booking.id}: ${recorded.join(',')}`);
     }
-    return { recorded };
+    return { recorded, notRecorded };
   }
 }

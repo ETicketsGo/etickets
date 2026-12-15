@@ -1,7 +1,4 @@
-import {
-  feedbackRequestsAllowed,
-  guestFeedbackRequestsAllowed,
-} from '../engagement/consent-purpose';
+import { feedbackRequestsAllowed, guestFeedbackDecision } from '../engagement/consent-purpose';
 import { unsubscribeKey } from '../engagement/unsubscribe-token';
 import { feedbackKey, signFeedbackToken, verifyFeedbackToken } from './feedback-token';
 import {
@@ -132,33 +129,75 @@ describe('the FEEDBACK_REQUESTS preference', () => {
 });
 
 describe('the FEEDBACK_REQUESTS choice for a guest (no account)', () => {
-  const row = (granted: boolean, at: string) => ({
+  const row = (
+    granted: boolean,
+    at: string,
+    source = 'guest-checkout',
+    bookingId: string | null = 'bk_A',
+  ) => ({
     purpose: 'FEEDBACK_REQUESTS',
     organizationId: null,
     channel: 'email',
     granted,
-    source: 'guest-checkout',
+    source,
     policyVersion: null,
     createdAt: new Date(at),
+    bookingId,
   });
+  const EVENT_A = new Set(['bk_A']);
+  const EVENT_B = new Set(['bk_B']);
 
   it('is NO when the guest never ticked the box: silence is never consent', () => {
-    expect(guestFeedbackRequestsAllowed([])).toBe(false);
+    expect(guestFeedbackDecision([], EVENT_A)).toEqual({ allowed: false, reason: 'NOT_OPTED_IN' });
   });
 
-  it('is yes after the box was ticked, and no again after a withdrawal', () => {
-    expect(guestFeedbackRequestsAllowed([row(true, '2026-12-01')])).toBe(true);
-    expect(guestFeedbackRequestsAllowed([row(true, '2026-12-01'), row(false, '2026-12-03')])).toBe(
-      false,
-    );
+  it('is yes for the event the box was ticked on, and only that event', () => {
+    const ticked = [row(true, '2026-12-01')];
+    expect(guestFeedbackDecision(ticked, EVENT_A)).toEqual({ allowed: true });
+    // A tick on event A never asks about a later booking of event B, of any organizer.
+    expect(guestFeedbackDecision(ticked, EVENT_B)).toEqual({
+      allowed: false,
+      reason: 'NOT_OPTED_IN',
+    });
+  });
+
+  it('keeps a stop in force over a LATER guest tick, by anyone paying with the address', () => {
+    const rows = [
+      row(true, '2026-12-01'),
+      row(false, '2026-12-02', 'unsubscribe-link', null),
+      row(true, '2026-12-05', 'guest-checkout', 'bk_B'),
+    ];
+    expect(guestFeedbackDecision(rows, EVENT_B)).toEqual({ allowed: false, reason: 'OPTED_OUT' });
+    expect(guestFeedbackDecision(rows, EVENT_A)).toEqual({ allowed: false, reason: 'OPTED_OUT' });
+  });
+
+  it('lets only the person, from their own account settings, lift a stop', () => {
+    const rows = [
+      row(false, '2026-12-02', 'unsubscribe-one-click', null),
+      row(true, '2026-12-03', 'account-settings:feedback-requests', null),
+      row(true, '2026-12-05', 'guest-checkout', 'bk_B'),
+    ];
+    expect(guestFeedbackDecision(rows, EVENT_B)).toEqual({ allowed: true });
   });
 
   it('is not granted by an organizer-scoped row', () => {
     expect(
-      guestFeedbackRequestsAllowed([
-        { ...row(true, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' },
-      ]),
-    ).toBe(false);
+      guestFeedbackDecision(
+        [{ ...row(true, '2026-12-01'), purpose: 'ORGANIZER_UPDATES', organizationId: 'org_1' }],
+        EVENT_A,
+      ),
+    ).toEqual({ allowed: false, reason: 'NOT_OPTED_IN' });
+  });
+
+  it('never lets a guest tick re-enable an ACCOUNT that said stop (same address)', () => {
+    const accountStop = {
+      ...row(false, '2026-12-02', 'withdrawn-by-user:feedback-requests'),
+      bookingId: null,
+    };
+    const laterGuestTick = row(true, '2026-12-05');
+    expect(feedbackRequestsAllowed([accountStop, laterGuestTick])).toBe(false);
+    // And a guest tick alone says nothing for the account (its default stands).
+    expect(feedbackRequestsAllowed([laterGuestTick])).toBe(true);
   });
 });
 

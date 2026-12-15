@@ -626,6 +626,21 @@ describe('identity held outside the user row', () => {
       expect(ticketCall?.data).not.toHaveProperty('serial');
     });
 
+    it('removes "How was it?" requests (rating, comment) on the guest bookings it anonymises', async () => {
+      const { service, tx } = makeService({
+        user: verifiedUser,
+        guestBookings: [{ id: 'b_g1' }, { id: 'b_g2' }],
+      });
+
+      await service.deleteMe('u_1');
+
+      expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({
+        where: { bookingId: { in: ['b_g1', 'b_g2'] } },
+      });
+      // ... as well as the account's own.
+      expect(tx.eventFeedbackRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+    });
+
     it('does not touch guest bookings when the email was never verified', async () => {
       const { service, tx } = makeService({
         user: unverifiedUser,

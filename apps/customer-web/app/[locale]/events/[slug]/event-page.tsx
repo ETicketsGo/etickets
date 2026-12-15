@@ -1672,7 +1672,7 @@ export function EventDetailPage() {
                             <GuestBuyerFields
                               state={guest}
                               variant={guest.asGuest ? 'guest' : 'account'}
-                              organizerName={event.organizer.name}
+                              organizerName={event.isFree ? null : event.organizer.name}
                             />
                           )}
                           {error && (
@@ -1840,7 +1840,7 @@ export function EventDetailPage() {
                         <GuestBuyerFields
                           state={guest}
                           variant={guest.asGuest ? 'guest' : 'account'}
-                          organizerName={event.organizer.name}
+                          organizerName={event.isFree ? null : event.organizer.name}
                         />
                       </div>
                     )}

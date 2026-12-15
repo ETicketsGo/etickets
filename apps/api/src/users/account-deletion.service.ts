@@ -292,6 +292,13 @@ export class AccountDeletionService {
             where: { bookingId: { in: guestBookingIds }, attendeeUserId: null },
             data: ANONYMISED_ATTENDEE_FIELDS,
           });
+          /*
+            "How was it?" requests sent to them as a guest, with any rating and comment they
+            gave: removed, like the account's own requests and reviews above.
+          */
+          await tx.eventFeedbackRequest.deleteMany({
+            where: { bookingId: { in: guestBookingIds } },
+          });
         }
       }
 

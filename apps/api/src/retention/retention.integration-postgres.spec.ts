@@ -58,12 +58,9 @@ describe('integration-real-postgres: retention and feedback', () => {
     (guest-a), as the real `CommunicationConsentService.feedbackRequests` answers for a guest.
   */
   const consent = {
-    feedbackRequests: jest.fn(async (subject: { userId: string | null; email: string }) =>
-      subject.userId
-        ? { granted: true, decidedAt: null }
-        : subject.email.startsWith('guest-a+')
-          ? { granted: true, decidedAt: new Date() }
-          : { granted: false, decidedAt: null },
+    feedbackRequests: jest.fn().mockResolvedValue({ granted: true, decidedAt: null }),
+    guestFeedbackForEvent: jest.fn(async (email: string) =>
+      email.startsWith('guest-a+') ? { allowed: true } : { allowed: false, reason: 'NOT_OPTED_IN' },
     ),
     globalMarketingUnsubscribed: jest.fn().mockResolvedValue(false),
     optionalEmailSuppressed: jest.fn().mockResolvedValue(false),

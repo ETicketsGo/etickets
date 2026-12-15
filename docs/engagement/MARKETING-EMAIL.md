@@ -87,6 +87,17 @@ the only marketing a guest can choose is the selling organizer's campaign email.
   source `guest-checkout`, time, `bookingId`, `wordingVersion`, `wordingText`, `locale`, and an
   audit entry. Unpaid holds record nothing, so typing a stranger's address signs nobody up.
 - A guest choice never lifts a suppression: an earlier unsubscribe or complaint stays in force.
+- Organizer news is recorded only on a PAID booking. A free booking costs nothing, so it would let
+  anybody sign a stranger up; the storefront does not offer that box on a free event.
+- The "How was it?" tick counts only for the event it was ticked on. A stop (the unsubscribe
+  link, one-click, or the account setting) stands over every guest tick, before or after it;
+  only the person's own signed-in setting turns these emails back on. Guest ticks never decide
+  anything for an account.
+- Language must be `en` or `fr-CA`. One row per booking and purpose (unique index).
+- Account deletion removes "How was it?" requests (and any rating or comment) on the guest
+  bookings it anonymises, as it does for the account's own.
+- Rollback: an older API cannot read a "How was it?" row with no account. Keep
+  `FEEDBACK_REQUESTS_ENABLED` off until rolling back past this release is no longer needed.
 - Withdrawal: the footer link and the one-click `List-Unsubscribe` header in each email, as for
   account holders. Tickets, receipts, refunds and event changes are sent whatever is chosen.
 - Account holders keep their settings page. Difference: for an ACCOUNT, "How was it?" emails

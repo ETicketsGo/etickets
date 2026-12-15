@@ -24,6 +24,7 @@ function setup(
           status: 'CONFIRMED',
           buyerEmail: 'Guest.Buyer@Example.test',
           guestSessionHash: 'h',
+          totalMinor: 2500,
           organizationId: 'org_1',
           event: { organization: { name: 'Treasure Valley Arts' } },
           ...(opts.booking ?? {}),
@@ -129,6 +130,28 @@ describe('guest checkout email choices', () => {
     expect(consent.record).toHaveBeenCalledTimes(1);
   });
 
+  it('records organizer news only on a PAID booking: a free one cannot sign a stranger up', async () => {
+    const { service, consent } = setup({ booking: { totalMinor: 0 } });
+    const result = await service.record('bk_1', TOKEN, BOTH, CTX);
+    expect(result).toEqual({ recorded: ['FEEDBACK_REQUESTS'], notRecorded: ['ORGANIZER_UPDATES'] });
+    expect(consent.record).toHaveBeenCalledTimes(1);
+    expect(consent.record.mock.calls[0][1].purpose).toBe('FEEDBACK_REQUESTS');
+  });
+
+  it('loses a race on one choice quietly (unique booking + purpose), and keeps the other', async () => {
+    const { service, consent } = setup();
+    consent.record.mockRejectedValueOnce(Object.assign(new Error('unique'), { code: 'P2002' }));
+    const result = await service.record('bk_1', TOKEN, BOTH, CTX);
+    // The feedback row was written by the other request; ours stood down. Organizer news is ours.
+    expect(result.recorded).toEqual(['ORGANIZER_UPDATES']);
+  });
+
+  it('does not swallow any other database error', async () => {
+    const { service, consent } = setup();
+    consent.record.mockRejectedValueOnce(Object.assign(new Error('down'), { code: 'P1001' }));
+    await expect(service.record('bk_1', TOKEN, BOTH, CTX)).rejects.toThrow('down');
+  });
+
   it('needs a well-formed checkout session (401)', async () => {
     const { service, consent } = setup({ wellFormed: false });
     await expect(service.record('bk_1', undefined, BOTH, CTX)).rejects.toMatchObject({
@@ -180,6 +203,13 @@ describe('guest checkout email choices', () => {
     );
     expect(guestChoicesSchema.safeParse({ ...BOTH, source: 'account' }).success).toBe(false);
     expect(guestChoicesSchema.safeParse(BOTH).success).toBe(true);
+  });
+
+  it('accepts only the languages the boxes are shown in', () => {
+    expect(guestChoicesSchema.safeParse({ ...BOTH, locale: 'fr-CA' }).success).toBe(true);
+    for (const locale of ['de', 'en-US', '<script>', 'x'.repeat(16)]) {
+      expect(guestChoicesSchema.safeParse({ ...BOTH, locale }).success).toBe(false);
+    }
   });
 });
 
@@ -242,6 +272,45 @@ describe('CommunicationConsentService.record for a guest checkout choice', () =>
       },
     });
     expect(JSON.stringify(entry)).not.toContain('guest@example.test');
+  });
+
+  it('answers a guest for one event from the ticks on bookings of THAT event only', async () => {
+    const db = {
+      communicationConsent: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            purpose: 'FEEDBACK_REQUESTS',
+            organizationId: null,
+            channel: 'email',
+            granted: true,
+            source: 'guest-checkout',
+            policyVersion: null,
+            createdAt: new Date('2026-12-01'),
+            bookingId: 'bk_event_a',
+          },
+        ]),
+      },
+      // Event B has no booking among the ticked ones.
+      booking: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new CommunicationConsentService(
+      db as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(await service.guestFeedbackForEvent('guest@example.test', 'ev_B')).toEqual({
+      allowed: false,
+      reason: 'NOT_OPTED_IN',
+    });
+    expect(db.booking.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['bk_event_a'] }, eventId: 'ev_B' },
+      select: { id: true },
+    });
+    db.booking.findMany.mockResolvedValueOnce([{ id: 'bk_event_a' }]);
+    expect(await service.guestFeedbackForEvent('guest@example.test', 'ev_A')).toEqual({
+      allowed: true,
+    });
   });
 
   it('still lifts an organizer unsubscribe for an opt-in from the person themselves (unchanged)', async () => {

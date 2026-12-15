@@ -66,8 +66,9 @@ export const FEEDBACK_REQUEST_MAX_ATTEMPTS = 3;
  * event, whose last non-cancelled session ended between `FEEDBACK_REQUEST_MAX_AGE_HOURS` and
  * `FEEDBACK_REQUEST_DELAY_HOURS` ago.
  *
- * A GUEST (no account) is asked only if they ticked "Email me once after the event" at checkout
- * and have not withdrawn it since (`guestFeedbackRequestsAllowed`: no row means no). One request
+ * A GUEST (no account) is asked only if they ticked "Email me once after the event" at checkout on
+ * a booking of THIS event, and no stop (unsubscribe link, one-click, account settings) stands on
+ * the address (`guestFeedbackDecision`: no row means no; a tick never undoes a stop). One request
  * per address and event, on their earliest live booking; an address that also holds the event
  * through an ACTIVE account is asked as that account instead, never twice.
  *
@@ -371,20 +372,19 @@ export class FeedbackRequestService {
     });
     if (!booking || !booking.event) return 'duplicate';
     const email = booking.buyerEmail?.trim().toLowerCase() ?? '';
-    const subject = { userId: null, email };
     const hasEmail = email.includes('@');
-    const [preference, unsubscribedFromAll, suppressed] = hasEmail
+    const [decision, unsubscribedFromAll, suppressed] = hasEmail
       ? await Promise.all([
-          this.consent.feedbackRequests(subject),
+          this.consent.guestFeedbackForEvent(email, candidate.eventId),
           this.consent.globalMarketingUnsubscribed(email),
           this.consent.optionalEmailSuppressed(email),
         ])
-      : [{ granted: false, decidedAt: null }, false, false];
+      : [{ allowed: false as const, reason: 'NOT_OPTED_IN' as const }, false, false];
 
     const reason = feedbackSkipReason({
       hasEmail,
-      feedbackRequestsAllowed: preference.granted,
-      guestNeverOptedIn: !preference.granted && preference.decidedAt === null,
+      feedbackRequestsAllowed: decision.allowed,
+      guestNeverOptedIn: !decision.allowed && decision.reason === 'NOT_OPTED_IN',
       unsubscribedFromAll,
       suppressed,
       // A guest has no public review to have written; the one-time link is the only way in.

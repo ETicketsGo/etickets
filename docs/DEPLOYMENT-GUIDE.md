@@ -146,6 +146,8 @@ running service. No values are listed here.
 | `PILOT_MODE`                                                | unset          | unverified                         | Controlled pilot limits and automatic pause.                            |
 | `TAX_PROVIDER`                                              | `manual`       | `manual`; India GST rules inactive | Tax source; read in `apps/api/src/tax/tax.module.ts`.                   |
 
+Rolling back past migration `20261219090000_guest_communication_choices`: keep `FEEDBACK_REQUESTS_ENABLED` off until rollback past this release is no longer needed. The older API's Prisma client cannot read a guest "How was it?" row (no account), so it must never have written one.
+
 Rolling back past migration `20261218090000_retention_feedback_phase2`: switch `EXIT_FEEDBACK_ENABLED` and `ADMIN_DIRECT_EMAIL_ENABLED` off first, then run `scripts/deploy/rollback/notification-types-park.sql`. It parks ADMIN_MESSAGE notifications and the ACCOUNT_DELETION / EVENT_CHANGE feedback rows the older support inbox cannot read; `notification-types-unpark.sql` puts them back after rolling forward.
 
 The billing gate and the other boot checks are listed in

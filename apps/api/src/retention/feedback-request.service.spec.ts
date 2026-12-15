@@ -26,7 +26,7 @@ function setup(
     /** Guest candidates (bookings) returned by the second query. */
     guests?: { bookingId: string; eventId: string }[];
     guestBooking?: { id: string; buyerEmail: string } | null;
-    feedbackDecidedAt?: Date | null;
+    guestDecision?: { allowed: true } | { allowed: false; reason: 'OPTED_OUT' | 'NOT_OPTED_IN' };
     guestLocale?: string | null;
   } = {},
 ) {
@@ -90,10 +90,12 @@ function setup(
   };
   const notifications = { send: jest.fn().mockResolvedValue(undefined) };
   const consent = {
-    feedbackRequests: jest.fn().mockResolvedValue({
-      granted: opts.feedbackAllowed ?? true,
-      decidedAt: opts.feedbackDecidedAt ?? null,
-    }),
+    feedbackRequests: jest
+      .fn()
+      .mockResolvedValue({ granted: opts.feedbackAllowed ?? true, decidedAt: null }),
+    guestFeedbackForEvent: jest
+      .fn()
+      .mockResolvedValue(opts.guestDecision ?? { allowed: false, reason: 'NOT_OPTED_IN' }),
     globalMarketingUnsubscribed: jest.fn().mockResolvedValue(opts.unsubscribedFromAll ?? false),
     optionalEmailSuppressed: jest.fn().mockResolvedValue(opts.suppressed ?? false),
     guestChoiceLocale: jest.fn().mockResolvedValue(opts.guestLocale ?? null),
@@ -292,7 +294,7 @@ describe('the "How was it?" sweep', () => {
 
 describe('the "How was it?" sweep for guests who opted in at checkout', () => {
   const GUEST = { bookingId: 'bk_g1', eventId: 'ev_1' };
-  const OPTED_IN = { feedbackAllowed: true, feedbackDecidedAt: new Date('2026-12-01T00:00:00Z') };
+  const OPTED_IN = { guestDecision: { allowed: true as const } };
 
   it('asks a guest who ticked the box: one email-only message to the booking address', async () => {
     const { service, tx, notifications, consent } = setup({
@@ -302,11 +304,9 @@ describe('the "How was it?" sweep for guests who opted in at checkout', () => {
     });
     const summary = await service.runDue(NOW);
     expect(summary).toMatchObject({ considered: 1, sent: 1 });
-    // The guest rule is asked with NO account, so silence would mean no.
-    expect(consent.feedbackRequests).toHaveBeenCalledWith({
-      userId: null,
-      email: 'guest.buyer@example.test',
-    });
+    // The guest rule is asked for THIS event: a tick on another event does not count.
+    expect(consent.guestFeedbackForEvent).toHaveBeenCalledWith('guest.buyer@example.test', 'ev_1');
+    expect(consent.feedbackRequests).not.toHaveBeenCalled();
     expect(tx.eventFeedbackRequest.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
@@ -352,8 +352,7 @@ describe('the "How was it?" sweep for guests who opted in at checkout', () => {
   it('sends nothing to a guest who never ticked the box, and closes the booking as NOT_OPTED_IN', async () => {
     const { service, prisma, notifications } = setup({
       guests: [GUEST],
-      feedbackAllowed: false,
-      feedbackDecidedAt: null,
+      guestDecision: { allowed: false, reason: 'NOT_OPTED_IN' },
     });
     const summary = await service.runDue(NOW);
     expect(summary).toMatchObject({ sent: 0, skipped: 1 });
@@ -365,7 +364,11 @@ describe('the "How was it?" sweep for guests who opted in at checkout', () => {
   });
 
   it.each([
-    ['withdrew it later (the link in an email)', { feedbackAllowed: false }, 'OPTED_OUT'],
+    [
+      'has a stop on the address (unsubscribe link or account setting)',
+      { guestDecision: { allowed: false as const, reason: 'OPTED_OUT' as const } },
+      'OPTED_OUT',
+    ],
     ['unsubscribed from all ETicketsGo email', { unsubscribedFromAll: true }, 'UNSUBSCRIBED'],
     ['has a bounce or complaint on the address', { suppressed: true }, 'SUPPRESSED'],
   ])('sends nothing to an opted-in guest who %s', async (_label, extra, reason) => {
