@@ -74,8 +74,8 @@ describe('integration-real-postgres: provider funds gate on every payout', () =>
     );
 
   /** A sale whose payment Razorpay captured and has NOT settled yet. */
-  async function unsettledSale(eventId: string, subtotalMinor: number) {
-    const booking = await sell(db!, w!, w!.orgA, eventId, { subtotalMinor }, { payment: false });
+  async function unsettledSale(eventId: string, subtotalMinor: number, orgId = w!.orgA) {
+    const booking = await sell(db!, w!, orgId, eventId, { subtotalMinor }, { payment: false });
     return db!.payment.create({
       data: {
         bookingId: booking.id,
@@ -232,20 +232,20 @@ describe('integration-real-postgres: provider funds gate on every payout', () =>
     });
     const founder = { id: founderId, roles: [Role.ADMIN, Role.SUPER_ADMIN] } as never;
     try {
-      await unsettledSale(w!.a2, 12_000);
-      const before = await db!.payout.count({ where: { organizationId: w!.orgA } });
+      await unsettledSale(w!.b1, 12_000, w!.orgB);
+      const before = await db!.payout.count({ where: { organizationId: w!.orgB } });
 
       // Without the explicit choice it is still refused, for the Super Admin too.
       await expect(
-        payoutsFor(pendingProvider).adminGenerate(founder, w!.orgA, w!.a2),
+        payoutsFor(pendingProvider).adminGenerate(founder, w!.orgB, w!.b1),
       ).rejects.toMatchObject({ status: 409, details: { reason: 'PROVIDER_FUNDS_PENDING' } });
       // A token that SAYS Super Admin but no such active user in the database: refused.
       await expect(
-        payoutsFor(pendingProvider).adminGenerate(admin, w!.orgA, w!.a2, { companyFunds: true }),
+        payoutsFor(pendingProvider).adminGenerate(admin, w!.orgB, w!.b1, { companyFunds: true }),
       ).rejects.toMatchObject({ status: 409 });
-      expect(await db!.payout.count({ where: { organizationId: w!.orgA } })).toBe(before);
+      expect(await db!.payout.count({ where: { organizationId: w!.orgB } })).toBe(before);
 
-      const [payout] = await payoutsFor(pendingProvider).adminGenerate(founder, w!.orgA, w!.a2, {
+      const [payout] = await payoutsFor(pendingProvider).adminGenerate(founder, w!.orgB, w!.b1, {
         companyFunds: true,
       });
       expect(payout.netMinor).toBeGreaterThan(0);
@@ -292,6 +292,47 @@ describe('integration-real-postgres: provider funds gate on every payout', () =>
         }),
       ).rejects.toMatchObject({ status: 409 });
     } finally {
+      await db!.user.delete({ where: { id: founderId } }).catch(() => undefined);
+    }
+  });
+
+  it('never advances money that was not collected, nor to an organization the Super Admin belongs to', async () => {
+    if (!available) return;
+    const founderId = `funds-founder2-${Date.now()}`;
+    await db!.user.create({
+      data: {
+        id: founderId,
+        email: `${founderId}@example.test`,
+        passwordHash: 'x',
+        fullName: 'Founder',
+        roles: [Role.ADMIN, Role.SUPER_ADMIN],
+        status: 'ACTIVE',
+      } as never,
+    });
+    const founder = { id: founderId, roles: [Role.ADMIN, Role.SUPER_ADMIN] } as never;
+    try {
+      // Event a2 holds a booking with no captured payment at all (an earlier test sold it so):
+      // company funds do not cover it, even for the Super Admin.
+      const beforeA = await db!.payout.count({ where: { organizationId: w!.orgA } });
+      await expect(
+        payoutsFor(pendingProvider).adminGenerate(founder, w!.orgA, w!.a2, { companyFunds: true }),
+      ).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/no captured payment/) });
+      expect(await db!.payout.count({ where: { organizationId: w!.orgA } })).toBe(beforeA);
+      const before = await db!.payout.count({ where: { organizationId: w!.orgB } });
+
+      // A member of the organization: refused even for captured, unsettled money.
+      await unsettledSale(w!.b2, 9_000, w!.orgB);
+      await db!.organizationMember.create({
+        data: { organizationId: w!.orgB, userId: founderId, role: 'ORGANIZER_MANAGER' } as never,
+      });
+      await expect(
+        payoutsFor(pendingProvider).adminGenerate(founder, w!.orgB, w!.b2, { companyFunds: true }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await db!.payout.count({ where: { organizationId: w!.orgB } })).toBe(before);
+    } finally {
+      await db!.organizationMember
+        .deleteMany({ where: { userId: founderId } })
+        .catch(() => undefined);
       await db!.user.delete({ where: { id: founderId } }).catch(() => undefined);
     }
   });

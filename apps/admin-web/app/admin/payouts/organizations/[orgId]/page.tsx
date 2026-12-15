@@ -499,7 +499,8 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
               data-testid="prepare-company-funds"
             >
               The provider has not settled {money(fig.waitingMinor, cur)} of this yet. Preparing
-              now means paying it from company funds.
+              now means paying it from company funds. This prepares every currency that is ready
+              for this organizer, including any other currency waiting on the provider.
             </p>
           ) : null}
           <p>

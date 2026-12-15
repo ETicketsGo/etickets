@@ -523,7 +523,13 @@ export class SettlementService {
     // Owner policy 2026-12-15: an ACTIVE Super Admin may release a settlement they approved
     // (one operator). The provider's own rules still decide the transfer; membership still
     // refuses everyone. The audit trail names both the approver and the releaser.
-    if (failure === 'SAME_PERSON' && (await isActiveSuperAdmin(this.prisma, actor.id))) return;
+    if (
+      failure === 'SAME_PERSON' &&
+      membership === 0 &&
+      (await isActiveSuperAdmin(this.prisma, actor.id))
+    ) {
+      return;
+    }
     await this.audit.record({
       actorUserId: actor.id,
       organizationId: settlement.organizationId,

@@ -572,6 +572,8 @@ export class OrganizationsService {
       that refusal stands for everyone.
     */
     let selfApprovedReason: string | null = null;
+    // Read once, from the database: an active Super Admin outside the organization (see the reset).
+    const approverIsSuperAdmin = !isMember && (await isActiveSuperAdmin(this.prisma, admin.id));
     if (failure === 'SAME_PERSON' && !isMember && input.decision === 'APPROVE') {
       const superAdmin = await isActiveSuperAdmin(this.prisma, admin.id);
       if (superAdmin) {
@@ -641,10 +643,10 @@ export class OrganizationsService {
           data: {
             verifiedAt: null,
             verifiedByUserId: null,
-            // No saver: the organizer entered these details, the approver only reset them. Naming
-            // the approver as saver left the only operator unable to verify them (owner policy
-            // 2026-12-15: one founder approves and verifies).
-            updatedByUserId: null,
+            // The approver is recorded as saver so they cannot also verify, EXCEPT an active Super
+            // Admin (owner policy 2026-12-15: one founder approves and verifies); the organizer
+            // entered these details, the Super Admin only reset them.
+            updatedByUserId: selfApprovedReason || approverIsSuperAdmin ? null : admin.id,
             version: { increment: 1 },
           },
         });

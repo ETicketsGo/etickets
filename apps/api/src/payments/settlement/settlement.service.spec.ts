@@ -27,6 +27,7 @@ function makeDeps(overrides: {
   const prisma = {
     // The releaser as the database sees them now (an ordinary admin unless a test says so).
     user: {
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue({
         roles: overrides.releaserRoles ?? ['ADMIN'],
         status: 'ACTIVE',
@@ -100,7 +101,6 @@ function makeDeps(overrides: {
     },
     // The organization's payout-generate advisory lock, taken by `release` (AR-55).
     $executeRaw: jest.fn().mockResolvedValue(1),
-    user: { findMany: jest.fn().mockResolvedValue([]) },
     // The release and the organizer being told about it are now one transaction, so the
     // payout notice cannot be lost in the window between the two writes.
     $transaction: undefined as unknown as (fn: (tx: unknown) => unknown) => unknown,
@@ -374,6 +374,20 @@ describe('SettlementService.release - AR-55 maker-checker and the payout lock', 
     prisma.settlement.updateMany.mockResolvedValue({ count: 1 });
     await service.release(actor, 's1');
     expect(createTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a Super Admin who approved it AND belongs to the organization', async () => {
+    const createTransfer = jest.fn();
+    const { service } = makeDeps({
+      settlement: approved({ approvedByUserId: 'admin1' }),
+      createTransfer,
+      releaserRoles: ['ADMIN', 'SUPER_ADMIN'],
+      releaserMemberships: 1,
+    });
+    await expect(service.release(actor, 's1')).rejects.toMatchObject({
+      code: 'SEPARATION_OF_DUTIES',
+    });
+    expect(createTransfer).not.toHaveBeenCalled();
   });
 
   it('refuses a releaser who holds any membership in the organization being paid', async () => {

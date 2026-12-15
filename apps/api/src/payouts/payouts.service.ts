@@ -552,12 +552,20 @@ export class PayoutsService {
     const funded = await this.withFunds(payouts);
     const waiting = (p: (typeof funded)[number]) =>
       !p.hold && !!p.funds && !p.funds.proven && OPEN_PAYOUT_STATUSES.has(p.status);
-    const companyFunds =
-      viewer && funded.some(waiting) ? await this.mayUseCompanyFunds(viewer) : false;
+    const companyFunds = new Map<string, boolean>();
+    if (viewer) {
+      for (const p of funded.filter(waiting)) {
+        const org = (p as { organizationId?: string }).organizationId ?? '';
+        if (!companyFunds.has(org)) {
+          companyFunds.set(org, await this.mayUseCompanyFunds(viewer, org || undefined));
+        }
+      }
+    }
     return funded.map((p) =>
       !waiting(p)
         ? { ...p, fundsWarning: null }
-        : companyFunds
+        : companyFunds.get((p as { organizationId?: string }).organizationId ?? '') &&
+            advanceable(p.funds!)
           ? { ...p, fundsWarning: fundsWaitingMessage(p.currency, p.funds!) }
           : {
             ...p,
@@ -575,13 +583,24 @@ export class PayoutsService {
    * money, paying it from company funds. Only an ACTIVE Super Admin, read from the database now
    * (not the session token). Everyone else still waits for settlement evidence.
    */
-  private async mayUseCompanyFunds(viewer: Pick<RequestUser, 'id' | 'roles'>): Promise<boolean> {
+  private async mayUseCompanyFunds(
+    viewer: Pick<RequestUser, 'id' | 'roles'>,
+    organizationId?: string,
+  ): Promise<boolean> {
     if (!viewer.roles.includes(Role.SUPER_ADMIN)) return false;
     const user = await this.prisma.user.findUnique({
       where: { id: viewer.id },
       select: { roles: true, status: true },
     });
-    return Boolean(user && user.status === 'ACTIVE' && user.roles.includes(Role.SUPER_ADMIN));
+    if (!(user && user.status === 'ACTIVE' && user.roles.includes(Role.SUPER_ADMIN))) return false;
+    // Never for an organization they belong to: that refusal stands for everyone.
+    if (organizationId) {
+      const seats = await this.prisma.organizationMember.count({
+        where: { organizationId, userId: viewer.id },
+      });
+      if (seats > 0) return false;
+    }
+    return true;
   }
 
   /** SOLE_OPERATOR_MODE: off unless exactly "on". */
@@ -1598,8 +1617,9 @@ export class PayoutsService {
   ) {
     // Owner policy 2026-12-15: the Super Admin may prepare a payout before the provider has
     // settled the money, to pay it from company funds. The desk shows the unsettled amount as a
-    // warning; the choice is explicit (`companyFunds`) and audited on the payout once paid.
-    const companyFunds = options.companyFunds === true && (await this.mayUseCompanyFunds(admin));
+    // warning; the choice is explicit (`companyFunds`) and audited here and on the payment.
+    const companyFunds =
+      options.companyFunds === true && (await this.mayUseCompanyFunds(admin, organizationId));
     const written = await this.raise(organizationId, eventId, {
       actorUserId: admin.id,
       scheduledFor: null,
@@ -1614,6 +1634,7 @@ export class PayoutsService {
       metadata: {
         eventId: eventId ?? null,
         payouts: written.map((p) => ({ id: p.id, currency: p.currency, netMinor: p.netMinor })),
+        ...(companyFunds ? { companyFunds: true } : {}),
       },
     });
     return written;
@@ -2124,9 +2145,11 @@ export class PayoutsService {
       const askable = waiting.flatMap((w) => w.funds.waitingPaymentIds);
       if (!fundsRefreshed && askable.length > 0) throw new FundsRefreshNeeded(askable);
       // Paying from company funds (Super Admin, explicit): unsettled money does not hold it back.
-      const due = run.companyFunds
-        ? unblocked
-        : unblocked.filter((s) => !waiting.some((w) => w.currency === s.currency));
+      // Only money the provider captured and has yet to settle: never bookings with no payment.
+      const due = unblocked.filter((s) => {
+        const w = waiting.find((x) => x.currency === s.currency);
+        return !w || (run.companyFunds === true && advanceable(w.funds));
+      });
       if (due.length === 0) {
         const first = waiting[0];
         throw new AppException(
@@ -2749,7 +2772,12 @@ export class PayoutsService {
     let paidBeforeSettlement: RecordedFunds | null = null;
     if (payout.status !== PayoutStatus.PAID && payout.netMinor > 0) {
       const funds = await this.fundsForPayout(payoutId, { refresh: true });
-      if (!funds.proven && evidence.companyFunds === true && (await this.mayUseCompanyFunds(admin))) {
+      if (
+        !funds.proven &&
+        evidence.companyFunds === true &&
+        advanceable(funds) &&
+        (await this.mayUseCompanyFunds(admin, payout.organizationId))
+      ) {
         // Owner policy 2026-12-15: the Super Admin may pay before settlement from company funds.
         // Recorded on the audit row below, with how much was not settled at that moment.
         paidBeforeSettlement = funds;
@@ -3719,4 +3747,12 @@ export class PayoutsService {
 function trimmed(value: string | null | undefined): string | null {
   const text = value?.trim();
   return text ? text : null;
+}
+
+/**
+ * Money the platform may advance from company funds: every booking has a captured payment and
+ * only the provider's settlement is outstanding. Never money that was not collected at all.
+ */
+function advanceable(f: { paymentCount: number; unbackedBookingCount: number }): boolean {
+  return f.paymentCount > 0 && f.unbackedBookingCount === 0;
 }
