@@ -1,6 +1,7 @@
 import { GUEST_CHOICES_VERSION } from '@eticketsgo/shared-types';
 import {
   GUEST_CHECKOUT_SOURCE,
+  type GuestChoicesInput,
   GuestCommunicationChoicesService,
   guestChoicesSchema,
 } from './guest-communication-choices.service';
@@ -47,7 +48,7 @@ function setup(
   return { service, prisma, consent, sessions, tx };
 }
 
-const BOTH = {
+const BOTH: GuestChoicesInput = {
   feedbackRequests: true,
   organizerUpdates: true,
   wordingVersion: GUEST_CHOICES_VERSION,
