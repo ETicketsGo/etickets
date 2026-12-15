@@ -24,6 +24,7 @@ import { QuantityStepper } from '@/features/events/quantity-stepper';
 import { EventPicture } from '@/features/events/event-picture';
 import { ContentLabelPill } from '@/features/events/content-label';
 import {
+  hasTicketOnSale,
   isOnSale,
   type EventDetail,
   type EventSession,
@@ -440,7 +441,7 @@ export default function EventDetailScreen() {
                     {fromMinor === 0 ? 'Free' : formatMoney(fromMinor, currency)}
                   </Text>
                 </Text>
-              ) : allIn && (session?.ticketTypes ?? []).some(isOnSale) ? (
+              ) : allIn && hasTicketOnSale(session?.ticketTypes) ? (
                 // On sale, but no honest all-in figure for the cheapest ticket: no number (#785).
                 <Text variant="ui" tone="muted">
                   {PRICE_AT_CHECKOUT}
@@ -472,7 +473,8 @@ export default function EventDetailScreen() {
                 label="Choose tickets"
                 size="lg"
                 fullWidth={false}
-                disabled={fromMinor == null}
+                // Any ticket on sale, priced or not: a withheld US price must not block booking.
+                disabled={!hasTicketOnSale(session?.ticketTypes)}
                 onPress={toTickets}
               />
             )}

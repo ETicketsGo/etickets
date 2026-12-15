@@ -1,4 +1,6 @@
-// FROZEN COPY of the schema as released (origin/main 9cef610f, before #785 phase 2). Do not edit: it stands in for the app already on Google Play.
+// FROZEN COPY of the schema in the released Android build vc16 (main 4a5e2c82, PR #764; identical
+// to main 9cef610f except two optional session fields vc16 lacks). Do not edit: it stands in for the
+// app already on Google Play.
 import { z } from 'zod';
 import { eventImageFields } from '../../events/event-image';
 
@@ -38,13 +40,6 @@ export const sessionSchema = z.object({
    * absent means "not known", never "not seated" — see requiresSeatSelection.
    */
   seatBased: z.boolean().optional(),
-  /**
-   * When ticket sales for this session close: its start, or later for an event that keeps
-   * selling while it runs. Optional because an older API did not send it (read it as the start).
-   */
-  salesCloseAt: z.string().optional(),
-  /** The session is already running; the API lists it only while its sales are open. */
-  started: z.boolean().optional(),
   ticketTypes: z.array(ticketTypeSchema),
 });
 

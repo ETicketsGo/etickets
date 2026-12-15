@@ -119,3 +119,12 @@ export type EventDetail = z.infer<typeof eventDetailSchema>;
 export function isOnSale(t: Pick<TicketType, 'saleState'>): boolean {
   return !t.saleState || t.saleState.toUpperCase() === 'ON_SALE';
 }
+
+/**
+ * Whether the buyer can start choosing tickets: any ticket type is on sale. Not "is there a
+ * price to show": a US event whose cheapest ticket has no all-in figure shows no "From" price
+ * (#785) but must stay bookable.
+ */
+export function hasTicketOnSale(types: Pick<TicketType, 'saleState'>[] | undefined): boolean {
+  return (types ?? []).some(isOnSale);
+}

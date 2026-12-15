@@ -1,4 +1,6 @@
-// FROZEN COPY of the schema as released (origin/main 9cef610f, before #785 phase 2). Do not edit: it stands in for the app already on Google Play.
+// FROZEN COPY of the schema in the released Android build vc16 (main 4a5e2c82, PR #764; identical
+// to main 9cef610f except two optional session fields vc16 lacks). Do not edit: it stands in for the
+// app already on Google Play.
 import { z } from 'zod';
 import { eventImageFields } from '../../events/event-image';
 
