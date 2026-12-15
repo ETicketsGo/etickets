@@ -4,6 +4,8 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging, Messaging } from 'firebase-admin/messaging';
 import { DeliveryOutcome, RenderedNotification } from '../notification-channel.interface';
 import { payloadPushTokens } from './recipient.util';
+import { pushContent } from './push-content';
+import type { PrismaService } from '../../../prisma/prisma.service';
 
 /** DI token for the push transport bound in notifications.module.ts. */
 export const PUSH_TRANSPORT = Symbol('PUSH_TRANSPORT');
@@ -99,13 +101,13 @@ export class FcmPushTransport implements PushTransport {
  * selected provider is constructed; a selected provider with missing keys fails
  * fast at construction.
  */
-export function selectPushTransport(config: ConfigService): PushTransport {
+export function selectPushTransport(config: ConfigService, prisma?: PrismaService): PushTransport {
   const name = config.get<PushProviderName>('PUSH_PROVIDER') ?? 'log';
   switch (name) {
     case 'fcm':
       return new FcmPushTransport(config);
     case 'expo':
-      return new ExpoPushTransport(config);
+      return new ExpoPushTransport(config, prisma);
     case 'log':
     default:
       return new PushLogTransport();
@@ -142,7 +144,25 @@ export class ExpoPushTransport implements PushTransport {
   */
   private static readonly TIMEOUT_MS = 10_000;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma?: PrismaService,
+  ) {}
+
+  /**
+   * A token Expo reports as `DeviceNotRegistered` (app uninstalled, token revoked) will never
+   * work again. It is marked `disabled` so no later notification is sent to it; registering it
+   * again from a live app clears the flag. Never throws: pruning is housekeeping, and a
+   * database hiccup must not turn a delivered push into a retry storm.
+   */
+  private async disableDeadTokens(tokens: string[]): Promise<void> {
+    if (!this.prisma || tokens.length === 0) return;
+    await this.prisma.userDevice
+      .updateMany({ where: { token: { in: tokens } }, data: { disabled: true } })
+      .catch((err: unknown) =>
+        this.logger.warn(`could not disable dead push tokens: ${(err as Error)?.message ?? err}`),
+      );
+  }
 
   async send(msg: RenderedNotification): Promise<DeliveryOutcome> {
     const tokens = payloadPushTokens(msg).filter(isExpoPushToken);
@@ -151,6 +171,7 @@ export class ExpoPushTransport implements PushTransport {
       return { provider: this.name, skipped: true, reason: 'no_device' };
     }
     const accepted: string[] = [];
+    const content = pushContent(msg);
 
     const accessToken = this.config.get<string>('EXPO_ACCESS_TOKEN');
     for (let i = 0; i < tokens.length; i += ExpoPushTransport.CHUNK) {
@@ -166,10 +187,11 @@ export class ExpoPushTransport implements PushTransport {
         body: JSON.stringify(
           chunk.map((to) => ({
             to,
-            title: msg.subject,
-            body: msg.body,
-            // The app routes on `type`; anything else travels as opaque data.
-            data: { type: msg.type, ...(msg.payload ?? {}) },
+            title: content.title,
+            ...(content.body ? { body: content.body } : {}),
+            // Ids only, never the payload (see push-content.ts).
+            data: content.data,
+            channelId: 'default',
           })),
         ),
       });
@@ -180,9 +202,20 @@ export class ExpoPushTransport implements PushTransport {
       }
 
       const body = (await res.json()) as {
-        data?: { status: string; id?: string; message?: string }[];
+        data?: {
+          status: string;
+          id?: string;
+          message?: string;
+          details?: { error?: string };
+        }[];
       };
-      for (const t of body.data ?? []) if (t.status === 'ok' && t.id) accepted.push(t.id);
+      // Tickets come back in the order the messages were sent.
+      const dead: string[] = [];
+      (body.data ?? []).forEach((t, idx) => {
+        if (t.status === 'ok' && t.id) accepted.push(t.id);
+        if (t.details?.error === 'DeviceNotRegistered' && chunk[idx]) dead.push(chunk[idx]);
+      });
+      await this.disableDeadTokens(dead);
       const failures = (body.data ?? []).filter((t) => t.status !== 'ok');
       if (failures.length > 0) {
         // Per-device problems — an uninstalled app, a token from another project. Logged,

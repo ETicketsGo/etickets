@@ -22,6 +22,20 @@ import { isAwaitedCheckoutReturn } from '@/features/checkout/app-return';
 /** One link delivered twice arrives within this; a person tapping it again takes longer. */
 export const REPEAT_WINDOW_MS = 2_000;
 
+/**
+ * The live link handler, so a tapped push notification goes through exactly the same checks
+ * (scheme and host rules, id shapes, sign-in first) as a link opened from an email. Null when
+ * the hook is not mounted.
+ */
+let activeHandler: ((url: string) => void) | null = null;
+
+/** Open an in-app link as if it had arrived from outside. Returns false when not ready. */
+export function openAppLink(url: string): boolean {
+  if (!activeHandler) return false;
+  activeHandler(url);
+  return true;
+}
+
 export function useDeepLinks() {
   const router = useRouter();
   const { isAuthenticated, status } = useAuth();
@@ -98,6 +112,8 @@ export function useDeepLinks() {
       router.push(href as never);
     };
 
+    activeHandler = handle;
+
     // Cold start: the URL that launched the app, once.
     if (!initialDone.current) {
       initialDone.current = true;
@@ -106,7 +122,10 @@ export function useDeepLinks() {
 
     // Warm: the app was already running.
     const sub = Linking.addEventListener('url', (event) => handle(event.url));
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      if (activeHandler === handle) activeHandler = null;
+    };
   }, [router]);
 
   /**

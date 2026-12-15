@@ -13,10 +13,8 @@ import { deviceLocale } from './locale';
  * The DEVICE side is complete: permission, token acquisition, registration with
  * POST /users/me/devices, permission-change reporting, deregistration on logout.
  *
- * DELIVERY is not, and cannot be from here. Sending needs an APNs key and an FCM
- * configuration, neither of which exists in this repo, plus an Expo project id, which
- * requires an Expo account. Nothing is faked to paper over that — docs/NOTIFICATIONS.md
- * lists the exact owner steps.
+ * DELIVERY needs the owner's FCM / APNs credentials, which are not in this repo. Nothing is
+ * faked to paper over that — docs/NOTIFICATIONS.md lists the exact owner steps.
  *
  * This previously posted the token to /push/subscribe with `p256dh: 'expo'` and
  * `auth: 'expo'` as filler, because the only endpoint that existed was Web Push and a
@@ -90,22 +88,10 @@ export async function getPermissionState(): Promise<PermissionState> {
  * missing project id, a denied permission or an unreachable server must not stop anyone
  * using the app, and there is nothing a customer could do about any of them.
  *
- * ── NOT CURRENTLY REACHED ─────────────────────────────────────────────────────────
- * NOTHING IN THE APP CALLS THIS, and nothing calls `requestPermission()` either. Both
- * were verified unreferenced, and the consequence was measured on a device: after
- * registering an account, POST_NOTIFICATIONS was still `granted=false` and
- * `GET /users/me/devices` returned `[]`.
- *
- * It is deliberately still unwired rather than hooked up blind, because Android cannot
- * produce a token in this build regardless. The APK ships no `google-services.json`, so
- * logcat reports "Default FirebaseApp failed to initialize because no default options
- * were found" and `getExpoPushTokenAsync` has no FCM registration to ask. Calling this
- * after sign-in today would prompt for notification permission and then fail at the token
- * step — asking for a permission the build cannot honour is worse than not asking.
- *
- * Wiring it up is one call after authentication, and should land together with the FCM
- * credential (an owner step: create the Firebase project, upload the FCM key to EAS).
- * See docs/PUSH-NOTIFICATIONS.md.
+ * Called by src/services/push-registration.ts, which only runs in a build that carries a push
+ * credential (env.pushEnabled). Without google-services.json Android cannot mint a token, so
+ * asking for the permission would promise something the build cannot do.
+ * See docs/NOTIFICATIONS.md for the owner checklist.
  */
 export async function registerDevice(): Promise<RegisteredDevice | null> {
   try {

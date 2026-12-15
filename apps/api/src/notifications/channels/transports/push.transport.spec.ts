@@ -138,6 +138,79 @@ describe('ExpoPushTransport: a request that never answers', () => {
   });
 });
 
+describe('ExpoPushTransport: content and pruning', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+  const tokA = 'ExponentPushToken[aaa]';
+  const tokB = 'ExponentPushToken[bbb]';
+
+  function fetchReturning(data: unknown[]) {
+    const fn = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data }) });
+    global.fetch = fn as unknown as typeof fetch;
+    return fn;
+  }
+
+  it('sends ids and a fixed sentence, never the email body or the payload credentials', async () => {
+    const fetchMock = fetchReturning([{ status: 'ok', id: 't1' }]);
+    const transport = new ExpoPushTransport(configFor({}));
+    await transport.send(
+      msg({
+        type: NotificationType.BOOKING_CONFIRMED,
+        subject: 'Your tickets for Jazz Night',
+        body: 'Booking ETG-12345 seats A1, A2. Open https://x.test/guest/SECRET',
+        payload: {
+          pushTokens: [tokA],
+          bookingId: 'cmbooking12345',
+          reference: 'ETG-12345',
+          seats: 'A1, A2',
+          link: 'https://x.test/guest/SECRET',
+          qrToken: 'QRSECRET',
+        },
+      }),
+    );
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string)[0];
+    expect(sent.title).toBe('Your tickets for Jazz Night');
+    expect(sent.data).toEqual({
+      type: 'BOOKING_CONFIRMED',
+      bookingId: 'cmbooking12345',
+      path: 'booking/cmbooking12345',
+    });
+    const wire = JSON.stringify(sent);
+    for (const secret of ['ETG-12345', 'A1', 'SECRET', 'QRSECRET', 'pushTokens']) {
+      expect(wire).not.toContain(secret);
+    }
+  });
+
+  it('disables a token Expo reports as DeviceNotRegistered and does not throw', async () => {
+    fetchReturning([
+      { status: 'ok', id: 't1' },
+      { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } },
+    ]);
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const prisma = { userDevice: { updateMany } };
+    const transport = new ExpoPushTransport(configFor({}), prisma as never);
+    const out = await transport.send(msg({ payload: { pushTokens: [tokA, tokB] } }));
+    expect(out.providerMessageId).toBe('t1');
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { token: { in: [tokB] } },
+      data: { disabled: true },
+    });
+  });
+
+  it('still succeeds when disabling the dead token fails', async () => {
+    fetchReturning([
+      { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } },
+    ]);
+    const prisma = { userDevice: { updateMany: jest.fn().mockRejectedValue(new Error('db')) } };
+    const transport = new ExpoPushTransport(configFor({}), prisma as never);
+    await expect(transport.send(msg({ payload: { pushTokens: [tokA] } }))).resolves.toMatchObject({
+      provider: 'expo',
+    });
+  });
+});
+
 describe('selectPushTransport', () => {
   it('defaults to the log transport when PUSH_PROVIDER is unset', () => {
     expect(selectPushTransport(configFor({}))).toBeInstanceOf(PushLogTransport);

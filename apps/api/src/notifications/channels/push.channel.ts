@@ -78,7 +78,7 @@ export class PushChannel implements NotificationChannel {
 
     const devices = await this.prisma.userDevice
       .findMany({
-        where: { userId: msg.userId, permissionStatus: { not: 'denied' } },
+        where: { userId: msg.userId, permissionStatus: { not: 'denied' }, disabled: false },
         select: { token: true },
       })
       .catch(() => [] as { token: string }[]);
