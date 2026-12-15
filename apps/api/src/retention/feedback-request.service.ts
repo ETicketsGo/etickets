@@ -269,6 +269,7 @@ export class FeedbackRequestService {
         select: {
           id: true,
           title: true,
+          slug: true,
           movieId: true,
           organization: { select: { name: true } },
         },
@@ -306,6 +307,7 @@ export class FeedbackRequestService {
       email,
       eventId: event.id,
       eventTitle: event.title,
+      eventSlug: event.slug,
       organizationName: event.organization?.name ?? '',
       locale,
       now,
@@ -342,7 +344,13 @@ export class FeedbackRequestService {
           type: NotificationType.FEEDBACK_REQUEST,
           userId: user.id,
           toEmail: email,
-          channels: ['email'],
+          /*
+            Email always. Push too for a signed-in buyer: the transport skips cleanly when they
+            have no registered device, and the policy layer drops it when they turned push off
+            for this type. The ask above (opt-out, unsubscribe, already reviewed) gates both, and
+            the intent key is shared, so nobody gets two asks.
+          */
+          channels: ['email', 'push'],
           payload,
           intentKey: `feedback-request:${user.id}:${event.id}`,
         },
@@ -523,6 +531,8 @@ export class FeedbackRequestService {
     email: string;
     eventId: string;
     eventTitle: string;
+    /** Lets a tapped push open the event page; absent for guests (email only). */
+    eventSlug?: string;
     organizationName: string;
     locale: string;
     now: Date;
@@ -559,6 +569,7 @@ export class FeedbackRequestService {
     return {
       eventId: input.eventId,
       eventTitle: input.eventTitle,
+      ...(input.eventSlug ? { eventSlug: input.eventSlug } : {}),
       organizationName: input.organizationName,
       ratingUrls: [1, 2, 3, 4, 5].map((n) => `${page}?rating=${n}`),
       unsubscribeUrl,

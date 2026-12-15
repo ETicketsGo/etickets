@@ -75,6 +75,7 @@ function setup(
       findUnique: jest.fn().mockResolvedValue({
         id: 'ev_1',
         title: 'Boise Jazz Night',
+        slug: 'boise-jazz-night',
         movieId: opts.movieId ?? null,
         organization: { name: 'Treasure Valley Arts' },
       }),
@@ -135,9 +136,14 @@ describe('the "How was it?" sweep', () => {
       type: 'FEEDBACK_REQUEST',
       userId: 'u_1',
       toEmail: 'asha@example.test',
-      channels: ['email'],
+      // Push rides along for an account: the same opt-out gate and the same intent key as the
+      // email, so a buyer who said no (or already reviewed) is skipped above, and a retry is
+      // one ask. The transport skips cleanly when they have no device.
+      channels: ['email', 'push'],
       intentKey: 'feedback-request:u_1:ev_1',
     });
+    // The tap target travels as a slug, and the signed rating links stay in the email.
+    expect(input.payload.eventSlug).toBe('boise-jazz-night');
   });
 
   it('sends nothing when the row already exists (another worker, a retry): once only', async () => {

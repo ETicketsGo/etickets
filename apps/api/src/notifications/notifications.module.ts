@@ -52,6 +52,7 @@ import {
   WHATSAPP_TRANSPORT,
   selectWhatsAppTransport,
 } from './channels/transports/whatsapp.transport';
+import { PrismaService } from '../prisma/prisma.service';
 import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.transport';
 
 @Global()
@@ -143,7 +144,11 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     { provide: EMAIL_TRANSPORT, inject: [ConfigService], useFactory: selectEmailTransport },
     { provide: SMS_TRANSPORT, inject: [ConfigService], useFactory: selectSmsTransport },
     { provide: WHATSAPP_TRANSPORT, inject: [ConfigService], useFactory: selectWhatsAppTransport },
-    { provide: PUSH_TRANSPORT, inject: [ConfigService], useFactory: selectPushTransport },
+    {
+      provide: PUSH_TRANSPORT,
+      inject: [ConfigService, PrismaService],
+      useFactory: selectPushTransport,
+    },
   ],
   exports: [
     NotificationService,

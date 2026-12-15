@@ -20,6 +20,9 @@ import { AppProviders } from '@/components/providers';
 import { useAuthStore } from '@/application/auth-store';
 import { initSentry, Sentry } from '@/services/sentry';
 import { useDeepLinks } from '@/hooks/use-deep-links';
+import { usePushTaps } from '@/hooks/use-push-taps';
+import * as Notifications from 'expo-notifications';
+import { env } from '@/services/env';
 import { syncPushRegistration } from '@/services/push-registration';
 
 initSentry();
@@ -87,6 +90,7 @@ export default Sentry.wrap(RootLayout);
  */
 function DeepLinkHandler() {
   useDeepLinks();
+  usePushTaps();
   usePushSync();
   return null;
 }
@@ -96,5 +100,13 @@ function usePushSync() {
   const status = useAuthStore((s) => s.status);
   useEffect(() => {
     if (status === 'authenticated') void syncPushRegistration();
+  }, [status]);
+
+  // The device token can change (reinstall restore, Google rotating it). Register the new one;
+  // the API keys on the token, so this adds a row rather than duplicating one.
+  useEffect(() => {
+    if (status !== 'authenticated' || !env.pushEnabled) return;
+    const sub = Notifications.addPushTokenListener(() => void syncPushRegistration());
+    return () => sub.remove();
   }, [status]);
 }

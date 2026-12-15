@@ -346,12 +346,14 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     guaranteed: [E],
   },
   /*
-    "How was it?": email only. Its five rating buttons and its unsubscribe link only make sense
-    in an email, and nobody needs a push or an SMS asking for a rating. The sender asks for
-    `email` explicitly, so the inbox row the policy layer adds is never written either.
+    "How was it?": email, and push for a signed-in buyer with a registered device. The rating
+    buttons and unsubscribe link only make sense in an email, so email stays the record and the
+    guaranteed channel; the push is a nudge that opens the event page. No SMS. The sender asks for
+    `email` (and `push` for an account) explicitly, so the inbox row the policy layer adds is
+    never written. The same opt-out and the same intent key gate both channels.
   */
   [NotificationType.FEEDBACK_REQUEST]: {
-    channels: [E],
+    channels: [E, P],
     urgency: 'ROUTINE',
     guaranteed: [E],
   },
