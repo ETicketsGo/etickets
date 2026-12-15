@@ -20,16 +20,13 @@ import { AppException, ErrorCodes } from '../common/errors';
  * - The audit log records it as a self-approval, with the reason, under the approver's own id.
  *   The approver is always the signed-in user; nobody can name another approver.
  *
- * ── WHAT IT NEVER COVERS ───────────────────────────────────────────────────────────
- * Money movement and its controls keep dual control: payout execution, bank-account changes,
- * refunds, settlements, payment-provider promotion, staff duties. Those services do not call
- * this module, and a test asserts it (an allowlist of the few files that may).
- *
- * One approval does reach the bank indirectly: an organizer's LEGAL IDENTITY change
- * (organizations.service). Approving a name or legal-form change resets the verified accounts
- * to a new version with no saver, so the same Super Admin may later verify them. What still
- * guards that account: the organizer must re-confirm it, the sole-operator wait and evidence
- * apply, and both steps are audited with the reason. Owner decision, 2026-12-14.
+ * ── WHERE ELSE THE SUPER ADMIN MAY ACT ALONE (owner policy 2026-12-15) ─────────────
+ * Also: releasing a settlement they approved (payments/settlement), paying into a bank account
+ * they verified once the evidence is on record, and paying before the provider settles from
+ * company funds (payouts, see FOUNDER-OPERATED-CONTROLS.md). Those keep MFA, the amount and
+ * reference checks, bank ownership, disputes and duplicate refusals. Membership of the
+ * organization concerned refuses everyone, everywhere. New callers of this module are listed
+ * in its spec on purpose.
  *
  * The role is read from the DATABASE at the moment of approval, not from the session token: a
  * Super Admin demoted a minute ago must not approve on a token issued before.

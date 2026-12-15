@@ -83,7 +83,7 @@ describe('where self-approval is allowed at all', () => {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
         else if (path.endsWith('.ts') && !path.endsWith('.spec.ts')) {
-          if (/from '\.{1,2}\/(admin\/)?self-approval'/.test(readFileSync(path, 'utf8'))) {
+          if (/from '(\.{1,2}\/)+(admin\/)?self-approval'/.test(readFileSync(path, 'utf8'))) {
             users.push(relative(root, path).replaceAll('\\', '/'));
           }
         }
@@ -94,6 +94,7 @@ describe('where self-approval is allowed at all', () => {
       'admin/fee-schedules.service.ts',
       'admin/platform-fee-policies.service.ts',
       'organizations/organizations.service.ts',
+      'payments/settlement/settlement.service.ts',
     ]);
   });
 });

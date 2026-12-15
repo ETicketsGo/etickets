@@ -211,4 +211,88 @@ describe('integration-real-postgres: provider funds gate on every payout', () =>
     });
     expect((await db!.payout.findUnique({ where: { id: payout.id } }))?.status).toBe('PAID');
   });
+
+  /*
+    Owner policy 2026-12-15: the Super Admin may prepare and pay before the provider settles,
+    paying from company funds. It is a choice they make explicitly (`companyFunds`), shown as a
+    warning, audited with the unsettled amount; nobody else may, and duplicates stay refused.
+  */
+  it('lets an active Super Admin prepare and pay from company funds before settlement, and nobody else', async () => {
+    if (!available) return;
+    const founderId = `funds-founder-${Date.now()}`;
+    await db!.user.create({
+      data: {
+        id: founderId,
+        email: `${founderId}@example.test`,
+        passwordHash: 'x',
+        fullName: 'Founder',
+        roles: [Role.ADMIN, Role.SUPER_ADMIN],
+        status: 'ACTIVE',
+      } as never,
+    });
+    const founder = { id: founderId, roles: [Role.ADMIN, Role.SUPER_ADMIN] } as never;
+    try {
+      await unsettledSale(w!.a2, 12_000);
+      const before = await db!.payout.count({ where: { organizationId: w!.orgA } });
+
+      // Without the explicit choice it is still refused, for the Super Admin too.
+      await expect(
+        payoutsFor(pendingProvider).adminGenerate(founder, w!.orgA, w!.a2),
+      ).rejects.toMatchObject({ status: 409, details: { reason: 'PROVIDER_FUNDS_PENDING' } });
+      // A token that SAYS Super Admin but no such active user in the database: refused.
+      await expect(
+        payoutsFor(pendingProvider).adminGenerate(admin, w!.orgA, w!.a2, { companyFunds: true }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await db!.payout.count({ where: { organizationId: w!.orgA } })).toBe(before);
+
+      const [payout] = await payoutsFor(pendingProvider).adminGenerate(founder, w!.orgA, w!.a2, {
+        companyFunds: true,
+      });
+      expect(payout.netMinor).toBeGreaterThan(0);
+
+      // The list warns the Super Admin instead of holding the payout; others still see a hold.
+      const mine = (await payoutsFor().adminList(founder)).find((p) => p.id === payout.id);
+      expect(mine?.hold).toBeNull();
+      expect(String(mine?.fundsWarning)).toMatch(/Waiting for provider funds/);
+      const theirs = (await payoutsFor().adminList(admin)).find((p) => p.id === payout.id);
+      expect(theirs?.hold).toMatchObject({ code: 'PROVIDER_FUNDS_PENDING' });
+
+      // Paying: refused without the choice, refused for anyone else, recorded once with it.
+      await expect(
+        payoutsFor(pendingProvider).markPaid(founder, payout.id, {
+          reference: 'UTR-CF-1',
+          amountConfirmedMinor: payout.netMinor,
+        }),
+      ).rejects.toMatchObject({ status: 409, details: { reason: 'PROVIDER_FUNDS_NOT_SETTLED' } });
+      await expect(
+        payoutsFor(pendingProvider).markPaid(admin, payout.id, {
+          reference: 'UTR-CF-1',
+          amountConfirmedMinor: payout.netMinor,
+          companyFunds: true,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      audits.length = 0;
+      await payoutsFor(pendingProvider).markPaid(founder, payout.id, {
+        reference: 'UTR-CF-1',
+        amountConfirmedMinor: payout.netMinor,
+        companyFunds: true,
+      });
+      expect((await db!.payout.findUnique({ where: { id: payout.id } }))?.status).toBe('PAID');
+      const paid = audits.find(
+        (a) => a.action === 'PAYOUT_PAID' && a.metadata?.paidFromCompanyFunds === true,
+      );
+      expect(paid?.metadata).toMatchObject({ providerPendingMinor: 12_000 });
+
+      // Paying the same payout again is refused: no duplicate payment.
+      await expect(
+        payoutsFor(pendingProvider).markPaid(founder, payout.id, {
+          reference: 'UTR-CF-2',
+          amountConfirmedMinor: payout.netMinor,
+          companyFunds: true,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    } finally {
+      await db!.user.delete({ where: { id: founderId } }).catch(() => undefined);
+    }
+  });
 });

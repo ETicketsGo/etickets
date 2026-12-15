@@ -641,8 +641,10 @@ export class OrganizationsService {
           data: {
             verifiedAt: null,
             verifiedByUserId: null,
-            // See the version below: no saver on a self-approved reset, so it can be verified.
-            updatedByUserId: selfApprovedReason ? null : admin.id,
+            // No saver: the organizer entered these details, the approver only reset them. Naming
+            // the approver as saver left the only operator unable to verify them (owner policy
+            // 2026-12-15: one founder approves and verifies).
+            updatedByUserId: null,
             version: { increment: 1 },
           },
         });
@@ -661,12 +663,8 @@ export class OrganizationsService {
             bankCode: a.bankCode,
             accountLast4: a.accountLast4,
             changedFields: ['legalIdentity'],
-            /*
-              The reviewer is recorded as the saver so the same person cannot also verify the
-              account. A self-approving sole operator would then be locked out of verifying it
-              for good, so that reset is recorded with no saver: the bank details themselves
-              were not re-entered by anybody, and every other verification rule still applies.
-            */
+            // History only: who reset this version (no one on a self-approval). Verification is
+            // decided on the account row, which carries no saver after a reset (see above).
             savedByUserId: selfApprovedReason ? null : admin.id,
           },
         });

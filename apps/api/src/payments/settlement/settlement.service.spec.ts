@@ -2,6 +2,7 @@ import { SettlementService } from './settlement.service';
 
 /** In-memory Prisma-ish stub: one settlement row + spies for the writes we assert. */
 function makeDeps(overrides: {
+  releaserRoles?: string[];
   settlement?: Record<string, unknown> | null;
   createTransfer?: jest.Mock;
   reverseTransfer?: jest.Mock;
@@ -24,6 +25,13 @@ function makeDeps(overrides: {
   /** Transfer attempt rows, the durable record of asking a provider to move money. */
   const transferAttempts: Array<Record<string, unknown>> = [];
   const prisma = {
+    // The releaser as the database sees them now (an ordinary admin unless a test says so).
+    user: {
+      findUnique: jest.fn().mockResolvedValue({
+        roles: overrides.releaserRoles ?? ['ADMIN'],
+        status: 'ACTIVE',
+      }),
+    },
     // An organizer whose legal identity is approved; release refuses otherwise.
     organization: { findUnique: jest.fn().mockResolvedValue({ legalIdentityStatus: 'APPROVED' }) },
     /*
@@ -354,6 +362,18 @@ describe('SettlementService.release - AR-55 maker-checker and the payout lock', 
         metadata: { outcome: 'REFUSED', reasonCode: 'SAME_PERSON' },
       }),
     );
+  });
+
+  it('lets an active Super Admin release a settlement they approved (owner policy 2026-12-15)', async () => {
+    const createTransfer = jest.fn().mockResolvedValue({ transferId: 'tr_9', status: 'COMPLETED' });
+    const { service, prisma } = makeDeps({
+      settlement: approved({ approvedByUserId: 'admin1' }),
+      createTransfer,
+      releaserRoles: ['ADMIN', 'SUPER_ADMIN'],
+    });
+    prisma.settlement.updateMany.mockResolvedValue({ count: 1 });
+    await service.release(actor, 's1');
+    expect(createTransfer).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a releaser who holds any membership in the organization being paid', async () => {

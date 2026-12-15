@@ -534,6 +534,10 @@ export class PayoutsService {
     An open payout whose money the provider has not settled is ON HOLD on the admin list, in the
     words the refusal uses, so nobody presses "Record transfer" only to be told no. Any other
     hold (bank account, identity, who may record it) is named first: it has to be fixed too.
+
+    For a Super Admin it is a WARNING, not a hold (owner policy 2026-12-15): they may pay from
+    company funds before the provider settles, so the button stays and `fundsWarning` says how
+    much is not settled yet. See `mayUseCompanyFunds`.
   */
   private async withFundsHold<
     P extends {
@@ -544,19 +548,40 @@ export class PayoutsService {
       hold: unknown;
       origin?: string;
     },
-  >(payouts: P[]) {
+  >(payouts: P[], viewer?: Pick<RequestUser, 'id' | 'roles'>) {
     const funded = await this.withFunds(payouts);
+    const waiting = (p: (typeof funded)[number]) =>
+      !p.hold && !!p.funds && !p.funds.proven && OPEN_PAYOUT_STATUSES.has(p.status);
+    const companyFunds =
+      viewer && funded.some(waiting) ? await this.mayUseCompanyFunds(viewer) : false;
     return funded.map((p) =>
-      p.hold || !p.funds || p.funds.proven || !OPEN_PAYOUT_STATUSES.has(p.status)
-        ? p
-        : {
+      !waiting(p)
+        ? { ...p, fundsWarning: null }
+        : companyFunds
+          ? { ...p, fundsWarning: fundsWaitingMessage(p.currency, p.funds!) }
+          : {
             ...p,
             hold: {
               code: 'PROVIDER_FUNDS_PENDING',
-              message: fundsWaitingMessage(p.currency, p.funds),
+              message: fundsWaitingMessage(p.currency, p.funds!),
             } as unknown as P['hold'],
+            fundsWarning: null,
           },
     );
+  }
+
+  /**
+   * Whether this person may prepare or record a payout before the provider has settled the
+   * money, paying it from company funds. Only an ACTIVE Super Admin, read from the database now
+   * (not the session token). Everyone else still waits for settlement evidence.
+   */
+  private async mayUseCompanyFunds(viewer: Pick<RequestUser, 'id' | 'roles'>): Promise<boolean> {
+    if (!viewer.roles.includes(Role.SUPER_ADMIN)) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { id: viewer.id },
+      select: { roles: true, status: true },
+    });
+    return Boolean(user && user.status === 'ACTIVE' && user.roles.includes(Role.SUPER_ADMIN));
   }
 
   /** SOLE_OPERATOR_MODE: off unless exactly "on". */
@@ -1565,10 +1590,20 @@ export class PayoutsService {
    * It prepares a payout and sends nothing; money moves only when somebody transfers it at the
    * bank and records it.
    */
-  async adminGenerate(admin: RequestUser, organizationId: string, eventId?: string) {
+  async adminGenerate(
+    admin: RequestUser,
+    organizationId: string,
+    eventId?: string,
+    options: { companyFunds?: boolean } = {},
+  ) {
+    // Owner policy 2026-12-15: the Super Admin may prepare a payout before the provider has
+    // settled the money, to pay it from company funds. The desk shows the unsettled amount as a
+    // warning; the choice is explicit (`companyFunds`) and audited on the payout once paid.
+    const companyFunds = options.companyFunds === true && (await this.mayUseCompanyFunds(admin));
     const written = await this.raise(organizationId, eventId, {
       actorUserId: admin.id,
       scheduledFor: null,
+      companyFunds,
     });
     await this.audit.record({
       actorUserId: admin.id,
@@ -1941,7 +1976,7 @@ export class PayoutsService {
   private async raise(
     organizationId: string,
     eventId: string | undefined,
-    run: { actorUserId: string | null; scheduledFor: Date | null },
+    run: { actorUserId: string | null; scheduledFor: Date | null; companyFunds?: boolean },
   ) {
     try {
       return await this.raiseOnce(organizationId, eventId, run, false);
@@ -1955,7 +1990,7 @@ export class PayoutsService {
   private async raiseOnce(
     organizationId: string,
     eventId: string | undefined,
-    run: { actorUserId: string | null; scheduledFor: Date | null },
+    run: { actorUserId: string | null; scheduledFor: Date | null; companyFunds?: boolean },
     fundsRefreshed: boolean,
   ) {
     /*
@@ -2088,7 +2123,10 @@ export class PayoutsService {
       }
       const askable = waiting.flatMap((w) => w.funds.waitingPaymentIds);
       if (!fundsRefreshed && askable.length > 0) throw new FundsRefreshNeeded(askable);
-      const due = unblocked.filter((s) => !waiting.some((w) => w.currency === s.currency));
+      // Paying from company funds (Super Admin, explicit): unsettled money does not hold it back.
+      const due = run.companyFunds
+        ? unblocked
+        : unblocked.filter((s) => !waiting.some((w) => w.currency === s.currency));
       if (due.length === 0) {
         const first = waiting[0];
         throw new AppException(
@@ -2309,7 +2347,7 @@ export class PayoutsService {
         },
       },
     });
-    return this.withFundsHold(await this.withHolds(payouts, viewer));
+    return this.withFundsHold(await this.withHolds(payouts, viewer), viewer);
   }
 
   /*
@@ -2351,7 +2389,7 @@ export class PayoutsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Payout not found.', HttpStatus.NOT_FOUND);
     }
     const [[withHold], allocations, account, history] = await Promise.all([
-      this.withHolds([payout], viewer).then((rows) => this.withFundsHold(rows)),
+      this.withHolds([payout], viewer).then((rows) => this.withFundsHold(rows, viewer)),
       this.prisma.payoutAllocation.findMany({
         where: { payoutId: id },
         orderBy: { createdAt: 'asc' },
@@ -2595,7 +2633,6 @@ export class PayoutsService {
           ).map((m) => m.organizationId),
         )
       : new Set<string>();
-    const now = new Date();
     return payouts.map((p) => {
       if (!OPEN_PAYOUT_STATUSES.has(p.status)) return { ...p, hold: null };
       const account =
@@ -2630,8 +2667,6 @@ export class PayoutsService {
           reference: 'dialog',
           amountConfirmedMinor: p.netMinor,
           netMinor: p.netMinor,
-          attested: true,
-          now,
         });
         if (unmet.length > 0) {
           return {
@@ -2658,8 +2693,14 @@ export class PayoutsService {
       note?: string | null;
       /** The amount the admin typed, in minor units. When sent it must equal the payout. */
       amountConfirmedMinor?: number | null;
-      /** Sole-operator attestation: "I am the only operator; I checked the bank statement." */
+      /** Accepted for older consoles; no longer required (owner policy 2026-12-15). */
       soleOperatorAttestation?: boolean;
+      /**
+       * "The provider has not settled all of this yet; I am paying it from company funds."
+       * Honoured only for an active Super Admin. Without it, unsettled money is refused with a
+       * message saying so, so a payment before settlement is always a deliberate choice.
+       */
+      companyFunds?: boolean;
     } = {},
   ) {
     const payout = await this.prisma.payout.findUnique({ where: { id: payoutId } });
@@ -2705,9 +2746,14 @@ export class PayoutsService {
       when each booking in it has a captured payment and each payment has recorded settlement
       evidence. Unproven payments are asked about once, here; "unknown" is never settled.
     */
+    let paidBeforeSettlement: RecordedFunds | null = null;
     if (payout.status !== PayoutStatus.PAID && payout.netMinor > 0) {
       const funds = await this.fundsForPayout(payoutId, { refresh: true });
-      if (!funds.proven) {
+      if (!funds.proven && evidence.companyFunds === true && (await this.mayUseCompanyFunds(admin))) {
+        // Owner policy 2026-12-15: the Super Admin may pay before settlement from company funds.
+        // Recorded on the audit row below, with how much was not settled at that moment.
+        paidBeforeSettlement = funds;
+      } else if (!funds.proven) {
         const early = await this.earlyReleasedEvents(payout);
         const reasonCode =
           early.length > 0 ? 'EARLY_RELEASE_FUNDS_NOT_SETTLED' : 'PROVIDER_FUNDS_NOT_SETTLED';
@@ -2861,8 +2907,6 @@ export class PayoutsService {
           reference: trimmed(evidence.reference),
           amountConfirmedMinor: evidence.amountConfirmedMinor,
           netMinor: payout.netMinor,
-          attested: evidence.soleOperatorAttestation === true,
-          now: new Date(),
         });
         if (unmet.length > 0) return { verifier: { version: account.version, unmet } };
         return {
@@ -2870,7 +2914,6 @@ export class PayoutsService {
           soleOperator: {
             accountVersion: account.version,
             verifiedAt: account.verifiedAt,
-            ownerConfirmedAt: account.ownerConfirmedAt,
             verificationMethod: account.verificationMethod,
             verificationEvidence: account.verificationEvidence,
           },
@@ -2983,14 +3026,22 @@ export class PayoutsService {
         currency: payout.currency,
         paidReference: trimmed(evidence.reference),
         ...(sole ? { soleOperator: true, rule: 'VERIFIER_CANNOT_PAY' } : {}),
+        ...(paidBeforeSettlement
+          ? {
+              paidFromCompanyFunds: true,
+              providerSettledMinor: paidBeforeSettlement.settledMinor,
+              providerPendingMinor: paidBeforeSettlement.waitingMinor,
+              unbackedBookingCount: paidBeforeSettlement.unbackedBookingCount,
+            }
+          : {}),
       },
     });
     if (sole) {
       /*
-        The dedicated record and the ops email: the exception is never used quietly. Ids,
-        amounts, dates and codes only. The evidence reference is the verifier's own pointer (a
-        penny-drop id, a document name), refused at verification if it looks like an account
-        number.
+        The dedicated record: the exception is never used quietly. Ids, amounts, dates and codes
+        only. The evidence reference is the verifier's own pointer (a penny-drop id, a document
+        name), refused at verification if it looks like an account number. No ops email: the
+        only operator is the person who just did it (owner policy 2026-12-15).
       */
       await this.audit.record({
         actorUserId: admin.id,
@@ -3005,27 +3056,9 @@ export class PayoutsService {
           paidReference: trimmed(evidence.reference),
           accountVersion: sole.accountVersion,
           verifiedAt: sole.verifiedAt?.toISOString() ?? null,
-          ownerConfirmedAt: sole.ownerConfirmedAt?.toISOString() ?? null,
           verificationMethod: sole.verificationMethod,
           verificationEvidence: sole.verificationEvidence,
-          attestation: 'I am the only operator. I checked the transfer on the bank statement.',
         },
-      });
-      void this.alerts?.notify({
-        kind: 'SOLE_OPERATOR_PAYOUT',
-        key: payoutId,
-        summary: 'A payout was recorded paid under sole-operator controls',
-        facts: {
-          payoutId,
-          organizationId: payout.organizationId,
-          currency: payout.currency,
-          netMinor: payout.netMinor,
-          accountVersion: sole.accountVersion,
-          verifiedAt: sole.verifiedAt?.toISOString() ?? null,
-          ownerConfirmedAt: sole.ownerConfirmedAt?.toISOString() ?? null,
-          verificationMethod: sole.verificationMethod,
-        },
-        where: 'Admin > Payouts (row marked Sole operator); audit PAYOUT_PAID_SOLE_OPERATOR',
       });
     }
     // Recorded, committed: now the organizer is told, with the bank's reference. Best effort.

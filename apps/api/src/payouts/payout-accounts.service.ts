@@ -329,7 +329,7 @@ export class PayoutAccountsService {
         rejectedByUserId: null,
         rejectionReason: null,
         // New details: the old evidence, the organizer's confirmation and any dispute were about
-        // different details. Verification, confirmation and the 48 hours all start again.
+        // different details. Verification starts again.
         verificationMethod: null,
         verificationEvidence: null,
         ownerConfirmedAt: null,
@@ -939,7 +939,7 @@ export class PayoutAccountsService {
     Any owner, signed in, may dispute the current details. It takes effect at once: every
     payout into the account is held (`payoutDestinationVerdict` -> DISPUTED) for every staff
     member, not only under sole-operator controls. It ends only when an owner saves the
-    details again, which starts verification, confirmation and the 48 hours from the start.
+    details again, which starts verification from the start.
   */
   async dispute(
     user: RequestUser,

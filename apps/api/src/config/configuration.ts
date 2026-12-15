@@ -98,7 +98,7 @@ const envSchema = z.object({
   /*
     Founder-operated payouts (docs/go-live/FOUNDER-OPERATED-CONTROLS.md). Off unless exactly
     "on". When on, a SUPER_ADMIN who verified a bank account may still record a payout into it
-    paid, but only with the organizer's own confirmation, 48 hours, evidence and an attestation.
+    paid once the verification evidence is on record (owner policy 2026-12-15: no wait).
     Every other separation-of-duties rule is unchanged.
   */
   SOLE_OPERATOR_MODE: z.enum(['on', 'off']).optional(),

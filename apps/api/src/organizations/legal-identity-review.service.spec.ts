@@ -289,13 +289,13 @@ describe('reviewing a changed identity', () => {
         }),
       }),
     );
-    // Verified under the old identity -> unverified, as a NEW version saved by the reviewer
-    // (so the reviewer cannot also verify it); the old version stays in history.
+    // Verified under the old identity -> unverified, as a NEW version with no saver (the
+    // organizer entered the details; the reviewer may verify them again). History keeps who reset it.
     expect(prisma.organizerPayoutAccount.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           verifiedAt: null,
-          updatedByUserId: 'staff-b',
+          updatedByUserId: null,
           version: { increment: 1 },
         }),
       }),

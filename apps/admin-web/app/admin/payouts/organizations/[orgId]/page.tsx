@@ -28,6 +28,7 @@ import {
   money,
   moneyFractionDigits,
   recordedAt,
+  useAuthUser,
   useToast,
   type PayoutDeskOrganization,
   type PayoutDeskRow,
@@ -85,6 +86,8 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
   const toast = useToast();
   const router = useRouter();
   const mayManage = useHolds('PAYOUT_MANAGE');
+  const { user } = useAuthUser();
+  const isSuperAdmin = (user?.roles ?? []).includes('SUPER_ADMIN');
   const [confirm, setConfirm] = useState(false);
   // Which held event the "approve early payout" action asked for, by id: after a release the
   // list reloads and a positional request would open the NEXT event's dialog unasked.
@@ -112,7 +115,10 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
     enabled: false,
   });
   const prepare = useMutation({
-    mutationFn: () => api.admin.preparePayout(r.organizationId),
+    mutationFn: () =>
+      api.admin.preparePayout(r.organizationId, undefined, {
+        companyFunds: prepareFromCompanyFunds,
+      }),
     onSuccess: (written) => {
       setConfirm(false);
       void qc.invalidateQueries({ queryKey: ['admin', 'payout-desk'] });
@@ -139,7 +145,12 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
     (b) => b.code !== 'HELD' && b.code !== 'OPEN_DISPUTE' && b.code !== 'PROVIDER_FUNDS_PENDING',
   );
   const waitingForFunds = r.nextStep === 'WAIT_FOR_FUNDS';
-  const canPrepare = r.nextStep === 'PREPARE' && mayManage;
+  /*
+    Owner policy 2026-12-15: the Super Admin may prepare (and later pay) before the provider has
+    settled, from company funds. The unsettled amount stays on screen as a warning.
+  */
+  const prepareFromCompanyFunds = !open && waitingForFunds && isSuperAdmin;
+  const canPrepare = (r.nextStep === 'PREPARE' || prepareFromCompanyFunds) && mayManage;
   const account = data.accounts.find((a) => a.currency.toUpperCase() === cur);
 
   return (
@@ -361,7 +372,10 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
                           ? ` (expected by about ${fig.expectedBy}: overdue, check with the provider)`
                           : ` (expected by about ${fig.expectedBy})`
                         : ''}
-                      . A payout can be prepared once all of them have settled.
+                      .{' '}
+                      {isSuperAdmin
+                        ? 'You can prepare and pay it now from company funds, or wait for the provider.'
+                        : 'A payout can be prepared once all of them have settled.'}
                     </p>
                   ) : (
                     <p>
@@ -381,12 +395,13 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
             <Step
               n={2}
               title="Transfer the money from the platform's bank"
-              state={open ? (waitingForFunds ? 'blocked' : 'current') : 'todo'}
+              state={open ? (waitingForFunds && !isSuperAdmin ? 'blocked' : 'current') : 'todo'}
             >
               {waitingForFunds ? (
                 <p className="font-medium text-text-primary">
-                  Not yet: the payment provider has not paid the platform for all of this money.
-                  Check with the provider below; send nothing until it has.
+                  {isSuperAdmin
+                    ? 'The payment provider has not paid the platform for all of this money yet. You can still pay now from company funds; the payout asks you to confirm that.'
+                    : 'Not yet: the payment provider has not paid the platform for all of this money. Check with the provider below; send nothing until it has.'}
                 </p>
               ) : null}
               <p>
@@ -478,6 +493,15 @@ function CurrencyDesk({ row: r, data }: { row: PayoutDeskRow; data: PayoutDeskOr
             This prepares one payout for {data.organization.name} covering every booking that is
             available now. It does <strong className="text-text-primary">not</strong> send money.
           </p>
+          {prepareFromCompanyFunds ? (
+            <p
+              className="rounded-md border border-status-warning/30 bg-tint-warning px-3 py-2 text-text-primary"
+              data-testid="prepare-company-funds"
+            >
+              The provider has not settled {money(fig.waitingMinor, cur)} of this yet. Preparing
+              now means paying it from company funds.
+            </p>
+          ) : null}
           <p>
             Next you transfer it from the platform&rsquo;s bank and record the transfer. The
             organizer is told the payout is ready. Your authenticator code may be asked for.

@@ -4,9 +4,10 @@
   Recording a payout as paid, and recording that one failed. One component for the Payouts list
   and the payout's own page, so the controls cannot drift apart between them.
 
-  The controls are unchanged from the list they came from: the amount is typed again and must
-  match, the bank reference is asked for, and where the viewer verified the bank account the
-  sole-operator attestation is required (the API decides; recent MFA is enforced there too).
+  The amount is typed again and must match, and the bank reference is asked for (required when
+  the viewer also verified the bank account). Where the provider has not settled the money yet,
+  the Super Admin sees a warning and ticks "pay from company funds" (owner policy 2026-12-15).
+  The API decides; recent MFA is enforced there too.
   What is new is said before anything is typed: recording does not send money, and where the
   money should have gone (the destination, masked).
 */
@@ -58,7 +59,7 @@ export function MarkPaidDialog({
   const [reference, setReference] = useState('');
   const [note, setNote] = useState('');
   const [amount, setAmount] = useState('');
-  const [attested, setAttested] = useState(false);
+  const [companyFunds, setCompanyFunds] = useState(false);
 
   const { data: accounts } = useQuery({
     queryKey: ['admin', 'payout-accounts'],
@@ -73,13 +74,17 @@ export function MarkPaidDialog({
   const soleOperator = payout ? verifiedByViewer(accounts ?? [], payout, user?.id) : false;
   const typedMinor = typedAmountToMinor(amount);
   const amountMatches = !!payout && typedMinor === payout.netMinor;
-  const mayConfirm = amountMatches && (!soleOperator || (attested && reference.trim().length > 0));
+  const fundsWarning = payout?.fundsWarning ?? null;
+  const mayConfirm =
+    amountMatches &&
+    (!soleOperator || reference.trim().length > 0) &&
+    (!fundsWarning || companyFunds);
 
   const reset = () => {
     setReference('');
     setNote('');
     setAmount('');
-    setAttested(false);
+    setCompanyFunds(false);
   };
   const close = () => {
     reset();
@@ -92,7 +97,7 @@ export function MarkPaidDialog({
         reference,
         note,
         amountConfirmedMinor: typedMinor ?? undefined,
-        ...(soleOperator ? { soleOperatorAttestation: attested } : {}),
+        ...(fundsWarning && companyFunds ? { companyFunds: true } : {}),
       }),
     onSuccess: (_r, payoutId) => {
       toast.push('Payout recorded as paid.', 'success');
@@ -145,16 +150,25 @@ export function MarkPaidDialog({
               {destinationWords(account) ?? 'No bank account on file'}
             </dd>
           </dl>
-          {soleOperator ? (
-            <p
-              className="rounded-md border border-border bg-background-subtle px-3 py-2 text-brand-meta text-text-secondary"
-              data-testid="sole-operator-note"
+          {fundsWarning ? (
+            <div
+              className="space-y-2 rounded-md border border-status-warning/30 bg-tint-warning px-3 py-2 text-brand-ui text-text-primary"
+              data-testid="funds-warning"
             >
-              You verified this bank account. You can record this payout yourself only under
-              sole-operator controls: the organizer has confirmed the account in their own console,
-              48 hours have passed since you verified it, and you give the bank reference. This is
-              recorded as Sole operator and emailed to the operations inbox.
-            </p>
+              <p>
+                <strong>Not settled by the provider yet.</strong> {fundsWarning}
+              </p>
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={companyFunds}
+                  onChange={(e) => setCompanyFunds(e.target.checked)}
+                  data-testid="company-funds"
+                />
+                Pay now from company funds. The platform covers this until the provider settles.
+              </label>
+            </div>
           ) : null}
           <Input
             label="Amount transferred"
@@ -175,17 +189,6 @@ export function MarkPaidDialog({
             hint="What reconciles this payout to the bank statement. Recorded in the audit log."
             onChange={(e) => setReference(e.target.value)}
           />
-          {soleOperator ? (
-            <label className="flex items-start gap-2 text-brand-ui text-text-secondary">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={attested}
-                onChange={(e) => setAttested(e.target.checked)}
-              />
-              I am the only operator. I made this transfer and checked it on the bank statement.
-            </label>
-          ) : null}
           <Textarea
             label="Note (optional)"
             rows={2}
