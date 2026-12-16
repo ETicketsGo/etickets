@@ -82,7 +82,6 @@ export function FollowPreferencesPanel({
       setPrefs(next);
       setStatus('saved');
       void qc.invalidateQueries({ queryKey: followingKeys.list });
-      void qc.invalidateQueries({ queryKey: ['communication-consent'] });
     },
     onError: (_e, _body, ctx) => {
       if (ctx?.before) setPrefs(ctx.before);

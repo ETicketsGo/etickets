@@ -27,7 +27,21 @@ import {
  * event again. Like the website's `?follow=<id>`, the follow they asked for is then finished
  * once. Held here because the sign-in screen is not this component.
  */
-let pendingFollowId: string | null = null;
+let pendingFollow: { id: string; at: number } | null = null;
+
+/**
+ * How long a follow asked for before sign-in stays wanted. Backing out of sign-in leaves it set;
+ * without a limit a much later sign-in would follow without a second press (#818 review).
+ */
+export const PENDING_FOLLOW_TTL_MS = 5 * 60 * 1000;
+
+/** The organizer whose follow is still wanted, or null once it is stale. */
+export function livePendingFollowId(
+  pending: { id: string; at: number } | null,
+  now: number,
+): string | null {
+  return pending && now - pending.at <= PENDING_FOLLOW_TTL_MS ? pending.id : null;
+}
 
 /** Whether the follow asked for before sign-in should be finished now (once, when signed in). */
 export function shouldFinishPendingFollow(s: {
@@ -84,22 +98,22 @@ export function FollowButton({
     const finish = shouldFinishPendingFollow({
       isAuthenticated,
       alreadyDone: completed.current,
-      pendingId: pendingFollowId,
+      pendingId: livePendingFollowId(pendingFollow, Date.now()),
       organizationId,
       busy: status.isPending || toggle.isPending,
     });
     if (!finish) return;
     completed.current = true;
-    pendingFollowId = null;
+    pendingFollow = null;
     if (!status.data?.following) toggle.mutate(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, status.isPending, status.data]);
 
   const onPress = () => {
     if (!isAuthenticated) {
-      pendingFollowId = organizationId;
+      pendingFollow = { id: organizationId, at: Date.now() };
       Alert.alert('Sign in to follow', 'The organizers you follow are part of your account.', [
-        { text: 'Not now', style: 'cancel', onPress: () => (pendingFollowId = null) },
+        { text: 'Not now', style: 'cancel', onPress: () => (pendingFollow = null) },
         { text: 'Sign in', onPress: () => router.push('/(auth)/login') },
       ]);
       return;

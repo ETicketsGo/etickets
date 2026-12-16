@@ -1,7 +1,11 @@
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
 
-import { shouldFinishPendingFollow } from '../follow-button';
+import {
+  livePendingFollowId,
+  PENDING_FOLLOW_TTL_MS,
+  shouldFinishPendingFollow,
+} from '../follow-button';
 
 const base = {
   isAuthenticated: true,
@@ -23,5 +27,21 @@ describe('follow asked for before sign-in', () => {
     expect(shouldFinishPendingFollow({ ...base, alreadyDone: true })).toBe(false);
     expect(shouldFinishPendingFollow({ ...base, organizationId: 'org-2' })).toBe(false);
     expect(shouldFinishPendingFollow({ ...base, pendingId: null })).toBe(false);
+  });
+});
+
+describe('a follow asked for before sign-in goes stale', () => {
+  it('is still wanted just after sign-in', () => {
+    expect(livePendingFollowId({ id: 'org-1', at: 1000 }, 1000 + 60_000)).toBe('org-1');
+  });
+
+  it('is dropped when the person backed out of sign-in and signs in much later', () => {
+    expect(
+      livePendingFollowId({ id: 'org-1', at: 1000 }, 1000 + PENDING_FOLLOW_TTL_MS + 1),
+    ).toBeNull();
+  });
+
+  it('is nothing when none was asked for', () => {
+    expect(livePendingFollowId(null, 1000)).toBeNull();
   });
 });
