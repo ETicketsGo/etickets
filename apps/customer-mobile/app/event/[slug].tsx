@@ -1,3 +1,4 @@
+import { FollowButton } from '@/features/following/follow-button';
 import { useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, ScrollView, Share, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -338,6 +339,13 @@ export default function EventDetailScreen() {
                 />
               ) : null}
             </Pressable>
+            <View className="pt-1.5">
+              <FollowButton
+                organizationId={event.organizer.id}
+                organizationName={event.organizer.name}
+                source="EVENT_PAGE"
+              />
+            </View>
           </View>
           {event.refundPolicy ? (
             <>

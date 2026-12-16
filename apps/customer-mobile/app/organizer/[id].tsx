@@ -13,6 +13,7 @@ import { formatDate } from '@/services/locale';
 import { isEventUnavailable } from '@/services/errors';
 import { EventRow } from '@/features/discovery/event-card';
 import { useOrganizer } from '@/features/organizers/api';
+import { FollowButton } from '@/features/following/follow-button';
 import {
   assetUrl,
   followerCountText,
@@ -144,6 +145,13 @@ export default function OrganizerScreen() {
                   {followerCountText(org.followerCount)}
                 </Text>
               ) : null}
+              <View className="pt-1.5">
+                <FollowButton
+                  organizationId={org.id}
+                  organizationName={org.name}
+                  source="ORGANIZER_PAGE"
+                />
+              </View>
             </View>
           </View>
         </View>

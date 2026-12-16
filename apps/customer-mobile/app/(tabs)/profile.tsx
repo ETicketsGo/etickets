@@ -107,6 +107,17 @@ export default function ProfileScreen() {
             </Section>
           ) : null}
 
+          {isAuthenticated ? (
+            <Section title="Profile">
+              <ListRow
+                label="Edit profile"
+                icon="person-outline"
+                accessibilityHint="Change your name, mobile number and country"
+                onPress={() => router.push('/account/profile')}
+              />
+            </Section>
+          ) : null}
+
           <Section title="Saved">
             {/* Saved events live on the account (the same list as the website), so a guest is
                 asked to sign in on the screen itself rather than the row being hidden. */}
@@ -115,6 +126,14 @@ export default function ProfileScreen() {
               icon="heart-outline"
               accessibilityHint="Events you saved"
               onPress={() => router.push('/account/saved')}
+            />
+            <Separator inset />
+            {/* The organizers followed on the account (the same list as the website). */}
+            <ListRow
+              label="Following"
+              icon="people-outline"
+              accessibilityHint="Organizers you follow"
+              onPress={() => router.push('/account/following')}
             />
           </Section>
 
