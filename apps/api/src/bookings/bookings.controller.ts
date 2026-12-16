@@ -22,6 +22,10 @@ import { CurrentUser, Public, type RequestUser } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { RequiresHumanCheck } from '../human-check/human-check.guard';
 import { requestClientIp } from '../common/client-ip';
+import {
+  EventOnlineAccessService,
+  type HolderOnlineAccess,
+} from '../events/online-access/event-online-access.service';
 
 /**
  * What somebody may type into the "find my booking" form, and how often.
@@ -77,6 +81,18 @@ const guestClaimSchema = z.object({
   accessToken: z.string().trim().max(200).optional(),
 });
 
+/**
+ * A booking view plus the online event's join link, for a reader the caller has ALREADY proved
+ * holds the booking. `onlineAccess` is null unless the event is online or hybrid, has a link,
+ * and the booking still entitles its holder (see EventOnlineAccessService.forBooking).
+ */
+async function withOnlineAccess<T extends { id: string }>(
+  view: T,
+  onlineAccess: EventOnlineAccessService,
+): Promise<T & { onlineAccess: HolderOnlineAccess | null }> {
+  return { ...view, onlineAccess: await onlineAccess.forBooking(view.id) };
+}
+
 @ApiTags('bookings')
 @ApiBearerAuth()
 @Controller('bookings')
@@ -86,6 +102,7 @@ export class BookingsController {
     // operations route through the single BookingExecutionRouter (ADR-042 §2).
     private readonly bookings: BookingsService,
     private readonly router: BookingExecutionRouter,
+    private readonly onlineAccess: EventOnlineAccessService,
   ) {}
 
   @Post()
@@ -117,12 +134,16 @@ export class BookingsController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a booking (the buyer; staff read it on /admin/bookings/:id).' })
-  get(
+  async get(
     @CurrentUser() user: RequestUser,
     @Param('id') id: string,
     @Headers('x-correlation-id') correlationId?: string,
   ) {
-    return this.router.getStatus({ user, bookingId: id, correlationId });
+    // getStatus refuses anybody but the booking's own account, so what follows is the holder.
+    const view = (await this.router.getStatus({ user, bookingId: id, correlationId })) as {
+      id: string;
+    };
+    return withOnlineAccess(view, this.onlineAccess);
   }
 
   @Post('quote')
@@ -208,6 +229,7 @@ export class GuestBookingsController {
     // execution router: it is its own authorisation story (a session token or an emailed link).
     private readonly guests: GuestBookingService,
     private readonly choices: GuestCommunicationChoicesService,
+    private readonly onlineAccess: EventOnlineAccessService,
   ) {}
 
   @Public()
@@ -283,8 +305,9 @@ export class GuestBookingsController {
   @Public()
   @Get('guest/access/:token')
   @ApiOperation({ summary: 'Open a guest booking with an emailed access link.' })
-  getGuestByAccessToken(@Param('token') token: string) {
-    return this.guests.viewByAccessToken(token);
+  async getGuestByAccessToken(@Param('token') token: string) {
+    // The link is the credential: viewByAccessToken 404s for anything but a live one.
+    return withOnlineAccess(await this.guests.viewByAccessToken(token), this.onlineAccess);
   }
 
   /*
@@ -383,8 +406,9 @@ export class GuestBookingsController {
   @Public()
   @Get('guest/:id')
   @ApiOperation({ summary: 'Read a guest booking (requires the guest checkout session).' })
-  getGuest(@Param('id') id: string, @Headers('x-anon-session') anonymousToken?: string) {
-    return this.guests.viewBySession(id, anonymousToken);
+  async getGuest(@Param('id') id: string, @Headers('x-anon-session') anonymousToken?: string) {
+    // viewBySession refuses a caller without this booking's checkout session.
+    return withOnlineAccess(await this.guests.viewBySession(id, anonymousToken), this.onlineAccess);
   }
 
   @Public()

@@ -61,6 +61,17 @@ export const bookingDetailSchema = bookingSchema.omit({ _count: true }).extend({
   tickets: z.array(z.object({ id: z.string() })).default([]),
   /** What was ordered. Tickets are issued only once paid, so an unpaid booking has none. */
   items: z.array(z.object({ kind: z.string().nullish(), quantity: z.number() })).nullish(),
+  /**
+   * An online event's join link. The API sends it only to a holder who is still entitled
+   * (confirmed, or partly refunded with a ticket left). Anything but https is dropped here too.
+   */
+  onlineAccess: z
+    .object({
+      joinUrl: z.string().refine((u) => u.startsWith('https://'), 'https only'),
+      instructions: z.string().nullish(),
+    })
+    .nullish()
+    .catch(null),
 });
 
 /**

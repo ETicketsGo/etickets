@@ -21,6 +21,7 @@ import { GuestBookingSummary, GuestTickets } from '@/components/guest-booking-vi
 import { GuestClaimCard, GuestInvoiceCard, GuestRefundCard } from '@/components/guest-self-service';
 import { guestTokenFor, isGuestBooking } from '@/lib/guest-session';
 import { useMounted } from '@/lib/use-mounted';
+import { OnlineJoinPanel } from '@/components/online-join-panel';
 
 /**
  * The page an emailed booking link opens.
@@ -112,6 +113,9 @@ export default function BookingAccessPage() {
         <h1 className={BRAND_PAGE_TITLE}>{g('yourBooking')}</h1>
 
         <GuestBookingSummary view={view} />
+
+        {/* The join link of an online event; the link proved this reader holds the booking. */}
+        <OnlineJoinPanel access={view.onlineAccess} />
 
         {confirmed ? (
           <>

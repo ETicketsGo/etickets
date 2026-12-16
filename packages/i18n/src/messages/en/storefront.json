@@ -1,4 +1,11 @@
 {
+  "onlineJoin": {
+    "heading": "Join online",
+    "lead": "This event is online. Use this link to join when it starts.",
+    "join": "Join the event",
+    "instructions": "How to join",
+    "private": "This link is for ticket holders only. Please do not share it."
+  },
   "event": {
     "ticketsHeading": "Tickets",
     "salesClosed": "Sales closed",

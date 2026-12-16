@@ -2,7 +2,11 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isReservedEmail } from '@eticketsgo/shared-types';
 import { redirectUrl } from '../../common/console-urls';
-import { buildEmailView } from '../templates/email-view';
+import { JOIN_LINK_TYPES, buildEmailView } from '../templates/email-view';
+import {
+  EventOnlineAccessService,
+  type HolderOnlineAccess,
+} from '../../events/online-access/event-online-access.service';
 import { renderEmailHtml } from '../templates/email-html';
 import { renderEmailText } from '../templates/email-text';
 import {
@@ -30,6 +34,11 @@ export class EmailChannel implements NotificationChannel {
     @Inject(EMAIL_TRANSPORT)
     private readonly transport: EmailTransport = new EmailLogTransport(),
     @Optional() private readonly config?: ConfigService,
+    /*
+      Optional so the channel stays constructable by hand. Absent, no email carries a join link,
+      which is the safe way to be wrong.
+    */
+    @Optional() private readonly onlineAccess?: EventOnlineAccessService,
   ) {}
 
   /**
@@ -69,16 +78,38 @@ export class EmailChannel implements NotificationChannel {
     */
     return this.transport.send({
       ...msg,
-      ...this.partsFor(msg),
+      ...this.partsFor(msg, await this.joinLinkFor(msg)),
       replyTo: replyToFor(msg.type, msg.payload),
       // One-click unsubscribe headers, only for the optional types allowed them.
       listUnsubscribe: msg.listUnsubscribe ?? listUnsubscribeFor(msg.type, msg.payload),
     });
   }
 
-  private partsFor(msg: RenderedNotification): { html: string | null; text: string | null } {
+  /**
+   * The join link of an online event, for a confirmation or reminder whose booking still
+   * entitles its holder - read NOW, so a link the organizer changed after the sale is the one
+   * sent. It goes into the HTML and text parts only: not the payload, the subject or `body`
+   * (which the log transport prints and other channels read). A failed lookup sends the email
+   * without it; the link is also on the booking page.
+   */
+  private async joinLinkFor(msg: RenderedNotification): Promise<HolderOnlineAccess | null> {
+    if (!this.onlineAccess || !JOIN_LINK_TYPES.has(msg.type)) return null;
+    const bookingId = msg.payload?.bookingId;
+    if (typeof bookingId !== 'string' || !bookingId) return null;
+    try {
+      return await this.onlineAccess.forBooking(bookingId);
+    } catch {
+      return null;
+    }
+  }
+
+  private partsFor(
+    msg: RenderedNotification,
+    onlineAccess: HolderOnlineAccess | null = null,
+  ): { html: string | null; text: string | null } {
     try {
       const view = buildEmailView({
+        onlineAccess,
         type: msg.type,
         locale: msg.locale,
         subject: msg.subject,

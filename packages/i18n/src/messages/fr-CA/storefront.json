@@ -1,4 +1,11 @@
 {
+  "onlineJoin": {
+    "heading": "Rejoindre en ligne",
+    "lead": "Cet événement a lieu en ligne. Utilisez ce lien pour le rejoindre quand il commence.",
+    "join": "Rejoindre l'événement",
+    "instructions": "Comment rejoindre",
+    "private": "Ce lien est réservé aux détenteurs de billets. Merci de ne pas le partager."
+  },
   "event": {
     "ticketsHeading": "Billets",
     "salesClosed": "Vente terminée",

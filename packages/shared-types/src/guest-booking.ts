@@ -137,6 +137,16 @@ export interface LatePaymentView {
   refundProcessedAt: string | null;
 }
 
+/**
+ * An online or hybrid event's join link, for a holder whose booking still entitles them
+ * (confirmed, or partly refunded with a ticket left). Null otherwise. Never on a public event.
+ */
+export interface OnlineJoinAccess {
+  joinUrl: string;
+  /** Plain text from the organizer: a passcode, when the room opens. */
+  instructions: string | null;
+}
+
 export interface GuestBookingView {
   id: string;
   /** Null on a booking that has not been confirmed: a reference is assigned when it is paid. */
@@ -146,6 +156,8 @@ export interface GuestBookingView {
   holdExpiresAt: string | null;
   /** A payment that arrived after the hold lapsed, and its refund. Absent on older servers. */
   latePayment?: LatePaymentView | null;
+  /** The join link of an online event, for a valid holder. Absent on older servers. */
+  onlineAccess?: OnlineJoinAccess | null;
   event: GuestBookingEvent;
   buyer: GuestBookingBuyer;
   totals: GuestBookingTotals;

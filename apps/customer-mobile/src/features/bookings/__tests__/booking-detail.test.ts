@@ -64,6 +64,28 @@ describe('booking detail', () => {
   });
 });
 
+describe('online join link', () => {
+  it('keeps an https join link and its instructions', () => {
+    const parsed = bookingDetailSchema.parse({
+      ...qaDetail,
+      onlineAccess: { joinUrl: 'https://meet.example.org/j/1', instructions: 'Code 4821' },
+    });
+    expect(parsed.onlineAccess).toEqual({
+      joinUrl: 'https://meet.example.org/j/1',
+      instructions: 'Code 4821',
+    });
+  });
+
+  it('drops anything that is not https, and is absent on older servers', () => {
+    const bad = bookingDetailSchema.parse({
+      ...qaDetail,
+      onlineAccess: { joinUrl: 'javascript:alert(1)', instructions: null },
+    });
+    expect(bad.onlineAccess).toBeNull();
+    expect(bookingDetailSchema.parse(qaDetail).onlineAccess).toBeUndefined();
+  });
+});
+
 describe('payment polling', () => {
   const t0 = 1_000_000;
 

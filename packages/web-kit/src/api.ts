@@ -2594,6 +2594,14 @@ export const api = {
         `/events/${id}/sales-window`,
         { method: 'PATCH', body: JSON.stringify(body) },
       ),
+    /** An online or hybrid event's join link (owners and managers). Never on a public read. */
+    onlineAccess: (id: string) => request<EventOnlineAccess>(`/events/${id}/online-access`),
+    /** Set the https join link, or remove it with `joinUrl: null`. Holders see the new one. */
+    setOnlineAccess: (id: string, body: { joinUrl: string | null; instructions?: string | null }) =>
+      request<EventOnlineAccess>(`/events/${id}/online-access`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
     /** Every image id on the event, exactly once, in the new order; the first is the cover. */
     reorderImages: (id: string, imageIds: string[]) =>
       request<EventGallery>(`/events/${id}/images/order`, {
@@ -4944,6 +4952,14 @@ export interface BookingResult {
   /** Null for a free or cash booking: there is no Payment row, and no checkout to send to. */
   payment: { id: string; status: string } | null;
 }
+/** The organizer's view of an online event's join link. */
+export interface EventOnlineAccess {
+  attendanceMode: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
+  joinUrl: string | null;
+  instructions: string | null;
+  updatedAt: string | null;
+}
+
 export interface BookingDetail {
   id: string;
   reference: string | null;
@@ -4951,6 +4967,8 @@ export interface BookingDetail {
   holdExpiresAt: string;
   /** A payment that reached us after this booking ended, and its refund. Absent on older APIs. */
   latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
+  /** The join link of an online event, for a valid holder. Absent on older APIs. */
+  onlineAccess?: import('@eticketsgo/shared-types').OnlineJoinAccess | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;

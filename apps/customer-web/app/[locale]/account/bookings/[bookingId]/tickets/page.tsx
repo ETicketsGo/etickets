@@ -69,6 +69,7 @@ import { Link } from '@/i18n/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMounted } from '@/lib/use-mounted';
 import { useStatusLabel } from '@/lib/status-label';
+import { OnlineJoinPanel } from '@/components/online-join-panel';
 
 /*
   ── A BOOKING'S TICKETS ON THE BRAND LAYER (docs/design/DESIGN-SYSTEM.md) ─────────────
@@ -177,6 +178,20 @@ export default function BookingTicketsViewer() {
     staleTime: 10 * 60 * 1000,
   });
   const event = eventQ.data;
+  /*
+    The join link of an online or hybrid event. The wallet does not carry it (it is cached on the
+    device for offline use, and a link is not a thing to keep in a cache); the booking does, and
+    only for a holder who is still entitled to it. Online only, like the photo above.
+  */
+  const joinQ = useQuery({
+    queryKey: ['booking', bookingId, 'online-access'],
+    queryFn: () => api.getBooking(bookingId),
+    enabled:
+      !!bookingId && online && !!event?.attendanceMode && event.attendanceMode !== 'IN_PERSON',
+    retry: false,
+    staleTime: 60 * 1000,
+    select: (b) => b.onlineAccess ?? null,
+  });
   const eventImage = event ? { variants: event.imageVariants, path: event.imagePath } : null;
   const wc = useTranslations('storefront.walletCard');
   const venueWhen = useVenueWhen();
@@ -422,6 +437,8 @@ export default function BookingTicketsViewer() {
               </span>
             </p>
           )}
+
+          <OnlineJoinPanel access={joinQ.data} />
 
           {/* Event Day Mode entry — prominent on event day, always available below */}
           {timing.isEventDay && (

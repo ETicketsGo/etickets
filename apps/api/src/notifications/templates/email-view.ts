@@ -115,6 +115,12 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'openSupportItem',
 };
 
+/** The messages that carry an online event's join link to its holder. */
+export const JOIN_LINK_TYPES: ReadonlySet<NotificationType> = new Set([
+  NotificationType.BOOKING_CONFIRMED,
+  NotificationType.EVENT_REMINDER,
+]);
+
 /** Why the reader got this mail, where the general "booking or account action" is not true. */
 const WHY_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.FEEDBACK_REQUEST]: 'whyFeedback',
@@ -198,6 +204,13 @@ export function buildEmailView(input: {
   payload: Payload;
   /** The storefront's origin, for the help link in the footer. Null leaves it out. */
   helpUrl?: string | null;
+  /**
+   * An online event's join link, for a holder who is still entitled to it. Looked up by the
+   * email channel at send time and passed here, never read from the payload: the payload is
+   * stored, listed in the app and printed by the log transport. Shown only on the types in
+   * JOIN_LINK_TYPES.
+   */
+  onlineAccess?: { joinUrl: string; instructions: string | null } | null;
 }): EmailView {
   const locale: Locale = isLocale(input.locale) ? input.locale : DEFAULT_LOCALE;
   const payload = input.payload ?? {};
@@ -264,6 +277,18 @@ export function buildEmailView(input: {
     .filter(Boolean)
     .join(' - ');
   let quoted: string[] | undefined;
+
+  /*
+    The join link, last among the facts and after the preheader is fixed, so it is never in the
+    inbox preview. `safeHref` is the same https check every other link in an email passes; a link
+    that fails it is left out rather than printed as text somebody might copy.
+  */
+  const joinUrl = input.onlineAccess ? safeHref(input.onlineAccess.joinUrl) : null;
+  if (joinUrl && JOIN_LINK_TYPES.has(input.type)) {
+    rows = [...rows, { label: t(locale, 'emails.labels.joinLink'), value: joinUrl, url: joinUrl }];
+    const how = input.onlineAccess?.instructions?.trim();
+    if (how) rows = [...rows, { label: t(locale, 'emails.labels.joinInstructions'), value: how }];
+  }
 
   /*
     An administrator's letter: their paragraphs as written (a blank line starts a new one, a
