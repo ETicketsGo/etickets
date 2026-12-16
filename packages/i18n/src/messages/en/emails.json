@@ -384,6 +384,8 @@
     "body": "Your password was just changed and you have been signed out everywhere. If this was not you, reset your password immediately and contact support."
   },
   "labels": {
+    "joinLink": "Join online",
+    "joinInstructions": "How to join",
     "eventTitle": "Event",
     "when": "When",
     "seats": "Seats",

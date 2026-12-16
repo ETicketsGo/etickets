@@ -1853,6 +1853,8 @@ model Event {
   settlements      Settlement[]
   /// The event's images, cover first by `position`. Up to ten.
   images           EventImage[]
+  /// The join link of an ONLINE or HYBRID event. Its own table on purpose: see the model.
+  onlineAccess     EventOnlineAccess?
 
   @@index([organizationId])
   @@index([status])
@@ -7471,4 +7473,22 @@ model AppVersionConfig {
   updatedByUserId        String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
+}
+
+/// Where an ONLINE or HYBRID event is joined: the link the organizer typed, and how to use it.
+///
+/// A row of its own, never a column on Event. Event rows are read, included and spread into
+/// public responses, share text and SEO pages in many places; a relation is loaded only where it
+/// is named. The link is a key to a paid stream, so the ONLY readers are the organizer's own
+/// console and a valid ticket holder (EventOnlineAccessService). https only, checked on write.
+model EventOnlineAccess {
+  id              String   @id @default(cuid())
+  eventId         String   @unique
+  event           Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  joinUrl         String
+  /// Optional words for the holder: a meeting code, when the room opens. Plain text.
+  instructions    String?
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

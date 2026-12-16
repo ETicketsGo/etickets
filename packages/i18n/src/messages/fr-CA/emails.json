@@ -384,6 +384,8 @@
     "body": "Votre mot de passe vient d'être modifié et vous avez été déconnecté partout. Si ce n'était pas vous, réinitialisez-le immédiatement et contactez le soutien."
   },
   "labels": {
+    "joinLink": "Rejoindre en ligne",
+    "joinInstructions": "Comment rejoindre",
     "eventTitle": "Événement",
     "when": "Date et heure",
     "seats": "Sièges",
