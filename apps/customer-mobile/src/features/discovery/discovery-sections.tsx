@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Chip, Eyebrow, SectionHeader, Separator, StageBand, Text } from '@/ui';
@@ -13,7 +14,16 @@ import { comingUpTitle, emptyHomeCopy } from './home-copy';
  * promises the storefront makes before anyone pays. Each section renders only when the API
  * returned something for it: an empty heading over blank space reads as a bug.
  */
-export function DiscoverySections({ scope, ready }: { scope: DiscoveryScope; ready: boolean }) {
+export function DiscoverySections({
+  scope,
+  ready,
+  emptyAction,
+}: {
+  scope: DiscoveryScope;
+  ready: boolean;
+  /** Shown under the empty state: where else events are on sale. */
+  emptyAction?: ReactNode;
+}) {
   const router = useRouter();
   const { data, isPending, isError, refetch } = useDiscovery(scope, ready);
 
@@ -38,7 +48,7 @@ export function DiscoverySections({ scope, ready }: { scope: DiscoveryScope; rea
   if (empty) {
     return (
       <View className="px-4 py-16">
-        <EmptyState icon="calendar-outline" {...emptyHomeCopy(scope)} />
+        <EmptyState icon="calendar-outline" {...emptyHomeCopy(scope)} action={emptyAction} />
       </View>
     );
   }

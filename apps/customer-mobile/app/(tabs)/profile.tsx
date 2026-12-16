@@ -9,7 +9,7 @@ import { useOnline } from '@/hooks/use-online';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, ListGroup, ListRow, Separator, Text } from '@/ui';
 import { deviceLocale } from '@/services/locale';
-import { countryLabel } from '@/features/location/city-picker';
+import { useCityPreference } from '@/features/location/api';
 import { legalLinks, webUrl } from '@/services/legal';
 import { env } from '@/services/env';
 
@@ -24,6 +24,7 @@ export default function ProfileScreen() {
   const online = useOnline();
   const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
+  const location = useCityPreference();
 
   const confirmSignOut = () => {
     Alert.alert('Sign out?', 'You can sign back in at any time.', [
@@ -77,10 +78,11 @@ export default function ProfileScreen() {
         <View className="gap-7">
           <Section title="Preferences">
             <ListRow
-              label="Region"
-              // The country discovery uses (from the clock), not the language's region: an
-              // Indian phone in English (US) showed "US" here and an empty "All cities".
-              value={deviceLocale.country ? countryLabel(deviceLocale.country) : 'Not detected'}
+              label="Location"
+              // The same words as the city button on Home and Explore, so the two never
+              // disagree. It was the language's region, and an Indian phone set to
+              // English (US) read "US" here while Hyderabad had events.
+              value={location.label}
               showChevron={false}
             />
             <Separator inset />
