@@ -132,7 +132,11 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
           <span>Latest version</span>
           <Input
             value={latest}
-            onChange={(e) => setLatest(e.target.value)}
+            onChange={(e) => {
+              setLatest(e.target.value);
+              // The tick vouches for one number: a new number must be confirmed again.
+              setLive(false);
+            }}
             placeholder="1.2.0"
             disabled={!mayChange}
           />
