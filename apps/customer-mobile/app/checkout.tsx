@@ -352,8 +352,11 @@ Your tickets are still held for a few minutes. You can try again.`
             ) : null}
           </View>
           <Separator />
-          {lineItems.map((r) => (
-            <View key={r.item.ticketTypeId} className="flex-row items-center justify-between gap-3">
+          {lineItems.map((r, i) => (
+            <View
+              key={`${r.item.ticketTypeId}-${i}`}
+              className="flex-row items-center justify-between gap-3"
+            >
               <Text variant="body" className="flex-1">
                 {r.type?.name}
                 <Text variant="body" tone="muted">

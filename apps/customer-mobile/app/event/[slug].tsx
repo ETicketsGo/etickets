@@ -43,7 +43,7 @@ import {
   type EventSession,
   type TicketType,
 } from '@/features/events/schema';
-import { requiresSeatSelection } from '@/features/events/seating';
+import { requiresSeatSelection, splitSeatedTicketTypes } from '@/features/events/seating';
 import {
   ALL_IN_NOTE,
   PRICE_AT_CHECKOUT,
@@ -109,6 +109,16 @@ export default function EventDetailScreen() {
    * falls back to the experience type.
    */
   const reservedSeating = requiresSeatSelection(session, event?.experienceType);
+  /*
+    A seated session sells its named seats on the map and its standing zones here, by quantity,
+    as the website's event page does. Only zones get a stepper; a session with no seat
+    categories (zones only) has no map to go to.
+  */
+  const seated = useMemo(
+    () => (reservedSeating ? splitSeatedTicketTypes(session?.ticketTypes ?? []) : null),
+    [reservedSeating, session],
+  );
+  const hasSeatMap = !seated || seated.seats.length > 0;
   const sessionOnNow = session
     ? onNowText(session, (v) => formatShortTime(v, event?.timeZone ?? undefined))
     : null;
@@ -149,10 +159,8 @@ export default function EventDetailScreen() {
   */
   const quoteItems = useMemo(
     () =>
-      reservedSeating || event?.isFree
-        ? []
-        : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty })),
-    [selected, reservedSeating, event?.isFree],
+      event?.isFree ? [] : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty })),
+    [selected, event?.isFree],
   );
   // staleTime 0, as on the website: a price from 30 s ago must not show as current.
   const quoteAddOns = useMemo(
@@ -378,7 +386,7 @@ export default function EventDetailScreen() {
               <View className="items-center gap-1.5">
                 <Eyebrow>Reservation</Eyebrow>
                 <Text variant="d3" accessibilityRole="header" className="text-center">
-                  {reservedSeating ? 'Choose your seats' : 'Choose your tickets'}
+                  {reservedSeating && hasSeatMap ? 'Choose your seats' : 'Choose your tickets'}
                 </Text>
                 {session ? (
                   <Text variant="meta" tone="secondary" className="text-center">
@@ -438,14 +446,14 @@ export default function EventDetailScreen() {
                     </ScrollView>
                   ) : null}
 
-                  {reservedSeating && session ? (
+                  {seated && session ? (
                     /*
                     Reserved seating: the ticket types are price CATEGORIES. A stepper would let
                     someone choose "3 Premium" without choosing which three, and the API requires
                     seat ids for a seated session, so seats are picked on the seat map.
                   */
                     <View className="gap-3">
-                      {session.ticketTypes.map((t, i) => (
+                      {seated.seats.map((t, i) => (
                         <View key={t.id}>
                           {i > 0 ? <Separator /> : null}
                           <View className="flex-row items-center justify-between py-2">
@@ -466,9 +474,36 @@ export default function EventDetailScreen() {
                           {ALL_IN_NOTE}
                         </Text>
                       ) : null}
-                      <Text variant="meta" tone="muted">
-                        Pick your exact seats on the seat map.
-                      </Text>
+                      {seated.seats.length > 0 ? (
+                        <>
+                          <Text variant="meta" tone="muted">
+                            This show has assigned seating. Pick your seats on the seat map.
+                          </Text>
+                          {/* As on the website: the map link sits beside any standing zones. */}
+                          <Button
+                            label="Choose seats"
+                            variant={seated.zones.length > 0 ? 'secondary' : 'primary'}
+                            disabled={paidNotOnSale}
+                            onPress={goToSeats}
+                          />
+                        </>
+                      ) : null}
+                      {seated.zones.length > 0 ? (
+                        <View>
+                          {seated.zones.map((t, i) => (
+                            <View key={t.id}>
+                              {i > 0 || seated.seats.length > 0 ? <Separator /> : null}
+                              <TicketTypeRow
+                                ticketType={t}
+                                timeZone={tz}
+                                mode={priceMode}
+                                quantity={quantities[t.id] ?? 0}
+                                onChange={(q) => setQuantities((cur) => ({ ...cur, [t.id]: q }))}
+                              />
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
                     </View>
                   ) : (
                     <View>
@@ -551,7 +586,7 @@ export default function EventDetailScreen() {
                 </Text>
               )}
             </View>
-            {reservedSeating ? (
+            {reservedSeating && totalQty === 0 && hasSeatMap ? (
               <Button
                 label="Choose seats"
                 size="lg"
