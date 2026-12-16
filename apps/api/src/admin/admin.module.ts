@@ -15,6 +15,8 @@ import { FeeSchedulesController } from './fee-schedules.controller';
 import { FeeSchedulesService } from './fee-schedules.service';
 import { ProcessingFeesController } from './processing-fees.controller';
 import { ProcessingFeesService } from './processing-fees.service';
+import { AppVersionsController, PublicAppConfigController } from './app-versions.controller';
+import { AppVersionsService } from './app-versions.service';
 import { PricingModule } from '../pricing/pricing.module';
 import { FirstAdminBootstrap } from './first-admin.bootstrap';
 import { AuthModule } from '../auth/auth.module';
@@ -33,6 +35,8 @@ import { OrganizationsModule } from '../organizations/organizations.module';
     PlatformFeePoliciesController,
     FeeSchedulesController,
     ProcessingFeesController,
+    AppVersionsController,
+    PublicAppConfigController,
   ],
   providers: [
     AdminService,
@@ -45,6 +49,7 @@ import { OrganizationsModule } from '../organizations/organizations.module';
     PlatformFeePoliciesService,
     FeeSchedulesService,
     ProcessingFeesService,
+    AppVersionsService,
   ],
 })
 export class AdminModule {}
