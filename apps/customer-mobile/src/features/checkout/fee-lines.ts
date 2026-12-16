@@ -31,6 +31,43 @@ export function feeLines(fees: FeeBreakdown): FeeLine[] {
     }
   }
 
-  if ((fees.taxMinor ?? 0) > 0) lines.push({ label: 'Tax', minor: fees.taxMinor ?? 0 });
+  // A maintenance charge is its own line only when it is ADDED; an included one is already
+  // inside the ticket price (the API's total follows the same rule).
+  if (fees.maintenanceTreatment === 'ADDED_TO_TICKET_PRICE' && (fees.maintenanceMinor ?? 0) > 0) {
+    lines.push({ label: 'Maintenance charge', minor: fees.maintenanceMinor ?? 0 });
+  }
+
+  /*
+    ONLY TAX ADDED ON TOP. `taxMinor` also counts tax already inside the ticket price (Indian
+    GST), and listing it made the lines add up to more than the total. With `taxLines`, add
+    the non-inclusive ones, one line per tax, as the website does. An older API without
+    `taxLines` only ever sent added tax in `taxMinor`.
+  */
+  if (fees.taxLines) {
+    const added = new Map<string, number>();
+    for (const tax of fees.taxLines) {
+      if (tax.inclusive || tax.amountMinor <= 0) continue;
+      const label = `${tax.label} ${ratePercent(tax.rateBasisPoints)}%`;
+      added.set(label, (added.get(label) ?? 0) + tax.amountMinor);
+    }
+    for (const [label, minor] of added) lines.push({ label, minor });
+  } else if ((fees.taxMinor ?? 0) > 0) {
+    lines.push({ label: 'Tax', minor: fees.taxMinor ?? 0 });
+  }
   return lines;
+}
+
+/**
+ * Tax already inside the TICKET price: shown as a note, never added to the total. Inclusive
+ * tax on the fee is left out, since the note says "ticket prices include".
+ */
+export function includedTaxMinor(fees: FeeBreakdown): number {
+  return (fees.taxLines ?? [])
+    .filter((tax) => tax.inclusive && tax.basis !== 'FEES')
+    .reduce((sum, tax) => sum + tax.amountMinor, 0);
+}
+
+/** "18", or "2.5" when the rate has decimals. */
+function ratePercent(basisPoints: number): string {
+  return String(Number((basisPoints / 100).toFixed(2)));
 }
