@@ -1,6 +1,6 @@
 import type { DiscoveryScope } from './api';
 
-const COUNTRY_NAME: Record<string, string> = { IN: 'India', US: 'the US', CA: 'Canada' };
+const COUNTRY_NAME: Record<string, string> = { IN: 'India', US: 'the United States', CA: 'Canada' };
 
 /** "Coming up in Bengaluru", "Coming up in India", or just "Coming up". */
 export function comingUpTitle(scope: DiscoveryScope): string {
@@ -15,7 +15,7 @@ export function comingUpTitle(scope: DiscoveryScope): string {
  * country has events: name the scope, and point at the city button that reaches the rest.
  */
 export function emptyHomeCopy(scope: DiscoveryScope): { title: string; message: string } {
-  const other = 'Try another city from the button at the top.';
+  const other = 'Pick another city or country from the button at the top.';
   if (scope.city) return { title: `Nothing on sale in ${scope.city} yet`, message: other };
   const country = scope.country ? COUNTRY_NAME[scope.country.toUpperCase()] : undefined;
   if (country) return { title: `Nothing on sale in ${country} yet`, message: other };

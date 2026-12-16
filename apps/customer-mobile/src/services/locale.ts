@@ -28,8 +28,8 @@ function detectRegion(): Region {
   That was fed to discovery as "where this person is", so a phone in Hyderabad set to
   English (United States) or English (United Kingdom) - common on Indian phones - was
   scoped to the US and "All cities" came back empty. The clock is set by the network and
-  says where the phone actually is. The language region is only a fallback, and only for a
-  market we know; anything else is "no idea", never a made-up US.
+  says where the phone actually is, and is only a fallback for a choice the customer has not
+  made yet. Without a known zone the answer is "no idea", never a guess from the language.
 */
 const INDIA_ZONES = new Set(['Asia/Kolkata', 'Asia/Calcutta']);
 const CANADA_ZONES = new Set([
@@ -65,17 +65,21 @@ const US_ZONES = new Set([
   'Pacific/Honolulu',
 ]);
 
-/** The country to scope discovery to, or null when the phone does not say. */
+/**
+ * The country to scope discovery to, or null when the clock does not say. The language
+ * region is NOT used: a language is not a location (owner rule, 2026-12-16), and English
+ * (US) is a common setting on phones in India. The second argument is kept so callers and
+ * tests read the same; it is deliberately ignored.
+ */
 export function discoveryCountry(
   timeZone: string | null | undefined,
-  languageRegion: string | null | undefined,
+  _languageRegion?: string | null,
 ): Region | null {
   const zone = timeZone ?? '';
   if (INDIA_ZONES.has(zone)) return 'IN';
   if (CANADA_ZONES.has(zone)) return 'CA';
   if (US_ZONES.has(zone) || /^America\/(Indiana|Kentucky|North_Dakota)\//.test(zone)) return 'US';
-  const code = languageRegion?.toUpperCase() ?? '';
-  return (SUPPORTED_REGIONS as readonly string[]).includes(code) ? (code as Region) : null;
+  return null;
 }
 
 function detectLocale(): string {

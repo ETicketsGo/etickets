@@ -7,13 +7,6 @@ import { useDebounced } from '@/hooks/use-debounced';
 import { useTheme } from '@/theme';
 import { useSellableCities, type CityPreference } from './api';
 
-const COUNTRY_LABEL: Record<string, string> = { IN: 'India', US: 'United States', CA: 'Canada' };
-
-/** The button's text when the scope is a whole country. */
-export function countryLabel(code: string): string {
-  return COUNTRY_LABEL[code.toUpperCase()] ?? code.toUpperCase();
-}
-
 /**
  * The city control and the sheet behind it.
  *
@@ -31,9 +24,8 @@ export function CityChip({
 }) {
   const [open, setOpen] = useState(false);
   const { colors } = useTheme();
-  const { city, scopeCountry } = preference;
-  // Before any choice Home is filtered to the guessed country: say so on the button.
-  const label = city ?? (scopeCountry ? countryLabel(scopeCountry) : 'All cities');
+  // "Hyderabad", "India" (chosen, or detected before any choice) or "All cities".
+  const { label } = preference;
 
   return (
     <>
@@ -73,7 +65,11 @@ export function CityChip({
 function CitySheet({ preference, onClose }: { preference: CityPreference; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
-  const { city, topCities, setCity } = preference;
+  const { city, scopeCountry, topCities, setCity, setCountry } = preference;
+  // Ticked only for what is actually applied: "All cities" when nothing narrows the list,
+  // a country when the whole country is shown. Before any choice the detected country is
+  // applied, so "All cities" must not be ticked then (it was).
+  const everywhere = city === null && scopeCountry === null;
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query, 250);
   const all = useSellableCities(debounced, true);
@@ -82,13 +78,19 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
     setCity(next);
     onClose();
   };
+  const chooseCountry = (code: string) => {
+    setCountry(code);
+    onClose();
+  };
 
   const searching = debounced.trim().length > 0;
   const nearby = searching ? [] : topCities;
   const nearbyKeys = new Set(nearby.map((c) => `${c.country}|${c.city}`));
   const rest = (all.data ?? []).filter((c) => !nearbyKeys.has(`${c.country}|${c.city}`));
+  // Every country with something on sale, including ones whose cities are already under
+  // "Near you": the whole-country row must not vanish because its city is listed above.
   const byCountry = new Map<string, typeof rest>();
-  for (const c of rest) {
+  for (const c of all.data ?? []) {
     const list = byCountry.get(c.country) ?? [];
     list.push(c);
     byCountry.set(c.country, list);
@@ -133,7 +135,7 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
           <CityRow
             label="All cities"
             icon="globe-outline"
-            selected={city === null}
+            selected={everywhere}
             onPress={() => choose(null)}
           />
         ) : null}
@@ -161,15 +163,26 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
             <Text variant="eyebrow" tone="muted" className="px-4 pb-1 pt-5">
               {country}
             </Text>
-            {list.map((c) => (
+            {!searching && code(list) ? (
               <CityRow
-                key={`${country}-${c.city}`}
-                label={c.city}
-                trailing={eventCount(c.eventCount)}
-                selected={city === c.city}
-                onPress={() => choose(c.city)}
+                label={`All of ${country}`}
+                icon="flag-outline"
+                trailing={eventCount(list.reduce((n, c) => n + c.eventCount, 0))}
+                selected={city === null && scopeCountry === code(list)}
+                onPress={() => chooseCountry(code(list)!)}
               />
-            ))}
+            ) : null}
+            {list
+              .filter((c) => !nearbyKeys.has(`${c.country}|${c.city}`))
+              .map((c) => (
+                <CityRow
+                  key={`${country}-${c.city}`}
+                  label={c.city}
+                  trailing={eventCount(c.eventCount)}
+                  selected={city === c.city}
+                  onPress={() => choose(c.city)}
+                />
+              ))}
           </View>
         ))}
 
@@ -188,6 +201,11 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
       </ScrollView>
     </View>
   );
+}
+
+/** The country code of a group of cities, when the API sent one. */
+function code(list: { countryCode?: string | null }[]): string | null {
+  return list.find((c) => c.countryCode)?.countryCode?.toUpperCase() ?? null;
 }
 
 function eventCount(n: number): string {

@@ -51,7 +51,7 @@ export function PhoneSignIn({
   });
 
   const [chosenCountry, setChosenCountry] = useState<string | null>(null);
-  const guess = phoneCountryGuess(located.data?.country, deviceLocale.region);
+  const guess = phoneCountryGuess(located.data?.country, deviceLocale.country);
   const country = chosenCountry ?? guess;
   /*
     The guessed country leads the row. Alphabetical put the United States last, off the right

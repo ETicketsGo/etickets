@@ -11,6 +11,7 @@ import { palette } from '@/theme';
 import { useCategories, useEventSearch } from '@/features/discovery/api';
 import { EventRow } from '@/features/discovery/event-card';
 import { useCityPreference } from '@/features/location/api';
+import { ElsewhereAction } from '@/features/location/elsewhere';
 import { CityChip, CitySuggestionBar } from '@/features/location/city-picker';
 
 /**
@@ -157,8 +158,15 @@ export default function ExploreScreen() {
                     : filters.city
                       ? // Naming the city matters: without it this reads as "the platform is
                         // empty" rather than "this city is", and the fix is one tap away.
-                        `Nothing on sale in ${filters.city} yet. Try another city.`
-                      : 'Nothing is on sale here yet. Try another city.'
+                        `Nothing on sale in ${filters.city} yet.`
+                      : location.scopeCountry
+                        ? `Nothing on sale in ${location.label} yet.`
+                        : 'Nothing is on sale yet. Check back soon.'
+                }
+                action={
+                  filters.q || filters.category ? undefined : (
+                    <ElsewhereAction preference={location} />
+                  )
                 }
               />
             </View>

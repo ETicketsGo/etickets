@@ -23,9 +23,18 @@ describe('discoveryCountry', () => {
     expect(discoveryCountry('America/Toronto', 'US')).toBe('CA');
   });
 
-  it('falls back to the language region only for a market we know', () => {
-    expect(discoveryCountry('UTC', 'IN')).toBe('IN');
-    expect(discoveryCountry(undefined, 'ca')).toBe('CA');
+  it('never decides from the language alone', () => {
+    expect(discoveryCountry('UTC', 'IN')).toBeNull();
+    expect(discoveryCountry(undefined, 'CA')).toBeNull();
+    expect(discoveryCountry('Europe/London', 'US')).toBeNull();
+  });
+
+  it('a traveller is where the clock says, whatever the language', () => {
+    // An Indian phone (English India) carried to Toronto, a US phone carried to Hyderabad.
+    expect(discoveryCountry('America/Toronto', 'IN')).toBe('CA');
+    expect(discoveryCountry('Asia/Kolkata', 'US')).toBe('IN');
+    expect(discoveryCountry('America/Vancouver', 'IN')).toBe('CA');
+    expect(discoveryCountry('America/Los_Angeles', 'CA')).toBe('US');
   });
 
   it('says nothing rather than inventing the US', () => {

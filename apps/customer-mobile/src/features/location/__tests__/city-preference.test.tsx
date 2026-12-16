@@ -2,7 +2,7 @@ import { render, waitFor, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { resetCityStoreForTests, useCityPreference } from '../api';
+import { parseStoredChoice, resetCityStoreForTests, scopeFor, useCityPreference } from '../api';
 
 /** In-memory AsyncStorage. The real module is a native shim with no JS fallback. */
 // jest hoists mock factories above this declaration, so the name needs the `mock` prefix
@@ -223,5 +223,82 @@ describe('useCityPreference', () => {
     expect(result.current.suggestion).toBeNull();
     // "Not now" is not "no, and filter me to Mumbai anyway".
     expect(result.current.city).toBeNull();
+  });
+});
+
+describe('scopeFor (the rule Home, Explore and Account all read)', () => {
+  it('a chosen city beats any detection', () => {
+    expect(scopeFor({ kind: 'city', city: 'Hyderabad' }, 'US')).toEqual({
+      city: 'Hyderabad',
+      country: null,
+      label: 'Hyderabad',
+    });
+  });
+
+  it('a chosen country beats the detected one (a traveller who wants home)', () => {
+    expect(scopeFor({ kind: 'country', country: 'IN' }, 'US')).toEqual({
+      city: null,
+      country: 'IN',
+      label: 'India',
+    });
+  });
+
+  it('"All cities" is every country, whatever was detected', () => {
+    expect(scopeFor({ kind: 'all' }, 'IN')).toEqual({
+      city: null,
+      country: null,
+      label: 'All cities',
+    });
+  });
+
+  it('before any choice: the detected country, named; nothing detected: everywhere', () => {
+    expect(scopeFor({ kind: 'auto' }, 'CA').label).toBe('Canada');
+    expect(scopeFor({ kind: 'auto' }, 'US')).toEqual({
+      city: null,
+      country: 'US',
+      label: 'United States',
+    });
+    expect(scopeFor({ kind: 'auto' }, null)).toEqual({
+      city: null,
+      country: null,
+      label: 'All cities',
+    });
+  });
+});
+
+describe('parseStoredChoice', () => {
+  it('reads every stored form, including what older versions wrote', () => {
+    expect(parseStoredChoice(null)).toEqual({ kind: 'auto' });
+    expect(parseStoredChoice('__all__')).toEqual({ kind: 'all' });
+    expect(parseStoredChoice('country:in')).toEqual({ kind: 'country', country: 'IN' });
+    expect(parseStoredChoice('Hyderabad')).toEqual({ kind: 'city', city: 'Hyderabad' });
+    expect(parseStoredChoice('country:')).toEqual({ kind: 'auto' });
+  });
+});
+
+describe('useCityPreference: a whole country', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetCityStoreForTests();
+  });
+
+  it('applies a chosen country, remembers it, and the next launch keeps it', async () => {
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+
+    await act(async () => {
+      result.current.setCountry('ca');
+    });
+    expect(result.current.scopeCountry).toBe('CA');
+    expect(result.current.city).toBeNull();
+    expect(result.current.label).toBe('Canada');
+    await waitFor(async () => expect(await AsyncStorage.getItem('etg.city')).toBe('country:CA'));
+
+    // A restart: the store starts empty and reads storage back.
+    resetCityStoreForTests();
+    const again = mount();
+    await waitFor(() => expect(again.current.ready).toBe(true));
+    await waitFor(() => expect(again.current.scopeCountry).toBe('CA'));
+    expect(again.current.suggestion).toBeNull();
   });
 });
