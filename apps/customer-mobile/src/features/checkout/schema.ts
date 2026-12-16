@@ -18,8 +18,26 @@ export const feeBreakdownSchema = z.object({
   /** What the customer pays on top of the tickets. Zero when the organizer absorbs it. */
   customerFeeMinor: minor,
   organizerFeeMinor: minor,
-  /** Tax levied on top. Zero where prices are tax-inclusive or no tax applies. */
+  /**
+   * ALL tax on the order, INCLUDING tax already inside the ticket price. Not what is added:
+   * the total adds only the non-inclusive `taxLines`. Showing this as a "Tax" line made the
+   * lines add up to more than the total wherever prices include GST.
+   */
   taxMinor: minor.optional(),
+  /** Each tax, and whether it was already inside the price. Absent on an older API. */
+  taxLines: z
+    .array(
+      z.object({
+        label: z.string(),
+        rateBasisPoints: z.number(),
+        amountMinor: minor,
+        inclusive: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  /** A statutory per-ticket charge (Indian cinemas). Counted in the total only when ADDED. */
+  maintenanceMinor: minor.optional(),
+  maintenanceTreatment: z.string().optional(),
   /** The amount that will be charged. */
   totalMinor: minor,
 });

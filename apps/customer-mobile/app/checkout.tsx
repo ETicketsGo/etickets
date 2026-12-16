@@ -27,7 +27,7 @@ import {
   type CartItem,
 } from '@/features/checkout/api';
 import { HoldCountdown } from '@/features/checkout/hold-countdown';
-import { feeLines } from '@/features/checkout/fee-lines';
+import { feeLines, includedTaxMinor } from '@/features/checkout/fee-lines';
 import { readBookingStatus } from '@/features/checkout/booking-status';
 import { bookingKeys } from '@/features/bookings/api';
 import { eventPlace } from '@/features/events/event-place';
@@ -418,6 +418,11 @@ Your tickets are still held for a few minutes. You can try again.`
           {fees ? (
             <>
               <Line label="Tickets" value={formatMoney(fees.subtotalMinor, currency)} />
+              {includedTaxMinor(fees) > 0 ? (
+                <Text variant="meta" tone="muted">
+                  Ticket prices include {formatMoney(includedTaxMinor(fees), currency)} tax.
+                </Text>
+              ) : null}
               {feeLines(fees).map((line) => (
                 <Line
                   key={line.label}
