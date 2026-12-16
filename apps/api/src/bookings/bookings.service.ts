@@ -976,9 +976,15 @@ export class BookingsService {
           idempotencyKey: idem?.key ?? null,
           items: {
             create: [
-              ...priceQuote.lines.map((pl) => ({
+              /*
+                Every line in the relation form (`ticketType: { connect }`), the same form the
+                add-on and bundle lines use. Prisma refuses a nested create list that mixes the
+                two forms ("Unknown argument ticketTypeId"), so any order with a ticket AND an
+                add-on or bundle failed with a 500 (seen on QA 2026-12-16).
+              */
+              ...priceQuote.lines.map((pl): Prisma.BookingItemCreateWithoutBookingInput => ({
                 kind: BookingItemKind.TICKET,
-                ticketTypeId: pl.ticketTypeId,
+                ticketType: { connect: { id: pl.ticketTypeId } },
                 quantity: pl.quantity,
                 unitPriceMinor: pl.unitPriceMinor,
                 lineTotalMinor: pl.lineTotalMinor,
