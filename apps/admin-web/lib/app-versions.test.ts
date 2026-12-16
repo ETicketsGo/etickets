@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { appVersionFormProblem, compareVersions, isVersion } from './app-versions';
+import {
+  appVersionFormProblem,
+  compareVersions,
+  isVersion,
+  liveAfterSave,
+  offerLiveTick,
+} from './app-versions';
 
 const ok = {
   latestVersion: '1.2.0',
@@ -31,5 +37,19 @@ describe('app version form', () => {
 
   it('wants an https store link', () => {
     expect(appVersionFormProblem({ ...ok, storeUrl: 'play.google.com' }, '1.0.0')).toMatch(/https/);
+  });
+
+  it('corrects a wrong live version: ticked sets it exactly, lowering unticked brings it down', () => {
+    const fix = { ...ok, latestVersion: '1.0.0', minimumSupportedVersion: '1.0.0' };
+    expect(liveAfterSave({ ...fix, liveInStore: true }, '99.0.0')).toBe('1.0.0');
+    expect(liveAfterSave(fix, '99.0.0')).toBe('1.0.0');
+    expect(appVersionFormProblem(fix, '99.0.0')).toBeNull();
+    expect(liveAfterSave({ ...ok, latestVersion: '1.5.0' }, '1.2.0')).toBe('1.2.0');
+  });
+
+  it('offers the live tick whenever the latest differs from what apps are offered', () => {
+    expect(offerLiveTick({ ...ok, latestVersion: '1.0.0' }, '99.0.0')).toBe(true);
+    expect(offerLiveTick({ ...ok, latestVersion: '1.2.0' }, '1.2.0')).toBe(false);
+    expect(offerLiveTick(ok, null)).toBe(true);
   });
 });

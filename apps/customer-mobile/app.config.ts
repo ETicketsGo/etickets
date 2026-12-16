@@ -12,7 +12,7 @@ const nameSuffix = APP_ENV === 'production' ? '' : APP_ENV === 'staging' ? ' (Pr
 const bundleId = `com.eticketsgo.customer${idSuffix}`;
 
 /** The https paths the Android app claims on the web host (Android App Links). */
-export const APP_LINK_PATH_PREFIXES = ['/events/', '/movies/', '/organizers/'];
+export const APP_LINK_PATH_PREFIXES = ['/events/', '/movies/', '/share/', '/organizers/'];
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -80,7 +80,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
             action: 'VIEW',
             autoVerify: true,
             /*
-              Only the pages the app can show: an event and a film, by slug. Claiming the whole
+              Only the pages the app can show: an event and a film, by slug, and a ticket share
+              or transfer link (/share/<token>, the recipient's page). Claiming the whole
               host would open the app for checkout, sign-in and every other page it has no
               screen for. Verified against /.well-known/assetlinks.json on the host.
 

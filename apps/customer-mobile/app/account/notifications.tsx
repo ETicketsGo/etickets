@@ -1,13 +1,18 @@
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import * as WebBrowser from 'expo-web-browser';
+import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { ListGroup, ListRow, SectionHeader, Separator, Text, Toggle } from '@/ui';
-import { webUrl } from '@/services/legal';
+import {
+  SMS_CONSENT_STATEMENT,
+  canToggleSmsConsent,
+  smsConsentRecord,
+} from '@/features/auth/sms-consent';
+import { SmsConsentLinks } from '@/features/auth/sms-consent-disclosure';
 import {
   fetchConsent,
   fetchNotificationPreferences,
@@ -51,6 +56,7 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 export default function NotificationSettingsScreen() {
   const online = useOnline();
+  const router = useRouter();
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
@@ -70,7 +76,8 @@ export default function NotificationSettingsScreen() {
     onError: () => setError('Could not save that. Please try again.'),
   });
   const saveConsent = useMutation({
-    mutationFn: (body: { channel: string; granted: boolean }) => saveConsentApi(body),
+    mutationFn: (body: { channel: string; granted: boolean; country?: string }) =>
+      saveConsentApi(body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['marketing-consent'] }),
     onError: () => setError('Could not save that. Please try again.'),
   });
@@ -78,6 +85,9 @@ export default function NotificationSettingsScreen() {
   const consentFor = (channel: string) =>
     consent.data?.channels.find((c) => c.channel === channel)?.granted ?? false;
   const hasPhone = prefs.data?.destinations.hasPhone ?? false;
+  const phoneVerified = prefs.data?.destinations.phoneVerified ?? false;
+  // Offered only where a text needs the person's own consent (a US or Canadian number).
+  const smsConsentRequired = prefs.data?.destinations.smsConsentRequired ?? false;
 
   if (prefs.isLoading) {
     return (
@@ -119,6 +129,35 @@ export default function NotificationSettingsScreen() {
           </View>
         ) : null}
 
+        {smsConsentRequired ? (
+          <>
+            <SectionHeader title="Text messages about my bookings" className="mb-3 mt-4" />
+            {/* The registered disclosure sits with the switch so nobody agrees to text they
+                have not read. OFF unless consent exists for the current verified number. */}
+            <ListGroup>
+              <View className="gap-3 p-4" testID="sms-booking-consent">
+                <View className="flex-row items-start justify-between gap-4">
+                  <Text variant="meta" tone="secondary" className="flex-1">
+                    {SMS_CONSENT_STATEMENT}
+                  </Text>
+                  <Toggle
+                    value={consentFor('sms:transactional')}
+                    disabled={!canToggleSmsConsent(phoneVerified, saveConsent.isPending)}
+                    accessibilityLabel="SMS about my bookings"
+                    onValueChange={(granted) => saveConsent.mutate(smsConsentRecord(granted))}
+                  />
+                </View>
+                <SmsConsentLinks />
+                {!phoneVerified ? (
+                  <Text variant="meta" tone="secondary">
+                    Verify your mobile number in your profile first. Then you can turn this on.
+                  </Text>
+                ) : null}
+              </View>
+            </ListGroup>
+          </>
+        ) : null}
+
         <SectionHeader title="Booking updates on WhatsApp" className="mb-3 mt-4" />
         <ListGroup>
           <ListRow
@@ -146,11 +185,9 @@ export default function NotificationSettingsScreen() {
                 label="Add a phone number"
                 icon="call-outline"
                 accessibilityHint="Needed before WhatsApp updates can be sent"
-                // The website's account page owns phone numbers and their verification code. A
-                // second collection point here would be a second thing to keep in step with
-                // verification; it used to point at the app's Account tab, which has no phone
-                // field at all.
-                onPress={() => void WebBrowser.openBrowserAsync(webUrl('/account/profile'))}
+                // The profile screen adds a number the same way the website does: a code is
+                // texted, and only a confirmed code stores the number.
+                onPress={() => router.push('/account/profile')}
               />
             </>
           ) : null}

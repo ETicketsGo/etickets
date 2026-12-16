@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import * as Brightness from 'expo-brightness';
 import { Text } from '@/ui';
 import type { CachedTicket } from '@/services/ticket-cache';
+import { gaveAway } from './transfer';
 
 /**
  * The scannable code.
@@ -23,8 +24,9 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
 
   const usable = ticket.qrDataUrl?.startsWith('data:image');
 
-  // The server withheld the credential: this viewer can see the ticket but not use it.
-  if (ticket.presentable === false) {
+  // The server withheld the credential: this viewer can see the ticket but not use it. And a
+  // ticket the wallet says this viewer gave away never draws a code (see mayShowCode).
+  if (ticket.presentable === false || gaveAway(ticket)) {
     return (
       <View className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4">
         <Text variant="ui" tone="onStage2" className="text-center">

@@ -22,7 +22,13 @@ export interface NotificationChannelPreference {
 
 export interface NotificationPreferences {
   /** Whether each channel has anywhere to send to, so the UI can explain a dead toggle. */
-  destinations: { hasPhone: boolean; phoneVerified: boolean; emailUsable: boolean };
+  destinations: {
+    hasPhone: boolean;
+    phoneVerified: boolean;
+    emailUsable: boolean;
+    /** Texts to this number need the person's own SMS consent (US and Canada). */
+    smsConsentRequired?: boolean;
+  };
   types: {
     type: string;
     urgency: 'ROUTINE' | 'IMPORTANT' | 'URGENT';
@@ -72,6 +78,8 @@ export async function fetchConsent(): Promise<ConsentState> {
 export async function setConsent(body: {
   channel: string;
   granted: boolean;
+  /** The market whose disclosure was shown, so the record names that version. */
+  country?: string;
 }): Promise<ConsentState['channels']> {
   const { data } = await apiClient.put<ConsentState['channels']>('/me/marketing-consent', body);
   return data;
