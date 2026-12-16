@@ -29,6 +29,17 @@ import {
  */
 let pendingFollowId: string | null = null;
 
+/** Whether the follow asked for before sign-in should be finished now (once, when signed in). */
+export function shouldFinishPendingFollow(s: {
+  isAuthenticated: boolean;
+  alreadyDone: boolean;
+  pendingId: string | null;
+  organizationId: string;
+  busy: boolean;
+}): boolean {
+  return s.isAuthenticated && !s.alreadyDone && s.pendingId === s.organizationId && !s.busy;
+}
+
 export function FollowButton({
   organizationId,
   organizationName,
@@ -70,8 +81,14 @@ export function FollowButton({
 
   const completed = useRef(false);
   useEffect(() => {
-    if (!isAuthenticated || completed.current || pendingFollowId !== organizationId) return;
-    if (status.isPending || toggle.isPending) return;
+    const finish = shouldFinishPendingFollow({
+      isAuthenticated,
+      alreadyDone: completed.current,
+      pendingId: pendingFollowId,
+      organizationId,
+      busy: status.isPending || toggle.isPending,
+    });
+    if (!finish) return;
     completed.current = true;
     pendingFollowId = null;
     if (!status.data?.following) toggle.mutate(true);

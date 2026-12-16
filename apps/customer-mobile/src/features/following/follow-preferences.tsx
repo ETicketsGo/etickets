@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -61,7 +61,13 @@ export function FollowPreferencesPanel({
   const router = useRouter();
   const [prefs, setPrefs] = useState(initial);
   const [status, setStatus] = useState<'saved' | 'error' | null>(null);
-  useEffect(() => setPrefs(initial), [initial]);
+  // Fresh preferences from the server replace the local copy (React's "adjust state when a
+  // prop changes" pattern, without an effect and its extra render).
+  const [seenInitial, setSeenInitial] = useState(initial);
+  if (initial !== seenInitial) {
+    setSeenInitial(initial);
+    setPrefs(initial);
+  }
   const globalOff = prefs.globalMarketingUnsubscribed === true;
 
   const save = useMutation({
