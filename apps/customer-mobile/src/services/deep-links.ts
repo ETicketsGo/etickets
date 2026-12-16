@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { shareTokenSchema } from '@/features/bookings/transfer';
 
 /**
  * Deep-link parsing and validation.
@@ -42,6 +43,8 @@ export type DeepLinkTarget =
   | { kind: 'movie'; slug: string }
   | { kind: 'session-seats'; sessionId: string; slug?: string }
   | { kind: 'booking'; bookingId: string }
+  /** A ticket share or transfer link (the website's /share/<token>). */
+  | { kind: 'share'; token: string }
   | { kind: 'tickets' }
   /** `country` (ISO code) comes from a web city page link and sets the location to it. */
   | { kind: 'search'; query?: string; country?: string }
@@ -200,6 +203,13 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
     case 'tickets':
       return { status: 'ok', target: { kind: 'tickets' }, requiresAuth: true };
 
+    case 'share': {
+      // Readable signed out, as on the website; accepting a transfer asks for sign-in there.
+      const token = shareTokenSchema.safeParse(rest[0] ?? '');
+      if (!token.success || rest.length !== 1) return unknown('Share link had no valid token');
+      return { status: 'ok', target: { kind: 'share', token: token.data }, requiresAuth: false };
+    }
+
     case 'search': {
       const raw = params.get('q');
       // Bounded, and stripped of control characters: it goes straight into a text input
@@ -261,6 +271,8 @@ export function targetToHref(target: DeepLinkTarget): {
       };
     case 'booking':
       return { pathname: '/booking/[id]', params: { id: target.bookingId } };
+    case 'share':
+      return { pathname: '/share/[token]', params: { token: target.token } };
     case 'tickets':
       return { pathname: '/(tabs)/tickets' };
     case 'search':
@@ -303,6 +315,8 @@ export function targetPath(target: DeepLinkTarget): string | null {
       return `/session/${target.sessionId}/seats`;
     case 'booking':
       return `/booking/${target.bookingId}`;
+    case 'share':
+      return `/share/${target.token}`;
     case 'tickets':
       return '/tickets';
     case 'home':

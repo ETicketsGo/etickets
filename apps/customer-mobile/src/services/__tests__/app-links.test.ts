@@ -48,9 +48,9 @@ describe('Android App Links claim', () => {
     }
   });
 
-  it('claims exactly the event and film pages', () => {
-    expect(data.map((d) => d.pathPrefix)).toEqual(['/events/', '/movies/']);
-    expect(prefixes).toEqual(['/events/', '/movies/']);
+  it('claims exactly the event, film and share pages', () => {
+    expect(data.map((d) => d.pathPrefix)).toEqual(['/events/', '/movies/', '/share/']);
+    expect(prefixes).toEqual(['/events/', '/movies/', '/share/']);
   });
 
   it('opens every claimed page on its own screen, never on the Home fallback', () => {
@@ -61,6 +61,12 @@ describe('Android App Links claim', () => {
     expect(resolveDeepLink(`https://${HOST}/movies/some-film`, HOST)).toMatchObject({
       status: 'ok',
       target: { kind: 'movie', slug: 'some-film' },
+    });
+    const token = 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFi';
+    expect(resolveDeepLink(`https://${HOST}/share/${token}`, HOST)).toMatchObject({
+      status: 'ok',
+      target: { kind: 'share', token },
+      requiresAuth: false,
     });
   });
 

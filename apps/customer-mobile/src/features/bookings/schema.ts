@@ -160,6 +160,12 @@ export const ticketSchema = z.object({
   attendeeName: z.string().nullable(),
   ownedByViewer: z.boolean(),
   assignedToViewer: z.boolean(),
+  /**
+   * The ticket has been transferred to someone else (an accepted transfer link). The giver still
+   * sees it, as "Transferred", and the API withholds its code from them. Optional: an older API
+   * did not send it.
+   */
+  transferred: z.boolean().nullish(),
 });
 
 export type Booking = z.infer<typeof bookingSchema>;

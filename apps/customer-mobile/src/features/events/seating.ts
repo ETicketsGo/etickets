@@ -1,21 +1,39 @@
-import type { EventDetail, EventSession } from './schema';
+import type { EventDetail, EventSession, TicketType } from './schema';
 
 /**
- * What the app says when a show needs a seat map it cannot draw.
+ * What the app says when a seated show is asked for by quantity, in the website's words.
  *
- * The app picks seats only on a cinema's grid. A seated theatre, arena or stadium show is
- * chosen on the website's venue map, and asking the API to book "two tickets" for it is
- * refused at the last step — after the buyer has typed their details and committed to a
- * price. Saying so plainly, before anything is held, is the honest version of that refusal.
+ * A seat on a seated show is chosen on its map (a cinema grid, or a block of a theatre, arena or
+ * stadium). Asking the API for "two tickets" without naming the seats is refused at the last
+ * step, after the buyer has typed their details; saying so before anything is held is the
+ * honest version of that refusal.
  */
-export const SEAT_SELECTION_ON_WEBSITE =
-  'Seat selection for this show is available on the website.';
+export const SELECT_A_SEAT_FOR_EACH_TICKET = 'Please select a seat for each ticket.';
 
 export class SeatSelectionUnavailableError extends Error {
   constructor() {
-    super(SEAT_SELECTION_ON_WEBSITE);
+    super(SELECT_A_SEAT_FOR_EACH_TICKET);
     this.name = 'SeatSelectionUnavailableError';
   }
+}
+
+/** A standing zone of a seated show: bought by quantity, never on the seat map. */
+export function isZoneTicket(t: Pick<TicketType, 'inventoryKind'>): boolean {
+  return t.inventoryKind === 'ZONE';
+}
+
+/**
+ * A seated session's ticket types, split as the website's event page splits them: the seat
+ * categories (listed with their prices, chosen on the map) and the standing zones (chosen by
+ * quantity on the event page).
+ */
+export function splitSeatedTicketTypes<T extends Pick<TicketType, 'inventoryKind'>>(
+  types: readonly T[],
+): { seats: T[]; zones: T[] } {
+  return {
+    seats: types.filter((t) => !isZoneTicket(t)),
+    zones: types.filter(isZoneTicket),
+  };
 }
 
 /**
@@ -33,16 +51,25 @@ export function requiresSeatSelection(
 }
 
 /**
- * True when a booking would ask for tickets to a seated session without naming the seats.
+ * True when a booking would ask for seats on a seated session without naming them.
  *
  * Only an explicit `seatBased: true` blocks: an unknown answer lets the request through and
- * the API remains the authority, rather than the app refusing a sale it cannot be sure of.
+ * the API remains the authority, rather than the app refusing a sale it cannot be sure of. A
+ * standing-zone line has no seats by design (the website sends it by quantity), so it passes.
  */
 export function isQuantityOnlyForSeatedSession(
-  session: Pick<EventSession, 'seatBased'> | undefined,
-  items: readonly { seatIds?: string[] }[],
+  session:
+    | (Pick<EventSession, 'seatBased'> & {
+        ticketTypes?: readonly Pick<TicketType, 'id' | 'inventoryKind'>[];
+      })
+    | undefined,
+  items: readonly { ticketTypeId?: string; seatIds?: string[] }[],
 ): boolean {
-  return session?.seatBased === true && items.some((item) => !item.seatIds?.length);
+  if (session?.seatBased !== true) return false;
+  const zones = new Set((session.ticketTypes ?? []).filter(isZoneTicket).map((t) => t.id));
+  return items.some(
+    (item) => !item.seatIds?.length && !(item.ticketTypeId && zones.has(item.ticketTypeId)),
+  );
 }
 
 /** The session with this id, from whichever loaded event carries it. */

@@ -3,7 +3,8 @@ import { Platform, ScrollView, View } from 'react-native';
 import { Chip, ListRow, Text } from '@/ui';
 import { categoryPriceLabel } from './seat-legend';
 import { SEAT_STATE_LABEL } from './seat-colors';
-import { isSelectable, seatName, seatVisualState, type Seat, type SeatMap } from './schema';
+import { seatVisualState, type Seat, type SeatMap, type SeatRow, type SeatSection } from './schema';
+import { isGap, seatDisplayName, seatPickable, wholeUnitName } from './selection';
 
 /**
  * The seat map as a list, row by row.
@@ -25,7 +26,7 @@ export function SeatListView({
 }: {
   map: SeatMap;
   selectedSeatIds: string[];
-  onToggleSeat: (seat: Seat, rowLabel: string) => void;
+  onToggleSeat: (seat: Seat, row: SeatRow, section: SeatSection) => void;
   currency: string;
 }) {
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
@@ -39,13 +40,18 @@ export function SeatListView({
     () =>
       map.sections.flatMap((section) =>
         section.rows.map((row) => {
+          const real = row.seats.filter((s) => !isGap(s));
           const seats = onlyAvailable
-            ? row.seats.filter((s) => isSelectable(s, categoryById.get(s.categoryId)))
-            : row.seats;
-          return { sectionName: section.name, label: row.label, seats };
+            ? real.filter(
+                (s) =>
+                  selected.has(s.id) ||
+                  seatPickable(s, row, section.soldWhole, categoryById.get(s.categoryId)),
+              )
+            : real;
+          return { section, row, sectionName: section.name, label: row.label, seats };
         }),
       ),
-    [map.sections, onlyAvailable, categoryById],
+    [map.sections, onlyAvailable, categoryById, selected],
   );
 
   const visibleRows = rows.filter((r) => r.seats.length > 0);
@@ -73,7 +79,9 @@ export function SeatListView({
           {visibleRows.map((row) => (
             <View key={`${row.sectionName}-${row.label}`} className="mb-3 gap-1">
               <Text variant="footnote" tone="muted" accessibilityRole="header">
-                Row {row.label}
+                {row.section.soldWhole
+                  ? `${wholeUnitName(row.section.arrangement, row.label)}, sold together`
+                  : `Row ${row.label}`}
                 {map.sections.length > 1 ? ` - ${row.sectionName}` : ''} - {row.seats.length}{' '}
                 {row.seats.length === 1 ? 'seat' : 'seats'}
               </Text>
@@ -81,16 +89,19 @@ export function SeatListView({
                 {row.seats.map((seat) => {
                   const category = categoryById.get(seat.categoryId);
                   const isSelected = selected.has(seat.id);
-                  const state = seatVisualState(seat, category, isSelected);
-                  const selectable = isSelectable(seat, category);
-                  const name = seatName(row.label, seat);
+                  const selectable = seatPickable(seat, row.row, row.section.soldWhole, category);
+                  const state =
+                    isSelected || selectable || seat.status !== 'AVAILABLE'
+                      ? seatVisualState(seat, category, isSelected)
+                      : 'unavailable';
+                  const name = seatDisplayName(row.section, row.row, seat);
 
                   return (
                     <ListRow
                       key={seat.id}
                       label={`Seat ${name}`}
                       value={
-                        selectable
+                        selectable || isSelected
                           ? `${category?.name ?? ''} - ${categoryPriceLabel(category?.priceMinor ?? 0, currency, map)}${
                               isSelected ? ', selected' : ''
                             }`
@@ -100,9 +111,13 @@ export function SeatListView({
                       // Only selectable seats get a press handler; the rest are read-only
                       // rows, which is what makes them announce as text rather than as
                       // buttons that do nothing.
-                      onPress={selectable ? () => onToggleSeat(seat, row.label) : undefined}
+                      onPress={
+                        selectable || isSelected
+                          ? () => onToggleSeat(seat, row.row, row.section)
+                          : undefined
+                      }
                       accessibilityHint={
-                        selectable
+                        selectable || isSelected
                           ? isSelected
                             ? 'Double tap to deselect this seat'
                             : 'Double tap to select this seat'

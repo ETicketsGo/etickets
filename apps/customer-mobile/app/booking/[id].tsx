@@ -17,8 +17,16 @@ import {
   bookingStatusLabel,
   bookingTone,
   ticketCount,
-  ticketState,
 } from '@/features/bookings/schema';
+import {
+  isTransferable,
+  mayShowCode,
+  passState,
+  TRANSFER_COPY,
+} from '@/features/bookings/transfer';
+import { TransferSheet } from '@/features/bookings/transfer-sheet';
+import { isUnreachable } from '@/services/errors';
+import { useNow } from '@/hooks/use-now';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { TicketQr } from '@/features/bookings/ticket-qr';
 import { GoogleWalletButton } from '@/features/bookings/google-wallet-button';
@@ -78,6 +86,17 @@ export default function BookingScreen() {
   // The booking itself cannot be read, but tickets saved on this device can still be
   // shown. Someone at a venue with no signal needs the code, not an error.
   const offlineOnly = unreachable && bookingTickets.length > 0;
+  /*
+    Tickets transferred TO this person: the booking is somebody else's, so the server will not
+    show it, but the tickets are theirs and in their wallet. Shown on their own, without the
+    "saved on this phone" notice, because they were just read from the server.
+  */
+  const heldOnly =
+    offlineOnly &&
+    online &&
+    !tickets.fromCache &&
+    bookingQuery.isError &&
+    !isUnreachable(bookingQuery.error);
   const loading = (bookingQuery.isPending && !paused) || tickets.loading;
 
   const refresh = () => {
@@ -100,7 +119,9 @@ export default function BookingScreen() {
         <LoadingState label="Loading your booking..." />
       ) : offlineOnly ? (
         <ScrollView contentContainerClassName="gap-5 px-4 pb-10 pt-2">
-          <OfflineTicketNotice syncedAt={tickets.syncedAt} stale={tickets.stale} />
+          {heldOnly ? null : (
+            <OfflineTicketNotice syncedAt={tickets.syncedAt} stale={tickets.stale} />
+          )}
           {bookingTickets.map((t) => (
             <TicketPass key={t.id} ticket={t} />
           ))}
@@ -226,7 +247,13 @@ export default function BookingScreen() {
  * the ticket's state. Only an ACTIVE ticket shows its code.
  */
 function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: string }) {
-  const state = ticketState(ticket.status);
+  const state = passState(ticket);
+  const showCode = mayShowCode(ticket);
+  const now = useNow(60_000);
+  const online = useOnline();
+  // The website's TRANSFER: only while this person holds it, it is active and the show is on.
+  const canTransfer = online && isTransferable(ticket, now);
+  const [transferOpen, setTransferOpen] = useState(false);
   // An online event has no place to print: its venue is the organizer's placeholder.
   const where = isOnlineOnly(ticket)
     ? ONLINE
@@ -263,20 +290,39 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
       </View>
 
       <View className="items-center px-5 pb-5">
-        {state.showCode ? (
+        {showCode ? (
           <TicketQr ticket={ticket} />
         ) : (
           <View className="w-full items-center rounded-control bg-stage-surface px-4 py-8">
             <Text variant="ui" tone="onStage2" className="text-center">
-              {state.label === 'Checked in'
-                ? 'This ticket has been used to enter.'
-                : 'This ticket cannot be used to enter.'}
+              {state.label === 'Transferred'
+                ? 'This ticket has been transferred. Only its current holder can show it at the door.'
+                : state.label === 'Checked in'
+                  ? 'This ticket has been used to enter.'
+                  : 'This ticket cannot be used to enter.'}
             </Text>
           </View>
         )}
-        {state.showCode && ticket.presentable !== false ? (
+        {showCode ? (
           <View className="mt-4 w-full">
             <GoogleWalletButton ticketId={ticket.id} active />
+          </View>
+        ) : null}
+        {canTransfer ? (
+          <View className="mt-3 w-full">
+            <Button
+              label={TRANSFER_COPY.button}
+              variant="secondary"
+              icon="swap-horizontal"
+              accessibilityHint="Creates a link that gives this ticket to someone else"
+              onPress={() => setTransferOpen(true)}
+            />
+            <TransferSheet
+              ticketId={ticket.id}
+              eventTitle={ticket.event.title}
+              visible={transferOpen}
+              onClose={() => setTransferOpen(false)}
+            />
           </View>
         ) : null}
       </View>
