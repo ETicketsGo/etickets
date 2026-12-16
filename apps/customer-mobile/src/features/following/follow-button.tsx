@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,13 @@ import {
  * Pressing "Following" asks before it unfollows (the website opens a dialog with an explicit
  * "Unfollow" there). Following never turns on email.
  */
+/**
+ * Sign-in opens as a modal over this screen and closes back to it, so the person lands on the
+ * event again. Like the website's `?follow=<id>`, the follow they asked for is then finished
+ * once. Held here because the sign-in screen is not this component.
+ */
+let pendingFollowId: string | null = null;
+
 export function FollowButton({
   organizationId,
   organizationName,
@@ -60,10 +68,21 @@ export function FollowButton({
     onSettled: () => void qc.invalidateQueries({ queryKey: followingKeys.list }),
   });
 
+  const completed = useRef(false);
+  useEffect(() => {
+    if (!isAuthenticated || completed.current || pendingFollowId !== organizationId) return;
+    if (status.isPending || toggle.isPending) return;
+    completed.current = true;
+    pendingFollowId = null;
+    if (!status.data?.following) toggle.mutate(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, status.isPending, status.data]);
+
   const onPress = () => {
     if (!isAuthenticated) {
+      pendingFollowId = organizationId;
       Alert.alert('Sign in to follow', 'The organizers you follow are part of your account.', [
-        { text: 'Not now', style: 'cancel' },
+        { text: 'Not now', style: 'cancel', onPress: () => (pendingFollowId = null) },
         { text: 'Sign in', onPress: () => router.push('/(auth)/login') },
       ]);
       return;

@@ -20,7 +20,9 @@ import {
   toE164,
 } from '@/features/auth/phone-number';
 import {
+  PROFILE_REFRESH_KEYS,
   RESIDENCE_OPTIONS,
+  confirmEmailCode,
   attachPhone,
   canSendPhoneCode,
   fetchMyProfile,
@@ -32,7 +34,6 @@ import {
   residenceChanged,
   saveFullName,
   saveResidence,
-  verifyEmailCode,
 } from '@/features/account/profile';
 import { Button, Card, Chip, Field, Text, haptics } from '@/ui';
 
@@ -88,8 +89,7 @@ function ProfileForm() {
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMyProfile });
   const refreshed = () => {
-    void qc.invalidateQueries({ queryKey: ['me'] });
-    void qc.invalidateQueries({ queryKey: ['notification-preferences'] });
+    for (const queryKey of PROFILE_REFRESH_KEYS) void qc.invalidateQueries({ queryKey });
   };
 
   if (me.isPending) return <LoadingState label="Loading your profile..." />;
@@ -488,14 +488,19 @@ function EmailPanel({ onSaved }: { onSaved: () => void }) {
             loading={loading}
             disabled={loading || !isCompleteCode(code)}
             onPress={() =>
-              void run(async () => {
-                const { email: saved } = await verifyEmailCode(sentTo, code);
-                // The token still names the account as it was; a rotation carries the new address.
-                await renewSession();
-                await useAuthStore.getState().hydrate();
-                setDone(saved);
-                onSaved();
-              })
+              void run(() =>
+                confirmEmailCode(sentTo, code, {
+                  onDone: (saved) => {
+                    setDone(saved);
+                    onSaved();
+                  },
+                  afterSaved: async () => {
+                    // The token still names the account as it was; a rotation carries the new address.
+                    await renewSession();
+                    await useAuthStore.getState().hydrate();
+                  },
+                }),
+              )
             }
           />
           <Button

@@ -7,13 +7,13 @@ import { TopBar } from '@/components/top-bar';
 import { AuthGate } from '@/components/auth-gate';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
-import { Button, Card, Text, Toggle } from '@/ui';
+import { Button, Card, Text } from '@/ui';
+import { FollowPreferencesPanel } from '@/features/following/follow-preferences';
 import { palette } from '@/theme';
 import {
   fetchFollowing,
   followedSince,
   followingKeys,
-  setFollowPreferences,
   unfollowOrganizer,
   type FollowedOrganizer,
 } from '@/features/following/following';
@@ -92,39 +92,6 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
     },
     onError: () => setError('We could not save that. Please try again.'),
   });
-  const savePref = useMutation({
-    mutationFn: (body: Parameters<typeof setFollowPreferences>[1]) =>
-      setFollowPreferences(org.id, body),
-    onSuccess: () => {
-      setError(null);
-      void qc.invalidateQueries({ queryKey: followingKeys.list });
-    },
-    onError: () => setError('We could not save that. Please try again.'),
-  });
-  const prefs = item.preferences;
-  const rows: {
-    key: 'newEvents' | 'emailUpdates' | 'earlyAccess' | 'offers';
-    label: string;
-    hint: string;
-  }[] = [
-    {
-      key: 'newEvents',
-      label: 'New events in my account',
-      hint: 'Shown in your account only. No email.',
-    },
-    {
-      key: 'emailUpdates',
-      label: 'Email me about new events',
-      hint: 'This organizer may email you when they add an event.',
-    },
-    {
-      key: 'earlyAccess',
-      label: 'Early access by email',
-      hint: 'Presales and early tickets from this organizer.',
-    },
-    { key: 'offers', label: 'Offers by email', hint: 'Discounts and offers from this organizer.' },
-  ];
-
   return (
     <Card className="gap-3">
       <View className="flex-row items-center gap-3">
@@ -172,30 +139,7 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
           onPress={() => unfollow.mutate()}
         />
       </View>
-      {open ? (
-        <View className="gap-3 border-t border-border pt-3">
-          {rows.map((r) => (
-            <View key={r.key} className="flex-row items-center justify-between gap-4">
-              <View className="flex-1">
-                <Text variant="ui">{r.label}</Text>
-                <Text variant="meta" tone="secondary">
-                  {r.hint}
-                </Text>
-              </View>
-              <Toggle
-                value={prefs[r.key]}
-                disabled={savePref.isPending}
-                accessibilityLabel={r.label}
-                onValueChange={(v) => savePref.mutate({ [r.key]: v })}
-              />
-            </View>
-          ))}
-          <Text variant="meta" tone="muted">
-            Following does not turn on email. Email starts only if you turn it on here. You can stop
-            it at any time.
-          </Text>
-        </View>
-      ) : null}
+      {open ? <FollowPreferencesPanel organizationId={org.id} initial={item.preferences} /> : null}
       {error ? (
         <Text variant="footnote" tone="danger" accessibilityRole="alert">
           {error}

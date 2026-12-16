@@ -44,3 +44,46 @@ describe("profile rules (the website's)", () => {
     expect(isSmsBlocked(['IN'], null)).toBe(false);
   });
 });
+
+import { PROFILE_REFRESH_KEYS, confirmEmailCode } from '../profile';
+
+describe('after a profile change', () => {
+  it("refreshes the SMS consent too, so the switch never shows the old number's answer", () => {
+    expect(PROFILE_REFRESH_KEYS).toContainEqual(['marketing-consent']);
+    expect(PROFILE_REFRESH_KEYS).toContainEqual(['me']);
+    expect(PROFILE_REFRESH_KEYS).toContainEqual(['notification-preferences']);
+  });
+});
+
+describe('confirming an email', () => {
+  it('reports done first, and a failed renewal does not undo a saved address', async () => {
+    const order: string[] = [];
+    await expect(
+      confirmEmailCode('a@b.test', '123456', {
+        verify: async () => ({ email: 'a@b.test' }),
+        onDone: (e) => order.push(`done:${e}`),
+        afterSaved: async () => {
+          order.push('renew');
+          throw new Error('offline');
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(order).toEqual(['done:a@b.test', 'renew']);
+  });
+
+  it('does not report done when the code is refused', async () => {
+    const onDone = jest.fn();
+    const afterSaved = jest.fn();
+    await expect(
+      confirmEmailCode('a@b.test', '000000', {
+        verify: async () => {
+          throw new Error('bad code');
+        },
+        onDone,
+        afterSaved,
+      }),
+    ).rejects.toThrow('bad code');
+    expect(onDone).not.toHaveBeenCalled();
+    expect(afterSaved).not.toHaveBeenCalled();
+  });
+});

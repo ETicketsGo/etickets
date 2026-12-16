@@ -86,3 +86,33 @@ export const requestEmailCode = (email: string) =>
 
 export const verifyEmailCode = (email: string, code: string) =>
   apiClient.post<{ email: string }>('/auth/email/verify', { email, code }).then((r) => r.data);
+
+/** Query keys to refresh after any profile change. A new number changes who the SMS switch is for. */
+export const PROFILE_REFRESH_KEYS = [
+  ['me'],
+  ['notification-preferences'],
+  ['marketing-consent'],
+] as const;
+
+/**
+ * Confirm the emailed code. Once the server has accepted it the address IS saved, so "done" is
+ * reported first; renewing the session (the token still names the old account) and refreshing
+ * the user are best effort, as on the website, and never turn a saved email into an error.
+ */
+export async function confirmEmailCode(
+  email: string,
+  code: string,
+  deps: {
+    verify?: typeof verifyEmailCode;
+    onDone: (savedEmail: string) => void;
+    afterSaved: () => Promise<unknown>;
+  },
+): Promise<void> {
+  const { email: saved } = await (deps.verify ?? verifyEmailCode)(email, code);
+  deps.onDone(saved);
+  try {
+    await deps.afterSaved();
+  } catch {
+    /* the address is saved; the next renewal picks it up */
+  }
+}
