@@ -60,7 +60,7 @@ const EXCEPTIONS: Record<string, { allow: Counts; reason: string }> = {
       'The ETicketsGo wordmark is drawn to fixed geometry: its four lockup sizes, face, weight and letter spacing (-0.035em, the label at 0.16em) are part of the mark, like the gold dot, not a text setting. Its workspace label never renders under 12px (max(0.75rem, 0.5em)).',
   },
   'packages/web-kit/src/venue-map.tsx': {
-    allow: { size: 3 },
+    allow: { size: 1 },
     reason:
       'Labels inside an SVG venue drawing are in the units of the drawing and scale with it (viewBox), so a rem size would be wrong; each section is also a labelled control and listed beside the map.',
   },
