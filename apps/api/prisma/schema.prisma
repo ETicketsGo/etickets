@@ -524,6 +524,10 @@ enum NotificationType {
   /// plain text in the branded layout, behind ADMIN_DIRECT_EMAIL_ENABLED. See
   /// retention/admin-message.service.ts.
   ADMIN_MESSAGE
+  /// Yesterday's sales for one organization, once a day to each owner and manager who has not
+  /// turned it off. Email + inbox, behind ORGANIZER_DAILY_SALES_SUMMARY_ENABLED. See
+  /// reports/organizer-sales-summary.service.ts.
+  ORGANIZER_DAILY_SALES_SUMMARY
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).

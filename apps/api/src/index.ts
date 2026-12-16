@@ -15,6 +15,7 @@ export { ShowCancellationFanoutService } from './notifications/producers/show-ca
 export { CancellationRefundsService } from './refunds/cancellation-refunds.service';
 export { ShowReminderService } from './notifications/producers/show-reminder.service';
 export { FeedbackRequestService } from './retention/feedback-request.service';
+export { OrganizerSalesSummaryService } from './reports/organizer-sales-summary.service';
 export { AuthService } from './auth/auth.service';
 export { AuthRecordRetentionService } from './auth/auth-record-retention.service';
 export { ReceiptRetentionService } from './notifications/delivery/receipt-retention.service';

@@ -10,6 +10,7 @@ import {
   lifecycleActor,
   lifecycleSchedule,
   moneyValue,
+  salesSummaryLines,
   transferFailureReason,
   whenValue,
 } from './notification-template.service';
@@ -502,6 +503,16 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       rowsOf(row(l, 'version', text(p, 'version'))),
     );
   },
+
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: (l, p) =>
+    panel(
+      [
+        t(l, 'emails.leads.ORGANIZER_DAILY_SALES_SUMMARY', {
+          day: dateValue(l, text(p, 'day')),
+        }),
+      ],
+      salesSummaryLines(l, p).map((line) => ({ label: line.eventTitle, value: line.detail })),
+    ),
 
   [NotificationType.PAYOUT_READY]: (l, p) => {
     const count = Number(text(p, 'bookingCount')) || 0;

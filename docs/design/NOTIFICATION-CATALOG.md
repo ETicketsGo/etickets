@@ -61,6 +61,7 @@ and an address at every send with an email leg (`catalog/notification-catalog.sp
 | EVENT_RESUMED_BY_ADMIN | Your sales are open again. | An admin resumes sales. | The organization owners. | owner user.email | email, inbox | eventTitle | high | business | live | yes |
 | EVENT_CANCELLED_BY_ADMIN | The platform cancelled your event or one of its dates: who pays the processing fee, and why. | An admin cancels an event, or a date of an event it already cancelled. | The organization owners. | owner user.email | email, inbox | eventTitle, reason, costBearer | critical | business | live | yes |
 | BILLING_PAYMENT_FAILED | Your plan payment failed; the deadline to fix it. | Subscription dunning stage. | The organization owners. | owner user.email | email, inbox | stage, link | high | financial | live | yes |
+| ORGANIZER_DAILY_SALES_SUMMARY | Yesterday's sales for the organization: tickets sold, gross and refunds per event. | Once a morning (the organization's time zone), only after a day with a sale or a refund. | The organization's owners and managers, unless they turned it off in notification preferences. | member user.email | email, inbox | organizationId, day, lines | low | financial | live | yes |
 
 ## Staff (back office)
 

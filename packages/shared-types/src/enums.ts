@@ -486,6 +486,12 @@ export const NotificationType = {
    * rate limited and audited. Never bulk, never marketing.
    */
   ADMIN_MESSAGE: 'ADMIN_MESSAGE',
+  /**
+   * Yesterday's sales for one organization: tickets sold, gross and refunds per event. Email and
+   * the console inbox, never push or SMS, one per organization per day to each owner and manager
+   * who has not turned it off. Behind ORGANIZER_DAILY_SALES_SUMMARY_ENABLED.
+   */
+  ORGANIZER_DAILY_SALES_SUMMARY: 'ORGANIZER_DAILY_SALES_SUMMARY',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

@@ -247,6 +247,48 @@ export function dateValue(locale: Locale, raw: string): string {
   });
 }
 
+/** One event's line of an organizer's daily sales summary, ready to print. */
+export interface SalesSummaryLine {
+  eventTitle: string;
+  /** "3 tickets sold, sales $120.00, refunds $20.00" in the reader's language and currency. */
+  detail: string;
+}
+
+/**
+ * The per-event lines of ORGANIZER_DAILY_SALES_SUMMARY. The payload carries minor units and a
+ * currency per line (an organization can sell in more than one), formatted here with the one
+ * shared money formatter. Anything malformed is skipped rather than printed.
+ */
+export function salesSummaryLines(locale: Locale, p: Payload): SalesSummaryLine[] {
+  const raw = Array.isArray(p.lines) ? p.lines : [];
+  const out: SalesSummaryLine[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const l = entry as Payload;
+    const tickets = Number(l.tickets) || 0;
+    const refunds = Number(l.refundsMinor) || 0;
+    const values = {
+      tickets:
+        tickets === 1
+          ? t(locale, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.oneTicket')
+          : t(locale, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.manyTickets', { count: tickets }),
+      sales: moneyValue(locale, l, 'grossMinor'),
+      refunds: moneyValue(locale, l, 'refundsMinor'),
+    };
+    out.push({
+      eventTitle: str(l, 'eventTitle', t(locale, 'emails.fragments.yourEvent')),
+      detail: t(
+        locale,
+        refunds > 0
+          ? 'emails.ORGANIZER_DAILY_SALES_SUMMARY.lineWithRefunds'
+          : 'emails.ORGANIZER_DAILY_SALES_SUMMARY.line',
+        values,
+      ),
+    });
+  }
+  return out;
+}
+
 /** A fragment, or nothing at all when the payload has no value for it. */
 function optional(locale: Locale, key: string, values: Record<string, unknown>): string {
   const only = Object.values(values)[0];
@@ -1129,6 +1171,30 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     subject: str(p, 'subject', t(l, 'emails.ADMIN_MESSAGE.subject')),
     body: str(p, 'body', t(l, 'emails.ADMIN_MESSAGE.body')),
   }),
+
+  /*
+    Yesterday's sales. The subject names the day (the organization's own calendar day, sent as
+    YYYY-MM-DD); the sentence lists each event so the in-app inbox is complete without the email's
+    table.
+  */
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: (l, p) => {
+    const day = dateValue(l, str(p, 'day'));
+    const lines = salesSummaryLines(l, p)
+      .map((line) => `${line.eventTitle}: ${line.detail}`)
+      .join('; ');
+    return {
+      subject: t(l, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.subject', { day }),
+      body: t(l, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.body', {
+        day,
+        lines,
+        organization: str(
+          p,
+          'organizationName',
+          t(l, 'emails.ORGANIZER_DAILY_SALES_SUMMARY.yourOrganization'),
+        ),
+      }),
+    };
+  },
 
   [NotificationType.EVENT_REJECTED]: (l, p) => {
     const event = str(p, 'eventTitle', t(l, 'emails.fragments.yourEvent'));

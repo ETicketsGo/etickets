@@ -54,7 +54,8 @@ INSERT INTO park_types (t) VALUES
   ('EVENT_CANCELLED_BY_ADMIN'),
   ('EVENT_LIFECYCLE_CHANGED'),
   ('FEEDBACK_REQUEST'),
-  ('ADMIN_MESSAGE');
+  ('ADMIN_MESSAGE'),
+  ('ORGANIZER_DAILY_SALES_SUMMARY');
 
 INSERT INTO etg_rollback.parked_notification (id, type, row)
 SELECT n.id, n.type::text, to_jsonb(n)
