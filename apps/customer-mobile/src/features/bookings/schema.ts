@@ -89,11 +89,16 @@ export const bookingDetailSchema = bookingSchema.omit({ _count: true }).extend({
 /**
  * How many tickets a booking is for. Counted from what was ORDERED: an unpaid booking said
  * "Tickets 0" because tickets are issued only after payment (seen on QA, 2026-10-24). Add-ons
- * are not tickets. Falls back to the issued tickets when the order lines are not sent.
+ * are not tickets; a bundle's
+ * ticket lines are. Falls back to the issued tickets when the order lines are not sent.
  */
 export function ticketCount(booking: Pick<BookingDetail, 'items' | 'tickets'>): number {
   const ordered = (booking.items ?? [])
-    .filter((i) => (i.kind ?? 'TICKET') === 'TICKET')
+    // A bundle's tickets are stored as kind BUNDLE lines that carry a ticket type.
+    .filter((i) => {
+      const kind = i.kind ?? 'TICKET';
+      return kind === 'TICKET' || (kind === 'BUNDLE' && !!i.ticketType);
+    })
     .reduce((sum, i) => sum + i.quantity, 0);
   return ordered > 0 ? ordered : booking.tickets.length;
 }

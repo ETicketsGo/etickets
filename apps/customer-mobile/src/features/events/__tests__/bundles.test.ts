@@ -123,3 +123,12 @@ describe('cartIsFree', () => {
     expect(cartIsFree({ eventIsFree: false, hasExtras: false, quotedTotalMinor: 0 })).toBe(true);
   });
 });
+
+describe('pre-quote total with an extra that is not loaded', () => {
+  it('shows no number in any market rather than a figure below the charge', () => {
+    const t = { priceMinor: 2000, allInPriceMinor: 2200, quantity: 1 };
+    expect(preQuoteTotalMinor([t], 'all_in', null)).toBeNull();
+    expect(preQuoteTotalMinor([t], 'itemised', null)).toBeNull();
+    expect(preQuoteTotalMinor([], 'all_in', null)).toBeNull();
+  });
+});

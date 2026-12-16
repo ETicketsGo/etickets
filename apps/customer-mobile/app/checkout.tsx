@@ -307,9 +307,14 @@ Your tickets are still held for a few minutes. You can try again.`
       quantity: r.item.quantity,
     })),
     priceMode,
-    // Face price of the add-ons; in an all-in market any add-on makes this "no number" until quoted.
-    addOnRows.reduce((sum, r) => sum + (r.addOn?.priceMinor ?? 0) * r.line.quantity, 0) +
-      bundleRows.reduce((sum, r) => sum + (r.bundle?.priceFromMinor ?? 0) * r.line.quantity, 0),
+    // Face price of the add-ons and bundles; in an all-in market any extra makes this "no number"
+    // until quoted. A line not loaded (or no longer offered) is unknown, never counted as 0.
+    lineItems.length < items.length ||
+      addOnRows.some((r) => !r.addOn) ||
+      bundleRows.some((r) => !r.bundle)
+      ? null
+      : addOnRows.reduce((sum, r) => sum + (r.addOn?.priceMinor ?? 0) * r.line.quantity, 0) +
+          bundleRows.reduce((sum, r) => sum + (r.bundle?.priceFromMinor ?? 0) * r.line.quantity, 0),
   );
 
   const when = session ? formatEventWhen(session.startsAt, event?.timeZone ?? undefined) : null;

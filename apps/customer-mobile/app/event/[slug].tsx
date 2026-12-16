@@ -107,6 +107,13 @@ export default function EventDetailScreen() {
     return event.sessions.find((s) => s.id === sessionId) ?? event.sessions[0];
   }, [event, sessionId, ended]);
 
+  // Every ticket on this date is gone (not for seat-based dates): bundles are hidden, as on the website.
+  const dateSoldOut =
+    !!session &&
+    !session.seatBased &&
+    session.ticketTypes.length > 0 &&
+    session.ticketTypes.every((t) => t.available <= 0);
+
   const selected = useMemo(
     () =>
       (session?.ticketTypes ?? [])
@@ -531,7 +538,7 @@ export default function EventDetailScreen() {
                           ))}
                         </View>
                       ) : null}
-                      {bundles.length > 0 ? (
+                      {bundles.length > 0 && !dateSoldOut ? (
                         <View className="gap-1 pt-4">
                           <Eyebrow>Bundles & deals</Eyebrow>
                           {bundles.map((b, i) => (
