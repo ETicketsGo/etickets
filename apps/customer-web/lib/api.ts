@@ -146,10 +146,10 @@ export const api = {
   ) => wk.payments.razorpayVerify(bookingId, body),
   wallet: wk.tickets.wallet,
   getTicket: wk.tickets.get,
-  // Wallet-pass sandbox (Apple/Google) — projections of an existing valid ticket.
+  // Wallet passes (Apple/Google): projections of an existing valid ticket.
   walletProviders: wk.walletPasses.providers,
-  generateWalletPass: (ticketId: string, provider: 'apple' | 'google') =>
-    wk.walletPasses.generate(ticketId, provider),
+  googleWalletLink: wk.walletPasses.googleLink,
+  appleWalletPass: wk.walletPasses.applePass,
   // Attendee identity (ADR-031): assign / invite / transfer / claim.
   assignAttendee: (ticketId: string, body: AssignAttendeeBody) =>
     wk.attendees.assign(ticketId, body),

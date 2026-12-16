@@ -439,8 +439,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /venues/:id/spaces': 'NONE',
   'POST /venues/:id/spaces': 'NONE',
   // ── Wallet passes (the holder's) ──
-  'GET /wallet/providers': 'SELF',
-  'POST /wallet/passes': 'SELF',
+  'GET /wallet/tickets/:ticketId/apple': 'SELF',
+  'GET /wallet/tickets/:ticketId/google': 'SELF',
 };
 
 /**

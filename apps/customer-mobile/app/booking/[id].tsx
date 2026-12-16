@@ -21,6 +21,7 @@ import {
 } from '@/features/bookings/schema';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { TicketQr } from '@/features/bookings/ticket-qr';
+import { GoogleWalletButton } from '@/features/bookings/google-wallet-button';
 import { BookingManage } from '@/features/bookings/booking-manage';
 import { isOnlineOnly, ONLINE } from '@/features/events/event-place';
 
@@ -257,6 +258,11 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
             </Text>
           </View>
         )}
+        {state.showCode && ticket.presentable !== false ? (
+          <View className="mt-4 w-full">
+            <GoogleWalletButton ticketId={ticket.id} active />
+          </View>
+        ) : null}
       </View>
 
       {/* The perforation: two notches and a dashed rule, as a paper ticket has. */}

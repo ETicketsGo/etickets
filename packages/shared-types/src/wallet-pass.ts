@@ -29,6 +29,8 @@ export interface WalletPassProjection {
   serial: string;
   eventTitle: string;
   startsAt: string;
+  /** IANA zone the show starts in (the venue's clock); null falls back to UTC. */
+  timeZone: string | null;
   holderName: string | null;
   ticketType: string;
   seatLabel: string | null;
