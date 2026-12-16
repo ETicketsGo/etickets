@@ -18,16 +18,17 @@ dynamic pricing, multi-team workflows, data warehouses) are left out on purpose.
 
 Status (one per row):
 
-| Status         | Meaning                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| PROD verified  | Built, switched on, and a go-live record or release note shows it exercised in production.        |
-| QA verified    | Built and proven on QA (an end-to-end test or a QA record). May also be deployed to PROD, unused. |
-| Not configured | Built, but an outside account, credential or setting is missing, so it does nothing today.        |
-| Disabled       | Built and configurable, but deliberately switched off by a flag or an owner decision.             |
-| Partial        | Some of it is built; the "Gap" column says what is missing.                                       |
-| Unverified     | Code and unit tests exist, but there is no QA or PROD record of a person using it.                |
-| Missing        | Not built.                                                                                        |
-| N/A            | Not needed for this product or not yet relevant.                                                  |
+| Status                  | Meaning                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| PROD verified           | Built, switched on, and a go-live record or release note shows it exercised in production.        |
+| QA verified             | Built and proven on QA (an end-to-end test or a QA record). May also be deployed to PROD, unused. |
+| Not configured          | Built, but an outside account, credential or setting is missing, so it does nothing today.        |
+| Disabled                | Built and configurable, but deliberately switched off by a flag or an owner decision.             |
+| Partial                 | Some of it is built; the "Gap" column says what is missing.                                       |
+| Unverified              | Code and unit tests exist, but there is no QA or PROD record of a person using it.                |
+| Implemented, QA pending | Built and unit tested; nobody has seen it work on QA yet.                                         |
+| Missing                 | Not built.                                                                                        |
+| N/A                     | Not needed for this product or not yet relevant.                                                  |
 
 Priority (how much the feature matters, not how hard it is):
 
@@ -65,17 +66,18 @@ Evidence paths are relative to the repository root. "Tracker X" means the row `X
 
 Counts (rows in the matrix below):
 
-| Status         | Rows |
-| -------------- | ---- |
-| PROD verified  | 19   |
-| QA verified    | 75   |
-| Not configured | 7    |
-| Disabled       | 9    |
-| Partial        | 21   |
-| Unverified     | 9    |
-| Missing        | 14   |
-| N/A            | 2    |
-| **Total**      | 156  |
+| Status                  | Rows |
+| ----------------------- | ---- |
+| PROD verified           | 19   |
+| QA verified             | 75   |
+| Not configured          | 7    |
+| Disabled                | 9    |
+| Partial                 | 20   |
+| Implemented, QA pending | 1    |
+| Unverified              | 9    |
+| Missing                 | 14   |
+| N/A                     | 2    |
+| **Total**               | 156  |
 
 | Priority | Rows | Open |
 | -------- | ---- | ---- |

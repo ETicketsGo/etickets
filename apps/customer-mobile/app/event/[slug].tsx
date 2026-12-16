@@ -19,6 +19,7 @@ import {
 } from '@/services/locale';
 import { webUrl } from '@/services/legal';
 import { useEvent } from '@/features/events/api';
+import { SaveEventButton } from '@/features/saved/save-button';
 import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
 import { QuantityStepper } from '@/features/events/quantity-stepper';
 import { EventPicture } from '@/features/events/event-picture';
@@ -166,13 +167,16 @@ export default function EventDetailScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <TopBar
         right={
-          <IconButton
-            icon="share-outline"
-            accessibilityLabel="Share this event"
-            tone="outlined"
-            size={20}
-            onPress={() => void shareEvent(event)}
-          />
+          <View className="flex-row items-center gap-2">
+            <SaveEventButton eventId={event.id} />
+            <IconButton
+              icon="share-outline"
+              accessibilityLabel="Share this event"
+              tone="outlined"
+              size={20}
+              onPress={() => void shareEvent(event)}
+            />
+          </View>
         }
       />
       {!online ? <OfflineBanner /> : null}

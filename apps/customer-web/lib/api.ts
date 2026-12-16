@@ -245,6 +245,10 @@ export const api = {
     Following organizers. A follow grants NO email consent; the email switches are separate
     and write their own consent rows (see the API's engagement module).
   */
+  /* Saved events on the account (the heart). Guests keep theirs in the browser: see lib/saved.ts. */
+  savedEventsList: () => wk.savedEvents.list(),
+  saveEventToAccount: (eventId: string) => wk.savedEvents.save(eventId),
+  removeSavedEventFromAccount: (eventId: string) => wk.savedEvents.remove(eventId),
   followingList: (params?: { page?: number; pageSize?: number }) => wk.following.list(params),
   followStatus: (organizationId: string) => wk.following.status(organizationId),
   follow: (organizationId: string, source?: FollowSource) =>

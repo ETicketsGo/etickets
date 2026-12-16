@@ -1,12 +1,12 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { inCityScope, type CityPreference } from '@eticketsgo/web-kit';
 import { api } from '@/lib/api';
 import { getRecent, rememberRecentIds } from '@/lib/recent';
 import { recentEventsQuery } from '@/lib/storefront-queries';
-import { getSaved } from '@/lib/saved';
+import { useSavedIds } from '@/lib/use-saved';
 
 type LiveEvent = Awaited<ReturnType<typeof api.listEvents>>['data'][number];
 
@@ -29,18 +29,32 @@ type LiveEvent = Awaited<ReturnType<typeof api.listEvents>>['data'][number];
  *
  * Returned in the order the customer stored them, which the API has no reason to preserve.
  */
+/** The catalogue answers for at most this many ids at a time. */
+const IDS_PER_REQUEST = 50;
+
 function useLiveEventsById(ids: string[]) {
-  const query = useQuery({
-    ...recentEventsQuery(ids),
-    // With no ids there is nothing to ask for, and an empty `ids=` would come back as the
-    // whole catalogue — a rail of strangers under "Recently viewed".
-    enabled: ids.length > 0,
+  // Chunked: an account may save up to 200, the catalogue answers 50 ids per request.
+  const chunks = useMemo(() => {
+    const out: string[][] = [];
+    for (let i = 0; i < ids.length; i += IDS_PER_REQUEST)
+      out.push(ids.slice(i, i + IDS_PER_REQUEST));
+    return out;
+  }, [ids]);
+  const queries = useQueries({
+    // A chunk is never empty, so an empty `ids=` (which would come back as the whole
+    // catalogue — a rail of strangers under "Recently viewed") is never sent.
+    queries: chunks.map((chunk) => recentEventsQuery(chunk)),
   });
+  const loading = queries.some((q) => q.isLoading);
+  const dataKey = queries.map((q) => q.dataUpdatedAt).join(',');
   const events = useMemo(() => {
-    const byId = new Map((query.data?.data ?? []).map((e) => [e.id, e]));
+    const byId = new Map<string, LiveEvent>();
+    for (const q of queries) for (const e of q.data?.data ?? []) byId.set(e.id, e);
     return ids.map((id) => byId.get(id)).filter((e): e is LiveEvent => Boolean(e));
-  }, [query.data, ids]);
-  return { events, isLoading: query.isLoading && ids.length > 0 };
+    // `queries` is a new array every render; what matters is when any answer arrived.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataKey, ids]);
+  return { events, isLoading: loading && ids.length > 0 };
 }
 
 /**
@@ -80,6 +94,8 @@ export function useRecentlyViewed(
   return { events: scoped, isLoading };
 }
 
+const EMPTY: string[] = [];
+
 /**
  * The customer's saved events, current rather than as they were when the heart was pressed.
  *
@@ -89,19 +105,11 @@ export function useRecentlyViewed(
  * rather than looking like it lost something.
  */
 export function useSavedEvents() {
-  // null until storage has been read, so the page never flashes "no saved events" first.
-  const [ids, setIds] = useState<string[] | null>(null);
-  // All of them (the store keeps at most 50): a bookmark past the twelfth is still a bookmark.
-  useEffect(
-    () =>
-      setIds(
-        getSaved()
-          .map((e) => e.id)
-          .slice(0, 50),
-      ),
-    [],
-  );
-  const { events, isLoading } = useLiveEventsById(ids ?? []);
+  // null until the list has been read, so the page never flashes "no saved events" first.
+  // The account's list when signed in, this browser's otherwise (lib/saved.ts). All of it: a
+  // bookmark past the twelfth is still a bookmark.
+  const ids = useSavedIds();
+  const { events, isLoading } = useLiveEventsById(ids ?? EMPTY);
   const ready = ids !== null && !isLoading;
   return { events, ready, noLongerOnSale: ready ? ids.length - events.length : 0 };
 }

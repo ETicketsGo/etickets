@@ -98,6 +98,17 @@ export default function ProfileScreen() {
             </Section>
           ) : null}
 
+          <Section title="Saved">
+            {/* Saved events live on the account (the same list as the website), so a guest is
+                asked to sign in on the screen itself rather than the row being hidden. */}
+            <ListRow
+              label="Saved events"
+              icon="heart-outline"
+              accessibilityHint="Events you saved"
+              onPress={() => router.push('/account/saved')}
+            />
+          </Section>
+
           <Section title="Legal">
             {legalLinks().map((link, index) => (
               <View key={link.key}>

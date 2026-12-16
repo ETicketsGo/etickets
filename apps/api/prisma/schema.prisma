@@ -689,6 +689,8 @@ model User {
   communicationConsents      CommunicationConsent[]
   /// "How was it?" requests sent to this person (one per event). Deleted with the account.
   eventFeedbackRequests      EventFeedbackRequest[]
+  /// Events this person saved (the heart). Personal data: deleted with the account.
+  savedEvents                SavedEvent[]
   /// What this person, as an organizer, told us about ETicketsGo. Unlinked on deletion.
   platformFeedback           OrganizerPlatformFeedback[]
 
@@ -1841,6 +1843,7 @@ model Event {
   reviews          Review[]
   /// "How was it?" emails sent about this event, one per attendee account.
   feedbackRequests EventFeedbackRequest[]
+  savedBy          SavedEvent[]
   addOns           AddOn[]
   bundles          Bundle[]
   settlements      Settlement[]
@@ -6876,10 +6879,10 @@ model CommunicationConsent {
   locale         String?
   createdAt      DateTime @default(now())
 
-  @@index([subjectHash, purpose, organizationId, createdAt])
   /// One guest-checkout choice per booking and purpose. Rows with no booking are not affected
   /// (Postgres treats NULLs as distinct).
   @@unique([bookingId, purpose])
+  @@index([subjectHash, purpose, organizationId, createdAt])
   @@index([userId, purpose, organizationId, createdAt])
   @@index([organizationId, purpose, createdAt])
 }
@@ -7428,4 +7431,23 @@ model OrganizerPlatformFeedback {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+/// An event a signed-in person saved (the heart on the website and in the app).
+///
+/// Personal data: removed when the account is deleted (`AccountDeletionService`, because the user
+/// row is anonymised and never deleted, so the cascade alone would not fire) and when the event
+/// itself is deleted. One row per person and event, even under a race. At most 200 per person,
+/// enforced by `SavedEventsService`.
+model SavedEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId   String
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, eventId])
+  @@index([userId, createdAt])
+  @@index([eventId])
 }

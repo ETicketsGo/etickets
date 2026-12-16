@@ -32,7 +32,8 @@ import { api, tokenStore } from '@/lib/api';
 import { fetchTicketWithOffline } from '@/lib/offline/sync';
 import { useFormat } from '@/lib/format';
 import { eventZone } from '@/lib/event-when';
-import { isSaved, toggleSaved } from '@/lib/saved';
+import { toggleSaved } from '@/lib/saved';
+import { useIsSaved } from '@/lib/use-saved';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useMounted } from '@/lib/use-mounted';
@@ -110,7 +111,6 @@ export default function TicketDetailPage() {
   const router = useRouter();
   const toast = useToast();
   const [shared, setShared] = useState(false);
-  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (!tokenStore.access) router.push(`/login?next=/account/tickets/${ticketId}`);
@@ -132,14 +132,11 @@ export default function TicketDetailPage() {
     enabled: !!ticket,
   });
   const event = eventQ.data;
+  const saved = useIsSaved(event?.id);
 
   const countdown = useCountdown(ticket?.startsAt);
   // "OFFLINE" in the top bar only when this ticket is in the device's saved wallet.
   const storedOffline = useStoredOffline(ticket?.id, ticketQ.dataUpdatedAt);
-
-  useEffect(() => {
-    if (event) setSaved(isSaved(event.id));
-  }, [event]);
 
   const toggleSave = () => {
     if (!event) return;
@@ -160,7 +157,6 @@ export default function TicketDetailPage() {
       currency: event.sessions[0]?.ticketTypes[0]?.currency ?? 'INR',
       priceDisplayMode: event.priceDisplayMode ?? 'itemised',
     });
-    setSaved(nowSaved);
     toast.push(nowSaved ? td('savedToWishlist') : td('removedFromWishlist'), 'success');
   };
 
