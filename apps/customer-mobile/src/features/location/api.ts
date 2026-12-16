@@ -138,6 +138,17 @@ const COUNTRY_LABEL: Record<string, string> = {
   IN: 'India',
   US: 'United States',
   CA: 'Canada',
+  GB: 'United Kingdom',
+  AE: 'United Arab Emirates',
+  AU: 'Australia',
+  SG: 'Singapore',
+  NZ: 'New Zealand',
+  DE: 'Germany',
+  FR: 'France',
+  IE: 'Ireland',
+  MY: 'Malaysia',
+  SA: 'Saudi Arabia',
+  QA: 'Qatar',
 };
 
 /** A country code as people read it. */
@@ -204,7 +215,10 @@ function loadStoredCity(): void {
   AsyncStorage.getItem(STORAGE_KEY)
     .then((stored) => {
       const choice = parseStoredChoice(stored);
-      if (choice.kind !== 'auto') useCityStore.setState({ choice });
+      // A choice made while storage was still loading is newer than what was stored.
+      if (choice.kind !== 'auto' && useCityStore.getState().choice.kind === 'auto') {
+        useCityStore.setState({ choice });
+      }
     })
     .catch(() => {
       /* an unreadable preference is not worth a crash; fall back to detection */
@@ -270,6 +284,12 @@ export function useCityPreference(): CityPreference {
 
   const guess = resolved.data ?? null;
   const scope = scopeFor(choice, guess?.scopeCountry ?? null);
+  /*
+    With no choice yet the scope depends on the server's guess, so wait for it (or for it to
+    fail, which means everywhere). Otherwise a fresh install showed every country's events
+    and "All cities" for a moment, then switched to "India".
+  */
+  const settled = choice.kind !== 'auto' || !resolved.isPending;
   return {
     city: scope.city,
     choice,
@@ -282,6 +302,6 @@ export function useCityPreference(): CityPreference {
     setCity,
     setCountry,
     dismissSuggestion: () => useCityStore.setState({ dismissed: true }),
-    ready,
+    ready: ready && settled,
   };
 }

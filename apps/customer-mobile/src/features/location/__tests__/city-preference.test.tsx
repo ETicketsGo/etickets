@@ -302,3 +302,18 @@ describe('useCityPreference: a whole country', () => {
     expect(again.current.suggestion).toBeNull();
   });
 });
+
+describe('useCityPreference: timing', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetCityStoreForTests();
+  });
+
+  it('with no choice, is ready only once the detected country is known', async () => {
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    // Never "ready" with the everywhere scope while the guess was still on its way.
+    expect(result.current.scopeCountry).toBe('IN');
+    expect(result.current.label).toBe('India');
+  });
+});

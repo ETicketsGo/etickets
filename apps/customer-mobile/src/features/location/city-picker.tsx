@@ -165,7 +165,7 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
             </Text>
             {!searching && code(list) ? (
               <CityRow
-                label={`All of ${country}`}
+                label={`All of ${/^united /i.test(country) ? 'the ' : ''}${country}`}
                 icon="flag-outline"
                 trailing={eventCount(list.reduce((n, c) => n + c.eventCount, 0))}
                 selected={city === null && scopeCountry === code(list)}
