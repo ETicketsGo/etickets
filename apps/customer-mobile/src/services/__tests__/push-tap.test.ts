@@ -1,4 +1,4 @@
-import { pushTapUrl } from '../push-tap';
+import { pushBookingId, pushTapUrl } from '../push-tap';
 
 describe('pushTapUrl: where a tapped notification opens', () => {
   it('opens a booking (confirmation, reminder, reschedule, cancellation, refund)', () => {
@@ -27,5 +27,27 @@ describe('pushTapUrl: where a tapped notification opens', () => {
     [{ path: 'event/Not A Slug' }],
   ])('opens nothing for %j', (data) => {
     expect(pushTapUrl(data)).toBeNull();
+  });
+});
+
+describe('pushBookingId: which booking a push is about', () => {
+  it('reads the booking id the API sends', () => {
+    expect(pushBookingId({ type: 'REFUND_COMPLETED', bookingId: 'cmbooking12345' })).toBe(
+      'cmbooking12345',
+    );
+  });
+
+  it.each([
+    [null],
+    [undefined],
+    ['cmbooking12345'],
+    [{}],
+    [{ bookingId: 42 }],
+    [{ bookingId: '' }],
+    [{ bookingId: '../admin' }],
+    [{ bookingId: 'a b' }],
+    [{ type: 'FEEDBACK_REQUEST', eventSlug: 'boise-jazz-night' }],
+  ])('is about no booking for %j', (data) => {
+    expect(pushBookingId(data)).toBeNull();
   });
 });
