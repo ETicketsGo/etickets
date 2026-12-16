@@ -79,3 +79,19 @@ export function paymentErrorTitle(error: unknown): string {
     ? 'Still setting up your payment'
     : 'Something went wrong';
 }
+
+/** An event that is gone for good (removed, or not published). Retrying cannot help. */
+export function isEventUnavailable(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === 'NOT_FOUND' || code === 'EVENT_NOT_PUBLISHED';
+}
+
+/** Said when a back-office account signs in here: the password was right, but it signs in elsewhere. */
+export const BACK_OFFICE_SIGN_IN =
+  'This is a back-office account. It signs in at the admin console, with its authenticator code.';
+
+/** The message under the sign-in form for a failed sign-in. */
+export function loginErrorMessage(error: unknown): string {
+  if (errorCode(error) === 'MFA_REQUIRED') return BACK_OFFICE_SIGN_IN;
+  return messageForError(error);
+}

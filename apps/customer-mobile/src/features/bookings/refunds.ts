@@ -78,12 +78,16 @@ export function refundWindow(
     startsAt: string;
     refundsEnabled?: boolean | null;
     refundCutoffHours?: number | null;
+    /** False when no ticket in the booking is still active (all used, cancelled or sent on). */
+    hasActiveTicket?: boolean;
   },
   now: number,
 ): RefundWindow {
   const status = input.status.toUpperCase();
   if (status !== 'CONFIRMED' && status !== 'PARTIALLY_REFUNDED') return { kind: 'not-applicable' };
-  if (!input.refundsEnabled) return { kind: 'not-offered' };
+  if (input.hasActiveTicket === false) return { kind: 'not-applicable' };
+  // Offered unless the event says no, as on the web: a missing value is not a refusal.
+  if (input.refundsEnabled === false) return { kind: 'not-offered' };
   const cutoffMs = Math.max(0, input.refundCutoffHours ?? 0) * 3_600_000;
   const closesAt = new Date(new Date(input.startsAt).getTime() - cutoffMs);
   return now < closesAt.getTime()

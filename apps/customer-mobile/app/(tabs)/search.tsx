@@ -22,8 +22,16 @@ import { CityChip, CitySuggestionBar } from '@/features/location/city-picker';
  */
 export default function ExploreScreen() {
   const online = useOnline();
-  const params = useLocalSearchParams<{ category?: string }>();
-  const [term, setTerm] = useState('');
+  const params = useLocalSearchParams<{ category?: string; q?: string }>();
+  // A search link (etickets://search?q=...) opens with its term filled in.
+  const linkTerm = typeof params.q === 'string' ? params.q : '';
+  const [term, setTerm] = useState(linkTerm);
+  // The tab stays mounted, so a later link with a new term applies too (adjusted in render).
+  const [seenLinkTerm, setSeenLinkTerm] = useState(linkTerm);
+  if (linkTerm !== seenLinkTerm) {
+    setSeenLinkTerm(linkTerm);
+    if (linkTerm) setTerm(linkTerm);
+  }
   /*
     Home's chips open this tab with a category. The route's category applies until the
     customer picks another here; a later visit with a different one applies that instead.
