@@ -31,3 +31,26 @@ All transitive. Groups:
 2. Next.js patch upgrade in the same or the following PR (clears the postcss alerts).
 3. zod 4 migration after launch as its own PR.
 4. Keep Dependabot alerts on; review monthly in the launch tracker.
+
+## Result (routine dependency PR, chore/dependency-alerts-2026-12)
+
+Changes: lockfile refresh within ranges (vitest and @vitest/mocker 4.1.12, glob, minimatch 11.x, postcss
+8.5.35 at top level), root `overrides` for `fast-uri`, `fast-xml-parser`, `protobufjs`, `terser`,
+`postcss-selector-parser`, `glob@13`, `js-yaml@5`, and removal of the unused `uuid` + `@types/uuid`
+dependencies from `apps/api` (nothing imports them).
+
+Expected to close: `@vitest/mocker` (2), `fast-uri` (4), `fast-xml-parser` (2), `protobufjs` (2),
+`terser`, `postcss-selector-parser`, the postcss top-level copy (alerts fixed at 8.5.x), `glob` and
+`minimatch` copies that moved to fixed majors, the `apps/api` uuid manifest alert.
+
+Remain, and why:
+
+- `zod` (4): needs zod 4; deferred as documented above.
+- `postcss` 8.4.31 inside `next` 15.5.29: no 15.5.x release bundles a fixed postcss and Next 16 is a
+  major upgrade; waits for a Next patch or the Next 16 migration.
+- `decode-uri-component` (2): the only fixed versions (0.5.x) are ESM-only, while `query-string` 7
+  (under expo-router) loads it with `require`; an override could break the mobile bundle. Waits for
+  the Expo SDK upgrade.
+- `uuid` 9.0.1 under `gaxios` / `teeny-request`, `glob` 7.2.3 / 10.5.0, `minimatch` 3 / 9 / 10,
+  `js-yaml` 3.15: pinned by their parents (Google libraries, jest, rimraf) to older majors; no
+  safe override without breaking the parent. Dev/build tooling or Google client internals.
