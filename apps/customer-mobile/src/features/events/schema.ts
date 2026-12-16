@@ -27,6 +27,11 @@ export const ticketTypeSchema = z.object({
    */
   saleState: z.string().nullish(),
   salesStartAt: z.string().nullish(),
+  /**
+   * SEAT: sold by named seat on a seated session's map. ZONE: a standing zone of a seated
+   * session, sold by quantity like general admission. Optional: an older API did not send it.
+   */
+  inventoryKind: z.string().nullish(),
 });
 
 export const sessionSchema = z.object({

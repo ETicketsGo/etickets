@@ -21,6 +21,8 @@ export function initSentry() {
     // a name or an IP address (sendDefaultPii is off as well).
     sendDefaultPii: false,
     beforeSend: (event) => scrubMobileEvent(event),
+    // Performance events carry request paths in their names and spans.
+    beforeSendTransaction: (event) => scrubMobileEvent(event),
     beforeBreadcrumb: (crumb) => scrubMobileBreadcrumb(crumb),
   });
 }

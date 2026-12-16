@@ -1,10 +1,11 @@
 import { eventDetailSchema, type EventDetail } from '../schema';
 import {
-  SEAT_SELECTION_ON_WEBSITE,
+  SELECT_A_SEAT_FOR_EACH_TICKET,
   SeatSelectionUnavailableError,
   findSessionInEvents,
   isQuantityOnlyForSeatedSession,
   requiresSeatSelection,
+  splitSeatedTicketTypes,
 } from '../seating';
 
 function makeEvent(sessions: Record<string, unknown>[]): EventDetail {
@@ -66,6 +67,19 @@ describe('isQuantityOnlyForSeatedSession', () => {
     expect(isQuantityOnlyForSeatedSession({ seatBased: true }, [{ seatIds: ['a1'] }])).toBe(false);
   });
 
+  it('lets a standing-zone line of a seated session through by quantity, as the website sends it', () => {
+    const session = {
+      seatBased: true,
+      ticketTypes: [
+        { id: 'tt_stalls', inventoryKind: 'SEAT' },
+        { id: 'tt_pit', inventoryKind: 'ZONE' },
+      ],
+    };
+    expect(isQuantityOnlyForSeatedSession(session, [{ ticketTypeId: 'tt_pit' }])).toBe(false);
+    // A seat category asked for by quantity is still refused.
+    expect(isQuantityOnlyForSeatedSession(session, [{ ticketTypeId: 'tt_stalls' }])).toBe(true);
+  });
+
   it('never blocks general admission, or a session whose seating is unknown', () => {
     expect(isQuantityOnlyForSeatedSession({ seatBased: false }, [{}])).toBe(false);
     expect(isQuantityOnlyForSeatedSession({}, [{}])).toBe(false);
@@ -85,8 +99,20 @@ describe('findSessionInEvents', () => {
   });
 });
 
+describe('splitSeatedTicketTypes', () => {
+  it('splits seat categories from standing zones, keeping their order', () => {
+    const { seats, zones } = splitSeatedTicketTypes([
+      { id: 'a', inventoryKind: 'SEAT' },
+      { id: 'b', inventoryKind: 'ZONE' },
+      { id: 'c' },
+    ]);
+    expect(seats.map((t) => t.id)).toEqual(['a', 'c']);
+    expect(zones.map((t) => t.id)).toEqual(['b']);
+  });
+});
+
 describe('SeatSelectionUnavailableError', () => {
   it('carries the message the buyer is shown', () => {
-    expect(new SeatSelectionUnavailableError().message).toBe(SEAT_SELECTION_ON_WEBSITE);
+    expect(new SeatSelectionUnavailableError().message).toBe(SELECT_A_SEAT_FOR_EACH_TICKET);
   });
 });

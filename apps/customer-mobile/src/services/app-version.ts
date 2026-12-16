@@ -68,9 +68,15 @@ export function decideUpdate(
   if (!storeUrl) return NONE;
   const message = cfg.message?.trim() ? cfg.message.trim() : null;
 
-  if (cfg.mandatoryEnabled === true && cfg.minimumSupportedVersion) {
+  if (cfg.mandatoryEnabled === true && cfg.minimumSupportedVersion && cfg.latestVersion) {
     const vsMin = compareVersions(current, cfg.minimumSupportedVersion);
-    if (vsMin !== null && vsMin < 0) return { kind: 'blocked', storeUrl, message };
+    // Block only when the store really has a version that meets the minimum: `latestVersion` is
+    // the version confirmed live. Otherwise the update screen would send people to a store page
+    // with nothing to install, and they could not use the app at all.
+    const storeMeetsMin = compareVersions(cfg.latestVersion, cfg.minimumSupportedVersion);
+    if (vsMin !== null && vsMin < 0 && storeMeetsMin !== null && storeMeetsMin >= 0) {
+      return { kind: 'blocked', storeUrl, message };
+    }
   }
   if (cfg.latestVersion) {
     const vsLatest = compareVersions(current, cfg.latestVersion);

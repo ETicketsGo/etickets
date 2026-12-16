@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
@@ -64,5 +64,15 @@ export class AppVersionsController {
     @Body(new ZodValidationPipe(updateSchema)) body: UpdateBody,
   ) {
     return this.versions.update(user.id, platform, body);
+  }
+
+  @Delete(':platform')
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Reset a platform to "not configured" (no update prompts).' })
+  reset(
+    @CurrentUser() user: { id: string },
+    @Param('platform', new ZodValidationPipe(platformSchema)) platform: AppPlatform,
+  ) {
+    return this.versions.reset(user.id, platform);
   }
 }

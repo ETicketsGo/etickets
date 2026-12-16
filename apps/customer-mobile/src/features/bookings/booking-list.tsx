@@ -10,6 +10,8 @@ import { useBookings } from './api';
 import { useOfflineTickets } from './use-offline-tickets';
 import { OfflineWallet } from './offline-wallet';
 import { bookingStatusLabel, bookingTone, isLiveBooking, type Booking } from './schema';
+import { receivedGroups, showHasEnded, type ReceivedGroup } from './transfer';
+import type { CachedTicket } from '@/services/ticket-cache';
 
 type Filter = 'upcoming' | 'past';
 
@@ -125,6 +127,12 @@ export function BookingList() {
   }
 
   const shown = filter === 'upcoming' ? upcoming : past;
+  // Tickets given to this person from somebody else's booking (an accepted transfer).
+  const received = receivedGroups(
+    saved.tickets,
+    new Set((data?.pages ?? []).flatMap((p) => p.data.map((b) => b.id))),
+    !hasNextPage,
+  ).filter((g) => (filter === 'upcoming') !== showHasEnded(g.startsAt, now));
 
   return (
     <FlatList
@@ -152,42 +160,56 @@ export function BookingList() {
         ) : null
       }
       ListHeaderComponent={
-        <View className="flex-row gap-2 px-4 pb-4 pt-1">
-          <Chip
-            label={`Upcoming${upcoming.length ? ` (${upcoming.length})` : ''}`}
-            selected={filter === 'upcoming'}
-            onPress={() => setFilter('upcoming')}
-          />
-          <Chip
-            label={`Past${past.length ? ` (${past.length})` : ''}`}
-            selected={filter === 'past'}
-            onPress={() => setFilter('past')}
-          />
+        <View>
+          <View className="flex-row gap-2 px-4 pb-4 pt-1">
+            <Chip
+              label={`Upcoming${upcoming.length ? ` (${upcoming.length})` : ''}`}
+              selected={filter === 'upcoming'}
+              onPress={() => setFilter('upcoming')}
+            />
+            <Chip
+              label={`Past${past.length ? ` (${past.length})` : ''}`}
+              selected={filter === 'past'}
+              onPress={() => setFilter('past')}
+            />
+          </View>
+          {received.length > 0 ? (
+            <View className="pb-2">
+              <Text variant="eyebrow" tone="muted" className="px-4 pb-2">
+                Transferred to you
+              </Text>
+              {received.map((g) => (
+                <ReceivedCard key={g.bookingId} group={g} />
+              ))}
+            </View>
+          ) : null}
         </View>
       }
       ListEmptyComponent={
-        <View className="pt-14">
-          {filter === 'upcoming' ? (
-            <EmptyState
-              icon="ticket-outline"
-              title="No upcoming bookings"
-              message="When you book something, it'll show up here with your ticket."
-              action={
-                <Button
-                  label="Browse events"
-                  fullWidth={false}
-                  onPress={() => router.push('/(tabs)')}
-                />
-              }
-            />
-          ) : (
-            <EmptyState
-              icon="time-outline"
-              title="Nothing here yet"
-              message="Events you've already been to will appear here."
-            />
-          )}
-        </View>
+        received.length > 0 ? null : (
+          <View className="pt-14">
+            {filter === 'upcoming' ? (
+              <EmptyState
+                icon="ticket-outline"
+                title="No upcoming bookings"
+                message="When you book something, it'll show up here with your ticket."
+                action={
+                  <Button
+                    label="Browse events"
+                    fullWidth={false}
+                    onPress={() => router.push('/(tabs)')}
+                  />
+                }
+              />
+            ) : (
+              <EmptyState
+                icon="time-outline"
+                title="Nothing here yet"
+                message="Events you've already been to will appear here."
+              />
+            )}
+          </View>
+        )
       }
     />
   );
@@ -271,6 +293,35 @@ function BookingCard({ booking }: { booking: Booking }) {
           <Badge label={bookingStatusLabel(booking.status)} tone={tone} />
         </View>
       </View>
+    </Pressable>
+  );
+}
+
+/** Tickets somebody transferred to this person: their event, when, and how many. */
+function ReceivedCard({ group }: { group: ReceivedGroup<CachedTicket> }) {
+  const router = useRouter();
+  const tz = group.timezone ?? undefined;
+  const count = group.tickets.length;
+  const countLabel = `${count} ${count === 1 ? 'ticket' : 'tickets'}`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${group.title}. ${formatEventWhen(group.startsAt, tz)}. ${countLabel}. Transferred to you`}
+      accessibilityHint="Opens your tickets"
+      onPress={() => {
+        haptics.tap();
+        router.push({ pathname: '/booking/[id]', params: { id: group.bookingId } });
+      }}
+      className="mx-4 mb-3 gap-1 rounded-card border border-border bg-background-surface p-4 active:bg-sunken"
+    >
+      <Text variant="card" numberOfLines={2}>
+        {group.title}
+      </Text>
+      <Text variant="meta" tone="secondary" numberOfLines={1}>
+        {formatEventWhen(group.startsAt, tz)}
+        {' - '}
+        {countLabel}
+      </Text>
     </Pressable>
   );
 }

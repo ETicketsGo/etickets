@@ -1,45 +1,47 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getParsed } from '@/services/http';
-import { SeatSelectionUnavailableError } from '@/features/events/seating';
 import { seatSelectionDisplayTotal } from '@/features/pricing/price-display';
-import { seatMapResponseSchema, type Seat, type SeatMap } from './schema';
+import { seatMapResponseSchema, type Seat, type SeatMap, type SeatMapResponse } from './schema';
+import { bookingItemsFromSelection, rememberSeats } from './selection';
 
 export const cinemaKeys = {
   all: ['cinema'] as const,
-  seats: (sessionId: string) => [...cinemaKeys.all, 'seats', sessionId] as const,
+  seats: (sessionId: string, sectionId: string | null = null) =>
+    [...cinemaKeys.all, 'seats', sessionId, sectionId ?? ''] as const,
 };
 
 /**
- * The seat map for a session.
- *
- * `staleTime: 0` and a refetch on focus, because this is live inventory shared with
- * every other person looking at the same screening. A cached seat map is a picture of
- * who had booked what a minute ago, and a minute is long enough for the seat someone is
- * about to tap to have gone.
- *
- * A sectioned venue answers with an overview of blocks rather than seats. The app picks seats
- * only on a grid, so that is reported as SeatSelectionUnavailableError — which says where the
- * seats CAN be chosen — rather than as a contract failure, and it is not retried: asking again
- * returns the same overview.
+ * GET /public/shows/:sessionId/seats, optionally for one block (`?section=`), as the website
+ * reads it. A cinema or a small room answers with its seats; a SECTIONED venue answers with an
+ * overview of blocks when no block is named, and with that block's seats when one is.
  */
-export function useSeatMap(sessionId: string, enabled = true) {
-  return useQuery<SeatMap>({
-    queryKey: cinemaKeys.seats(sessionId),
-    queryFn: async () => {
-      const response = await getParsed(
-        `/public/shows/${encodeURIComponent(sessionId)}/seats`,
-        seatMapResponseSchema,
-      );
-      if (response.view === 'overview') throw new SeatSelectionUnavailableError();
-      return response;
-    },
-    // The app-wide default is two retries; kept for everything except the overview.
-    retry: (failureCount, error) =>
-      !(error instanceof SeatSelectionUnavailableError) && failureCount < 2,
+export function fetchSeatLayout(
+  sessionId: string,
+  sectionId: string | null,
+): Promise<SeatMapResponse> {
+  return getParsed(
+    `/public/shows/${encodeURIComponent(sessionId)}/seats`,
+    seatMapResponseSchema,
+    sectionId ? { section: sectionId } : undefined,
+  );
+}
+
+/**
+ * The seat layout for a session: the venue overview, or the seats of the block chosen.
+ *
+ * `staleTime: 0` and a refetch on focus, because this is live inventory shared with every
+ * other person looking at the same show. While the next block loads, the previous answer stays
+ * on screen (as on the website) rather than blanking the map.
+ */
+export function useSeatLayout(sessionId: string, sectionId: string | null, enabled = true) {
+  return useQuery<SeatMapResponse>({
+    queryKey: cinemaKeys.seats(sessionId, sectionId),
+    queryFn: () => fetchSeatLayout(sessionId, sectionId),
     enabled: enabled && Boolean(sessionId),
     staleTime: 0,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -94,34 +96,19 @@ export function findSeatConflicts(fresh: SeatMap, selectedSeatIds: string[]): Se
 }
 
 /**
- * Group selected seats into booking lines, one per ticket type.
- *
- * The API's booking item is `{ ticketTypeId, quantity, seatIds }` with the invariant
- * seatIds.length === quantity, enforced by createBookingSchema. Seats from different
- * price categories map to different ticket types, so a mixed selection is several lines.
+ * Group the seats chosen on one map into booking lines, as the website does: one line per seat
+ * category, `{ ticketTypeId, quantity, seatIds }` with seatIds.length === quantity (the API's
+ * createBookingSchema refines on it). See bookingItemsFromSelection for a venue read block by block.
  */
 export function toBookingItems(
   map: SeatMap,
   selectedSeatIds: string[],
 ): { ticketTypeId: string; quantity: number; seatIds: string[] }[] {
-  const categoryBySeat = new Map(flattenSeats(map).map((s) => [s.seat.id, s.seat.categoryId]));
-  const ticketTypeByCategory = new Map(map.categories.map((c) => [c.id, c.ticketTypeId]));
-  const lines = new Map<string, string[]>();
-
-  for (const seatId of selectedSeatIds) {
-    const categoryId = categoryBySeat.get(seatId);
-    const ticketTypeId = categoryId ? ticketTypeByCategory.get(categoryId) : null;
-    // A seat whose category has no ticket type cannot be booked; isSelectable() stops
-    // it being picked, so reaching here means the map changed underneath us.
-    if (!ticketTypeId) continue;
-    lines.set(ticketTypeId, [...(lines.get(ticketTypeId) ?? []), seatId]);
-  }
-
-  return [...lines.entries()].map(([ticketTypeId, seatIds]) => ({
-    ticketTypeId,
-    quantity: seatIds.length,
-    seatIds,
-  }));
+  return bookingItemsFromSelection(
+    selectedSeatIds,
+    rememberSeats(new Map(), map, null),
+    map.categories,
+  );
 }
 
 /** Total for a selection, in minor units, from the server's per-category prices. */
