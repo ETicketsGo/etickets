@@ -12,6 +12,7 @@ import {
   sectionsOfSelection,
   selectionDisplayTotal,
   selectionNames,
+  ticketCountApplies,
   wholeUnitOpen,
 } from '../selection';
 
@@ -146,12 +147,82 @@ describe('the venue overview of a sectioned venue', () => {
   it('describes each block in the website words', () => {
     const parsed = seatMapResponseSchema.parse(overview);
     if (parsed.view !== 'overview') throw new Error('expected overview');
-    const [orch, pit, bal] = parsed.sections;
-    expect(describeSection(orch, 'Rs 600')).toBe(
+    const [orch, pit, bal, shut] = parsed.sections;
+    const rs = (m: number) => `Rs ${m / 100}`;
+    // One price in the block: no "from".
+    expect(describeSection(orch, rs)).toBe('Orchestra, 70 of 80 seats available, Rs 600');
+    // Dearer seats too: "from" the lowest, as web-kit's venue map says it.
+    expect(describeSection({ ...orch, priceMinorTo: 90000 }, rs)).toBe(
       'Orchestra, 70 of 80 seats available, from Rs 600',
     );
-    expect(describeSection(pit, null)).toBe('Pit, 50 of 100 places available');
-    expect(describeSection(bal, null)).toBe('Balcony, sold out');
+    expect(describeSection(pit, rs)).toBe('Pit, 50 of 100 places available');
+    expect(describeSection(bal, rs)).toBe('Balcony, sold out');
+    expect(describeSection(shut, rs)).toBe('Gallery, not available');
+  });
+
+  it('never says "from Price shown at checkout" when an all-in price is missing', () => {
+    const parsed = seatMapResponseSchema.parse(overview);
+    if (parsed.view !== 'overview') throw new Error('expected overview');
+    const line = describeSection({ ...parsed.sections[0], priceMinorTo: 90000 }, () => null);
+    expect(line).toBe('Orchestra, 70 of 80 seats available, Price shown at checkout');
+    expect(line).not.toContain('from');
+  });
+});
+
+describe('the ticket count (the website quick pick)', () => {
+  const row = seatMapSchema.parse({
+    view: 'seats',
+    sessionId: 's',
+    categories: CATEGORIES,
+    sections: [
+      {
+        name: 'Stalls',
+        rows: [
+          {
+            label: 'C',
+            seats: [
+              seat('c1', 0, 'cat_std'),
+              seat('c2', 1, 'cat_std'),
+              seat('c3', 2, 'cat_std'),
+              seat('c4', 3, 'cat_std', { status: 'SOLD' }),
+              seat('c5', 4, 'cat_std'),
+              seat('c6', 5, 'cat_std', { kind: 'WHEELCHAIR' }),
+            ],
+          },
+        ],
+      },
+    ],
+  }).sections[0].rows[0].seats;
+
+  it('picks that many seats side by side from the tapped seat, right then left', () => {
+    expect(applySeatTap({ selected: [], row, seatId: 'c2', quantity: 2 }).selected).toEqual([
+      'c2',
+      'c3',
+    ]);
+    expect(applySeatTap({ selected: [], row, seatId: 'c3', quantity: 3 }).selected).toEqual([
+      'c1',
+      'c2',
+      'c3',
+    ]);
+  });
+
+  it('stops at a taken seat and never runs onto a wheelchair space', () => {
+    expect(applySeatTap({ selected: [], row, seatId: 'c5', quantity: 2 }).selected).toEqual(['c5']);
+  });
+
+  it('places the whole group again once the count is met, and tops up a short group', () => {
+    expect(
+      applySeatTap({ selected: ['c1', 'c2'], row, seatId: 'c5', quantity: 2 }).selected,
+    ).toEqual(['c5']);
+    expect(applySeatTap({ selected: ['c5'], row, seatId: 'c1', quantity: 2 }).selected).toEqual([
+      'c5',
+      'c1',
+    ]);
+  });
+
+  it('is offered unless every block on screen sells whole units', () => {
+    expect(ticketCountApplies(orchestra().sections)).toBe(true);
+    expect(ticketCountApplies(boxes().sections)).toBe(false);
   });
 });
 

@@ -7,6 +7,7 @@ import {
   shareActivitySchema,
   shareCreatedSchema,
   type ShareExpiry,
+  type SharePermission,
 } from './transfer';
 
 /**
@@ -29,14 +30,14 @@ export function useShareActivity(ticketId: string, enabled: boolean) {
   });
 }
 
-/** Make a transfer link (POST /tickets/:id/share, permission TRANSFER), as the website's dialog. */
-export function useCreateTransferLink(ticketId: string) {
+/** Make a share or transfer link (POST /tickets/:id/share), as the website's dialog. */
+export function useCreateShareLink(ticketId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (expiry: ShareExpiry) =>
+    mutationFn: ({ permission, expiry }: { permission: SharePermission; expiry: ShareExpiry }) =>
       postParsed(
         `/tickets/${encodeURIComponent(ticketId)}/share`,
-        { permission: 'TRANSFER', expiry },
+        { permission, expiry },
         shareCreatedSchema,
       ),
     onSuccess: () => {

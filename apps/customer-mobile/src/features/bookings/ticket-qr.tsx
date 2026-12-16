@@ -25,7 +25,7 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
   const usable = ticket.qrDataUrl?.startsWith('data:image');
 
   // The server withheld the credential: this viewer can see the ticket but not use it. And a
-  // ticket this viewer gave away never draws a code, even one still held from before the transfer.
+  // ticket the wallet says this viewer gave away never draws a code (see mayShowCode).
   if (ticket.presentable === false || gaveAway(ticket)) {
     return (
       <View className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4">

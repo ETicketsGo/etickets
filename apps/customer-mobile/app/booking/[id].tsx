@@ -19,6 +19,7 @@ import {
   ticketCount,
 } from '@/features/bookings/schema';
 import {
+  canShare,
   isTransferable,
   mayShowCode,
   passState,
@@ -253,7 +254,9 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
   const online = useOnline();
   // The website's TRANSFER: only while this person holds it, it is active and the show is on.
   const canTransfer = online && isTransferable(ticket, now);
-  const [transferOpen, setTransferOpen] = useState(false);
+  // The website's Share (a view-only link) for the holder; the server refuses anybody else.
+  const shareable = online && canShare(ticket);
+  const [sheet, setSheet] = useState<'VIEW' | 'TRANSFER' | null>(null);
   // An online event has no place to print: its venue is the organizer's placeholder.
   const where = isOnlineOnly(ticket)
     ? ONLINE
@@ -308,20 +311,35 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
             <GoogleWalletButton ticketId={ticket.id} active />
           </View>
         ) : null}
-        {canTransfer ? (
-          <View className="mt-3 w-full">
-            <Button
-              label={TRANSFER_COPY.button}
-              variant="secondary"
-              icon="swap-horizontal"
-              accessibilityHint="Creates a link that gives this ticket to someone else"
-              onPress={() => setTransferOpen(true)}
-            />
+        {shareable ? (
+          <View className="mt-3 w-full flex-row gap-3">
+            <View className="flex-1">
+              <Button
+                label={TRANSFER_COPY.shareButton}
+                variant="secondary"
+                icon="share-social-outline"
+                accessibilityHint="Creates a view-only link to this ticket"
+                onPress={() => setSheet('VIEW')}
+              />
+            </View>
+            {canTransfer ? (
+              <View className="flex-1">
+                <Button
+                  label={TRANSFER_COPY.button}
+                  variant="secondary"
+                  icon="swap-horizontal"
+                  accessibilityHint="Creates a link that gives this ticket to someone else"
+                  onPress={() => setSheet('TRANSFER')}
+                />
+              </View>
+            ) : null}
             <TransferSheet
               ticketId={ticket.id}
               eventTitle={ticket.event.title}
-              visible={transferOpen}
-              onClose={() => setTransferOpen(false)}
+              visible={sheet !== null}
+              initialPermission={sheet ?? 'VIEW'}
+              canTransfer={canTransfer}
+              onClose={() => setSheet(null)}
             />
           </View>
         ) : null}

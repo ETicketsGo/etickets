@@ -1,5 +1,7 @@
 import {
   activeLinkLine,
+  canShare,
+  SHARE_PERMISSIONS,
   gaveAway,
   isTransferable,
   LIVE_GRACE_MS,
@@ -78,7 +80,9 @@ describe('a transferred ticket never shows its QR to the person who gave it away
     expect(gaveAway(ticket())).toBe(false);
   });
 
-  it('draws no code for the giver, even from a copy saved before the transfer', () => {
+  it('draws no code for the giver once the wallet says transferred, even if marked presentable', () => {
+    // A copy saved BEFORE the recipient accepted still says transferred: false and shows the
+    // old QR; that QR was rotated on the server at acceptance, so the gate refuses it.
     expect(mayShowCode(given)).toBe(false);
     expect(passState(given)).toEqual({ label: 'Transferred', tone: 'neutral', showCode: false });
   });
@@ -96,6 +100,22 @@ describe('a transferred ticket never shows its QR to the person who gave it away
   it('draws no code for a used or refunded ticket', () => {
     expect(mayShowCode(ticket({ status: 'CHECKED_IN' }))).toBe(false);
     expect(mayShowCode(ticket({ status: 'REFUNDED' }))).toBe(false);
+  });
+});
+
+describe('Share (view only) beside Transfer', () => {
+  it('is offered to the holder, never to somebody who gave the ticket away', () => {
+    expect(canShare(ticket())).toBe(true);
+    expect(canShare(ticket({ status: 'CHECKED_IN' }))).toBe(true);
+    expect(canShare(ticket({ ownedByViewer: false, transferred: true }))).toBe(false);
+    expect(canShare(ticket({ ownedByViewer: false, assignedToViewer: true }))).toBe(false);
+  });
+
+  it('uses the website words for each kind of link, and no guest access', () => {
+    expect(Object.keys(SHARE_PERMISSIONS)).toEqual(['VIEW', 'TRANSFER']);
+    expect(SHARE_PERMISSIONS.VIEW.note).toBe(
+      'View-only - no QR and no check-in. Revoke it anytime.',
+    );
   });
 });
 

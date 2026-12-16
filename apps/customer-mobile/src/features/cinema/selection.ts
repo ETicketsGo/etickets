@@ -1,4 +1,5 @@
 import {
+  PRICE_AT_CHECKOUT,
   seatSelectionDisplayTotal,
   type SeatLayoutPriceInput,
 } from '@/features/pricing/price-display';
@@ -43,6 +44,55 @@ export function wholeUnitOpen(row: readonly Pick<Seat, 'kind' | 'status'>[]): bo
   return seats.length > 0 && seats.every((seat) => seat.status === 'AVAILABLE');
 }
 
+const ACCESSIBLE_KINDS = new Set(['WHEELCHAIR', 'COMPANION']);
+const byPosition = (a: Seat, b: Seat) => a.colIndex - b.colIndex;
+
+/**
+ * Whether `next` may join a group `from` is in: never across an aisle, never across a price,
+ * and never from an ordinary seat onto a wheelchair space or companion seat (web-kit canJoin).
+ */
+function canJoin(from: Seat, next: Seat, exclude: ReadonlySet<string>): boolean {
+  if (Math.abs(next.colIndex - from.colIndex) !== 1) return false;
+  if (next.categoryId !== from.categoryId) return false;
+  if (isGap(next) || next.status !== 'AVAILABLE' || exclude.has(next.id)) return false;
+  return ACCESSIBLE_KINDS.has(from.kind ?? '') === ACCESSIBLE_KINDS.has(next.kind ?? '');
+}
+
+/**
+ * Up to `count` adjacent available seats in one row from the tapped one: to the right first,
+ * then to the left, stopping at anything canJoin refuses (web-kit pickAdjacentSeats). Fewer
+ * when the run is shorter; nothing when the tapped seat cannot be taken.
+ */
+export function pickAdjacentSeats(
+  row: readonly Seat[],
+  anchorId: string,
+  count: number,
+  exclude: ReadonlySet<string> = new Set(),
+): string[] {
+  const seats = [...row].sort(byPosition);
+  const at = seats.findIndex((seat) => seat.id === anchorId);
+  if (at < 0 || count <= 0) return [];
+  const anchor = seats[at];
+  if (isGap(anchor) || anchor.status !== 'AVAILABLE' || exclude.has(anchor.id)) return [];
+  const taken = [anchor];
+  let right = at;
+  while (taken.length < count && right + 1 < seats.length) {
+    if (!canJoin(seats[right], seats[right + 1], exclude)) break;
+    taken.push(seats[++right]);
+  }
+  let left = at;
+  while (taken.length < count && left - 1 >= 0) {
+    if (!canJoin(seats[left], seats[left - 1], exclude)) break;
+    taken.push(seats[--left]);
+  }
+  return taken.sort(byPosition).map((seat) => seat.id);
+}
+
+/** The ticket count applies unless every block on screen is sold in whole units. */
+export function ticketCountApplies(sections: readonly { soldWhole?: boolean | null }[]): boolean {
+  return sections.length === 0 || sections.some((section) => !section.soldWhole);
+}
+
 export interface SeatTapResult {
   selected: string[];
   /** The tap asked for more seats than one booking may take, and nothing changed. */
@@ -50,17 +100,22 @@ export interface SeatTapResult {
 }
 
 /**
- * The selection after a tap on `seatId`, which sits in `row` (web-kit `applySeatTap`, picking
- * seat by seat). A tap on a chosen seat releases it. A seat of a unit sold whole brings the whole
- * unit in, or takes it out. Nothing past `max` is added.
+ * The selection after a tap on `seatId`, which sits in `row` (web-kit `applySeatTap`). A tap on
+ * a chosen seat releases it. A seat of a unit sold whole brings the whole unit in, or takes it
+ * out. Without a ticket count a tap adds one seat; with one ("2 tickets") it fills the rest of
+ * the count from the tapped seat along its row, and once the count is met the next tap places
+ * the whole group again from there. Nothing past `max` is added.
  */
 export function applySeatTap(args: {
   selected: readonly string[];
   row: readonly Seat[];
   seatId: string;
   soldWhole?: boolean | null;
+  /** The ticket count the buyer chose, or null (the default) to pick seat by seat. */
+  quantity?: number | null;
   max?: number;
 }): SeatTapResult {
+  const quantity = args.quantity ?? null;
   const { selected, row, seatId } = args;
   const max = args.max ?? MAX_SEATS_PER_BOOKING;
   const unchanged = { selected: [...selected], limitReached: false };
@@ -82,8 +137,17 @@ export function applySeatTap(args: {
     return { selected: selected.filter((id) => id !== seatId), limitReached: false };
   }
   if (seat.status !== 'AVAILABLE') return unchanged;
-  if (selected.length >= max) return { selected: [...selected], limitReached: true };
-  return { selected: [...selected, seatId], limitReached: false };
+  if (quantity === null) {
+    if (selected.length >= max) return { selected: [...selected], limitReached: true };
+    return { selected: [...selected, seatId], limitReached: false };
+  }
+  const target = Math.min(quantity, max);
+  // The group is complete: this tap places it again, from here.
+  if (selected.length >= target) {
+    return { selected: pickAdjacentSeats(row, seatId, target), limitReached: false };
+  }
+  const added = pickAdjacentSeats(row, seatId, target - selected.length, new Set(selected));
+  return { selected: [...selected, ...added], limitReached: false };
 }
 
 /** "Box 2", "Table 3": a unit's name from its row label and its block's arrangement. */
@@ -257,18 +321,31 @@ export function sectionPickable(section: VenueSectionSummary): boolean {
 /**
  * A block described as the website's venue list describes it:
  * "Balcony, 42 of 60 seats available, from Rs 500", "Pit, 80 of 100 places available",
- * "Stalls, sold out". `price` is already formatted, or null when there is no figure to show.
+ * "Stalls, sold out", "Gallery, not available".
+ *
+ * `formatPrice` turns a face price into what is shown, or null when there is no honest figure
+ * (an all-in market without the all-in price). As on web-kit's venue map, "from" is said only
+ * when the block has dearer seats too, and never in front of "Price shown at checkout".
  */
-export function describeSection(section: VenueSectionSummary, price: string | null): string {
-  const soldOut =
-    section.state === 'SOLD_OUT' || section.state === 'CLOSED' || section.availableCount === 0;
-  if (soldOut) return `${section.name}, sold out`;
-  if (section.availableCount == null || section.totalCount == null) {
-    return price ? `${section.name}, from ${price}` : section.name;
+export function describeSection(
+  section: VenueSectionSummary,
+  formatPrice: (minor: number) => string | null,
+): string {
+  if (section.state === 'CLOSED') return `${section.name}, not available`;
+  if (section.state === 'SOLD_OUT' || section.availableCount === 0) {
+    return `${section.name}, sold out`;
   }
-  const unit = section.kind === 'ZONE' ? 'places' : 'seats';
-  const base = `${section.name}, ${section.availableCount} of ${section.totalCount} ${unit} available`;
-  return price ? `${base}, from ${price}` : base;
+  const parts = [section.name];
+  if (section.availableCount != null && section.totalCount != null) {
+    const unit = section.kind === 'ZONE' ? 'places' : 'seats';
+    parts.push(`${section.availableCount} of ${section.totalCount} ${unit} available`);
+  }
+  if (section.priceMinorFrom != null) {
+    const shown = formatPrice(section.priceMinorFrom);
+    const range = section.priceMinorTo != null && section.priceMinorTo > section.priceMinorFrom;
+    parts.push(shown == null ? PRICE_AT_CHECKOUT : range ? `from ${shown}` : shown);
+  }
+  return parts.join(', ');
 }
 
 /** A seat's name where it is shown on its own: "A12", or "Box 2, seat 3" in a unit sold whole. */

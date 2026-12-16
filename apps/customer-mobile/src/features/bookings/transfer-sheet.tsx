@@ -8,15 +8,18 @@ import {
   DEFAULT_SHARE_EXPIRY,
   pendingShares,
   SHARE_EXPIRIES,
+  SHARE_PERMISSIONS,
+  type SharePermission,
   shareMessage,
   TRANSFER_COPY as T,
   type ShareCreated,
   type ShareExpiry,
 } from './transfer';
-import { useCreateTransferLink, useRevokeShare, useShareActivity } from './transfer-api';
+import { useCreateShareLink, useRevokeShare, useShareActivity } from './transfer-api';
 
 /**
- * The website's Share dialog, opened on "Transfer ownership" (its TRANSFER button).
+ * The website's Share dialog: TRANSFER opens it on "Transfer ownership", Share on "View only".
+ * Transfer is offered only while the ticket can still be given away.
  *
  * Step one: how long the link lasts, the links still waiting (each can be revoked), Cancel or
  * Create link. Step two: the link, a way to send it, a QR the other person can scan, and the
@@ -28,17 +31,29 @@ export function TransferSheet({
   eventTitle,
   visible,
   onClose,
+  initialPermission,
+  canTransfer,
 }: {
   ticketId: string;
   eventTitle: string;
   visible: boolean;
   onClose: () => void;
+  initialPermission: SharePermission;
+  canTransfer: boolean;
 }) {
   const [expiry, setExpiry] = useState<ShareExpiry>(DEFAULT_SHARE_EXPIRY);
+  const [permission, setPermission] = useState<SharePermission>(initialPermission);
+  const [opened, setOpened] = useState(false);
+  // Each time the sheet opens it starts on the choice of the button that opened it.
+  if (visible !== opened) {
+    setOpened(visible);
+    if (visible) setPermission(canTransfer ? initialPermission : 'VIEW');
+  }
+  const offered: SharePermission[] = canTransfer ? ['VIEW', 'TRANSFER'] : ['VIEW'];
   const [created, setCreated] = useState<ShareCreated | null>(null);
   const [error, setError] = useState<string | null>(null);
   const shares = useShareActivity(ticketId, visible);
-  const create = useCreateTransferLink(ticketId);
+  const create = useCreateShareLink(ticketId);
   const revoke = useRevokeShare(ticketId);
 
   const reset = () => {
@@ -53,16 +68,19 @@ export function TransferSheet({
 
   const onCreate = () => {
     setError(null);
-    create.mutate(expiry, {
-      onSuccess: (res) => {
-        haptics.success();
-        setCreated(res);
+    create.mutate(
+      { permission, expiry },
+      {
+        onSuccess: (res) => {
+          haptics.success();
+          setCreated(res);
+        },
+        onError: (e) => {
+          haptics.error();
+          setError(messageForError(e));
+        },
       },
-      onError: (e) => {
-        haptics.error();
-        setError(messageForError(e));
-      },
-    });
+    );
   };
 
   const onRevoke = (shareId: string) => {
@@ -119,7 +137,7 @@ export function TransferSheet({
             </View>
           ) : null}
           <Text variant="meta" tone="secondary">
-            {T.note}
+            {SHARE_PERMISSIONS[created.permission === 'TRANSFER' ? 'TRANSFER' : 'VIEW'].note}
           </Text>
           <View className="flex-row justify-between gap-3">
             <Button label={T.newLink} variant="secondary" fullWidth={false} onPress={reset} />
@@ -130,15 +148,26 @@ export function TransferSheet({
         <View className="gap-4">
           <View className="gap-2">
             <Text variant="uiStrong">{T.whatCan}</Text>
-            <View
-              className="gap-0.5 rounded-control border-2 border-ink bg-sunken p-3"
-              accessibilityRole="radio"
-              accessibilityState={{ checked: true }}
-            >
-              <Text variant="uiStrong">{T.permissionLabel}</Text>
-              <Text variant="meta" tone="secondary">
-                {T.permissionHint}
-              </Text>
+            <View className="gap-2" accessibilityRole="radiogroup">
+              {offered.map((p) => {
+                const on = permission === p;
+                return (
+                  <Pressable
+                    key={p}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on }}
+                    onPress={() => setPermission(p)}
+                    className={`gap-0.5 rounded-control p-3 ${
+                      on ? 'border-2 border-ink bg-sunken' : 'border border-border-strong'
+                    }`}
+                  >
+                    <Text variant="uiStrong">{SHARE_PERMISSIONS[p].label}</Text>
+                    <Text variant="meta" tone="secondary">
+                      {SHARE_PERMISSIONS[p].hint}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
 

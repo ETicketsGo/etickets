@@ -57,8 +57,13 @@ export function gaveAway(ticket: TransferFacts): boolean {
 /**
  * Whether the pass may draw the entry code. Only an ACTIVE ticket shows one, never to somebody
  * who gave the ticket away, and never when the server withheld the credential (`presentable`
- * false). The server already withholds it from the giver; this is the app refusing to draw a
- * code it may still hold in its offline copy from before the transfer was accepted.
+ * false). The server already withholds it from the giver; this is a second check on the
+ * client, keyed on `transferred`, so a code is never drawn once the wallet says so.
+ *
+ * What it cannot do: a copy saved on the phone BEFORE the recipient accepted still says
+ * "not transferred" and carries the old QR image, and offline the app cannot know better. That
+ * code is already dead: accepting rotated the ticket's QR on the server, so the gate refuses it.
+ * The next successful wallet read replaces the copy, and the pass then says "Transferred".
  */
 export function mayShowCode(ticket: TransferFacts & { presentable?: boolean }): boolean {
   if (gaveAway(ticket)) return false;
@@ -73,6 +78,33 @@ export function passState(ticket: TransferFacts): ReturnType<typeof ticketState>
 }
 
 /* ---------- the transfer link (the website's Share dialog, on "Transfer ownership") ---------- */
+
+/**
+ * The kinds of link the app offers, from the website's three: View only and Transfer ownership.
+ * Guest access (a live QR for somebody else) stays on the website.
+ */
+export type SharePermission = 'VIEW' | 'TRANSFER';
+
+export const SHARE_PERMISSIONS: Record<
+  SharePermission,
+  { label: string; hint: string; note: string }
+> = {
+  VIEW: {
+    label: 'View only',
+    hint: 'See the ticket. No QR, no check-in.',
+    note: 'View-only - no QR and no check-in. Revoke it anytime.',
+  },
+  TRANSFER: {
+    label: 'Transfer ownership',
+    hint: 'Give the ticket away; their QR replaces yours.',
+    note: 'When they accept, your QR is replaced - the old one stops working.',
+  },
+};
+
+/** The website shows Share to the ticket's holder; the server refuses anybody else. */
+export function canShare(ticket: TransferFacts): boolean {
+  return ticket.ownedByViewer !== false && !gaveAway(ticket);
+}
 
 export type ShareExpiry = '1h' | '6h' | '24h' | 'event_end' | 'never';
 
@@ -89,10 +121,9 @@ export const DEFAULT_SHARE_EXPIRY: ShareExpiry = '24h';
 /** The website's words (storefront.shareDialog / storefront.sharedTicket), in plain ASCII. */
 export const TRANSFER_COPY = {
   button: 'Transfer',
+  shareButton: 'Share',
   title: 'Share this experience',
   whatCan: 'What can they do?',
-  permissionLabel: 'Transfer ownership',
-  permissionHint: 'Give the ticket away; their QR replaces yours.',
   expires: 'Link expires',
   activeLinks: 'Active links',
   revoke: 'Revoke',
@@ -102,7 +133,6 @@ export const TRANSFER_COPY = {
   revokedToast: 'Share revoked.',
   linkLabel: 'Share link',
   scanHint: 'Or let them scan this link',
-  note: 'When they accept, your QR is replaced - the old one stops working.',
   newLink: 'New link',
   done: 'Done',
   share: 'Send link',

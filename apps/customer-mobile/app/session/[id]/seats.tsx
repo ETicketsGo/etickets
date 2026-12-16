@@ -7,10 +7,12 @@ import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
-import { Badge, Button, IconButton, Text, haptics } from '@/ui';
+import { Badge, Button, Chip, IconButton, Text, haptics } from '@/ui';
 import { formatDate, formatMoney } from '@/services/locale';
 import { messageForError } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
+import { useQuote } from '@/features/checkout/api';
+import { bookingBarTotal, seatPriceMinor } from '@/features/pricing/price-display';
 import {
   ENDED_BROWSE,
   ENDED_TITLE,
@@ -26,7 +28,7 @@ import {
 } from '@/features/cinema/api';
 import { SeatMapView } from '@/features/cinema/seat-map-view';
 import { SeatListView } from '@/features/cinema/seat-list-view';
-import { SeatLegend, categoryPriceLabel } from '@/features/cinema/seat-legend';
+import { SeatLegend } from '@/features/cinema/seat-legend';
 import { SEAT_STATE_LABEL } from '@/features/cinema/seat-colors';
 import {
   seatVisualState,
@@ -35,14 +37,15 @@ import {
   type SeatRow,
   type SeatSection,
   type VenueOverview,
-  type VenueSectionSummary,
 } from '@/features/cinema/schema';
 import {
   applySeatTap,
+  MAX_SEATS_PER_BOOKING,
   bookingItemsFromSelection,
   describeSection,
   rememberSeats,
   seatDisplayName,
+  ticketCountApplies,
   sectionPickable,
   sectionsOfSelection,
   selectionDisplayTotal,
@@ -72,6 +75,8 @@ export default function SeatSelectionScreen() {
   // Which block of a large venue is open; null is "the venue" (and a cinema, always).
   const [sectionId, setSectionId] = useState<string | null>(null);
   const [selectedSeatIds, setSelectedSeatIds] = useState<string[]>([]);
+  // The ticket count the buyer chose (null = pick seat by seat), as the website's number row.
+  const [quantity, setQuantity] = useState<number | null>(null);
   const [mode, setMode] = useState<'map' | 'list'>('map');
   const [checking, setChecking] = useState(false);
 
@@ -118,10 +123,27 @@ export default function SeatSelectionScreen() {
   const categories = useMemo(() => map?.categories ?? overview?.categories ?? [], [map, overview]);
   const priceLayout = map ?? overview;
 
-  const totalMinor = useMemo(
+  // The per-seat sum: only a stand-in while the server's quote loads, or if it fails.
+  const fallbackTotalMinor = useMemo(
     () => selectionDisplayTotal(selectedSeatIds, known, categories, priceLayout),
     [selectedSeatIds, known, categories, priceLayout],
   );
+  /*
+    The real total, priced by the server for exactly the lines the booking will send, as the
+    website's show page does. Per-order fees are charged once, so N x the one-seat all-in price
+    is not what the buyer pays. staleTime 0: a price from a minute ago must not show as current.
+  */
+  const quoteItems = useMemo(
+    () => bookingItemsFromSelection(selectedSeatIds, known, categories),
+    [selectedSeatIds, known, categories],
+  );
+  const quote = useQuote(sessionId, event?.isFree ? [] : quoteItems, null, { staleTime: 0 });
+  const bar = bookingBarTotal({
+    quotedTotalMinor: quote.data && !quote.isFetching ? quote.data.fees.totalMinor : null,
+    fallbackTotalMinor,
+    mode: priceLayout?.priceDisplayMode,
+  });
+  const totalMinor = bar.minor;
   const selectedNames = useMemo(
     () => selectionNames(selectedSeatIds, known),
     [selectedSeatIds, known],
@@ -135,6 +157,7 @@ export default function SeatSelectionScreen() {
           row: row.seats,
           seatId: seat.id,
           soldWhole: section.soldWhole,
+          quantity,
           max: maxSeats,
         });
         if (result.limitReached) {
@@ -146,8 +169,15 @@ export default function SeatSelectionScreen() {
         return result.selected;
       });
     },
-    [maxSeats],
+    [maxSeats, quantity],
   );
+
+  const chooseQuantity = (count: number | null) => {
+    haptics.select();
+    setQuantity(count);
+    // Fewer tickets than seats already chosen: keep the first ones, in the order chosen.
+    if (count !== null) setSelectedSeatIds((prev) => prev.slice(0, count));
+  };
 
   /** Tapping a seat you cannot have should say why, not do nothing. */
   const explainBlocked = useCallback(
@@ -301,6 +331,10 @@ export default function SeatSelectionScreen() {
                   </View>
                 </View>
 
+                {ticketCountApplies(map.sections) ? (
+                  <TicketCount value={quantity} max={maxSeats} onChange={chooseQuantity} />
+                ) : null}
+
                 {mode === 'map' ? (
                   <View className="gap-4 overflow-hidden rounded-card bg-stage px-1 pb-5 pt-2">
                     <SeatMapView
@@ -350,7 +384,7 @@ export default function SeatSelectionScreen() {
                 <Text variant="meta" tone="muted" numberOfLines={2}>
                   {selectedSeatIds.length === 0
                     ? 'No seats selected'
-                    : `Seats ${selectedNames.join(', ')}`}
+                    : `Seats ${selectedNames.join(', ')}${event?.isFree ? '' : `, ${bar.note}`}`}
                 </Text>
                 <Text variant="figureSm">
                   {selectedSeatIds.length > 0 && totalMinor != null
@@ -375,6 +409,49 @@ export default function SeatSelectionScreen() {
 }
 
 /**
+ * "How many tickets?": a row of numbers above the map, the website's TicketCount. Choose one and
+ * a tap on a seat picks that many side by side; choose it again to go back to one by one.
+ */
+function TicketCount({
+  value,
+  max,
+  onChange,
+}: {
+  value: number | null;
+  max: number;
+  onChange: (count: number | null) => void;
+}) {
+  return (
+    <View className="gap-2">
+      <Text variant="eyebrow" tone="secondary">
+        How many tickets?
+      </Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerClassName="gap-2"
+      >
+        {Array.from({ length: Math.min(max, MAX_SEATS_PER_BOOKING) }, (_, i) => i + 1).map((n) => (
+          <Chip
+            key={n}
+            label={String(n)}
+            selected={value === n}
+            onPress={() => onChange(value === n ? null : n)}
+          />
+        ))}
+      </ScrollView>
+      <Text variant="meta" tone="muted" accessibilityLiveRegion="polite">
+        {value === null
+          ? 'Tap available seats to add them to your booking.'
+          : value === 1
+            ? 'Tap a seat to choose it.'
+            : `Tap a seat and we'll pick ${value} seats together.`}
+      </Text>
+    </View>
+  );
+}
+
+/**
  * "Choose your area": the blocks of a large venue as a list, the website's phone view of its
  * venue map. A standing zone is listed for context and is bought by quantity on the event page;
  * a sold-out or closed block cannot be opened.
@@ -390,10 +467,11 @@ function AreaList({
   selectedCount: number;
   onChoose: (sectionId: string) => void;
 }) {
-  const priceOf = (section: VenueSectionSummary): string | null =>
-    section.priceMinorFrom == null
-      ? null
-      : categoryPriceLabel(section.priceMinorFrom, currency, overview);
+  // A face price as this market shows it (all-in in the US), or null when there is no figure.
+  const formatPrice = (faceMinor: number): string | null => {
+    const minor = seatPriceMinor(faceMinor, overview);
+    return minor == null ? null : formatMoney(minor, currency);
+  };
 
   return (
     <View className="gap-3">
@@ -410,7 +488,7 @@ function AreaList({
       <View className="overflow-hidden rounded-card border border-border bg-background-surface">
         {overview.sections.map((section, i) => {
           const pickable = sectionPickable(section);
-          const line = describeSection(section, priceOf(section));
+          const line = describeSection(section, formatPrice);
           return (
             <Pressable
               key={section.id}

@@ -434,9 +434,18 @@ export default function EventDetailScreen() {
                         </Text>
                       ) : null}
                       {seated.seats.length > 0 ? (
-                        <Text variant="meta" tone="muted">
-                          This show has assigned seating. Pick your seats on the seat map.
-                        </Text>
+                        <>
+                          <Text variant="meta" tone="muted">
+                            This show has assigned seating. Pick your seats on the seat map.
+                          </Text>
+                          {/* As on the website: the map link sits beside any standing zones. */}
+                          <Button
+                            label="Choose seats"
+                            variant={seated.zones.length > 0 ? 'secondary' : 'primary'}
+                            disabled={paidNotOnSale}
+                            onPress={goToSeats}
+                          />
+                        </>
                       ) : null}
                       {seated.zones.length > 0 ? (
                         <View>
