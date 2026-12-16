@@ -315,21 +315,21 @@ describe('bookingBarTotal', () => {
     // QA 2026-12-16: 2 x $13.69 all-in = $27.38 shown, the checkout charged $26.05.
     expect(
       bookingBarTotal({ quotedTotalMinor: 2605, fallbackTotalMinor: 2738, mode: 'all_in' }),
-    ).toEqual({ minor: 2605, includesFees: true });
+    ).toEqual({ minor: 2605, note: 'fees and taxes included' });
   });
 
-  it('uses the all-in stand-in while the quote loads, still labelled as fees included', () => {
+  it('uses the all-in stand-in while the quote loads, labelled as fees included', () => {
     expect(
       bookingBarTotal({ quotedTotalMinor: null, fallbackTotalMinor: 2738, mode: 'all_in' }),
-    ).toEqual({ minor: 2738, includesFees: true });
+    ).toEqual({ minor: 2738, note: 'fees included' });
   });
 
   it('an itemised market says "before fees" until the quote arrives, then the real total', () => {
     expect(
       bookingBarTotal({ quotedTotalMinor: null, fallbackTotalMinor: 798, mode: 'itemised' }),
-    ).toEqual({ minor: 798, includesFees: false });
+    ).toEqual({ minor: 798, note: 'before fees' });
     expect(
       bookingBarTotal({ quotedTotalMinor: 82754, fallbackTotalMinor: 79800, mode: 'itemised' }),
-    ).toEqual({ minor: 82754, includesFees: true });
+    ).toEqual({ minor: 82754, note: 'fees and taxes included' });
   });
 });

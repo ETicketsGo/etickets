@@ -168,7 +168,13 @@ export function bookingBarTotal(input: {
   quotedTotalMinor: number | null;
   fallbackTotalMinor: number | null;
   mode: PriceMode;
-}): { minor: number | null; includesFees: boolean } {
-  if (input.quotedTotalMinor != null) return { minor: input.quotedTotalMinor, includesFees: true };
-  return { minor: input.fallbackTotalMinor, includesFees: isAllIn(input.mode) };
+}): { minor: number | null; note: string } {
+  // The quote's total carries GST / sales tax as well as fees.
+  if (input.quotedTotalMinor != null) {
+    return { minor: input.quotedTotalMinor, note: 'fees and taxes included' };
+  }
+  return {
+    minor: input.fallbackTotalMinor,
+    note: isAllIn(input.mode) ? 'fees included' : 'before fees',
+  };
 }

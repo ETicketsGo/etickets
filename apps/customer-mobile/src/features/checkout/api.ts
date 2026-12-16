@@ -101,6 +101,7 @@ export function useQuote(
   eventSessionId: string | undefined,
   items: CartItem[],
   couponCode: string | null,
+  options: { staleTime?: number } = {},
 ) {
   return useQuery({
     queryKey: ['quote', eventSessionId, items, couponCode] as const,
@@ -115,7 +116,7 @@ export function useQuote(
         quoteSchema,
       ),
     enabled: Boolean(eventSessionId) && items.length > 0,
-    staleTime: 30_000,
+    staleTime: options.staleTime ?? 30_000,
   });
 }
 

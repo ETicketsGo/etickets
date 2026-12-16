@@ -238,7 +238,11 @@ function choose(choice: LocationChoice): void {
 
 /** A link to a web city page chose that country, as if picked in the city sheet. */
 export function chooseCountryFromLink(country: string): void {
-  choose({ kind: 'country', country: country.toUpperCase() });
+  const code = country.toUpperCase();
+  const current = useCityStore.getState().choice;
+  // Already scoped to that country: nothing to change (and no needless write).
+  if (current.kind === 'country' && current.country === code) return;
+  choose({ kind: 'country', country: code });
 }
 
 /**

@@ -57,9 +57,9 @@ import {
  * title block, the picture, the facts grid, the story, then "Choose your tickets", with a
  * sticky booking bar.
  *
- * The figure in the bar is the ticket SUBTOTAL and says so. Fees depend on the event's fee
- * mode and the payment route the server picks, so the amount charged is the server's quote
- * at checkout, shown there before anything is held.
+ * The figure in the bar is the server's quote for the chosen tickets (fees and taxes included),
+ * as on the website. Until it arrives it is the pre-quote figure (all-in per ticket in the US,
+ * the face subtotal elsewhere), labelled as such.
  */
 export default function EventDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -124,10 +124,13 @@ export default function EventDetailScreen() {
   */
   const quoteItems = useMemo(
     () =>
-      reservedSeating ? [] : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty })),
-    [selected, reservedSeating],
+      reservedSeating || event?.isFree
+        ? []
+        : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty })),
+    [selected, reservedSeating, event?.isFree],
   );
-  const quote = useQuote(session?.id, quoteItems, null);
+  // staleTime 0, as on the website: a price from 30 s ago must not show as current.
+  const quote = useQuote(session?.id, quoteItems, null, { staleTime: 0 });
   const bar = bookingBarTotal({
     quotedTotalMinor: quote.data && !quote.isFetching ? quote.data.fees.totalMinor : null,
     fallbackTotalMinor,
@@ -462,7 +465,7 @@ export default function EventDetailScreen() {
                 <>
                   <Text variant="meta" tone="muted">
                     {totalQty} {totalQty === 1 ? 'ticket' : 'tickets'}
-                    {bar.includesFees ? ', fees included' : ', before fees'}
+                    {`, ${bar.note}`}
                   </Text>
                   <Text variant="figureSm">
                     {displayTotalMinor == null ? '-' : formatMoney(displayTotalMinor, currency)}
