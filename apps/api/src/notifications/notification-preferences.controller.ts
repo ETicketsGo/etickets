@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { NotificationType } from '@eticketsgo/shared-types';
 import { CurrentUser, type RequestUser } from '../common/decorators';
+import { AppException, ErrorCodes } from '../common/errors';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { NotificationPreferencesService } from './notification-preferences.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,8 +33,25 @@ const CUSTOMER_TYPES: NotificationType[] = [
   NotificationType.EVENT_REMINDER,
 ];
 
+/**
+ * Organizer-side messages a person can switch off for themselves. Offered (and accepted) only
+ * to someone who runs an organization, so a customer's page never shows a sales email.
+ */
+const ORGANIZER_TYPES: NotificationType[] = [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY];
+const ORGANIZER_ROLES = new Set<string>(['ORGANIZER_OWNER', 'ORGANIZER_MANAGER']);
+
+/** The types this person may see and change. */
+export function typesFor(roles: readonly string[]): NotificationType[] {
+  return roles.some((r) => ORGANIZER_ROLES.has(r))
+    ? [...CUSTOMER_TYPES, ...ORGANIZER_TYPES]
+    : CUSTOMER_TYPES;
+}
+
 const updateSchema = z.object({
-  type: z.enum(CUSTOMER_TYPES as [NotificationType, ...NotificationType[]]),
+  type: z.enum([...CUSTOMER_TYPES, ...ORGANIZER_TYPES] as [
+    NotificationType,
+    ...NotificationType[],
+  ]),
   channel: z.enum(['email', 'sms', 'whatsapp', 'push', 'in_app']),
   enabled: z.boolean(),
 });
@@ -88,7 +106,7 @@ export class NotificationPreferencesController {
         cannot work, and the honest thing is to say why and point at the fix.
       */
       destinations,
-      types: CUSTOMER_TYPES.map((type) => {
+      types: typesFor(user.roles).map((type) => {
         const policy = policyFor(type);
         return {
           type,
@@ -164,6 +182,13 @@ export class NotificationPreferencesController {
       later stops guaranteeing that channel, their preference is already there and is honoured
       from that moment. The resolver is what enforces the floor, in one place, on every send.
     */
+    if (!typesFor(user.roles).includes(body.type)) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'That setting is only for people who run an organization.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
     await this.preferences.setPreference(user.id, body.type, body.channel, body.enabled);
     return this.get(user);
   }
