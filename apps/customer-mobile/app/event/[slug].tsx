@@ -20,6 +20,7 @@ import {
 import { webUrl } from '@/services/legal';
 import { isEventUnavailable } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
+import { useQuote } from '@/features/checkout/api';
 import { SaveEventButton } from '@/features/saved/save-button';
 import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
 import { QuantityStepper } from '@/features/events/quantity-stepper';
@@ -38,6 +39,7 @@ import {
   PRICE_AT_CHECKOUT,
   fromTicketMinor,
   isAllIn,
+  bookingBarTotal,
   preQuoteTotalMinor,
   ticketPrice,
 } from '@/features/pricing/price-display';
@@ -55,9 +57,9 @@ import {
  * title block, the picture, the facts grid, the story, then "Choose your tickets", with a
  * sticky booking bar.
  *
- * The figure in the bar is the ticket SUBTOTAL and says so. Fees depend on the event's fee
- * mode and the payment route the server picks, so the amount charged is the server's quote
- * at checkout, shown there before anything is held.
+ * The figure in the bar is the server's quote for the chosen tickets (fees and taxes included),
+ * as on the website. Until it arrives it is the pre-quote figure (all-in per ticket in the US,
+ * the face subtotal elsewhere), labelled as such.
  */
 export default function EventDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -106,7 +108,7 @@ export default function EventDetailScreen() {
   // #785: in an all-in market (the US) the figures shown are all-in per ticket; else as before.
   const priceMode = event?.priceDisplayMode;
   const allIn = isAllIn(priceMode);
-  const displayTotalMinor = preQuoteTotalMinor(
+  const fallbackTotalMinor = preQuoteTotalMinor(
     selected.map((r) => ({
       priceMinor: r.type.priceMinor,
       allInPriceMinor: r.type.allInPriceMinor,
@@ -114,6 +116,27 @@ export default function EventDetailScreen() {
     })),
     priceMode,
   );
+  /*
+    The cart's real total, priced by the server as the website does. Multiplying the one-ticket
+    all-in price counted per-order fees once per ticket ($27.38 shown, $26.05 charged on QA).
+    The multiplied figure is only a stand-in while the quote loads or if it fails; it is never
+    lower than the charge. Seated sessions price their seats on the seat map instead.
+  */
+  const quoteItems = useMemo(
+    () =>
+      reservedSeating || event?.isFree
+        ? []
+        : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty })),
+    [selected, reservedSeating, event?.isFree],
+  );
+  // staleTime 0, as on the website: a price from 30 s ago must not show as current.
+  const quote = useQuote(session?.id, quoteItems, null, { staleTime: 0 });
+  const bar = bookingBarTotal({
+    quotedTotalMinor: quote.data && !quote.isFetching ? quote.data.fees.totalMinor : null,
+    fallbackTotalMinor,
+    mode: priceMode,
+  });
+  const displayTotalMinor = bar.minor;
   /*
     The organizer has not finished payment setup. The API refuses the payment, and the app
     used to find out only at "Pay", after holding the seats ("Something went wrong"). Said on
@@ -442,7 +465,7 @@ export default function EventDetailScreen() {
                 <>
                   <Text variant="meta" tone="muted">
                     {totalQty} {totalQty === 1 ? 'ticket' : 'tickets'}
-                    {allIn ? ', fees included' : ', before fees'}
+                    {`, ${bar.note}`}
                   </Text>
                   <Text variant="figureSm">
                     {displayTotalMinor == null ? '-' : formatMoney(displayTotalMinor, currency)}
@@ -689,7 +712,8 @@ function TicketTypeRow({
     <View className="flex-row items-center gap-3 py-4">
       <View className="flex-1 gap-1">
         <View className="flex-row items-baseline justify-between gap-3">
-          <Text variant="card" className="flex-1">
+          {/* A floor so a long "ticket + fees" line wraps instead of breaking the name ("Adul t"). */}
+          <Text variant="card" className="flex-1" style={{ minWidth: 96 }}>
             {ticketType.name}
           </Text>
           <TicketPriceText ticketType={ticketType} mode={mode} />
@@ -772,12 +796,12 @@ function TicketPriceText({ ticketType, mode }: { ticketType: TicketType; mode?: 
   }
   const cur = ticketType.currency;
   return (
-    <View className="items-end">
+    <View className="shrink items-end">
       <Text variant="body" className="font-semibold" tabular>
         {formatMoney(p.minor, cur)}
       </Text>
       {p.ticketMinor != null && p.feesMinor != null ? (
-        <Text variant="meta" tone="muted" tabular>
+        <Text variant="meta" tone="muted" tabular className="text-right">
           {formatMoney(p.ticketMinor, cur)} ticket + {formatMoney(p.feesMinor, cur)} fees
         </Text>
       ) : null}

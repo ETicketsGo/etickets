@@ -5,6 +5,7 @@ import { env } from '@/services/env';
 import { resolveDeepLink, targetPath, targetToHref } from '@/services/deep-links';
 import { useAuth } from '@/hooks/use-auth';
 import { isAwaitedCheckoutReturn } from '@/features/checkout/app-return';
+import { chooseCountryFromLink } from '@/features/location/api';
 
 /**
  * Handles URLs that open the app.
@@ -108,6 +109,9 @@ export function useDeepLinks() {
         return;
       }
 
+      if (resolution.status === 'ok' && resolution.target.kind === 'search') {
+        if (resolution.target.country) chooseCountryFromLink(resolution.target.country);
+      }
       if (isShowing(resolution.target)) return;
       router.push(href as never);
     };

@@ -2,7 +2,13 @@ import { render, waitFor, act } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { parseStoredChoice, resetCityStoreForTests, scopeFor, useCityPreference } from '../api';
+import {
+  chooseCountryFromLink,
+  parseStoredChoice,
+  resetCityStoreForTests,
+  scopeFor,
+  useCityPreference,
+} from '../api';
 
 /** In-memory AsyncStorage. The real module is a native shim with no JS fallback. */
 // jest hoists mock factories above this declaration, so the name needs the `mock` prefix
@@ -315,5 +321,27 @@ describe('useCityPreference: timing', () => {
     // Never "ready" with the everywhere scope while the guess was still on its way.
     expect(result.current.scopeCountry).toBe('IN');
     expect(result.current.label).toBe('India');
+  });
+});
+
+describe('chooseCountryFromLink', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetCityStoreForTests();
+  });
+
+  it('a web city link chooses its country and persists it', async () => {
+    chooseCountryFromLink('in');
+    await waitFor(async () => expect(await AsyncStorage.getItem('etg.city')).toBe('country:IN'));
+  });
+
+  it('does nothing when that country is already chosen', async () => {
+    chooseCountryFromLink('US');
+    await waitFor(async () => expect(await AsyncStorage.getItem('etg.city')).toBe('country:US'));
+    const spy = jest.spyOn(AsyncStorage, 'setItem');
+    spy.mockClear();
+    chooseCountryFromLink('us');
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

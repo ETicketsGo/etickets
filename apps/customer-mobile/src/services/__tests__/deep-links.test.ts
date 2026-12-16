@@ -245,12 +245,18 @@ describe('web city pages', () => {
   it('opens Explore for /events/<country>/<city> instead of reading the country as a slug', () => {
     expect(resolveDeepLink('https://qa.eticketsgo.com/events/in/new-delhi', HOST)).toEqual({
       status: 'ok',
-      target: { kind: 'search', query: 'new delhi' },
+      target: { kind: 'search', query: 'new delhi', country: 'IN' },
       requiresAuth: false,
     });
     expect(resolveDeepLink('https://qa.eticketsgo.com/events/us/austin', HOST)).toMatchObject({
-      target: { kind: 'search', query: 'austin' },
+      target: { kind: 'search', query: 'austin', country: 'US' },
     });
+  });
+
+  it('a plain search link does not change the location', () => {
+    const r = resolveDeepLink('https://qa.eticketsgo.com/search?q=comedy', HOST);
+    expect(r).toMatchObject({ status: 'ok', target: { kind: 'search', query: 'comedy' } });
+    expect(r.status === 'ok' && r.target.kind === 'search' && r.target.country).toBeFalsy();
   });
 
   it('opens Explore for a bare country page', () => {
