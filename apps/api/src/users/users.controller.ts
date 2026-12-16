@@ -1,10 +1,13 @@
-import { Body, Controller, Delete, Get, Patch, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Patch, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { AdminPermission, Role, UserStatus, isResidenceCountry } from '@eticketsgo/shared-types';
 import { paginationSchema } from '@eticketsgo/validation';
 import { UsersService } from './users.service';
 import { AccountDeletionService } from './account-deletion.service';
+import { PersonalDataExportService } from './personal-data-export.service';
 import { CurrentUser, RequiresAdmin, Roles } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 
@@ -27,6 +30,13 @@ export const updateProfileSchema = z
   .refine((b) => b.fullName !== undefined || b.countryOfResidence !== undefined, {
     message: 'Nothing to update.',
   });
+
+/**
+ * Per client (network address), on top of the per-ACCOUNT limit of three an hour that the
+ * service enforces from the audit log. The throttler runs before authentication, so it cannot
+ * count per account itself; this only stops one client hammering the route.
+ */
+export const DATA_EXPORT_THROTTLE = { default: { limit: 10, ttl: 60 * 60_000 } };
 
 /**
  * Optional coarse reason for leaving. Bounded here and reduced to a known category by
@@ -52,6 +62,7 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly accountDeletion: AccountDeletionService,
+    private readonly dataExport: PersonalDataExportService,
   ) {}
 
   @Get('me')
@@ -68,6 +79,36 @@ export class UsersController {
     body: { fullName?: string; countryOfResidence?: string | null },
   ) {
     return this.users.updateProfile(userId, body);
+  }
+
+  /**
+   * Download my data: the caller's own records as a JSON file (right of access).
+   *
+   * Only ever the caller's: the user id comes from the verified token, never from the request.
+   * No re-authentication step: customer accounts have no step-up primitive (the admin MFA
+   * step-up is for back-office sessions), for the reason given on DELETE /users/me below.
+   * Limits, audit and what is left out: PersonalDataExportService.
+   *
+   * Errors (429, 404) are thrown before any header is set, so they reach the client as the
+   * usual JSON error. The file itself is sent raw, not in the API's `{ data }` envelope.
+   */
+  @Get('me/data-export')
+  @Throttle(DATA_EXPORT_THROTTLE)
+  @ApiOperation({ summary: 'Download the current user personal data as JSON.' })
+  @ApiResponse({ status: 200, description: 'A JSON file, sent as an attachment.' })
+  @ApiResponse({ status: 429, description: 'RATE_LIMITED - three downloads an hour.' })
+  async downloadMyData(@CurrentUser('id') userId: string, @Res() res: Response) {
+    const file = await this.dataExport.exportFor(userId);
+    const day = file.generatedAt.slice(0, 10);
+    res.status(200);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="eticketsgo-my-data-${day}.json"`);
+    // The web app fetches this cross-origin; without this the browser hides the file name.
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+    // A person's whole record must never sit in a shared or browser cache.
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    res.send(JSON.stringify(file, null, 2));
   }
 
   /**
