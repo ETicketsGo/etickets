@@ -155,3 +155,20 @@ export function seatSelectionDisplayTotal(
   }
   return total;
 }
+
+/* ---------- the booking bar on the event screen ---------- */
+
+/**
+ * What the event screen's booking bar shows for the chosen tickets. The server's quote for the
+ * whole cart wins, as on the website: per-order fees are charged once, so N x the one-ticket
+ * all-in price overstates a bigger order. The pre-quote figure only stands in while the quote
+ * loads or if it fails, and its label keeps saying what it is.
+ */
+export function bookingBarTotal(input: {
+  quotedTotalMinor: number | null;
+  fallbackTotalMinor: number | null;
+  mode: PriceMode;
+}): { minor: number | null; includesFees: boolean } {
+  if (input.quotedTotalMinor != null) return { minor: input.quotedTotalMinor, includesFees: true };
+  return { minor: input.fallbackTotalMinor, includesFees: isAllIn(input.mode) };
+}

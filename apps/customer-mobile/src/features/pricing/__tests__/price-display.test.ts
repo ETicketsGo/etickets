@@ -1,4 +1,5 @@
 import {
+  bookingBarTotal,
   fromTicketMinor,
   listingPrice,
   listingPriceText,
@@ -306,5 +307,29 @@ describe('OLD API response, NEW app schemas', () => {
       eventDetailSchema.parse(detail({ ...ticket, allInPriceMinor: null })).sessions[0]
         .ticketTypes[0].allInPriceMinor,
     ).toBeNull();
+  });
+});
+
+describe('bookingBarTotal', () => {
+  it('shows the server quote for the whole cart, not N x the one-ticket all-in price', () => {
+    // QA 2026-12-16: 2 x $13.69 all-in = $27.38 shown, the checkout charged $26.05.
+    expect(
+      bookingBarTotal({ quotedTotalMinor: 2605, fallbackTotalMinor: 2738, mode: 'all_in' }),
+    ).toEqual({ minor: 2605, includesFees: true });
+  });
+
+  it('uses the all-in stand-in while the quote loads, still labelled as fees included', () => {
+    expect(
+      bookingBarTotal({ quotedTotalMinor: null, fallbackTotalMinor: 2738, mode: 'all_in' }),
+    ).toEqual({ minor: 2738, includesFees: true });
+  });
+
+  it('an itemised market says "before fees" until the quote arrives, then the real total', () => {
+    expect(
+      bookingBarTotal({ quotedTotalMinor: null, fallbackTotalMinor: 798, mode: 'itemised' }),
+    ).toEqual({ minor: 798, includesFees: false });
+    expect(
+      bookingBarTotal({ quotedTotalMinor: 82754, fallbackTotalMinor: 79800, mode: 'itemised' }),
+    ).toEqual({ minor: 82754, includesFees: true });
   });
 });
