@@ -48,9 +48,9 @@ describe('Android App Links claim', () => {
     }
   });
 
-  it('claims exactly the event and film pages', () => {
-    expect(data.map((d) => d.pathPrefix)).toEqual(['/events/', '/movies/']);
-    expect(prefixes).toEqual(['/events/', '/movies/']);
+  it('claims exactly the event, film and organizer pages', () => {
+    expect(data.map((d) => d.pathPrefix)).toEqual(['/events/', '/movies/', '/organizers/']);
+    expect(prefixes).toEqual(['/events/', '/movies/', '/organizers/']);
   });
 
   it('opens every claimed page on its own screen, never on the Home fallback', () => {
@@ -61,6 +61,12 @@ describe('Android App Links claim', () => {
     expect(resolveDeepLink(`https://${HOST}/movies/some-film`, HOST)).toMatchObject({
       status: 'ok',
       target: { kind: 'movie', slug: 'some-film' },
+    });
+    expect(
+      resolveDeepLink(`https://${HOST}/organizers/cmwkxpxax006wqjw7sloqb3me`, HOST),
+    ).toMatchObject({
+      status: 'ok',
+      target: { kind: 'organizer', organizerId: 'cmwkxpxax006wqjw7sloqb3me' },
     });
   });
 
@@ -74,6 +80,7 @@ describe('Android App Links claim', () => {
       '/booking/cmxagrqdp000nr80xmhehptps/payment',
       '/events', // the list, which the app has no https route for
       '/movies',
+      '/organizers', // the list, which the app has no https route for
       '/checkout/success',
       '/login',
     ]) {

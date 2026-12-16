@@ -13,6 +13,7 @@ import { ContentLabelPill } from '@/features/events/content-label';
 import type { EventSummary, MovieSummary } from './schema';
 import { eventPlace } from '@/features/events/event-place';
 import { listingPrice } from '@/features/pricing/price-display';
+import { hasRating, ratingOutOf5, ratingSummaryText, votesText } from '@/features/cinema/ratings';
 
 /**
  * The storefront's event cards (DESIGN-SYSTEM.md section 4): the picture on top or at the
@@ -244,6 +245,7 @@ export function MovieCard({
         movie.language,
         movie.genres.join(', ') || null,
         movie.runtimeMinutes ? `${movie.runtimeMinutes} minutes` : null,
+        hasRating(movie.rating) ? ratingSummaryText(movie.rating) : null,
       ]
         .filter(Boolean)
         .join('. ')}
@@ -298,6 +300,15 @@ export function MovieCard({
         {meta ? (
           <Text variant="meta" tone={onStage ? 'onStage3' : 'muted'} numberOfLines={1}>
             {meta}
+          </Text>
+        ) : null}
+        {hasRating(movie.rating) ? (
+          // Plain text inside the card's one control, as on the website: "4.3/5  1.2K votes".
+          <Text variant="meta" tone={onStage ? 'onStage2' : 'secondary'} numberOfLines={1} tabular>
+            <Text variant="meta" tone={onStage ? 'onStage' : 'primary'} className="font-semibold">
+              {ratingOutOf5(movie.rating.average)}
+            </Text>
+            {`  ${votesText(movie.rating.count)}`}
           </Text>
         ) : null}
       </View>

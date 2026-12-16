@@ -60,7 +60,19 @@ export const bookingDetailSchema = bookingSchema.omit({ _count: true }).extend({
   payment: z.object({ status: z.string(), provider: z.string().nullish() }).nullish(),
   tickets: z.array(z.object({ id: z.string(), status: z.string().nullish() })).default([]),
   /** What was ordered. Tickets are issued only once paid, so an unpaid booking has none. */
-  items: z.array(z.object({ kind: z.string().nullish(), quantity: z.number() })).nullish(),
+  items: z
+    .array(
+      z.object({
+        kind: z.string().nullish(),
+        quantity: z.number(),
+        label: z.string().nullish(),
+        ticketType: z.object({ name: z.string() }).nullish(),
+        /** Present on an add-on line (kind ADDON). */
+        addOn: z.object({ name: z.string(), type: z.string().nullish() }).nullish(),
+        bundle: z.object({ name: z.string() }).nullish(),
+      }),
+    )
+    .nullish(),
   /**
    * An online event's join link. The API sends it only to a holder who is still entitled
    * (confirmed, or partly refunded with a ticket left). Anything but https is dropped here too.
@@ -84,6 +96,20 @@ export function ticketCount(booking: Pick<BookingDetail, 'items' | 'tickets'>): 
     .filter((i) => (i.kind ?? 'TICKET') === 'TICKET')
     .reduce((sum, i) => sum + i.quantity, 0);
   return ordered > 0 ? ordered : booking.tickets.length;
+}
+
+/** What a line of the order is called: its own label, else whatever it is an instance of. */
+export function orderItemName(item: NonNullable<BookingDetail['items']>[number]): string {
+  return item.label ?? item.ticketType?.name ?? item.addOn?.name ?? item.bundle?.name ?? '';
+}
+
+/** The add-ons on a booking, by name and quantity: what the confirmation lists beside the tickets. */
+export function addOnItems(
+  booking: Pick<BookingDetail, 'items'>,
+): { name: string; quantity: number }[] {
+  return (booking.items ?? [])
+    .filter((i) => (i.kind ?? '').toUpperCase() === 'ADDON' || (!i.kind && i.addOn))
+    .map((i) => ({ name: orderItemName(i) || 'Add-on', quantity: i.quantity }));
 }
 
 /**
