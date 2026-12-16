@@ -24,6 +24,7 @@ import { usePushTaps } from '@/hooks/use-push-taps';
 import * as Notifications from 'expo-notifications';
 import { env } from '@/services/env';
 import { syncPushRegistration } from '@/services/push-registration';
+import { UpdateGate } from '@/components/update-gate';
 
 initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -59,6 +60,7 @@ function RootLayout() {
   return (
     <AppProviders>
       <DeepLinkHandler />
+      <UpdateGate />
       {/* iOS pushes slide like every other iPhone app; Android keeps the fade it has always had. */}
       <Stack
         screenOptions={{
