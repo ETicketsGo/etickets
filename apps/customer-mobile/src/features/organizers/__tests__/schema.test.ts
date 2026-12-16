@@ -1,5 +1,7 @@
+import { ORGANIZER_ID as DEEP_LINK_ID } from '@/services/deep-links';
+import { apiAssetUrl } from '@/features/events/event-image';
 import {
-  assetUrl,
+  ORGANIZER_ID,
   followerCountText,
   liveEventsText,
   organizerProfileSchema,
@@ -28,13 +30,13 @@ describe('organizer profile', () => {
   });
 
   it('turns API paths into URLs and leaves absolute ones alone', () => {
-    expect(assetUrl('/media/x.png', 'https://api.test/api/')).toBe(
+    expect(apiAssetUrl('/media/x.png', 'https://api.test/api/')).toBe(
       'https://api.test/api/media/x.png',
     );
-    expect(assetUrl('https://cdn.test/x.png', 'https://api.test/api')).toBe(
+    expect(apiAssetUrl('https://cdn.test/x.png', 'https://api.test/api')).toBe(
       'https://cdn.test/x.png',
     );
-    expect(assetUrl(null, 'https://api.test/api')).toBeNull();
+    expect(apiAssetUrl(null, 'https://api.test/api')).toBeNull();
   });
 
   it('offers only web links, never a javascript: one', () => {
@@ -54,5 +56,14 @@ describe('organizer profile', () => {
     expect(liveEventsText(undefined)).toBe('0 live events');
     expect(followerCountText(1)).toBe('1 follower');
     expect(followerCountText(0)).toBe('0 followers');
+  });
+});
+
+describe('organizer id pattern', () => {
+  it('is the one constant the deep link and the screen share', () => {
+    expect(ORGANIZER_ID).toBe(DEEP_LINK_ID);
+    expect(ORGANIZER_ID.test('cm1abc234xyz')).toBe(true);
+    expect(ORGANIZER_ID.test('../etc')).toBe(false);
+    expect(ORGANIZER_ID.test('')).toBe(false);
   });
 });

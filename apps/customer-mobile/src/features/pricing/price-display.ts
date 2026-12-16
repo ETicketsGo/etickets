@@ -182,3 +182,20 @@ export function bookingBarTotal(input: {
     note: isAllIn(input.mode) ? 'fees included' : 'before fees',
   };
 }
+
+/* ---------- is this cart free? ---------- */
+
+/**
+ * Whether the cart is free, from the server's quote whenever add-ons or bundles are in it: a
+ * free event can sell a paid add-on, so "free event" no longer means "nothing is charged".
+ * With extras and no quote yet the answer is "not free" (never promise "Nothing is charged"
+ * ahead of the price). Without extras a free event is free, as before.
+ */
+export function cartIsFree(input: {
+  eventIsFree: boolean | null | undefined;
+  hasExtras: boolean;
+  quotedTotalMinor: number | null | undefined;
+}): boolean {
+  if (input.quotedTotalMinor != null) return input.quotedTotalMinor === 0;
+  return input.eventIsFree === true && !input.hasExtras;
+}

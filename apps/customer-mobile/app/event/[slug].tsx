@@ -30,6 +30,17 @@ import {
   useAddOns,
   type PublicAddOn,
 } from '@/features/events/add-ons';
+import {
+  bundleCount,
+  bundleIncludesText,
+  bundleLines,
+  bundleMax,
+  bundlePriceText,
+  bundleSaveText,
+  bundleSubtotalMinor,
+  useBundles,
+  type PublicBundle,
+} from '@/features/events/bundles';
 import { useQuote } from '@/features/checkout/api';
 import { SaveEventButton } from '@/features/saved/save-button';
 import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
@@ -82,6 +93,7 @@ export default function EventDetailScreen() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [addOnQty, setAddOnQty] = useState<Record<string, number>>({});
+  const [bundleQty, setBundleQty] = useState<Record<string, number>>({});
 
   /*
     An event that has ENDED offers nothing to buy: no date, no ticket picker, no booking bar.
@@ -121,13 +133,19 @@ export default function EventDetailScreen() {
   const addOns = useMemo<PublicAddOn[]>(() => addOnsQuery.data ?? [], [addOnsQuery.data]);
   const chosenAddOns = useMemo(() => addOnLines(addOns, addOnQty), [addOns, addOnQty]);
   const addOnUnits = addOnCount(chosenAddOns);
+  // Bundles ("Bundles & deals"): same gate and rules as add-ons, and as the website.
+  const bundlesQuery = useBundles(event?.id, !!event && !ended && !reservedSeating);
+  const bundles = useMemo<PublicBundle[]>(() => bundlesQuery.data ?? [], [bundlesQuery.data]);
+  const chosenBundles = useMemo(() => bundleLines(bundles, bundleQty), [bundles, bundleQty]);
+  const bundleUnits = bundleCount(chosenBundles);
 
   const ticketQty = selected.reduce((n, r) => n + r.qty, 0);
-  const totalQty = ticketQty + addOnUnits;
+  const totalQty = ticketQty + addOnUnits + bundleUnits;
   // Face subtotal: only for the payment-setup rule below. What the buyer SEES is displayTotalMinor.
-  const addOnFaceMinor = addOnSubtotalMinor(addOns, addOnQty);
+  const extrasFaceMinor =
+    addOnSubtotalMinor(addOns, addOnQty) + bundleSubtotalMinor(bundles, bundleQty);
   const subtotalMinor =
-    selected.reduce((n, r) => n + r.type.priceMinor * r.qty, 0) + addOnFaceMinor;
+    selected.reduce((n, r) => n + r.type.priceMinor * r.qty, 0) + extrasFaceMinor;
   // #785: in an all-in market (the US) the figures shown are all-in per ticket; else as before.
   const priceMode = event?.priceDisplayMode;
   const allIn = isAllIn(priceMode);
@@ -138,8 +156,8 @@ export default function EventDetailScreen() {
       quantity: r.qty,
     })),
     priceMode,
-    // An add-on has no all-in price: in an all-in market this makes the stand-in "no number".
-    addOnFaceMinor,
+    // An add-on or bundle has no all-in price: in an all-in market this makes the stand-in "no number".
+    extrasFaceMinor,
   );
   /*
     The cart's real total, priced by the server as the website does. Multiplying the one-ticket
@@ -147,19 +165,24 @@ export default function EventDetailScreen() {
     The multiplied figure is only a stand-in while the quote loads or if it fails; it is never
     lower than the charge. Seated sessions price their seats on the seat map instead.
   */
+  /*
+    A free event has no fees to quote, UNLESS the cart holds a (possibly paid) add-on or bundle:
+    then the cart is quoted like any other and the server says what is charged.
+  */
+  const hasExtras = chosenAddOns.length + chosenBundles.length > 0;
+  const skipQuote = reservedSeating || (event?.isFree === true && !hasExtras);
   const quoteItems = useMemo(
-    () =>
-      reservedSeating || event?.isFree
-        ? []
-        : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty })),
-    [selected, reservedSeating, event?.isFree],
+    () => (skipQuote ? [] : selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty }))),
+    [selected, skipQuote],
   );
   // staleTime 0, as on the website: a price from 30 s ago must not show as current.
-  const quoteAddOns = useMemo(
-    () => (reservedSeating || event?.isFree ? [] : chosenAddOns),
-    [reservedSeating, event?.isFree, chosenAddOns],
-  );
-  const quote = useQuote(session?.id, quoteItems, null, { staleTime: 0, addOns: quoteAddOns });
+  const quoteAddOns = useMemo(() => (skipQuote ? [] : chosenAddOns), [skipQuote, chosenAddOns]);
+  const quoteBundles = useMemo(() => (skipQuote ? [] : chosenBundles), [skipQuote, chosenBundles]);
+  const quote = useQuote(session?.id, quoteItems, null, {
+    staleTime: 0,
+    addOns: quoteAddOns,
+    bundles: quoteBundles,
+  });
   const bar = bookingBarTotal({
     quotedTotalMinor: quote.data && !quote.isFetching ? quote.data.fees.totalMinor : null,
     fallbackTotalMinor,
@@ -172,7 +195,9 @@ export default function EventDetailScreen() {
     the page instead, as on the website; free tickets can still be booked.
   */
   const paidNotOnSale = !!event && !ended && !event.isFree && event.paidSalesReady === false;
-  const blockedByPayments = paidNotOnSale && subtotalMinor > 0;
+  // A free event's paid add-on or bundle is a paid sale too: subtotal > 0 only when something costs.
+  const blockedByPayments =
+    !!event && !ended && event.paidSalesReady === false && subtotalMinor > 0;
   const currency = session?.ticketTypes[0]?.currency ?? 'INR';
   const fromMinor = useMemo(() => {
     return fromTicketMinor((session?.ticketTypes ?? []).filter(isOnSale), priceMode);
@@ -217,6 +242,7 @@ export default function EventDetailScreen() {
         // Serialised because route params are strings; checkout re-reads prices from the API.
         items: JSON.stringify(selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty }))),
         ...(chosenAddOns.length ? { addOns: JSON.stringify(chosenAddOns) } : {}),
+        ...(chosenBundles.length ? { bundles: JSON.stringify(chosenBundles) } : {}),
       },
     });
   };
@@ -486,7 +512,7 @@ export default function EventDetailScreen() {
                       ))}
                       {allIn ? (
                         <Text variant="meta" tone="muted" className="pb-2">
-                          {addOns.length > 0 ? ALL_IN_NOTE_EXTRAS : ALL_IN_NOTE}
+                          {addOns.length + bundles.length > 0 ? ALL_IN_NOTE_EXTRAS : ALL_IN_NOTE}
                         </Text>
                       ) : null}
                       {addOns.length > 0 ? (
@@ -500,6 +526,22 @@ export default function EventDetailScreen() {
                                 mode={priceMode}
                                 quantity={addOnQty[a.id] ?? 0}
                                 onChange={(q) => setAddOnQty((cur) => ({ ...cur, [a.id]: q }))}
+                              />
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                      {bundles.length > 0 ? (
+                        <View className="gap-1 pt-4">
+                          <Eyebrow>Bundles & deals</Eyebrow>
+                          {bundles.map((b, i) => (
+                            <View key={b.id}>
+                              {i > 0 ? <Separator /> : null}
+                              <BundleRow
+                                bundle={b}
+                                mode={priceMode}
+                                quantity={bundleQty[b.id] ?? 0}
+                                onChange={(q) => setBundleQty((cur) => ({ ...cur, [b.id]: q }))}
                               />
                             </View>
                           ))}
@@ -525,6 +567,10 @@ export default function EventDetailScreen() {
                     {ticketQty > 0 && addOnUnits > 0 ? ', ' : ''}
                     {addOnUnits > 0
                       ? `${addOnUnits} ${addOnUnits === 1 ? 'add-on' : 'add-ons'}`
+                      : ''}
+                    {(ticketQty > 0 || addOnUnits > 0) && bundleUnits > 0 ? ', ' : ''}
+                    {bundleUnits > 0
+                      ? `${bundleUnits} ${bundleUnits === 1 ? 'bundle' : 'bundles'}`
                       : ''}
                     {`, ${bar.note}`}
                   </Text>
@@ -838,6 +884,59 @@ function AddOnRow({
       </View>
       {!addOn.soldOut && max > 0 ? (
         <QuantityStepper value={quantity} onChange={onChange} max={max} label={addOn.name} />
+      ) : null}
+    </View>
+  );
+}
+
+function BundleRow({
+  bundle,
+  mode,
+  quantity,
+  onChange,
+}: {
+  bundle: PublicBundle;
+  mode?: string | null;
+  quantity: number;
+  onChange: (q: number) => void;
+}) {
+  const max = bundleMax(bundle);
+  const format = (m: number) => formatMoney(m, bundle.currency);
+  const save = bundleSaveText(bundle, mode, format);
+  const includes = bundleIncludesText(bundle);
+  return (
+    <View className="flex-row items-center gap-3 py-4">
+      <View className="flex-1 gap-1">
+        <View className="flex-row items-baseline justify-between gap-3">
+          <Text variant="card" className="flex-1" style={{ minWidth: 96 }}>
+            {bundle.name}
+          </Text>
+          <Text
+            variant={isAllIn(mode) && bundle.priceFromMinor > 0 ? 'meta' : 'body'}
+            className="font-semibold"
+            tabular
+          >
+            {bundlePriceText(bundle, mode, format)}
+          </Text>
+        </View>
+        {bundle.description ? (
+          <Text variant="meta" tone="secondary">
+            {bundle.description}
+          </Text>
+        ) : null}
+        {includes ? (
+          <Text variant="meta" tone="secondary">
+            {includes}
+          </Text>
+        ) : null}
+        {save ? (
+          <Text variant="eyebrow" tone="muted">
+            {save}
+          </Text>
+        ) : null}
+      </View>
+      {max > 0 ? (
+        <QuantityStepper value={quantity} onChange={onChange} max={max} label={bundle.name} />
       ) : null}
     </View>
   );

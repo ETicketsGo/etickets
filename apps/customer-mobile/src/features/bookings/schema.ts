@@ -112,6 +112,15 @@ export function addOnItems(
     .map((i) => ({ name: orderItemName(i) || 'Add-on', quantity: i.quantity }));
 }
 
+/** The bundles on a booking, by name and quantity, as the website's confirmation lists them. */
+export function bundleItems(
+  booking: Pick<BookingDetail, 'items'>,
+): { name: string; quantity: number }[] {
+  return (booking.items ?? [])
+    .filter((i) => (i.kind ?? '').toUpperCase() === 'BUNDLE' || (!i.kind && i.bundle))
+    .map((i) => ({ name: orderItemName(i) || 'Bundle', quantity: i.quantity }));
+}
+
 /**
  * The word in front of a booking's amount: "Paid" only when money actually moved.
  *

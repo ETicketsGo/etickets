@@ -92,4 +92,4 @@ export function addOnPriceText(
 
 /** The note under the price list: the website's all-in sentence, widened when add-ons are on offer. */
 export const ALL_IN_NOTE_EXTRAS =
-  'Ticket prices include all fees. Add an add-on and the total below shows its price with all fees. Any sales tax is shown at checkout.';
+  'Ticket prices include all fees. Add an add-on or bundle and the total below shows its price with all fees. Any sales tax is shown at checkout.';

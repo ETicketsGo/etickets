@@ -86,8 +86,15 @@ export function eventImageUrl(
     PREFERENCE[use].map((name) => variants?.[name]).find((p): p is string => Boolean(p)) ??
     event.imagePath ??
     null;
+  return apiAssetUrl(path, apiUrl);
+}
+
+/**
+ * A path the API serves, as a URL on the API's host; an absolute URL passes through. The one
+ * helper for every picture the API names (events, organizers).
+ */
+export function apiAssetUrl(path: string | null | undefined, apiUrl: string): string | null {
   if (!path) return null;
-  // Already absolute: nothing to join. Not what the API sends today, but harmless to allow.
   if (/^https?:\/\//i.test(path)) return path;
   return `${apiUrl.replace(/\/+$/, '')}${path.startsWith('/') ? '' : '/'}${path}`;
 }

@@ -17,6 +17,7 @@ import {
   bookingStatusLabel,
   bookingTone,
   addOnItems,
+  bundleItems,
   ticketCount,
   ticketState,
 } from '@/features/bookings/schema';
@@ -213,6 +214,9 @@ export default function BookingScreen() {
               // Name and quantity only: an add-on has no all-in price, and the Total below is
               // what was charged, fees and tax included.
               <Row key={`${a.name}-${i}`} label={a.name} value={`x ${a.quantity}`} />
+            ))}
+            {bundleItems(booking).map((b, i) => (
+              <Row key={`${b.name}-${i}`} label={b.name} value={`x ${b.quantity}`} />
             ))}
             <Row
               label={amountLabel(booking)}

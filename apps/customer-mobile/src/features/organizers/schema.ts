@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ORGANIZER_ID } from '@/services/deep-links';
 import { eventSummarySchema } from '@/features/discovery/schema';
 
 /**
@@ -28,13 +29,6 @@ export const organizerProfileSchema = z.object({
 });
 export type OrganizerProfile = z.infer<typeof organizerProfileSchema>;
 
-/** A path the API serves, as a URL on the API's host; an absolute URL passes through. */
-export function assetUrl(path: string | null | undefined, apiUrl: string): string | null {
-  if (!path) return null;
-  if (/^https?:\/\//i.test(path)) return path;
-  return `${apiUrl.replace(/\/+$/, '')}${path.startsWith('/') ? '' : '/'}${path}`;
-}
-
 /** The profile's outside links the website offers, web pages only (never a `javascript:` URL). */
 export function socialLinks(
   org: Pick<OrganizerProfile, 'website' | 'twitterUrl' | 'instagramUrl' | 'facebookUrl'>,
@@ -58,5 +52,4 @@ export function followerCountText(count: number): string {
   return `${count} ${count === 1 ? 'follower' : 'followers'}`;
 }
 
-/** An id the API could have issued: anything else is not worth asking for. */
-export const ORGANIZER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+export { ORGANIZER_ID };
