@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appVersionFormProblem,
   compareVersions,
+  isEmptyForm,
   isVersion,
   liveAfterSave,
   offerLiveTick,
@@ -51,5 +52,19 @@ describe('app version form', () => {
     expect(offerLiveTick({ ...ok, latestVersion: '1.0.0' }, '99.0.0')).toBe(true);
     expect(offerLiveTick({ ...ok, latestVersion: '1.2.0' }, '1.2.0')).toBe(false);
     expect(offerLiveTick(ok, null)).toBe(true);
+  });
+});
+
+describe('empty form', () => {
+  it('shows no error before anything is typed, but still cannot be saved', () => {
+    const empty = {
+      latestVersion: '',
+      minimumSupportedVersion: ' ',
+      storeUrl: '',
+      liveInStore: false,
+    };
+    expect(isEmptyForm(empty)).toBe(true);
+    expect(appVersionFormProblem(empty, null)).not.toBeNull();
+    expect(isEmptyForm({ ...empty, latestVersion: '1' })).toBe(false);
   });
 });
