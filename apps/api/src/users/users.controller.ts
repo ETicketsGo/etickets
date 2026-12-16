@@ -34,9 +34,11 @@ export const updateProfileSchema = z
 /**
  * Per client (network address), on top of the per-ACCOUNT limit of three an hour that the
  * service enforces from the audit log. The throttler runs before authentication, so it cannot
- * count per account itself; this only stops one client hammering the route.
+ * count per account itself; this only stops one client hammering the route. 30, not 10: many
+ * people share one address on mobile networks (carrier NAT), and one of them must not lock the
+ * rest out for an hour.
  */
-export const DATA_EXPORT_THROTTLE = { default: { limit: 10, ttl: 60 * 60_000 } };
+export const DATA_EXPORT_THROTTLE = { default: { limit: 30, ttl: 60 * 60_000 } };
 
 /**
  * Optional coarse reason for leaving. Bounded here and reduced to a known category by
