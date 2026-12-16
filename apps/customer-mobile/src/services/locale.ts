@@ -33,15 +33,36 @@ function detectRegion(): Region {
 */
 const INDIA_ZONES = new Set(['Asia/Kolkata', 'Asia/Calcutta']);
 const CANADA_ZONES = new Set([
-  'America/Toronto', 'America/Montreal', 'America/Vancouver', 'America/Edmonton',
-  'America/Winnipeg', 'America/Regina', 'America/Halifax', 'America/St_Johns',
-  'America/Moncton', 'America/Whitehorse', 'America/Yellowknife', 'America/Iqaluit',
-  'America/Glace_Bay', 'America/Goose_Bay', 'America/Swift_Current', 'America/Dawson_Creek',
+  'America/Toronto',
+  'America/Montreal',
+  'America/Vancouver',
+  'America/Edmonton',
+  'America/Winnipeg',
+  'America/Regina',
+  'America/Halifax',
+  'America/St_Johns',
+  'America/Moncton',
+  'America/Whitehorse',
+  'America/Yellowknife',
+  'America/Iqaluit',
+  'America/Glace_Bay',
+  'America/Goose_Bay',
+  'America/Swift_Current',
+  'America/Dawson_Creek',
 ]);
 const US_ZONES = new Set([
-  'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
-  'America/Phoenix', 'America/Anchorage', 'America/Boise', 'America/Detroit',
-  'America/Juneau', 'America/Adak', 'America/Menominee', 'Pacific/Honolulu',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Phoenix',
+  'America/Anchorage',
+  'America/Boise',
+  'America/Detroit',
+  'America/Juneau',
+  'America/Adak',
+  'America/Menominee',
+  'Pacific/Honolulu',
 ]);
 
 /** The country to scope discovery to, or null when the phone does not say. */
