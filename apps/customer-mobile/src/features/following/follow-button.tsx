@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, haptics } from '@/ui';
 import { useT } from '@/i18n';
 import { useAuth } from '@/hooks/use-auth';
+import { organizerKeys } from '@/features/organizers/api';
 import {
   fetchFollowStatus,
   followAccessibilityLabel,
@@ -92,7 +93,11 @@ export function FollowButton({
       Alert.alert(t('mobileAccount.following.saveFailedTitle'), t('mobileAccount.common.tryAgain'));
     },
     onSuccess: () => haptics.success(),
-    onSettled: () => void qc.invalidateQueries({ queryKey: followingKeys.list }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: followingKeys.list });
+      // The organizer page's follower count, so "0 followers" does not stay after a follow.
+      void qc.invalidateQueries({ queryKey: organizerKeys.detail(organizationId) });
+    },
   });
 
   const completed = useRef(false);
