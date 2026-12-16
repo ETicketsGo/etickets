@@ -29,6 +29,12 @@ const idSchema = z
   .regex(/^[a-z0-9]+$/i, 'not an identifier');
 
 /**
+ * An organizer id the API could have issued: anything else is not worth asking for. One pattern
+ * for the deep link AND the organizer screen, so a link the app accepts is a page it loads.
+ */
+export const ORGANIZER_ID = /^[A-Za-z0-9]{8,64}$/;
+
+/**
  * Slugs are lowercase alphanumerics and hyphens. Bounded and anchored, so a slug cannot
  * carry a traversal (`../`), a scheme, or a query string into a route parameter.
  */
@@ -157,7 +163,7 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
 
     case 'organizer':
     case 'organizers': {
-      const id = idSchema.safeParse(rest[0]);
+      const id = z.string().regex(ORGANIZER_ID).safeParse(rest[0]);
       if (!id.success) return unknown('Organizer link had no valid id');
       return {
         status: 'ok',

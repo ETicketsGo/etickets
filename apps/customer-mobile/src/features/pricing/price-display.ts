@@ -112,9 +112,14 @@ export function fromTicketMinor(tickets: TicketPriceInput[], mode: PriceMode): n
 export function preQuoteTotalMinor(
   lines: (TicketPriceInput & { quantity: number })[],
   mode: PriceMode,
-  /** Add-ons in the cart, at their face price. They have no all-in price (see addOnPriceText). */
-  extrasMinor = 0,
+  /**
+   * Add-ons and bundles in the cart, at their face price. They have no all-in price (see
+   * addOnPriceText). null = a cart line is not loaded (or no longer offered), so its price is
+   * unknown: no number then, in any market, as a guess could read lower than the charge.
+   */
+  extrasMinor: number | null = 0,
 ): number | null {
+  if (extrasMinor === null) return null;
   // All-in: an add-on has no all-in figure, so no number until the quote prices it with its fees.
   if (isAllIn(mode) && extrasMinor > 0) return null;
   let total = extrasMinor;
@@ -181,4 +186,21 @@ export function bookingBarTotal(input: {
     minor: input.fallbackTotalMinor,
     note: isAllIn(input.mode) ? 'fees included' : 'before fees',
   };
+}
+
+/* ---------- is this cart free? ---------- */
+
+/**
+ * Whether the cart is free, from the server's quote whenever add-ons or bundles are in it: a
+ * free event can sell a paid add-on, so "free event" no longer means "nothing is charged".
+ * With extras and no quote yet the answer is "not free" (never promise "Nothing is charged"
+ * ahead of the price). Without extras a free event is free, as before.
+ */
+export function cartIsFree(input: {
+  eventIsFree: boolean | null | undefined;
+  hasExtras: boolean;
+  quotedTotalMinor: number | null | undefined;
+}): boolean {
+  if (input.quotedTotalMinor != null) return input.quotedTotalMinor === 0;
+  return input.eventIsFree === true && !input.hasExtras;
 }

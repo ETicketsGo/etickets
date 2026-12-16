@@ -10,16 +10,13 @@ import { palette } from '@/theme';
 import { Button, Card, Text } from '@/ui';
 import { env } from '@/services/env';
 import { formatDate } from '@/services/locale';
+import { ORGANIZER_ID } from '@/services/deep-links';
 import { isEventUnavailable } from '@/services/errors';
+import { apiAssetUrl } from '@/features/events/event-image';
 import { EventRow } from '@/features/discovery/event-card';
 import { useOrganizer } from '@/features/organizers/api';
 import { FollowButton } from '@/features/following/follow-button';
-import {
-  assetUrl,
-  followerCountText,
-  liveEventsText,
-  socialLinks,
-} from '@/features/organizers/schema';
+import { followerCountText, liveEventsText, socialLinks } from '@/features/organizers/schema';
 
 /**
  * An organizer's public page, as the website's: who they are (name, verified, since when, how
@@ -29,7 +26,23 @@ import {
 export default function OrganizerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const online = useOnline();
+  const validId = ORGANIZER_ID.test(id ?? '');
   const { data: org, isPending, isError, error, refetch } = useOrganizer(id ?? '');
+
+  // A disabled query stays "pending" forever: a malformed id is "not available", not a skeleton.
+  if (!validId) {
+    return (
+      <Screen padded={false}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <TopBar />
+        <EmptyState
+          icon="people-outline"
+          title="This organizer is not available"
+          message="They may no longer be listed."
+        />
+      </Screen>
+    );
+  }
 
   if (isPending && !isError) {
     return (
@@ -72,8 +85,8 @@ export default function OrganizerScreen() {
     );
   }
 
-  const cover = assetUrl(org.coverImageUrl, env.apiUrl);
-  const logo = assetUrl(org.logoUrl, env.apiUrl);
+  const cover = apiAssetUrl(org.coverImageUrl, env.apiUrl);
+  const logo = apiAssetUrl(org.logoUrl, env.apiUrl);
   const links = socialLinks(org);
   const hasAbout =
     !!org.description || links.length > 0 || !!org.contactEmail || !!org.contactPhone;

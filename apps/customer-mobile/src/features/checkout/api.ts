@@ -9,6 +9,7 @@ import { bookingKeys } from '@/features/bookings/api';
 import { openRazorpayCheckout } from '@/services/razorpay-checkout';
 import { eventKeys } from '@/features/events/api';
 import type { AddOnLine } from '@/features/events/add-ons';
+import type { BundleLine } from '@/features/events/bundles';
 import type { EventDetail } from '@/features/events/schema';
 import {
   SeatSelectionUnavailableError,
@@ -44,6 +45,8 @@ export interface CreateBookingArgs {
   couponCode?: string;
   /** Add-ons chosen with the tickets, as the website sends them. Omitted when there are none. */
   addOns?: AddOnLine[];
+  /** Bundles chosen with the tickets, as the website sends them. Omitted when there are none. */
+  bundles?: BundleLine[];
 }
 
 /**
@@ -104,11 +107,12 @@ export function useQuote(
   eventSessionId: string | undefined,
   items: CartItem[],
   couponCode: string | null,
-  options: { staleTime?: number; addOns?: AddOnLine[] } = {},
+  options: { staleTime?: number; addOns?: AddOnLine[]; bundles?: BundleLine[] } = {},
 ) {
   const addOns = options.addOns ?? [];
+  const bundles = options.bundles ?? [];
   return useQuery({
-    queryKey: ['quote', eventSessionId, items, couponCode, addOns] as const,
+    queryKey: ['quote', eventSessionId, items, couponCode, addOns, bundles] as const,
     queryFn: () =>
       postParsed(
         '/bookings/quote',
@@ -116,12 +120,13 @@ export function useQuote(
           eventSessionId,
           items,
           ...(addOns.length ? { addOns } : {}),
+          ...(bundles.length ? { bundles } : {}),
           ...(couponCode ? { couponCode } : {}),
         },
         quoteSchema,
       ),
-    // As on the website: tickets or add-ons, either one is a cart worth pricing.
-    enabled: Boolean(eventSessionId) && items.length + addOns.length > 0,
+    // As on the website: tickets, add-ons or bundles, any one is a cart worth pricing.
+    enabled: Boolean(eventSessionId) && items.length + addOns.length + bundles.length > 0,
     staleTime: options.staleTime ?? 30_000,
   });
 }

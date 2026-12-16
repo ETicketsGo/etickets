@@ -18,8 +18,15 @@ import {
   isAllIn,
   preQuoteTotalMinor,
   ticketPrice,
+  cartIsFree,
 } from '@/features/pricing/price-display';
 import { addOnPriceText, useAddOns, type AddOnLine } from '@/features/events/add-ons';
+import {
+  bundlePriceText,
+  parseBundleLines,
+  useBundles,
+  type BundleLine,
+} from '@/features/events/bundles';
 import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
 import { STARTED_NO_REFUND, isRunningOnSale } from '@/features/events/sales-window';
@@ -56,6 +63,8 @@ export default function CheckoutScreen() {
     items?: string;
     /** Add-ons chosen with the tickets: JSON `[{ addOnId, quantity }]`, as the website sends them. */
     addOns?: string;
+    /** Bundles chosen with the tickets: JSON `[{ bundleId, quantity }]`, as the website sends them. */
+    bundles?: string;
     /** Human-readable seat labels ("A1, A2") for reserved-seating checkouts. */
     seatNames?: string;
   }>();
@@ -86,8 +95,11 @@ export default function CheckoutScreen() {
     }
   }, [params.addOns]);
 
+  const bundles = useMemo<BundleLine[]>(() => parseBundleLines(params.bundles), [params.bundles]);
+
   const { data: event } = useEvent(params.slug ?? '');
   const addOnsQuery = useAddOns(params.eventId ?? event?.id, addOns.length > 0);
+  const bundlesQuery = useBundles(params.eventId ?? event?.id, bundles.length > 0);
   const session = event?.sessions.find((s) => s.id === params.sessionId);
 
   /**
@@ -135,7 +147,7 @@ export default function CheckoutScreen() {
     return () => cancelAnimationFrame(frame);
   }, [couponFocused, keyboard]);
   const booking = createBooking.data;
-  const quote = useQuote(params.sessionId, items, couponCode, { addOns });
+  const quote = useQuote(params.sessionId, items, couponCode, { addOns, bundles });
   const couponRejected = Boolean(couponCode) && quote.data?.coupon?.applied === false;
 
   /**
@@ -166,7 +178,12 @@ export default function CheckoutScreen() {
     addOn: addOnsQuery.data?.find((a) => a.id === l.addOnId),
   }));
 
-  if (!params.sessionId || items.length + addOns.length === 0) {
+  const bundleRows = bundles.map((l) => ({
+    line: l,
+    bundle: bundlesQuery.data?.find((b) => b.id === l.bundleId),
+  }));
+
+  if (!params.sessionId || items.length + addOns.length + bundles.length === 0) {
     return (
       <Screen>
         <Stack.Screen options={{ title: 'Checkout' }} />
@@ -203,6 +220,7 @@ export default function CheckoutScreen() {
           items,
           // Only when there are some, as the website's booking request carries them.
           ...(addOns.length ? { addOns } : {}),
+          ...(bundles.length ? { bundles } : {}),
           buyerName: buyerName.trim(),
           buyerEmail: buyerEmail.trim(),
           // Only a code the quote accepted. A rejected one would be refused again here,
@@ -289,8 +307,14 @@ Your tickets are still held for a few minutes. You can try again.`
       quantity: r.item.quantity,
     })),
     priceMode,
-    // Face price of the add-ons; in an all-in market any add-on makes this "no number" until quoted.
-    addOnRows.reduce((sum, r) => sum + (r.addOn?.priceMinor ?? 0) * r.line.quantity, 0),
+    // Face price of the add-ons and bundles; in an all-in market any extra makes this "no number"
+    // until quoted. A line not loaded (or no longer offered) is unknown, never counted as 0.
+    lineItems.length < items.length ||
+      addOnRows.some((r) => !r.addOn) ||
+      bundleRows.some((r) => !r.bundle)
+      ? null
+      : addOnRows.reduce((sum, r) => sum + (r.addOn?.priceMinor ?? 0) * r.line.quantity, 0) +
+          bundleRows.reduce((sum, r) => sum + (r.bundle?.priceFromMinor ?? 0) * r.line.quantity, 0),
   );
 
   const when = session ? formatEventWhen(session.startsAt, event?.timeZone ?? undefined) : null;
@@ -299,7 +323,19 @@ Your tickets are still held for a few minutes. You can try again.`
     A free event skips payment entirely (the API confirms the booking at once), so its
     checkout must not read as a payment: "Get my tickets", as on the website, and no card note.
   */
-  const free = event?.isFree === true || (fees != null && fees.totalMinor === 0);
+  const free = cartIsFree({
+    eventIsFree: event?.isFree,
+    hasExtras: addOns.length + bundles.length > 0,
+    quotedTotalMinor: fees?.totalMinor,
+  });
+  const extrasLabel =
+    addOns.length > 0 && bundles.length > 0
+      ? 'Tickets, add-ons and bundles'
+      : addOns.length > 0
+        ? 'Tickets and add-ons'
+        : bundles.length > 0
+          ? 'Tickets and bundles'
+          : 'Tickets';
 
   return (
     <Screen padded={false} edges={['top']}>
@@ -380,6 +416,20 @@ Your tickets are still held for a few minutes. You can try again.`
               </Text>
               <Text variant="body" className="font-semibold" tabular>
                 {addOnLineAmount(r.addOn, r.line.quantity, currency, priceMode, fees != null)}
+              </Text>
+            </View>
+          ))}
+          {bundleRows.map((r) => (
+            <View key={r.line.bundleId} className="flex-row items-center justify-between gap-3">
+              <Text variant="body" className="flex-1">
+                {r.bundle?.name ?? 'Bundle'}
+                <Text variant="body" tone="muted">
+                  {'  x '}
+                  {r.line.quantity}
+                </Text>
+              </Text>
+              <Text variant="body" className="font-semibold" tabular>
+                {bundleLineAmount(r.bundle, r.line.quantity, currency, priceMode, fees != null)}
               </Text>
             </View>
           ))}
@@ -467,10 +517,7 @@ Your tickets are still held for a few minutes. You can try again.`
           <Eyebrow>Price breakdown</Eyebrow>
           {fees ? (
             <>
-              <Line
-                label={addOns.length > 0 ? 'Tickets and add-ons' : 'Tickets'}
-                value={formatMoney(fees.subtotalMinor, currency)}
-              />
+              <Line label={extrasLabel} value={formatMoney(fees.subtotalMinor, currency)} />
               {includedTaxMinor(fees) > 0 ? (
                 <Text variant="meta" tone="muted">
                   Ticket prices include {formatMoney(includedTaxMinor(fees), currency)} tax.
@@ -501,7 +548,7 @@ Your tickets are still held for a few minutes. You can try again.`
           ) : (
             <>
               <Line
-                label={addOns.length > 0 ? 'Tickets and add-ons' : 'Tickets'}
+                label={extrasLabel}
                 value={preQuoteTotal == null ? '-' : formatMoney(preQuoteTotal, currency)}
               />
               {/* The quote has not answered yet. Inventing a fee meanwhile would show a
@@ -621,4 +668,18 @@ function addOnLineAmount(
   if (!addOn) return '';
   if (addOn.priceMinor > 0 && isAllIn(mode)) return quoted ? 'In your total' : PRICE_AT_CHECKOUT;
   return addOnPriceText(addOn, mode, (m) => formatMoney(m * quantity, currency));
+}
+
+/** One bundle line's amount: no number in an all-in market (the quote prices it), else face. */
+function bundleLineAmount(
+  bundle: { priceFromMinor: number } | undefined,
+  quantity: number,
+  currency: string,
+  mode: string | null | undefined,
+  quoted: boolean,
+): string {
+  if (!bundle) return '';
+  if (bundle.priceFromMinor > 0 && isAllIn(mode))
+    return quoted ? 'In your total' : PRICE_AT_CHECKOUT;
+  return bundlePriceText(bundle, mode, (m) => formatMoney(m * quantity, currency));
 }

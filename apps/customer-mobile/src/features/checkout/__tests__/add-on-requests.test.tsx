@@ -113,3 +113,62 @@ describe('booking with add-ons', () => {
     );
   });
 });
+
+describe('quote and booking with bundles', () => {
+  beforeEach(() => jest.clearAllMocks());
+  const items = [{ ticketTypeId: 't1', quantity: 2 }];
+  const bundles = [{ bundleId: 'b1', quantity: 1 }];
+
+  it('sends bundles beside add-ons, exactly as the website does', async () => {
+    mockPost.mockResolvedValue({ fees });
+    const addOns = [{ addOnId: 'a1', quantity: 1 }];
+    const { result } = await renderHook(() => useQuote('s1', items, null, { addOns, bundles }), {
+      wrapper: wrapper(),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockPost).toHaveBeenCalledWith('/bookings/quote', {
+      eventSessionId: 's1',
+      items,
+      addOns,
+      bundles,
+    });
+  });
+
+  it('prices a bundle alone, and omits the field when there are none', async () => {
+    mockPost.mockResolvedValue({ fees });
+    const first = await renderHook(() => useQuote('s1', [], null, { bundles }), {
+      wrapper: wrapper(),
+    });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(mockPost).toHaveBeenLastCalledWith('/bookings/quote', {
+      eventSessionId: 's1',
+      items: [],
+      bundles,
+    });
+    const second = await renderHook(() => useQuote('s1', items, null), { wrapper: wrapper() });
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    expect(mockPost).toHaveBeenLastCalledWith('/bookings/quote', { eventSessionId: 's1', items });
+  });
+
+  it('posts the bundles in the booking body', async () => {
+    mockPost.mockResolvedValue({
+      data: { id: 'b1', status: 'PENDING_PAYMENT', currency: 'USD', holdExpiresAt: null, fees },
+    });
+    const { result } = await renderHook(() => useCreateBooking(), { wrapper: wrapper() });
+    await act(async () => {
+      await result.current.mutateAsync({
+        eventSessionId: 's1',
+        items,
+        bundles,
+        buyerName: 'A B',
+        buyerEmail: 'a@test.test',
+        idempotencyKey: 'key-2',
+      });
+    });
+    expect(mockPost).toHaveBeenCalledWith(
+      '/bookings',
+      expect.objectContaining({ eventSessionId: 's1', items, bundles }),
+      { headers: { 'idempotency-key': 'key-2' } },
+    );
+  });
+});
