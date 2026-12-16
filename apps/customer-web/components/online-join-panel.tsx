@@ -16,7 +16,8 @@ import { BRAND_EYEBROW, BRAND_PANEL } from './booking-brand';
  */
 export function OnlineJoinPanel({ access }: { access?: OnlineJoinAccess | null }) {
   const t = useTranslations('storefront.onlineJoin');
-  if (!access?.joinUrl) return null;
+  // The server only stores https links; checked again here so nothing else is ever rendered.
+  if (!access?.joinUrl || !/^https:\/\//i.test(access.joinUrl)) return null;
   return (
     <section
       aria-labelledby="online-join-heading"

@@ -408,7 +408,9 @@ export class GuestBookingsController {
   @ApiOperation({ summary: 'Read a guest booking (requires the guest checkout session).' })
   async getGuest(@Param('id') id: string, @Headers('x-anon-session') anonymousToken?: string) {
     // viewBySession refuses a caller without this booking's checkout session.
-    return withOnlineAccess(await this.guests.viewBySession(id, anonymousToken), this.onlineAccess);
+    const { view, bound } = await this.guests.readBySession(id, anonymousToken);
+    // A legacy booking with no session binding opens on any well-formed token: never with the link.
+    return bound ? withOnlineAccess(view, this.onlineAccess) : { ...view, onlineAccess: null };
   }
 
   @Public()
