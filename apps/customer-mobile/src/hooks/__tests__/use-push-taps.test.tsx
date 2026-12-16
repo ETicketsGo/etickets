@@ -98,7 +98,10 @@ describe('usePushTaps', () => {
   it('handles the same tap once', async () => {
     const { keys } = await setup();
     const tap = {
-      notification: notification('n4', { bookingId: 'cmbooking12345', path: 'booking/cmbooking12345' }),
+      notification: notification('n4', {
+        bookingId: 'cmbooking12345',
+        path: 'booking/cmbooking12345',
+      }),
     };
     mockTapListener!(tap);
     mockTapListener!(tap);
