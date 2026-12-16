@@ -42,22 +42,46 @@ describe('app version rules', () => {
     expect(appVersionProblem({ ...base, minimumSupportedVersion: '1.1.0' }, '1.1.0')).toBeNull();
   });
 
-  it('moves the confirmed version up only when ticked, never down', () => {
+  it('ticked sets the confirmed version exactly, up or down; unticked never raises it', () => {
     expect(nextConfirmedLatest({ latestVersion: '1.2.0', liveInStore: false }, '1.1.0')).toBe(
       '1.1.0',
     );
     expect(nextConfirmedLatest({ latestVersion: '1.2.0', liveInStore: true }, '1.1.0')).toBe(
       '1.2.0',
     );
-    expect(nextConfirmedLatest({ latestVersion: '1.0.0', liveInStore: true }, '1.1.0')).toBe(
-      '1.1.0',
+    // A correction: QA was left at 99.0.0 and the API could not bring it back.
+    expect(nextConfirmedLatest({ latestVersion: '1.0.0', liveInStore: true }, '99.0.0')).toBe(
+      '1.0.0',
     );
+    expect(nextConfirmedLatest({ latestVersion: '1.0.0', liveInStore: false }, '99.0.0')).toBe(
+      '1.0.0',
+    );
+    expect(nextConfirmedLatest({ latestVersion: '1.0.0', liveInStore: false }, null)).toBeNull();
+  });
+
+  it('checks the minimum against the version live AFTER the save', () => {
+    // Lowering latest (unticked) also lowers what is live, so a minimum above it is refused.
+    expect(
+      appVersionProblem(
+        { ...base, latestVersion: '1.0.0', minimumSupportedVersion: '1.0.0', liveInStore: false },
+        '99.0.0',
+      ),
+    ).toBeNull();
+    expect(
+      appVersionProblem(
+        { ...base, latestVersion: '1.5.0', minimumSupportedVersion: '1.5.0', liveInStore: false },
+        '1.2.0',
+      )?.code,
+    ).toBe('NOT_CONFIRMED_LIVE');
   });
 });
 
 function harness(row: Record<string, unknown> | null) {
   const upsert = jest.fn();
-  const tx = { appVersionConfig: { findUnique: jest.fn().mockResolvedValue(row), upsert } };
+  const deleteMany = jest.fn();
+  const tx = {
+    appVersionConfig: { findUnique: jest.fn().mockResolvedValue(row), upsert, deleteMany },
+  };
   const prisma = {
     appVersionConfig: {
       findUnique: jest.fn().mockResolvedValue(row),
@@ -66,7 +90,12 @@ function harness(row: Record<string, unknown> | null) {
     $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   const audit = { recordInTransaction: jest.fn(), afterCommit: jest.fn() };
-  return { service: new AppVersionsService(prisma as never, audit as never), upsert, audit };
+  return {
+    service: new AppVersionsService(prisma as never, audit as never),
+    upsert,
+    deleteMany,
+    audit,
+  };
 }
 
 describe('AppVersionsService', () => {
@@ -125,6 +154,34 @@ describe('AppVersionsService', () => {
   });
 });
 
+describe('AppVersionsService reset', () => {
+  it('removes the platform settings (no prompt again) and audits it', async () => {
+    const { service, audit, deleteMany } = harness({
+      platform: 'android',
+      latestVersion: '99.0.0',
+      minimumSupportedVersion: '1.0.0',
+      confirmedLatestVersion: '99.0.0',
+      mandatoryEnabled: false,
+      storeUrl: 'https://x',
+      message: null,
+    });
+    await service.reset('u1', 'android');
+    expect(deleteMany).toHaveBeenCalledWith({ where: { platform: 'android' } });
+    expect(audit.recordInTransaction.mock.calls[0][1]).toMatchObject({
+      action: 'APP_VERSION_CONFIG_RESET',
+      actorUserId: 'u1',
+      entityId: 'android',
+    });
+  });
+
+  it('resetting a platform that was never set writes no audit', async () => {
+    const { service, audit, deleteMany } = harness(null);
+    await service.reset('u1', 'ios');
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(audit.recordInTransaction).not.toHaveBeenCalled();
+  });
+});
+
 describe('AppVersionsController access', () => {
   it('edits need platform configuration and a fresh second factor; reads need the read duty', () => {
     const proto = AppVersionsController.prototype;
@@ -135,5 +192,6 @@ describe('AppVersionsController access', () => {
       AdminPermission.PLATFORM_CONFIG_READ,
     );
     expect(Reflect.getMetadata(MFA_RECENT_KEY, proto.update)).toBeTruthy();
+    expect(Reflect.getMetadata(MFA_RECENT_KEY, proto.reset)).toBeTruthy();
   });
 });

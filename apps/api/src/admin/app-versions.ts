@@ -35,6 +35,25 @@ export interface AppVersionInput {
 }
 
 /**
+ * The newest version confirmed live in the store after a save.
+ *
+ * - Ticked "live in the store": exactly the version entered, up OR down, so a mistyped version
+ *   (QA once read 99.0.0) is corrected by saving the right one with the box ticked.
+ * - Not ticked: the previous confirmed version, but never above the version entered. Lowering
+ *   the latest version therefore always lowers what the app is offered; raising it without the
+ *   tick offers nothing new until the store has it.
+ */
+export function nextConfirmedLatest(
+  input: Pick<AppVersionInput, 'latestVersion' | 'liveInStore'>,
+  confirmedLatest: string | null,
+): string | null {
+  const latest = input.latestVersion.trim();
+  if (input.liveInStore) return latest;
+  if (confirmedLatest === null) return null;
+  return compareVersions(confirmedLatest, latest) > 0 ? latest : confirmedLatest;
+}
+
+/**
  * Why a save is refused, in plain words, or null when it is fine.
  * `confirmedLatest` is the newest version previously confirmed live (null if none).
  */
@@ -54,11 +73,10 @@ export function appVersionProblem(
   if (!/^https:\/\/\S+$/i.test(input.storeUrl.trim())) {
     return { code: 'STORE_URL', message: 'The store link must start with https://.' };
   }
-  const raisesBeyondLive =
-    confirmedLatest === null
-      ? true
-      : compareVersions(input.minimumSupportedVersion, confirmedLatest) > 0;
-  if (raisesBeyondLive && !input.liveInStore) {
+  // Never require a version people cannot download: the minimum must be at or below the
+  // version that will be confirmed live once this save is applied.
+  const live = nextConfirmedLatest(input, confirmedLatest);
+  if (live === null || compareVersions(input.minimumSupportedVersion, live) > 0) {
     return {
       code: 'NOT_CONFIRMED_LIVE',
       message:
@@ -66,16 +84,4 @@ export function appVersionProblem(
     };
   }
   return null;
-}
-
-/** The newest confirmed-live version after a save. */
-export function nextConfirmedLatest(
-  input: Pick<AppVersionInput, 'latestVersion' | 'liveInStore'>,
-  confirmedLatest: string | null,
-): string | null {
-  if (!input.liveInStore) return confirmedLatest;
-  if (confirmedLatest === null || compareVersions(input.latestVersion, confirmedLatest) > 0) {
-    return input.latestVersion.trim();
-  }
-  return confirmedLatest;
 }

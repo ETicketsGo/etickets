@@ -25,6 +25,13 @@ describe('decideUpdate', () => {
   it('blocks below the minimum when mandatory updates are on', () => {
     expect(decideUpdate('1.0.0', cfg)).toMatchObject({ kind: 'blocked', storeUrl: cfg.storeUrl });
   });
+  it('never blocks when no store version meets the minimum (nothing to install)', () => {
+    // An older API, or a hand-edited row: minimum above the version confirmed live.
+    expect(decideUpdate('1.0.0', { ...cfg, minimumSupportedVersion: '1.5.0' }).kind).not.toBe(
+      'blocked',
+    );
+    expect(decideUpdate('1.0.0', { ...cfg, latestVersion: null }).kind).toBe('none');
+  });
   it('never blocks when the kill switch is off; offers the optional update instead', () => {
     expect(decideUpdate('1.0.0', { ...cfg, mandatoryEnabled: false })).toMatchObject({
       kind: 'optional',

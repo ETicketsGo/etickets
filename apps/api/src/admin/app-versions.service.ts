@@ -121,6 +121,7 @@ export class AppVersionsService {
                 mandatoryEnabled: before.mandatoryEnabled,
                 storeUrl: before.storeUrl,
                 message: before.message,
+                confirmedLatestVersion: before.confirmedLatestVersion,
               }
             : null,
           after: {
@@ -129,8 +130,43 @@ export class AppVersionsService {
             mandatoryEnabled: values.mandatoryEnabled,
             storeUrl: values.storeUrl,
             message: values.message,
+            confirmedLatestVersion: values.confirmedLatestVersion,
           },
           confirmedLive: input.liveInStore,
+        },
+      };
+      await this.audit.recordInTransaction(tx, entry);
+    });
+    if (entry) this.audit.afterCommit(entry);
+    return (await this.list()).platforms.find((p) => p.platform === platform)!;
+  }
+
+  /**
+   * Back to "not configured": the app is offered nothing and forced to nothing, exactly as
+   * before any settings existed. The way out of a wrong setting without touching the database.
+   */
+  async reset(actorUserId: string, platform: AppPlatform) {
+    let entry: AuditEntry | undefined;
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.appVersionConfig.findUnique({ where: { platform } });
+      if (!before) return;
+      await tx.appVersionConfig.deleteMany({ where: { platform } });
+      entry = {
+        actorUserId,
+        action: 'APP_VERSION_CONFIG_RESET',
+        entityType: 'AppVersionConfig',
+        entityId: platform,
+        metadata: {
+          platform,
+          before: {
+            latestVersion: before.latestVersion,
+            minimumSupportedVersion: before.minimumSupportedVersion,
+            confirmedLatestVersion: before.confirmedLatestVersion,
+            mandatoryEnabled: before.mandatoryEnabled,
+            storeUrl: before.storeUrl,
+            message: before.message,
+          },
+          after: null,
         },
       };
       await this.audit.recordInTransaction(tx, entry);
