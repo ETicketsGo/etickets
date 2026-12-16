@@ -79,9 +79,21 @@ export default function NotificationSettingsScreen() {
     consent.data?.channels.find((c) => c.channel === channel)?.granted ?? false;
   const hasPhone = prefs.data?.destinations.hasPhone ?? false;
 
-  if (prefs.isLoading) return <LoadingState />;
+  if (prefs.isLoading) {
+    return (
+      <Screen padded={false} edges={['top']}>
+        <TopBar />
+        <LoadingState />
+      </Screen>
+    );
+  }
   if (prefs.isError) {
-    return <ErrorState message="We couldn't load your settings." onRetry={() => prefs.refetch()} />;
+    return (
+      <Screen padded={false} edges={['top']}>
+        <TopBar />
+        <ErrorState message="We couldn't load your settings." onRetry={() => prefs.refetch()} />
+      </Screen>
+    );
   }
 
   return (

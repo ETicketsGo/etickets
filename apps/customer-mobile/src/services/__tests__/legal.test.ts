@@ -24,7 +24,14 @@ describe('legal URLs', () => {
   it('exposes a labelled list for the settings screen', () => {
     const links = legalLinks();
 
-    expect(links.map((l) => l.key)).toEqual(['terms', 'privacy', 'refunds']);
+    expect(links.map((l) => l.key)).toEqual([
+      'terms',
+      'privacy',
+      'refunds',
+      'cancellation',
+      'cookies',
+      'sms',
+    ]);
     for (const link of links) expect(link.label.length).toBeGreaterThan(0);
   });
 });

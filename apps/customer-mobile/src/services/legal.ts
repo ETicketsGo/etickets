@@ -14,6 +14,9 @@ const LEGAL_PATHS = {
   terms: '/terms',
   privacy: '/privacy',
   refunds: '/refunds',
+  cancellation: '/cancellation',
+  cookies: '/cookies',
+  sms: '/sms',
   support: '/contact',
 } as const;
 
@@ -41,6 +44,9 @@ export function legalLinks(): { key: LegalDocument; label: string; url: string }
     { key: 'terms', label: 'Terms of service', url: legalUrl('terms') },
     { key: 'privacy', label: 'Privacy policy', url: legalUrl('privacy') },
     { key: 'refunds', label: 'Refund & cancellation policy', url: legalUrl('refunds') },
+    { key: 'cancellation', label: 'Cancellation policy', url: legalUrl('cancellation') },
+    { key: 'cookies', label: 'Cookie policy', url: legalUrl('cookies') },
+    { key: 'sms', label: 'SMS terms', url: legalUrl('sms') },
   ];
 }
 

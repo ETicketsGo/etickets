@@ -240,3 +240,29 @@ describe('targetPath (the screen a link opens, for "already showing")', () => {
     expect(targetPath({ kind: 'register' })).toBeNull();
   });
 });
+
+describe('web city pages', () => {
+  it('opens Explore for /events/<country>/<city> instead of reading the country as a slug', () => {
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/in/new-delhi', HOST)).toEqual({
+      status: 'ok',
+      target: { kind: 'search', query: 'new delhi' },
+      requiresAuth: false,
+    });
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/us/austin', HOST)).toMatchObject({
+      target: { kind: 'search', query: 'austin' },
+    });
+  });
+
+  it('opens Explore for a bare country page', () => {
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/ca', HOST)).toMatchObject({
+      status: 'ok',
+      target: { kind: 'search' },
+    });
+  });
+
+  it('still opens a normal event slug', () => {
+    expect(resolveDeepLink('https://qa.eticketsgo.com/events/spring-gala', HOST)).toMatchObject({
+      target: { kind: 'event', slug: 'spring-gala' },
+    });
+  });
+});

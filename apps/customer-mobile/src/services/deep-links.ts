@@ -53,6 +53,9 @@ export type DeepLinkResolution =
   | { status: 'unknown'; reason: string; target: DeepLinkTarget }
   | { status: 'rejected'; reason: string };
 
+/** Country segments of the web's city pages (/events/<country>/<city>). */
+const COUNTRY_CODES = new Set(['in', 'us', 'ca']);
+
 /** The fallback for anything unrecognised: Home, never the URL's own suggestion. */
 const HOME: DeepLinkTarget = { kind: 'home' };
 
@@ -119,6 +122,19 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
   switch (head) {
     case 'event':
     case 'events': {
+      // /events/<in|us|ca>/<city> is a web city page, not an event. Open Explore with the
+      // city's name as the search, rather than reading the country code as an event slug.
+      if (head === 'events' && COUNTRY_CODES.has(rest[0] ?? '')) {
+        const city = slugSchema.safeParse(rest[1] ?? '');
+        return {
+          status: 'ok',
+          target: {
+            kind: 'search',
+            query: city.success ? city.data.replace(/-/g, ' ') : undefined,
+          },
+          requiresAuth: false,
+        };
+      }
       const slug = slugSchema.safeParse(rest[0]);
       if (!slug.success) return unknown('Event link had no valid slug');
       return { status: 'ok', target: { kind: 'event', slug: slug.data }, requiresAuth: false };

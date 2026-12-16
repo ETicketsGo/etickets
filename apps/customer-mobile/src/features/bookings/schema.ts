@@ -58,7 +58,7 @@ export const bookingDetailSchema = bookingSchema.omit({ _count: true }).extend({
     attendanceMode: z.string().nullish(),
   }),
   payment: z.object({ status: z.string(), provider: z.string().nullish() }).nullish(),
-  tickets: z.array(z.object({ id: z.string() })).default([]),
+  tickets: z.array(z.object({ id: z.string(), status: z.string().nullish() })).default([]),
   /** What was ordered. Tickets are issued only once paid, so an unpaid booking has none. */
   items: z.array(z.object({ kind: z.string().nullish(), quantity: z.number() })).nullish(),
   /**
