@@ -423,6 +423,7 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /users/me': 'SELF',
   'PATCH /users/me': 'SELF',
   'DELETE /users/me': 'SELF',
+  'GET /users/me/data-export': 'SELF',
   'GET /users': 'ADMIN_ROUTE',
   'GET /users/directory-summary': 'ADMIN_ROUTE',
   // ── Venues ──
