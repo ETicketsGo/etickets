@@ -97,7 +97,7 @@ describe('integration-real-postgres: account country evidence', () => {
     );
     auth = new AuthController(authService, otp);
     directory = new UsersService(db as never);
-    users = new UsersController(directory, {} as never);
+    users = new UsersController(directory, {} as never, {} as never);
   }, 120_000);
 
   afterAll(async () => {

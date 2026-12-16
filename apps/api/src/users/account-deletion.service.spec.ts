@@ -17,6 +17,7 @@ function makeService(
 ) {
   const tx = {
     organizerFollow: { deleteMany: jest.fn() },
+    savedEvent: { deleteMany: jest.fn() },
     organizerNotificationPreference: { deleteMany: jest.fn() },
     communicationConsent: {
       findMany: jest.fn().mockResolvedValue(opts.consentRows ?? []),
@@ -109,6 +110,7 @@ describe('organizer follows and consent', () => {
     await service.deleteMe('u_1');
 
     expect(tx.organizerFollow.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
+    expect(tx.savedEvent.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u_1' } });
     expect(tx.organizerNotificationPreference.deleteMany).toHaveBeenCalledWith({
       where: { userId: 'u_1' },
     });

@@ -420,9 +420,13 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /users/me/devices': 'SELF',
   'PATCH /users/me/devices/:deviceId': 'SELF',
   'DELETE /users/me/devices/:deviceId': 'SELF',
+  'GET /users/me/saved-events': 'SELF',
+  'PUT /users/me/saved-events/:eventId': 'SELF',
+  'DELETE /users/me/saved-events/:eventId': 'SELF',
   'GET /users/me': 'SELF',
   'PATCH /users/me': 'SELF',
   'DELETE /users/me': 'SELF',
+  'GET /users/me/data-export': 'SELF',
   'GET /users': 'ADMIN_ROUTE',
   'GET /users/directory-summary': 'ADMIN_ROUTE',
   // ── Venues ──

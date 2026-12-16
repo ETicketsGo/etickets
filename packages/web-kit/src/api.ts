@@ -761,11 +761,40 @@ function qs(params: Record<string, unknown>): string {
 }
 
 /** Fetch a CSV export (authed) and trigger a browser download. */
-async function downloadCsv(path: string, filename: string): Promise<void> {
+function downloadCsv(path: string, filename: string): Promise<void> {
+  return downloadFile(path, filename, 'CSV_EXPORT_FAILED', 'Could not export CSV.');
+}
+
+/**
+ * Fetch an authed file and trigger a browser download. A refusal the API explains (a 429 "try
+ * again later", say) is thrown with the API's own code and message; anything else with ours.
+ */
+async function downloadFile(
+  path: string,
+  filename: string,
+  failCode: string,
+  failMessage: string,
+  retried = false,
+): Promise<void> {
+  const sentAccess = tokenStore.access;
   const res = await fetch(`${apiUrl()}${path}`, {
-    headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+    headers: sentAccess ? { authorization: `Bearer ${sentAccess}` } : {},
+    cache: 'no-store',
   });
-  if (!res.ok) throw new ApiRequestError('CSV_EXPORT_FAILED', 'Could not export CSV.');
+  // A page left open past the access token's life: renew once, as `request` does.
+  if (res.status === 401 && !retried && tokenStore.refresh && (await tryRefresh(sentAccess))) {
+    return downloadFile(path, filename, failCode, failMessage, true);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as Partial<ApiError> | null;
+    throw new ApiRequestError(
+      body?.code ?? failCode,
+      body?.message ?? failMessage,
+      undefined,
+      undefined,
+      res.status,
+    );
+  }
   const blob = await res.blob();
   if (typeof window === 'undefined') return;
   // The server's name when it gives one (it knows the event and the date); ours otherwise.
@@ -1147,6 +1176,14 @@ export const api = {
     /** Delete the signed-in account. The reason and comment are optional and stored without a name. */
     deleteAccount: (body: { reason?: string; comment?: string } = {}) =>
       request<{ status: string }>('/users/me', { method: 'DELETE', body: JSON.stringify(body) }),
+    /** "Download my data": the signed-in person's own records as a JSON file (3 an hour). */
+    downloadMyData: () =>
+      downloadFile(
+        '/users/me/data-export',
+        'eticketsgo-my-data.json',
+        'DATA_EXPORT_FAILED',
+        'Could not prepare your file.',
+      ),
     adminList: (params: PageParams & UserDirectoryFilters) =>
       request<Paged<AdminUser>>(`/users${qs(params)}`),
     directorySummary: () => request<UserDirectorySummary>('/users/directory-summary'),
@@ -1869,6 +1906,19 @@ export const api = {
         `/me/following/${encodeURIComponent(organizationId)}/preferences`,
         { method: 'PUT', body: JSON.stringify(body) },
       ),
+  },
+
+  /** Events the signed-in person saved (the heart). Ids only; details come from the catalogue. */
+  savedEvents: {
+    list: () => request<SavedEventsList>('/users/me/saved-events'),
+    save: (eventId: string) =>
+      request<SavedEventEntry>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'PUT',
+      }),
+    remove: (eventId: string) =>
+      request<null>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE',
+      }),
   },
 
   /** Marketing email from ETicketsGo, email from each organizer, and the full history. */
@@ -10294,6 +10344,19 @@ export interface OrganizerProfile {
   /** Events of theirs that went out to the public, upcoming or over. Older API: absent. */
   publishedEventCount?: number;
   events: PublicEventCard[];
+}
+
+// ─── Saved events ───
+
+export interface SavedEventEntry {
+  eventId: string;
+  savedAt: string;
+}
+
+export interface SavedEventsList {
+  data: SavedEventEntry[];
+  /** The most events one person may keep saved. */
+  max: number;
 }
 
 // ─── Following organizers and communication consent ───

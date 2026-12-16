@@ -83,4 +83,21 @@ const nextConfig = {
   `getTranslations` has no config to read and every server-rendered message throws at
   request time rather than at build time, which is the worst place to find out.
 */
-export default createNextIntlPlugin('./i18n/request.ts')(nextConfig);
+/*
+  Source-map upload to Sentry happens ONLY when SENTRY_AUTH_TOKEN is present in the build. Without
+  it (every build today) Sentry's build plugin is not even loaded, so a build needs no Sentry
+  account and cannot fail on one. Error reporting itself is separate and DSN-gated:
+  instrumentation.ts and instrumentation-client.ts. Setup: docs/go-live/SENTRY.md.
+*/
+const config = createNextIntlPlugin('./i18n/request.ts')(nextConfig);
+export default process.env.SENTRY_AUTH_TOKEN
+  ? (await import('@sentry/nextjs')).withSentryConfig(config, {
+      org: process.env.SENTRY_ORG || 'eticketsgo',
+      project: process.env.SENTRY_PROJECT || 'customer-web',
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      silent: true,
+      telemetry: false,
+      widenClientFileUpload: true,
+      sourcemaps: { deleteSourcemapsAfterUpload: true },
+    })
+  : config;

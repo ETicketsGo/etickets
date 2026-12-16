@@ -9,7 +9,7 @@ import { useOnline } from '@/hooks/use-online';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, ListGroup, ListRow, Separator, Text } from '@/ui';
 import { deviceLocale } from '@/services/locale';
-import { legalLinks } from '@/services/legal';
+import { legalLinks, webUrl } from '@/services/legal';
 import { env } from '@/services/env';
 
 /**
@@ -98,6 +98,17 @@ export default function ProfileScreen() {
             </Section>
           ) : null}
 
+          <Section title="Saved">
+            {/* Saved events live on the account (the same list as the website), so a guest is
+                asked to sign in on the screen itself rather than the row being hidden. */}
+            <ListRow
+              label="Saved events"
+              icon="heart-outline"
+              accessibilityHint="Events you saved"
+              onPress={() => router.push('/account/saved')}
+            />
+          </Section>
+
           <Section title="Legal">
             {legalLinks().map((link, index) => (
               <View key={link.key}>
@@ -140,6 +151,17 @@ export default function ProfileScreen() {
 
           {isAuthenticated ? (
             <Section title="Account">
+              {/* The file is built and saved on the website, where the person is asked to sign
+                  in if they are not already; the app does not save files itself. */}
+              <ListRow
+                label="Download my data"
+                icon="download-outline"
+                accessibilityHint="Opens your account on the website, where you can download your data"
+                onPress={() =>
+                  void WebBrowser.openBrowserAsync(webUrl('/account/profile#your-data'))
+                }
+              />
+              <Separator inset />
               <ListRow
                 label="Delete account"
                 icon="trash-outline"

@@ -96,6 +96,7 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.REFUND_COMPLETED]: 'viewBooking',
   [NotificationType.TICKET_CHECKED_IN]: 'viewBooking',
   [NotificationType.ORGANIZATION_REGISTERED]: 'openConsole',
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'openReports',
   [NotificationType.ORGANIZATION_APPROVED]: 'openConsole',
   [NotificationType.ORGANIZATION_REJECTED]: 'openConsole',
   [NotificationType.EVENT_SUBMITTED]: 'reviewEvent',
@@ -125,6 +126,7 @@ export const JOIN_LINK_TYPES: ReadonlySet<NotificationType> = new Set([
 const WHY_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.FEEDBACK_REQUEST]: 'whyFeedback',
   [NotificationType.ADMIN_MESSAGE]: 'whyAdminMessage',
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'whySalesSummary',
   [NotificationType.SUPPORT_REQUEST_RECEIVED]: 'whySupportInbox',
   [NotificationType.SUPPORT_REQUEST_ACKNOWLEDGED]: 'whySupport',
 };

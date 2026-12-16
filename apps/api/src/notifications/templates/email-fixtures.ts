@@ -347,6 +347,28 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       subject: 'About your booking',
       body: 'Hi Asha,\n\nThanks for writing to us. We have looked at your booking and the refund is on its way.\n\nThe ETicketsGo team',
     },
+    [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
+      organizationId: 'cmorgexample',
+      organizationName: m.organizationName,
+      day: '2026-12-14',
+      link: `${CONSOLE}/events`,
+      lines: [
+        {
+          eventTitle: m.eventTitle,
+          tickets: 12,
+          grossMinor: m.payoutMinor,
+          refundsMinor: 0,
+          currency: m.currency,
+        },
+        {
+          eventTitle: 'Open Mic Night',
+          tickets: 1,
+          grossMinor: 2500,
+          refundsMinor: 2500,
+          currency: m.currency,
+        },
+      ],
+    },
     [NotificationType.FEEDBACK_REQUEST]: {
       eventId: 'cmeventexample',
       eventTitle: m.eventTitle,

@@ -158,6 +158,9 @@ export class AccountDeletionService {
 
       // Following is personal data with no retention basis.
       await tx.organizerFollow.deleteMany({ where: { userId } });
+      // Saved events say what the person is interested in. The row is anonymised, not deleted, so
+      // the foreign key's cascade never fires: remove them here.
+      await tx.savedEvent.deleteMany({ where: { userId } });
       await tx.organizerNotificationPreference.deleteMany({ where: { userId } });
 
       /*
