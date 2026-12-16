@@ -21,3 +21,19 @@ export function pushTapUrl(data: unknown): string | null {
   const kind = resolved.target.kind;
   return kind === 'booking' || kind === 'event' ? url : null;
 }
+
+/**
+ * The booking a push is about, when it is about one (confirmation, reminder, reschedule,
+ * cancellation, refund). Used to refresh that booking when the push arrives or is tapped:
+ * a screen that is already open does not remount, and the app does not refetch on focus,
+ * so without it "Your refund is complete" opened a booking still showing the refund as
+ * waiting and the ticket as valid (seen on a moto g31).
+ *
+ * Same rule as the API's own check (push-content.ts): an id as the API issues them, or
+ * nothing. The data is untrusted input.
+ */
+export function pushBookingId(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const id = (data as Record<string, unknown>).bookingId;
+  return typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,119}$/.test(id) ? id : null;
+}

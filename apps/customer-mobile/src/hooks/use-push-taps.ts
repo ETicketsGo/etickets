@@ -1,11 +1,29 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { env } from '@/services/env';
-import { pushTapUrl } from '@/services/push-tap';
+import { pushBookingId, pushTapUrl } from '@/services/push-tap';
 import { openAppLink } from '@/hooks/use-deep-links';
+import { bookingKeys } from '@/features/bookings/api';
+import { refundKeys } from '@/features/bookings/refunds';
 
 /**
- * Open the right screen when a push notification is tapped.
+ * Re-read the booking a push is about. The push says something changed (refunded, moved,
+ * cancelled); whatever the app already holds for that booking is now out of date, and a
+ * booking screen that is already open would otherwise keep showing it.
+ */
+function refreshBooking(queryClient: QueryClient, data: unknown) {
+  const bookingId = pushBookingId(data);
+  if (!bookingId) return;
+  void queryClient.invalidateQueries({ queryKey: bookingKeys.detail(bookingId) });
+  void queryClient.invalidateQueries({ queryKey: refundKeys.forBooking(bookingId) });
+  void queryClient.invalidateQueries({ queryKey: bookingKeys.list() });
+  void queryClient.invalidateQueries({ queryKey: bookingKeys.tickets() });
+}
+
+/**
+ * Open the right screen when a push notification is tapped, and refresh the booking it is
+ * about when one arrives or is tapped.
  *
  * Warm: the app was running or in the background, so a response listener fires. Cold: the tap
  * is what launched the app, so the last response is read once at start. The same tap can be
@@ -17,6 +35,7 @@ import { openAppLink } from '@/hooks/use-deep-links';
  */
 export function usePushTaps() {
   const handled = useRef(new Set<string>());
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!env.pushEnabled) return;
@@ -26,14 +45,23 @@ export function usePushTaps() {
       const id = response.notification.request.identifier;
       if (handled.current.has(id)) return;
       handled.current.add(id);
-      const url = pushTapUrl(response.notification.request.content.data);
+      const data = response.notification.request.content.data;
+      refreshBooking(queryClient, data);
+      const url = pushTapUrl(data);
       if (url) openAppLink(url);
     };
 
     void Notifications.getLastNotificationResponseAsync()
       .then(handle)
       .catch(() => undefined);
-    const sub = Notifications.addNotificationResponseReceivedListener(handle);
-    return () => sub.remove();
-  }, []);
+    const tapSub = Notifications.addNotificationResponseReceivedListener(handle);
+    // Arrived while the app is open: refresh now, so the screen is right before any tap.
+    const receivedSub = Notifications.addNotificationReceivedListener((notification) =>
+      refreshBooking(queryClient, notification.request.content.data),
+    );
+    return () => {
+      tapSub.remove();
+      receivedSub.remove();
+    };
+  }, [queryClient]);
 }
