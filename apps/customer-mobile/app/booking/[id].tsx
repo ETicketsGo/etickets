@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/component
 import { useOnline } from '@/hooks/use-online';
 import { Badge, Button, Card, Eyebrow, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
-import { useBooking } from '@/features/bookings/api';
+import { shouldPollTickets, TICKET_POLL_INTERVAL_MS, useBooking } from '@/features/bookings/api';
 import { useOfflineTickets } from '@/features/bookings/use-offline-tickets';
 import { OfflineTicketNotice } from '@/features/bookings/offline-notice';
 import {
@@ -54,6 +54,22 @@ export default function BookingScreen() {
     () => tickets.tickets.filter((t) => t.bookingId === id),
     [tickets.tickets, id],
   );
+
+  // Tickets are issued a moment after confirmation. Ask again, for a while, until they appear.
+  const [watchStartedAt] = useState(() => Date.now());
+  const refetchTickets = tickets.refetch;
+  const noTicketsYet = bookingTickets.length === 0;
+  useEffect(() => {
+    if (!shouldPollTickets(confirmed, noTicketsYet ? 0 : 1, watchStartedAt)) return;
+    const timer = setInterval(() => {
+      if (!shouldPollTickets(confirmed, noTicketsYet ? 0 : 1, watchStartedAt)) {
+        clearInterval(timer);
+        return;
+      }
+      refetchTickets();
+    }, TICKET_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [confirmed, noTicketsYet, watchStartedAt, refetchTickets]);
 
   // Offline, React Query PAUSES the request rather than failing it, so it would stay
   // "pending" for ever and the screen would spin until signal returned.

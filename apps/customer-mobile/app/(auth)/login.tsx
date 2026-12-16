@@ -9,7 +9,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { Button, Card, Field, IconButton, Text, haptics } from '@/ui';
 import { useAuth } from '@/hooks/use-auth';
 import { useAuthStore } from '@/application/auth-store';
-import { messageForError } from '@/services/errors';
+import { errorCode, loginErrorMessage } from '@/services/errors';
 import { webUrl } from '@/services/legal';
 import { authRepository } from '@/data/auth-repository';
 import { PhoneSignIn } from '@/features/auth/phone-sign-in';
@@ -71,8 +71,10 @@ export default function Login() {
       // Only a refusal from the server means the password was wrong. "No signal" told as
       // "wrong password" sends people to reset a password that works.
       const refused =
-        err instanceof AxiosError && (err.response?.status === 401 || err.response?.status === 400);
-      setErrors({ form: refused ? 'The email or password is not right.' : messageForError(err) });
+        err instanceof AxiosError &&
+        errorCode(err) !== 'MFA_REQUIRED' &&
+        (err.response?.status === 401 || err.response?.status === 400);
+      setErrors({ form: refused ? 'The email or password is not right.' : loginErrorMessage(err) });
     } finally {
       setSubmitting(false);
     }

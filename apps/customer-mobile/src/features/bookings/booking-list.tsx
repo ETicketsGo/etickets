@@ -27,7 +27,17 @@ export function BookingList() {
   const router = useRouter();
   const { colors } = useTheme();
   const [filter, setFilter] = useState<Filter>('upcoming');
-  const { data, isPending, isError, isPaused, refetch, isRefetching } = useBookings();
+  const {
+    data,
+    isPending,
+    isError,
+    isPaused,
+    refetch,
+    isRefetching,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useBookings();
   const saved = useOfflineTickets();
 
   // A minute's granularity is ample for an upcoming/past split, and keeps this list
@@ -35,7 +45,7 @@ export function BookingList() {
   const now = useNow(60_000);
 
   const { upcoming, past } = useMemo(() => {
-    const all = data?.data ?? [];
+    const all = data?.pages.flatMap((p) => p.data) ?? [];
     return {
       upcoming: all
         .filter(
@@ -128,6 +138,18 @@ export function BookingList() {
           onRefresh={() => void refetch()}
           tintColor={colors.textMuted}
         />
+      }
+      ListFooterComponent={
+        hasNextPage ? (
+          <View className="px-4 pt-2">
+            <Button
+              label="Load older bookings"
+              variant="secondary"
+              loading={isFetchingNextPage}
+              onPress={() => void fetchNextPage()}
+            />
+          </View>
+        ) : null
       }
       ListHeaderComponent={
         <View className="flex-row gap-2 px-4 pb-4 pt-1">

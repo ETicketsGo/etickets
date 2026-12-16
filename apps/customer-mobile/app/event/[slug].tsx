@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
-import { ErrorState, OfflineBanner, Skeleton } from '@/components/states';
+import { EmptyState, ErrorState, OfflineBanner, Skeleton } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { palette } from '@/theme';
 import { Button, Card, Eyebrow, GoldRule, IconButton, Separator, Text, haptics } from '@/ui';
@@ -18,6 +18,7 @@ import {
   dateParts,
 } from '@/services/locale';
 import { webUrl } from '@/services/legal';
+import { isEventUnavailable } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
 import { SaveEventButton } from '@/features/saved/save-button';
 import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
@@ -62,7 +63,7 @@ export default function EventDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
   const online = useOnline();
-  const { data: event, isPending, isError, refetch } = useEvent(slug ?? '');
+  const { data: event, isPending, isError, error, refetch } = useEvent(slug ?? '');
   const scroll = useRef<ScrollView>(null);
   const [panelY, setPanelY] = useState(0);
 
@@ -128,15 +129,24 @@ export default function EventDetailScreen() {
   if (isPending) return <EventSkeleton />;
 
   if (isError || !event) {
+    const gone = isEventUnavailable(error);
     return (
       <Screen>
         <Stack.Screen options={{ headerShown: false }} />
         <TopBar />
-        <ErrorState
-          title="We could not load this event"
-          message={online ? 'Please try again.' : 'You are offline. Reconnect and try again.'}
-          onRetry={() => void refetch()}
-        />
+        {gone ? (
+          <EmptyState
+            icon="calendar-outline"
+            title="This event is not available"
+            message="It may have ended or been removed."
+          />
+        ) : (
+          <ErrorState
+            title="We could not load this event"
+            message={online ? 'Please try again.' : 'You are offline. Reconnect and try again.'}
+            onRetry={() => void refetch()}
+          />
+        )}
       </Screen>
     );
   }

@@ -207,6 +207,7 @@ export default function CheckoutScreen() {
 
       const goToBooking = () => {
         void queryClient.invalidateQueries({ queryKey: bookingKeys.all });
+        void queryClient.invalidateQueries({ queryKey: bookingKeys.tickets() });
         router.replace({ pathname: '/booking/[id]', params: { id: created.id } });
       };
 
