@@ -44,6 +44,9 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
       startsAt: booking.eventSession.startsAt,
       refundsEnabled: booking.event.refundsEnabled,
       refundCutoffHours: booking.event.refundCutoffHours,
+      hasActiveTicket: booking.tickets.some(
+        (t) => !t.status || t.status.toUpperCase() === 'ACTIVE',
+      ),
     },
     now,
   );
@@ -124,7 +127,8 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
           <>
             <Text variant="ui" tone="secondary">
               You can ask for a refund until {formatEventWhen(refundWin.closesAt, tz)}. The
-              organizer approves it, and the money goes back the way you paid.
+              organizer approves it, and the money goes back the way you paid. Fees are not
+              refunded. If the organizer cancels the event, you get everything back.
             </Text>
             <Button label="Ask for a refund" variant="secondary" onPress={() => setAsking(true)} />
           </>
