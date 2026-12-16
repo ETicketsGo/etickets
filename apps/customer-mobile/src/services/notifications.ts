@@ -127,8 +127,8 @@ export async function registerDevice(): Promise<RegisteredDevice | null> {
         provider: 'expo',
         platform: Platform.OS === 'ios' ? 'ios' : 'android',
         appVersion: Constants.expoConfig?.version ?? undefined,
-        // The app's language (what the customer chose, else the phone's), as the API's push
-        // and email copy follows it. Re-sent when the choice changes (see app/_layout).
+        // The app's language (what the customer chose, else the phone's). The API stores it
+        // with the device; it does not yet pick push wording. Re-sent when the choice changes.
         locale: activeLocale(),
         timezone: deviceLocale.timeZone,
         permissionStatus: permission,

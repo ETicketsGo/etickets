@@ -108,13 +108,20 @@ function read(root: unknown, path: string): string | undefined {
  * Anything more expressive than `{count, plural, one {...} other {...}}` belongs in the web
  * catalogue, and `catalogue.test.ts` fails if a construct this cannot render appears here.
  */
-export function format(template: string, values: Record<string, unknown> = {}): string {
+export function format(
+  template: string,
+  values: Record<string, unknown> = {},
+  /** French takes the singular for 0 as well as 1 ("0 billet"); omitted, only 1 is singular. */
+  locale?: string,
+): string {
+  const french = locale?.toLowerCase().startsWith('fr') ?? false;
   // Plurals first: their bodies contain `#`, and the simple pass below would not know it.
   const withPlurals = template.replace(
     /\{(\w+),\s*plural,\s*one\s*\{([^}]*)\}\s*other\s*\{([^}]*)\}\s*\}/g,
     (_match, name: string, one: string, other: string) => {
       const n = Number(values[name] ?? 0);
-      return (n === 1 ? one : other).replace(/#/g, String(n));
+      const singular = french ? n === 0 || n === 1 : n === 1;
+      return (singular ? one : other).replace(/#/g, String(n));
     },
   );
 
@@ -129,5 +136,5 @@ export function format(template: string, values: Record<string, unknown> = {}): 
 /** Look up and interpolate in one step — what the API actually calls. */
 export function t(locale: Locale, path: string, values?: Record<string, unknown>): string {
   const template = lookup(locale, path);
-  return template === undefined ? path : format(template, values);
+  return template === undefined ? path : format(template, values, locale);
 }

@@ -111,8 +111,14 @@ export const REGION_CURRENCY: Record<Region, string> = { IN: 'INR', US: 'USD', C
 
 /** Format an integer minor-unit amount in the currency the API supplied. */
 export function formatMoney(minor: number | null | undefined, currency: string): string {
-  // French prints the Canadian way ("1 234,50 $", "1 499 Rs"); English is unchanged below.
-  if (activeLocale() === 'fr-CA') return money(minor, currency, 'fr-CA');
+  // French prints the Canadian way ("1 234,50 $", "35,00 $ US", "1 499 ₹"), as the website
+  // does; English is unchanged below.
+  if (activeLocale() === 'fr-CA') {
+    const text = money(minor, currency, 'fr-CA');
+    const symbol = minor == null ? null : frenchSymbolFix(currency);
+    // Digits and separators never contain letters, so the code can only be the symbol.
+    return symbol ? text.replace(currency, symbol) : text;
+  }
   // The CURRENCY picks the conventions, exactly as on the website (shared-types `money`):
   // a rupee price prints "Rs 1,499" with Indian grouping and no ".00" on whole rupees, a
   // dollar price "$35.00", whoever is looking. Passing the phone's locale here printed
@@ -199,4 +205,28 @@ export function formatShortTime(value: string | Date, timeZone?: string): string
 /** "Sat 14 Nov, 9:00 pm": the line under an event title on the storefront. */
 export function formatEventWhen(value: string | Date, timeZone?: string): string {
   return `${formatShortDate(value, timeZone)}, ${formatShortTime(value, timeZone)}`;
+}
+
+/**
+ * The website's `localSymbolFix` (web-kit format.ts): French CLDR has no rupee symbol, so Intl
+ * prints "1 499 INR". The narrow symbol is used ONLY where French had nothing but the code;
+ * using it everywhere would print US dollars as a bare "$", which in Quebec means Canadian.
+ */
+function frenchSymbolFix(currency: string): string | null {
+  try {
+    const own = new Intl.NumberFormat('fr-CA', { style: 'currency', currency })
+      .formatToParts(0)
+      .find((p) => p.type === 'currency')?.value;
+    if (own !== currency) return null;
+    const narrow = new Intl.NumberFormat('fr-CA', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+    })
+      .formatToParts(0)
+      .find((p) => p.type === 'currency')?.value;
+    return narrow && narrow !== currency ? narrow : null;
+  } catch {
+    return null;
+  }
 }

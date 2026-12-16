@@ -29,8 +29,8 @@ apiClient.interceptors.request.use(async (config) => {
   if (tokens?.accessToken) {
     config.headers.set('authorization', `Bearer ${tokens.accessToken}`);
   }
-  // What a browser does on its own: say which language the person reads, so the API's emails
-  // and notices follow it (an explicit stored account language still wins server-side).
+  // What a browser does on its own: say which language the person reads. Today only the
+  // receipt endpoints read it; emails follow the account's stored language, not this header.
   config.headers.set('accept-language', activeLocale());
   return config;
 });

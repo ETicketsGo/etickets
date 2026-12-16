@@ -18,7 +18,7 @@ export type TFunction = (key: string, values?: TValues) => string;
 /** Look a message up in one locale, filling `{placeholders}`. A missing key names itself. */
 export function translate(locale: Locale, key: string, values?: TValues): string {
   const template = lookup(locale, key);
-  return template === undefined ? key : format(template, values);
+  return template === undefined ? key : format(template, values, locale);
 }
 
 /**

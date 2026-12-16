@@ -23,7 +23,16 @@ describe('money and dates in French (Canada)', () => {
   it('prints dollars the Canadian way', () => {
     setLanguagePreference('fr-CA');
     expect(nbsp(formatMoney(123450, 'CAD'))).toBe('1 234,50 $');
-    expect(nbsp(formatMoney(3500, 'USD'))).toMatch(/^35,00\s?\$\s?US$|^35,00 \$ US$|^35,00 \$$/);
+    // A bare "$" means Canadian dollars in Quebec: a US price must say "$ US".
+    expect(nbsp(formatMoney(3500, 'USD'))).toBe('35,00 $ US');
+  });
+
+  it('prints rupees with the rupee sign, as the website does, never the bare code', () => {
+    setLanguagePreference('fr-CA');
+    const text = nbsp(formatMoney(149900, 'INR'));
+    expect(text).not.toContain('INR');
+    expect(text).toContain('₹');
+    expect(text).toMatch(/^1 499(,00)? ₹$/);
   });
 
   it('keeps English money unchanged', () => {
