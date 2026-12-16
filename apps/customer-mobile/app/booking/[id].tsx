@@ -1,12 +1,13 @@
 import { useEffect, useMemo } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { askForPushAfterBooking } from '@/services/push-registration';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
-import { Badge, Card, Eyebrow, Text } from '@/ui';
+import { Badge, Button, Card, Eyebrow, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { useBooking } from '@/features/bookings/api';
 import { useOfflineTickets } from '@/features/bookings/use-offline-tickets';
@@ -155,6 +156,32 @@ export default function BookingScreen() {
             <Card tone="sunken">
               <Text variant="ui" tone="secondary">
                 Your tickets are being issued. They will appear here shortly.
+              </Text>
+            </Card>
+          ) : null}
+
+          {booking.onlineAccess ? (
+            <Card className="gap-3 p-5">
+              <Eyebrow>Join online</Eyebrow>
+              <Text variant="ui" tone="secondary">
+                This event is online. Use this link to join when it starts.
+              </Text>
+              <Button
+                label="Join the event"
+                size="lg"
+                accessibilityHint="Opens the event link in your browser"
+                onPress={() => void WebBrowser.openBrowserAsync(booking.onlineAccess!.joinUrl)}
+              />
+              {booking.onlineAccess.instructions ? (
+                <View className="gap-1">
+                  <Text variant="uiStrong">How to join</Text>
+                  <Text variant="ui" tone="secondary">
+                    {booking.onlineAccess.instructions}
+                  </Text>
+                </View>
+              ) : null}
+              <Text variant="footnote" tone="muted">
+                This link is for ticket holders only. Please do not share it.
               </Text>
             </Card>
           ) : null}

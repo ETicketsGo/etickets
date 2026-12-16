@@ -1343,6 +1343,8 @@ const envSchema = z.object({
     about every event that ever finished).
   */
   FEEDBACK_REQUESTS_ENABLED: z.string().optional(),
+  /** The worker emails each organization's owners and managers yesterday's sales. Exactly "true" turns it on. */
+  ORGANIZER_DAILY_SALES_SUMMARY_ENABLED: z.string().optional(),
   ORGANIZER_FEEDBACK_VIEW_ENABLED: z.string().optional(),
   ORGANIZER_PLATFORM_FEEDBACK_ENABLED: z.string().optional(),
   /*

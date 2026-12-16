@@ -243,6 +243,24 @@ describe('the masked buyer address never carries the whole address', () => {
   });
 });
 
+describe('readBySession says whether the booking is bound to this browser', () => {
+  /*
+    A legacy booking with no binding opens on ANY well-formed token, so the online join link (a
+    secret beyond the ticket view) is only handed out for a bound one.
+  */
+  it('is not bound for a legacy booking with no session binding', async () => {
+    const { service } = setup({ booking: { ...CONFIRMED_BOOKING, guestSessionHash: null } });
+    expect((await service.readBySession('bk-1', session())).bound).toBe(false);
+  });
+
+  it('is bound when the token matches the booking binding', async () => {
+    const token = session();
+    const hash = new AnonymousSessionService().hash(token);
+    const { service } = setup({ booking: { ...CONFIRMED_BOOKING, guestSessionHash: hash } });
+    expect((await service.readBySession('bk-1', token)).bound).toBe(true);
+  });
+});
+
 describe('an account booking is not readable through a guest route', () => {
   it('asks the database for a booking with no owner, rather than filtering afterwards', async () => {
     /*

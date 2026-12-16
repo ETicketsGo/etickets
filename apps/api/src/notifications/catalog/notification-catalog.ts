@@ -335,6 +335,21 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     status: 'live',
   },
 
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
+    audience: 'organizer',
+    purpose: "Yesterday's sales for the organization: tickets sold, gross and refunds per event.",
+    trigger:
+      "Once a morning (the organization's time zone), only after a day with a sale or a refund.",
+    producer: 'reports/organizer-sales-summary.service.ts',
+    recipients:
+      "The organization's owners and managers, unless they turned it off in notification preferences.",
+    emailAddress: 'member user.email',
+    required: ['organizationId', 'day', 'lines'],
+    importance: 'low',
+    privacy: 'financial',
+    status: 'live',
+  },
+
   [NotificationType.ADMIN_MESSAGE]: {
     audience: 'customer',
     purpose: 'A personal service message from the ETicketsGo team to one person.',
