@@ -43,7 +43,8 @@ export type DeepLinkTarget =
   | { kind: 'session-seats'; sessionId: string; slug?: string }
   | { kind: 'booking'; bookingId: string }
   | { kind: 'tickets' }
-  | { kind: 'search'; query?: string }
+  /** `country` (ISO code) comes from a web city page link and sets the location to it. */
+  | { kind: 'search'; query?: string; country?: string }
   | { kind: 'login'; email?: string }
   | { kind: 'register'; email?: string }
   | { kind: 'home' };
@@ -124,6 +125,8 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
     case 'events': {
       // /events/<in|us|ca>/<city> is a web city page, not an event. Open Explore with the
       // city's name as the search, rather than reading the country code as an event slug.
+      // Following the link is an explicit choice of that country: without it a phone set to
+      // the United States searched "hyderabad" among US events and found nothing.
       if (head === 'events' && COUNTRY_CODES.has(rest[0] ?? '')) {
         const city = slugSchema.safeParse(rest[1] ?? '');
         return {
@@ -131,6 +134,7 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
           target: {
             kind: 'search',
             query: city.success ? city.data.replace(/-/g, ' ') : undefined,
+            country: (rest[0] as string).toUpperCase(),
           },
           requiresAuth: false,
         };

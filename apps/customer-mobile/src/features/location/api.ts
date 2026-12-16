@@ -236,6 +236,11 @@ function choose(choice: LocationChoice): void {
   }
 }
 
+/** A link to a web city page chose that country, as if picked in the city sheet. */
+export function chooseCountryFromLink(country: string): void {
+  choose({ kind: 'country', country: country.toUpperCase() });
+}
+
 /**
  * The scope discovery uses, from a choice and the detected country.
  *
