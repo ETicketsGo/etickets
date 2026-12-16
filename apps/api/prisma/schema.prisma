@@ -524,6 +524,10 @@ enum NotificationType {
   /// plain text in the branded layout, behind ADMIN_DIRECT_EMAIL_ENABLED. See
   /// retention/admin-message.service.ts.
   ADMIN_MESSAGE
+  /// Yesterday's sales for one organization, once a day to each owner and manager who has not
+  /// turned it off. Email + inbox, behind ORGANIZER_DAILY_SALES_SUMMARY_ENABLED. See
+  /// reports/organizer-sales-summary.service.ts.
+  ORGANIZER_DAILY_SALES_SUMMARY
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).
@@ -7450,4 +7454,21 @@ model SavedEvent {
   @@unique([userId, eventId])
   @@index([userId, createdAt])
   @@index([eventId])
+}
+
+/// What the mobile app is told about its own version, one row per platform ('android', 'ios').
+/// Market-independent. No row means no prompt at all. `confirmedLatestVersion` is the newest
+/// version an administrator ticked "this version is live in the store" for: a minimum is never
+/// raised above it, so nobody is forced onto a version they cannot download.
+model AppVersionConfig {
+  platform               String   @id
+  latestVersion          String
+  minimumSupportedVersion String
+  confirmedLatestVersion String?
+  storeUrl               String
+  mandatoryEnabled       Boolean  @default(false)
+  message                String?
+  updatedByUserId        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 }

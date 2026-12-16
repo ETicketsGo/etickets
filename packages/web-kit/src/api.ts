@@ -4162,6 +4162,25 @@ export const api = {
           body: JSON.stringify(body),
         }),
     },
+    /** The mobile app version settings (Super Admin to change; a fresh second factor is asked). */
+    appVersions: {
+      list: () => request<{ platforms: AppVersionSetting[] }>('/admin/app-versions'),
+      update: (
+        platform: 'android' | 'ios',
+        body: {
+          latestVersion: string;
+          minimumSupportedVersion: string;
+          storeUrl: string;
+          mandatoryEnabled: boolean;
+          message: string | null;
+          liveInStore: boolean;
+        },
+      ) =>
+        request<AppVersionSetting>(`/admin/app-versions/${platform}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        }),
+    },
     feeRules: (opts: { includeDeleted?: boolean } = {}) =>
       request<FeeRule[]>(`/admin/fee-rules${opts.includeDeleted ? '?includeDeleted=true' : ''}`),
 
@@ -11447,4 +11466,18 @@ export interface PlatformFeedbackList {
     createdAt: string;
     organization: { id: string; name: string };
   }[];
+}
+
+/** One platform's mobile app version settings, as the admin page shows them. */
+export interface AppVersionSetting {
+  platform: 'android' | 'ios';
+  configured: boolean;
+  latestVersion: string;
+  minimumSupportedVersion: string;
+  /** The newest version an administrator confirmed is live in the store. */
+  confirmedLatestVersion: string | null;
+  storeUrl: string;
+  mandatoryEnabled: boolean;
+  message: string | null;
+  updatedAt: string | null;
 }

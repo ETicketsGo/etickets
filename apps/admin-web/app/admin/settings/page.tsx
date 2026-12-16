@@ -16,6 +16,7 @@ import {
 import { NO_READ_ACCESS, READ_ONLY_NOTE, useConfigAccess } from '@/lib/capabilities';
 import { bandName, bandPlace, bandStatus, describeCharge } from '@/lib/fee-bands';
 import { ProcessingFeeCard } from '@/components/processing-fee-card';
+import { AppVersionsCard } from '@/components/app-versions-card';
 
 /**
  * A readable name for each market currency. Editing never changes a rule's currency.
@@ -161,6 +162,8 @@ export default function AdminSettings() {
         ))}
 
       <ProcessingFeeCard />
+
+      <AppVersionsCard />
 
       {!mayEdit && <p className="text-brand-ui text-text-secondary">{READ_ONLY_NOTE}</p>}
 
