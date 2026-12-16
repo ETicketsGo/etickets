@@ -358,6 +358,24 @@ export class GuestBookingService {
     return this.toView(booking, access.expiresAt);
   }
 
+  /**
+   * One decorated ticket on the booking an emailed access link opens, for the wallet-pass
+   * routes. The link is checked the same way as every other guest read (`liveAccess`), the
+   * booking must be a guest booking, and a ticket that is not on it is the same 404.
+   */
+  async ticketForAccessToken(rawToken: string, ticketId: string) {
+    const access = await this.liveAccess(rawToken);
+    const booking = await this.loadGuestBooking({ id: access.bookingId });
+    if (booking.status !== BookingStatus.CONFIRMED) throw this.linkOpensNothing();
+    const ticket = (await this.tickets.ticketsForGuestBooking(booking.id)).find(
+      (t) => t.id === ticketId,
+    );
+    if (!ticket) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Ticket not found.', HttpStatus.NOT_FOUND);
+    }
+    return ticket;
+  }
+
   /** The 404 every unopenable link gets, whatever is wrong with it. */
   private linkOpensNothing(): AppException {
     return new AppException(ErrorCodes.NOT_FOUND, 'Booking not found.', HttpStatus.NOT_FOUND);

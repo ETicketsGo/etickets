@@ -1454,14 +1454,27 @@ export const api = {
       request<WalletTicket[]>(`/tickets/booking/${bookingId}/print`),
   },
 
-  // Wallet-pass sandbox (Apple/Google) — projections of an existing valid ticket.
+  // Wallet passes (Apple .pkpass / Google save link): projections of an existing valid ticket.
   walletPasses: {
-    providers: () => request<{ providers: WalletProviderStatusRow[] }>('/wallet/providers'),
-    generate: (ticketId: string, provider: 'apple' | 'google') =>
-      request<WalletPassResponse>('/wallet/passes', {
-        method: 'POST',
-        body: JSON.stringify({ ticketId, provider }),
-      }),
+    /** Public and non-secret: a button is shown only for a `configured` provider. */
+    providers: () =>
+      request<{ providers: WalletProviderStatusRow[] }>('/wallet/providers', { auth: false }),
+    googleLink: (ticketId: string) =>
+      request<{ saveUrl: string }>(`/wallet/tickets/${ticketId}/google`),
+    /**
+     * The signed .pkpass as a Blob. Binary, so it cannot go through `request` (which parses
+     * JSON); it sends the same bearer token and surfaces the API's sentence on a refusal.
+     */
+    applePass: async (ticketId: string): Promise<Blob> => {
+      const res = await fetch(`${apiUrl()}/wallet/tickets/${ticketId}/apple`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message ?? 'Could not create the wallet pass.');
+      }
+      return new Blob([await res.arrayBuffer()], { type: 'application/vnd.apple.pkpass' });
+    },
   },
 
   // Attendee identity layer (ADR-031): assign / invite / transfer / claim.
@@ -7192,30 +7205,11 @@ export interface ReconciliationQuery {
 }
 
 export type WalletPassProviderName = 'apple' | 'google';
-export type WalletPassStatus = 'unavailable' | 'sandbox' | 'configured';
+export type WalletPassStatus = 'unavailable' | 'configured';
 export interface WalletProviderStatusRow {
   provider: WalletPassProviderName;
   status: WalletPassStatus;
-  mode: 'sandbox' | 'production';
 }
-export type WalletPassResponse =
-  | { available: false; provider: WalletPassProviderName; status: 'unavailable'; reason: string }
-  | {
-      available: true;
-      eligible: false;
-      provider: WalletPassProviderName;
-      status: string;
-      reason: string;
-    }
-  | {
-      available: true;
-      eligible: true;
-      provider: WalletPassProviderName;
-      status: WalletPassStatus;
-      mode: 'sandbox' | 'production';
-      descriptor: Record<string, unknown>;
-      note: string;
-    };
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 export interface CommandCenterAlertRow {

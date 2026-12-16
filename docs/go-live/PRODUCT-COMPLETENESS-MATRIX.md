@@ -69,9 +69,9 @@ Counts (rows in the matrix below):
 | -------------- | ---- |
 | PROD verified  | 19   |
 | QA verified    | 75   |
-| Not configured | 7    |
+| Not configured | 9    |
 | Disabled       | 9    |
-| Partial        | 21   |
+| Partial        | 19   |
 | Unverified     | 9    |
 | Missing        | 14   |
 | N/A            | 2    |
@@ -188,16 +188,16 @@ Counts (rows in the matrix below):
 
 ### 7. Tickets: download, sharing, wallets, offline
 
-| Id     | Feature                                           | Status        | Pri | Open | Evidence                                                                                                            | Gap / next step                                                                    |
-| ------ | ------------------------------------------------- | ------------- | --- | ---- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| TKT-01 | QR ticket in the account, the email and the app   | PROD verified | P0  | no   | `apps/api/src/tickets/qr.service.ts`; Tracker IND-NOTIFY                                                            |                                                                                    |
-| TKT-02 | Print or save tickets as PDF (browser print page) | QA verified   | P2  | no   | `/booking/[id]/tickets/print`; `/account/bookings/[bookingId]/tickets/print`                                        | No PDF attached to the email (P3, optional)                                        |
-| TKT-03 | Tickets open with no signal in the Android app    | QA verified   | P1  | no   | `src/features/bookings/use-offline-tickets.ts`, `offline-wallet.tsx` (+test); `docs/OFFLINE-BEHAVIOR.md` (app docs) | Verified on an emulator, not at a real gate                                        |
-| TKT-04 | Add to Apple Wallet                               | Partial       | P2  | yes  | `apps/api/src/wallet/provider/apple-wallet.adapter.ts`: builds an unsigned pass description; no `.pkpass` signing   | Code: sign the pass. Owner: Apple Pass Type ID certificate. P1 for the iOS release |
-| TKT-05 | Save to Google Wallet                             | Partial       | P2  | yes  | `apps/api/src/wallet/provider/google-wallet.adapter.ts`: no signed save link                                        | Code: sign the save link. Owner: Google Wallet issuer account and service account  |
-| TKT-06 | Put an attendee's name on a ticket / invite them  | Unverified    | P3  | yes  | `TicketInvite` model; `ATTENDEE_INVITED` notification                                                               |                                                                                    |
-| TKT-07 | Transfer a ticket to another person               | Missing       | P3  | yes  | `TICKET_TRANSFERRED` declared, never sent (Tracker EMAIL-5)                                                         | Later                                                                              |
-| TKT-08 | Share a booking with a link                       | QA verified   | P3  | no   | `apps/api/src/sharing/`; `/share/[token]`                                                                           |                                                                                    |
+| Id     | Feature                                           | Status         | Pri | Open | Evidence                                                                                                            | Gap / next step                                                                |
+| ------ | ------------------------------------------------- | -------------- | --- | ---- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| TKT-01 | QR ticket in the account, the email and the app   | PROD verified  | P0  | no   | `apps/api/src/tickets/qr.service.ts`; Tracker IND-NOTIFY                                                            |                                                                                |
+| TKT-02 | Print or save tickets as PDF (browser print page) | QA verified    | P2  | no   | `/booking/[id]/tickets/print`; `/account/bookings/[bookingId]/tickets/print`                                        | No PDF attached to the email (P3, optional)                                    |
+| TKT-03 | Tickets open with no signal in the Android app    | QA verified    | P1  | no   | `src/features/bookings/use-offline-tickets.ts`, `offline-wallet.tsx` (+test); `docs/OFFLINE-BEHAVIOR.md` (app docs) | Verified on an emulator, not at a real gate                                    |
+| TKT-04 | Add to Apple Wallet                               | Not configured | P2  | yes  | `apple-wallet.adapter.ts` signs a `.pkpass`; `GET /wallet/tickets/:id/apple`; tests use throwaway certs             | Owner: Pass Type ID cert + WWDR (checklist 11). Not built: pass updates        |
+| TKT-05 | Save to Google Wallet                             | Not configured | P2  | yes  | `google-wallet.adapter.ts` signs a save link; `GET /wallet/tickets/:id/google`; tests use a throwaway key           | Owner: issuer + service account (checklist 11). Not built: revoke a saved pass |
+| TKT-06 | Put an attendee's name on a ticket / invite them  | Unverified     | P3  | yes  | `TicketInvite` model; `ATTENDEE_INVITED` notification                                                               |                                                                                |
+| TKT-07 | Transfer a ticket to another person               | Missing        | P3  | yes  | `TICKET_TRANSFERRED` declared, never sent (Tracker EMAIL-5)                                                         | Later                                                                          |
+| TKT-08 | Share a booking with a link                       | QA verified    | P3  | no   | `apps/api/src/sharing/`; `/share/[token]`                                                                           |                                                                                |
 
 ### 8. QR scanning, offline check-in, staff permissions, duplicates
 
