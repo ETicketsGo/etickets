@@ -22,11 +22,31 @@ export interface AppVersionForm {
   liveInStore: boolean;
 }
 
-/** True when saving would put the minimum above the newest version confirmed live. */
+/**
+ * The version the app will be offered after saving, mirroring the server's
+ * nextConfirmedLatest: ticked = exactly the latest entered (up or down); unticked = the
+ * current confirmed version, but never above the latest entered (lowering always corrects).
+ */
+export function liveAfterSave(form: AppVersionForm, confirmedLatest: string | null): string | null {
+  if (!isVersion(form.latestVersion)) return confirmedLatest;
+  const latest = form.latestVersion.trim();
+  if (form.liveInStore) return latest;
+  if (confirmedLatest === null) return null;
+  return compareVersions(confirmedLatest, latest) > 0 ? latest : confirmedLatest;
+}
+
+/** True when saving would put the minimum above the version live after the save. */
 export function needsLiveTick(form: AppVersionForm, confirmedLatest: string | null): boolean {
   if (!isVersion(form.minimumSupportedVersion)) return false;
-  if (confirmedLatest === null) return true;
-  return compareVersions(form.minimumSupportedVersion, confirmedLatest) > 0;
+  const live = liveAfterSave({ ...form, liveInStore: false }, confirmedLatest);
+  if (live === null) return true;
+  return compareVersions(form.minimumSupportedVersion, live) > 0;
+}
+
+/** Offer the "live in the store" tick whenever the latest entered is not what apps are offered. */
+export function offerLiveTick(form: AppVersionForm, confirmedLatest: string | null): boolean {
+  if (!isVersion(form.latestVersion)) return false;
+  return confirmedLatest === null || compareVersions(form.latestVersion, confirmedLatest) !== 0;
 }
 
 /** The first thing wrong with the form, or null when it can be saved. */

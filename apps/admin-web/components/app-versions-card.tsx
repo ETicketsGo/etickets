@@ -7,13 +7,14 @@ import {
   api,
   Button,
   Card,
+  Dialog,
   Input,
   Textarea,
   useToast,
   type AppVersionSetting,
 } from '@eticketsgo/web-kit';
 import { useHolds } from '@/lib/capabilities';
-import { appVersionFormProblem, needsLiveTick } from '@/lib/app-versions';
+import { appVersionFormProblem, liveAfterSave, offerLiveTick } from '@/lib/app-versions';
 
 const LABEL = { android: 'Android', ios: 'iOS' } as const;
 
@@ -73,7 +74,8 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
     liveInStore: live,
   };
   const problem = appVersionFormProblem(form, p.confirmedLatestVersion);
-  const tickNeeded = needsLiveTick(form, p.confirmedLatestVersion);
+  const showLiveTick = offerLiveTick(form, p.confirmedLatestVersion);
+  const offeredAfter = liveAfterSave(form, p.confirmedLatestVersion);
   const name = LABEL[p.platform];
 
   const save = useMutation({
@@ -94,6 +96,23 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
     onError: (err) => toast.push(saveFailure(err), 'error'),
   });
 
+  const reset = useMutation({
+    mutationFn: () => api.admin.appVersions.reset(p.platform),
+    onSuccess: (after) => {
+      toast.push(`${name} app versions reset. The app shows no update prompt.`, 'success');
+      setLatest(after.latestVersion);
+      setMinimum(after.minimumSupportedVersion);
+      setStoreUrl(after.storeUrl);
+      setMandatory(after.mandatoryEnabled);
+      setMessage(after.message ?? '');
+      setLive(false);
+      setConfirmReset(false);
+      void qc.invalidateQueries({ queryKey: ['admin', 'app-versions'] });
+    },
+    onError: (err) => toast.push(saveFailure(err), 'error'),
+  });
+  const [confirmReset, setConfirmReset] = useState(false);
+
   return (
     <section
       aria-label={`${name} app versions`}
@@ -104,7 +123,7 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
         <h3 className="text-brand-ui font-semibold text-text-primary">{name}</h3>
         <span className="text-brand-meta text-text-muted">
           {p.configured
-            ? `Last confirmed live in the store: ${p.confirmedLatestVersion ?? 'none'}`
+            ? `Offered to the app now: ${p.confirmedLatestVersion ?? 'nothing (no prompt)'}`
             : 'Not set: no update prompt is shown.'}
         </span>
       </div>
@@ -113,7 +132,11 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
           <span>Latest version</span>
           <Input
             value={latest}
-            onChange={(e) => setLatest(e.target.value)}
+            onChange={(e) => {
+              setLatest(e.target.value);
+              // The tick vouches for one number: a new number must be confirmed again.
+              setLive(false);
+            }}
             placeholder="1.2.0"
             disabled={!mayChange}
           />
@@ -156,7 +179,7 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
         />
         <span>Mandatory updates on (turn off to stop blocking old apps at once)</span>
       </label>
-      {tickNeeded && (
+      {showLiveTick && (
         <label className="flex items-center gap-2 text-brand-ui text-text-primary">
           <input
             type="checkbox"
@@ -167,18 +190,51 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
           <span>This version is live in the store</span>
         </label>
       )}
+      {mayChange && !problem && p.configured && offeredAfter !== p.confirmedLatestVersion && (
+        <p className="text-brand-meta text-text-secondary" data-testid="offered-after">
+          After saving, the app is offered {offeredAfter ?? 'nothing (no prompt)'}.
+        </p>
+      )}
       {mayChange && problem && (
         <p className="text-brand-meta text-status-error" data-testid="problem">
           {problem}
         </p>
       )}
       {mayChange ? (
-        <Button onClick={() => save.mutate()} disabled={!!problem || save.isPending}>
-          {save.isPending ? 'Saving...' : `Save ${name}`}
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={() => save.mutate()} disabled={!!problem || save.isPending}>
+            {save.isPending ? 'Saving...' : `Save ${name}`}
+          </Button>
+          {p.configured && (
+            <Button variant="outline" onClick={() => setConfirmReset(true)}>
+              Reset {name} to not set
+            </Button>
+          )}
+        </div>
       ) : (
         <p className="text-brand-meta text-text-muted">Only a Super Admin can change this.</p>
       )}
+      <Dialog
+        open={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        title={`Reset ${name} app versions`}
+        description="The app will show no update prompt and block nothing until versions are saved again. This is audited."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setConfirmReset(false)}>
+              Keep settings
+            </Button>
+            <Button variant="danger" loading={reset.isPending} onClick={() => reset.mutate()}>
+              Reset {name}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-brand-ui text-text-secondary">
+          Now: latest {p.latestVersion || '-'}, minimum {p.minimumSupportedVersion || '-'}, offered
+          to the app {p.confirmedLatestVersion ?? 'nothing'}.
+        </p>
+      </Dialog>
     </section>
   );
 }

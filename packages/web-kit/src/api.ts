@@ -4238,6 +4238,9 @@ export const api = {
           method: 'PUT',
           body: JSON.stringify(body),
         }),
+      /** Back to "not configured": no update prompt, nothing forced. */
+      reset: (platform: 'android' | 'ios') =>
+        request<AppVersionSetting>(`/admin/app-versions/${platform}`, { method: 'DELETE' }),
     },
     feeRules: (opts: { includeDeleted?: boolean } = {}) =>
       request<FeeRule[]>(`/admin/fee-rules${opts.includeDeleted ? '?includeDeleted=true' : ''}`),
