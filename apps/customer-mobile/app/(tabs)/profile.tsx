@@ -9,6 +9,7 @@ import { useOnline } from '@/hooks/use-online';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, ListGroup, ListRow, Separator, Text } from '@/ui';
 import { deviceLocale } from '@/services/locale';
+import { countryLabel } from '@/features/location/city-picker';
 import { legalLinks, webUrl } from '@/services/legal';
 import { env } from '@/services/env';
 
@@ -75,7 +76,13 @@ export default function ProfileScreen() {
 
         <View className="gap-7">
           <Section title="Preferences">
-            <ListRow label="Region" value={deviceLocale.region} showChevron={false} />
+            <ListRow
+              label="Region"
+              // The country discovery uses (from the clock), not the language's region: an
+              // Indian phone in English (US) showed "US" here and an empty "All cities".
+              value={deviceLocale.country ? countryLabel(deviceLocale.country) : 'Not detected'}
+              showChevron={false}
+            />
             <Separator inset />
             <ListRow label="Language" value={deviceLocale.tag} showChevron={false} />
             <Separator inset />

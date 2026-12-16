@@ -7,6 +7,13 @@ import { useDebounced } from '@/hooks/use-debounced';
 import { useTheme } from '@/theme';
 import { useSellableCities, type CityPreference } from './api';
 
+const COUNTRY_LABEL: Record<string, string> = { IN: 'India', US: 'United States', CA: 'Canada' };
+
+/** The button's text when the scope is a whole country. */
+export function countryLabel(code: string): string {
+  return COUNTRY_LABEL[code.toUpperCase()] ?? code.toUpperCase();
+}
+
 /**
  * The city control and the sheet behind it.
  *
@@ -24,13 +31,15 @@ export function CityChip({
 }) {
   const [open, setOpen] = useState(false);
   const { colors } = useTheme();
-  const { city } = preference;
+  const { city, scopeCountry } = preference;
+  // Before any choice Home is filtered to the guessed country: say so on the button.
+  const label = city ?? (scopeCountry ? countryLabel(scopeCountry) : 'All cities');
 
   return (
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`City: ${city ?? 'all cities'}. Tap to change.`}
+        accessibilityLabel={`City: ${label}. Tap to change.`}
         onPress={() => setOpen(true)}
         // The storefront's city button: an outlined pill, always visible in the top bar.
         style={{ minHeight: 44 }}
@@ -38,7 +47,7 @@ export function CityChip({
       >
         <Ionicons name="location-outline" size={17} color={colors.text} />
         <Text variant="ui" className="font-semibold" numberOfLines={1} style={{ maxWidth: 150 }}>
-          {city ?? 'All cities'}
+          {label}
         </Text>
       </Pressable>
 

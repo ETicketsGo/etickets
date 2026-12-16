@@ -21,6 +21,63 @@ function detectRegion(): Region {
   return (SUPPORTED_REGIONS as readonly string[]).includes(code ?? '') ? (code as Region) : 'US';
 }
 
+/*
+  WHERE THE PHONE IS, FOR DISCOVERY: THE TIME ZONE FIRST, NOT THE LANGUAGE.
+
+  `detectRegion` reads the language's region, and turns anything outside IN/US/CA into US.
+  That was fed to discovery as "where this person is", so a phone in Hyderabad set to
+  English (United States) or English (United Kingdom) - common on Indian phones - was
+  scoped to the US and "All cities" came back empty. The clock is set by the network and
+  says where the phone actually is. The language region is only a fallback, and only for a
+  market we know; anything else is "no idea", never a made-up US.
+*/
+const INDIA_ZONES = new Set(['Asia/Kolkata', 'Asia/Calcutta']);
+const CANADA_ZONES = new Set([
+  'America/Toronto',
+  'America/Montreal',
+  'America/Vancouver',
+  'America/Edmonton',
+  'America/Winnipeg',
+  'America/Regina',
+  'America/Halifax',
+  'America/St_Johns',
+  'America/Moncton',
+  'America/Whitehorse',
+  'America/Yellowknife',
+  'America/Iqaluit',
+  'America/Glace_Bay',
+  'America/Goose_Bay',
+  'America/Swift_Current',
+  'America/Dawson_Creek',
+]);
+const US_ZONES = new Set([
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Phoenix',
+  'America/Anchorage',
+  'America/Boise',
+  'America/Detroit',
+  'America/Juneau',
+  'America/Adak',
+  'America/Menominee',
+  'Pacific/Honolulu',
+]);
+
+/** The country to scope discovery to, or null when the phone does not say. */
+export function discoveryCountry(
+  timeZone: string | null | undefined,
+  languageRegion: string | null | undefined,
+): Region | null {
+  const zone = timeZone ?? '';
+  if (INDIA_ZONES.has(zone)) return 'IN';
+  if (CANADA_ZONES.has(zone)) return 'CA';
+  if (US_ZONES.has(zone) || /^America\/(Indiana|Kentucky|North_Dakota)\//.test(zone)) return 'US';
+  const code = languageRegion?.toUpperCase() ?? '';
+  return (SUPPORTED_REGIONS as readonly string[]).includes(code) ? (code as Region) : null;
+}
+
 function detectLocale(): string {
   // languageTag is a full BCP-47 tag ("en-IN"), which is what Intl wants.
   return Localization.getLocales()[0]?.languageTag ?? 'en-US';
@@ -39,6 +96,8 @@ export const deviceLocale = {
   region: detectRegion(),
   tag: detectLocale(),
   timeZone: detectTimeZone(),
+  /** Where the phone is, for discovery only. See `discoveryCountry`. */
+  country: discoveryCountry(detectTimeZone(), Localization.getLocales()[0]?.regionCode),
 };
 
 /** The market's default currency — used only where nothing else specifies one. */

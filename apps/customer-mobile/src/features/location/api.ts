@@ -87,11 +87,14 @@ export function useSellableCities(q: string, enabled: boolean) {
 /** The server's guess, with the device's region as the fallback hint. */
 export function useResolvedLocation() {
   return useQuery({
-    queryKey: locationKeys.resolve(deviceLocale.region),
+    queryKey: locationKeys.resolve(deviceLocale.country ?? 'none'),
     queryFn: () =>
-      getParsed('/public/location/resolve', resolvedLocationSchema, {
-        region: deviceLocale.region,
-      }),
+      getParsed(
+        '/public/location/resolve',
+        resolvedLocationSchema,
+        // No hint at all beats a wrong one: with none the server scopes to nothing.
+        deviceLocale.country ? { region: deviceLocale.country } : undefined,
+      ),
     // Where somebody is changes on the scale of a journey, not a screen.
     staleTime: 30 * 60_000,
   });
@@ -184,7 +187,13 @@ export function useCityPreference(): CityPreference {
     // Only ever a suggestion on mobile: neither the device region nor the network is
     // precise enough to silently filter what somebody sees.
     suggestion: !ready || chosen || dismissed || !guess?.city ? null : guess,
-    scopeCountry: guess?.scopeCountry ?? null,
+    /*
+      "All cities" means all cities. A deliberate choice of everywhere is never narrowed to
+      a guessed country: it was, and a phone guessed as US showed "All cities" over an empty
+      page while Hyderabad had events. Only before any choice is the guess applied, and the
+      city button then names that country so the filter is never invisible.
+    */
+    scopeCountry: chosen && city === null ? null : (guess?.scopeCountry ?? null),
     setCity,
     dismissSuggestion: () => useCityStore.setState({ dismissed: true }),
     ready,

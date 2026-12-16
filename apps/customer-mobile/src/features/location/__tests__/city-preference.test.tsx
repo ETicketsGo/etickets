@@ -67,7 +67,7 @@ jest.mock('@/services/http', () => ({
 }));
 
 jest.mock('@/services/locale', () => ({
-  deviceLocale: { region: 'IN', tag: 'en-IN', timeZone: 'Asia/Kolkata' },
+  deviceLocale: { region: 'IN', country: 'IN', tag: 'en-IN', timeZone: 'Asia/Kolkata' },
 }));
 
 /**
@@ -153,6 +153,36 @@ describe('useCityPreference', () => {
     expect(result.current.city).toBeNull();
     await waitFor(async () => expect(await AsyncStorage.getItem('etg.city')).toBe('__all__'));
     expect(result.current.suggestion).toBeNull();
+  });
+
+  it('scopes to the guessed country only until somebody chooses', async () => {
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await waitFor(() => expect(result.current.scopeCountry).toBe('IN'));
+  });
+
+  it('"All cities" chosen means all cities, never the guessed country', async () => {
+    /*
+      The PROD defect (2026-12-15): Hyderabad showed 2 events, "All cities" showed
+      "Nothing on sale in the US yet", because a choice of everywhere was still narrowed to
+      the country guessed from the phone. Everywhere must reach discovery as no filter.
+    */
+    const result = mount();
+    await waitFor(() => expect(result.current.scopeCountry).toBe('IN'));
+
+    await act(async () => {
+      result.current.setCity(null);
+    });
+    expect(result.current.scopeCountry).toBeNull();
+  });
+
+  it('a stored "All cities" is everywhere on the next launch too', async () => {
+    await AsyncStorage.setItem('etg.city', '__all__');
+    const result = mount();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await waitFor(() => expect(result.current.topCities.length).toBeGreaterThan(0));
+    expect(result.current.city).toBeNull();
+    expect(result.current.scopeCountry).toBeNull();
   });
 
   it('honours a stored choice and never re-guesses over it', async () => {
