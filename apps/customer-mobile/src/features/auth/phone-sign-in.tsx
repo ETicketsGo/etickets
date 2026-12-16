@@ -10,6 +10,8 @@ import { deviceLocale } from '@/services/locale';
 import { useResolvedLocation } from '@/features/location/api';
 import { phoneSignInOutcome } from '@eticketsgo/shared-types';
 import { PHONE_COUNTRIES, phoneCountryGuess, readTypedNumber, toE164 } from './phone-number';
+import { shouldAskSmsConsent, shouldShowDisabledSmsConsent, smsConsentFields } from './sms-consent';
+import { SmsConsentDisclosure } from './sms-consent-disclosure';
 
 /**
  * Sign in with a mobile number and a texted code, as the storefront's Mobile tab does
@@ -76,6 +78,7 @@ export function PhoneSignIn({
   const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fullName, setFullName] = useState('');
+  const [smsConsent, setSmsConsent] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   // The code was right and the number already had an account: signed into THAT one.
   const [signedIntoExisting, setSignedIntoExisting] = useState(false);
@@ -87,6 +90,9 @@ export function PhoneSignIn({
     (countries.length === 0 || (market !== null && !countries.includes(market.code)));
   const noSms = blocked || unavailable;
   const e164 = toE164(country, national);
+  // The agreement is asked only where it applies (US numbers, A2P 10DLC), as on the website.
+  const askConsent = shouldAskSmsConsent({ signUp, country, noSms });
+  const showDisabledConsent = shouldShowDisabledSmsConsent({ signUp, country, noSms });
 
   const sendCode = async () => {
     if (!e164) return;
@@ -117,7 +123,9 @@ export function PhoneSignIn({
       const { isNewAccount } = await loginWithPhone(
         sentTo,
         code,
-        signUp ? { fullName: fullName.trim() } : undefined,
+        signUp
+          ? { fullName: fullName.trim(), ...smsConsentFields(askConsent, smsConsent) }
+          : undefined,
       );
       haptics.success();
       if (phoneSignInOutcome(signUp ? 'sign-up' : 'sign-in', isNewAccount) === 'existing') {
@@ -263,12 +271,31 @@ export function PhoneSignIn({
                 : 'We cannot send text messages right now.'}
           </Text>
           <Text variant="meta" tone="secondary">
-            Sign in with your email address instead.
+            {signUp
+              ? 'Create your account with your email address instead.'
+              : 'Sign in with your email address instead.'}
           </Text>
+          {showDisabledConsent ? (
+            <>
+              <Text variant="meta" tone="secondary">
+                Sign-up by text message opens later. The agreement below is what you will be asked
+                then.
+              </Text>
+              <SmsConsentDisclosure checked={false} disabled />
+            </>
+          ) : null}
           <Button label="Use email instead" variant="secondary" onPress={onUseEmail} />
         </Card>
       ) : (
         <>
+          {signUp ? (
+            <Text variant="meta" tone="secondary">
+              We will text you a 6-digit code to confirm your number.
+            </Text>
+          ) : null}
+          {askConsent ? (
+            <SmsConsentDisclosure checked={smsConsent} onChange={setSmsConsent} />
+          ) : null}
           {error ? <FormError message={error} /> : null}
           <Button
             label="Send code"

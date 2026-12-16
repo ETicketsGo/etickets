@@ -108,3 +108,55 @@ describe('Mobile sign-in (not sign-up) is unchanged', () => {
     expect(screen.queryByText(EXISTING)).toBeNull();
   });
 });
+
+/**
+ * The SMS agreement at sign-up: asked only for a US number, off until ticked, and sent only
+ * when ticked (the website's rule, apps/customer-web/components/phone-sign-in.tsx).
+ */
+describe('SMS agreement at sign-up', () => {
+  async function open(typed: string) {
+    mockLoginWithPhone.mockResolvedValue({ isNewAccount: true });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <PhoneSignIn signUp onSignedIn={jest.fn()} onUseEmail={() => undefined} />
+      </QueryClientProvider>,
+    );
+    await fireEvent.changeText(screen.getByLabelText('Full name'), 'Asha Menon');
+    await fireEvent.changeText(screen.getByLabelText('Mobile number'), typed);
+  }
+
+  it('is not asked for a number outside the US', async () => {
+    await open('98765 43210');
+    expect(screen.queryByTestId('sms-consent-checkbox')).toBeNull();
+  });
+
+  it('is asked for a US number and sent only when ticked', async () => {
+    await open('+1 415 555 0123');
+    const box = await screen.findByTestId('sms-consent-checkbox');
+    expect(box.props.accessibilityState.checked).toBe(false);
+    await fireEvent.press(box);
+    await fireEvent.press(screen.getByText('Send code'));
+    await fireEvent.changeText(await screen.findByLabelText('Code'), '123456');
+    await fireEvent.press(screen.getByText('Create account'));
+    await waitFor(() =>
+      expect(mockLoginWithPhone).toHaveBeenCalledWith('+14155550123', '123456', {
+        fullName: 'Asha Menon',
+        smsConsent: true,
+        country: 'US',
+      }),
+    );
+  });
+
+  it('sends nothing about consent when left unticked', async () => {
+    await open('+1 415 555 0123');
+    await fireEvent.press(screen.getByText('Send code'));
+    await fireEvent.changeText(await screen.findByLabelText('Code'), '123456');
+    await fireEvent.press(screen.getByText('Create account'));
+    await waitFor(() =>
+      expect(mockLoginWithPhone).toHaveBeenLastCalledWith('+14155550123', '123456', {
+        fullName: 'Asha Menon',
+      }),
+    );
+  });
+});

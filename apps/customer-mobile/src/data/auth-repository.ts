@@ -25,7 +25,11 @@ export const authRepository = {
    * Exchange the code for a session; a new number creates the account. A back-office account
    * gets a second-factor challenge instead of tokens (no accessToken), which this app refuses.
    */
-  verifyPhoneCode: (phone: string, code: string, signUp?: { fullName: string }) =>
+  verifyPhoneCode: (
+    phone: string,
+    code: string,
+    signUp?: { fullName: string; smsConsent?: true; country?: string },
+  ) =>
     apiClient
       .post<Partial<AuthResponse> & { isNewAccount?: boolean }>('/auth/phone/verify', {
         phone,

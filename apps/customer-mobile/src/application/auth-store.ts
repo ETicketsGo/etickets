@@ -22,7 +22,7 @@ interface AuthState {
   loginWithPhone: (
     phone: string,
     code: string,
-    signUp?: { fullName: string },
+    signUp?: { fullName: string; smsConsent?: true; country?: string },
   ) => Promise<{ isNewAccount: boolean }>;
   logout: () => Promise<void>;
   /**
