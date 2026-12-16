@@ -1908,6 +1908,19 @@ export const api = {
       ),
   },
 
+  /** Events the signed-in person saved (the heart). Ids only; details come from the catalogue. */
+  savedEvents: {
+    list: () => request<SavedEventsList>('/users/me/saved-events'),
+    save: (eventId: string) =>
+      request<SavedEventEntry>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'PUT',
+      }),
+    remove: (eventId: string) =>
+      request<null>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE',
+      }),
+  },
+
   /** Marketing email from ETicketsGo, email from each organizer, and the full history. */
   communicationConsent: {
     get: () => request<CommunicationConsentView>('/me/communication-consent'),
@@ -4182,6 +4195,25 @@ export const api = {
         },
       ) =>
         request<ProcessingFeeMarket>(`/admin/processing-fees/${encodeURIComponent(currency)}`, {
+          method: 'PUT',
+          body: JSON.stringify(body),
+        }),
+    },
+    /** The mobile app version settings (Super Admin to change; a fresh second factor is asked). */
+    appVersions: {
+      list: () => request<{ platforms: AppVersionSetting[] }>('/admin/app-versions'),
+      update: (
+        platform: 'android' | 'ios',
+        body: {
+          latestVersion: string;
+          minimumSupportedVersion: string;
+          storeUrl: string;
+          mandatoryEnabled: boolean;
+          message: string | null;
+          liveInStore: boolean;
+        },
+      ) =>
+        request<AppVersionSetting>(`/admin/app-versions/${platform}`, {
           method: 'PUT',
           body: JSON.stringify(body),
         }),
@@ -10296,6 +10328,19 @@ export interface OrganizerProfile {
   events: PublicEventCard[];
 }
 
+// ─── Saved events ───
+
+export interface SavedEventEntry {
+  eventId: string;
+  savedAt: string;
+}
+
+export interface SavedEventsList {
+  data: SavedEventEntry[];
+  /** The most events one person may keep saved. */
+  max: number;
+}
+
 // ─── Following organizers and communication consent ───
 
 export type FollowSource =
@@ -11458,4 +11503,18 @@ export interface PlatformFeedbackList {
     createdAt: string;
     organization: { id: string; name: string };
   }[];
+}
+
+/** One platform's mobile app version settings, as the admin page shows them. */
+export interface AppVersionSetting {
+  platform: 'android' | 'ios';
+  configured: boolean;
+  latestVersion: string;
+  minimumSupportedVersion: string;
+  /** The newest version an administrator confirmed is live in the store. */
+  confirmedLatestVersion: string | null;
+  storeUrl: string;
+  mandatoryEnabled: boolean;
+  message: string | null;
+  updatedAt: string | null;
 }

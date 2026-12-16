@@ -122,6 +122,7 @@ export class PersonalDataExportService {
       assignedTickets,
       notificationPreferences,
       follows,
+      saved,
       organizerPreferences,
       reviews,
       requests,
@@ -140,6 +141,12 @@ export class PersonalDataExportService {
       this.prisma.organizerFollow.findMany({
         where: { userId },
         select: { createdAt: true, organization: { select: { name: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: SECTION_LIMIT + 1,
+      }),
+      this.prisma.savedEvent.findMany({
+        where: { userId },
+        select: { createdAt: true, event: { select: { title: true, slug: true } } },
         orderBy: { createdAt: 'desc' },
         take: SECTION_LIMIT + 1,
       }),
@@ -273,6 +280,9 @@ export class PersonalDataExportService {
       ticketsAssignedToYou: section(assignedTickets),
       followedOrganizers: section(
         follows.map((f) => ({ organizer: f.organization.name, followedAt: iso(f.createdAt) })),
+      ),
+      savedEvents: section(
+        saved.map((e) => ({ event: e.event.title, slug: e.event.slug, savedAt: iso(e.createdAt) })),
       ),
       reviews: section(
         reviews.map((r) => ({

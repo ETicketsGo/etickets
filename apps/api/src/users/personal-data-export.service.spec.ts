@@ -135,6 +135,11 @@ function makePrisma(opts: { recentExports?: number; emailVerified?: boolean } = 
         { createdAt: T, organization: { name: 'Org One' } },
       ]),
     },
+    savedEvent: {
+      findMany: rec('savedEvent.findMany', [
+        { createdAt: T, event: { title: 'Saved Show', slug: 'saved-show' } },
+      ]),
+    },
     organizerNotificationPreference: {
       findMany: rec('organizerNotificationPreference.findMany', [
         {
@@ -215,6 +220,7 @@ describe('PersonalDataExportService', () => {
       'bookings',
       'ticketsAssignedToYou',
       'followedOrganizers',
+      'savedEvents',
       'reviews',
       'supportAndFeedback',
       'devices',

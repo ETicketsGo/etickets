@@ -59,6 +59,7 @@ const CATEGORY_OF: Record<string, FeedCategory> = {
   EVENT_CANCELLED_BY_ADMIN: 'ACTION_REQUIRED',
 
   BOOKING_CONFIRMED: 'BOOKINGS_AND_SALES',
+  ORGANIZER_DAILY_SALES_SUMMARY: 'BOOKINGS_AND_SALES',
   BOOKING_CANCELLED: 'BOOKINGS_AND_SALES',
   SHOW_CANCELLED: 'BOOKINGS_AND_SALES',
   SHOW_CHANGED: 'BOOKINGS_AND_SALES',
@@ -282,6 +283,8 @@ function actionFor(type: string, payload: Record<string, unknown>): FeedAction |
     case 'PAYMENT_DISPUTE_OPENED':
     case 'PAYMENT_DISPUTE_CLOSED':
       return { label: 'Open payouts', href: '/organizer/payouts' };
+    case 'ORGANIZER_DAILY_SALES_SUMMARY':
+      return { label: 'Open events', href: '/organizer/events' };
     case 'BILLING_PAYMENT_FAILED':
       return { label: 'Open billing', href: '/organizer/billing' };
     default:

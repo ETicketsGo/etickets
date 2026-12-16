@@ -37,6 +37,14 @@ ARG CSP_REPORT_ONLY=
 ENV CSP_REPORT_ONLY=${CSP_REPORT_ONLY}
 ARG CSP_IMG_ORIGINS=
 ENV CSP_IMG_ORIGINS=${CSP_IMG_ORIGINS}
+# Build-time fallbacks for error reporting (OPS-01); the running container overrides them via
+# /runtime-config.js, so these may stay empty.
+ARG NEXT_PUBLIC_APP_ENV=
+ENV NEXT_PUBLIC_APP_ENV=${NEXT_PUBLIC_APP_ENV}
+ARG NEXT_PUBLIC_SENTRY_DSN=
+ENV NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN}
+ARG NEXT_PUBLIC_SENTRY_RELEASE=
+ENV NEXT_PUBLIC_SENTRY_RELEASE=${NEXT_PUBLIC_SENTRY_RELEASE}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY . .
@@ -45,6 +53,11 @@ RUN npx turbo run build --filter=@eticketsgo/admin-web
 # ---------- Stage 3: runtime (standalone) ----------
 FROM node:24.22.2-alpine AS runtime
 ENV NODE_ENV=production
+# Error reporting (OPS-01): the commit this image was built from names the Sentry release,
+# server side (GIT_SHA) and, via /runtime-config.js, in the browser. Declared HERE, after the build
+# stage, so a new commit does not invalidate the cached `next build`. The DSN is never baked in.
+ARG GIT_SHA=""
+ENV GIT_SHA=${GIT_SHA} NEXT_PUBLIC_SENTRY_RELEASE=${GIT_SHA}
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 

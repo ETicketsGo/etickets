@@ -153,6 +153,8 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
     address (an ALL-scope suppression) still stops it, like every other email.
   */
   [NotificationType.ADMIN_MESSAGE]: 'TRANSACTIONAL',
+  // A report on the organizer's own sales, never promotion. Turned off per person in preferences.
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'TRANSACTIONAL',
 };
 
 export function messageClassOf(type: NotificationType): MessageClass {
@@ -264,6 +266,7 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   [NotificationType.FEEDBACK_REQUEST]: 'CUSTOMER',
   // To the account holder themselves, whatever their role: the email is the only channel.
   [NotificationType.ADMIN_MESSAGE]: 'CUSTOMER',
+  [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'ORGANIZER',
 };
 
 /**
