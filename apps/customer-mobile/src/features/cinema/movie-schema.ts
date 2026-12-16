@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { movieRatingSchema } from './ratings';
 
 /**
  * Runtime contract for the public cinema endpoints.
@@ -27,6 +28,8 @@ export const publicMovieSchema = z.object({
   trailerUrl: z.string().nullable(),
   cast: z.array(z.string()),
   director: z.string().nullable(),
+  /** Viewers' rating. Null when nobody has rated; absent on an older API. */
+  rating: movieRatingSchema.nullish().catch(null),
 });
 
 /**

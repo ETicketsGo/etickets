@@ -13,7 +13,13 @@ import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
-import { isAllIn, preQuoteTotalMinor, ticketPrice } from '@/features/pricing/price-display';
+import {
+  PRICE_AT_CHECKOUT,
+  isAllIn,
+  preQuoteTotalMinor,
+  ticketPrice,
+} from '@/features/pricing/price-display';
+import { addOnPriceText, useAddOns, type AddOnLine } from '@/features/events/add-ons';
 import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
 import { STARTED_NO_REFUND, isRunningOnSale } from '@/features/events/sales-window';
@@ -48,6 +54,8 @@ export default function CheckoutScreen() {
     sessionId?: string;
     slug?: string;
     items?: string;
+    /** Add-ons chosen with the tickets: JSON `[{ addOnId, quantity }]`, as the website sends them. */
+    addOns?: string;
     /** Human-readable seat labels ("A1, A2") for reserved-seating checkouts. */
     seatNames?: string;
   }>();
@@ -64,7 +72,22 @@ export default function CheckoutScreen() {
     }
   }, [params.items]);
 
+  const addOns = useMemo<AddOnLine[]>(() => {
+    try {
+      const parsed = JSON.parse(params.addOns ?? '[]');
+      return Array.isArray(parsed)
+        ? parsed.filter(
+            (l): l is AddOnLine =>
+              typeof l?.addOnId === 'string' && Number.isInteger(l?.quantity) && l.quantity > 0,
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  }, [params.addOns]);
+
   const { data: event } = useEvent(params.slug ?? '');
+  const addOnsQuery = useAddOns(params.eventId ?? event?.id, addOns.length > 0);
   const session = event?.sessions.find((s) => s.id === params.sessionId);
 
   /**
@@ -112,7 +135,7 @@ export default function CheckoutScreen() {
     return () => cancelAnimationFrame(frame);
   }, [couponFocused, keyboard]);
   const booking = createBooking.data;
-  const quote = useQuote(params.sessionId, items, couponCode);
+  const quote = useQuote(params.sessionId, items, couponCode, { addOns });
   const couponRejected = Boolean(couponCode) && quote.data?.coupon?.applied === false;
 
   /**
@@ -138,7 +161,12 @@ export default function CheckoutScreen() {
     [items, session],
   );
 
-  if (!params.sessionId || items.length === 0) {
+  const addOnRows = addOns.map((l) => ({
+    line: l,
+    addOn: addOnsQuery.data?.find((a) => a.id === l.addOnId),
+  }));
+
+  if (!params.sessionId || items.length + addOns.length === 0) {
     return (
       <Screen>
         <Stack.Screen options={{ title: 'Checkout' }} />
@@ -173,6 +201,8 @@ export default function CheckoutScreen() {
         (await createBooking.mutateAsync({
           eventSessionId: params.sessionId!,
           items,
+          // Only when there are some, as the website's booking request carries them.
+          ...(addOns.length ? { addOns } : {}),
           buyerName: buyerName.trim(),
           buyerEmail: buyerEmail.trim(),
           // Only a code the quote accepted. A rejected one would be refused again here,
@@ -259,6 +289,8 @@ Your tickets are still held for a few minutes. You can try again.`
       quantity: r.item.quantity,
     })),
     priceMode,
+    // Face price of the add-ons; in an all-in market any add-on makes this "no number" until quoted.
+    addOnRows.reduce((sum, r) => sum + (r.addOn?.priceMinor ?? 0) * r.line.quantity, 0),
   );
 
   const when = session ? formatEventWhen(session.startsAt, event?.timeZone ?? undefined) : null;
@@ -334,6 +366,20 @@ Your tickets are still held for a few minutes. You can try again.`
               </Text>
               <Text variant="body" className="font-semibold" tabular>
                 {lineAmountLabel(r.type, r.item.quantity, currency, priceMode, fees != null)}
+              </Text>
+            </View>
+          ))}
+          {addOnRows.map((r) => (
+            <View key={r.line.addOnId} className="flex-row items-center justify-between gap-3">
+              <Text variant="body" className="flex-1">
+                {r.addOn?.name ?? 'Add-on'}
+                <Text variant="body" tone="muted">
+                  {'  x '}
+                  {r.line.quantity}
+                </Text>
+              </Text>
+              <Text variant="body" className="font-semibold" tabular>
+                {addOnLineAmount(r.addOn, r.line.quantity, currency, priceMode, fees != null)}
               </Text>
             </View>
           ))}
@@ -421,7 +467,10 @@ Your tickets are still held for a few minutes. You can try again.`
           <Eyebrow>Price breakdown</Eyebrow>
           {fees ? (
             <>
-              <Line label="Tickets" value={formatMoney(fees.subtotalMinor, currency)} />
+              <Line
+                label={addOns.length > 0 ? 'Tickets and add-ons' : 'Tickets'}
+                value={formatMoney(fees.subtotalMinor, currency)}
+              />
               {includedTaxMinor(fees) > 0 ? (
                 <Text variant="meta" tone="muted">
                   Ticket prices include {formatMoney(includedTaxMinor(fees), currency)} tax.
@@ -452,7 +501,7 @@ Your tickets are still held for a few minutes. You can try again.`
           ) : (
             <>
               <Line
-                label="Tickets"
+                label={addOns.length > 0 ? 'Tickets and add-ons' : 'Tickets'}
                 value={preQuoteTotal == null ? '-' : formatMoney(preQuoteTotal, currency)}
               />
               {/* The quote has not answered yet. Inventing a fee meanwhile would show a
@@ -556,4 +605,20 @@ function lineAmountLabel(
   const p = ticketPrice(type, mode);
   if (p.kind === 'free') return formatMoney(0, currency);
   return p.kind === 'amount' ? formatMoney(p.minor * quantity, currency) : '-';
+}
+
+/**
+ * One add-on line's amount. It has no all-in price, so in an all-in market no number is shown on
+ * the line at all (the quoted total prices it, with every fee); elsewhere the face amount.
+ */
+function addOnLineAmount(
+  addOn: { priceMinor: number } | undefined,
+  quantity: number,
+  currency: string,
+  mode: string | null | undefined,
+  quoted: boolean,
+): string {
+  if (!addOn) return '';
+  if (addOn.priceMinor > 0 && isAllIn(mode)) return quoted ? 'In your total' : PRICE_AT_CHECKOUT;
+  return addOnPriceText(addOn, mode, (m) => formatMoney(m * quantity, currency));
 }

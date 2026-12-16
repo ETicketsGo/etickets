@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Linking, Pressable, ScrollView, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { Screen } from '@/components/screen';
@@ -7,10 +8,19 @@ import { TopBar } from '@/components/top-bar';
 import { EmptyState, ErrorState, OfflineBanner, Skeleton } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { useNow } from '@/hooks/use-now';
-import { Card, StageBand, StageTag, Text, haptics } from '@/ui';
+import { Button, Card, StageBand, StageTag, Text, haptics } from '@/ui';
+import { palette } from '@/theme';
 import { formatMoney, formatShortTime } from '@/services/locale';
 import { isAllIn, listingPriceText } from '@/features/pricing/price-display';
 import { useMovie, useMovieShows } from '@/features/cinema/movie-api';
+import { MovieRatings } from '@/features/cinema/movie-ratings';
+import {
+  hasRating,
+  ratingOutOf5,
+  ratingSummaryText,
+  safeTrailerUrl,
+  votesText,
+} from '@/features/cinema/ratings';
 import { ContentLabelPill } from '@/features/events/content-label';
 import { EventArtworkFallback } from '@/features/events/event-artwork';
 import {
@@ -37,6 +47,8 @@ export default function MovieScreen() {
   const movieQuery = useMovie(slug ?? '');
   const showsQuery = useMovieShows(slug ?? '');
 
+  const scroll = useRef<ScrollView>(null);
+  const [ratingsY, setRatingsY] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const now = useNow(60_000);
   const todayKey = localDateKey(new Date(now).toISOString());
@@ -54,6 +66,8 @@ export default function MovieScreen() {
   );
 
   const movie = movieQuery.data;
+  // Organizer-entered: only ever a web page, never a `javascript:` URL.
+  const trailerUrl = safeTrailerUrl(movie?.trailerUrl);
 
   if (movieQuery.isPending) {
     return (
@@ -107,7 +121,7 @@ export default function MovieScreen() {
   return (
     <Screen padded={false} edges={['top']} tone="stage">
       <Stack.Screen options={{ headerShown: false }} />
-      <ScrollView className="bg-paper" contentContainerClassName="pb-12">
+      <ScrollView ref={scroll} className="bg-paper" contentContainerClassName="pb-12">
         <StageBand className="pb-8">
           <TopBar onStage />
           {!online ? <OfflineBanner /> : null}
@@ -135,6 +149,30 @@ export default function MovieScreen() {
                 {movie.language ? <StageTag label={movie.language} /> : null}
               </View>
               <ContentLabelPill label={movie.contentLabel} onStage />
+              {hasRating(movie.rating) ? (
+                /*
+                  A link to the ratings section rather than a static badge, as on the website:
+                  the number invites "says who?", and the answer is further down. 1-5 stars,
+                  shown out of 5, never "0/5" for a film nobody has rated.
+                */
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={`${ratingSummaryText(movie.rating)}. Read ratings and reviews`}
+                  onPress={() =>
+                    scroll.current?.scrollTo({ y: Math.max(ratingsY - 12, 0), animated: true })
+                  }
+                  className="flex-row items-center gap-1.5 self-start rounded-full border border-stage-line-strong px-3 py-1"
+                  style={{ minHeight: 32 }}
+                >
+                  <Ionicons name="star" size={14} color={palette.gold} />
+                  <Text variant="meta" tone="onStage" tabular>
+                    <Text variant="meta" tone="onStage" className="font-semibold">
+                      {ratingOutOf5(movie.rating.average)}
+                    </Text>
+                    {` - ${votesText(movie.rating.count)}`}
+                  </Text>
+                </Pressable>
+              ) : null}
               <Text variant="d1" tone="onStage" accessibilityRole="header">
                 {movie.title}
               </Text>
@@ -150,6 +188,18 @@ export default function MovieScreen() {
             <Text variant="body" tone="onStage2" className="px-4 pt-5">
               {movie.synopsis}
             </Text>
+          ) : null}
+          {trailerUrl ? (
+            <View className="px-4 pt-4">
+              <Button
+                label="Watch trailer"
+                variant="secondary"
+                icon="play-outline"
+                fullWidth={false}
+                accessibilityHint="Opens the trailer in your browser"
+                onPress={() => void Linking.openURL(trailerUrl).catch(() => undefined)}
+              />
+            </View>
           ) : null}
           {movie.director || movie.cast.length > 0 ? (
             <View className="gap-1 px-4 pt-4">
@@ -240,6 +290,10 @@ export default function MovieScreen() {
               </Text>
             </>
           )}
+        </View>
+
+        <View className="px-4 pt-12" onLayout={(e) => setRatingsY(e.nativeEvent.layout.y)}>
+          <MovieRatings slug={movie.slug} />
         </View>
       </ScrollView>
     </Screen>

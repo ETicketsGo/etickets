@@ -20,6 +20,16 @@ import {
 import { webUrl } from '@/services/legal';
 import { isEventUnavailable } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
+import {
+  ALL_IN_NOTE_EXTRAS,
+  addOnCount,
+  addOnLines,
+  addOnMax,
+  addOnPriceText,
+  addOnSubtotalMinor,
+  useAddOns,
+  type PublicAddOn,
+} from '@/features/events/add-ons';
 import { useQuote } from '@/features/checkout/api';
 import { SaveEventButton } from '@/features/saved/save-button';
 import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
@@ -71,6 +81,7 @@ export default function EventDetailScreen() {
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [addOnQty, setAddOnQty] = useState<Record<string, number>>({});
 
   /*
     An event that has ENDED offers nothing to buy: no date, no ticket picker, no booking bar.
@@ -112,9 +123,21 @@ export default function EventDetailScreen() {
     ? onNowText(session, (v) => formatShortTime(v, event?.timeZone ?? undefined))
     : null;
 
-  const totalQty = selected.reduce((n, r) => n + r.qty, 0);
+  /*
+    Add-ons (parking, merchandise, upgrades), as on the website. Not offered for a seated
+    session: its seats are chosen on the seat map, which has no add-on step.
+  */
+  const addOnsQuery = useAddOns(event?.id, !!event && !ended && !reservedSeating);
+  const addOns = useMemo<PublicAddOn[]>(() => addOnsQuery.data ?? [], [addOnsQuery.data]);
+  const chosenAddOns = useMemo(() => addOnLines(addOns, addOnQty), [addOns, addOnQty]);
+  const addOnUnits = addOnCount(chosenAddOns);
+
+  const ticketQty = selected.reduce((n, r) => n + r.qty, 0);
+  const totalQty = ticketQty + addOnUnits;
   // Face subtotal: only for the payment-setup rule below. What the buyer SEES is displayTotalMinor.
-  const subtotalMinor = selected.reduce((n, r) => n + r.type.priceMinor * r.qty, 0);
+  const addOnFaceMinor = addOnSubtotalMinor(addOns, addOnQty);
+  const subtotalMinor =
+    selected.reduce((n, r) => n + r.type.priceMinor * r.qty, 0) + addOnFaceMinor;
   // #785: in an all-in market (the US) the figures shown are all-in per ticket; else as before.
   const priceMode = event?.priceDisplayMode;
   const allIn = isAllIn(priceMode);
@@ -125,6 +148,8 @@ export default function EventDetailScreen() {
       quantity: r.qty,
     })),
     priceMode,
+    // An add-on has no all-in price: in an all-in market this makes the stand-in "no number".
+    addOnFaceMinor,
   );
   /*
     The cart's real total, priced by the server as the website does. Multiplying the one-ticket
@@ -138,7 +163,11 @@ export default function EventDetailScreen() {
     [selected, event?.isFree],
   );
   // staleTime 0, as on the website: a price from 30 s ago must not show as current.
-  const quote = useQuote(session?.id, quoteItems, null, { staleTime: 0 });
+  const quoteAddOns = useMemo(
+    () => (reservedSeating || event?.isFree ? [] : chosenAddOns),
+    [reservedSeating, event?.isFree, chosenAddOns],
+  );
+  const quote = useQuote(session?.id, quoteItems, null, { staleTime: 0, addOns: quoteAddOns });
   const bar = bookingBarTotal({
     quotedTotalMinor: quote.data && !quote.isFetching ? quote.data.fees.totalMinor : null,
     fallbackTotalMinor,
@@ -195,6 +224,7 @@ export default function EventDetailScreen() {
         slug: event.slug,
         // Serialised because route params are strings; checkout re-reads prices from the API.
         items: JSON.stringify(selected.map((r) => ({ ticketTypeId: r.type.id, quantity: r.qty }))),
+        ...(chosenAddOns.length ? { addOns: JSON.stringify(chosenAddOns) } : {}),
       },
     });
   };
@@ -286,8 +316,19 @@ export default function EventDetailScreen() {
           <Separator />
           <View className="gap-1.5">
             <Eyebrow>Organizer</Eyebrow>
-            <View className="flex-row items-center gap-1.5">
-              <Text variant="card">{event.organizer.name}</Text>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel={`${event.organizer.name}, organizer. Opens their page`}
+              onPress={() => {
+                haptics.tap();
+                router.push({ pathname: '/organizer/[id]', params: { id: event.organizer.id } });
+              }}
+              className="flex-row items-center gap-1.5 self-start"
+              style={{ minHeight: 44 }}
+            >
+              <Text variant="card" className="underline">
+                {event.organizer.name}
+              </Text>
               {event.organizer.verified ? (
                 <Ionicons
                   name="checkmark-circle"
@@ -296,7 +337,7 @@ export default function EventDetailScreen() {
                   accessibilityLabel="Verified organizer"
                 />
               ) : null}
-            </View>
+            </Pressable>
           </View>
           {event.refundPolicy ? (
             <>
@@ -480,8 +521,24 @@ export default function EventDetailScreen() {
                       ))}
                       {allIn ? (
                         <Text variant="meta" tone="muted" className="pb-2">
-                          {ALL_IN_NOTE}
+                          {addOns.length > 0 ? ALL_IN_NOTE_EXTRAS : ALL_IN_NOTE}
                         </Text>
+                      ) : null}
+                      {addOns.length > 0 ? (
+                        <View className="gap-1 pt-4">
+                          <Eyebrow>Enhance your experience</Eyebrow>
+                          {addOns.map((a, i) => (
+                            <View key={a.id}>
+                              {i > 0 ? <Separator /> : null}
+                              <AddOnRow
+                                addOn={a}
+                                mode={priceMode}
+                                quantity={addOnQty[a.id] ?? 0}
+                                onChange={(q) => setAddOnQty((cur) => ({ ...cur, [a.id]: q }))}
+                              />
+                            </View>
+                          ))}
+                        </View>
                       ) : null}
                     </View>
                   )}
@@ -499,7 +556,11 @@ export default function EventDetailScreen() {
               {totalQty > 0 ? (
                 <>
                   <Text variant="meta" tone="muted">
-                    {totalQty} {totalQty === 1 ? 'ticket' : 'tickets'}
+                    {ticketQty > 0 ? `${ticketQty} ${ticketQty === 1 ? 'ticket' : 'tickets'}` : ''}
+                    {ticketQty > 0 && addOnUnits > 0 ? ', ' : ''}
+                    {addOnUnits > 0
+                      ? `${addOnUnits} ${addOnUnits === 1 ? 'add-on' : 'add-ons'}`
+                      : ''}
                     {`, ${bar.note}`}
                   </Text>
                   <Text variant="figureSm">
@@ -767,6 +828,51 @@ function TicketTypeRow({
           max={max}
           label={`${ticketType.name} tickets`}
         />
+      ) : null}
+    </View>
+  );
+}
+
+function AddOnRow({
+  addOn,
+  mode,
+  quantity,
+  onChange,
+}: {
+  addOn: PublicAddOn;
+  mode?: string | null;
+  quantity: number;
+  onChange: (q: number) => void;
+}) {
+  const max = addOnMax(addOn);
+  return (
+    <View className="flex-row items-center gap-3 py-4">
+      <View className="flex-1 gap-1">
+        <View className="flex-row items-baseline justify-between gap-3">
+          <Text variant="card" className="flex-1" style={{ minWidth: 96 }}>
+            {addOn.name}
+          </Text>
+          <Text
+            variant={isAllIn(mode) && addOn.priceMinor > 0 ? 'meta' : 'body'}
+            className="font-semibold"
+            tabular
+          >
+            {addOnPriceText(addOn, mode, (m) => formatMoney(m, addOn.currency))}
+          </Text>
+        </View>
+        {addOn.description ? (
+          <Text variant="meta" tone="secondary">
+            {addOn.description}
+          </Text>
+        ) : null}
+        {addOn.soldOut ? (
+          <Text variant="eyebrow" tone="muted">
+            Sold out
+          </Text>
+        ) : null}
+      </View>
+      {!addOn.soldOut && max > 0 ? (
+        <QuantityStepper value={quantity} onChange={onChange} max={max} label={addOn.name} />
       ) : null}
     </View>
   );

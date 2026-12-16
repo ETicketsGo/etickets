@@ -112,8 +112,12 @@ export function fromTicketMinor(tickets: TicketPriceInput[], mode: PriceMode): n
 export function preQuoteTotalMinor(
   lines: (TicketPriceInput & { quantity: number })[],
   mode: PriceMode,
+  /** Add-ons in the cart, at their face price. They have no all-in price (see addOnPriceText). */
+  extrasMinor = 0,
 ): number | null {
-  let total = 0;
+  // All-in: an add-on has no all-in figure, so no number until the quote prices it with its fees.
+  if (isAllIn(mode) && extrasMinor > 0) return null;
+  let total = extrasMinor;
   for (const l of lines) {
     const p = ticketPrice(l, mode);
     if (p.kind === 'at-checkout') return null;

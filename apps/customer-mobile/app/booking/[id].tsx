@@ -16,6 +16,7 @@ import {
   amountLabel,
   bookingStatusLabel,
   bookingTone,
+  addOnItems,
   ticketCount,
 } from '@/features/bookings/schema';
 import {
@@ -230,6 +231,11 @@ export default function BookingScreen() {
             <Eyebrow>Booking details</Eyebrow>
             {booking.reference ? <Row label="Reference" value={booking.reference} /> : null}
             <Row label="Tickets" value={String(ticketCount(booking))} />
+            {addOnItems(booking).map((a, i) => (
+              // Name and quantity only: an add-on has no all-in price, and the Total below is
+              // what was charged, fees and tax included.
+              <Row key={`${a.name}-${i}`} label={a.name} value={`x ${a.quantity}`} />
+            ))}
             <Row
               label={amountLabel(booking)}
               value={formatMoney(booking.totalMinor, booking.currency)}
