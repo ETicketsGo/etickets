@@ -146,10 +146,10 @@ export const api = {
   ) => wk.payments.razorpayVerify(bookingId, body),
   wallet: wk.tickets.wallet,
   getTicket: wk.tickets.get,
-  // Wallet-pass sandbox (Apple/Google) — projections of an existing valid ticket.
+  // Wallet passes (Apple/Google): projections of an existing valid ticket.
   walletProviders: wk.walletPasses.providers,
-  generateWalletPass: (ticketId: string, provider: 'apple' | 'google') =>
-    wk.walletPasses.generate(ticketId, provider),
+  googleWalletLink: wk.walletPasses.googleLink,
+  appleWalletPass: wk.walletPasses.applePass,
   // Attendee identity (ADR-031): assign / invite / transfer / claim.
   assignAttendee: (ticketId: string, body: AssignAttendeeBody) =>
     wk.attendees.assign(ticketId, body),
@@ -245,6 +245,10 @@ export const api = {
     Following organizers. A follow grants NO email consent; the email switches are separate
     and write their own consent rows (see the API's engagement module).
   */
+  /* Saved events on the account (the heart). Guests keep theirs in the browser: see lib/saved.ts. */
+  savedEventsList: () => wk.savedEvents.list(),
+  saveEventToAccount: (eventId: string) => wk.savedEvents.save(eventId),
+  removeSavedEventFromAccount: (eventId: string) => wk.savedEvents.remove(eventId),
   followingList: (params?: { page?: number; pageSize?: number }) => wk.following.list(params),
   followStatus: (organizationId: string) => wk.following.status(organizationId),
   follow: (organizationId: string, source?: FollowSource) =>

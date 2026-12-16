@@ -1,12 +1,13 @@
 import { useEffect, useMemo } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { askForPushAfterBooking } from '@/services/push-registration';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
-import { Badge, Card, Eyebrow, Text } from '@/ui';
+import { Badge, Button, Card, Eyebrow, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { useBooking } from '@/features/bookings/api';
 import { useOfflineTickets } from '@/features/bookings/use-offline-tickets';
@@ -20,6 +21,7 @@ import {
 } from '@/features/bookings/schema';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { TicketQr } from '@/features/bookings/ticket-qr';
+import { GoogleWalletButton } from '@/features/bookings/google-wallet-button';
 import { BookingManage } from '@/features/bookings/booking-manage';
 import { isOnlineOnly, ONLINE } from '@/features/events/event-place';
 
@@ -158,6 +160,32 @@ export default function BookingScreen() {
             </Card>
           ) : null}
 
+          {booking.onlineAccess ? (
+            <Card className="gap-3 p-5">
+              <Eyebrow>Join online</Eyebrow>
+              <Text variant="ui" tone="secondary">
+                This event is online. Use this link to join when it starts.
+              </Text>
+              <Button
+                label="Join the event"
+                size="lg"
+                accessibilityHint="Opens the event link in your browser"
+                onPress={() => void WebBrowser.openBrowserAsync(booking.onlineAccess!.joinUrl)}
+              />
+              {booking.onlineAccess.instructions ? (
+                <View className="gap-1">
+                  <Text variant="uiStrong">How to join</Text>
+                  <Text variant="ui" tone="secondary">
+                    {booking.onlineAccess.instructions}
+                  </Text>
+                </View>
+              ) : null}
+              <Text variant="footnote" tone="muted">
+                This link is for ticket holders only. Please do not share it.
+              </Text>
+            </Card>
+          ) : null}
+
           <BookingManage booking={booking} />
 
           <Card className="gap-3 p-5">
@@ -230,6 +258,11 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
             </Text>
           </View>
         )}
+        {state.showCode && ticket.presentable !== false ? (
+          <View className="mt-4 w-full">
+            <GoogleWalletButton ticketId={ticket.id} active />
+          </View>
+        ) : null}
       </View>
 
       {/* The perforation: two notches and a dashed rule, as a paper ticket has. */}

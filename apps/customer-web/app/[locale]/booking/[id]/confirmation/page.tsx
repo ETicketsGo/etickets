@@ -52,6 +52,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { siteUrl } from '@/lib/site-url';
 import { FollowButton } from '@/components/follow-button';
 import { LatePaymentNotice, confirmationPollMs } from '@/components/payment/late-payment-notice';
+import { OnlineJoinPanel } from '@/components/online-join-panel';
 
 /**
  * When the buyer's payment app reported a payment (`?paid=1` from the payment page), so the page
@@ -441,6 +442,8 @@ function AccountConfirmation() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
         <div className="min-w-0 space-y-6">
+          {/* The join link of an online event; the API sends it only to a valid holder. */}
+          <OnlineJoinPanel access={booking.onlineAccess} />
           {confirmed && (
             <>
               {/*
@@ -855,6 +858,7 @@ function GuestConfirmation({ id, anonSession }: { id: string; anonSession: strin
       */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:gap-8">
         <div className="min-w-0 space-y-6">
+          <OnlineJoinPanel access={view.onlineAccess} />
           {confirmed && (
             <>
               {newsNotSaved && (

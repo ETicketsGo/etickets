@@ -308,6 +308,18 @@ export class GuestBookingService {
     bookingId: string,
     anonymousToken: string | undefined,
   ): Promise<GuestBookingView> {
+    return (await this.readBySession(bookingId, anonymousToken)).view;
+  }
+
+  /**
+   * `viewBySession` plus whether the booking is actually bound to this browser's session. An
+   * UNBOUND legacy booking opens on any well-formed token, so anything that is a secret beyond
+   * the ticket view itself (the online join link) is only handed out when `bound` is true.
+   */
+  async readBySession(
+    bookingId: string,
+    anonymousToken: string | undefined,
+  ): Promise<{ view: GuestBookingView; bound: boolean }> {
     if (!this.anon.isWellFormed(anonymousToken)) {
       throw new AppException(
         ErrorCodes.UNAUTHORIZED,
@@ -318,14 +330,15 @@ export class GuestBookingService {
     const booking = await this.loadGuestBooking({ id: bookingId });
     // `UNBOUND` is accepted here and refused on the claim; `null` is a token that contradicts a
     // binding the booking does carry, and that is refused everywhere.
-    if ((await this.sessions.verify(booking, anonymousToken)) === null) {
+    const proof = await this.sessions.verify(booking, anonymousToken);
+    if (proof === null) {
       throw new AppException(
         ErrorCodes.FORBIDDEN,
         'This booking was not started in this browser.',
         HttpStatus.FORBIDDEN,
       );
     }
-    return this.toView(booking, null);
+    return { view: await this.toView(booking, null), bound: proof === 'BOUND' };
   }
 
   /**
@@ -356,6 +369,24 @@ export class GuestBookingService {
       .catch(() => undefined);
 
     return this.toView(booking, access.expiresAt);
+  }
+
+  /**
+   * One decorated ticket on the booking an emailed access link opens, for the wallet-pass
+   * routes. The link is checked the same way as every other guest read (`liveAccess`), the
+   * booking must be a guest booking, and a ticket that is not on it is the same 404.
+   */
+  async ticketForAccessToken(rawToken: string, ticketId: string) {
+    const access = await this.liveAccess(rawToken);
+    const booking = await this.loadGuestBooking({ id: access.bookingId });
+    if (booking.status !== BookingStatus.CONFIRMED) throw this.linkOpensNothing();
+    const ticket = (await this.tickets.ticketsForGuestBooking(booking.id)).find(
+      (t) => t.id === ticketId,
+    );
+    if (!ticket) {
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Ticket not found.', HttpStatus.NOT_FOUND);
+    }
+    return ticket;
   }
 
   /** The 404 every unopenable link gets, whatever is wrong with it. */

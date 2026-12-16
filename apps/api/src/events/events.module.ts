@@ -1,3 +1,4 @@
+import { EventOnlineAccessModule } from './online-access/event-online-access.module';
 import { Module } from '@nestjs/common';
 import { RefundsModule } from '../refunds/refunds.module';
 import { ShowsModule } from '../shows/shows.module';
@@ -24,7 +25,13 @@ import { ProcessingFeeModule } from '../payments/processing-fee/processing-fee.m
 
 @Module({
   // Refunds: cancelling an event opens its buyers' refunds at once (see `cancelEvent`).
-  imports: [PricingModule, ShowsModule, RefundsModule, ProcessingFeeModule],
+  imports: [
+    PricingModule,
+    ShowsModule,
+    RefundsModule,
+    ProcessingFeeModule,
+    EventOnlineAccessModule,
+  ],
   controllers: [
     EventsController,
     PublicEventsController,

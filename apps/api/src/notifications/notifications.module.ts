@@ -1,3 +1,4 @@
+import { EventOnlineAccessModule } from '../events/online-access/event-online-access.module';
 import { Global, Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsController } from './notifications.controller';
@@ -77,6 +78,8 @@ import { PUSH_TRANSPORT, selectPushTransport } from './channels/transports/push.
     NotificationPreferencesController,
     DeliveryWebhookController,
   ],
+  // The email channel reads an online event's join link at send time (never from a payload).
+  imports: [EventOnlineAccessModule],
   providers: [
     WebPushService,
     { provide: WEB_PUSH_DISPATCHER, inject: [ConfigService], useFactory: selectWebPushDispatcher },

@@ -149,3 +149,38 @@ If you prefer not to move DNS, keep the current protection: it is acceptable for
 - Send yourself an admin direct email in production (proves the feature live).
 - One real US card sale and refund in production (needs your approval as a live transaction).
 - One door-scan test with a real phone at a real event.
+
+## 11. Apple Wallet and Google Wallet tickets (TKT-04, TKT-05)
+
+The code is finished and signs real passes. Each wallet button appears for customers only once
+ALL of its values are set; until then nothing is shown. Give the values to the engineer (or set
+them in the secret store); never paste a private key into chat or git.
+
+**Apple Wallet** (needs the Apple Developer account from section 6)
+
+1. https://developer.apple.com/account > Certificates, IDs & Profiles > Identifiers > **+** >
+   **Pass Type IDs**. Register `pass.com.eticketsgo.ticket`.
+2. Open that Pass Type ID > **Create Certificate**. Upload a CSR made on your Mac (Keychain Access
+   > Certificate Assistant > Request a Certificate from a Certificate Authority), download the
+   > `.cer`, then export the certificate and its private key from Keychain as a `.p12`.
+3. Download **Apple Worldwide Developer Relations - G4** (WWDR) from
+   https://www.apple.com/certificateauthority/ .
+4. Values: `APPLE_PASS_TYPE_ID`, `APPLE_TEAM_ID` (your Team ID), `APPLE_PASS_CERT_PEM`,
+   `APPLE_PASS_KEY_PEM`, `APPLE_PASS_KEY_PASSPHRASE` (only if the key is protected),
+   `APPLE_WWDR_CERT_PEM`. The engineer converts the `.p12` and `.cer` files to PEM.
+
+**Google Wallet**
+
+1. https://pay.google.com/business/console > Google Wallet API > create the **issuer account**;
+   note the Issuer ID.
+2. Google Cloud console: enable the **Google Wallet API**, then IAM > Service Accounts > create one
+   and add a JSON key (keep the file private).
+3. Back in the Wallet console > Users > invite the service account email with access to the issuer.
+4. Values: `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL`,
+   `GOOGLE_WALLET_PRIVATE_KEY` (the `private_key` field of the JSON key).
+5. Google starts the account in demo mode (only test users can save). Ask for production access
+   in the Wallet console before launch, and send Google's brand-rules review the button artwork.
+
+Then the engineer sets the values on the API service and checks one ticket per wallet on a real
+iPhone and a real Android phone. Official "Add to Apple Wallet" / "Save to Google Wallet" badge
+artwork is not in the repo yet; the buttons are plain text until you supply approved artwork.

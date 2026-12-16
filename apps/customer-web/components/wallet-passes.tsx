@@ -6,14 +6,25 @@ import { brandButtonClasses, useToast } from '@eticketsgo/web-kit';
 import { api } from '@/lib/api';
 import { PASS_OUTLINE } from '@/components/pass-brand';
 
-const LABEL: Record<string, string> = { apple: 'Apple Wallet', google: 'Google Wallet' };
+type Provider = 'apple' | 'google';
+
+const LABEL: Record<Provider, string> = {
+  apple: 'Add to Apple Wallet',
+  google: 'Save to Google Wallet',
+};
+
+/** Apple Wallet only exists on Apple devices; everything else gets Google Wallet. */
+export function walletProviderForDevice(userAgent: string): Provider {
+  return /iPhone|iPad|iPod|Macintosh/.test(userAgent) && !/Android/.test(userAgent)
+    ? 'apple'
+    : 'google';
+}
 
 /**
- * Wallet-pass actions — shown ONLY for an eligible (ACTIVE) ticket and ONLY for a
- * provider that is safely configured (sandbox or production). When no provider is
- * configured, nothing renders and the existing ticket UI is unchanged. A pass is a
- * projection of this ticket (same signed QR) — it is never a separate ticket, and no
- * credential material is ever sent to the browser.
+ * Wallet-pass actions, shown ONLY for an ACTIVE ticket and ONLY for a provider the API says is
+ * configured (signing credentials present). Not configured: nothing renders, so there is never
+ * a broken button. A pass is a projection of this ticket (same signed QR), never a new ticket.
+ * Each device sees the one wallet it can use: Apple Wallet on iOS/macOS, Google Wallet elsewhere.
  */
 export function WalletPasses({
   ticketId,
@@ -36,42 +47,32 @@ export function WalletPasses({
     queryFn: () => api.walletProviders(),
     enabled: eligible,
     retry: false,
+    staleTime: 5 * 60_000,
   });
 
-  const generate = useMutation({
-    mutationFn: (provider: 'apple' | 'google') => api.generateWalletPass(ticketId, provider),
-    onSuccess: (res) => {
-      if (!res.available) {
-        toast.push(res.reason, 'warning');
+  const add = useMutation({
+    mutationFn: async (provider: Provider) => {
+      if (provider === 'google') {
+        const { saveUrl } = await api.googleWalletLink(ticketId);
+        window.location.assign(saveUrl);
         return;
       }
-      if (!res.eligible) {
-        toast.push(res.reason, 'warning');
-        return;
-      }
-      // Sandbox: offer the non-secret pass descriptor as a downloadable diagnostic so
-      // the flow is exercised end-to-end without production signing material.
-      const blob = new Blob([JSON.stringify(res.descriptor, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${res.provider}-pass-${ticketId.slice(0, 8)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.push(
-        res.status === 'sandbox'
-          ? `${LABEL[res.provider]} sandbox pass created (descriptor downloaded).`
-          : `${LABEL[res.provider]} pass created.`,
-        'success',
-      );
+      // Safari hands a .pkpass to Wallet when it is opened as a document.
+      const blob = await api.appleWalletPass(ticketId);
+      window.location.assign(URL.createObjectURL(blob));
     },
-    onError: () => toast.push('Could not create the wallet pass.', 'error'),
+    onError: (err) =>
+      toast.push(
+        err instanceof Error && err.message ? err.message : 'Could not create the wallet pass.',
+        'error',
+      ),
   });
 
-  if (!eligible) return null;
-  const usable = (providers.data?.providers ?? []).filter((p) => p.status !== 'unavailable');
+  if (!eligible || typeof navigator === 'undefined') return null;
+  const wanted = walletProviderForDevice(navigator.userAgent);
+  const usable = (providers.data?.providers ?? []).filter(
+    (p) => p.status === 'configured' && p.provider === wanted,
+  );
   if (providers.isLoading || usable.length === 0) return null;
 
   if (variant === 'pass')
@@ -82,13 +83,12 @@ export function WalletPasses({
             key={p.provider}
             type="button"
             data-testid={`wallet-btn-${p.provider}`}
-            disabled={generate.isPending}
-            onClick={() => generate.mutate(p.provider)}
+            disabled={add.isPending}
+            onClick={() => add.mutate(p.provider)}
             className={PASS_OUTLINE}
           >
             <Wallet className="h-4 w-4" aria-hidden />
-            Add to {LABEL[p.provider]}
-            {p.mode === 'sandbox' && <span className="normal-case tracking-normal">(sandbox)</span>}
+            {LABEL[p.provider]}
           </button>
         ))}
       </>
@@ -110,17 +110,12 @@ export function WalletPasses({
           <button
             key={p.provider}
             data-testid={`wallet-btn-${p.provider}`}
-            disabled={generate.isPending}
-            onClick={() => generate.mutate(p.provider)}
+            disabled={add.isPending}
+            onClick={() => add.mutate(p.provider)}
             className={brandButtonClasses('secondary', 'md')}
           >
             <Wallet className="h-4 w-4" aria-hidden />
-            Add to {LABEL[p.provider]}
-            {p.mode === 'sandbox' && (
-              <span className="rounded bg-brand-caution-tint px-1.5 py-0.5 text-brand-meta font-normal text-brand-caution">
-                sandbox
-              </span>
-            )}
+            {LABEL[p.provider]}
           </button>
         ))}
       </div>

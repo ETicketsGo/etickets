@@ -1,4 +1,11 @@
 {
+  "onlineJoin": {
+    "heading": "Rejoindre en ligne",
+    "lead": "Cet événement a lieu en ligne. Utilisez ce lien pour le rejoindre quand il commence.",
+    "join": "Rejoindre l'événement",
+    "instructions": "Comment rejoindre",
+    "private": "Ce lien est réservé aux détenteurs de billets. Merci de ne pas le partager."
+  },
   "event": {
     "ticketsHeading": "Billets",
     "salesClosed": "Vente terminée",
@@ -935,6 +942,12 @@
     "residenceSave": "Enregistrer le pays",
     "residenceSaved": "Pays enregistré.",
     "detailsHeading": "Compte",
+    "dataHeading": "Télécharger vos données",
+    "dataLead": "Obtenez une copie de ce qu'ETicketsGo conserve à votre sujet : profil, réservations, remboursements, choix de courriels, demandes d'aide, avis et appareils. C'est un fichier JSON. Gardez-le en lieu sûr, il contient vos renseignements personnels.",
+    "dataDownload": "Télécharger mes données",
+    "dataDownloading": "Préparation de votre fichier...",
+    "dataDone": "Votre fichier a été téléchargé.",
+    "dataFailed": "Nous n'avons pas pu préparer votre fichier. Veuillez réessayer.",
     "deleteHeading": "Supprimer votre compte",
     "deleteLead": "Retire votre nom, votre courriel, votre numéro de téléphone et vos préférences d'ETicketsGo. Cette action est irréversible.",
     "deleteOpen": "Supprimer mon compte",

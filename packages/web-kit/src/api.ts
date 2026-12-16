@@ -761,11 +761,40 @@ function qs(params: Record<string, unknown>): string {
 }
 
 /** Fetch a CSV export (authed) and trigger a browser download. */
-async function downloadCsv(path: string, filename: string): Promise<void> {
+function downloadCsv(path: string, filename: string): Promise<void> {
+  return downloadFile(path, filename, 'CSV_EXPORT_FAILED', 'Could not export CSV.');
+}
+
+/**
+ * Fetch an authed file and trigger a browser download. A refusal the API explains (a 429 "try
+ * again later", say) is thrown with the API's own code and message; anything else with ours.
+ */
+async function downloadFile(
+  path: string,
+  filename: string,
+  failCode: string,
+  failMessage: string,
+  retried = false,
+): Promise<void> {
+  const sentAccess = tokenStore.access;
   const res = await fetch(`${apiUrl()}${path}`, {
-    headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+    headers: sentAccess ? { authorization: `Bearer ${sentAccess}` } : {},
+    cache: 'no-store',
   });
-  if (!res.ok) throw new ApiRequestError('CSV_EXPORT_FAILED', 'Could not export CSV.');
+  // A page left open past the access token's life: renew once, as `request` does.
+  if (res.status === 401 && !retried && tokenStore.refresh && (await tryRefresh(sentAccess))) {
+    return downloadFile(path, filename, failCode, failMessage, true);
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as Partial<ApiError> | null;
+    throw new ApiRequestError(
+      body?.code ?? failCode,
+      body?.message ?? failMessage,
+      undefined,
+      undefined,
+      res.status,
+    );
+  }
   const blob = await res.blob();
   if (typeof window === 'undefined') return;
   // The server's name when it gives one (it knows the event and the date); ours otherwise.
@@ -1147,6 +1176,14 @@ export const api = {
     /** Delete the signed-in account. The reason and comment are optional and stored without a name. */
     deleteAccount: (body: { reason?: string; comment?: string } = {}) =>
       request<{ status: string }>('/users/me', { method: 'DELETE', body: JSON.stringify(body) }),
+    /** "Download my data": the signed-in person's own records as a JSON file (3 an hour). */
+    downloadMyData: () =>
+      downloadFile(
+        '/users/me/data-export',
+        'eticketsgo-my-data.json',
+        'DATA_EXPORT_FAILED',
+        'Could not prepare your file.',
+      ),
     adminList: (params: PageParams & UserDirectoryFilters) =>
       request<Paged<AdminUser>>(`/users${qs(params)}`),
     directorySummary: () => request<UserDirectorySummary>('/users/directory-summary'),
@@ -1454,14 +1491,27 @@ export const api = {
       request<WalletTicket[]>(`/tickets/booking/${bookingId}/print`),
   },
 
-  // Wallet-pass sandbox (Apple/Google) — projections of an existing valid ticket.
+  // Wallet passes (Apple .pkpass / Google save link): projections of an existing valid ticket.
   walletPasses: {
-    providers: () => request<{ providers: WalletProviderStatusRow[] }>('/wallet/providers'),
-    generate: (ticketId: string, provider: 'apple' | 'google') =>
-      request<WalletPassResponse>('/wallet/passes', {
-        method: 'POST',
-        body: JSON.stringify({ ticketId, provider }),
-      }),
+    /** Public and non-secret: a button is shown only for a `configured` provider. */
+    providers: () =>
+      request<{ providers: WalletProviderStatusRow[] }>('/wallet/providers', { auth: false }),
+    googleLink: (ticketId: string) =>
+      request<{ saveUrl: string }>(`/wallet/tickets/${ticketId}/google`),
+    /**
+     * The signed .pkpass as a Blob. Binary, so it cannot go through `request` (which parses
+     * JSON); it sends the same bearer token and surfaces the API's sentence on a refusal.
+     */
+    applePass: async (ticketId: string): Promise<Blob> => {
+      const res = await fetch(`${apiUrl()}/wallet/tickets/${ticketId}/apple`, {
+        headers: tokenStore.access ? { authorization: `Bearer ${tokenStore.access}` } : {},
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message ?? 'Could not create the wallet pass.');
+      }
+      return new Blob([await res.arrayBuffer()], { type: 'application/vnd.apple.pkpass' });
+    },
   },
 
   // Attendee identity layer (ADR-031): assign / invite / transfer / claim.
@@ -1869,6 +1919,19 @@ export const api = {
         `/me/following/${encodeURIComponent(organizationId)}/preferences`,
         { method: 'PUT', body: JSON.stringify(body) },
       ),
+  },
+
+  /** Events the signed-in person saved (the heart). Ids only; details come from the catalogue. */
+  savedEvents: {
+    list: () => request<SavedEventsList>('/users/me/saved-events'),
+    save: (eventId: string) =>
+      request<SavedEventEntry>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'PUT',
+      }),
+    remove: (eventId: string) =>
+      request<null>(`/users/me/saved-events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE',
+      }),
   },
 
   /** Marketing email from ETicketsGo, email from each organizer, and the full history. */
@@ -2594,6 +2657,14 @@ export const api = {
         `/events/${id}/sales-window`,
         { method: 'PATCH', body: JSON.stringify(body) },
       ),
+    /** An online or hybrid event's join link (owners and managers). Never on a public read. */
+    onlineAccess: (id: string) => request<EventOnlineAccess>(`/events/${id}/online-access`),
+    /** Set the https join link, or remove it with `joinUrl: null`. Holders see the new one. */
+    setOnlineAccess: (id: string, body: { joinUrl: string | null; instructions?: string | null }) =>
+      request<EventOnlineAccess>(`/events/${id}/online-access`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
     /** Every image id on the event, exactly once, in the new order; the first is the cover. */
     reorderImages: (id: string, imageIds: string[]) =>
       request<EventGallery>(`/events/${id}/images/order`, {
@@ -4944,6 +5015,14 @@ export interface BookingResult {
   /** Null for a free or cash booking: there is no Payment row, and no checkout to send to. */
   payment: { id: string; status: string } | null;
 }
+/** The organizer's view of an online event's join link. */
+export interface EventOnlineAccess {
+  attendanceMode: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
+  joinUrl: string | null;
+  instructions: string | null;
+  updatedAt: string | null;
+}
+
 export interface BookingDetail {
   id: string;
   reference: string | null;
@@ -4951,6 +5030,8 @@ export interface BookingDetail {
   holdExpiresAt: string;
   /** A payment that reached us after this booking ended, and its refund. Absent on older APIs. */
   latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
+  /** The join link of an online event, for a valid holder. Absent on older APIs. */
+  onlineAccess?: import('@eticketsgo/shared-types').OnlineJoinAccess | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;
@@ -7192,30 +7273,11 @@ export interface ReconciliationQuery {
 }
 
 export type WalletPassProviderName = 'apple' | 'google';
-export type WalletPassStatus = 'unavailable' | 'sandbox' | 'configured';
+export type WalletPassStatus = 'unavailable' | 'configured';
 export interface WalletProviderStatusRow {
   provider: WalletPassProviderName;
   status: WalletPassStatus;
-  mode: 'sandbox' | 'production';
 }
-export type WalletPassResponse =
-  | { available: false; provider: WalletPassProviderName; status: 'unavailable'; reason: string }
-  | {
-      available: true;
-      eligible: false;
-      provider: WalletPassProviderName;
-      status: string;
-      reason: string;
-    }
-  | {
-      available: true;
-      eligible: true;
-      provider: WalletPassProviderName;
-      status: WalletPassStatus;
-      mode: 'sandbox' | 'production';
-      descriptor: Record<string, unknown>;
-      note: string;
-    };
 
 export type AlertSeverity = 'critical' | 'warning' | 'info';
 export interface CommandCenterAlertRow {
@@ -10276,6 +10338,19 @@ export interface OrganizerProfile {
   /** Events of theirs that went out to the public, upcoming or over. Older API: absent. */
   publishedEventCount?: number;
   events: PublicEventCard[];
+}
+
+// ─── Saved events ───
+
+export interface SavedEventEntry {
+  eventId: string;
+  savedAt: string;
+}
+
+export interface SavedEventsList {
+  data: SavedEventEntry[];
+  /** The most events one person may keep saved. */
+  max: number;
 }
 
 // ─── Following organizers and communication consent ───

@@ -384,6 +384,8 @@
     "body": "Your password was just changed and you have been signed out everywhere. If this was not you, reset your password immediately and contact support."
   },
   "labels": {
+    "joinLink": "Join online",
+    "joinInstructions": "How to join",
     "eventTitle": "Event",
     "when": "When",
     "seats": "Seats",
@@ -451,7 +453,8 @@
     "openLink": "Open ETicketsGo",
     "openSupportItem": "Open in the admin console",
     "reviewChanges": "Review the changes",
-    "openAdminEvent": "Open the event"
+    "openAdminEvent": "Open the event",
+    "openReports": "Open sales reports"
   },
   "layout": {
     "whyTransactional": "You are getting this email because of a booking or an account action on ETicketsGo.",
@@ -466,9 +469,11 @@
     "technicalTitle": "Reference",
     "whyFeedback": "You got this because you went to an event booked with your ETicketsGo account.",
     "unsubscribeFeedback": "Stop these emails",
-    "whyAdminMessage": "You got this because a member of the ETicketsGo team wrote to you personally about your account."
+    "whyAdminMessage": "You got this because a member of the ETicketsGo team wrote to you personally about your account.",
+    "whySalesSummary": "You got this because you run this organization on ETicketsGo. To stop it, turn off \"Daily sales summary\" in your notification preferences."
   },
   "leads": {
+    "ORGANIZER_DAILY_SALES_SUMMARY": "Here is how your events sold on {day}.",
     "BOOKING_CONFIRMED": "Your booking is confirmed. Here are the details. Show the QR code on your tickets at the door.",
     "EVENT_REMINDER": "Your show is coming up. Have the QR code on your tickets ready at the door.",
     "EVENT_SUBMITTED": "An event is waiting for your review. It cannot go on sale until an admin approves it.",
@@ -761,5 +766,14 @@
   "ADMIN_MESSAGE": {
     "subject": "A message from ETicketsGo",
     "body": "The ETicketsGo team has a message for you."
+  },
+  "ORGANIZER_DAILY_SALES_SUMMARY": {
+    "subject": "Your sales for {day}",
+    "body": "Here is how {organization} sold on {day}. {lines}. Open your events in the organizer console to see the full reports.",
+    "yourOrganization": "your organization",
+    "oneTicket": "1 ticket sold",
+    "manyTickets": "{count} tickets sold",
+    "line": "{tickets}, sales {sales}",
+    "lineWithRefunds": "{tickets}, sales {sales}, refunds {refunds}"
   }
 }

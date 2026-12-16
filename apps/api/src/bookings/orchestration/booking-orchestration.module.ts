@@ -13,6 +13,7 @@ import { GuestBookingService } from '../guest-booking.service';
 import { GuestSessionVerifier } from '../guest-session';
 import { GuestCommunicationChoicesService } from '../guest-communication-choices.service';
 import { EngagementModule } from '../../engagement/engagement.module';
+import { EventOnlineAccessModule } from '../../events/online-access/event-online-access.module';
 import { BookingWorkflowRepository } from './booking-workflow.repository';
 import { LocalBookingOrchestrator } from './local-booking-orchestrator.service';
 import { BookingExecutionRouter } from './booking-execution-router.service';
@@ -34,6 +35,7 @@ import { BOOKING_ORCHESTRATOR } from './booking-orchestrator.contract';
  */
 @Module({
   imports: [
+    EventOnlineAccessModule,
     BookingsModule,
     PaymentsModule,
     InventorySourcingModule,
