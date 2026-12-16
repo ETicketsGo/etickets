@@ -40,6 +40,7 @@ const slugSchema = z
 export type DeepLinkTarget =
   | { kind: 'event'; slug: string }
   | { kind: 'movie'; slug: string }
+  | { kind: 'organizer'; organizerId: string }
   | { kind: 'session-seats'; sessionId: string; slug?: string }
   | { kind: 'booking'; bookingId: string }
   | { kind: 'tickets' }
@@ -151,6 +152,17 @@ export function resolveDeepLink(url: string, webHost?: string | null): DeepLinkR
       return { status: 'ok', target: { kind: 'movie', slug: slug.data }, requiresAuth: false };
     }
 
+    case 'organizer':
+    case 'organizers': {
+      const id = idSchema.safeParse(rest[0]);
+      if (!id.success) return unknown('Organizer link had no valid id');
+      return {
+        status: 'ok',
+        target: { kind: 'organizer', organizerId: id.data },
+        requiresAuth: false,
+      };
+    }
+
     case 'session': {
       // /session/:id/seats
       const id = idSchema.safeParse(rest[0]);
@@ -254,6 +266,8 @@ export function targetToHref(target: DeepLinkTarget): {
       return { pathname: '/event/[slug]', params: { slug: target.slug } };
     case 'movie':
       return { pathname: '/movie/[slug]', params: { slug: target.slug } };
+    case 'organizer':
+      return { pathname: '/organizer/[id]', params: { id: target.organizerId } };
     case 'session-seats':
       return {
         pathname: '/session/[id]/seats',
@@ -299,6 +313,8 @@ export function targetPath(target: DeepLinkTarget): string | null {
       return `/event/${target.slug}`;
     case 'movie':
       return `/movie/${target.slug}`;
+    case 'organizer':
+      return `/organizer/${target.organizerId}`;
     case 'session-seats':
       return `/session/${target.sessionId}/seats`;
     case 'booking':

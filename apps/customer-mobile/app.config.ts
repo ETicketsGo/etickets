@@ -12,7 +12,7 @@ const nameSuffix = APP_ENV === 'production' ? '' : APP_ENV === 'staging' ? ' (Pr
 const bundleId = `com.eticketsgo.customer${idSuffix}`;
 
 /** The https paths the Android app claims on the web host (Android App Links). */
-export const APP_LINK_PATH_PREFIXES = ['/events/', '/movies/'];
+export const APP_LINK_PATH_PREFIXES = ['/events/', '/movies/', '/organizers/'];
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,

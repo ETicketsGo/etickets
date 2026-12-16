@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { movieRatingSchema } from '@/features/cinema/ratings';
 import { eventImageFields } from '@/features/events/event-image';
 
 /**
@@ -71,6 +72,8 @@ export const movieSummarySchema = z.object({
   language: z.string().nullable(),
   genres: z.array(z.string()),
   runtimeMinutes: z.number().nullable(),
+  /** Viewers' rating. Null when nobody has rated; absent on an older API. */
+  rating: movieRatingSchema.nullish().catch(null),
 });
 
 export const discoverySchema = z.object({
