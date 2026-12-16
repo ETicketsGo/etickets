@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useTheme } from '@/theme';
 import { Button, Text } from '@/ui';
 import { LoadingState } from './states';
+import { useT } from '@/i18n';
 
 /**
  * Wraps the parts of the app that genuinely need an account — tickets, profile,
@@ -32,10 +33,11 @@ export function AuthGate({
   const { isAuthenticated, status } = useAuth();
   const router = useRouter();
   const { colors } = useTheme();
+  const t = useT();
 
   // 'loading' is the pre-hydration state. Showing the sign-in prompt during it would
   // flash "Sign in" at a user who is already signed in, every cold start.
-  if (status === 'loading') return <LoadingState label="Loading your account..." />;
+  if (status === 'loading') return <LoadingState label={t('mobile.states.loadingAccount')} />;
   if (isAuthenticated) return <>{children}</>;
 
   return (
@@ -48,9 +50,9 @@ export function AuthGate({
         {message}
       </Text>
       <View className="mt-3 w-full gap-2">
-        <Button label="Sign in" onPress={() => router.push('/(auth)/login')} />
+        <Button label={t('mobile.gate.signIn')} onPress={() => router.push('/(auth)/login')} />
         <Button
-          label="Create an account"
+          label={t('mobile.gate.create')}
           variant="ghost"
           onPress={() => router.push('/(auth)/register')}
         />

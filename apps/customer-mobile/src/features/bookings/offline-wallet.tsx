@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Text, haptics } from '@/ui';
+import { useT } from '@/i18n';
 import { formatEventWhen, dateParts } from '@/services/locale';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { OfflineTicketNotice } from './offline-notice';
@@ -28,18 +29,18 @@ export interface SavedBooking {
 /** Saved tickets grouped by booking, soonest first. Exported for tests. */
 export function groupSavedTickets(tickets: CachedTicket[]): SavedBooking[] {
   const byBooking = new Map<string, SavedBooking>();
-  for (const t of tickets) {
-    const existing = byBooking.get(t.bookingId);
+  for (const ticket of tickets) {
+    const existing = byBooking.get(ticket.bookingId);
     if (existing) {
       existing.count += 1;
       continue;
     }
-    byBooking.set(t.bookingId, {
-      bookingId: t.bookingId,
-      reference: t.bookingRef,
-      title: t.event.title,
-      startsAt: t.startsAt,
-      timeZone: t.timezone ?? undefined,
+    byBooking.set(ticket.bookingId, {
+      bookingId: ticket.bookingId,
+      reference: ticket.bookingRef,
+      title: ticket.event.title,
+      startsAt: ticket.startsAt,
+      timeZone: ticket.timezone ?? undefined,
       count: 1,
     });
   }
@@ -57,6 +58,7 @@ export function OfflineWallet({
   syncedAt: number | null;
   stale: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
   const saved = useMemo(() => groupSavedTickets(tickets), [tickets]);
 
@@ -75,10 +77,11 @@ export function OfflineWallet({
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${item.title}. ${formatEventWhen(item.startsAt, item.timeZone)}. ${item.count} saved ${
-              item.count === 1 ? 'ticket' : 'tickets'
-            }`}
-            accessibilityHint="Opens the saved ticket"
+            accessibilityLabel={`${item.title}. ${formatEventWhen(item.startsAt, item.timeZone)}. ${t(
+              'mobileBooking.offline.savedCount',
+              { n: item.count },
+            )}`}
+            accessibilityHint={t('mobileBooking.offline.savedHint')}
             onPress={() => {
               haptics.tap();
               router.push({ pathname: '/booking/[id]', params: { id: item.bookingId } });
@@ -104,7 +107,7 @@ export function OfflineWallet({
                 {item.title}
               </Text>
               <Text variant="meta" tone="secondary">
-                {item.count} saved {item.count === 1 ? 'ticket' : 'tickets'}
+                {t('mobileBooking.offline.savedCount', { n: item.count })}
               </Text>
               {item.reference ? (
                 <Text variant="meta" tone="muted">

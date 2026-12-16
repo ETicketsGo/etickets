@@ -5,6 +5,8 @@ import { create } from 'zustand';
 import { z } from 'zod';
 import { getParsed } from '@/services/http';
 import { deviceLocale } from '@/services/locale';
+import { t, useLocale } from '@/i18n';
+import { countryName } from '@/features/account/country-name';
 
 /**
  * Which city the customer is shopping in, on a phone.
@@ -153,7 +155,7 @@ const COUNTRY_LABEL: Record<string, string> = {
 
 /** A country code as people read it. */
 export function countryLabel(code: string): string {
-  return COUNTRY_LABEL[code.toUpperCase()] ?? code.toUpperCase();
+  return countryName(code, COUNTRY_LABEL[code.toUpperCase()] ?? code.toUpperCase());
 }
 
 /** Stored as `country:IN` so an older app version reads it as a harmless unknown city. */
@@ -265,15 +267,17 @@ export function scopeFor(
     case 'country':
       return { city: null, country: choice.country, label: countryLabel(choice.country) };
     case 'all':
-      return { city: null, country: null, label: 'All cities' };
+      return { city: null, country: null, label: t('common.nav.allCities') };
     default:
       return detectedCountry
         ? { city: null, country: detectedCountry, label: countryLabel(detectedCountry) }
-        : { city: null, country: null, label: 'All cities' };
+        : { city: null, country: null, label: t('common.nav.allCities') };
   }
 }
 
 export function useCityPreference(): CityPreference {
+  // Re-render on a language change, so the label is read again.
+  useLocale();
   const { choice, ready, dismissed } = useCityStore();
   const resolved = useResolvedLocation();
 

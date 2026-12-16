@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { EventDetail } from './schema';
 
 /**
@@ -20,6 +21,12 @@ export const ENDED_HINT = 'Tickets are no longer on sale.';
 export const ENDED_BROWSE = 'Find upcoming events';
 export const NOT_ON_SALE_YET = 'Tickets are not on sale for this event yet.';
 
+/** The same four lines in the language in use (the constants above are the English wording). */
+export const endedTitleText = () => t('storefront.event.endedTitle');
+export const endedHintText = () => t('storefront.event.endedHint');
+export const endedBrowseText = () => t('storefront.event.endedBrowse');
+export const notOnSaleYetText = () => t('mobileEvents.status.notOnSaleYet');
+
 type EndedInput = Pick<EventDetail, 'ended' | 'sessions'>;
 
 /**
@@ -40,6 +47,6 @@ export function endedMessage(
   endedAt: string | null | undefined,
   formatDate: (value: string) => string,
 ): string {
-  if (!endedAt || !Number.isFinite(Date.parse(endedAt))) return ENDED_HINT;
-  return `It ended on ${formatDate(endedAt)}. ${ENDED_HINT}`;
+  if (!endedAt || !Number.isFinite(Date.parse(endedAt))) return endedHintText();
+  return t('storefront.event.endedOn', { date: formatDate(endedAt) });
 }

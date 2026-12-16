@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { paginationMetaSchema } from '@/features/discovery/schema';
+import { t } from '@/i18n';
 
 /**
  * Runtime contract for the customer's own bookings and tickets.
@@ -114,7 +115,10 @@ export function addOnItems(
 ): { name: string; quantity: number }[] {
   return (booking.items ?? [])
     .filter((i) => (i.kind ?? '').toUpperCase() === 'ADDON' || (!i.kind && i.addOn))
-    .map((i) => ({ name: orderItemName(i) || 'Add-on', quantity: i.quantity }));
+    .map((i) => ({
+      name: orderItemName(i) || t('mobileBooking.checkout.addOn'),
+      quantity: i.quantity,
+    }));
 }
 
 /** The bundles on a booking, by name and quantity, as the website's confirmation lists them. */
@@ -123,7 +127,10 @@ export function bundleItems(
 ): { name: string; quantity: number }[] {
   return (booking.items ?? [])
     .filter((i) => (i.kind ?? '').toUpperCase() === 'BUNDLE' || (!i.kind && i.bundle))
-    .map((i) => ({ name: orderItemName(i) || 'Bundle', quantity: i.quantity }));
+    .map((i) => ({
+      name: orderItemName(i) || t('mobileBooking.checkout.bundle'),
+      quantity: i.quantity,
+    }));
 }
 
 /**
@@ -136,15 +143,17 @@ export function bundleItems(
  */
 export function amountLabel(
   booking: Pick<BookingDetail, 'status' | 'payment' | 'totalMinor'>,
-): 'Paid' | 'Total' {
-  if (booking.totalMinor <= 0) return 'Total';
+): string {
+  const paid = t('mobileBooking.amount.paid');
+  const total = t('mobileBooking.amount.total');
+  if (booking.totalMinor <= 0) return total;
   const moved = ['SUCCEEDED', 'REFUNDED', 'PARTIALLY_REFUNDED'];
   if (booking.payment) {
-    return moved.includes(booking.payment.status.toUpperCase()) ? 'Paid' : 'Total';
+    return moved.includes(booking.payment.status.toUpperCase()) ? paid : total;
   }
   return ['CONFIRMED', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(booking.status.toUpperCase())
-    ? 'Paid'
-    : 'Total';
+    ? paid
+    : total;
 }
 
 export const bookingPageSchema = z.object({
@@ -282,19 +291,19 @@ export function canPresentTicket(ticket: { qrToken?: string | null }): boolean {
 export function bookingStatusLabel(status: string): string {
   switch (status.toUpperCase()) {
     case 'CONFIRMED':
-      return 'Confirmed';
+      return t('common.status.CONFIRMED');
     case 'PENDING_PAYMENT':
-      return 'Waiting for payment';
+      return t('mobileBooking.status.PENDING_PAYMENT');
     case 'PARTIALLY_REFUNDED':
-      return 'Partly refunded';
+      return t('mobileBooking.status.PARTIALLY_REFUNDED');
     case 'REFUNDED':
-      return 'Refunded';
+      return t('common.status.REFUNDED');
     case 'CANCELLED':
-      return 'Cancelled';
+      return t('common.status.CANCELLED');
     case 'EXPIRED':
-      return 'Expired';
+      return t('common.status.EXPIRED');
     case 'DISPUTED':
-      return 'Payment disputed';
+      return t('mobileBooking.status.DISPUTED');
     default:
       return status;
   }
@@ -316,17 +325,17 @@ export function ticketState(status: string): {
 } {
   switch (status.toUpperCase()) {
     case 'ACTIVE':
-      return { label: 'Valid', tone: 'success', showCode: true };
+      return { label: t('mobileBooking.ticket.valid'), tone: 'success', showCode: true };
     case 'CHECKED_IN':
-      return { label: 'Checked in', tone: 'neutral', showCode: false };
+      return { label: t('common.ticketStatus.CHECKED_IN'), tone: 'neutral', showCode: false };
     case 'TRANSFERRED':
-      return { label: 'Transferred', tone: 'neutral', showCode: false };
+      return { label: t('common.ticketStatus.TRANSFERRED'), tone: 'neutral', showCode: false };
     case 'CANCELLED':
-      return { label: 'Cancelled', tone: 'error', showCode: false };
+      return { label: t('common.ticketStatus.CANCELLED'), tone: 'error', showCode: false };
     case 'REFUNDED':
-      return { label: 'Refunded', tone: 'error', showCode: false };
+      return { label: t('common.ticketStatus.REFUNDED'), tone: 'error', showCode: false };
     case 'VOID':
-      return { label: 'Void', tone: 'error', showCode: false };
+      return { label: t('common.ticketStatus.VOID'), tone: 'error', showCode: false };
     default:
       // A status this build does not know. Show it as itself and do not offer a code
       // the gate may refuse.

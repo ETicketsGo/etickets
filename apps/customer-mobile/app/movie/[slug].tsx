@@ -9,8 +9,9 @@ import { EmptyState, ErrorState, OfflineBanner, Skeleton } from '@/components/st
 import { useOnline } from '@/hooks/use-online';
 import { useNow } from '@/hooks/use-now';
 import { Button, Card, StageBand, StageTag, Text, haptics } from '@/ui';
+import { activeLocale, useT, type TFunction } from '@/i18n';
 import { palette } from '@/theme';
-import { formatMoney, formatShortTime } from '@/services/locale';
+import { formatMoney, formatShortTime, formatTag } from '@/services/locale';
 import { isAllIn, listingPriceText } from '@/features/pricing/price-display';
 import { useMovie, useMovieShows } from '@/features/cinema/movie-api';
 import { MovieRatings } from '@/features/cinema/movie-ratings';
@@ -40,6 +41,7 @@ import {
  * poster -> this screen -> date -> cinema -> showtime -> seat map -> hold -> checkout.
  */
 export default function MovieScreen() {
+  const t = useT();
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
   const online = useOnline();
@@ -77,7 +79,7 @@ export default function MovieScreen() {
         <View
           className="flex-row gap-4 px-4 pt-4"
           accessibilityRole="progressbar"
-          accessibilityLabel="Loading film"
+          accessibilityLabel={t('mobileEvents.movie.loading')}
         >
           <Skeleton className="h-[186px] w-[124px] rounded-card bg-stage-sunken" />
           <View className="flex-1 gap-3 pt-2">
@@ -95,9 +97,11 @@ export default function MovieScreen() {
         <Stack.Screen options={{ headerShown: false }} />
         <TopBar />
         <ErrorState
-          title="We could not load this film"
+          title={t('mobileEvents.movie.loadErrorTitle')}
           message={
-            online ? 'It may no longer be showing.' : 'You are offline. Reconnect and try again.'
+            online
+              ? t('mobileEvents.movie.loadErrorMessage')
+              : t('mobileEvents.common.offlineTryAgain')
           }
           onRetry={() => void movieQuery.refetch()}
         />
@@ -140,7 +144,10 @@ export default function MovieScreen() {
                   accessible={false}
                 />
               ) : (
-                <EventArtworkFallback title={movie.title} category="Film" />
+                <EventArtworkFallback
+                  title={movie.title}
+                  category={t('mobileEvents.movie.category')}
+                />
               )}
             </View>
             <View className="flex-1 gap-2.5">
@@ -157,7 +164,9 @@ export default function MovieScreen() {
                 */
                 <Pressable
                   accessibilityRole="link"
-                  accessibilityLabel={`${ratingSummaryText(movie.rating)}. Read ratings and reviews`}
+                  accessibilityLabel={t('mobileEvents.rating.linkLabel', {
+                    summary: ratingSummaryText(movie.rating),
+                  })}
                   onPress={() =>
                     scroll.current?.scrollTo({ y: Math.max(ratingsY - 12, 0), animated: true })
                   }
@@ -179,7 +188,7 @@ export default function MovieScreen() {
             </View>
           </View>
           <View className="flex-row flex-wrap gap-1.5 px-4 pt-4">
-            <StageTag label={formatRuntime(movie.runtimeMinutes)} icon="time-outline" />
+            <StageTag label={formatRuntime(t, movie.runtimeMinutes)} icon="time-outline" />
             {movie.genres.map((g) => (
               <StageTag key={g} label={g} />
             ))}
@@ -192,11 +201,11 @@ export default function MovieScreen() {
           {trailerUrl ? (
             <View className="px-4 pt-4">
               <Button
-                label="Watch trailer"
+                label={t('showtimes.movie.trailer')}
                 variant="secondary"
                 icon="play-outline"
                 fullWidth={false}
-                accessibilityHint="Opens the trailer in your browser"
+                accessibilityHint={t('mobileEvents.movie.trailerHint')}
                 onPress={() => void Linking.openURL(trailerUrl).catch(() => undefined)}
               />
             </View>
@@ -205,7 +214,7 @@ export default function MovieScreen() {
             <View className="gap-1 px-4 pt-4">
               {movie.director ? (
                 <Text variant="meta" tone="onStage3">
-                  Directed by{' '}
+                  {t('mobileEvents.movie.directedBy')}{' '}
                   <Text variant="meta" tone="onStage">
                     {movie.director}
                   </Text>
@@ -213,7 +222,7 @@ export default function MovieScreen() {
               ) : null}
               {movie.cast.length > 0 ? (
                 <Text variant="meta" tone="onStage3" numberOfLines={2}>
-                  With{' '}
+                  {t('mobileEvents.movie.with')}{' '}
                   <Text variant="meta" tone="onStage">
                     {movie.cast.slice(0, 4).join(', ')}
                   </Text>
@@ -225,7 +234,7 @@ export default function MovieScreen() {
 
         <View className="gap-4 px-4 pt-8">
           <Text variant="d2" accessibilityRole="header">
-            Showtimes
+            {t('showtimes.heading')}
           </Text>
           <Legend />
 
@@ -236,15 +245,15 @@ export default function MovieScreen() {
             </View>
           ) : showsQuery.isError ? (
             <ErrorState
-              title="We could not load showtimes"
-              message="Please try again."
+              title={t('mobileEvents.movie.showsErrorTitle')}
+              message={t('mobileEvents.common.tryAgain')}
               onRetry={() => void showsQuery.refetch()}
             />
           ) : shows.length === 0 ? (
             <EmptyState
               icon="calendar-outline"
-              title="No screenings scheduled"
-              message={`${movie.title} is not on sale right now. Check back soon.`}
+              title={t('mobileEvents.movie.noScreeningsTitle')}
+              message={t('mobileEvents.movie.noScreeningsMessage', { title: movie.title })}
             />
           ) : (
             <>
@@ -252,7 +261,7 @@ export default function MovieScreen() {
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerClassName="gap-2"
-                accessibilityLabel="Choose a date"
+                accessibilityLabel={t('showtimes.dates.label')}
               >
                 {dates.map((date) => (
                   <DateTile
@@ -286,7 +295,7 @@ export default function MovieScreen() {
                 </Card>
               ))}
               <Text variant="meta" tone="muted">
-                Times are at the cinema, in its time zone.
+                {t('mobileEvents.movie.timeNote')}
               </Text>
             </>
           )}
@@ -302,24 +311,25 @@ export default function MovieScreen() {
 
 /** The storefront's showtime legend: a green dot, a gold dot, a dashed ring. */
 function Legend() {
+  const t = useT();
   return (
     <View className="flex-row flex-wrap items-center gap-x-5 gap-y-2">
       <View className="flex-row items-center gap-2">
         <View className="h-2.5 w-2.5 rounded-full bg-positive-dot" />
         <Text variant="ui" tone="secondary">
-          Available
+          {t('showtimes.legend.available')}
         </Text>
       </View>
       <View className="flex-row items-center gap-2">
         <View className="h-2.5 w-2.5 rounded-full bg-gold" />
         <Text variant="ui" tone="secondary">
-          Filling fast
+          {t('showtimes.legend.fillingFast')}
         </Text>
       </View>
       <View className="flex-row items-center gap-2">
         <View className="h-2.5 w-2.5 rounded-full border border-dashed border-ink-3" />
         <Text variant="ui" tone="secondary">
-          Sold out
+          {t('showtimes.legend.soldOut')}
         </Text>
       </View>
     </View>
@@ -327,6 +337,7 @@ function Legend() {
 }
 
 function ShowtimeButton({ show, onPress }: { show: PublicShow; onPress: () => void }) {
+  const t = useT();
   const bookable = isShowBookable(show);
   const soldOut = show.availability === 'SOLD_OUT';
   // Only shown when the SERVER says LIMITED. Nothing here infers urgency.
@@ -348,12 +359,17 @@ function ShowtimeButton({ show, onPress }: { show: PublicShow; onPress: () => vo
         time,
         show.screen?.name,
         show.format,
+        // An all-in price already reads as a phrase ("From $X incl. fees"); a plain one gets "from".
         price
-          ? price.startsWith('From ') || price === 'Free' || price === 'See prices'
+          ? isAllIn(show.priceDisplayMode)
             ? price
-            : `from ${price}`
+            : t('showtimes.pill.from', { price })
           : null,
-        soldOut ? 'sold out' : limited ? 'filling fast' : 'available',
+        soldOut
+          ? t('mobileEvents.movie.a11ySoldOut')
+          : limited
+            ? t('mobileEvents.movie.a11yFillingFast')
+            : t('mobileEvents.movie.a11yAvailable'),
       ]
         .filter(Boolean)
         .join(', ')}
@@ -376,10 +392,11 @@ function ShowtimeButton({ show, onPress }: { show: PublicShow; onPress: () => vo
         </Text>
       </View>
       <Text variant="meta" tone="muted" numberOfLines={1}>
-        {[show.format, show.screen?.name].filter(Boolean).join(' - ') || 'Screening'}
+        {[show.format, show.screen?.name].filter(Boolean).join(' - ') ||
+          t('mobileEvents.movie.screening')}
       </Text>
       <Text variant="meta" tone={soldOut ? 'muted' : 'secondary'} tabular>
-        {soldOut ? 'Sold out' : (price ?? '')}
+        {soldOut ? t('common.state.soldOut') : (price ?? '')}
       </Text>
     </Pressable>
   );
@@ -399,20 +416,23 @@ function DateTile({
   selected: boolean;
   onPress: () => void;
 }) {
+  const t = useT();
+  // English keeps the website's day-month order (en-GB); French uses fr-CA.
+  const tag = activeLocale() === 'fr-CA' ? formatTag() : 'en-GB';
   const [year, month, day] = dateKey.split('-').map(Number);
   const date = new Date(year, month - 1, day);
   const top =
     dateKey === todayKey
-      ? 'Today'
+      ? t('mobileEvents.movie.today')
       : dateKey === tomorrowKey
-        ? 'Tmrw'
-        : date.toLocaleDateString('en-GB', { weekday: 'short' });
-  const monthName = date.toLocaleDateString('en-GB', { month: 'short' });
+        ? t('mobileEvents.movie.tomorrow')
+        : date.toLocaleDateString(tag, { weekday: 'short' });
+  const monthName = date.toLocaleDateString(tag, { month: 'short' });
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={date.toLocaleDateString('en-GB', {
+      accessibilityLabel={date.toLocaleDateString(tag, {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
@@ -440,9 +460,11 @@ function DateTile({
 }
 
 /** 138 -> "2h 18m". Whole hours drop the minutes. */
-function formatRuntime(minutes: number): string {
+function formatRuntime(t: TFunction, minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return `${rest}m`;
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
+  if (hours === 0) return t('showtimes.movie.minutesOnly', { minutes: rest });
+  return rest === 0
+    ? t('showtimes.movie.hoursOnly', { hours })
+    : t('showtimes.movie.hoursMinutes', { hours, minutes: rest });
 }

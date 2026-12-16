@@ -7,6 +7,7 @@ import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
+import { useT, type TFunction } from '@/i18n';
 import { Badge, Button, Chip, IconButton, Text, haptics } from '@/ui';
 import { formatDate, formatMoney } from '@/services/locale';
 import { messageForError } from '@/services/errors';
@@ -14,9 +15,9 @@ import { useEvent } from '@/features/events/api';
 import { useQuote } from '@/features/checkout/api';
 import { bookingBarTotal, seatPriceMinor } from '@/features/pricing/price-display';
 import {
-  ENDED_BROWSE,
-  ENDED_TITLE,
+  endedBrowseText,
   endedMessage,
+  endedTitleText,
   isEventEnded,
 } from '@/features/events/event-status';
 import {
@@ -29,7 +30,6 @@ import {
 import { SeatMapView } from '@/features/cinema/seat-map-view';
 import { SeatListView } from '@/features/cinema/seat-list-view';
 import { SeatLegend } from '@/features/cinema/seat-legend';
-import { SEAT_STATE_LABEL } from '@/features/cinema/seat-colors';
 import {
   seatVisualState,
   type Seat,
@@ -66,6 +66,7 @@ import {
  * selection is in is read again immediately before that.
  */
 export default function SeatSelectionScreen() {
+  const t = useT();
   const { id: sessionId } = useLocalSearchParams<{ id: string }>();
   const { slug } = useLocalSearchParams<{ slug?: string }>();
   const router = useRouter();
@@ -115,8 +116,8 @@ export default function SeatSelectionScreen() {
     () =>
       maxSelectableSeats(
         (session?.ticketTypes ?? [])
-          .filter((t) => t.inventoryKind !== 'ZONE')
-          .map((t) => t.maxPerOrder),
+          .filter((tt) => tt.inventoryKind !== 'ZONE')
+          .map((tt) => tt.maxPerOrder),
       ),
     [session],
   );
@@ -162,14 +163,17 @@ export default function SeatSelectionScreen() {
         });
         if (result.limitReached) {
           haptics.warning();
-          Alert.alert('Seat limit reached', `You can select up to ${maxSeats} seats.`);
+          Alert.alert(
+            t('mobileEvents.seat.limitTitle'),
+            t('mobileEvents.seat.limitMessage', { max: maxSeats }),
+          );
           return current;
         }
         haptics.select();
         return result.selected;
       });
     },
-    [maxSeats, quantity],
+    [maxSeats, quantity, t],
   );
 
   const chooseQuantity = (count: number | null) => {
@@ -186,17 +190,17 @@ export default function SeatSelectionScreen() {
       const state = seatVisualState(seat, category, false);
       haptics.warning();
       Alert.alert(
-        `Seat ${seatDisplayName(section, row, seat)}`,
+        t('mobileEvents.seat.list.seat', { name: seatDisplayName(section, row, seat) }),
         state === 'held'
-          ? 'Someone else is checking out with this seat right now. It may free up if they do not finish.'
+          ? t('mobileEvents.seat.blocked.held')
           : state === 'sold'
-            ? 'This seat has already been sold.'
+            ? t('mobileEvents.seat.blocked.sold')
             : section.soldWhole
-              ? 'This is sold as a whole, and part of it is already taken.'
-              : 'This seat is not on sale for this show.',
+              ? t('mobileEvents.seat.blocked.partTaken')
+              : t('mobileEvents.seat.blocked.notOnSale'),
       );
     },
-    [map],
+    [map, t],
   );
 
   const chooseSection = (id: string | null) => {
@@ -224,7 +228,7 @@ export default function SeatSelectionScreen() {
         ),
       );
       const freshMaps = fresh.filter((r): r is SeatMap => r.view === 'seats');
-      if (freshMaps.length === 0) throw new Error('Could not re-check seat availability.');
+      if (freshMaps.length === 0) throw new Error(t('mobileEvents.seat.recheckFailed'));
       const combined: SeatMap = {
         ...freshMaps[0],
         sections: freshMaps.flatMap((m) => m.sections),
@@ -236,18 +240,23 @@ export default function SeatSelectionScreen() {
         setSelectedSeatIds((current) => current.filter((id) => !lost.has(id)));
         haptics.error();
         Alert.alert(
-          conflicts.length === 1 ? 'A seat was just taken' : 'Some seats were just taken',
-          `${conflicts
-            .map((c) => `${c.name} is now ${describeConflict(c.status)}`)
-            .join(
-              '. ',
-            )}. We have removed ${conflicts.length === 1 ? 'it' : 'them'}. Please pick again.`,
+          t(
+            conflicts.length === 1
+              ? 'mobileEvents.seat.conflictTitleOne'
+              : 'mobileEvents.seat.conflictTitleMany',
+          ),
+          t(
+            conflicts.length === 1
+              ? 'mobileEvents.seat.conflictMessageOne'
+              : 'mobileEvents.seat.conflictMessageMany',
+            { list: conflicts.map((c) => describeConflict(t, c.status, c.name)).join('. ') },
+          ),
         );
         return;
       }
 
       const items = bookingItemsFromSelection(selectedSeatIds, known, combined.categories);
-      if (items.length === 0) throw new Error('These seats cannot be booked right now.');
+      if (items.length === 0) throw new Error(t('mobileEvents.seat.cannotBook'));
 
       router.push({
         pathname: '/checkout',
@@ -259,7 +268,7 @@ export default function SeatSelectionScreen() {
         },
       });
     } catch (err) {
-      Alert.alert('Could not continue', messageForError(err));
+      Alert.alert(t('mobileEvents.seat.continueFailed'), messageForError(err));
     } finally {
       setChecking(false);
     }
@@ -271,7 +280,7 @@ export default function SeatSelectionScreen() {
     <Screen padded={false} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
       <TopBar
-        title={event ? event.title : 'Choose your seats'}
+        title={event ? event.title : t('storefront.event.seatedHeading')}
         right={
           eventEnded || !map ? undefined : (
             <IconButton
@@ -279,7 +288,9 @@ export default function SeatSelectionScreen() {
               tone="outlined"
               size={20}
               accessibilityLabel={
-                mode === 'map' ? 'Switch to seat list view' : 'Switch to seat map view'
+                mode === 'map'
+                  ? t('mobileEvents.seat.switchToList')
+                  : t('mobileEvents.seat.switchToMap')
               }
               onPress={() => setMode((m) => (m === 'map' ? 'list' : 'map'))}
             />
@@ -291,22 +302,26 @@ export default function SeatSelectionScreen() {
       {eventEnded && event ? (
         <EmptyState
           icon="calendar-outline"
-          title={ENDED_TITLE}
+          title={endedTitleText()}
           message={endedMessage(event.endedAt, (v) => formatDate(v, event.timeZone ?? undefined))}
           action={
-            <Button label={ENDED_BROWSE} fullWidth={false} onPress={() => router.push('/(tabs)')} />
+            <Button
+              label={endedBrowseText()}
+              fullWidth={false}
+              onPress={() => router.push('/(tabs)')}
+            />
           }
         />
       ) : layoutQ.isError && loadingSeats ? (
         <ErrorState
-          title="We could not load the seat map"
+          title={t('mobileEvents.seat.loadErrorTitle')}
           message={
-            online ? 'Please try again.' : 'You are offline. Seat availability needs a connection.'
+            online ? t('mobileEvents.common.tryAgain') : t('mobileEvents.seat.offlineMessage')
           }
           onRetry={() => void layoutQ.refetch()}
         />
       ) : loadingSeats ? (
-        <LoadingState label="Loading seats..." />
+        <LoadingState label={t('mobileEvents.seat.loading')} />
       ) : (
         <>
           <ScrollView contentContainerClassName="gap-4 px-4 pb-6 pt-1">
@@ -321,13 +336,17 @@ export default function SeatSelectionScreen() {
               <>
                 <View className="gap-1">
                   <Text variant="d2" accessibilityRole="header">
-                    {sectionId && map.sections[0] ? map.sections[0].name : 'Choose your seats'}
+                    {sectionId && map.sections[0]
+                      ? map.sections[0].name
+                      : t('storefront.event.seatedHeading')}
                   </Text>
                   <View className="flex-row items-center justify-between">
                     <Text variant="ui" tone="muted">
-                      Up to {maxSeats} seats per order
+                      {t('mobileEvents.seat.upTo', { max: maxSeats })}
                     </Text>
-                    {layoutQ.isRefetching ? <Badge label="Refreshing..." tone="neutral" /> : null}
+                    {layoutQ.isRefetching ? (
+                      <Badge label={t('mobileEvents.seat.refreshing')} tone="neutral" />
+                    ) : null}
                   </View>
                 </View>
 
@@ -359,7 +378,7 @@ export default function SeatSelectionScreen() {
                 <View className="flex-row flex-wrap gap-3">
                   {overview ? (
                     <Button
-                      label={`Change area (${overview.sections.length} areas)`}
+                      label={t('mobileEvents.seat.changeArea', { count: overview.sections.length })}
                       variant="secondary"
                       icon="map-outline"
                       fullWidth={false}
@@ -367,7 +386,7 @@ export default function SeatSelectionScreen() {
                     />
                   ) : null}
                   <Button
-                    label="Refresh availability"
+                    label={t('mobileEvents.seat.refresh')}
                     variant="secondary"
                     icon="refresh"
                     fullWidth={false}
@@ -383,8 +402,13 @@ export default function SeatSelectionScreen() {
               <View className="flex-1">
                 <Text variant="meta" tone="muted" numberOfLines={2}>
                   {selectedSeatIds.length === 0
-                    ? 'No seats selected'
-                    : `Seats ${selectedNames.join(', ')}${event?.isFree ? '' : `, ${bar.note}`}`}
+                    ? t('mobileEvents.seat.noneSelected')
+                    : t(
+                        event?.isFree
+                          ? 'mobileEvents.seat.selectedFree'
+                          : 'mobileEvents.seat.selectedWithNote',
+                        { names: selectedNames.join(', '), note: bar.note },
+                      )}
                 </Text>
                 <Text variant="figureSm">
                   {selectedSeatIds.length > 0 && totalMinor != null
@@ -393,7 +417,7 @@ export default function SeatSelectionScreen() {
                 </Text>
               </View>
               <Button
-                label="Continue"
+                label={t('mobileEvents.event.continue')}
                 size="lg"
                 fullWidth={false}
                 disabled={selectedSeatIds.length === 0 || !online}
@@ -421,10 +445,11 @@ function TicketCount({
   max: number;
   onChange: (count: number | null) => void;
 }) {
+  const t = useT();
   return (
     <View className="gap-2">
       <Text variant="eyebrow" tone="secondary">
-        How many tickets?
+        {t('mobileEvents.seat.howMany')}
       </Text>
       <ScrollView
         horizontal
@@ -442,10 +467,10 @@ function TicketCount({
       </ScrollView>
       <Text variant="meta" tone="muted" accessibilityLiveRegion="polite">
         {value === null
-          ? 'Tap available seats to add them to your booking.'
+          ? t('mobileEvents.seat.tapToAdd')
           : value === 1
-            ? 'Tap a seat to choose it.'
-            : `Tap a seat and we'll pick ${value} seats together.`}
+            ? t('mobileEvents.seat.tapOne')
+            : t('mobileEvents.seat.tapMany', { count: value })}
       </Text>
     </View>
   );
@@ -467,6 +492,7 @@ function AreaList({
   selectedCount: number;
   onChoose: (sectionId: string) => void;
 }) {
+  const t = useT();
   // A face price as this market shows it (all-in in the US), or null when there is no figure.
   const formatPrice = (faceMinor: number): string | null => {
     const minor = seatPriceMinor(faceMinor, overview);
@@ -477,12 +503,12 @@ function AreaList({
     <View className="gap-3">
       <View className="gap-1">
         <Text variant="d2" accessibilityRole="header">
-          Choose your area
+          {t('mobileEvents.seat.area.title')}
         </Text>
         <Text variant="ui" tone="secondary">
           {selectedCount > 0
-            ? 'Choose another area. The seats you already chose stay in your basket.'
-            : 'Choose where you want to sit. You pick your exact seats next.'}
+            ? t('mobileEvents.seat.area.another')
+            : t('mobileEvents.seat.area.where')}
         </Text>
       </View>
       <View className="overflow-hidden rounded-card border border-border bg-background-surface">
@@ -495,7 +521,7 @@ function AreaList({
               accessibilityRole="button"
               accessibilityState={{ disabled: !pickable }}
               accessibilityLabel={line}
-              accessibilityHint={pickable ? 'Opens this area to pick seats' : undefined}
+              accessibilityHint={pickable ? t('mobileEvents.seat.area.hint') : undefined}
               disabled={!pickable}
               onPress={() => onChoose(section.id)}
               className={`flex-row items-center gap-3 px-4 py-3 active:bg-sunken ${
@@ -512,8 +538,9 @@ function AreaList({
               />
               <View className="flex-1 gap-0.5">
                 <Text variant="uiStrong" tone={pickable ? 'primary' : 'muted'}>
-                  {section.name}
-                  {section.kind === 'ZONE' ? ' - Standing' : ''}
+                  {section.kind === 'ZONE'
+                    ? t('mobileEvents.seat.area.standing', { name: section.name })
+                    : section.name}
                 </Text>
                 <Text variant="meta" tone="muted">
                   {line.length > section.name.length ? line.slice(section.name.length + 2) : ''}
@@ -529,17 +556,17 @@ function AreaList({
 
 /**
  * Plain wording for why a seat was lost between selecting it and continuing. Falls
- * through to a neutral phrase so an unrecognised server state still reads as English.
+ * through to a neutral phrase so an unrecognised server state still reads sensibly.
  */
-function describeConflict(status: string): string {
+function describeConflict(t: TFunction, status: string, name: string): string {
   switch (status) {
     case 'SOLD':
-      return SEAT_STATE_LABEL.sold;
+      return t('mobileEvents.seat.conflict.sold', { name });
     case 'HELD':
-      return SEAT_STATE_LABEL.held;
+      return t('mobileEvents.seat.conflict.held', { name });
     case 'REMOVED':
-      return 'no longer on sale';
+      return t('mobileEvents.seat.conflict.removed', { name });
     default:
-      return SEAT_STATE_LABEL.unavailable;
+      return t('mobileEvents.seat.conflict.unavailable', { name });
   }
 }

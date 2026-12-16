@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { t } from '@/i18n';
 
 /**
  * Runtime contract for GET /public/shows/:sessionId/seats.
@@ -94,9 +95,9 @@ export const seatMapSchema = z.object({
  * keeps the cinema default.
  */
 export function focalLabel(focal: { kind: string } | null | undefined): string {
-  if (!focal || focal.kind === 'SCREEN') return 'Screen';
-  if (focal.kind === 'FIELD') return 'Field';
-  return 'Stage';
+  if (!focal || focal.kind === 'SCREEN') return t('mobileEvents.seat.focal.screen');
+  if (focal.kind === 'FIELD') return t('mobileEvents.seat.focal.field');
+  return t('mobileEvents.seat.focal.stage');
 }
 
 /**

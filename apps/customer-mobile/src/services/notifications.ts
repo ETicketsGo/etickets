@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { apiClient } from './api-client';
 import { postParsed } from './http';
 import { deviceLocale } from './locale';
+import { activeLocale } from '@/i18n/language-store';
 
 /**
  * Push registration.
@@ -126,7 +127,9 @@ export async function registerDevice(): Promise<RegisteredDevice | null> {
         provider: 'expo',
         platform: Platform.OS === 'ios' ? 'ios' : 'android',
         appVersion: Constants.expoConfig?.version ?? undefined,
-        locale: deviceLocale.tag,
+        // The app's language (what the customer chose, else the phone's). The API stores it
+        // with the device; it does not yet pick push wording. Re-sent when the choice changes.
+        locale: activeLocale(),
         timezone: deviceLocale.timeZone,
         permissionStatus: permission,
       },

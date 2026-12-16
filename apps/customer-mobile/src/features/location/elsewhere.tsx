@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { Button, Text } from '@/ui';
+import { useT } from '@/i18n';
 import { useSellableCities, type CityPreference } from './api';
 
 /**
@@ -8,6 +9,7 @@ import { useSellableCities, type CityPreference } from './api';
  * screen with no idea that Hyderabad had events.
  */
 export function ElsewhereAction({ preference }: { preference: CityPreference }) {
+  const t = useT();
   const narrowed = preference.city !== null || preference.scopeCountry !== null;
   const cities = useSellableCities('', narrowed);
   if (!narrowed) return null;
@@ -17,10 +19,16 @@ export function ElsewhereAction({ preference }: { preference: CityPreference }) 
     <View className="mt-4 items-center gap-3">
       {elsewhere.length > 0 ? (
         <Text variant="ui" tone="muted" className="text-center">
-          On sale now in {elsewhere.map((c) => c.city).join(', ')}.
+          {t('mobileAccount.location.onSaleIn', {
+            cities: elsewhere.map((c) => c.city).join(', '),
+          })}
         </Text>
       ) : null}
-      <Button label="See all cities" variant="secondary" onPress={() => preference.setCity(null)} />
+      <Button
+        label={t('mobileAccount.location.seeAll')}
+        variant="secondary"
+        onPress={() => preference.setCity(null)}
+      />
     </View>
   );
 }

@@ -12,6 +12,8 @@
  * Display only: carts, requests and checkout still use the face `priceMinor`.
  */
 
+import { t } from '@/i18n';
+
 /** An open string on purpose: an unknown mode must read as "itemised", not fail a parse. */
 export type PriceMode = string | null | undefined;
 
@@ -59,11 +61,13 @@ export function listingPriceText(
     case 'none':
       return null;
     case 'free':
-      return 'Free';
+      return t('common.state.free');
     case 'see-prices':
-      return 'See prices';
+      return t('common.state.seePrices');
     case 'from':
-      return `From ${format(p.minor)}${p.includesFees ? ' incl. fees' : ''}`;
+      return t(p.includesFees ? 'mobileEvents.price.fromAllIn' : 'mobileEvents.price.from', {
+        price: format(p.minor),
+      });
   }
 }
 
@@ -131,8 +135,19 @@ export function preQuoteTotalMinor(
   return total;
 }
 
+/** The English wording, kept for tests. Screens show `allInNoteText()` / `priceAtCheckoutText()`. */
 export const ALL_IN_NOTE = 'Prices include all fees. Any sales tax is shown at checkout.';
 export const PRICE_AT_CHECKOUT = 'Price shown at checkout';
+
+/** The all-in note in the language in use. */
+export function allInNoteText(): string {
+  return t('storefront.event.allInNote');
+}
+
+/** "Price shown at checkout" in the language in use. */
+export function priceAtCheckoutText(): string {
+  return t('storefront.event.priceAtCheckout');
+}
 
 /* ---------- seat map ---------- */
 
@@ -180,11 +195,13 @@ export function bookingBarTotal(input: {
 }): { minor: number | null; note: string } {
   // The quote's total carries GST / sales tax as well as fees.
   if (input.quotedTotalMinor != null) {
-    return { minor: input.quotedTotalMinor, note: 'fees and taxes included' };
+    return { minor: input.quotedTotalMinor, note: t('mobileEvents.price.feesAndTaxesIncluded') };
   }
   return {
     minor: input.fallbackTotalMinor,
-    note: isAllIn(input.mode) ? 'fees included' : 'before fees',
+    note: isAllIn(input.mode)
+      ? t('mobileEvents.price.feesIncluded')
+      : t('mobileEvents.price.beforeFees'),
   };
 }
 

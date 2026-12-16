@@ -133,6 +133,9 @@ describe('format', () => {
   it('renders the French plural forms too', () => {
     expect(t('fr-CA', 'emails.fragments.ticketCount', { count: 1 })).toBe('1 billet');
     expect(t('fr-CA', 'emails.fragments.ticketCount', { count: 4 })).toBe('4 billets');
+    // French takes the singular for zero; English keeps "0 tickets".
+    expect(t('fr-CA', 'emails.fragments.ticketCount', { count: 0 })).toBe('0 billet');
+    expect(t('en', 'emails.fragments.ticketCount', { count: 0 })).toBe('0 tickets');
   });
 });
 

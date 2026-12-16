@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { FeeBreakdown } from './schema';
 
 export interface FeeLine {
@@ -16,25 +17,26 @@ export interface FeeLine {
  */
 export function feeLines(fees: FeeBreakdown): FeeLine[] {
   const lines: FeeLine[] = [];
-  if (fees.discountMinor > 0) lines.push({ label: 'Discount', minor: -fees.discountMinor });
+  if (fees.discountMinor > 0)
+    lines.push({ label: t('storefront.event.lineDiscount'), minor: -fees.discountMinor });
 
   if (fees.customerFeeMinor > 0) {
     if (fees.bookingFeeMinor + fees.paymentFeeMinor === fees.customerFeeMinor) {
       if (fees.bookingFeeMinor > 0) {
-        lines.push({ label: 'Convenience fees', minor: fees.bookingFeeMinor });
+        lines.push({ label: t('storefront.event.convenienceFees'), minor: fees.bookingFeeMinor });
       }
       if (fees.paymentFeeMinor > 0) {
-        lines.push({ label: 'Payment processing fee', minor: fees.paymentFeeMinor });
+        lines.push({ label: t('storefront.event.feePaymentPart'), minor: fees.paymentFeeMinor });
       }
     } else {
-      lines.push({ label: 'Fees', minor: fees.customerFeeMinor });
+      lines.push({ label: t('mobileBooking.fees.fees'), minor: fees.customerFeeMinor });
     }
   }
 
   // A maintenance charge is its own line only when it is ADDED; an included one is already
   // inside the ticket price (the API's total follows the same rule).
   if (fees.maintenanceTreatment === 'ADDED_TO_TICKET_PRICE' && (fees.maintenanceMinor ?? 0) > 0) {
-    lines.push({ label: 'Maintenance charge', minor: fees.maintenanceMinor ?? 0 });
+    lines.push({ label: t('mobileBooking.fees.maintenance'), minor: fees.maintenanceMinor ?? 0 });
   }
 
   /*
@@ -52,7 +54,7 @@ export function feeLines(fees: FeeBreakdown): FeeLine[] {
     }
     for (const [label, minor] of added) lines.push({ label, minor });
   } else if ((fees.taxMinor ?? 0) > 0) {
-    lines.push({ label: 'Tax', minor: fees.taxMinor ?? 0 });
+    lines.push({ label: t('mobileBooking.fees.tax'), minor: fees.taxMinor ?? 0 });
   }
   return lines;
 }

@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { EmptyState, ErrorState, Skeleton } from '@/components/states';
 import { Badge, Button, Chip, Text, haptics } from '@/ui';
 import { useTheme } from '@/theme';
+import { useT } from '@/i18n';
 import { useNow } from '@/hooks/use-now';
 import { formatEventWhen, formatMoney, formatShortTime, dateParts } from '@/services/locale';
 import { useBookings } from './api';
@@ -26,6 +27,7 @@ type Filter = 'upcoming' | 'past';
  * or was cancelled is never "upcoming", whatever its session date says. See isLiveBooking.
  */
 export function BookingList() {
+  const t = useT();
   const router = useRouter();
   const { colors } = useTheme();
   const [filter, setFilter] = useState<Filter>('upcoming');
@@ -99,8 +101,8 @@ export function BookingList() {
   if (isPending && isPaused) {
     return (
       <ErrorState
-        title="You're offline"
-        message="Your bookings will appear once you're back online. Tickets you've already opened stay available on this device."
+        title={t('mobileBooking.list.offlineTitle')}
+        message={t('mobileBooking.list.offlineBody')}
         onRetry={() => void refetch()}
       />
     );
@@ -119,8 +121,8 @@ export function BookingList() {
   if (isError) {
     return (
       <ErrorState
-        title="Couldn't load your bookings"
-        message="We couldn't reach the server. Pull to refresh once you're back online."
+        title={t('mobileBooking.list.errorTitle')}
+        message={t('mobileBooking.list.errorBody')}
         onRetry={() => void refetch()}
       />
     );
@@ -151,7 +153,7 @@ export function BookingList() {
         hasNextPage ? (
           <View className="px-4 pt-2">
             <Button
-              label="Load older bookings"
+              label={t('mobileBooking.list.loadOlder')}
               variant="secondary"
               loading={isFetchingNextPage}
               onPress={() => void fetchNextPage()}
@@ -163,12 +165,20 @@ export function BookingList() {
         <View>
           <View className="flex-row gap-2 px-4 pb-4 pt-1">
             <Chip
-              label={`Upcoming${upcoming.length ? ` (${upcoming.length})` : ''}`}
+              label={
+                upcoming.length
+                  ? t('mobileBooking.list.upcomingN', { count: upcoming.length })
+                  : t('mobileBooking.list.upcoming')
+              }
               selected={filter === 'upcoming'}
               onPress={() => setFilter('upcoming')}
             />
             <Chip
-              label={`Past${past.length ? ` (${past.length})` : ''}`}
+              label={
+                past.length
+                  ? t('mobileBooking.list.pastN', { count: past.length })
+                  : t('mobileBooking.list.past')
+              }
               selected={filter === 'past'}
               onPress={() => setFilter('past')}
             />
@@ -176,7 +186,7 @@ export function BookingList() {
           {received.length > 0 ? (
             <View className="pb-2">
               <Text variant="eyebrow" tone="muted" className="px-4 pb-2">
-                Transferred to you
+                {t('mobileBooking.list.received')}
               </Text>
               {received.map((g) => (
                 <ReceivedCard key={g.bookingId} group={g} />
@@ -191,11 +201,11 @@ export function BookingList() {
             {filter === 'upcoming' ? (
               <EmptyState
                 icon="ticket-outline"
-                title="No upcoming bookings"
-                message="When you book something, it'll show up here with your ticket."
+                title={t('mobileBooking.list.emptyUpcoming')}
+                message={t('mobileBooking.list.emptyUpcomingBody')}
                 action={
                   <Button
-                    label="Browse events"
+                    label={t('common.nav.browseEvents')}
                     fullWidth={false}
                     onPress={() => router.push('/(tabs)')}
                   />
@@ -204,8 +214,8 @@ export function BookingList() {
             ) : (
               <EmptyState
                 icon="time-outline"
-                title="Nothing here yet"
-                message="Events you've already been to will appear here."
+                title={t('common.state.empty')}
+                message={t('mobileBooking.list.emptyPastBody')}
               />
             )}
           </View>
@@ -220,6 +230,7 @@ export function BookingList() {
  * the title, time and venue, the reference, and a status pill.
  */
 function BookingCard({ booking }: { booking: Booking }) {
+  const t = useT();
   const router = useRouter();
   const tone = bookingTone(booking.status);
   /*
@@ -229,7 +240,7 @@ function BookingCard({ booking }: { booking: Booking }) {
     counts what was ordered.
   */
   const count = booking._count.tickets;
-  const countLabel = count > 0 ? `${count} ${count === 1 ? 'ticket' : 'tickets'}` : null;
+  const countLabel = count > 0 ? t('mobileBooking.list.ticketCount', { count }) : null;
   const total = formatMoney(booking.totalMinor, booking.currency);
   const tz = booking.timeZone ?? undefined;
   const when = formatEventWhen(booking.eventSession.startsAt, tz);
@@ -245,11 +256,13 @@ function BookingCard({ booking }: { booking: Booking }) {
         countLabel,
         total,
         bookingStatusLabel(booking.status),
-        booking.reference ? `reference ${booking.reference}` : null,
+        booking.reference
+          ? t('mobileBooking.list.reference', { reference: booking.reference })
+          : null,
       ]
         .filter(Boolean)
         .join('. ')}
-      accessibilityHint="Opens the booking and its tickets"
+      accessibilityHint={t('mobileBooking.list.openHint')}
       onPress={() => {
         haptics.tap();
         router.push({ pathname: '/booking/[id]', params: { id: booking.id } });
@@ -299,15 +312,16 @@ function BookingCard({ booking }: { booking: Booking }) {
 
 /** Tickets somebody transferred to this person: their event, when, and how many. */
 function ReceivedCard({ group }: { group: ReceivedGroup<CachedTicket> }) {
+  const t = useT();
   const router = useRouter();
   const tz = group.timezone ?? undefined;
   const count = group.tickets.length;
-  const countLabel = `${count} ${count === 1 ? 'ticket' : 'tickets'}`;
+  const countLabel = t('mobileBooking.list.ticketCount', { count });
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${group.title}. ${formatEventWhen(group.startsAt, tz)}. ${countLabel}. Transferred to you`}
-      accessibilityHint="Opens your tickets"
+      accessibilityLabel={`${group.title}. ${formatEventWhen(group.startsAt, tz)}. ${countLabel}. ${t('mobileBooking.list.received')}`}
+      accessibilityHint={t('mobileBooking.list.openTickets')}
       onPress={() => {
         haptics.tap();
         router.push({ pathname: '/booking/[id]', params: { id: group.bookingId } });

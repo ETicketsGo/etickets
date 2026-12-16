@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/component
 import { useOnline } from '@/hooks/use-online';
 import { Button, Card, Text } from '@/ui';
 import { FollowPreferencesPanel } from '@/features/following/follow-preferences';
+import { useT } from '@/i18n';
 import { palette } from '@/theme';
 import {
   fetchFollowing,
@@ -23,14 +24,15 @@ import {
  * asked to sign in: the list belongs to an account.
  */
 export default function FollowingScreen() {
+  const t = useT();
   const online = useOnline();
   return (
     <Screen padded={false} edges={['top']}>
-      <TopBar title="Following" />
+      <TopBar title={t('storefront.following.heading')} />
       {!online ? <OfflineBanner /> : null}
       <AuthGate
-        title="Sign in to see who you follow"
-        message="The organizers you follow are part of your ETicketsGo account."
+        title={t('storefront.following.signInTitle')}
+        message={t('storefront.following.signInDescription')}
       >
         <FollowingList />
       </AuthGate>
@@ -39,13 +41,14 @@ export default function FollowingScreen() {
 }
 
 function FollowingList() {
+  const t = useT();
   const list = useQuery({ queryKey: followingKeys.list, queryFn: fetchFollowing });
-  if (list.isPending) return <LoadingState label="Loading the organizers you follow..." />;
+  if (list.isPending) return <LoadingState label={t('mobileAccount.following.loading')} />;
   if (list.isError) {
     return (
       <ErrorState
-        title="We couldn't load the organizers you follow"
-        message="Please try again."
+        title={t('mobileAccount.following.loadError')}
+        message={t('mobileAccount.common.tryAgain')}
         onRetry={() => void list.refetch()}
       />
     );
@@ -53,8 +56,8 @@ function FollowingList() {
   if (list.data.items.length === 0) {
     return (
       <EmptyState
-        title="You're not following anyone yet"
-        message="Follow organizers to see them here."
+        title={t('storefront.following.emptyTitle')}
+        message={t('storefront.following.emptyHint')}
       />
     );
   }
@@ -66,10 +69,10 @@ function FollowingList() {
       ListHeaderComponent={
         <View className="pb-2 pt-1">
           <Text variant="d1" accessibilityRole="header">
-            Following
+            {t('storefront.following.heading')}
           </Text>
           <Text variant="ui" tone="secondary" className="mt-2">
-            Organizers you follow. Choose what you hear from each one.
+            {t('storefront.following.lead')}
           </Text>
         </View>
       }
@@ -79,6 +82,7 @@ function FollowingList() {
 }
 
 function FollowedCard({ item }: { item: FollowedOrganizer }) {
+  const t = useT();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,7 +94,7 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
       void qc.invalidateQueries({ queryKey: followingKeys.list });
       void qc.invalidateQueries({ queryKey: followingKeys.status(org.id) });
     },
-    onError: () => setError('We could not save that. Please try again.'),
+    onError: () => setError(t('storefront.following.saveError')),
   });
   return (
     <Card className="gap-3">
@@ -110,7 +114,7 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
                 name="checkmark-circle"
                 size={16}
                 color={palette.positive}
-                accessibilityLabel="Verified"
+                accessibilityLabel={t('storefront.following.verified')}
               />
             ) : null}
           </View>
@@ -121,7 +125,7 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
       </View>
       <View className="flex-row gap-3">
         <Button
-          label="What you hear"
+          label={t('storefront.following.choose')}
           variant="secondary"
           size="sm"
           fullWidth={false}
@@ -130,12 +134,12 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
           accessibilityState={{ expanded: open }}
         />
         <Button
-          label="Unfollow"
+          label={t('storefront.following.unfollow')}
           variant="secondary"
           size="sm"
           fullWidth={false}
           loading={unfollow.isPending}
-          accessibilityLabel={`Stop following ${org.name}`}
+          accessibilityLabel={t('storefront.following.unfollowLabel', { name: org.name })}
           onPress={() => unfollow.mutate()}
         />
       </View>

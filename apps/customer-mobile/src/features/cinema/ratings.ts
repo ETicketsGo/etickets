@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { activeLocale, t } from '@/i18n';
 
 /**
  * Film ratings and reviews, as the website shows them (packages/web-kit/src/ratings.ts and
@@ -13,14 +14,17 @@ import { z } from 'zod';
 export const REVIEW_COMMENT_MAX = 1000;
 export const RATING_SCALE = 5;
 
-/** The words under the stars, as the website's rate form says them. */
-export const RATING_WORDS: Record<number, string> = {
-  1: 'Poor',
-  2: 'Fair',
-  3: 'Good',
-  4: 'Very good',
-  5: 'Excellent',
-};
+/** The word under the stars (Poor ... Excellent), as the website's rate form says it. */
+export function ratingWord(stars: number): string {
+  return t(
+    `showtimes.reviews.rate.words.${Math.min(RATING_SCALE, Math.max(1, Math.round(stars)))}`,
+  );
+}
+
+/** A decimal in the language in use: "4.3" in English, "4,3" in French. */
+function localDecimal(text: string): string {
+  return activeLocale() === 'fr-CA' ? text.replace('.', ',') : text;
+}
 
 export const movieRatingSchema = z.object({
   /** 1.0-5.0, one decimal. */
@@ -88,7 +92,7 @@ export function formatVoteCount(count: number): string {
   for (const [size, suffix] of units) {
     if (n >= size) {
       const tenths = Math.floor((n * 10) / size) / 10;
-      return `${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)}${suffix}`;
+      return `${localDecimal(Number.isInteger(tenths) ? String(tenths) : tenths.toFixed(1))}${suffix}`;
     }
   }
   return String(n);
@@ -97,24 +101,28 @@ export function formatVoteCount(count: number): string {
 /** The average to one decimal: "4.3", "5.0". */
 export function formatRatingAverage(average: number): string {
   const value = Math.min(RATING_SCALE, Math.max(0, Number.isFinite(average) ? average : 0));
-  return value.toFixed(1);
+  return localDecimal(value.toFixed(1));
 }
 
 /** "4.3/5" */
 export function ratingOutOf5(average: number): string {
-  return `${formatRatingAverage(average)}/5`;
+  return t('showtimes.rating.average', { average: formatRatingAverage(average) });
 }
 
 /** "1.2K votes" / "1 vote" */
 export function votesText(count: number): string {
-  return `${formatVoteCount(count)} ${Math.floor(count) === 1 ? 'vote' : 'votes'}`;
+  return t('mobileEvents.rating.votes', {
+    votes: formatVoteCount(count),
+    count: Math.floor(count),
+  });
 }
 
 /** "Rated 4.3 out of 5 by 1234 people": the exact count, for the accessible wording. */
 export function ratingSummaryText(rating: MovieRating): string {
-  return `Rated ${formatRatingAverage(rating.average)} out of 5 by ${rating.count} ${
-    rating.count === 1 ? 'person' : 'people'
-  }`;
+  return t('showtimes.rating.summary', {
+    average: formatRatingAverage(rating.average),
+    count: rating.count,
+  });
 }
 
 /** Whole stars for a star row that cannot draw fractions: 4.3 -> 4, 4.5 -> 5. */

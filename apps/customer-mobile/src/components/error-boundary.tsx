@@ -2,6 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { Screen } from './screen';
 import { ErrorState } from './states';
 import { Sentry } from '@/services/sentry';
+import { t } from '@/i18n';
 
 interface Props {
   children: ReactNode;
@@ -29,8 +30,8 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <Screen>
           <ErrorState
-            title="The app hit a snag"
-            message="We've logged it. Try again."
+            title={t('mobile.boundary.title')}
+            message={t('mobile.boundary.message')}
             onRetry={this.reset}
           />
         </Screen>

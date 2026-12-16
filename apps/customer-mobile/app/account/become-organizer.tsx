@@ -8,6 +8,7 @@ import { OfflineBanner } from '@/components/states';
 import { Button, Card, Field, Text } from '@/ui';
 import { useAuth } from '@/hooks/use-auth';
 import { useOnline } from '@/hooks/use-online';
+import { useT } from '@/i18n';
 import {
   alreadyAnOrganizer,
   becomeOrganizer,
@@ -27,6 +28,7 @@ import {
  * itself stays on the web rather than being reimplemented at phone size.
  */
 export default function BecomeOrganizerScreen() {
+  const t = useT();
   const router = useRouter();
   const online = useOnline();
   const { user, isAuthenticated } = useAuth();
@@ -61,7 +63,7 @@ export default function BecomeOrganizerScreen() {
       await becomeOrganizer({ name, contactEmail: user?.email });
       setDone(true);
     } catch {
-      setError('We could not set up your organization. Check your connection and try again.');
+      setError(t('storefront.becomeOrganizer.failed'));
     } finally {
       setSubmitting(false);
     }
@@ -72,7 +74,7 @@ export default function BecomeOrganizerScreen() {
   return (
     <Screen padded={false} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <TopBar title="Become an organizer" />
+      <TopBar title={t('storefront.becomeOrganizer.heading')} />
       {!online ? <OfflineBanner /> : null}
       <ScrollView
         contentContainerClassName="gap-6 p-5 pb-10"
@@ -82,40 +84,39 @@ export default function BecomeOrganizerScreen() {
         {settled ? (
           <Card className="gap-3">
             <Text variant="title3">
-              {done ? 'Your organization is ready' : 'You are already an organizer'}
+              {done
+                ? t('storefront.becomeOrganizer.readyTitle')
+                : t('storefront.becomeOrganizer.alreadyTitle')}
             </Text>
             <Text variant="subhead" tone="muted">
-              The organizer console is a separate sign-in on the web, so you will be asked for your
-              password once more. Same account, this one.
+              {t('mobileAccount.organizerSetup.separateSignIn')}
             </Text>
-            <Button label="Open the organizer console" onPress={openConsole} />
+            <Button label={t('storefront.becomeOrganizer.openConsole')} onPress={openConsole} />
             {done ? (
               <Text variant="footnote" tone="muted">
-                ETicketsGo reviews new organizations before they can sell. You can set up your
-                venue, screens and shows while that happens.
+                {t('mobileAccount.organizerSetup.reviewNote')}
               </Text>
             ) : null}
           </Card>
         ) : (
           <>
             <View className="gap-2">
-              <Text variant="title3">Sell your own tickets</Text>
+              <Text variant="title3">{t('mobileAccount.organizerSetup.sellTitle')}</Text>
               <Text variant="subhead" tone="muted">
-                Use this same account. Tell us the name of the business that sells the tickets.
-                customers see it on their receipts.
+                {t('mobileAccount.organizerSetup.sellLead')}
               </Text>
             </View>
 
             <Card className="gap-4">
               <Field
-                label="Organization name"
+                label={t('storefront.becomeOrganizer.orgName')}
                 value={name}
                 onChangeText={setName}
                 autoFocus
                 autoCapitalize="words"
                 editable={!submitting}
                 placeholder="Asha Cinemas"
-                accessibilityHint="The business name customers will see"
+                accessibilityHint={t('mobileAccount.organizerSetup.nameHint')}
               />
               {error ? (
                 <Text variant="footnote" tone="danger" accessibilityLiveRegion="polite">
@@ -123,7 +124,7 @@ export default function BecomeOrganizerScreen() {
                 </Text>
               ) : null}
               <Button
-                label="Create my organization"
+                label={t('storefront.becomeOrganizer.create')}
                 onPress={() => void onSubmit()}
                 loading={submitting}
                 disabled={!isValidOrganizationName(name) || submitting || !online}
@@ -131,8 +132,7 @@ export default function BecomeOrganizerScreen() {
             </Card>
 
             <Text variant="footnote" tone="muted">
-              Setting up screens, seat layouts and showtimes is done on the web console. There is a
-              lot of detail in a seating plan. This step is all that happens here.
+              {t('mobileAccount.organizerSetup.webNote')}
             </Text>
           </>
         )}

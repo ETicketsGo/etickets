@@ -3,6 +3,7 @@ import { Alert, Pressable, Share, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Button, Chip, Sheet, Text, haptics } from '@/ui';
 import { messageForError } from '@/services/errors';
+import { useT } from '@/i18n';
 import {
   activeLinkLine,
   DEFAULT_SHARE_EXPIRY,
@@ -11,7 +12,7 @@ import {
   SHARE_PERMISSIONS,
   type SharePermission,
   shareMessage,
-  TRANSFER_COPY as T,
+  TRANSFER_COPY,
   type ShareCreated,
   type ShareExpiry,
 } from './transfer';
@@ -41,6 +42,9 @@ export function TransferSheet({
   initialPermission: SharePermission;
   canTransfer: boolean;
 }) {
+  const t = useT();
+  // Read through the language in use: the copy is looked up on each render.
+  const T = TRANSFER_COPY;
   const [expiry, setExpiry] = useState<ShareExpiry>(DEFAULT_SHARE_EXPIRY);
   const [permission, setPermission] = useState<SharePermission>(initialPermission);
   const [opened, setOpened] = useState(false);
@@ -131,7 +135,7 @@ export function TransferSheet({
                   source={{ uri: created.qrDataUrl }}
                   style={{ width: 160, height: 160 }}
                   contentFit="contain"
-                  accessibilityLabel="QR code for the share link"
+                  accessibilityLabel={t('mobileBooking.qr.shareQr')}
                 />
               </View>
             </View>

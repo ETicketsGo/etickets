@@ -6,6 +6,7 @@ import {
   dismissOptionalUpdate,
   useUpdateStore,
 } from '@/services/app-version-check';
+import { useT } from '@/i18n';
 
 function openStore(url: string) {
   void Linking.openURL(url).catch(() => undefined);
@@ -18,6 +19,7 @@ function openStore(url: string) {
  */
 export function UpdateGate() {
   const decision = useUpdateStore((s) => s.decision);
+  const t = useT();
 
   useEffect(() => {
     void checkForUpdate(true);
@@ -36,14 +38,13 @@ export function UpdateGate() {
       <Modal visible animationType="fade" statusBarTranslucent onRequestClose={() => undefined}>
         <View className="flex-1 items-center justify-center bg-background-surface px-6">
           <Text variant="d3" accessibilityRole="header" className="text-center">
-            Please update the app
+            {t('mobile.update.blockedTitle')}
           </Text>
           <Text tone="secondary" className="mt-3 text-center">
-            {decision.message ??
-              'This version of the app is too old to keep working. Update to carry on.'}
+            {decision.message ?? t('mobile.update.blockedMessage')}
           </Text>
           <Button
-            label="Update"
+            label={t('mobile.update.update')}
             fullWidth
             className="mt-8"
             onPress={() => openStore(decision.storeUrl)}
@@ -56,13 +57,15 @@ export function UpdateGate() {
   if (decision.kind === 'optional') {
     const close = () => void dismissOptionalUpdate(decision.latestVersion);
     return (
-      <Sheet visible onClose={close} title="A new version is available">
-        <Text tone="secondary">
-          {decision.message ?? 'Update for the latest fixes and improvements.'}
-        </Text>
+      <Sheet visible onClose={close} title={t('mobile.update.optionalTitle')}>
+        <Text tone="secondary">{decision.message ?? t('mobile.update.optionalMessage')}</Text>
         <View className="mt-4 gap-2">
-          <Button label="Update" fullWidth onPress={() => openStore(decision.storeUrl)} />
-          <Button label="Not now" variant="quiet" fullWidth onPress={close} />
+          <Button
+            label={t('mobile.update.update')}
+            fullWidth
+            onPress={() => openStore(decision.storeUrl)}
+          />
+          <Button label={t('mobile.update.notNow')} variant="quiet" fullWidth onPress={close} />
         </View>
       </Sheet>
     );

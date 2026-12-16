@@ -1,4 +1,5 @@
 import { View } from 'react-native';
+import { t, useLocale } from '@/i18n';
 import { Text } from '@/ui';
 
 /**
@@ -8,9 +9,9 @@ import { Text } from '@/ui';
 export function contentLabelText(label: string | null | undefined): string | null {
   switch (label?.toUpperCase()) {
     case 'DEMO':
-      return 'Sample event';
+      return t('common.contentLabel.DEMO');
     case 'TEST':
-      return 'Test event';
+      return t('common.contentLabel.TEST');
     default:
       return null;
   }
@@ -25,6 +26,7 @@ export function ContentLabelPill({
   onStage?: boolean;
   centered?: boolean;
 }) {
+  useLocale();
   const text = contentLabelText(label);
   if (!text) return null;
   return (

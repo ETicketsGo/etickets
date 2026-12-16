@@ -4,6 +4,7 @@ import { TopBar } from '@/components/top-bar';
 import { AuthGate } from '@/components/auth-gate';
 import { EmptyState, ErrorState, LoadingState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
+import { useT } from '@/i18n';
 import { Text } from '@/ui';
 import { EventRow } from '@/features/discovery/event-card';
 import { useSavedEvents } from '@/features/saved/api';
@@ -14,14 +15,15 @@ import { noLongerOnSaleNote } from '@/features/saved/saved-events';
  * the website. A guest is asked to sign in (the list belongs to an account).
  */
 export default function SavedEventsScreen() {
+  const t = useT();
   const online = useOnline();
   return (
     <Screen padded={false} edges={['top']}>
-      <TopBar title="Saved events" />
+      <TopBar title={t('storefront.accountHome.links.saved.label')} />
       {!online ? <OfflineBanner /> : null}
       <AuthGate
-        title="Sign in to see your saved events"
-        message="Saved events live on your account, so they follow you from the website to the app."
+        title={t('mobileAccount.saved.gateTitle')}
+        message={t('mobileAccount.saved.gateMessage')}
       >
         <SavedList />
       </AuthGate>
@@ -30,16 +32,17 @@ export default function SavedEventsScreen() {
 }
 
 function SavedList() {
+  const t = useT();
   const { ids, events, savedCount } = useSavedEvents();
 
   if (ids.isPending || (savedCount > 0 && events.isPending)) {
-    return <LoadingState label="Loading your saved events..." />;
+    return <LoadingState label={t('mobileAccount.saved.loading')} />;
   }
   if (ids.isError || events.isError) {
     return (
       <ErrorState
-        title="We could not load your saved events"
-        message="Please try again."
+        title={t('mobileAccount.saved.loadError')}
+        message={t('mobileAccount.common.tryAgain')}
         onRetry={() => {
           void ids.refetch();
           void events.refetch();
@@ -50,7 +53,10 @@ function SavedList() {
   const shown = events.data ?? [];
   if (savedCount === 0) {
     return (
-      <EmptyState title="Nothing saved yet" message="Tap the heart on an event to keep it here." />
+      <EmptyState
+        title={t('mobileAccount.saved.emptyTitle')}
+        message={t('mobileAccount.saved.emptyMessage')}
+      />
     );
   }
   const note = noLongerOnSaleNote(savedCount, shown.length);

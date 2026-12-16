@@ -12,6 +12,7 @@ on:
     paths: &paths
       - 'apps/customer-mobile/**'
       - 'packages/shared-types/**'
+      - 'packages/i18n/**'
       - 'packages/validation/**'
       - 'packages/design-tokens/**'
       - 'package.json'
@@ -78,7 +79,7 @@ jobs:
           echo "app=false" >> "$GITHUB_OUTPUT"
           CHANGED=$(git diff --name-only "$BASE...$HEAD")
           echo "$CHANGED"
-          if echo "$CHANGED" | grep -qE '^(apps/customer-mobile/|packages/shared-types/|packages/validation/|packages/design-tokens/|package.json$|package-lock.json$|turbo.json$|.npmrc$|.github/workflows/mobile-ci.yml$)'; then
+          if echo "$CHANGED" | grep -qE '^(apps/customer-mobile/|packages/shared-types/|packages/i18n/|packages/validation/|packages/design-tokens/|package.json$|package-lock.json$|turbo.json$|.npmrc$|.github/workflows/mobile-ci.yml$)'; then
             echo "mobile=true" >> "$GITHUB_OUTPUT"
           else
             echo "mobile=false" >> "$GITHUB_OUTPUT"
@@ -97,7 +98,7 @@ jobs:
           cache: npm
       - run: npm ci
       # Shared packages publish compiled `dist`; the mobile typecheck reads their types.
-      - run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens
+      - run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens -w @eticketsgo/i18n
       # expo-doctor fails this project on "duplicate native module dependencies".
       #
       # The duplicates are real: nativewind pulls its own react, react-native, reanimated
@@ -211,7 +212,7 @@ jobs:
       # `eas-build-post-install` hook, which runs the same command over there — this is the
       # near side of the same requirement, and the verify job above does it for the same reason.
       - if: steps.guard.outputs.has_token == 'true'
-        run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens
+        run: npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens -w @eticketsgo/i18n
       - if: steps.guard.outputs.has_token == 'true'
         uses: expo/expo-github-action@v8
         with:

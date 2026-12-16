@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Chip, Eyebrow, SectionHeader, Separator, StageBand, Text } from '@/ui';
+import { useT } from '@/i18n';
 import { EmptyState, ErrorState, Skeleton } from '@/components/states';
 import { EventRow, FeaturedEventCard, MovieCard, StageHero } from './event-card';
 import { useDiscovery, type DiscoveryScope } from './api';
@@ -24,6 +25,7 @@ export function DiscoverySections({
   /** Shown under the empty state: where else events are on sale. */
   emptyAction?: ReactNode;
 }) {
+  const t = useT();
   const router = useRouter();
   const { data, isPending, isError, refetch } = useDiscovery(scope, ready);
 
@@ -33,8 +35,8 @@ export function DiscoverySections({
     return (
       <View className="py-16">
         <ErrorState
-          title="We could not load what is on"
-          message="Check your connection and try again."
+          title={t('mobileAccount.home.loadErrorTitle')}
+          message={t('mobileAccount.home.loadErrorMessage')}
           onRetry={() => void refetch()}
         />
       </View>
@@ -65,9 +67,9 @@ export function DiscoverySections({
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerClassName="gap-2 px-4 py-5"
-          accessibilityLabel="Browse by category"
+          accessibilityLabel={t('mobileAccount.home.browseByCategory')}
         >
-          <Chip label="All" selected onPress={() => openExplore()} />
+          <Chip label={t('home.chips.all')} selected onPress={() => openExplore()} />
           {data.categories.map((c) => (
             <Chip key={c} label={c} onPress={() => openExplore(c)} />
           ))}
@@ -80,7 +82,7 @@ export function DiscoverySections({
         <View className="gap-4 px-4 pb-8">
           <SectionHeader
             title={comingUpTitle(scope)}
-            actionLabel="See all"
+            actionLabel={t('mobileAccount.home.seeAll')}
             onAction={() => openExplore()}
           />
           <FeaturedEventCard event={featured} />
@@ -90,7 +92,7 @@ export function DiscoverySections({
 
       {data.thisWeekend.length > 0 ? (
         <View className="gap-2 px-4 pb-8">
-          <SectionHeader title="This weekend" />
+          <SectionHeader title={t('home.sections.weekend')} />
           <EventRows events={data.thisWeekend} />
         </View>
       ) : null}
@@ -99,7 +101,7 @@ export function DiscoverySections({
         <StageBand className="gap-5 py-10">
           <View className="flex-row items-end justify-between px-4">
             <Text variant="d2" tone="onStage" accessibilityRole="header">
-              Now showing
+              {t('home.sections.nowShowing')}
             </Text>
           </View>
           <ScrollView
@@ -140,26 +142,30 @@ function EventRows({ events }: { events: EventSummary[] }) {
  * window on the event page), which is why it is safe to repeat here.
  */
 function Promises() {
+  const t = useT();
   const items = [
     {
-      title: 'Every fee, before you pay',
-      body: 'The total you see before you pay is the total you are charged. Each fee is on its own line.',
+      id: 'fees',
+      title: t('home.trust.feesTitle'),
+      body: t('mobileAccount.home.feesBody'),
     },
     {
-      title: 'Your ticket works without a signal',
-      body: 'The QR code is saved on your phone and scans at the gate when the venue network does not.',
+      id: 'offline',
+      title: t('home.trust.offlineTitle'),
+      body: t('mobileAccount.home.offlineBody'),
     },
     {
-      title: 'The refund window is on the event',
-      body: 'Before you buy, the event page says whether you can get your money back, and until when.',
+      id: 'refund',
+      title: t('home.trust.refundTitle'),
+      body: t('home.trust.refundBody'),
     },
   ];
   return (
     <View className="gap-5 px-4 pb-6 pt-10">
-      <Eyebrow>Before you pay</Eyebrow>
+      <Eyebrow>{t('home.trust.title')}</Eyebrow>
       <Separator />
       {items.map((p) => (
-        <View key={p.title} className="gap-1.5">
+        <View key={p.id} className="gap-1.5">
           <Text variant="card">{p.title}</Text>
           <Text variant="body" tone="secondary">
             {p.body}
@@ -172,8 +178,12 @@ function Promises() {
 
 /** Shaped like the real page, so nothing jumps when the data lands. */
 function DiscoverySkeleton() {
+  const t = useT();
   return (
-    <View accessibilityLabel="Loading events" accessibilityRole="progressbar">
+    <View
+      accessibilityLabel={t('mobileAccount.home.loadingEvents')}
+      accessibilityRole="progressbar"
+    >
       <Skeleton className="h-[470px] w-full rounded-none" />
       <View className="flex-row gap-2 px-4 py-5">
         {[64, 88, 96].map((w) => (

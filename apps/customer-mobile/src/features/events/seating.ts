@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import type { EventDetail, EventSession, TicketType } from './schema';
 
 /**
@@ -12,7 +13,8 @@ export const SELECT_A_SEAT_FOR_EACH_TICKET = 'Please select a seat for each tick
 
 export class SeatSelectionUnavailableError extends Error {
   constructor() {
-    super(SELECT_A_SEAT_FOR_EACH_TICKET);
+    // The message is read when the error is shown, in the language in use at that moment.
+    super(t('storefront.seats.selectSeat'));
     this.name = 'SeatSelectionUnavailableError';
   }
 }

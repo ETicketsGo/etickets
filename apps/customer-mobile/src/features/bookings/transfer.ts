@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { t, tk } from '@/i18n';
 import { ticketState } from './schema';
 
 /**
@@ -73,7 +74,8 @@ export function mayShowCode(ticket: TransferFacts & { presentable?: boolean }): 
 
 /** The pass's state word: "Transferred" once the ticket has been given away, as the website. */
 export function passState(ticket: TransferFacts): ReturnType<typeof ticketState> {
-  if (gaveAway(ticket)) return { label: 'Transferred', tone: 'neutral', showCode: false };
+  if (gaveAway(ticket))
+    return { label: t('common.ticketStatus.TRANSFERRED'), tone: 'neutral', showCode: false };
   return ticketState(ticket.status);
 }
 
@@ -85,20 +87,32 @@ export function passState(ticket: TransferFacts): ReturnType<typeof ticketState>
  */
 export type SharePermission = 'VIEW' | 'TRANSFER';
 
+/**
+ * A table of message keys whose values are looked up when READ, so a language change shows up
+ * the next time a screen renders them. The keys are marked with tk() where they are written.
+ */
+function lazyText<T extends Record<string, string>>(keys: T): { readonly [K in keyof T]: string } {
+  const out = {} as { [K in keyof T]: string };
+  for (const name of Object.keys(keys) as (keyof T)[]) {
+    Object.defineProperty(out, name, { enumerable: true, get: () => t(keys[name]) });
+  }
+  return out;
+}
+
 export const SHARE_PERMISSIONS: Record<
   SharePermission,
-  { label: string; hint: string; note: string }
+  { readonly label: string; readonly hint: string; readonly note: string }
 > = {
-  VIEW: {
-    label: 'View only',
-    hint: 'See the ticket. No QR, no check-in.',
-    note: 'View-only - no QR and no check-in. Revoke it anytime.',
-  },
-  TRANSFER: {
-    label: 'Transfer ownership',
-    hint: 'Give the ticket away; their QR replaces yours.',
-    note: 'When they accept, your QR is replaced - the old one stops working.',
-  },
+  VIEW: lazyText({
+    label: tk('storefront.shareDialog.permission.VIEW.label'),
+    hint: tk('storefront.shareDialog.permission.VIEW.hint'),
+    note: tk('storefront.shareDialog.note.VIEW'),
+  }),
+  TRANSFER: lazyText({
+    label: tk('storefront.shareDialog.permission.TRANSFER.label'),
+    hint: tk('storefront.shareDialog.permission.TRANSFER.hint'),
+    note: tk('storefront.shareDialog.note.TRANSFER'),
+  }),
 };
 
 /** The website shows Share to the ticket's holder; the server refuses anybody else. */
@@ -109,78 +123,84 @@ export function canShare(ticket: TransferFacts): boolean {
 export type ShareExpiry = '1h' | '6h' | '24h' | 'event_end' | 'never';
 
 /** The website's expiry choices, in its order and words. It starts on 24 hours. */
-export const SHARE_EXPIRIES: { value: ShareExpiry; label: string }[] = [
-  { value: '1h', label: '1 hour' },
-  { value: '6h', label: '6 hours' },
-  { value: '24h', label: '24 hours' },
-  { value: 'event_end', label: 'Until the event ends' },
-  { value: 'never', label: 'Never' },
-];
+export const SHARE_EXPIRIES: { value: ShareExpiry; label: string }[] = (
+  [
+    ['1h', tk('storefront.shareDialog.expiry.oneHour')],
+    ['6h', tk('storefront.shareDialog.expiry.sixHours')],
+    ['24h', tk('storefront.shareDialog.expiry.dayHours')],
+    ['event_end', tk('storefront.shareDialog.expiry.eventEnd')],
+    ['never', tk('storefront.shareDialog.expiry.never')],
+  ] as [ShareExpiry, string][]
+).map(([value, key]) => ({
+  value,
+  get label() {
+    return t(key);
+  },
+}));
 export const DEFAULT_SHARE_EXPIRY: ShareExpiry = '24h';
 
-/** The website's words (storefront.shareDialog / storefront.sharedTicket), in plain ASCII. */
-export const TRANSFER_COPY = {
-  button: 'Transfer',
-  shareButton: 'Share',
-  title: 'Share this experience',
-  whatCan: 'What can they do?',
-  expires: 'Link expires',
-  activeLinks: 'Active links',
-  revoke: 'Revoke',
-  create: 'Create link',
-  cancel: 'Cancel',
-  createdToast: 'Share link created.',
-  revokedToast: 'Share revoked.',
-  linkLabel: 'Share link',
-  scanHint: 'Or let them scan this link',
-  newLink: 'New link',
-  done: 'Done',
-  share: 'Send link',
-} as const;
+/** The website's words (storefront.shareDialog / storefront.sharedTicket). */
+export const TRANSFER_COPY = lazyText({
+  button: tk('mobileBooking.transfer.button'),
+  shareButton: tk('common.action.share'),
+  title: tk('storefront.shareDialog.title'),
+  whatCan: tk('storefront.shareDialog.whatCan'),
+  expires: tk('storefront.shareDialog.expires'),
+  activeLinks: tk('storefront.shareDialog.activeLinks'),
+  revoke: tk('storefront.shareDialog.revoke'),
+  create: tk('storefront.shareDialog.create'),
+  cancel: tk('common.action.cancel'),
+  createdToast: tk('storefront.shareDialog.createdToast'),
+  revokedToast: tk('storefront.shareDialog.revokedToast'),
+  linkLabel: tk('storefront.shareDialog.linkLabel'),
+  scanHint: tk('storefront.shareDialog.scanHint'),
+  newLink: tk('storefront.shareDialog.newLink'),
+  done: tk('common.action.done'),
+  share: tk('mobileBooking.transfer.sendLink'),
+});
 
-export const SHARED_TICKET_COPY = {
-  unavailableTitle: "This link isn't available",
-  sharedWithYou: 'Shared with you',
-  showAtGate: 'Show this at the gate to check in.',
-  qrHidden: 'The QR code is hidden on view-only links.',
-  seat: 'Seat',
-  where: 'Where',
-  when: 'When',
-  reference: 'Reference',
-  takeOwnership: 'Take ownership',
-  acceptHint: 'Accept to move this ticket into your wallet with a fresh QR.',
-  accept: 'Accept ownership',
-  signInToAccept: 'Sign in to accept',
-  browseEvents: 'Browse events',
-} as const;
-
-const PERMISSION_LABEL: Record<string, string> = {
-  VIEW: 'View only',
-  GUEST: 'Guest access',
-  TRANSFER: 'Transfer ownership',
-};
+export const SHARED_TICKET_COPY = lazyText({
+  unavailableTitle: tk('storefront.sharedTicket.unavailableTitle'),
+  sharedWithYou: tk('storefront.sharedTicket.sharedWithYou'),
+  showAtGate: tk('storefront.sharedTicket.showAtGate'),
+  qrHidden: tk('storefront.sharedTicket.qrHidden'),
+  seat: tk('storefront.sharedTicket.seat'),
+  where: tk('storefront.sharedTicket.where'),
+  when: tk('storefront.sharedTicket.when'),
+  reference: tk('storefront.sharedTicket.reference'),
+  takeOwnership: tk('storefront.sharedTicket.takeOwnership'),
+  acceptHint: tk('storefront.sharedTicket.acceptHint'),
+  accept: tk('storefront.sharedTicket.accept'),
+  signInToAccept: tk('storefront.sharedTicket.signInToAccept'),
+  browseEvents: tk('common.nav.browseEvents'),
+});
 
 /** A permission's name, or the API's spelling for one this build does not know. */
 export function permissionLabel(permission: string): string {
-  return PERMISSION_LABEL[permission] ?? permission;
+  if (permission === 'VIEW') return t('storefront.shareDialog.permission.VIEW.label');
+  if (permission === 'GUEST') return t('storefront.shareDialog.permission.GUEST.label');
+  if (permission === 'TRANSFER') return t('storefront.shareDialog.permission.TRANSFER.label');
+  return permission;
 }
 
 /** The recipient's badge: the website's shorter "Transfer" for a transfer link. */
 export function sharedPermissionBadge(permission: string): string {
-  if (permission === 'GUEST') return 'Guest access';
-  if (permission === 'TRANSFER') return 'Transfer';
-  return 'View only';
+  if (permission === 'GUEST') return t('storefront.sharedTicket.permission.GUEST');
+  if (permission === 'TRANSFER') return t('storefront.sharedTicket.permission.TRANSFER');
+  return t('storefront.sharedTicket.permission.VIEW');
 }
 
 /** "Transfer ownership - 2 opens", the website's line for a link still waiting. */
 export function activeLinkLine(share: { permission: string; openCount: number }): string {
-  const n = share.openCount;
-  return `${permissionLabel(share.permission)} - ${n} ${n === 1 ? 'open' : 'opens'}`;
+  return t('storefront.shareDialog.activeLine', {
+    permission: permissionLabel(share.permission),
+    count: share.openCount,
+  });
 }
 
 /** The message sent with the link, as the website's WhatsApp/SMS/email channels send it. */
 export function shareMessage(title: string, link: string): string {
-  return `Here's your ticket for ${title}: ${link}`;
+  return t('storefront.shareDialog.message', { title, link });
 }
 
 /* ---------- API contracts (web-kit ShareCreated / ShareActivity / ResolvedShare) ---------- */
@@ -287,18 +307,18 @@ export function receivedGroups<
 ): ReceivedGroup<T>[] {
   if (!complete) return [];
   const groups = new Map<string, ReceivedGroup<T>>();
-  for (const t of tickets) {
-    if (ownBookingIds.has(t.bookingId)) continue;
-    if (t.ownedByViewer !== true && t.assignedToViewer !== true) continue;
-    const group = groups.get(t.bookingId) ?? {
-      bookingId: t.bookingId,
-      title: t.event.title,
-      startsAt: t.startsAt,
-      timezone: t.timezone ?? null,
+  for (const ticket of tickets) {
+    if (ownBookingIds.has(ticket.bookingId)) continue;
+    if (ticket.ownedByViewer !== true && ticket.assignedToViewer !== true) continue;
+    const group = groups.get(ticket.bookingId) ?? {
+      bookingId: ticket.bookingId,
+      title: ticket.event.title,
+      startsAt: ticket.startsAt,
+      timezone: ticket.timezone ?? null,
       tickets: [],
     };
-    group.tickets.push(t);
-    groups.set(t.bookingId, group);
+    group.tickets.push(ticket);
+    groups.set(ticket.bookingId, group);
   }
   return [...groups.values()].sort(
     (a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),

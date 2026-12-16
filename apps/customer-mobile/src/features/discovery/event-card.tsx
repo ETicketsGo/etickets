@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { Button, StageTag, Text, haptics } from '@/ui';
+import { useT, type TFunction } from '@/i18n';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { EventPicture } from '@/features/events/event-picture';
 import { eventImageUrl } from '@/features/events/event-image';
@@ -22,21 +23,22 @@ import { hasRating, ratingOutOf5, ratingSummaryText, votesText } from '@/feature
  */
 
 const IMAGE_TRANSITION = 180;
-const SEE_PRICES = 'See prices';
+type PriceKind = 'free' | 'see-prices' | 'from';
 
-function eventFacts(event: EventSummary) {
+function eventFacts(event: EventSummary, t: TFunction) {
   const tz = event.venue.timezone ?? undefined;
   const when = event.nextSessionAt ? formatEventWhen(event.nextSessionAt, tz) : null;
   // #785: an all-in market shows the all-in figure, "Free" or "See prices", never a face price.
   const lp = listingPrice(event);
-  const price =
+  const priceKind: PriceKind | null =
     lp.kind === 'free'
-      ? 'Free'
+      ? 'free'
       : lp.kind === 'see-prices'
-        ? SEE_PRICES
+        ? 'see-prices'
         : lp.kind === 'from'
-          ? formatMoney(lp.minor, event.currency)
+          ? 'from'
           : null;
+  const price = lp.kind === 'from' ? formatMoney(lp.minor, event.currency) : null;
   const inclFees = lp.kind === 'from' && lp.includesFees;
   const place = eventPlace(event);
   const where = place.full;
@@ -44,17 +46,21 @@ function eventFacts(event: EventSummary) {
   const label = [
     event.title,
     event.category,
-    when ?? 'Dates to be announced',
-    `at ${where}`,
-    price
-      ? price === 'Free' || price === SEE_PRICES
-        ? price
-        : `from ${price}${inclFees ? ' including fees' : ''}`
-      : null,
+    when ?? t('mobileAccount.card.datesTba'),
+    t('mobileAccount.card.atPlace', { place: where }),
+    priceKind === 'free'
+      ? t('common.state.free')
+      : priceKind === 'see-prices'
+        ? t('common.state.seePrices')
+        : price
+          ? inclFees
+            ? t('mobileAccount.card.fromPriceFees', { price })
+            : t('mobileAccount.card.fromPrice', { price })
+          : null,
   ]
     .filter(Boolean)
     .join('. ');
-  return { when, price, inclFees, where, place, label };
+  return { when, priceKind, price, inclFees, where, place, label };
 }
 
 function useOpenEvent(slug: string) {
@@ -66,36 +72,39 @@ function useOpenEvent(slug: string) {
 }
 
 function Price({
+  kind,
   price,
   inclFees = false,
   onStage = false,
 }: {
+  kind: PriceKind | null;
   price: string | null;
   inclFees?: boolean;
   onStage?: boolean;
 }) {
-  if (!price) return null;
-  if (price === SEE_PRICES) {
+  const t = useT();
+  if (kind === 'see-prices') {
     return (
       <Text variant="ui" tone={onStage ? 'onStage2' : 'muted'}>
-        {SEE_PRICES}
+        {t('common.state.seePrices')}
       </Text>
     );
   }
-  if (price === 'Free') {
+  if (kind === 'free') {
     return (
       <Text variant="ui" tone={onStage ? 'onStage' : 'primary'} className="font-semibold">
-        Free
+        {t('common.state.free')}
       </Text>
     );
   }
+  if (!price) return null;
   return (
     <Text variant="ui" tone={onStage ? 'onStage2' : 'muted'}>
-      From{' '}
+      {t('mobileEvents.price.fromPrefix')}
       <Text variant="body" tone={onStage ? 'onStage' : 'primary'} className="font-bold" tabular>
         {price}
       </Text>
-      {inclFees ? ' incl. fees' : ''}
+      {inclFees ? t('mobileEvents.price.inclFeesSuffix') : ''}
     </Text>
   );
 }
@@ -113,13 +122,14 @@ function EyebrowLine({ event }: { event: EventSummary }) {
 
 /** A rail card: 4:3 picture, then the text block. */
 export function EventCard({ event, width = 260 }: { event: EventSummary; width?: number }) {
-  const facts = eventFacts(event);
+  const t = useT();
+  const facts = eventFacts(event, t);
   const open = useOpenEvent(event.slug);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={facts.label}
-      accessibilityHint="Opens the event"
+      accessibilityHint={t('mobileAccount.card.opensEvent')}
       onPress={open}
       style={{ width }}
       className="gap-2.5 active:opacity-80"
@@ -139,7 +149,7 @@ export function EventCard({ event, width = 260 }: { event: EventSummary; width?:
           {facts.when ? `${facts.when} - ` : ''}
           {facts.where}
         </Text>
-        <Price price={facts.price} inclFees={facts.inclFees} />
+        <Price kind={facts.priceKind} price={facts.price} inclFees={facts.inclFees} />
       </View>
     </Pressable>
   );
@@ -147,13 +157,14 @@ export function EventCard({ event, width = 260 }: { event: EventSummary; width?:
 
 /** The first event of a section, full width: 16:9 picture, bigger title. */
 export function FeaturedEventCard({ event }: { event: EventSummary }) {
-  const facts = eventFacts(event);
+  const t = useT();
+  const facts = eventFacts(event, t);
   const open = useOpenEvent(event.slug);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={facts.label}
-      accessibilityHint="Opens the event"
+      accessibilityHint={t('mobileAccount.card.opensEvent')}
       onPress={open}
       className="gap-3 active:opacity-80"
     >
@@ -177,7 +188,7 @@ export function FeaturedEventCard({ event }: { event: EventSummary }) {
           {facts.when ? ' - ' : ''}
           {facts.where}
         </Text>
-        <Price price={facts.price} inclFees={facts.inclFees} />
+        <Price kind={facts.priceKind} price={facts.price} inclFees={facts.inclFees} />
       </View>
     </Pressable>
   );
@@ -185,13 +196,14 @@ export function FeaturedEventCard({ event }: { event: EventSummary }) {
 
 /** The storefront's list row: a 4:3 thumbnail at the left, the text block at the right. */
 export function EventRow({ event }: { event: EventSummary }) {
-  const facts = eventFacts(event);
+  const t = useT();
+  const facts = eventFacts(event, t);
   const open = useOpenEvent(event.slug);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={facts.label}
-      accessibilityHint="Opens the event"
+      accessibilityHint={t('mobileAccount.card.opensEvent')}
       onPress={open}
       className="flex-row gap-3.5 py-4 active:opacity-80"
     >
@@ -212,7 +224,7 @@ export function EventRow({ event }: { event: EventSummary }) {
           {facts.when ? `${facts.when} - ` : ''}
           {facts.where}
         </Text>
-        <Price price={facts.price} inclFees={facts.inclFees} />
+        <Price kind={facts.priceKind} price={facts.price} inclFees={facts.inclFees} />
       </View>
     </Pressable>
   );
@@ -231,8 +243,14 @@ export function MovieCard({
   width?: number;
   onStage?: boolean;
 }) {
+  const t = useT();
   const router = useRouter();
-  const meta = [movie.language, movie.runtimeMinutes ? `${movie.runtimeMinutes} min` : null]
+  const meta = [
+    movie.language,
+    movie.runtimeMinutes
+      ? t('mobileAccount.card.minutes', { minutes: movie.runtimeMinutes })
+      : null,
+  ]
     .filter(Boolean)
     .join(' - ');
 
@@ -241,15 +259,17 @@ export function MovieCard({
       accessibilityRole="button"
       accessibilityLabel={[
         movie.title,
-        movie.certificate ? `rated ${movie.certificate}` : null,
+        movie.certificate ? t('mobileAccount.card.rated', { rating: movie.certificate }) : null,
         movie.language,
         movie.genres.join(', ') || null,
-        movie.runtimeMinutes ? `${movie.runtimeMinutes} minutes` : null,
+        movie.runtimeMinutes
+          ? t('mobileAccount.card.runtimeMinutes', { minutes: movie.runtimeMinutes })
+          : null,
         hasRating(movie.rating) ? ratingSummaryText(movie.rating) : null,
       ]
         .filter(Boolean)
         .join('. ')}
-      accessibilityHint="Opens showtimes"
+      accessibilityHint={t('mobileAccount.card.opensShowtimes')}
       onPress={() => {
         haptics.tap();
         router.push({ pathname: '/movie/[slug]', params: { slug: movie.slug } });
@@ -273,7 +293,7 @@ export function MovieCard({
             cachePolicy="memory-disk"
           />
         ) : (
-          <EventArtworkFallback title={movie.title} category="Film" />
+          <EventArtworkFallback title={movie.title} category={t('mobileEvents.movie.category')} />
         )}
       </View>
       <View className="gap-1.5">
@@ -322,8 +342,9 @@ export function MovieCard({
  * on the page) and its price. See stage-hero-layout.ts for why it is no longer a background.
  */
 export function StageHero({ event }: { event: EventSummary }) {
+  const t = useT();
   const { width, height } = useWindowDimensions();
-  const facts = eventFacts(event);
+  const facts = eventFacts(event, t);
   const place = facts.place;
   const open = useOpenEvent(event.slug);
   const eyebrow = [event.category, place.city].filter(Boolean).join(' / ');
@@ -386,19 +407,19 @@ export function StageHero({ event }: { event: EventSummary }) {
         </Text>
         {event.organizer ? (
           <Text variant="body" tone="onStage3" numberOfLines={1}>
-            By {event.organizer}
+            {t('home.hero.by', { name: event.organizer })}
           </Text>
         ) : null}
         <View className="mt-2 flex-row items-center gap-5">
           <Button
-            label="Book tickets"
+            label={t('home.hero.book')}
             variant="gold"
             size="lg"
             fullWidth={false}
             onPress={open}
-            accessibilityLabel={`Book tickets, ${event.title}`}
+            accessibilityLabel={t('mobileAccount.card.bookTitle', { title: event.title })}
           />
-          <Price price={facts.price} inclFees={facts.inclFees} onStage />
+          <Price kind={facts.priceKind} price={facts.price} inclFees={facts.inclFees} onStage />
         </View>
       </View>
     </View>

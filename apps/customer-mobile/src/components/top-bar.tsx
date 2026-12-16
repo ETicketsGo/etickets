@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { IconButton, Text } from '@/ui';
+import { useT } from '@/i18n';
 
 /**
  * The bar above a pushed screen (an event, a film, checkout): a round back button, an
@@ -20,11 +21,12 @@ export function TopBar({
   onBack?: () => void;
 }) {
   const router = useRouter();
+  const t = useT();
   return (
     <View className="flex-row items-center gap-2 px-3 py-1.5">
       <IconButton
         icon="chevron-back"
-        accessibilityLabel="Go back"
+        accessibilityLabel={t('mobile.header.back')}
         tone={onStage ? 'onStage' : 'outlined'}
         onPress={() => {
           if (onBack) onBack();

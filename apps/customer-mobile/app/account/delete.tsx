@@ -4,13 +4,14 @@ import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
+import { useT } from '@/i18n';
 import { Button, Card, Field, Text } from '@/ui';
 import { useAuth } from '@/hooks/use-auth';
 import { useOnline } from '@/hooks/use-online';
 import { useTheme } from '@/theme';
 import {
-  DELETE_CONFIRMATION_PHRASE,
   deleteAccount,
+  deletionConfirmationWord,
   isDeletionConfirmed,
 } from '@/features/account/delete-account';
 
@@ -22,6 +23,7 @@ import {
  * anyone out of it — the button is plainly available and the copy states facts.
  */
 export default function DeleteAccountScreen() {
+  const t = useT();
   const router = useRouter();
   const online = useOnline();
   const { user, expire } = useAuth();
@@ -43,11 +45,9 @@ export default function DeleteAccountScreen() {
       // The local scrub already happened inside deleteAccount. This drops the in-memory
       // session so the UI cannot render a stale signed-in state on the way out.
       expire();
-      Alert.alert(
-        'Account deleted',
-        'Your account has been deleted. Tickets you already bought remain valid. Keep any confirmation email for entry.',
-        [{ text: 'OK', onPress: () => router.replace('/(tabs)') }],
-      );
+      Alert.alert(t('mobileAccount.delete.doneTitle'), t('mobileAccount.delete.doneBody'), [
+        { text: t('mobileAccount.common.ok'), onPress: () => router.replace('/(tabs)') },
+      ]);
       return;
     }
 
@@ -58,7 +58,7 @@ export default function DeleteAccountScreen() {
   return (
     <Screen padded={false} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <TopBar title="Delete account" />
+      <TopBar title={t('mobileAccount.delete.title')} />
 
       <ScrollView
         automaticallyAdjustKeyboardInsets
@@ -68,64 +68,64 @@ export default function DeleteAccountScreen() {
         <View className="flex-row items-start gap-3 rounded-card bg-critical-tint px-4 py-3">
           <Ionicons name="warning-outline" size={18} color="#B51D29" />
           <Text variant="ui" tone="danger" className="flex-1 font-semibold">
-            This is permanent. Your account cannot be restored once it is deleted.
+            {t('mobileAccount.delete.permanent')}
           </Text>
         </View>
 
         <View className="gap-2">
           <Text variant="title3" accessibilityRole="header">
-            What happens
+            {t('storefront.profile.deleteFactsHeading')}
           </Text>
           <Card className="gap-3">
             <Consequence
               icon="close-circle-outline"
-              title="You are signed out everywhere, immediately"
-              detail="Every device loses access the moment the account is deleted."
+              title={t('mobileAccount.delete.signedOutTitle')}
+              detail={t('mobileAccount.delete.signedOutDetail')}
             />
             <Consequence
               icon="ticket-outline"
-              title="Tickets you already bought stay valid"
-              detail="Deleting your account does not cancel or refund them. They will no longer be listed in this app, so keep your confirmation email. It is what gets you in."
+              title={t('mobileAccount.delete.ticketsTitle')}
+              detail={t('mobileAccount.delete.ticketsDetail')}
             />
             <Consequence
               icon="phone-portrait-outline"
-              title="Saved tickets are removed from this phone"
-              detail="Anything cached for offline use is deleted along with your session."
+              title={t('mobileAccount.delete.cacheTitle')}
+              detail={t('mobileAccount.delete.cacheDetail')}
             />
             <Consequence
               icon="notifications-off-outline"
-              title="Notifications stop"
-              detail="This device is deregistered and you will receive nothing further."
+              title={t('mobileAccount.delete.notificationsTitle')}
+              detail={t('mobileAccount.delete.notificationsDetail')}
             />
             <Consequence
               icon="receipt-outline"
-              title="Purchase records are kept, without your name on them"
-              detail="We are required to retain the financial record of a sale for tax and dispute purposes. Your name and email are removed from those records."
+              title={t('mobileAccount.delete.recordsTitle')}
+              detail={t('mobileAccount.delete.recordsDetail')}
             />
           </Card>
         </View>
 
         {user?.email ? (
           <Text variant="footnote" tone="muted">
-            Deleting the account for {user.email}
+            {t('mobileAccount.delete.forEmail', { email: user.email })}
           </Text>
         ) : null}
 
         <View className="gap-2">
           <Field
-            label={`Type ${DELETE_CONFIRMATION_PHRASE} to confirm`}
+            label={t('storefront.profile.deleteConfirmLabel', { word: deletionConfirmationWord() })}
             value={confirmation}
             onChangeText={setConfirmation}
             autoCapitalize="characters"
             autoCorrect={false}
             editable={!submitting}
             error={error ?? undefined}
-            hint="This step exists so the action cannot happen by mis-tap."
+            hint={t('mobileAccount.delete.hint')}
           />
         </View>
 
         <Button
-          label="Delete my account"
+          label={t('storefront.profile.deleteSubmit')}
           variant="danger"
           size="lg"
           disabled={!confirmed || !online}
@@ -134,11 +134,15 @@ export default function DeleteAccountScreen() {
         />
         {!online ? (
           <Text variant="footnote" tone="muted" className="text-center">
-            You need a connection to delete your account.
+            {t('mobileAccount.delete.needConnection')}
           </Text>
         ) : null}
 
-        <Button label="Keep my account" variant="ghost" onPress={() => router.back()} />
+        <Button
+          label={t('storefront.profile.deleteCancel')}
+          variant="ghost"
+          onPress={() => router.back()}
+        />
       </ScrollView>
     </Screen>
   );

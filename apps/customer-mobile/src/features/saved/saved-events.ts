@@ -1,3 +1,5 @@
+import { t } from '@/i18n';
+
 /**
  * Saved events: the small rules around the account's list, kept free of React and the network
  * so they can be tested on their own.
@@ -33,7 +35,5 @@ export function toggledIds(ids: readonly string[], id: string): string[] {
 export function noLongerOnSaleNote(savedCount: number, shownCount: number): string | null {
   const gone = savedCount - shownCount;
   if (gone <= 0) return null;
-  return gone === 1
-    ? '1 saved event is no longer on sale and is not shown.'
-    : `${gone} saved events are no longer on sale and are not shown.`;
+  return t('mobileAccount.saved.noLongerOnSale', { count: gone });
 }
