@@ -49,6 +49,16 @@ export function offerLiveTick(form: AppVersionForm, confirmedLatest: string | nu
   return confirmedLatest === null || compareVersions(form.latestVersion, confirmedLatest) !== 0;
 }
 
+/**
+ * Whether the form is still empty (nothing set, or just reset). Saving stays disabled then, but
+ * no error is shown before anything has been typed.
+ */
+export function isEmptyForm(form: AppVersionForm): boolean {
+  return (
+    !form.latestVersion.trim() && !form.minimumSupportedVersion.trim() && !form.storeUrl.trim()
+  );
+}
+
 /** The first thing wrong with the form, or null when it can be saved. */
 export function appVersionFormProblem(
   form: AppVersionForm,

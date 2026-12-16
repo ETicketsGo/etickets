@@ -14,7 +14,12 @@ import {
   type AppVersionSetting,
 } from '@eticketsgo/web-kit';
 import { useHolds } from '@/lib/capabilities';
-import { appVersionFormProblem, liveAfterSave, offerLiveTick } from '@/lib/app-versions';
+import {
+  appVersionFormProblem,
+  isEmptyForm,
+  liveAfterSave,
+  offerLiveTick,
+} from '@/lib/app-versions';
 
 const LABEL = { android: 'Android', ios: 'iOS' } as const;
 
@@ -195,7 +200,7 @@ function PlatformBlock({ p, mayChange }: { p: AppVersionSetting; mayChange: bool
           After saving, the app is offered {offeredAfter ?? 'nothing (no prompt)'}.
         </p>
       )}
-      {mayChange && problem && (
+      {mayChange && problem && !isEmptyForm(form) && (
         <p className="text-brand-meta text-status-error" data-testid="problem">
           {problem}
         </p>
