@@ -4,10 +4,12 @@ import { UsersService } from './users.service';
 import { AccountDeletionService } from './account-deletion.service';
 import { DevicesController } from './devices.controller';
 import { DevicesService } from './devices.service';
+import { SavedEventsController } from './saved-events.controller';
+import { SavedEventsService } from './saved-events.service';
 
 @Module({
-  controllers: [UsersController, DevicesController],
-  providers: [UsersService, AccountDeletionService, DevicesService],
+  controllers: [UsersController, DevicesController, SavedEventsController],
+  providers: [UsersService, AccountDeletionService, DevicesService, SavedEventsService],
   exports: [UsersService, AccountDeletionService, DevicesService],
 })
 export class UsersModule {}
