@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Field, Text } from '@/ui';
 import { useDebounced } from '@/hooks/use-debounced';
 import { useTheme } from '@/theme';
+import { useT } from '@/i18n';
 import { useSellableCities, type CityPreference } from './api';
 
 /**
@@ -22,6 +23,7 @@ export function CityChip({
   preference: CityPreference;
   className?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const { colors } = useTheme();
   // "Hyderabad", "India" (chosen, or detected before any choice) or "All cities".
@@ -31,7 +33,7 @@ export function CityChip({
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`City: ${label}. Tap to change.`}
+        accessibilityLabel={t('mobileAccount.location.chipLabel', { label })}
         onPress={() => setOpen(true)}
         // The storefront's city button: an outlined pill, always visible in the top bar.
         style={{ minHeight: 44 }}
@@ -63,6 +65,7 @@ export function CityChip({
  * one country, and a flat list makes a multi-market platform look like a mistake.
  */
 function CitySheet({ preference, onClose }: { preference: CityPreference; onClose: () => void }) {
+  const t = useT();
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { city, scopeCountry, topCities, setCity, setCountry } = preference;
@@ -100,11 +103,11 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
     <View className="flex-1 bg-paper" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center justify-between px-4 pb-2 pt-3">
         <Text variant="d2" accessibilityRole="header">
-          Choose your city
+          {t('mobileAccount.location.chooseCity')}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={t('common.action.close')}
           onPress={onClose}
           hitSlop={12}
           style={{ minHeight: 44, minWidth: 44 }}
@@ -116,8 +119,8 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
 
       <View className="px-4 pb-3">
         <Field
-          label="Search cities"
-          placeholder="City name"
+          label={t('mobileAccount.location.searchCities')}
+          placeholder={t('mobileAccount.location.cityName')}
           icon="search"
           value={query}
           onChangeText={setQuery}
@@ -133,7 +136,7 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
       >
         {!searching ? (
           <CityRow
-            label="All cities"
+            label={t('common.nav.allCities')}
             icon="globe-outline"
             selected={everywhere}
             onPress={() => choose(null)}
@@ -143,14 +146,14 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
         {nearby.length > 0 ? (
           <View>
             <Text variant="eyebrow" tone="muted" className="px-4 pb-1 pt-5">
-              Near you
+              {t('mobileAccount.location.nearYou')}
             </Text>
             {nearby.map((c) => (
               <CityRow
                 key={`near-${c.country}-${c.city}`}
                 label={c.city}
                 // The count is the honest reason to pick one city over another.
-                trailing={eventCount(c.eventCount)}
+                trailing={t('mobileAccount.location.eventCount', { count: c.eventCount })}
                 selected={city === c.city}
                 onPress={() => choose(c.city)}
               />
@@ -165,9 +168,15 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
             </Text>
             {!searching && code(list) ? (
               <CityRow
-                label={`All of ${/^united /i.test(country) ? 'the ' : ''}${country}`}
+                label={
+                  /^united /i.test(country)
+                    ? t('mobileAccount.location.allOfTheCountry', { country })
+                    : t('mobileAccount.location.allOfCountry', { country })
+                }
                 icon="flag-outline"
-                trailing={eventCount(list.reduce((n, c) => n + c.eventCount, 0))}
+                trailing={t('mobileAccount.location.eventCount', {
+                  count: list.reduce((n, c) => n + c.eventCount, 0),
+                })}
                 selected={city === null && scopeCountry === code(list)}
                 onPress={() => chooseCountry(code(list)!)}
               />
@@ -178,7 +187,7 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
                 <CityRow
                   key={`${country}-${c.city}`}
                   label={c.city}
-                  trailing={eventCount(c.eventCount)}
+                  trailing={t('mobileAccount.location.eventCount', { count: c.eventCount })}
                   selected={city === c.city}
                   onPress={() => choose(c.city)}
                 />
@@ -189,13 +198,13 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
         {all.isSuccess && rest.length === 0 && nearby.length === 0 ? (
           <Text variant="ui" tone="muted" className="px-4 py-6">
             {searching
-              ? `No city with events on sale matches "${debounced.trim()}".`
-              : 'No cities have events on sale yet.'}
+              ? t('mobileAccount.location.noMatch', { query: debounced.trim() })
+              : t('mobileAccount.location.noCities')}
           </Text>
         ) : null}
         {all.isError ? (
           <Text variant="ui" tone="muted" className="px-4 py-6">
-            We could not load the list of cities. Check your connection.
+            {t('mobileAccount.location.loadError')}
           </Text>
         ) : null}
       </ScrollView>
@@ -206,10 +215,6 @@ function CitySheet({ preference, onClose }: { preference: CityPreference; onClos
 /** The country code of a group of cities, when the API sent one. */
 function code(list: { countryCode?: string | null }[]): string | null {
   return list.find((c) => c.countryCode)?.countryCode?.toUpperCase() ?? null;
-}
-
-function eventCount(n: number): string {
-  return `${n} ${n === 1 ? 'event' : 'events'}`;
 }
 
 function CityRow({
@@ -258,6 +263,7 @@ function CityRow({
  */
 export function CitySuggestionBar({ preference }: { preference: CityPreference }) {
   const { suggestion, setCity, dismissSuggestion } = preference;
+  const t = useT();
   const { colors } = useTheme();
   if (!suggestion?.city) return null;
 
@@ -268,16 +274,16 @@ export function CitySuggestionBar({ preference }: { preference: CityPreference }
     >
       <Ionicons name="location-outline" size={18} color={colors.textMuted} />
       <Text variant="footnote" className="flex-1">
-        Looks like you are near {suggestion.city}.
+        {t('mobileAccount.location.nearSuggestion', { city: suggestion.city })}
       </Text>
       <Pressable accessibilityRole="button" onPress={() => setCity(suggestion.city)} hitSlop={8}>
         <Text variant="footnote" className="font-semibold" style={{ color: colors.primary }}>
-          Show it
+          {t('mobileAccount.location.showIt')}
         </Text>
       </Pressable>
       <Pressable accessibilityRole="button" onPress={dismissSuggestion} hitSlop={8}>
         <Text variant="footnote" tone="muted">
-          Not now
+          {t('mobileAccount.common.notNow')}
         </Text>
       </Pressable>
     </View>

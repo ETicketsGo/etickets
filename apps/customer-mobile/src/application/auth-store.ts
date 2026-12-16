@@ -3,6 +3,7 @@ import type { LoginInput, RegisterInput } from '@eticketsgo/validation';
 import { tokenStore, sessionUserStore } from '@/services/secure-store';
 import { authRepository, type AuthUser } from '@/data/auth-repository';
 import { clearAllTickets } from '@/services/ticket-cache';
+import { t } from '@/i18n';
 import { isUnreachable } from '@/services/errors';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -125,7 +126,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const result = await authRepository.verifyPhoneCode(phone, code, signUp);
     if (!result.accessToken || !result.refreshToken) {
       // A second-factor challenge: back-office accounts sign in on the website, which has it.
-      throw new Error('This account signs in on the ETicketsGo website.');
+      throw new Error(t('mobileAccount.errors.websiteSignIn'));
     }
     await tokenStore.set({ accessToken: result.accessToken, refreshToken: result.refreshToken });
     const user = result.user ?? (await authRepository.me());

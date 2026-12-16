@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
+import { t } from '@/i18n';
 import { apiClient } from '@/services/api-client';
 import { postParsed } from '@/services/http';
 import { bookingKeys } from '@/features/bookings/api';
@@ -88,7 +89,7 @@ export function useCreateBooking() {
       });
       const parsed = createBookingResponseSchema.safeParse(data);
       if (!parsed.success) {
-        throw new Error('The booking was created but the response was not understood.');
+        throw new Error(t('mobileBooking.checkout.bookingNotUnderstood'));
       }
       return parsed.data;
     },
@@ -191,7 +192,7 @@ export async function followPaymentAction(
   */
   if (action.razorpay) {
     if (!bookingId) {
-      return { kind: 'unsupported', reason: 'The payment could not be linked to a booking.' };
+      return { kind: 'unsupported', reason: t('mobileBooking.checkout.noLink') };
     }
     const result = await openRazorpayCheckout(action.razorpay);
     if (result.kind === 'not-paid') return { kind: 'failed', reason: result.reason };
@@ -208,7 +209,7 @@ export async function followPaymentAction(
 
   const url = action.clientActionUrl;
   if (!url) {
-    return { kind: 'unsupported', reason: 'The payment provider did not return an action.' };
+    return { kind: 'unsupported', reason: t('mobileBooking.checkout.noAction') };
   }
 
   if (url.startsWith('/')) {
@@ -231,7 +232,7 @@ export async function followPaymentAction(
     // Refusing anything that is not https is a deliberate backstop: this URL comes from
     // the network, and following an arbitrary scheme would let a compromised response
     // launch an intent or a deep link of its choosing.
-    return { kind: 'unsupported', reason: 'The payment link was not a secure web address.' };
+    return { kind: 'unsupported', reason: t('mobileBooking.checkout.notSecure') };
   }
 
   // While the browser is open, a return link for this booking is the checkout's to handle;

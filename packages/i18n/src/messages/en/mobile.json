@@ -1,0 +1,110 @@
+{
+  "tabs": {
+    "explore": "Explore events",
+    "tickets": "My tickets",
+    "account": "Account and settings",
+    "homeLabel": "Home"
+  },
+  "states": {
+    "loadingAccount": "Loading your account...",
+    "errorTitle": "Something went wrong",
+    "errorMessage": "Please try again.",
+    "offlineTitle": "You are offline",
+    "offlineMessage": "Check your connection and try again.",
+    "retry": "Retry",
+    "offlineBanner": "You are offline. Showing what is saved on this phone."
+  },
+  "boundary": {
+    "title": "The app hit a snag",
+    "message": "We've logged it. Try again."
+  },
+  "notFound": {
+    "title": "This page is not here",
+    "message": "The link may be old, or the event may have ended.",
+    "home": "Go to Home"
+  },
+  "update": {
+    "blockedTitle": "Please update the app",
+    "blockedMessage": "This version of the app is too old to keep working. Update to carry on.",
+    "update": "Update",
+    "optionalTitle": "A new version is available",
+    "optionalMessage": "Update for the latest fixes and improvements.",
+    "notNow": "Not now"
+  },
+  "gate": {
+    "signIn": "Sign in",
+    "create": "Create an account",
+    "ticketsTitle": "Your tickets live here",
+    "ticketsMessage": "Sign in to see your bookings and show your ticket at the door."
+  },
+  "header": {
+    "searchLabel": "Search events, films, venues and artists",
+    "searchHint": "Opens Explore",
+    "back": "Go back"
+  },
+  "input": {
+    "hide": "Hide {label}",
+    "show": "Show {label}"
+  },
+  "search": {
+    "title": "Explore",
+    "field": "Search",
+    "placeholder": "Events, films, venues and artists",
+    "filterLabel": "Filter by category",
+    "all": "All",
+    "unavailableTitle": "Search is unavailable",
+    "unavailableMessage": "We could not reach the server. Try again in a moment.",
+    "count": "{count, plural, one {# event} other {# events}}",
+    "emptyTitle": "No events found",
+    "emptyFiltered": "Try a different search or clear the filters.",
+    "emptyCity": "Nothing on sale in {place} yet.",
+    "emptyCountry": "Nothing on sale in {place} yet.",
+    "emptyAll": "Nothing is on sale yet. Check back soon."
+  },
+  "tickets": {
+    "title": "Your tickets",
+    "subtitle": "Saved on this phone, so they open without a signal."
+  },
+  "profile": {
+    "title": "Your account",
+    "guestTitle": "You are browsing as a guest",
+    "guestMessage": "Sign in to keep your tickets in one place, on any device.",
+    "signOutTitle": "Sign out?",
+    "signOutMessage": "You can sign back in at any time.",
+    "preferences": "Preferences",
+    "location": "Location",
+    "language": "Language",
+    "timeZone": "Time zone",
+    "notifications": "Notifications",
+    "notificationSettings": "Notification settings",
+    "notificationHint": "Choose how we reach you about bookings and shows",
+    "profileSection": "Profile",
+    "editProfile": "Edit profile",
+    "editProfileHint": "Change your name, mobile number and country",
+    "saved": "Saved",
+    "savedEvents": "Saved events",
+    "savedHint": "Events you saved",
+    "following": "Following",
+    "followingHint": "Organizers you follow",
+    "legal": "Legal",
+    "opensBrowser": "Opens in your browser",
+    "support": "Support",
+    "help": "Help and contact",
+    "helpHint": "Opens the support form",
+    "selling": "Selling",
+    "becomeOrganizer": "Become an organizer",
+    "becomeOrganizerHint": "Set up an organization so you can sell tickets",
+    "account": "Account",
+    "downloadData": "Download my data",
+    "downloadDataHint": "Opens your account on the website, where you can download your data",
+    "deleteAccount": "Delete account",
+    "deleteAccountHint": "Permanently deletes your account",
+    "build": "{env} build"
+  },
+  "language": {
+    "title": "Language",
+    "auto": "Automatic",
+    "autoHint": "Follows your phone's language",
+    "current": "Current language: {language}"
+  }
+}

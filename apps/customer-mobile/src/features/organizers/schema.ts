@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { t } from '@/i18n';
 import { ORGANIZER_ID } from '@/services/deep-links';
 import { eventSummarySchema } from '@/features/discovery/schema';
 
@@ -34,7 +35,7 @@ export function socialLinks(
   org: Pick<OrganizerProfile, 'website' | 'twitterUrl' | 'instagramUrl' | 'facebookUrl'>,
 ) {
   return [
-    { label: 'Website', href: org.website },
+    { label: t('mobileAccount.organizer.website'), href: org.website },
     { label: 'X', href: org.twitterUrl },
     { label: 'Instagram', href: org.instagramUrl },
     { label: 'Facebook', href: org.facebookUrl },
@@ -43,13 +44,12 @@ export function socialLinks(
 
 /** "Organizer since <date> - 3 live events", as the website words it. */
 export function liveEventsText(count: number | null | undefined): string {
-  const n = count ?? 0;
-  return `${n} live event${n === 1 ? '' : 's'}`;
+  return t('mobileAccount.organizer.liveEvents', { count: count ?? 0 });
 }
 
 /** "12 followers" / "1 follower" */
 export function followerCountText(count: number): string {
-  return `${count} ${count === 1 ? 'follower' : 'followers'}`;
+  return t('storefront.follow.followerCount', { count });
 }
 
 export { ORGANIZER_ID };

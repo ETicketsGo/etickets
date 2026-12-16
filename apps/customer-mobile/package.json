@@ -15,7 +15,7 @@
     "lint:mobile": "eslint .",
     "typecheck:mobile": "tsc --noEmit -p tsconfig.typecheck.json",
     "smoke:web": "expo export --platform web --clear && node scripts/web-smoke.mjs",
-    "eas-build-post-install": "cd ../.. && npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens"
+    "eas-build-post-install": "cd ../.. && npm run build -w @eticketsgo/shared-types -w @eticketsgo/validation -w @eticketsgo/design-tokens -w @eticketsgo/i18n"
   },
   "expo": {
     "install": {
@@ -28,6 +28,7 @@
     }
   },
   "jest": {
+    "setupFiles": ["<rootDir>/jest.setup.js"],
     "preset": "jest-expo",
     "moduleNameMapper": {
       "//": "react-native-css-interop is nested under nativewind rather than hoisted, because it takes react-native as a * peer and this repo deliberately keeps react-native app-local (the web apps are React 18, mobile is React 19 — hoisting react-native would force React 19 on web and break it). jest-preset resolves css-interop from the app, cannot see the nested copy, and the whole suite fails to start. Mapping it here keeps the React 18/19 split intact. Metro handles the runtime equivalent via resolver.extraNodeModules.",
@@ -45,6 +46,7 @@
   },
   "dependencies": {
     "@eticketsgo/design-tokens": "*",
+    "@eticketsgo/i18n": "*",
     "@eticketsgo/shared-types": "*",
     "@eticketsgo/validation": "*",
     "@expo-google-fonts/bricolage-grotesque": "0.4.1",

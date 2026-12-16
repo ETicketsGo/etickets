@@ -1,5 +1,7 @@
 import * as Localization from 'expo-localization';
 import { money, dateOnly, dateTime } from '@eticketsgo/shared-types';
+import { activeLocale } from '@/i18n/language-store';
+import { formatTagFor } from '@/i18n/format-tag';
 
 /**
  * Device locale, region and the formatters bound to them.
@@ -92,9 +94,9 @@ function detectTimeZone(): string {
 }
 
 /**
- * Resolved once at module load. Changing the phone's language restarts the JS bundle on
- * both platforms, so there is no live-update case to handle, and re-reading it on every
- * render would put a native bridge call in the render path of every price on screen.
+ * Resolved once at module load (re-reading it on every render would put a native bridge call
+ * in the render path of every price on screen). The APP's language, which the customer can
+ * change at once, is separate: see `@/i18n`.
  */
 export const deviceLocale = {
   region: detectRegion(),
@@ -109,6 +111,8 @@ export const REGION_CURRENCY: Record<Region, string> = { IN: 'INR', US: 'USD', C
 
 /** Format an integer minor-unit amount in the currency the API supplied. */
 export function formatMoney(minor: number | null | undefined, currency: string): string {
+  // French prints the Canadian way ("1 234,50 $", "1 499 Rs"); English is unchanged below.
+  if (activeLocale() === 'fr-CA') return money(minor, currency, 'fr-CA');
   // The CURRENCY picks the conventions, exactly as on the website (shared-types `money`):
   // a rupee price prints "Rs 1,499" with Indian grouping and no ".00" on whole rupees, a
   // dollar price "$35.00", whoever is looking. Passing the phone's locale here printed
@@ -122,11 +126,16 @@ export function formatMoney(minor: number | null | undefined, currency: string):
  * the phone's zone would tell a traveller the wrong start time.
  */
 export function formatDateTime(value: string | Date | null | undefined, timeZone?: string): string {
-  return dateTime(value, deviceLocale.tag, timeZone);
+  return dateTime(value, formatTag(), timeZone);
 }
 
 export function formatDate(value: string | Date | null | undefined, timeZone?: string): string {
-  return dateOnly(value, deviceLocale.tag, timeZone);
+  return dateOnly(value, formatTag(), timeZone);
+}
+
+/** The Intl tag for what is on screen: fr-CA in French, the phone's own tag in English. */
+export function formatTag(): string {
+  return formatTagFor(activeLocale(), deviceLocale.tag);
 }
 
 function parts(
@@ -136,10 +145,10 @@ function parts(
 ): string {
   const date = typeof value === 'string' ? new Date(value) : value;
   try {
-    return date.toLocaleString(deviceLocale.tag, { ...options, timeZone });
+    return date.toLocaleString(formatTag(), { ...options, timeZone });
   } catch {
     // An unknown zone name throws a RangeError; the device's zone beats nothing.
-    return date.toLocaleString(deviceLocale.tag, options);
+    return date.toLocaleString(formatTag(), options);
   }
 }
 
@@ -165,6 +174,10 @@ export function dateParts(
  * so a ticket reads the same in the app and on the website. In the VENUE's zone.
  */
 export function formatShortDate(value: string | Date, timeZone?: string): string {
+  // French orders and spells its own way ("sam. 14 nov."), so Intl does the whole line.
+  if (activeLocale() === 'fr-CA') {
+    return parts(value, { weekday: 'short', day: 'numeric', month: 'short' }, timeZone);
+  }
   const p = dateParts(value, timeZone);
   return `${p.weekday} ${p.day} ${p.month}`;
 }
@@ -174,6 +187,10 @@ export function formatShortDate(value: string | Date, timeZone?: string): string
  * prints it, whatever the phone's own clock setting, so a ticket reads the same on both.
  */
 export function formatShortTime(value: string | Date, timeZone?: string): string {
+  // French clocks are 24-hour ("21 h 00"): no am/pm suffix to fix up.
+  if (activeLocale() === 'fr-CA') {
+    return parts(value, { hour: 'numeric', minute: '2-digit', hour12: false }, timeZone);
+  }
   return parts(value, { hour: 'numeric', minute: '2-digit', hour12: true }, timeZone)
     .replace(/\s?([AP])\.?M\.?/i, (_m, ap: string) => ` ${ap.toLowerCase()}m`)
     .trim();

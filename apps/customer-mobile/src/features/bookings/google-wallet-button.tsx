@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { Button } from '@/ui';
 import { getParsed } from '@/services/http';
+import { useT } from '@/i18n';
 
 const providersSchema = z.object({
   providers: z.array(z.object({ provider: z.string(), status: z.string() })),
@@ -21,6 +22,7 @@ export function googleWalletConfigured(data: z.infer<typeof providersSchema> | u
  * is signed by the API; the app only opens it.
  */
 export function GoogleWalletButton({ ticketId, active }: { ticketId: string; active: boolean }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const enabled = Platform.OS === 'android' && active;
@@ -49,7 +51,7 @@ export function GoogleWalletButton({ ticketId, active }: { ticketId: string; act
 
   return (
     <Button
-      label={failed ? 'Could not save - try again' : 'Save to Google Wallet'}
+      label={failed ? t('mobileBooking.wallet.failed') : t('mobileBooking.wallet.save')}
       variant="secondary"
       icon="wallet-outline"
       loading={busy}

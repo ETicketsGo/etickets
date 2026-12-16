@@ -14,6 +14,7 @@ import { webUrl } from '@/services/legal';
 import { authRepository } from '@/data/auth-repository';
 import { PhoneSignIn } from '@/features/auth/phone-sign-in';
 import { useQuery } from '@tanstack/react-query';
+import { tk, useT } from '@/i18n';
 
 /**
  * Sign in, laid out as the storefront's sign-in card: a title, the fields, one ink button,
@@ -25,6 +26,7 @@ import { useQuery } from '@tanstack/react-query';
  * which already has the whole flow.
  */
 export default function Login() {
+  const t = useT();
   const { login } = useAuth();
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string }>();
@@ -74,7 +76,9 @@ export default function Login() {
         err instanceof AxiosError &&
         errorCode(err) !== 'MFA_REQUIRED' &&
         (err.response?.status === 401 || err.response?.status === 400);
-      setErrors({ form: refused ? 'The email or password is not right.' : loginErrorMessage(err) });
+      setErrors({
+        form: refused ? t('mobileAccount.auth.badCredentials') : loginErrorMessage(err),
+      });
     } finally {
       setSubmitting(false);
     }
@@ -86,7 +90,7 @@ export default function Login() {
       <View className="flex-row items-center justify-between px-3 py-1.5">
         <IconButton
           icon="close"
-          accessibilityLabel="Close"
+          accessibilityLabel={t('common.action.close')}
           tone="outlined"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))}
         />
@@ -106,10 +110,10 @@ export default function Login() {
           <Card className="gap-5 p-6">
             <View className="gap-1">
               <Text variant="d1" accessibilityRole="header">
-                Sign in
+                {t('common.action.signIn')}
               </Text>
               <Text variant="ui" tone="secondary">
-                Your tickets are in your account, on any device.
+                {t('mobileAccount.auth.loginLead')}
               </Text>
             </View>
             {notice ? (
@@ -124,8 +128,8 @@ export default function Login() {
             >
               {(
                 [
-                  ['phone', 'Mobile'],
-                  ['email', 'Email'],
+                  ['phone', tk('storefront.auth.phoneTab')],
+                  ['email', tk('storefront.auth.emailTab')],
                 ] as const
               ).map(([key, label]) => (
                 <Pressable
@@ -147,7 +151,7 @@ export default function Login() {
                     tone={tab === key ? 'onAccent' : 'primary'}
                     className="font-semibold"
                   >
-                    {label}
+                    {t(label)}
                   </Text>
                 </Pressable>
               ))}
@@ -158,7 +162,7 @@ export default function Login() {
             ) : (
               <>
                 <Field
-                  label="Email"
+                  label={t('storefront.auth.email')}
                   value={email}
                   onChangeText={setEmail}
                   error={errors.email}
@@ -170,7 +174,7 @@ export default function Login() {
                   textContentType="emailAddress"
                 />
                 <Field
-                  label="Password"
+                  label={t('storefront.auth.password')}
                   value={password}
                   onChangeText={setPassword}
                   error={errors.password}
@@ -196,7 +200,7 @@ export default function Login() {
                 ) : null}
 
                 <Button
-                  label="Sign in"
+                  label={t('common.action.signIn')}
                   size="lg"
                   loading={submitting}
                   onPress={() => void onSubmit()}
@@ -212,7 +216,7 @@ export default function Login() {
                   hitSlop={8}
                 >
                   <Text variant="ui" className="font-semibold">
-                    Forgot your password?
+                    {t('storefront.auth.forgotPassword')}
                   </Text>
                 </Pressable>
               </>
@@ -222,7 +226,7 @@ export default function Login() {
 
             <View className="flex-row flex-wrap items-center gap-1">
               <Text variant="ui" tone="muted">
-                No account?
+                {t('storefront.auth.noAccount')}
               </Text>
               <Pressable
                 accessibilityRole="link"
@@ -233,7 +237,7 @@ export default function Login() {
                 className="border-b border-gold pb-0.5 active:opacity-60"
               >
                 <Text variant="ui" className="font-semibold">
-                  Create one
+                  {t('storefront.auth.createOne')}
                 </Text>
               </Pressable>
             </View>

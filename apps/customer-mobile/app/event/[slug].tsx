@@ -8,6 +8,7 @@ import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
 import { EmptyState, ErrorState, OfflineBanner, Skeleton } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
+import { activeLocale, useLocale, useT } from '@/i18n';
 import { palette } from '@/theme';
 import { Button, Card, Eyebrow, GoldRule, IconButton, Separator, Text, haptics } from '@/ui';
 import {
@@ -16,18 +17,19 @@ import {
   formatMoney,
   formatShortDate,
   formatShortTime,
+  formatTag,
   dateParts,
 } from '@/services/locale';
 import { webUrl } from '@/services/legal';
 import { isEventUnavailable } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
 import {
-  ALL_IN_NOTE_EXTRAS,
   addOnCount,
   addOnLines,
   addOnMax,
   addOnPriceText,
   addOnSubtotalMinor,
+  allInNoteExtrasText,
   useAddOns,
   type PublicAddOn,
 } from '@/features/events/add-ons';
@@ -44,7 +46,7 @@ import {
 } from '@/features/events/bundles';
 import { useQuote } from '@/features/checkout/api';
 import { SaveEventButton } from '@/features/saved/save-button';
-import { STARTED_NO_REFUND, onNowText } from '@/features/events/sales-window';
+import { startedNoRefundText, onNowText } from '@/features/events/sales-window';
 import { QuantityStepper } from '@/features/events/quantity-stepper';
 import { EventPicture } from '@/features/events/event-picture';
 import { ContentLabelPill } from '@/features/events/content-label';
@@ -57,21 +59,21 @@ import {
 } from '@/features/events/schema';
 import { requiresSeatSelection, splitSeatedTicketTypes } from '@/features/events/seating';
 import {
-  ALL_IN_NOTE,
-  PRICE_AT_CHECKOUT,
+  allInNoteText,
+  priceAtCheckoutText,
   fromTicketMinor,
   isAllIn,
   bookingBarTotal,
   preQuoteTotalMinor,
   ticketPrice,
 } from '@/features/pricing/price-display';
-import { eventPlace, isOnlineOnly, ONLINE } from '@/features/events/event-place';
+import { eventPlace, isOnlineOnly } from '@/features/events/event-place';
 import {
-  ENDED_BROWSE,
-  ENDED_TITLE,
-  NOT_ON_SALE_YET,
+  endedBrowseText,
   endedMessage,
+  endedTitleText,
   isEventEnded,
+  notOnSaleYetText,
 } from '@/features/events/event-status';
 
 /**
@@ -84,6 +86,7 @@ import {
  * the face subtotal elsewhere), labelled as such.
  */
 export default function EventDetailScreen() {
+  const t = useT();
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const router = useRouter();
   const online = useOnline();
@@ -113,12 +116,12 @@ export default function EventDetailScreen() {
     !!session &&
     !session.seatBased &&
     session.ticketTypes.length > 0 &&
-    session.ticketTypes.every((t) => t.available <= 0);
+    session.ticketTypes.every((tt) => tt.available <= 0);
 
   const selected = useMemo(
     () =>
       (session?.ticketTypes ?? [])
-        .map((t) => ({ type: t, qty: quantities[t.id] ?? 0 }))
+        .map((tt) => ({ type: tt, qty: quantities[tt.id] ?? 0 }))
         .filter((r) => r.qty > 0),
     [session, quantities],
   );
@@ -232,13 +235,15 @@ export default function EventDetailScreen() {
         {gone ? (
           <EmptyState
             icon="calendar-outline"
-            title="This event is not available"
-            message="It may have ended or been removed."
+            title={t('mobileEvents.event.unavailableTitle')}
+            message={t('mobileEvents.event.unavailableMessage')}
           />
         ) : (
           <ErrorState
-            title="We could not load this event"
-            message={online ? 'Please try again.' : 'You are offline. Reconnect and try again.'}
+            title={t('mobileEvents.event.loadErrorTitle')}
+            message={
+              online ? t('mobileEvents.common.tryAgain') : t('mobileEvents.common.offlineTryAgain')
+            }
             onRetry={() => void refetch()}
           />
         )}
@@ -278,7 +283,7 @@ export default function EventDetailScreen() {
             <SaveEventButton eventId={event.id} />
             <IconButton
               icon="share-outline"
-              accessibilityLabel="Share this event"
+              accessibilityLabel={t('mobileEvents.event.share')}
               tone="outlined"
               size={20}
               onPress={() => void shareEvent(event)}
@@ -304,7 +309,7 @@ export default function EventDetailScreen() {
         {event.description ? (
           <View className="gap-3 px-4 pt-8">
             <Text variant="d2" accessibilityRole="header">
-              About this event
+              {t('storefront.event.about')}
             </Text>
             <Text variant="body" tone="secondary">
               {event.description}
@@ -314,7 +319,7 @@ export default function EventDetailScreen() {
 
         {event.artists && event.artists.length > 0 ? (
           <View className="gap-2 px-4 pt-8">
-            <Eyebrow>Line-up</Eyebrow>
+            <Eyebrow>{t('mobileEvents.event.lineUp')}</Eyebrow>
             <Text variant="body">{event.artists.map((a) => a.name).join(', ')}</Text>
           </View>
         ) : null}
@@ -324,23 +329,23 @@ export default function EventDetailScreen() {
           {isOnlineOnly(event) ? (
             // An online event's venue is a placeholder for the stream: no address, no map.
             <View className="gap-1.5">
-              <Eyebrow>Where</Eyebrow>
-              <Text variant="card">{ONLINE}</Text>
+              <Eyebrow>{t('mobileEvents.event.where')}</Eyebrow>
+              <Text variant="card">{t('common.online')}</Text>
             </View>
           ) : (
             <View className="gap-1.5">
-              <Eyebrow>Venue</Eyebrow>
+              <Eyebrow>{t('storefront.event.venueHeading')}</Eyebrow>
               <Text variant="card">{event.venue.name}</Text>
               <Text variant="ui" tone="secondary">
                 {venueLine(event)}
               </Text>
               {event.attendanceMode === 'HYBRID' ? (
                 <Text variant="ui" tone="secondary">
-                  You can also join online.
+                  {t('mobileEvents.event.joinOnlineToo')}
                 </Text>
               ) : null}
               <Button
-                label="Get directions"
+                label={t('storefront.event.getDirections')}
                 variant="secondary"
                 icon="navigate-outline"
                 fullWidth={false}
@@ -351,10 +356,12 @@ export default function EventDetailScreen() {
           )}
           <Separator />
           <View className="gap-1.5">
-            <Eyebrow>Organizer</Eyebrow>
+            <Eyebrow>{t('storefront.event.organizerHeading')}</Eyebrow>
             <Pressable
               accessibilityRole="link"
-              accessibilityLabel={`${event.organizer.name}, organizer. Opens their page`}
+              accessibilityLabel={t('mobileEvents.event.organizerLink', {
+                name: event.organizer.name,
+              })}
               onPress={() => {
                 haptics.tap();
                 router.push({ pathname: '/organizer/[id]', params: { id: event.organizer.id } });
@@ -370,7 +377,7 @@ export default function EventDetailScreen() {
                   name="checkmark-circle"
                   size={17}
                   color={palette.positive}
-                  accessibilityLabel="Verified organizer"
+                  accessibilityLabel={t('storefront.event.organizerVerified')}
                 />
               ) : null}
             </Pressable>
@@ -386,7 +393,7 @@ export default function EventDetailScreen() {
             <>
               <Separator />
               <View className="gap-1.5">
-                <Eyebrow>Refunds</Eyebrow>
+                <Eyebrow>{t('mobileEvents.event.refunds')}</Eyebrow>
                 <Text variant="ui" tone="secondary">
                   {event.refundPolicy}
                 </Text>
@@ -397,7 +404,7 @@ export default function EventDetailScreen() {
             <>
               <Separator />
               <View className="gap-1.5">
-                <Eyebrow>Terms</Eyebrow>
+                <Eyebrow>{t('common.footer.links.terms')}</Eyebrow>
                 <Text variant="ui" tone="secondary">
                   {event.termsAndConditions}
                 </Text>
@@ -410,13 +417,13 @@ export default function EventDetailScreen() {
           <View className="px-4 pt-10">
             <Card className="items-center gap-3 p-5">
               <Text variant="d3" accessibilityRole="header" className="text-center">
-                {ENDED_TITLE}
+                {endedTitleText()}
               </Text>
               <Text variant="ui" tone="secondary" className="text-center">
                 {endedMessage(event.endedAt, (v) => formatDate(v, tz))}
               </Text>
               <Button
-                label={ENDED_BROWSE}
+                label={endedBrowseText()}
                 size="lg"
                 className="mt-2"
                 onPress={() => router.push('/(tabs)')}
@@ -427,9 +434,11 @@ export default function EventDetailScreen() {
           <View className="px-4 pt-10" onLayout={(e) => setPanelY(e.nativeEvent.layout.y)}>
             <Card className="gap-5 p-5">
               <View className="items-center gap-1.5">
-                <Eyebrow>Reservation</Eyebrow>
+                <Eyebrow>{t('storefront.event.reservation')}</Eyebrow>
                 <Text variant="d3" accessibilityRole="header" className="text-center">
-                  {reservedSeating && hasSeatMap ? 'Choose your seats' : 'Choose your tickets'}
+                  {reservedSeating && hasSeatMap
+                    ? t('storefront.event.seatedHeading')
+                    : t('storefront.event.chooseTickets')}
                 </Text>
                 {session ? (
                   <Text variant="meta" tone="secondary" className="text-center">
@@ -446,24 +455,23 @@ export default function EventDetailScreen() {
                 <View accessibilityRole="summary" className="gap-1 rounded-control bg-sunken p-3">
                   <Text variant="uiStrong">{sessionOnNow}</Text>
                   <Text variant="meta" tone="secondary">
-                    {STARTED_NO_REFUND}
+                    {startedNoRefundText()}
                   </Text>
                 </View>
               ) : null}
 
               {paidNotOnSale ? (
                 <View accessibilityRole="summary" className="gap-1 rounded-control bg-sunken p-3">
-                  <Text variant="uiStrong">Paid tickets are not on sale yet</Text>
+                  <Text variant="uiStrong">{t('storefront.event.paidNotOnSaleTitle')}</Text>
                   <Text variant="meta" tone="secondary">
-                    The organizer is finishing payment setup. Check back soon. Free tickets, if any,
-                    can still be booked.
+                    {t('storefront.event.paidNotOnSaleHint')}
                   </Text>
                 </View>
               ) : null}
 
               {event.sessions.length === 0 ? (
                 <Text variant="ui" tone="secondary" className="text-center">
-                  {NOT_ON_SALE_YET}
+                  {notOnSaleYetText()}
                 </Text>
               ) : (
                 <>
@@ -496,17 +504,17 @@ export default function EventDetailScreen() {
                     seat ids for a seated session, so seats are picked on the seat map.
                   */
                     <View className="gap-3">
-                      {seated.seats.map((t, i) => (
-                        <View key={t.id}>
+                      {seated.seats.map((tt, i) => (
+                        <View key={tt.id}>
                           {i > 0 ? <Separator /> : null}
                           <View className="flex-row items-center justify-between py-2">
-                            <Text variant="card">{t.name}</Text>
+                            <Text variant="card">{tt.name}</Text>
                             {allIn ? (
-                              <TicketPriceText ticketType={t} mode={priceMode} />
+                              <TicketPriceText ticketType={tt} mode={priceMode} />
                             ) : (
                               // India and every itemised market: exactly as before #785.
                               <Text variant="body" className="font-semibold" tabular>
-                                {formatMoney(t.priceMinor, t.currency)}
+                                {formatMoney(tt.priceMinor, tt.currency)}
                               </Text>
                             )}
                           </View>
@@ -514,17 +522,17 @@ export default function EventDetailScreen() {
                       ))}
                       {allIn ? (
                         <Text variant="meta" tone="muted">
-                          {ALL_IN_NOTE}
+                          {allInNoteText()}
                         </Text>
                       ) : null}
                       {seated.seats.length > 0 ? (
                         <>
                           <Text variant="meta" tone="muted">
-                            This show has assigned seating. Pick your seats on the seat map.
+                            {t('storefront.event.seatedLead')}
                           </Text>
                           {/* As on the website: the map link sits beside any standing zones. */}
                           <Button
-                            label="Choose seats"
+                            label={t('storefront.event.chooseSeats')}
                             variant={seated.zones.length > 0 ? 'secondary' : 'primary'}
                             disabled={paidNotOnSale}
                             onPress={goToSeats}
@@ -533,15 +541,15 @@ export default function EventDetailScreen() {
                       ) : null}
                       {seated.zones.length > 0 ? (
                         <View>
-                          {seated.zones.map((t, i) => (
-                            <View key={t.id}>
+                          {seated.zones.map((tt, i) => (
+                            <View key={tt.id}>
                               {i > 0 || seated.seats.length > 0 ? <Separator /> : null}
                               <TicketTypeRow
-                                ticketType={t}
+                                ticketType={tt}
                                 timeZone={tz}
                                 mode={priceMode}
-                                quantity={quantities[t.id] ?? 0}
-                                onChange={(q) => setQuantities((cur) => ({ ...cur, [t.id]: q }))}
+                                quantity={quantities[tt.id] ?? 0}
+                                onChange={(q) => setQuantities((cur) => ({ ...cur, [tt.id]: q }))}
                               />
                             </View>
                           ))}
@@ -550,26 +558,28 @@ export default function EventDetailScreen() {
                     </View>
                   ) : (
                     <View>
-                      {(session?.ticketTypes ?? []).map((t, i) => (
-                        <View key={t.id}>
+                      {(session?.ticketTypes ?? []).map((tt, i) => (
+                        <View key={tt.id}>
                           {i > 0 ? <Separator /> : null}
                           <TicketTypeRow
-                            ticketType={t}
+                            ticketType={tt}
                             timeZone={tz}
                             mode={priceMode}
-                            quantity={quantities[t.id] ?? 0}
-                            onChange={(q) => setQuantities((cur) => ({ ...cur, [t.id]: q }))}
+                            quantity={quantities[tt.id] ?? 0}
+                            onChange={(q) => setQuantities((cur) => ({ ...cur, [tt.id]: q }))}
                           />
                         </View>
                       ))}
                       {allIn ? (
                         <Text variant="meta" tone="muted" className="pb-2">
-                          {addOns.length + bundles.length > 0 ? ALL_IN_NOTE_EXTRAS : ALL_IN_NOTE}
+                          {addOns.length + bundles.length > 0
+                            ? allInNoteExtrasText()
+                            : allInNoteText()}
                         </Text>
                       ) : null}
                       {addOns.length > 0 ? (
                         <View className="gap-1 pt-4">
-                          <Eyebrow>Enhance your experience</Eyebrow>
+                          <Eyebrow>{t('storefront.event.enhance')}</Eyebrow>
                           {addOns.map((a, i) => (
                             <View key={a.id}>
                               {i > 0 ? <Separator /> : null}
@@ -585,7 +595,7 @@ export default function EventDetailScreen() {
                       ) : null}
                       {bundles.length > 0 && !dateSoldOut ? (
                         <View className="gap-1 pt-4">
-                          <Eyebrow>Bundles & deals</Eyebrow>
+                          <Eyebrow>{t('storefront.event.bundlesHeading')}</Eyebrow>
                           {bundles.map((b, i) => (
                             <View key={b.id}>
                               {i > 0 ? <Separator /> : null}
@@ -615,16 +625,16 @@ export default function EventDetailScreen() {
               {totalQty > 0 ? (
                 <>
                   <Text variant="meta" tone="muted">
-                    {ticketQty > 0 ? `${ticketQty} ${ticketQty === 1 ? 'ticket' : 'tickets'}` : ''}
-                    {ticketQty > 0 && addOnUnits > 0 ? ', ' : ''}
-                    {addOnUnits > 0
-                      ? `${addOnUnits} ${addOnUnits === 1 ? 'add-on' : 'add-ons'}`
-                      : ''}
-                    {(ticketQty > 0 || addOnUnits > 0) && bundleUnits > 0 ? ', ' : ''}
-                    {bundleUnits > 0
-                      ? `${bundleUnits} ${bundleUnits === 1 ? 'bundle' : 'bundles'}`
-                      : ''}
-                    {`, ${bar.note}`}
+                    {[
+                      ticketQty > 0 ? t('mobileEvents.cart.tickets', { count: ticketQty }) : null,
+                      addOnUnits > 0 ? t('mobileEvents.cart.addOns', { count: addOnUnits }) : null,
+                      bundleUnits > 0
+                        ? t('mobileEvents.cart.bundles', { count: bundleUnits })
+                        : null,
+                      bar.note,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
                   </Text>
                   <Text variant="figureSm">
                     {displayTotalMinor == null ? '-' : formatMoney(displayTotalMinor, currency)}
@@ -632,26 +642,26 @@ export default function EventDetailScreen() {
                 </>
               ) : fromMinor != null ? (
                 <Text variant="ui" tone="muted">
-                  {fromMinor === 0 ? '' : 'From '}
+                  {fromMinor === 0 ? '' : t('mobileEvents.price.fromPrefix')}
                   <Text variant="figureSm">
-                    {fromMinor === 0 ? 'Free' : formatMoney(fromMinor, currency)}
+                    {fromMinor === 0 ? t('common.state.free') : formatMoney(fromMinor, currency)}
                   </Text>
-                  {allIn && fromMinor !== 0 ? ' incl. fees' : ''}
+                  {allIn && fromMinor !== 0 ? t('mobileEvents.price.inclFeesSuffix') : ''}
                 </Text>
               ) : allIn && hasTicketOnSale(session?.ticketTypes) ? (
                 // On sale, but no honest all-in figure for the cheapest ticket: no number (#785).
                 <Text variant="ui" tone="muted">
-                  {PRICE_AT_CHECKOUT}
+                  {priceAtCheckoutText()}
                 </Text>
               ) : (
                 <Text variant="ui" tone="muted">
-                  Not on sale yet
+                  {t('mobileEvents.event.notOnSaleBar')}
                 </Text>
               )}
             </View>
             {reservedSeating && totalQty === 0 && hasSeatMap ? (
               <Button
-                label="Choose seats"
+                label={t('storefront.event.chooseSeats')}
                 size="lg"
                 fullWidth={false}
                 disabled={paidNotOnSale}
@@ -659,7 +669,7 @@ export default function EventDetailScreen() {
               />
             ) : totalQty > 0 ? (
               <Button
-                label="Continue"
+                label={t('mobileEvents.event.continue')}
                 size="lg"
                 fullWidth={false}
                 disabled={blockedByPayments}
@@ -667,7 +677,7 @@ export default function EventDetailScreen() {
               />
             ) : (
               <Button
-                label="Choose tickets"
+                label={t('mobileEvents.event.chooseTicketsButton')}
                 size="lg"
                 fullWidth={false}
                 // Any ticket on sale, priced or not: a withheld US price must not block booking.
@@ -693,10 +703,11 @@ function TitleBlock({
   fromMinor: number | null;
   currency: string;
 }) {
+  const t = useT();
   const tz = event.timeZone ?? undefined;
   const eyebrow = [
     event.category,
-    isOnlineOnly(event) ? ONLINE : event.venue.city,
+    isOnlineOnly(event) ? t('common.online') : event.venue.city,
     session ? longDate(session.startsAt, tz) : null,
   ]
     .filter(Boolean)
@@ -713,11 +724,13 @@ function TitleBlock({
       <GoldRule className="mt-1" />
       {fromMinor != null ? (
         <Text variant="ui" tone="muted" className="mt-1">
-          {fromMinor === 0 ? '' : 'From '}
+          {fromMinor === 0 ? '' : t('mobileEvents.price.fromPrefix')}
           <Text variant="figureSm">
-            {fromMinor === 0 ? 'Free' : formatMoney(fromMinor, currency)}
+            {fromMinor === 0 ? t('common.state.free') : formatMoney(fromMinor, currency)}
           </Text>
-          {isAllIn(event.priceDisplayMode) && fromMinor !== 0 ? ' incl. fees' : ''}
+          {isAllIn(event.priceDisplayMode) && fromMinor !== 0
+            ? t('mobileEvents.price.inclFeesSuffix')
+            : ''}
         </Text>
       ) : null}
     </View>
@@ -740,8 +753,9 @@ function venueLine(event: EventDetail): string {
 /** "Friday 30 October", in the venue's zone, for the eyebrow. */
 function longDate(iso: string, timeZone?: string): string {
   try {
+    // English keeps the website's "Friday 30 October" order; French uses its own (fr-CA).
     return new Date(iso)
-      .toLocaleDateString('en-GB', {
+      .toLocaleDateString(activeLocale() === 'fr-CA' ? formatTag() : 'en-GB', {
         weekday: 'long',
         day: 'numeric',
         month: 'long',
@@ -755,6 +769,7 @@ function longDate(iso: string, timeZone?: string): string {
 
 /** The storefront's facts grid: two columns, hairlines between, a heavier rule on top. */
 function FactsGrid({ event, session }: { event: EventDetail; session: EventSession }) {
+  const t = useT();
   const tz = event.timeZone ?? undefined;
   const minutes = Math.round(
     (new Date(session.endsAt).getTime() - new Date(session.startsAt).getTime()) / 60_000,
@@ -762,17 +777,29 @@ function FactsGrid({ event, session }: { event: EventDetail; session: EventSessi
   const duration =
     minutes > 0
       ? minutes < 60
-        ? `${minutes} min`
-        : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`
+        ? t('showtimes.card.runtime', { minutes })
+        : minutes % 60
+          ? t('showtimes.movie.hoursMinutes', {
+              hours: Math.floor(minutes / 60),
+              minutes: minutes % 60,
+            })
+          : t('showtimes.movie.hoursOnly', { hours: Math.floor(minutes / 60) })
       : null;
   const cells: { label: string; value: string }[] = [
-    { label: 'Date', value: longDate(session.startsAt, tz) },
-    { label: 'Time', value: formatShortTime(session.startsAt, tz) },
+    { label: t('storefront.event.dateLabel'), value: longDate(session.startsAt, tz) },
+    { label: t('storefront.event.timeLabel'), value: formatShortTime(session.startsAt, tz) },
     isOnlineOnly(event)
-      ? { label: 'Where', value: ONLINE }
-      : { label: 'Venue', value: event.venue.name },
-    ...(duration ? [{ label: 'Duration', value: duration }] : []),
-    ...(event.ageLimit ? [{ label: 'Audience', value: `Age ${event.ageLimit}+` }] : []),
+      ? { label: t('mobileEvents.event.where'), value: t('common.online') }
+      : { label: t('storefront.event.venueHeading'), value: event.venue.name },
+    ...(duration ? [{ label: t('storefront.event.durationLabel'), value: duration }] : []),
+    ...(event.ageLimit
+      ? [
+          {
+            label: t('storefront.event.ageLabel'),
+            value: t('mobileEvents.event.age', { age: event.ageLimit }),
+          },
+        ]
+      : []),
   ];
   const rows: (typeof cells)[] = [];
   for (let i = 0; i < cells.length; i += 2) rows.push(cells.slice(i, i + 2));
@@ -795,7 +822,7 @@ function FactsGrid({ event, session }: { event: EventDetail; session: EventSessi
       ))}
       {tz ? (
         <Text variant="meta" tone="muted" className="border-t border-border pt-3">
-          Times are at the venue, in its time zone.
+          {t('storefront.event.venueTimeNote')}
         </Text>
       ) : null}
     </View>
@@ -855,17 +882,20 @@ function TicketTypeRow({
   quantity: number;
   onChange: (q: number) => void;
 }) {
+  const t = useT();
   const onSale = isOnSale(ticketType);
   const soldOut = onSale && ticketType.available <= 0;
   // Whichever runs out first: what is left, or what one order may contain.
   const max = Math.min(ticketType.maxPerOrder, ticketType.available);
   const note = !onSale
     ? ticketType.salesStartAt
-      ? `Sales start ${formatEventWhen(ticketType.salesStartAt, timeZone)}`
-      : 'Sales closed'
+      ? t('mobileEvents.event.salesStart', {
+          when: formatEventWhen(ticketType.salesStartAt, timeZone),
+        })
+      : t('storefront.event.salesClosed')
     : soldOut
-      ? 'Sold out'
-      : `${ticketType.available} left`;
+      ? t('common.state.soldOut')
+      : t('storefront.event.left', { count: ticketType.available });
 
   return (
     <View className="flex-row items-center gap-3 py-4">
@@ -889,7 +919,7 @@ function TicketTypeRow({
           value={quantity}
           onChange={onChange}
           max={max}
-          label={`${ticketType.name} tickets`}
+          label={t('mobileEvents.event.ticketsLabel', { name: ticketType.name })}
         />
       ) : null}
     </View>
@@ -907,6 +937,7 @@ function AddOnRow({
   quantity: number;
   onChange: (q: number) => void;
 }) {
+  const t = useT();
   const max = addOnMax(addOn);
   return (
     <View className="flex-row items-center gap-3 py-4">
@@ -930,7 +961,7 @@ function AddOnRow({
         ) : null}
         {addOn.soldOut ? (
           <Text variant="eyebrow" tone="muted">
-            Sold out
+            {t('common.state.soldOut')}
           </Text>
         ) : null}
       </View>
@@ -952,6 +983,7 @@ function BundleRow({
   quantity: number;
   onChange: (q: number) => void;
 }) {
+  useLocale(); // the helpers below read the language in use
   const max = bundleMax(bundle);
   const format = (m: number) => formatMoney(m, bundle.currency);
   const save = bundleSaveText(bundle, mode, format);
@@ -995,13 +1027,14 @@ function BundleRow({
 }
 
 function EventSkeleton() {
+  const t = useT();
   return (
     <Screen padded={false} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
       <TopBar />
       <View
         accessibilityRole="progressbar"
-        accessibilityLabel="Loading event"
+        accessibilityLabel={t('mobileEvents.event.loading')}
         className="items-center gap-3 px-6 pt-4"
       >
         <Skeleton className="h-3 w-56" />
@@ -1036,18 +1069,19 @@ async function openDirections(event: EventDetail) {
  * or "Price shown at checkout" when the API sent none; free is "Free". Otherwise the face price.
  */
 function TicketPriceText({ ticketType, mode }: { ticketType: TicketType; mode?: string | null }) {
+  const t = useT();
   const p = ticketPrice(ticketType, mode);
   if (p.kind === 'free') {
     return (
       <Text variant="body" className="font-semibold" tabular>
-        Free
+        {t('common.state.free')}
       </Text>
     );
   }
   if (p.kind === 'at-checkout') {
     return (
       <Text variant="meta" tone="muted">
-        {PRICE_AT_CHECKOUT}
+        {priceAtCheckoutText()}
       </Text>
     );
   }
@@ -1059,7 +1093,10 @@ function TicketPriceText({ ticketType, mode }: { ticketType: TicketType; mode?: 
       </Text>
       {p.ticketMinor != null && p.feesMinor != null ? (
         <Text variant="meta" tone="muted" tabular className="text-right">
-          {formatMoney(p.ticketMinor, cur)} ticket + {formatMoney(p.feesMinor, cur)} fees
+          {t('storefront.event.allInBreakdown', {
+            price: formatMoney(p.ticketMinor, cur),
+            fees: formatMoney(p.feesMinor, cur),
+          })}
         </Text>
       ) : null}
     </View>

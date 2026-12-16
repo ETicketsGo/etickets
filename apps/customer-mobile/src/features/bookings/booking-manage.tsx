@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { Badge, Button, Card, Eyebrow, Field, Sheet, Text } from '@/ui';
 import { useNow } from '@/hooks/use-now';
+import { useT } from '@/i18n';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { messageForError } from '@/services/errors';
 import type { BookingDetail } from './schema';
@@ -22,6 +23,7 @@ import {
 export const FREE_CANCEL_REASON = 'Free tickets cancelled by the buyer';
 
 export function BookingManage({ booking }: { booking: BookingDetail }) {
+  const t = useT();
   const now = useNow(60_000);
   const status = booking.status.toUpperCase();
   /*
@@ -45,7 +47,7 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
       refundsEnabled: booking.event.refundsEnabled,
       refundCutoffHours: booking.event.refundCutoffHours,
       hasActiveTicket: booking.tickets.some(
-        (t) => !t.status || t.status.toUpperCase() === 'ACTIVE',
+        (ticket) => !ticket.status || ticket.status.toUpperCase() === 'ACTIVE',
       ),
     },
     now,
@@ -57,27 +59,27 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
   if (status === 'PENDING_PAYMENT') {
     return (
       <Card className="gap-3 p-5">
-        <Eyebrow>Not going ahead?</Eyebrow>
+        <Eyebrow>{t('mobileBooking.manage.notGoing')}</Eyebrow>
         <Text variant="ui" tone="secondary">
-          Release these tickets so someone else can have them. If a payment for this booking still
-          goes through, we confirm your tickets if they are still available, or refund it in full.
+          {t('mobileBooking.manage.releaseBody')}
         </Text>
         <Button
-          label="Release my tickets"
+          label={t('mobileBooking.manage.release')}
           variant="secondary"
           loading={cancel.isPending}
           onPress={() =>
             Alert.alert(
-              'Release these tickets?',
-              'Your hold ends now and the tickets go back on sale.',
+              t('mobileBooking.manage.releaseTitle'),
+              t('mobileBooking.manage.releaseConfirm'),
               [
-                { text: 'Keep them', style: 'cancel' },
+                { text: t('mobileBooking.manage.keep'), style: 'cancel' },
                 {
-                  text: 'Release',
+                  text: t('mobileBooking.manage.releaseAction'),
                   style: 'destructive',
                   onPress: () =>
                     cancel.mutate(undefined, {
-                      onError: (err) => Alert.alert('Could not release', messageForError(err)),
+                      onError: (err) =>
+                        Alert.alert(t('mobileBooking.manage.releaseFailed'), messageForError(err)),
                     }),
                 },
               ],
@@ -92,7 +94,7 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
 
   return (
     <Card className="gap-4 p-5">
-      <Eyebrow>Cancel or refund</Eyebrow>
+      <Eyebrow>{t('mobileBooking.manage.title')}</Eyebrow>
 
       {(refunds.data ?? []).map((r) => {
         const s = refundStatusLabel(r.status);
@@ -102,12 +104,12 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
               <Text variant="uiStrong">
                 {r.amountMinor != null
                   ? formatMoney(r.amountMinor, r.currency ?? booking.currency)
-                  : 'Refund'}
+                  : t('mobileBooking.manage.refundFallback')}
               </Text>
               <Badge label={s.label} tone={s.tone} />
             </View>
             <Text variant="meta" tone="muted">
-              Asked {formatEventWhen(r.createdAt, tz)}
+              {t('mobileBooking.manage.asked', { when: formatEventWhen(r.createdAt, tz) })}
             </Text>
           </View>
         );
@@ -117,32 +119,39 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
         free ? (
           <>
             <Text variant="ui" tone="secondary">
-              This booking was free, so there is nothing to refund. You can cancel until{' '}
-              {formatEventWhen(refundWin.closesAt, tz)}. Cancelling releases your tickets for
-              someone else and cannot be undone.
+              {t('mobileBooking.manage.freeBody', {
+                when: formatEventWhen(refundWin.closesAt, tz),
+              })}
             </Text>
-            <Button label="Cancel tickets" variant="secondary" onPress={() => setAsking(true)} />
+            <Button
+              label={t('mobileBooking.manage.cancelTickets')}
+              variant="secondary"
+              onPress={() => setAsking(true)}
+            />
           </>
         ) : (
           <>
             <Text variant="ui" tone="secondary">
-              You can ask for a refund until {formatEventWhen(refundWin.closesAt, tz)}. The
-              organizer approves it, and the money goes back the way you paid. Fees are not
-              refunded. If the organizer cancels the event, you get everything back.
+              {t('mobileBooking.manage.refundBody', {
+                when: formatEventWhen(refundWin.closesAt, tz),
+              })}
             </Text>
-            <Button label="Ask for a refund" variant="secondary" onPress={() => setAsking(true)} />
+            <Button
+              label={t('mobileBooking.manage.askRefund')}
+              variant="secondary"
+              onPress={() => setAsking(true)}
+            />
           </>
         )
       ) : null}
       {refundWin.kind === 'closed' ? (
         <Text variant="ui" tone="secondary">
-          Refunds for this event closed on {formatEventWhen(refundWin.closedAt, tz)}.
+          {t('mobileBooking.manage.closed', { when: formatEventWhen(refundWin.closedAt, tz) })}
         </Text>
       ) : null}
       {refundWin.kind === 'not-offered' ? (
         <Text variant="ui" tone="secondary">
-          This event does not offer refunds. If the event is cancelled, you are refunded
-          automatically.
+          {t('mobileBooking.manage.notOffered')}
         </Text>
       ) : null}
       {booking.event.refundPolicy ? (
@@ -154,30 +163,30 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
       <Sheet
         visible={asking}
         onClose={() => setAsking(false)}
-        title={free ? 'Cancel tickets' : 'Ask for a refund'}
+        title={free ? t('mobileBooking.manage.cancelTickets') : t('mobileBooking.manage.askRefund')}
       >
         <View className="gap-4">
           <Field
-            label={free ? 'Why are you cancelling? (optional)' : 'Why do you want a refund?'}
+            label={free ? t('mobileBooking.manage.whyCancel') : t('mobileBooking.manage.whyRefund')}
             value={reason}
-            onChangeText={(t) => {
-              setReason(t);
+            onChangeText={(text) => {
+              setReason(text);
               setError(null);
             }}
             multiline
             minHeight={100}
             error={error ?? undefined}
-            hint="The organizer reads this. A few words is enough."
+            hint={t('mobileBooking.manage.reasonHint')}
           />
           <Button
-            label={free ? 'Cancel tickets' : 'Send request'}
+            label={free ? t('mobileBooking.manage.cancelTickets') : t('mobileBooking.manage.send')}
             variant={free ? 'danger' : undefined}
             size="lg"
             loading={request.isPending}
             onPress={() => {
               const given = reason.trim().length >= 3;
               if (!given && !free) {
-                setError('Tell the organizer why in a few words.');
+                setError(t('mobileBooking.manage.reasonRequired'));
                 return;
               }
               request.mutate(given ? reason : FREE_CANCEL_REASON, {

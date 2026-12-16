@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { Text, Toggle } from '@/ui';
+import { t as tNow, tk, translate, useT } from '@/i18n';
 import { palette } from '@/theme';
 import { followingKeys, setFollowPreferences, type FollowPreferences } from './following';
 
@@ -16,34 +17,37 @@ const ROWS: {
 }[] = [
   {
     key: 'newEvents',
-    label: 'New events in my account',
-    hint: 'Shown in your account only. No email.',
+    label: tk('storefront.following.prefNewEvents'),
+    hint: tk('storefront.following.prefNewEventsHint'),
   },
   {
     key: 'emailUpdates',
-    label: 'Email me about new events',
-    hint: 'This organizer may email you when they add an event.',
+    label: tk('storefront.following.prefEmailUpdates'),
+    hint: tk('storefront.following.prefEmailUpdatesHint'),
   },
   {
     key: 'earlyAccess',
-    label: 'Early access by email',
-    hint: 'Presales and early tickets from this organizer.',
+    label: tk('storefront.following.prefEarlyAccess'),
+    hint: tk('storefront.following.prefEarlyAccessHint'),
   },
-  { key: 'offers', label: 'Offers by email', hint: 'Discounts and offers from this organizer.' },
+  {
+    key: 'offers',
+    label: tk('storefront.following.prefOffers'),
+    hint: tk('storefront.following.prefOffersHint'),
+  },
 ];
 
 export const CADENCES = [
-  { value: 'INSTANT', label: 'When it happens' },
-  { value: 'WEEKLY_DIGEST', label: 'One summary each week' },
+  { value: 'INSTANT', label: tk('storefront.following.cadenceInstant') },
+  { value: 'WEEKLY_DIGEST', label: tk('storefront.following.cadenceWeekly') },
 ] as const;
 
-export const GLOBAL_OFF_NOTE =
-  'Email from organizers is off because you unsubscribed from all marketing email. We save your choices here, but we send no email until you turn marketing email on again in your notification settings.';
-export const SAVED_GLOBAL_OFF =
-  'Saved. We send no email from organizers until you turn marketing email on again.';
+/** The English wording of the "all marketing email is off" note (what tests compare against). */
+export const GLOBAL_OFF_NOTE = translate('en', 'mobileAccount.following.globalOff');
 
 /** What the saved line says: the website's two sentences. */
-export const savedNote = (globalOff: boolean) => (globalOff ? SAVED_GLOBAL_OFF : 'Saved.');
+export const savedNote = (globalOff: boolean) =>
+  globalOff ? tNow('storefront.following.savedGlobalOff') : tNow('storefront.following.saved');
 
 /**
  * What you hear from one organizer (the website's FollowPreferences): the four switches, the
@@ -57,6 +61,7 @@ export function FollowPreferencesPanel({
   organizationId: string;
   initial: FollowPreferences;
 }) {
+  const t = useT();
   const qc = useQueryClient();
   const router = useRouter();
   const [prefs, setPrefs] = useState(initial);
@@ -96,36 +101,36 @@ export function FollowPreferencesPanel({
           className="gap-2 rounded-card border border-border bg-sunken p-3"
           testID="follow-global-off"
         >
-          <Text variant="meta">{GLOBAL_OFF_NOTE}</Text>
+          <Text variant="meta">{t('mobileAccount.following.globalOff')}</Text>
           <Text
             variant="meta"
             className="underline"
             accessibilityRole="link"
             onPress={() => router.push('/account/notifications')}
           >
-            Notification settings
+            {t('storefront.notificationSettings.heading')}
           </Text>
         </View>
       ) : null}
       {ROWS.map((r) => (
         <View key={r.key} className="flex-row items-center justify-between gap-4">
           <View className="flex-1">
-            <Text variant="ui">{r.label}</Text>
+            <Text variant="ui">{t(r.label)}</Text>
             <Text variant="meta" tone="secondary">
-              {r.hint}
+              {t(r.hint)}
             </Text>
           </View>
           <Toggle
             value={prefs[r.key]}
             disabled={save.isPending}
-            accessibilityLabel={r.label}
+            accessibilityLabel={t(r.label)}
             onValueChange={(v) => save.mutate({ [r.key]: v })}
           />
         </View>
       ))}
       <View className="gap-1" accessibilityRole="radiogroup">
         <Text variant="ui" className="font-semibold">
-          How often
+          {t('storefront.following.cadenceLabel')}
         </Text>
         {CADENCES.map((c) => {
           const checked = prefs.cadence === c.value;
@@ -134,7 +139,7 @@ export function FollowPreferencesPanel({
               key={c.value}
               accessibilityRole="radio"
               accessibilityState={{ checked, disabled: save.isPending }}
-              accessibilityLabel={c.label}
+              accessibilityLabel={t(c.label)}
               disabled={save.isPending}
               onPress={() => save.mutate({ cadence: c.value })}
               className="min-h-11 flex-row items-center gap-3"
@@ -144,14 +149,13 @@ export function FollowPreferencesPanel({
                 size={22}
                 color={palette.text}
               />
-              <Text variant="ui">{c.label}</Text>
+              <Text variant="ui">{t(c.label)}</Text>
             </Pressable>
           );
         })}
       </View>
       <Text variant="meta" tone="muted">
-        Following does not turn on email. Email starts only if you turn it on here. You can stop it
-        at any time.
+        {t('storefront.following.consentNote')}
       </Text>
       {status ? (
         <Text
@@ -159,7 +163,7 @@ export function FollowPreferencesPanel({
           tone={status === 'error' ? 'danger' : 'secondary'}
           accessibilityRole={status === 'error' ? 'alert' : undefined}
         >
-          {status === 'error' ? 'We could not save that. Please try again.' : savedNote(globalOff)}
+          {status === 'error' ? t('storefront.following.saveError') : savedNote(globalOff)}
         </Text>
       ) : null}
     </View>

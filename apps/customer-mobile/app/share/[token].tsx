@@ -8,6 +8,7 @@ import { useOnline } from '@/hooks/use-online';
 import { useAuth } from '@/hooks/use-auth';
 import { Badge, Button, Card, Text, haptics } from '@/ui';
 import { formatEventWhen } from '@/services/locale';
+import { useT } from '@/i18n';
 import { messageForError } from '@/services/errors';
 import {
   SHARED_TICKET_COPY as S,
@@ -26,6 +27,7 @@ import { useAcceptTransfer, useResolveShare } from '@/features/bookings/transfer
  * the wallet opens.
  */
 export default function SharedTicketScreen() {
+  const t = useT();
   const { token: raw } = useLocalSearchParams<{ token: string }>();
   const router = useRouter();
   const online = useOnline();
@@ -60,7 +62,7 @@ export default function SharedTicketScreen() {
       {!online ? <OfflineBanner /> : null}
 
       {!unavailable && share.isPending ? (
-        <LoadingState label="Loading..." />
+        <LoadingState label={`${t('common.state.loading')}...`} />
       ) : unavailable || !share.data ? (
         <View className="flex-1 items-center justify-center gap-3 px-6">
           <Text variant="d2" accessibilityRole="header" className="text-center">
@@ -106,7 +108,7 @@ export default function SharedTicketScreen() {
                   source={{ uri: share.data.qrDataUrl }}
                   style={{ width: 208, height: 208 }}
                   contentFit="contain"
-                  accessibilityLabel="Ticket QR code"
+                  accessibilityLabel={t('storefront.sharedTicket.qrAlt')}
                 />
               </View>
               <Text variant="meta" tone="secondary">

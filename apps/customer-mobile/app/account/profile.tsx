@@ -35,6 +35,8 @@ import {
   saveFullName,
   saveResidence,
 } from '@/features/account/profile';
+import { useT } from '@/i18n';
+import { countryName } from '@/features/account/country-name';
 import { Button, Card, Chip, Field, Text, haptics } from '@/ui';
 
 /**
@@ -44,14 +46,15 @@ import { Button, Card, Chip, Field, Text, haptics } from '@/ui';
  * itself is shown, not editable, as on the website.
  */
 export default function EditProfileScreen() {
+  const t = useT();
   const online = useOnline();
   return (
     <Screen padded={false} edges={['top']}>
-      <TopBar title="Edit profile" />
+      <TopBar title={t('mobileAccount.profile.editTitle')} />
       {!online ? <OfflineBanner /> : null}
       <AuthGate
-        title="Sign in to edit your profile"
-        message="Your profile is part of your ETicketsGo account."
+        title={t('mobileAccount.profile.gateTitle')}
+        message={t('mobileAccount.profile.gateMessage')}
       >
         <ProfileForm />
       </AuthGate>
@@ -86,17 +89,18 @@ function Panel({
 }
 
 function ProfileForm() {
+  const t = useT();
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMyProfile });
   const refreshed = () => {
     for (const queryKey of PROFILE_REFRESH_KEYS) void qc.invalidateQueries({ queryKey });
   };
 
-  if (me.isPending) return <LoadingState label="Loading your profile..." />;
+  if (me.isPending) return <LoadingState label={t('mobileAccount.profile.loading')} />;
   if (me.isError || !me.data) {
     return (
       <ErrorState
-        message="We couldn't load your profile. Please try again."
+        message={t('mobileAccount.profile.loadError')}
         onRetry={() => void me.refetch()}
       />
     );
@@ -111,10 +115,10 @@ function ProfileForm() {
     >
       <View className="pb-1 pt-1">
         <Text variant="d1" accessibilityRole="header">
-          Profile
+          {t('storefront.profile.heading')}
         </Text>
         <Text variant="ui" tone="secondary" className="mt-2">
-          Manage your account details.
+          {t('storefront.profile.lead')}
         </Text>
       </View>
       <NamePanel name={profile.fullName} email={profile.email} onSaved={refreshed} />
@@ -146,13 +150,14 @@ function NamePanel({
   email: string | null;
   onSaved: () => void;
 }) {
+  const t = useT();
   const [fullName, setFullName] = useState(name);
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   const save = useMutation({
     mutationFn: () => saveFullName(fullName),
     onSuccess: (updated) => {
       haptics.success();
-      setNotice({ text: 'Profile updated.', tone: 'ok' });
+      setNotice({ text: t('storefront.profile.updated'), tone: 'ok' });
       // The Account screen reads the name from the session user.
       const { user } = useAuthStore.getState();
       if (user) useAuthStore.setState({ user: { ...user, fullName: updated.fullName } });
@@ -163,7 +168,7 @@ function NamePanel({
   return (
     <Panel>
       <Field
-        label="Full name"
+        label={t('storefront.profile.fullName')}
         value={fullName}
         onChangeText={(v) => {
           setFullName(v);
@@ -172,10 +177,10 @@ function NamePanel({
         autoComplete="name"
         textContentType="name"
       />
-      <Field label="Email" value={email ?? ''} editable={false} />
+      <Field label={t('storefront.profile.email')} value={email ?? ''} editable={false} />
       {notice ? <Notice {...notice} /> : null}
       <Button
-        label="Save changes"
+        label={t('storefront.profile.save')}
         loading={save.isPending}
         disabled={save.isPending || !isValidFullName(fullName)}
         onPress={() => save.mutate()}
@@ -193,6 +198,7 @@ function PhonePanel({
   verified: boolean;
   onSaved: () => void;
 }) {
+  const t = useT();
   const [step, setStep] = useState<'idle' | 'entering' | 'confirming'>('idle');
   const located = useResolvedLocation();
   const reachable = useQuery({
@@ -223,7 +229,7 @@ function PhonePanel({
     mutationFn: () => requestAttachPhoneCode(e164),
     onSuccess: () => {
       setStep('confirming');
-      setNotice({ text: 'We sent a code to that number.', tone: 'ok' });
+      setNotice({ text: t('storefront.profile.phoneSent'), tone: 'ok' });
     },
     onError: (e) => {
       const body = e instanceof AxiosError ? (e.response?.data as { code?: unknown }) : null;
@@ -231,7 +237,7 @@ function PhonePanel({
         // The API's sentence is written for the sign-in page; this wording fits a profile.
         text:
           body?.code === 'SMS_UNAVAILABLE'
-            ? 'We cannot send text messages to this country right now, so this number cannot be confirmed yet. Try again later.'
+            ? t('storefront.profile.phoneSmsUnavailable')
             : messageForError(e),
         tone: 'error',
       });
@@ -243,31 +249,28 @@ function PhonePanel({
       haptics.success();
       setStep('idle');
       setCode('');
-      setNotice({ text: 'Mobile number saved.', tone: 'ok' });
+      setNotice({ text: t('storefront.profile.phoneSaved'), tone: 'ok' });
       onSaved();
     },
     onError: (e) => setNotice({ text: messageForError(e), tone: 'error' }),
   });
 
   return (
-    <Panel
-      title="Mobile number"
-      lead="Used for sign-in codes and, if you ask for them, WhatsApp booking updates."
-    >
+    <Panel title={t('storefront.profile.phoneHeading')} lead={t('storefront.profile.phoneLead')}>
       {phone ? (
         <Text variant="ui" className="font-semibold">
           {phone}
-          {verified ? '  (Verified)' : ''}
+          {verified ? `  (${t('storefront.profile.phoneVerified')})` : ''}
         </Text>
       ) : (
         <Text variant="ui" tone="secondary">
-          No mobile number on this account.
+          {t('storefront.profile.phoneNone')}
         </Text>
       )}
 
       {step === 'idle' ? (
         <Button
-          label={phone ? 'Change' : 'Add a mobile number'}
+          label={phone ? t('storefront.profile.phoneChange') : t('storefront.profile.phoneAdd')}
           variant="secondary"
           onPress={() => {
             setNotice(null);
@@ -281,7 +284,7 @@ function PhonePanel({
         <View className="gap-4">
           <View className="gap-2">
             <Text variant="ui" className="font-semibold">
-              Country
+              {t('storefront.profile.residenceLabel')}
             </Text>
             <ScrollView
               horizontal
@@ -293,7 +296,7 @@ function PhonePanel({
               {ordered.map((c) => (
                 <Chip
                   key={c.code}
-                  label={`+${c.callingCode} ${c.name}`}
+                  label={`+${c.callingCode} ${countryName(c.code, c.name)}`}
                   selected={c.code === country}
                   onPress={() => {
                     setChosen(c.code);
@@ -304,7 +307,7 @@ function PhonePanel({
             </ScrollView>
           </View>
           <Field
-            label="Mobile number"
+            label={t('storefront.profile.phoneLabel')}
             value={national}
             onChangeText={(typed) => {
               const read = readTypedNumber(typed, country);
@@ -316,29 +319,28 @@ function PhonePanel({
             autoComplete="tel"
             textContentType="telephoneNumber"
           />
-          {blocked ? (
-            <Notice
-              tone="ok"
-              text="We cannot send text messages to this country right now, so this number cannot be confirmed yet. Try again later."
-            />
-          ) : null}
+          {blocked ? <Notice tone="ok" text={t('storefront.profile.phoneSmsUnavailable')} /> : null}
           {notice ? <Notice {...notice} /> : null}
           <Button
-            label="Send code"
+            label={t('storefront.profile.phoneSend')}
             loading={send.isPending}
             disabled={
               !canSendPhoneCode({ e164, national, smsBlocked: blocked, pending: send.isPending })
             }
             onPress={() => send.mutate()}
           />
-          <Button label="Cancel" variant="secondary" onPress={() => setStep('idle')} />
+          <Button
+            label={t('storefront.profile.phoneCancel')}
+            variant="secondary"
+            onPress={() => setStep('idle')}
+          />
         </View>
       ) : null}
 
       {step === 'confirming' ? (
         <View className="gap-4">
           <Field
-            label="Six-digit code"
+            label={t('storefront.profile.phoneCodeLabel')}
             value={code}
             onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
             keyboardType="number-pad"
@@ -348,12 +350,16 @@ function PhonePanel({
           />
           {notice ? <Notice {...notice} /> : null}
           <Button
-            label="Confirm"
+            label={t('storefront.profile.phoneConfirm')}
             loading={confirm.isPending}
             disabled={confirm.isPending || !isCompleteCode(code)}
             onPress={() => confirm.mutate()}
           />
-          <Button label="Cancel" variant="secondary" onPress={() => setStep('entering')} />
+          <Button
+            label={t('storefront.profile.phoneCancel')}
+            variant="secondary"
+            onPress={() => setStep('entering')}
+          />
         </View>
       ) : null}
 
@@ -363,21 +369,22 @@ function PhonePanel({
 }
 
 function ResidencePanel({ stored, onSaved }: { stored?: string | null; onSaved: () => void }) {
+  const t = useT();
   const [residence, setResidence] = useState(stored ?? '');
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   const save = useMutation({
     mutationFn: () => saveResidence(residence || null),
     onSuccess: () => {
       haptics.success();
-      setNotice({ text: 'Country saved.', tone: 'ok' });
+      setNotice({ text: t('storefront.profile.residenceSaved'), tone: 'ok' });
       onSaved();
     },
     onError: (e) => setNotice({ text: messageForError(e), tone: 'error' }),
   });
   return (
     <Panel
-      title="Country you live in"
-      lead="Optional. It helps us show the right events and prices. We never work it out from your phone number."
+      title={t('storefront.profile.residenceHeading')}
+      lead={t('storefront.profile.residenceLead')}
     >
       <ScrollView
         horizontal
@@ -387,14 +394,14 @@ function ResidencePanel({ stored, onSaved }: { stored?: string | null; onSaved: 
         keyboardShouldPersistTaps="handled"
       >
         <Chip
-          label="I would rather not say"
+          label={t('storefront.profile.residenceNotSaid')}
           selected={residence === ''}
           onPress={() => setResidence('')}
         />
         {RESIDENCE_OPTIONS.map((c) => (
           <Chip
             key={c.code}
-            label={c.name}
+            label={countryName(c.code, c.name)}
             selected={residence === c.code}
             onPress={() => setResidence(c.code)}
           />
@@ -402,7 +409,7 @@ function ResidencePanel({ stored, onSaved }: { stored?: string | null; onSaved: 
       </ScrollView>
       {notice ? <Notice {...notice} /> : null}
       <Button
-        label="Save country"
+        label={t('storefront.profile.residenceSave')}
         variant="secondary"
         loading={save.isPending}
         disabled={save.isPending || !residenceChanged(residence, stored)}
@@ -413,6 +420,7 @@ function ResidencePanel({ stored, onSaved }: { stored?: string | null; onSaved: 
 }
 
 function EmailPanel({ onSaved }: { onSaved: () => void }) {
+  const t = useT();
   const [email, setEmail] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -436,20 +444,20 @@ function EmailPanel({ onSaved }: { onSaved: () => void }) {
     return (
       <Panel>
         <Text variant="ui" accessibilityRole="alert">
-          Done. Your email address is {done}.
+          {t('storefront.becomeOrganizer.accountEmailDone', { email: done })}
         </Text>
       </Panel>
     );
   }
   return (
     <Panel
-      title="Add an email address"
-      lead="Your account has only a mobile number. Add an email address and confirm it with a code. We send receipts and account messages there. You do not need a password."
+      title={t('storefront.becomeOrganizer.accountEmailTitle')}
+      lead={t('storefront.becomeOrganizer.accountEmailLead')}
     >
       {!sentTo ? (
         <>
           <Field
-            label="Email address"
+            label={t('storefront.becomeOrganizer.emailLabel')}
             value={email}
             onChangeText={setEmail}
             keyboardType="email-address"
@@ -459,7 +467,7 @@ function EmailPanel({ onSaved }: { onSaved: () => void }) {
           />
           {error ? <Notice text={error} tone="error" /> : null}
           <Button
-            label="Send code"
+            label={t('storefront.becomeOrganizer.emailSend')}
             loading={loading}
             disabled={loading || !email.includes('@')}
             onPress={() =>
@@ -473,10 +481,10 @@ function EmailPanel({ onSaved }: { onSaved: () => void }) {
       ) : (
         <>
           <Text variant="ui" tone="secondary">
-            We sent a 6-digit code to {sentTo}. It expires in 10 minutes.
+            {t('storefront.becomeOrganizer.emailCodeSent', { email: sentTo })}
           </Text>
           <Field
-            label="Code"
+            label={t('storefront.becomeOrganizer.emailCodeLabel')}
             value={code}
             onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
             keyboardType="number-pad"
@@ -484,7 +492,7 @@ function EmailPanel({ onSaved }: { onSaved: () => void }) {
           />
           {error ? <Notice text={error} tone="error" /> : null}
           <Button
-            label="Confirm email"
+            label={t('storefront.becomeOrganizer.emailConfirm')}
             loading={loading}
             disabled={loading || !isCompleteCode(code)}
             onPress={() =>
@@ -504,7 +512,7 @@ function EmailPanel({ onSaved }: { onSaved: () => void }) {
             }
           />
           <Button
-            label="Change email"
+            label={t('storefront.becomeOrganizer.emailChange')}
             variant="secondary"
             onPress={() => {
               setSentTo(null);

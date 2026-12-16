@@ -1,4 +1,5 @@
 import { AxiosError } from 'axios';
+import { t, translate } from '@/i18n';
 import { ApiContractError } from './http';
 
 // Re-exported so callers have one obvious place to reach for error helpers, while the
@@ -15,48 +16,48 @@ export { isUnreachable } from './network-error';
  */
 export function messageForError(error: unknown): string {
   if (error instanceof ApiContractError) {
-    return 'This version of the app could not understand the response. Please update to the latest version.';
+    return t('mobileAccount.errors.contract');
   }
 
   if (error instanceof AxiosError) {
     // No response at all: DNS, timeout, aeroplane mode, captive wifi.
     if (!error.response) {
       return error.code === 'ECONNABORTED'
-        ? 'That took too long. Check your connection and try again.'
-        : "We couldn't reach ETicketsGo. Check your connection and try again.";
+        ? t('mobileAccount.errors.timeout')
+        : t('mobileAccount.errors.unreachable');
     }
 
     const body = error.response.data as { message?: unknown; code?: unknown } | undefined;
     // The server words these for the website, which can draw a check to solve. The app cannot,
     // so it says what the person can actually do. See services/human-check.ts.
     if (body?.code === 'HUMAN_CHECK_REQUIRED' || body?.code === 'HUMAN_CHECK_FAILED') {
-      return 'We could not confirm this request came from the ETicketsGo app on this phone. Update Google Play services and try again, or use the website.';
+      return t('mobileAccount.errors.humanCheck');
     }
     if (body?.code === 'HUMAN_CHECK_UNAVAILABLE') {
-      return 'We cannot check this request right now. Please try again in a few minutes.';
+      return t('mobileAccount.errors.humanCheckUnavailable');
     }
     if (typeof body?.message === 'string' && body.message.trim()) return body.message;
 
     switch (error.response.status) {
       case 401:
-        return 'Please sign in again.';
+        return t('mobileAccount.errors.signInAgain');
       case 403:
-        return "You don't have permission to do that.";
+        return t('mobileAccount.errors.forbidden');
       case 404:
-        return "We couldn't find that.";
+        return t('mobileAccount.errors.notFound');
       case 409:
-        return 'Someone got there first. Please try again.';
+        return t('mobileAccount.errors.conflict');
       case 429:
-        return "That's a lot of requests. Wait a moment and try again.";
+        return t('mobileAccount.errors.tooMany');
       default:
         return error.response.status >= 500
-          ? 'Something went wrong on our side. Please try again shortly.'
-          : 'Something went wrong. Please try again.';
+          ? t('mobileAccount.errors.server')
+          : t('mobileAccount.errors.generic');
     }
   }
 
   if (error instanceof Error && error.message) return error.message;
-  return 'Something went wrong. Please try again.';
+  return t('mobileAccount.errors.generic');
 }
 
 /** The API's error code (`{ code }` in the envelope), when there is one. */
@@ -76,8 +77,8 @@ export function errorCode(error: unknown): string | undefined {
  */
 export function paymentErrorTitle(error: unknown): string {
   return errorCode(error) === 'PAYMENT_SETUP_UNCONFIRMED'
-    ? 'Still setting up your payment'
-    : 'Something went wrong';
+    ? t('mobileAccount.errors.paymentSetupTitle')
+    : t('mobileAccount.errors.genericTitle');
 }
 
 /** An event that is gone for good (removed, or not published). Retrying cannot help. */
@@ -87,11 +88,10 @@ export function isEventUnavailable(error: unknown): boolean {
 }
 
 /** Said when a back-office account signs in here: the password was right, but it signs in elsewhere. */
-export const BACK_OFFICE_SIGN_IN =
-  'This is a back-office account. It signs in at the admin console, with its authenticator code.';
+export const BACK_OFFICE_SIGN_IN = translate('en', 'mobileAccount.errors.backOffice');
 
 /** The message under the sign-in form for a failed sign-in. */
 export function loginErrorMessage(error: unknown): string {
-  if (errorCode(error) === 'MFA_REQUIRED') return BACK_OFFICE_SIGN_IN;
+  if (errorCode(error) === 'MFA_REQUIRED') return t('mobileAccount.errors.backOffice');
   return messageForError(error);
 }

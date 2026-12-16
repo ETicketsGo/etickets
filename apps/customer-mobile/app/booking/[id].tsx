@@ -22,6 +22,7 @@ import {
 } from '@/features/bookings/schema';
 import {
   canShare,
+  gaveAway,
   isTransferable,
   mayShowCode,
   passState,
@@ -30,11 +31,12 @@ import {
 import { TransferSheet } from '@/features/bookings/transfer-sheet';
 import { isUnreachable } from '@/services/errors';
 import { useNow } from '@/hooks/use-now';
+import { useT } from '@/i18n';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { TicketQr } from '@/features/bookings/ticket-qr';
 import { GoogleWalletButton } from '@/features/bookings/google-wallet-button';
 import { BookingManage } from '@/features/bookings/booking-manage';
-import { isOnlineOnly, ONLINE } from '@/features/events/event-place';
+import { isOnlineOnly } from '@/features/events/event-place';
 
 /**
  * A single booking and the tickets in it.
@@ -45,6 +47,7 @@ import { isOnlineOnly, ONLINE } from '@/features/events/event-place';
  * closed, not that the charge settled, and the server's status is the only fact.
  */
 export default function BookingScreen() {
+  const t = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const online = useOnline();
@@ -62,7 +65,7 @@ export default function BookingScreen() {
   // True while the screen is still re-reading the booking by itself.
   const waitingForConfirmation = pending && bookingQuery.polling;
   const bookingTickets = useMemo(
-    () => tickets.tickets.filter((t) => t.bookingId === id),
+    () => tickets.tickets.filter((ticket) => ticket.bookingId === id),
     [tickets.tickets, id],
   );
 
@@ -113,33 +116,35 @@ export default function BookingScreen() {
       {!online ? <OfflineBanner /> : null}
 
       <TopBar
-        title="Your booking"
+        title={t('mobileBooking.detail.title')}
         // replace() lands here from checkout, so there may be nothing to go back to.
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/tickets'))}
       />
 
       {loading ? (
-        <LoadingState label="Loading your booking..." />
+        <LoadingState label={t('mobileBooking.detail.loading')} />
       ) : offlineOnly ? (
         <ScrollView contentContainerClassName="gap-5 px-4 pb-10 pt-2">
           {heldOnly ? null : (
             <OfflineTicketNotice syncedAt={tickets.syncedAt} stale={tickets.stale} />
           )}
-          {bookingTickets.map((t) => (
-            <TicketPass key={t.id} ticket={t} />
+          {bookingTickets.map((ticket) => (
+            <TicketPass key={ticket.id} ticket={ticket} />
           ))}
         </ScrollView>
       ) : unreachable ? (
         <ErrorState
-          title="We could not load this booking"
-          message={online ? 'Please try again.' : 'You are offline and this is not saved yet.'}
+          title={t('mobileBooking.detail.loadFailed')}
+          message={
+            online ? t('mobileBooking.detail.tryAgain') : t('mobileBooking.detail.offlineNotSaved')
+          }
           onRetry={() => void bookingQuery.refetch()}
         />
       ) : !booking ? (
         <EmptyState
           icon="help-circle-outline"
-          title="Booking not found"
-          message="It may belong to a different account, or it may have expired."
+          title={t('mobileBooking.detail.notFound')}
+          message={t('mobileBooking.detail.notFoundBody')}
         />
       ) : (
         <ScrollView
@@ -168,7 +173,7 @@ export default function BookingScreen() {
                 {formatEventWhen(booking.eventSession.startsAt, booking.timeZone ?? undefined)}
               </Text>
               {isOnlineOnly(booking.event)
-                ? ` - ${ONLINE}`
+                ? ` - ${t('common.online')}`
                 : booking.event.venue?.name
                   ? ` - ${booking.event.venue.name}${booking.event.venue.city ? `, ${booking.event.venue.city}` : ''}`
                   : ''}
@@ -177,51 +182,55 @@ export default function BookingScreen() {
 
           {pending ? (
             <Card tone="sunken" className="gap-1">
-              <Text variant="card">Waiting for payment</Text>
+              <Text variant="card">{t('mobileBooking.status.PENDING_PAYMENT')}</Text>
               <Text variant="ui" tone="secondary">
                 {waitingForConfirmation
-                  ? 'If you paid, we are waiting for your bank to confirm. This page updates by itself. It usually takes a few seconds.'
-                  : 'We have not received payment for this booking. If you paid, pull down to check again.'}
+                  ? t('mobileBooking.detail.waitingBody')
+                  : t('mobileBooking.detail.notReceived')}
               </Text>
             </Card>
           ) : null}
 
           {bookingTickets.length > 0 ? (
             <View className="gap-4">
-              {bookingTickets.map((t) => (
-                <TicketPass key={t.id} ticket={t} timeZone={booking.timeZone ?? undefined} />
+              {bookingTickets.map((ticket) => (
+                <TicketPass
+                  key={ticket.id}
+                  ticket={ticket}
+                  timeZone={booking.timeZone ?? undefined}
+                />
               ))}
             </View>
           ) : booking.status.toUpperCase() === 'CONFIRMED' ? (
             <Card tone="sunken">
               <Text variant="ui" tone="secondary">
-                Your tickets are being issued. They will appear here shortly.
+                {t('mobileBooking.detail.issuing')}
               </Text>
             </Card>
           ) : null}
 
           {booking.onlineAccess ? (
             <Card className="gap-3 p-5">
-              <Eyebrow>Join online</Eyebrow>
+              <Eyebrow>{t('storefront.onlineJoin.heading')}</Eyebrow>
               <Text variant="ui" tone="secondary">
-                This event is online. Use this link to join when it starts.
+                {t('mobileBooking.detail.onlineBody')}
               </Text>
               <Button
-                label="Join the event"
+                label={t('storefront.onlineJoin.join')}
                 size="lg"
-                accessibilityHint="Opens the event link in your browser"
+                accessibilityHint={t('mobileBooking.detail.joinHint')}
                 onPress={() => void WebBrowser.openBrowserAsync(booking.onlineAccess!.joinUrl)}
               />
               {booking.onlineAccess.instructions ? (
                 <View className="gap-1">
-                  <Text variant="uiStrong">How to join</Text>
+                  <Text variant="uiStrong">{t('mobileBooking.detail.howToJoin')}</Text>
                   <Text variant="ui" tone="secondary">
                     {booking.onlineAccess.instructions}
                   </Text>
                 </View>
               ) : null}
               <Text variant="footnote" tone="muted">
-                This link is for ticket holders only. Please do not share it.
+                {t('mobileBooking.detail.linkPrivate')}
               </Text>
             </Card>
           ) : null}
@@ -229,9 +238,11 @@ export default function BookingScreen() {
           <BookingManage booking={booking} />
 
           <Card className="gap-3 p-5">
-            <Eyebrow>Booking details</Eyebrow>
-            {booking.reference ? <Row label="Reference" value={booking.reference} /> : null}
-            <Row label="Tickets" value={String(ticketCount(booking))} />
+            <Eyebrow>{t('storefront.account.bookingDetails')}</Eyebrow>
+            {booking.reference ? (
+              <Row label={t('storefront.sharedTicket.reference')} value={booking.reference} />
+            ) : null}
+            <Row label={t('storefront.event.lineTickets')} value={String(ticketCount(booking))} />
             {addOnItems(booking).map((a, i) => (
               // Name and quantity only: an add-on has no all-in price, and the Total below is
               // what was charged, fees and tax included.
@@ -244,7 +255,7 @@ export default function BookingScreen() {
               label={amountLabel(booking)}
               value={formatMoney(booking.totalMinor, booking.currency)}
             />
-            <Row label="Booked by" value={booking.buyerName} />
+            <Row label={t('mobileBooking.detail.bookedBy')} value={booking.buyerName} />
           </Card>
         </ScrollView>
       )}
@@ -258,6 +269,7 @@ export default function BookingScreen() {
  * the ticket's state. Only an ACTIVE ticket shows its code.
  */
 function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: string }) {
+  const t = useT();
   const state = passState(ticket);
   const showCode = mayShowCode(ticket);
   const now = useNow(60_000);
@@ -269,7 +281,7 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
   const [sheet, setSheet] = useState<'VIEW' | 'TRANSFER' | null>(null);
   // An online event has no place to print: its venue is the organizer's placeholder.
   const where = isOnlineOnly(ticket)
-    ? ONLINE
+    ? t('common.online')
     : [ticket.venueName, ticket.cinemaName, ticket.screenName].filter(Boolean).join(' - ');
 
   return (
@@ -288,7 +300,7 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
         {ticket.seatLabel ? (
           <View className="mt-2 flex-row items-baseline gap-2">
             <Text variant="eyebrow" tone="onStage3">
-              Seat
+              {t('storefront.sharedTicket.seat')}
             </Text>
             <Text variant="figureSm" tone="onStage">
               {ticket.seatLabel}
@@ -308,11 +320,11 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
         ) : (
           <View className="w-full items-center rounded-control bg-stage-surface px-4 py-8">
             <Text variant="ui" tone="onStage2" className="text-center">
-              {state.label === 'Transferred'
-                ? 'This ticket has been transferred. Only its current holder can show it at the door.'
-                : state.label === 'Checked in'
-                  ? 'This ticket has been used to enter.'
-                  : 'This ticket cannot be used to enter.'}
+              {gaveAway(ticket) || ticket.status.toUpperCase() === 'TRANSFERRED'
+                ? t('mobileBooking.pass.transferred')
+                : ticket.status.toUpperCase() === 'CHECKED_IN'
+                  ? t('mobileBooking.pass.used')
+                  : t('mobileBooking.pass.cannotUse')}
             </Text>
           </View>
         )}
@@ -328,7 +340,7 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
                 label={TRANSFER_COPY.shareButton}
                 variant="secondary"
                 icon="share-social-outline"
-                accessibilityHint="Creates a view-only link to this ticket"
+                accessibilityHint={t('mobileBooking.pass.shareHint')}
                 onPress={() => setSheet('VIEW')}
               />
             </View>
@@ -338,7 +350,7 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
                   label={TRANSFER_COPY.button}
                   variant="secondary"
                   icon="swap-horizontal"
-                  accessibilityHint="Creates a link that gives this ticket to someone else"
+                  accessibilityHint={t('mobileBooking.pass.transferHint')}
                   onPress={() => setSheet('TRANSFER')}
                 />
               </View>

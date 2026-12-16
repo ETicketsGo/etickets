@@ -2,6 +2,7 @@ import { Linking, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
+import { useT } from '@/i18n';
 import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { EmptyState, ErrorState, OfflineBanner, Skeleton } from '@/components/states';
@@ -24,6 +25,7 @@ import { followerCountText, liveEventsText, socialLinks } from '@/features/organ
  * events they have on.
  */
 export default function OrganizerScreen() {
+  const t = useT();
   const { id } = useLocalSearchParams<{ id: string }>();
   const online = useOnline();
   const validId = ORGANIZER_ID.test(id ?? '');
@@ -37,8 +39,8 @@ export default function OrganizerScreen() {
         <TopBar />
         <EmptyState
           icon="people-outline"
-          title="This organizer is not available"
-          message="They may no longer be listed."
+          title={t('mobileAccount.organizer.unavailable')}
+          message={t('mobileAccount.organizer.unavailableHint')}
         />
       </Screen>
     );
@@ -52,7 +54,7 @@ export default function OrganizerScreen() {
         <View
           className="gap-4 px-4 pt-2"
           accessibilityRole="progressbar"
-          accessibilityLabel="Loading organizer"
+          accessibilityLabel={t('mobileAccount.organizer.loading')}
         >
           <Skeleton className="h-32 w-full rounded-card" />
           <Skeleton className="h-7 w-2/3" />
@@ -71,13 +73,15 @@ export default function OrganizerScreen() {
         {gone ? (
           <EmptyState
             icon="people-outline"
-            title="This organizer is not available"
-            message="They may no longer be listed."
+            title={t('mobileAccount.organizer.unavailable')}
+            message={t('mobileAccount.organizer.unavailableHint')}
           />
         ) : (
           <ErrorState
-            title="We could not load this organizer"
-            message={online ? 'Please try again.' : 'You are offline. Reconnect and try again.'}
+            title={t('mobileAccount.organizer.loadError')}
+            message={
+              online ? t('mobileAccount.common.tryAgain') : t('mobileEvents.common.offlineTryAgain')
+            }
             onRetry={() => void refetch()}
           />
         )}
@@ -119,7 +123,7 @@ export default function OrganizerScreen() {
                 source={{ uri: logo }}
                 style={{ width: 72, height: 72, borderRadius: 36 }}
                 contentFit="cover"
-                accessibilityLabel={`${org.name} logo`}
+                accessibilityLabel={t('mobileAccount.organizer.logo', { name: org.name })}
               />
             ) : (
               <View
@@ -140,18 +144,22 @@ export default function OrganizerScreen() {
                   <View
                     className="flex-row items-center gap-1"
                     accessible
-                    accessibilityLabel="Verified organizer"
+                    accessibilityLabel={t('storefront.event.organizerVerified')}
                   >
                     <Ionicons name="checkmark-circle" size={17} color={palette.positive} />
                     <Text variant="meta" tone="secondary">
-                      Verified
+                      {t('storefront.following.verified')}
                     </Text>
                   </View>
                 ) : null}
               </View>
               <Text variant="meta" tone="secondary">
-                {org.memberSince ? `Organizer since ${formatDate(org.memberSince)} - ` : ''}
-                {liveEventsText(org.eventCount)}
+                {org.memberSince
+                  ? t('mobileAccount.organizer.since', {
+                      date: formatDate(org.memberSince),
+                      events: liveEventsText(org.eventCount),
+                    })
+                  : liveEventsText(org.eventCount)}
               </Text>
               {typeof org.followerCount === 'number' ? (
                 <Text variant="meta" tone="secondary">
@@ -185,7 +193,7 @@ export default function OrganizerScreen() {
                   size="sm"
                   fullWidth={false}
                   icon="open-outline"
-                  accessibilityHint="Opens in your browser"
+                  accessibilityHint={t('mobileAccount.organizer.opensBrowser')}
                   onPress={() => void Linking.openURL(l.href).catch(() => undefined)}
                 />
               ))}
@@ -212,7 +220,7 @@ export default function OrganizerScreen() {
 
         <View className="gap-2 px-4">
           <Text variant="d3" accessibilityRole="header">
-            Events by {org.name}
+            {t('mobileAccount.organizer.eventsBy', { name: org.name })}
           </Text>
           {org.events.length > 0 ? (
             <View>
@@ -222,9 +230,9 @@ export default function OrganizerScreen() {
             </View>
           ) : (
             <Card tone="sunken" className="gap-1">
-              <Text variant="card">No live events right now</Text>
+              <Text variant="card">{t('mobileAccount.organizer.noLive')}</Text>
               <Text variant="ui" tone="secondary">
-                Check back soon for new events from this organizer.
+                {t('mobileAccount.organizer.noLiveHint')}
               </Text>
             </Card>
           )}

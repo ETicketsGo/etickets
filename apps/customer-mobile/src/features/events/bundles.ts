@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { getParsed } from '@/services/http';
-import { PRICE_AT_CHECKOUT, isAllIn, type PriceMode } from '@/features/pricing/price-display';
+import { t } from '@/i18n';
+import { priceAtCheckoutText, isAllIn, type PriceMode } from '@/features/pricing/price-display';
 
 /**
  * Ticket bundles ("Bundles & deals") an organizer offers for an event. Same API and rules as the
@@ -79,8 +80,8 @@ export function bundlePriceText(
   mode: PriceMode,
   format: (minor: number) => string,
 ): string {
-  if (bundle.priceFromMinor <= 0) return 'Free';
-  return isAllIn(mode) ? PRICE_AT_CHECKOUT : format(bundle.priceFromMinor);
+  if (bundle.priceFromMinor <= 0) return t('common.state.free');
+  return isAllIn(mode) ? priceAtCheckoutText() : format(bundle.priceFromMinor);
 }
 
 /**
@@ -92,13 +93,17 @@ export function bundleSaveText(
   mode: PriceMode,
   format: (minor: number) => string,
 ): string | null {
-  return bundle.savingsMinor > 0 && !isAllIn(mode) ? `save ${format(bundle.savingsMinor)}` : null;
+  return bundle.savingsMinor > 0 && !isAllIn(mode)
+    ? t('storefront.event.bundleSave', { amount: format(bundle.savingsMinor) })
+    : null;
 }
 
 /** "Includes 2x Ticket, 1x Parking", or null when the API sent no parts. */
 export function bundleIncludesText(bundle: Pick<PublicBundle, 'components'>): string | null {
   return bundle.components.length > 0
-    ? `Includes ${bundle.components.map((c) => `${c.quantity}x ${c.label}`).join(', ')}`
+    ? t('storefront.event.bundleIncludes', {
+        items: bundle.components.map((c) => `${c.quantity}x ${c.label}`).join(', '),
+      })
     : null;
 }
 

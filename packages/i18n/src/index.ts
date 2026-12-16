@@ -5,6 +5,10 @@ import enDocuments from './messages/en/documents.json';
 import enEmails from './messages/en/emails.json';
 import enHome from './messages/en/home.json';
 import enShowtimes from './messages/en/showtimes.json';
+import enMobile from './messages/en/mobile.json';
+import enMobileEvents from './messages/en/mobileEvents.json';
+import enMobileBooking from './messages/en/mobileBooking.json';
+import enMobileAccount from './messages/en/mobileAccount.json';
 import enStorefront from './messages/en/storefront.json';
 
 import frCommon from './messages/fr-CA/common.json';
@@ -12,6 +16,10 @@ import frDocuments from './messages/fr-CA/documents.json';
 import frEmails from './messages/fr-CA/emails.json';
 import frHome from './messages/fr-CA/home.json';
 import frShowtimes from './messages/fr-CA/showtimes.json';
+import frMobile from './messages/fr-CA/mobile.json';
+import frMobileEvents from './messages/fr-CA/mobileEvents.json';
+import frMobileBooking from './messages/fr-CA/mobileBooking.json';
+import frMobileAccount from './messages/fr-CA/mobileAccount.json';
 import frStorefront from './messages/fr-CA/storefront.json';
 
 export * from './locales';
@@ -36,6 +44,12 @@ export const MESSAGES = {
     // without every storefront change touching the same one.
     showtimes: enShowtimes,
     storefront: enStorefront,
+    // The Android app's own copy (apps/customer-mobile): split in three files so the app's
+    // areas can grow without every change editing one file. Web-shared text lives in `common`.
+    mobile: enMobile,
+    mobileEvents: enMobileEvents,
+    mobileBooking: enMobileBooking,
+    mobileAccount: enMobileAccount,
   },
   'fr-CA': {
     common: frCommon,
@@ -44,6 +58,12 @@ export const MESSAGES = {
     home: frHome,
     showtimes: frShowtimes,
     storefront: frStorefront,
+    // The Android app's own copy (apps/customer-mobile): split in three files so the app's
+    // areas can grow without every change editing one file. Web-shared text lives in `common`.
+    mobile: frMobile,
+    mobileEvents: frMobileEvents,
+    mobileBooking: frMobileBooking,
+    mobileAccount: frMobileAccount,
   },
 } as const;
 

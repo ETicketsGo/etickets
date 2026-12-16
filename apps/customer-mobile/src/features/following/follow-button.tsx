@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, haptics } from '@/ui';
+import { useT } from '@/i18n';
 import { useAuth } from '@/hooks/use-auth';
 import {
   fetchFollowStatus,
@@ -63,6 +64,7 @@ export function FollowButton({
   organizationName: string;
   source?: FollowSource;
 }) {
+  const t = useT();
   const router = useRouter();
   const qc = useQueryClient();
   const { isAuthenticated } = useAuth();
@@ -87,7 +89,7 @@ export function FollowButton({
     },
     onError: (_e, _next, ctx) => {
       qc.setQueryData(key, ctx?.previous);
-      Alert.alert('We could not save that', 'Please try again.');
+      Alert.alert(t('mobileAccount.following.saveFailedTitle'), t('mobileAccount.common.tryAgain'));
     },
     onSuccess: () => haptics.success(),
     onSettled: () => void qc.invalidateQueries({ queryKey: followingKeys.list }),
@@ -112,21 +114,33 @@ export function FollowButton({
   const onPress = () => {
     if (!isAuthenticated) {
       pendingFollow = { id: organizationId, at: Date.now() };
-      Alert.alert('Sign in to follow', 'The organizers you follow are part of your account.', [
-        { text: 'Not now', style: 'cancel', onPress: () => (pendingFollow = null) },
-        { text: 'Sign in', onPress: () => router.push('/(auth)/login') },
-      ]);
+      Alert.alert(
+        t('mobileAccount.following.signInToFollow'),
+        t('mobileAccount.following.signInToFollowBody'),
+        [
+          {
+            text: t('mobileAccount.common.notNow'),
+            style: 'cancel',
+            onPress: () => (pendingFollow = null),
+          },
+          { text: t('common.action.signIn'), onPress: () => router.push('/(auth)/login') },
+        ],
+      );
       return;
     }
     if (following) {
-      Alert.alert(`Stop following ${organizationName}?`, 'You can follow them again at any time.', [
-        { text: 'Keep following', style: 'cancel' },
-        {
-          text: `Unfollow ${organizationName}`,
-          style: 'destructive',
-          onPress: () => toggle.mutate(nextFollowState(true)),
-        },
-      ]);
+      Alert.alert(
+        t('mobileAccount.following.stopTitle', { name: organizationName }),
+        t('mobileAccount.following.stopBody'),
+        [
+          { text: t('mobileAccount.following.keep'), style: 'cancel' },
+          {
+            text: t('storefront.follow.unfollowAction', { name: organizationName }),
+            style: 'destructive',
+            onPress: () => toggle.mutate(nextFollowState(true)),
+          },
+        ],
+      );
       return;
     }
     toggle.mutate(nextFollowState(false));

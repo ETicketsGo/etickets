@@ -1,5 +1,6 @@
+import { t } from '@/i18n';
 import {
-  PRICE_AT_CHECKOUT,
+  priceAtCheckoutText,
   seatSelectionDisplayTotal,
   type SeatLayoutPriceInput,
 } from '@/features/pricing/price-display';
@@ -154,11 +155,11 @@ export function applySeatTap(args: {
 export function wholeUnitName(arrangement: string | null | undefined, rowLabel: string): string {
   const word =
     arrangement === 'TABLES'
-      ? 'Table'
+      ? t('mobileEvents.seat.unit.table')
       : arrangement === 'BOXES'
-        ? 'Box'
+        ? t('mobileEvents.seat.unit.box')
         : arrangement === 'BOOTHS'
-          ? 'Booth'
+          ? t('mobileEvents.seat.unit.booth')
           : '';
   const label = rowLabel.trim();
   if (!word || label.toLowerCase().startsWith(word.toLowerCase())) return label;
@@ -279,8 +280,8 @@ export function selectionNames(
     else seats.push(`${seat.rowLabel}${seat.label}`);
   }
   seats.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const unitNames = [...units.entries()].map(
-    ([unit, n]) => `${unit}, ${n} ${n === 1 ? 'seat' : 'seats'}, sold together`,
+  const unitNames = [...units.entries()].map(([unit, n]) =>
+    t('mobileEvents.seat.unitSummary', { unit, n }),
   );
   return [...unitNames, ...seats];
 }
@@ -331,19 +332,33 @@ export function describeSection(
   section: VenueSectionSummary,
   formatPrice: (minor: number) => string | null,
 ): string {
-  if (section.state === 'CLOSED') return `${section.name}, not available`;
+  if (section.state === 'CLOSED') {
+    return t('mobileEvents.seat.section.notAvailable', { name: section.name });
+  }
   if (section.state === 'SOLD_OUT' || section.availableCount === 0) {
-    return `${section.name}, sold out`;
+    return t('mobileEvents.seat.section.soldOut', { name: section.name });
   }
   const parts = [section.name];
   if (section.availableCount != null && section.totalCount != null) {
-    const unit = section.kind === 'ZONE' ? 'places' : 'seats';
-    parts.push(`${section.availableCount} of ${section.totalCount} ${unit} available`);
+    parts.push(
+      t(
+        section.kind === 'ZONE'
+          ? 'mobileEvents.seat.section.placesAvailable'
+          : 'mobileEvents.seat.section.seatsAvailable',
+        { available: section.availableCount, total: section.totalCount },
+      ),
+    );
   }
   if (section.priceMinorFrom != null) {
     const shown = formatPrice(section.priceMinorFrom);
     const range = section.priceMinorTo != null && section.priceMinorTo > section.priceMinorFrom;
-    parts.push(shown == null ? PRICE_AT_CHECKOUT : range ? `from ${shown}` : shown);
+    parts.push(
+      shown == null
+        ? priceAtCheckoutText()
+        : range
+          ? t('showtimes.pill.from', { price: shown })
+          : shown,
+    );
   }
   return parts.join(', ');
 }
@@ -354,7 +369,11 @@ export function seatDisplayName(
   row: Pick<SeatRow, 'label'>,
   seat: Pick<Seat, 'label'>,
 ): string {
-  if (section.soldWhole)
-    return `${wholeUnitName(section.arrangement, row.label)}, seat ${seat.label}`;
+  if (section.soldWhole) {
+    return t('mobileEvents.seat.unitSeat', {
+      unit: wholeUnitName(section.arrangement, row.label),
+      seat: seat.label,
+    });
+  }
   return `${row.label}${seat.label}`;
 }

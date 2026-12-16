@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import { getParsed } from '@/services/http';
-import { PRICE_AT_CHECKOUT, isAllIn, type PriceMode } from '@/features/pricing/price-display';
+import { t } from '@/i18n';
+import { priceAtCheckoutText, isAllIn, type PriceMode } from '@/features/pricing/price-display';
 
 /**
  * Ticket add-ons (parking, merchandise, food and drink, upgrades...) an organizer offers with an
@@ -86,10 +87,15 @@ export function addOnPriceText(
   mode: PriceMode,
   format: (minor: number) => string,
 ): string {
-  if (addOn.priceMinor <= 0) return 'Free';
-  return isAllIn(mode) ? PRICE_AT_CHECKOUT : format(addOn.priceMinor);
+  if (addOn.priceMinor <= 0) return t('common.state.free');
+  return isAllIn(mode) ? priceAtCheckoutText() : format(addOn.priceMinor);
 }
 
 /** The note under the price list: the website's all-in sentence, widened when add-ons are on offer. */
 export const ALL_IN_NOTE_EXTRAS =
   'Ticket prices include all fees. Add an add-on or bundle and the total below shows its price with all fees. Any sales tax is shown at checkout.';
+
+/** The same note in the language in use. */
+export function allInNoteExtrasText(): string {
+  return t('storefront.event.allInNoteExtras');
+}

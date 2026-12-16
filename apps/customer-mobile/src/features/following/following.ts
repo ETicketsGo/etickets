@@ -1,4 +1,6 @@
 import { apiClient } from '@/services/api-client';
+import { t } from '@/i18n';
+import { formatTag } from '@/services/locale';
 
 /**
  * Following organizers, the same calls the website makes
@@ -70,19 +72,22 @@ export const setFollowPreferences = (
   apiClient.put<FollowPreferences>(`${base(organizationId)}/preferences`, body).then((r) => r.data);
 
 /** The button's label, as on the website: "Follow" or "Following". */
-export const followLabel = (following: boolean) => (following ? 'Following' : 'Follow');
+export const followLabel = (following: boolean) =>
+  following ? t('storefront.follow.following') : t('storefront.follow.follow');
 
 /** The accessibility label, as on the website. */
 export const followAccessibilityLabel = (following: boolean, name: string) =>
-  following ? `Following ${name}. Manage notifications or unfollow.` : `Follow ${name}`;
+  following
+    ? t('storefront.follow.manageLabel', { name })
+    : t('storefront.follow.followLabel', { name });
 
 /** What the list says under a name: "Since 3 Jan 2026 - 2 live events". */
 export function followedSince(date: string, count: number): string {
   const d = new Date(date);
   const when = Number.isNaN(d.getTime())
     ? ''
-    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  return `Since ${when} - ${count} live ${count === 1 ? 'event' : 'events'}`;
+    : d.toLocaleDateString(formatTag(), { day: 'numeric', month: 'short', year: 'numeric' });
+  return t('storefront.following.since', { date: when, count });
 }
 
 /**

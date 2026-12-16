@@ -25,6 +25,7 @@ import * as Notifications from 'expo-notifications';
 import { env } from '@/services/env';
 import { syncPushRegistration } from '@/services/push-registration';
 import { UpdateGate } from '@/components/update-gate';
+import { loadLanguagePreference, useLocale } from '@/i18n';
 
 initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -46,6 +47,7 @@ function RootLayout() {
 
   // Restore the session from secure storage on launch.
   useEffect(() => {
+    loadLanguagePreference();
     void hydrate();
   }, [hydrate]);
 
@@ -100,9 +102,11 @@ function DeepLinkHandler() {
 /** Register this phone for push once a session exists (no prompt; see push-registration). */
 function usePushSync() {
   const status = useAuthStore((s) => s.status);
+  // The language is part of the registration, so a change re-registers (idempotent upsert).
+  const locale = useLocale();
   useEffect(() => {
     if (status === 'authenticated') void syncPushRegistration();
-  }, [status]);
+  }, [status, locale]);
 
   // The device token can change (reinstall restore, Google rotating it). Register the new one;
   // the API keys on the token, so this adds a row rather than duplicating one.

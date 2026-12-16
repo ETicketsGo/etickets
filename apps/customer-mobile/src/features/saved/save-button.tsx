@@ -1,6 +1,7 @@
 import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { IconButton } from '@/ui';
+import { useT } from '@/i18n';
 import { useAuth } from '@/hooks/use-auth';
 import { useIsSaved, useToggleSaved } from './api';
 
@@ -10,6 +11,7 @@ import { useIsSaved, useToggleSaved } from './api';
  * of pretending to save something that would be lost.
  */
 export function SaveEventButton({ eventId }: { eventId: string }) {
+  const t = useT();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const saved = useIsSaved(eventId);
@@ -18,14 +20,14 @@ export function SaveEventButton({ eventId }: { eventId: string }) {
   return (
     <IconButton
       icon={saved ? 'heart' : 'heart-outline'}
-      accessibilityLabel={saved ? 'Remove from saved events' : 'Save this event'}
+      accessibilityLabel={saved ? t('mobileAccount.saved.remove') : t('mobileAccount.saved.save')}
       tone="outlined"
       size={20}
       onPress={() => {
         if (!isAuthenticated) {
-          Alert.alert('Sign in to save events', 'Saved events are kept on your account.', [
-            { text: 'Not now', style: 'cancel' },
-            { text: 'Sign in', onPress: () => router.push('/(auth)/login') },
+          Alert.alert(t('mobileAccount.saved.signInTitle'), t('mobileAccount.saved.signInBody'), [
+            { text: t('mobileAccount.common.notNow'), style: 'cancel' },
+            { text: t('common.action.signIn'), onPress: () => router.push('/(auth)/login') },
           ]);
           return;
         }

@@ -3,6 +3,7 @@ import { AppState, Platform, View } from 'react-native';
 import { Image } from 'expo-image';
 import * as Brightness from 'expo-brightness';
 import { Text } from '@/ui';
+import { useT } from '@/i18n';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { gaveAway } from './transfer';
 
@@ -20,6 +21,7 @@ import { gaveAway } from './transfer';
  * would put a valid ticket credential on screen in a form anyone nearby can photograph.
  */
 export function TicketQr({ ticket }: { ticket: CachedTicket }) {
+  const t = useT();
   useMaxBrightnessWhileVisible();
 
   const usable = ticket.qrDataUrl?.startsWith('data:image');
@@ -30,7 +32,7 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
     return (
       <View className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4">
         <Text variant="ui" tone="onStage2" className="text-center">
-          This ticket has been transferred. Only its current holder can show it at the door.
+          {t('mobileBooking.pass.transferred')}
         </Text>
       </View>
     );
@@ -40,7 +42,7 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
     return (
       <View className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4">
         <Text variant="ui" tone="onStage2" className="text-center">
-          This ticket's code is not available. Show your booking reference at the door.
+          {t('mobileBooking.qr.unavailable')}
         </Text>
       </View>
     );
@@ -53,9 +55,11 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
       className="rounded-control bg-white p-3"
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Entry code for ${ticket.ticketType}${
-        ticket.seatLabel ? `, seat ${ticket.seatLabel}` : ''
-      }. Show this at the door.`}
+      accessibilityLabel={
+        ticket.seatLabel
+          ? t('mobileBooking.qr.labelSeat', { type: ticket.ticketType, seat: ticket.seatLabel })
+          : t('mobileBooking.qr.label', { type: ticket.ticketType })
+      }
     >
       <Image
         // Never null here: `usable` returned the fallback above for a missing image.

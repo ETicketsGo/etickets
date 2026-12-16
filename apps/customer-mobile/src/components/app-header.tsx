@@ -6,6 +6,7 @@ import { Text, haptics } from '@/ui';
 import { BrandMark } from '@/components/brand-mark';
 import { CityChip } from '@/features/location/city-picker';
 import type { CityPreference } from '@/features/location/api';
+import { useT } from '@/i18n';
 
 /**
  * The storefront's phone top bar (DESIGN-SYSTEM.md section 5): the wordmark and the city
@@ -22,6 +23,7 @@ export function AppHeader({
   showSearch?: boolean;
 }) {
   const router = useRouter();
+  const t = useT();
   return (
     <View className="gap-3 border-b border-border bg-paper px-4 pb-3 pt-2">
       <View className="flex-row items-center justify-between gap-3">
@@ -31,8 +33,8 @@ export function AppHeader({
       {showSearch ? (
         <Pressable
           accessibilityRole="search"
-          accessibilityLabel="Search events, films, venues and artists"
-          accessibilityHint="Opens Explore"
+          accessibilityLabel={t('mobile.header.searchLabel')}
+          accessibilityHint={t('mobile.header.searchHint')}
           onPress={() => {
             haptics.tap();
             router.push('/(tabs)/search');
@@ -42,7 +44,7 @@ export function AppHeader({
         >
           <Ionicons name="search" size={19} color={palette.textMuted} />
           <Text variant="body" tone="muted" className="flex-1" numberOfLines={1}>
-            Search events, films, venues and artists
+            {t('mobile.header.searchLabel')}
           </Text>
         </Pressable>
       ) : null}

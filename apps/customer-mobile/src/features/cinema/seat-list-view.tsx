@@ -1,8 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, View } from 'react-native';
+import { useT } from '@/i18n';
 import { Chip, ListRow, Text } from '@/ui';
 import { categoryPriceLabel } from './seat-legend';
-import { SEAT_STATE_LABEL } from './seat-colors';
+import { seatStateLabel } from './seat-colors';
 import { seatVisualState, type Seat, type SeatMap, type SeatRow, type SeatSection } from './schema';
 import { isGap, seatDisplayName, seatPickable, wholeUnitName } from './selection';
 
@@ -29,6 +30,7 @@ export function SeatListView({
   onToggleSeat: (seat: Seat, row: SeatRow, section: SeatSection) => void;
   currency: string;
 }) {
+  const t = useT();
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const categoryById = useMemo(
     () => new Map(map.categories.map((c) => [c.id, c])),
@@ -60,16 +62,20 @@ export function SeatListView({
     <View className="gap-3">
       <View className="flex-row gap-2">
         <Chip
-          label="Available only"
+          label={t('mobileEvents.seat.list.availableOnly')}
           selected={onlyAvailable}
           onPress={() => setOnlyAvailable(true)}
         />
-        <Chip label="All seats" selected={!onlyAvailable} onPress={() => setOnlyAvailable(false)} />
+        <Chip
+          label={t('mobileEvents.seat.list.allSeats')}
+          selected={!onlyAvailable}
+          onPress={() => setOnlyAvailable(false)}
+        />
       </View>
 
       {visibleRows.length === 0 ? (
         <Text variant="subhead" tone="muted">
-          No seats are available for this screening.
+          {t('mobileEvents.seat.list.none')}
         </Text>
       ) : (
         // iOS: no inner scroller — nestedScrollEnabled is Android-only, so on iOS an inner
@@ -79,11 +85,20 @@ export function SeatListView({
           {visibleRows.map((row) => (
             <View key={`${row.sectionName}-${row.label}`} className="mb-3 gap-1">
               <Text variant="footnote" tone="muted" accessibilityRole="header">
-                {row.section.soldWhole
-                  ? `${wholeUnitName(row.section.arrangement, row.label)}, sold together`
-                  : `Row ${row.label}`}
-                {map.sections.length > 1 ? ` - ${row.sectionName}` : ''} - {row.seats.length}{' '}
-                {row.seats.length === 1 ? 'seat' : 'seats'}
+                {t(
+                  map.sections.length > 1
+                    ? 'mobileEvents.seat.list.headerInSection'
+                    : 'mobileEvents.seat.list.header',
+                  {
+                    row: row.section.soldWhole
+                      ? t('mobileEvents.seat.list.soldTogether', {
+                          unit: wholeUnitName(row.section.arrangement, row.label),
+                        })
+                      : t('mobileEvents.seat.list.row', { label: row.label }),
+                    section: row.sectionName,
+                    count: row.seats.length,
+                  },
+                )}
               </Text>
               <View className="overflow-hidden rounded-card border border-border bg-background-surface">
                 {row.seats.map((seat) => {
@@ -99,13 +114,19 @@ export function SeatListView({
                   return (
                     <ListRow
                       key={seat.id}
-                      label={`Seat ${name}`}
+                      label={t('mobileEvents.seat.list.seat', { name })}
                       value={
                         selectable || isSelected
-                          ? `${category?.name ?? ''} - ${categoryPriceLabel(category?.priceMinor ?? 0, currency, map)}${
-                              isSelected ? ', selected' : ''
-                            }`
-                          : SEAT_STATE_LABEL[state]
+                          ? t(
+                              isSelected
+                                ? 'mobileEvents.seat.list.valueSelected'
+                                : 'mobileEvents.seat.list.value',
+                              {
+                                category: category?.name ?? '',
+                                price: categoryPriceLabel(category?.priceMinor ?? 0, currency, map),
+                              },
+                            )
+                          : seatStateLabel(state)
                       }
                       showChevron={false}
                       // Only selectable seats get a press handler; the rest are read-only
@@ -119,8 +140,8 @@ export function SeatListView({
                       accessibilityHint={
                         selectable || isSelected
                           ? isSelected
-                            ? 'Double tap to deselect this seat'
-                            : 'Double tap to select this seat'
+                            ? t('mobileEvents.seat.list.hintDeselect')
+                            : t('mobileEvents.seat.list.hintSelect')
                           : undefined
                       }
                     />

@@ -7,9 +7,10 @@ import Animated, {
   withTiming,
   runOnJS,
 } from 'react-native-reanimated';
+import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 import { Text, haptics } from '@/ui';
-import { seatStyle, SEAT_STATE_LABEL } from './seat-colors';
+import { seatStyle, seatStateLabel } from './seat-colors';
 import {
   focalLabel,
   seatVisualState,
@@ -59,6 +60,7 @@ export function SeatMapView({
   onSeatBlocked: (seat: Seat, row: SeatRow, section: SeatSection) => void;
 }) {
   const { scheme } = useTheme();
+  const t = useT();
   const { width: windowWidth } = useWindowDimensions();
   const selected = useMemo(() => new Set(selectedSeatIds), [selectedSeatIds]);
   const categoryById = useMemo(
@@ -163,13 +165,10 @@ export function SeatMapView({
 
   return (
     <GestureDetector gesture={composed}>
-      <View
-        className="overflow-hidden py-4"
-        accessibilityLabel="Seat map. Pinch to zoom, drag with two fingers to move."
-      >
+      <View className="overflow-hidden py-4" accessibilityLabel={t('mobileEvents.seat.map.label')}>
         {seatSize < COMFORTABLE_SEAT_PX ? (
           <Text variant="meta" tone="onStage3" className="pb-3 text-center">
-            Double-tap to zoom in, or use the list view.
+            {t('mobileEvents.seat.map.zoomHint')}
           </Text>
         ) : null}
         <Animated.View style={mapStyle} className="items-center gap-5">
@@ -218,9 +217,11 @@ export function SeatMapView({
                             selected: state === 'selected',
                             disabled: !selectable,
                           }}
-                          accessibilityLabel={`Seat ${name}, ${category?.name ?? 'seat'}, ${
-                            SEAT_STATE_LABEL[state]
-                          }`}
+                          accessibilityLabel={t('mobileEvents.seat.map.seat', {
+                            name,
+                            category: category?.name ?? t('mobileEvents.seat.map.seatFallback'),
+                            state: seatStateLabel(state),
+                          })}
                           onPress={() =>
                             selectable || selected.has(seat.id)
                               ? onToggleSeat(seat, row, section)

@@ -1,5 +1,6 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { env } from './env';
+import { activeLocale } from '@/i18n/language-store';
 import { playIntegrityChallenge, playIntegrityHeaders } from './human-check';
 import { isUnreachable } from './network-error';
 import { refreshPendingStore, tokenStore, type AuthTokens } from './secure-store';
@@ -28,6 +29,9 @@ apiClient.interceptors.request.use(async (config) => {
   if (tokens?.accessToken) {
     config.headers.set('authorization', `Bearer ${tokens.accessToken}`);
   }
+  // What a browser does on its own: say which language the person reads, so the API's emails
+  // and notices follow it (an explicit stored account language still wins server-side).
+  config.headers.set('accept-language', activeLocale());
   return config;
 });
 

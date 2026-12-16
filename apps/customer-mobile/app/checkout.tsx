@@ -7,6 +7,7 @@ import { Screen } from '@/components/screen';
 import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
 import { palette } from '@/theme';
+import { t as translate, tk, useT } from '@/i18n';
 import { ErrorState, OfflineBanner } from '@/components/states';
 import { useOnline } from '@/hooks/use-online';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
@@ -14,7 +15,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Button, Card, Eyebrow, Field, Separator, Text } from '@/ui';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import {
-  PRICE_AT_CHECKOUT,
+  priceAtCheckoutText,
   isAllIn,
   preQuoteTotalMinor,
   ticketPrice,
@@ -29,7 +30,7 @@ import {
 } from '@/features/events/bundles';
 import { messageForError, paymentErrorTitle } from '@/services/errors';
 import { useEvent } from '@/features/events/api';
-import { STARTED_NO_REFUND, isRunningOnSale } from '@/features/events/sales-window';
+import { startedNoRefundText, isRunningOnSale } from '@/features/events/sales-window';
 import {
   followPaymentAction,
   newIdempotencyKey,
@@ -56,6 +57,7 @@ import { eventPlace } from '@/features/events/event-place';
  * the single worst bug this screen could have.
  */
 export default function CheckoutScreen() {
+  const t = useT();
   const params = useLocalSearchParams<{
     eventId?: string;
     sessionId?: string;
@@ -186,10 +188,10 @@ export default function CheckoutScreen() {
   if (!params.sessionId || items.length + addOns.length + bundles.length === 0) {
     return (
       <Screen>
-        <Stack.Screen options={{ title: 'Checkout' }} />
+        <Stack.Screen options={{ title: t('storefront.checkout.heading') }} />
         <ErrorState
-          title="Nothing to check out"
-          message="Your selection was lost. Choose your tickets again."
+          title={t('mobileBooking.checkout.emptyTitle')}
+          message={t('mobileBooking.checkout.emptyMessage')}
           onRetry={() => router.back()}
         />
       </Screen>
@@ -198,9 +200,9 @@ export default function CheckoutScreen() {
 
   const validate = () => {
     const next: typeof errors = {};
-    if (buyerName.trim().length < 2) next.name = 'Enter the name on the booking.';
+    if (buyerName.trim().length < 2) next.name = t('mobileBooking.checkout.nameError');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(buyerEmail.trim()))
-      next.email = 'Enter a valid email address. Your tickets are sent here.';
+      next.email = t('mobileBooking.checkout.emailError');
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -249,7 +251,7 @@ export default function CheckoutScreen() {
       const outcome = await followPaymentAction(intent, paymentReturnUrl(), created.id);
 
       if (outcome.kind === 'unsupported') {
-        Alert.alert('Payment unavailable', outcome.reason);
+        Alert.alert(t('mobileBooking.checkout.paymentUnavailable'), outcome.reason);
         return;
       }
 
@@ -277,12 +279,10 @@ export default function CheckoutScreen() {
         return;
       }
       Alert.alert(
-        'Payment not completed',
+        t('mobileBooking.checkout.notCompleted'),
         outcome.kind === 'failed' && outcome.reason
-          ? `${outcome.reason}
-
-Your tickets are still held for a few minutes. You can try again.`
-          : 'Your tickets are still held for a few minutes. You can try again.',
+          ? `${outcome.reason}\n\n${t('mobileBooking.checkout.stillHeld')}`
+          : t('mobileBooking.checkout.stillHeld'),
       );
     } catch (err) {
       Alert.alert(paymentErrorTitle(err), messageForError(err));
@@ -330,17 +330,17 @@ Your tickets are still held for a few minutes. You can try again.`
   });
   const extrasLabel =
     addOns.length > 0 && bundles.length > 0
-      ? 'Tickets, add-ons and bundles'
+      ? t('mobileBooking.checkout.itemsAll')
       : addOns.length > 0
-        ? 'Tickets and add-ons'
+        ? t('mobileBooking.checkout.itemsAddOns')
         : bundles.length > 0
-          ? 'Tickets and bundles'
-          : 'Tickets';
+          ? t('mobileBooking.checkout.itemsBundles')
+          : t('storefront.event.lineTickets');
 
   return (
     <Screen padded={false} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <TopBar title="Checkout" />
+      <TopBar title={t('storefront.checkout.heading')} />
       {!online ? <OfflineBanner /> : null}
 
       <ScrollView
@@ -355,8 +355,8 @@ Your tickets are still held for a few minutes. You can try again.`
             expiresAt={booking.holdExpiresAt}
             onExpired={() => {
               Alert.alert(
-                'Your hold expired',
-                'Those tickets have been released. Please start again.',
+                t('mobileBooking.checkout.holdExpiredTitle'),
+                t('mobileBooking.checkout.holdExpiredBody'),
               );
               router.back();
             }}
@@ -365,9 +365,9 @@ Your tickets are still held for a few minutes. You can try again.`
 
         <Card className="gap-4 p-5">
           <View className="gap-1">
-            <Eyebrow>Your order</Eyebrow>
+            <Eyebrow>{t('storefront.confirmation.yourOrder')}</Eyebrow>
             <Text variant="d3" accessibilityRole="header">
-              {event?.title ?? 'Your tickets'}
+              {event?.title ?? t('mobileBooking.checkout.yourTickets')}
             </Text>
             {when ? (
               <Text variant="meta" tone="secondary">
@@ -378,12 +378,12 @@ Your tickets are still held for a few minutes. You can try again.`
             {session && isRunningOnSale(session) ? (
               // The show is running: a ticket bought now cannot be cancelled for a refund.
               <Text variant="uiStrong" className="mt-1" accessibilityRole="alert">
-                {STARTED_NO_REFUND}
+                {startedNoRefundText()}
               </Text>
             ) : null}
             {params.seatNames ? (
               <Text variant="uiStrong" className="mt-1">
-                Seats {params.seatNames}
+                {t('mobileBooking.checkout.seats', { names: params.seatNames })}
               </Text>
             ) : null}
           </View>
@@ -408,7 +408,7 @@ Your tickets are still held for a few minutes. You can try again.`
           {addOnRows.map((r) => (
             <View key={r.line.addOnId} className="flex-row items-center justify-between gap-3">
               <Text variant="body" className="flex-1">
-                {r.addOn?.name ?? 'Add-on'}
+                {r.addOn?.name ?? t('mobileBooking.checkout.addOn')}
                 <Text variant="body" tone="muted">
                   {'  x '}
                   {r.line.quantity}
@@ -422,7 +422,7 @@ Your tickets are still held for a few minutes. You can try again.`
           {bundleRows.map((r) => (
             <View key={r.line.bundleId} className="flex-row items-center justify-between gap-3">
               <Text variant="body" className="flex-1">
-                {r.bundle?.name ?? 'Bundle'}
+                {r.bundle?.name ?? t('mobileBooking.checkout.bundle')}
                 <Text variant="body" tone="muted">
                   {'  x '}
                   {r.line.quantity}
@@ -437,9 +437,9 @@ Your tickets are still held for a few minutes. You can try again.`
 
         {isAuthenticated ? (
           <View className="gap-4">
-            <Eyebrow>Send tickets to</Eyebrow>
+            <Eyebrow>{t('mobileBooking.checkout.sendTo')}</Eyebrow>
             <Field
-              label="Full name"
+              label={t('mobileBooking.checkout.fullName')}
               value={buyerName}
               onChangeText={setBuyerName}
               error={errors.name}
@@ -448,11 +448,11 @@ Your tickets are still held for a few minutes. You can try again.`
               editable={!paying}
             />
             <Field
-              label="Email"
+              label={t('storefront.checkout.buyerEmail')}
               value={buyerEmail}
               onChangeText={setBuyerEmail}
               error={errors.email}
-              hint="Your tickets and receipt go to this address."
+              hint={t('mobileBooking.checkout.emailHint')}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -469,10 +469,9 @@ Your tickets are still held for a few minutes. You can try again.`
             back to this screen with the name and email filled in from the account.
           */
           <Card tone="sunken" className="gap-2">
-            <Text variant="uiStrong">Sign in to pay</Text>
+            <Text variant="uiStrong">{t('mobileBooking.checkout.signInToPay')}</Text>
             <Text variant="ui" tone="secondary">
-              It takes a minute with your phone number or email. Your tickets are then kept in your
-              account, so you can open them on any device.
+              {t('mobileBooking.checkout.signInBody')}
             </Text>
           </Card>
         )}
@@ -484,8 +483,8 @@ Your tickets are still held for a few minutes. You can try again.`
           }}
         >
           <Field
-            label="Discount code"
-            placeholder="Optional"
+            label={t('storefront.checkout.discountCode')}
+            placeholder={t('mobileBooking.checkout.couponPlaceholder')}
             value={couponInput}
             onChangeText={setCouponInput}
             autoCapitalize="characters"
@@ -494,17 +493,17 @@ Your tickets are still held for a few minutes. You can try again.`
             onBlur={() => setCouponFocused(false)}
             // The code is fixed into the booking when seats are held.
             editable={!booking && !paying}
-            error={couponRejected ? 'This code does not apply to these tickets.' : undefined}
+            error={couponRejected ? t('mobileBooking.checkout.couponRejected') : undefined}
             hint={
               booking
-                ? 'Codes can be changed only before your tickets are held.'
+                ? t('mobileBooking.checkout.couponLocked')
                 : quote.data?.coupon?.applied
-                  ? `Code ${quote.data.coupon.code} applied.`
+                  ? t('mobileBooking.checkout.couponApplied', { code: quote.data.coupon.code })
                   : undefined
             }
           />
           <Button
-            label="Apply code"
+            label={t('mobileBooking.checkout.applyCode')}
             variant="secondary"
             fullWidth={false}
             disabled={Boolean(booking) || paying || couponInput.trim().length === 0}
@@ -514,13 +513,15 @@ Your tickets are still held for a few minutes. You can try again.`
         </View>
 
         <Card className="gap-3 p-5">
-          <Eyebrow>Price breakdown</Eyebrow>
+          <Eyebrow>{t('mobileBooking.checkout.priceBreakdown')}</Eyebrow>
           {fees ? (
             <>
               <Line label={extrasLabel} value={formatMoney(fees.subtotalMinor, currency)} />
               {includedTaxMinor(fees) > 0 ? (
                 <Text variant="meta" tone="muted">
-                  Ticket prices include {formatMoney(includedTaxMinor(fees), currency)} tax.
+                  {t('mobileBooking.checkout.includedTax', {
+                    amount: formatMoney(includedTaxMinor(fees), currency),
+                  })}
                 </Text>
               ) : null}
               {feeLines(fees).map((line) => (
@@ -536,13 +537,13 @@ Your tickets are still held for a few minutes. You can try again.`
               ))}
               <View className="h-[2px] bg-ink" />
               <View className="flex-row items-center justify-between">
-                <Text variant="uiStrong">Total</Text>
+                <Text variant="uiStrong">{t('storefront.event.total')}</Text>
                 <Text variant="figureSm">{formatMoney(fees.totalMinor, currency)}</Text>
               </View>
               <Text variant="meta" tone="muted">
                 {free
-                  ? 'These tickets are free. Nothing is charged.'
-                  : 'This is the total you will be charged. Every fee is listed above.'}
+                  ? t('mobileBooking.checkout.totalNoteFree')
+                  : t('mobileBooking.checkout.totalNote')}
               </Text>
             </>
           ) : (
@@ -555,8 +556,8 @@ Your tickets are still held for a few minutes. You can try again.`
                   number that changes at the moment of payment. */}
               <Text variant="meta" tone="muted">
                 {quote.isError
-                  ? 'We could not get the final price. It is shown before you pay.'
-                  : 'Getting the final price...'}
+                  ? t('mobileBooking.checkout.quoteError')
+                  : t('mobileBooking.checkout.quoteLoading')}
               </Text>
             </>
           )}
@@ -566,7 +567,7 @@ Your tickets are still held for a few minutes. You can try again.`
           <View className="flex-row items-center gap-2 px-1">
             <Ionicons name="lock-closed-outline" size={15} color={palette.textMuted} />
             <Text variant="meta" tone="muted" className="flex-1">
-              Payment is handled by our payment partner. We never see your card number.
+              {t('mobileBooking.checkout.paymentPartner')}
             </Text>
           </View>
         )}
@@ -580,14 +581,24 @@ Your tickets are still held for a few minutes. You can try again.`
           <View className="flex-row items-center gap-4">
             <View className="flex-1">
               <Text variant="meta" tone="muted">
-                Total
+                {t('storefront.event.total')}
               </Text>
               <Text variant="figureSm">{totalLabel ?? '...'}</Text>
             </View>
             <Button
-              label={free ? 'Get my tickets' : fees ? 'Pay now' : 'Continue to payment'}
+              label={
+                free
+                  ? t('storefront.event.getMyTickets')
+                  : fees
+                    ? t('mobileBooking.checkout.payNow')
+                    : t('mobileBooking.checkout.continue')
+              }
               accessibilityLabel={
-                free ? 'Get my tickets' : totalLabel ? `Pay ${totalLabel}` : 'Continue to payment'
+                free
+                  ? t('storefront.event.getMyTickets')
+                  : totalLabel
+                    ? t('storefront.checkout.payAmount', { amount: totalLabel })
+                    : t('mobileBooking.checkout.continue')
               }
               size="lg"
               fullWidth={false}
@@ -600,12 +611,12 @@ Your tickets are still held for a few minutes. You can try again.`
           <View className="flex-row items-center gap-4">
             <View className="flex-1">
               <Text variant="meta" tone="muted">
-                Total
+                {t('storefront.event.total')}
               </Text>
               <Text variant="figureSm">{totalLabel ?? '...'}</Text>
             </View>
             <Button
-              label="Sign in to pay"
+              label={t('mobileBooking.checkout.signInToPay')}
               size="lg"
               fullWidth={false}
               disabled={!online}
@@ -615,13 +626,16 @@ Your tickets are still held for a few minutes. You can try again.`
         )}
         {!online ? (
           <Text variant="meta" tone="muted" className="mt-2 text-center">
-            You need a connection to complete a booking.
+            {t('mobileBooking.checkout.needConnection')}
           </Text>
         ) : null}
       </BookingBar>
     </Screen>
   );
 }
+
+/** The note on an add-on or bundle line once the quote has priced it (looked up on use). */
+const IN_YOUR_TOTAL = tk('mobileBooking.checkout.inYourTotal');
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
@@ -666,7 +680,8 @@ function addOnLineAmount(
   quoted: boolean,
 ): string {
   if (!addOn) return '';
-  if (addOn.priceMinor > 0 && isAllIn(mode)) return quoted ? 'In your total' : PRICE_AT_CHECKOUT;
+  if (addOn.priceMinor > 0 && isAllIn(mode))
+    return quoted ? translate(IN_YOUR_TOTAL) : priceAtCheckoutText();
   return addOnPriceText(addOn, mode, (m) => formatMoney(m * quantity, currency));
 }
 
@@ -680,6 +695,6 @@ function bundleLineAmount(
 ): string {
   if (!bundle) return '';
   if (bundle.priceFromMinor > 0 && isAllIn(mode))
-    return quoted ? 'In your total' : PRICE_AT_CHECKOUT;
+    return quoted ? translate(IN_YOUR_TOTAL) : priceAtCheckoutText();
   return bundlePriceText(bundle, mode, (m) => formatMoney(m * quantity, currency));
 }

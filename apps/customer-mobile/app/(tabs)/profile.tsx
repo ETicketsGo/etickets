@@ -9,6 +9,8 @@ import { useOnline } from '@/hooks/use-online';
 import { useAuth } from '@/hooks/use-auth';
 import { Button, ListGroup, ListRow, Separator, Text } from '@/ui';
 import { deviceLocale } from '@/services/locale';
+import { LanguageRow } from '@/features/account/language-picker';
+import { useT } from '@/i18n';
 import { useCityPreference } from '@/features/location/api';
 import { legalLinks, webUrl } from '@/services/legal';
 import { env } from '@/services/env';
@@ -25,11 +27,12 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
   const location = useCityPreference();
+  const t = useT();
 
   const confirmSignOut = () => {
-    Alert.alert('Sign out?', 'You can sign back in at any time.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => void logout() },
+    Alert.alert(t('mobile.profile.signOutTitle'), t('mobile.profile.signOutMessage'), [
+      { text: t('common.action.cancel'), style: 'cancel' },
+      { text: t('common.action.signOut'), style: 'destructive', onPress: () => void logout() },
     ]);
   };
 
@@ -39,7 +42,7 @@ export default function ProfileScreen() {
       <ScrollView contentContainerClassName="pb-12" showsVerticalScrollIndicator={false}>
         <View className="px-4 pb-5 pt-4">
           <Text variant="d1" accessibilityRole="header">
-            Your account
+            {t('mobile.profile.title')}
           </Text>
         </View>
 
@@ -62,13 +65,16 @@ export default function ProfileScreen() {
           </View>
         ) : (
           <View className="mx-4 mb-8 gap-3 rounded-card bg-sunken p-5">
-            <Text variant="d3">You are browsing as a guest</Text>
+            <Text variant="d3">{t('mobile.profile.guestTitle')}</Text>
             <Text variant="ui" tone="secondary">
-              Sign in to keep your tickets in one place, on any device.
+              {t('mobile.profile.guestMessage')}
             </Text>
-            <Button label="Sign in" onPress={() => router.push('/(auth)/login')} />
             <Button
-              label="Create an account"
+              label={t('common.action.signIn')}
+              onPress={() => router.push('/(auth)/login')}
+            />
+            <Button
+              label={t('common.action.register')}
               variant="secondary"
               onPress={() => router.push('/(auth)/register')}
             />
@@ -76,9 +82,9 @@ export default function ProfileScreen() {
         )}
 
         <View className="gap-7">
-          <Section title="Preferences">
+          <Section title={t('mobile.profile.preferences')}>
             <ListRow
-              label="Location"
+              label={t('mobile.profile.location')}
               // The same words as the city button on Home and Explore, so the two never
               // disagree. It was the language's region, and an Indian phone set to
               // English (US) read "US" here while Hyderabad had events.
@@ -86,65 +92,69 @@ export default function ProfileScreen() {
               showChevron={false}
             />
             <Separator inset />
-            <ListRow label="Language" value={deviceLocale.tag} showChevron={false} />
+            <LanguageRow />
             <Separator inset />
-            <ListRow label="Time zone" value={deviceLocale.timeZone} showChevron={false} />
+            <ListRow
+              label={t('mobile.profile.timeZone')}
+              value={deviceLocale.timeZone}
+              showChevron={false}
+            />
           </Section>
 
           {isAuthenticated ? (
-            <Section title="Notifications">
+            <Section title={t('mobile.profile.notifications')}>
               {/*
                 Where somebody decides what reaches them, and the only place the platform can
                 ask whether it may use WhatsApp for their booking updates. Signed-in only:
                 there is no preference to hold for somebody with no account.
               */}
               <ListRow
-                label="Notification settings"
+                label={t('mobile.profile.notificationSettings')}
                 icon="notifications-outline"
-                accessibilityHint="Choose how we reach you about bookings and shows"
+                accessibilityHint={t('mobile.profile.notificationHint')}
                 onPress={() => router.push('/account/notifications')}
               />
             </Section>
           ) : null}
 
           {isAuthenticated ? (
-            <Section title="Profile">
+            <Section title={t('mobile.profile.profileSection')}>
               <ListRow
-                label="Edit profile"
+                label={t('mobile.profile.editProfile')}
                 icon="person-outline"
-                accessibilityHint="Change your name, mobile number and country"
+                accessibilityHint={t('mobile.profile.editProfileHint')}
                 onPress={() => router.push('/account/profile')}
               />
             </Section>
           ) : null}
 
-          <Section title="Saved">
+          <Section title={t('mobile.profile.saved')}>
             {/* Saved events live on the account (the same list as the website), so a guest is
                 asked to sign in on the screen itself rather than the row being hidden. */}
             <ListRow
-              label="Saved events"
+              label={t('mobile.profile.savedEvents')}
               icon="heart-outline"
-              accessibilityHint="Events you saved"
+              accessibilityHint={t('mobile.profile.savedHint')}
               onPress={() => router.push('/account/saved')}
             />
             <Separator inset />
             {/* The organizers followed on the account (the same list as the website). */}
             <ListRow
-              label="Following"
+              label={t('mobile.profile.following')}
               icon="people-outline"
-              accessibilityHint="Organizers you follow"
+              accessibilityHint={t('mobile.profile.followingHint')}
               onPress={() => router.push('/account/following')}
             />
           </Section>
 
-          <Section title="Legal">
+          <Section title={t('mobile.profile.legal')}>
             {legalLinks().map((link, index) => (
               <View key={link.key}>
                 {index > 0 ? <Separator inset /> : null}
                 <ListRow
                   label={link.label}
                   icon="document-text-outline"
-                  accessibilityHint="Opens in your browser"
+                  accessibilityHint={t('mobile.profile.opensBrowser')}
                   onPress={() => {
                     // System browser, not a WebView: a legal document should show the
                     // real address bar so the reader can see whose terms these are.
@@ -155,51 +165,51 @@ export default function ProfileScreen() {
             ))}
           </Section>
 
-          <Section title="Support">
+          <Section title={t('mobile.profile.support')}>
             <ListRow
-              label="Help and contact"
+              label={t('mobile.profile.help')}
               icon="help-circle-outline"
               onPress={() => router.push('/support')}
-              accessibilityHint="Opens the support form"
+              accessibilityHint={t('mobile.profile.helpHint')}
             />
           </Section>
 
           {isAuthenticated ? (
-            <Section title="Selling">
+            <Section title={t('mobile.profile.selling')}>
               {/* Where somebody realises they want it. Previously reachable only from the
                   website, so an existing customer on a phone had nowhere to start. */}
               <ListRow
-                label="Become an organizer"
+                label={t('mobile.profile.becomeOrganizer')}
                 icon="briefcase-outline"
-                accessibilityHint="Set up an organization so you can sell tickets"
+                accessibilityHint={t('mobile.profile.becomeOrganizerHint')}
                 onPress={() => router.push('/account/become-organizer')}
               />
             </Section>
           ) : null}
 
           {isAuthenticated ? (
-            <Section title="Account">
+            <Section title={t('mobile.profile.account')}>
               {/* The file is built and saved on the website, where the person is asked to sign
                   in if they are not already; the app does not save files itself. */}
               <ListRow
-                label="Download my data"
+                label={t('mobile.profile.downloadData')}
                 icon="download-outline"
-                accessibilityHint="Opens your account on the website, where you can download your data"
+                accessibilityHint={t('mobile.profile.downloadDataHint')}
                 onPress={() =>
                   void WebBrowser.openBrowserAsync(webUrl('/account/profile#your-data'))
                 }
               />
               <Separator inset />
               <ListRow
-                label="Delete account"
+                label={t('mobile.profile.deleteAccount')}
                 icon="trash-outline"
                 destructive
-                accessibilityHint="Permanently deletes your account"
+                accessibilityHint={t('mobile.profile.deleteAccountHint')}
                 onPress={() => router.push('/account/delete')}
               />
               <Separator inset />
               <ListRow
-                label="Sign out"
+                label={t('common.action.signOut')}
                 icon="log-out-outline"
                 destructive
                 showChevron={false}
@@ -217,7 +227,7 @@ export default function ProfileScreen() {
                 first question in every "it works on mine" support thread. */}
             {env.env !== 'production' ? (
               <Text variant="eyebrow" tone="muted">
-                {env.env.toUpperCase()} build
+                {t('mobile.profile.build', { env: env.env.toUpperCase() })}
               </Text>
             ) : null}
           </View>

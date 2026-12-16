@@ -2,6 +2,7 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Screen } from '@/components/screen';
 import { BrandMark } from '@/components/brand-mark';
+import { useT } from '@/i18n';
 import { Button, GoldRule, Text } from '@/ui';
 
 /**
@@ -9,6 +10,7 @@ import { Button, GoldRule, Text } from '@/ui';
  * on Home, browsable without an account), kept in the storefront's look for when it is.
  */
 export default function Welcome() {
+  const t = useT();
   const router = useRouter();
   return (
     <Screen tone="stage">
@@ -17,18 +19,18 @@ export default function Welcome() {
           <BrandMark size="lg" onStage />
           <GoldRule />
           <Text variant="d2" tone="onStage">
-            Films, live shows and experiences, with every fee shown before you pay.
+            {t('mobileAccount.auth.welcomeLine')}
           </Text>
         </View>
         <View className="gap-3">
           <Button
-            label="Browse what is on"
+            label={t('mobileAccount.auth.browseWhatsOn')}
             variant="gold"
             size="lg"
             onPress={() => router.replace('/(tabs)')}
           />
           <Button
-            label="Sign in"
+            label={t('common.action.signIn')}
             variant="secondary"
             size="lg"
             onPress={() => router.replace('/(auth)/login')}
