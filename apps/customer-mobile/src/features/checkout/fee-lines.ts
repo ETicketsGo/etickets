@@ -57,10 +57,13 @@ export function feeLines(fees: FeeBreakdown): FeeLine[] {
   return lines;
 }
 
-/** Tax already inside the ticket price: shown as a note, never added to the total. */
+/**
+ * Tax already inside the TICKET price: shown as a note, never added to the total. Inclusive
+ * tax on the fee is left out, since the note says "ticket prices include".
+ */
 export function includedTaxMinor(fees: FeeBreakdown): number {
   return (fees.taxLines ?? [])
-    .filter((tax) => tax.inclusive)
+    .filter((tax) => tax.inclusive && tax.basis !== 'FEES')
     .reduce((sum, tax) => sum + tax.amountMinor, 0);
 }
 

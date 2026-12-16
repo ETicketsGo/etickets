@@ -128,4 +128,22 @@ describe('fee lines', () => {
     expect(feeLines(included).some((l) => l.label === 'Maintenance charge')).toBe(false);
     expect(adds(included)).toBe(true);
   });
+
+  it('the "ticket prices include" note leaves out inclusive tax on the fee', () => {
+    const f = fees({
+      taxLines: [
+        {
+          label: 'GST',
+          rateBasisPoints: 1800,
+          amountMinor: 3814,
+          inclusive: true,
+          basis: 'TICKETS',
+        },
+        { label: 'GST', rateBasisPoints: 1800, amountMinor: 305, inclusive: true, basis: 'FEES' },
+      ],
+      taxMinor: 4119,
+    });
+    expect(includedTaxMinor(f)).toBe(3814);
+    expect(adds(f)).toBe(true);
+  });
 });

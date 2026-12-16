@@ -32,6 +32,8 @@ export const feeBreakdownSchema = z.object({
         rateBasisPoints: z.number(),
         amountMinor: minor,
         inclusive: z.boolean().optional(),
+        /** What it was levied on. Absent on an older API. */
+        basis: z.string().optional(),
       }),
     )
     .optional(),
