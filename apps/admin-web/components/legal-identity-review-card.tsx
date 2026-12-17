@@ -73,7 +73,13 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
   // operator), with a confirmation and a reason; the server checks the role again.
   const madeByMe = !!user && !!review?.changedByUserId && review.changedByUserId === user.id;
   const superAdmin = !!user?.roles?.includes('SUPER_ADMIN');
-  const selfApproving = madeByMe && superAdmin;
+  /*
+    A member of the organization can never decide its legal-identity review - the API refuses
+    it, Super Admin or not. Said up front, with no controls, instead of offering a self-approval
+    checkbox that ends in "You belong to this organization...".
+  */
+  const member = !!review?.viewerIsMember;
+  const selfApproving = madeByMe && superAdmin && !member;
   const reasonOk = reason.trim().length >= 20;
   if (!review || (review.status !== 'PENDING_REVIEW' && review.status !== 'CHANGES_REQUESTED')) {
     return null;
@@ -95,7 +101,7 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
           <p className="text-brand-ui text-text-secondary">
             The organizer&apos;s payout-critical legal details differ from what was approved.
             Payouts stay on hold until the change is approved.
-            {madeByMe && !superAdmin
+            {!member && madeByMe && !superAdmin
               ? ' You made this change, so someone else must approve it.'
               : ''}{' '}
             Approving a new name or legal form sends their verified bank accounts back for
@@ -124,7 +130,15 @@ export function LegalIdentityReviewCard({ organizationId }: { organizationId: st
           {review.note ? (
             <p className="text-brand-meta text-text-muted">Note: {review.note}</p>
           ) : null}
-          {pending ? (
+          {pending && member ? (
+            <p
+              data-testid="identity-review-member"
+              className="rounded-md border border-border bg-tint-warning p-3 text-brand-ui text-text-primary"
+            >
+              You belong to this organization, so someone else must review its legal details. You
+              cannot approve or ask for changes here, even as Super Admin.
+            </p>
+          ) : pending ? (
             <>
               <Textarea
                 id="identity-review-note"

@@ -93,6 +93,9 @@ export default function OrganizerDetail() {
       */}
       <LegalIdentityReviewCard organizationId={id} />
 
+      {/* A pending organizer's application is the decision this page exists for: full width. */}
+      {org.status === 'PENDING' && <OrganizerReviewCard org={org} />}
+
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card title="Details">
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-brand-ui">
@@ -113,7 +116,7 @@ export default function OrganizerDetail() {
           </dl>
         </Card>
 
-        <OrganizerReviewCard org={org} />
+        {org.status !== 'PENDING' && <OrganizerReviewCard org={org} />}
 
         <Card title="Publishing">
           <div className="space-y-2">

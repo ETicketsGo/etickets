@@ -12,6 +12,7 @@ import {
   soldShare,
   venueWhen,
   standingNote,
+  orgStanding,
 } from './desk-model';
 import type { MoneyPanel } from './overview-model';
 
@@ -244,26 +245,40 @@ describe('pickNextStep', () => {
 });
 
 describe('standingNote', () => {
-  it('says what waiting for approval means, and where to act', () => {
-    // QA: a bare "Waiting for approval" pill; nothing said what was blocked or what was needed.
-    const note = standingNote('PENDING', 'Walk Org', true)!;
-    expect(note.text).toMatch(/checking Walk Org/);
-    expect(note.text).toMatch(/send them for review/);
-    expect(note.text).toMatch(/legal name, legal form and country/);
-    expect(note.href).toBe('/organizer/settings#legal');
+  it('never says "waiting for approval" to an organizer who has not applied', () => {
+    const note = standingNote('PENDING', 'Walk Org', 'SETUP_INCOMPLETE')!;
+    expect(note.text).toMatch(/Finish your checklist/);
+    expect(note.text).not.toMatch(/waiting|checking/i);
+    expect(note.href).toBe('/organizer/onboarding');
     expect(note.text).not.toMatch(/[^ -~]/);
-    // Once those are given it does not keep asking for them.
-    const given = standingNote('PENDING', 'Walk Org', false)!;
-    expect(given.text).not.toMatch(/we need your/);
-    expect(given.text).toMatch(/what approval needs/);
+    // Before the application has been read, the honest default is the same.
+    expect(standingNote('PENDING', 'Walk Org')?.text).toMatch(/Finish your checklist/);
   });
 
-  it('says nothing for an approved organizer', () => {
+  it('says whose turn it is at each stage, and links to the checklist', () => {
+    expect(standingNote('PENDING', 'W', 'READY_TO_SUBMIT')?.linkLabel).toBe('Submit for approval');
+    expect(standingNote('PENDING', 'W', 'UNDER_REVIEW')?.text).toMatch(/We are reviewing W/);
+    expect(standingNote('PENDING', 'W', 'ACTION_REQUIRED')?.linkLabel).toBe('See what to correct');
+  });
+
+  it('says nothing to an approved organizer', () => {
     expect(standingNote('APPROVED', 'Walk Org')).toBeNull();
   });
 
   it('points a rejected or suspended organizer at support', () => {
     expect(standingNote('REJECTED', 'X')?.href).toBe('/organizer/help');
     expect(standingNote('SUSPENDED', 'X')?.href).toBe('/organizer/help');
+  });
+});
+
+describe('orgStanding', () => {
+  it('shows the application stage before approval', () => {
+    expect(orgStanding('PENDING', 'UNDER_REVIEW').label).toBe('Under review');
+    expect(orgStanding('PENDING', 'ACTION_REQUIRED')).toEqual({
+      label: 'Action required',
+      tone: 'critical',
+    });
+    expect(orgStanding('PENDING').label).toBe('Setup incomplete');
+    expect(orgStanding('APPROVED').label).toBe('Approved organizer');
   });
 });

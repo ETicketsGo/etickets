@@ -173,7 +173,7 @@
   },
   "organizerSetup": {
     "nameHint": "The business name customers will see",
-    "reviewNote": "ETicketsGo reviews new organizations before they can sell. You can set up your venue, screens and shows while that happens.",
+    "reviewNote": "Next, open the organizer console and fill in the short approval checklist at your own pace, then submit it for approval. You can set up your venue, screens and shows meanwhile.",
     "sellLead": "Use this same account. Tell us the name of the business that sells the tickets. customers see it on their receipts.",
     "sellTitle": "Sell your own tickets",
     "separateSignIn": "The organizer console is a separate sign-in on the web, so you will be asked for your password once more. Same account, this one.",

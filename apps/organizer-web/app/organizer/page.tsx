@@ -106,6 +106,13 @@ export default function OrganizerDashboard() {
     queryFn: () => api.organizations.actions(activeOrg.id),
     staleTime: 30_000,
   });
+  // The application stage, for the standing pill: only asked before approval, when it matters.
+  const applicationQ = useQuery({
+    queryKey: ['organizer', 'application', activeOrg.id],
+    queryFn: () => api.organizations.application(activeOrg.id),
+    enabled: activeOrg.status === 'PENDING',
+    staleTime: 30_000,
+  });
 
   const [now] = useState(() => new Date());
   /*
@@ -177,12 +184,8 @@ export default function OrganizerDashboard() {
       }
       // Not "Welcome back": it was the first thing a brand-new organizer read on their first visit.
       welcome={firstName ? `Welcome, ${firstName}.` : undefined}
-      status={orgStanding(activeOrg.status)}
-      note={standingNote(
-        activeOrg.status,
-        activeOrg.name,
-        (actionsQ.data?.actions ?? []).some((a) => a.key === 'legal-identity' && !a.done),
-      )}
+      status={orgStanding(activeOrg.status, applicationQ.data?.stage)}
+      note={standingNote(activeOrg.status, activeOrg.name, applicationQ.data?.stage)}
     />
   );
 

@@ -173,7 +173,7 @@
   },
   "organizerSetup": {
     "nameHint": "Le nom de l'entreprise que verra la clientèle",
-    "reviewNote": "ETicketsGo examine les nouvelles organisations avant qu'elles puissent vendre. Vous pouvez configurer votre salle, vos écrans et vos représentations pendant ce temps.",
+    "reviewNote": "Ouvrez ensuite la console organisateur et remplissez la courte liste de vérification à votre rythme, puis soumettez-la pour approbation. Vous pouvez configurer votre salle, vos écrans et vos représentations entre-temps.",
     "sellLead": "Utilisez ce même compte. Indiquez-nous le nom de l'entreprise qui vend les billets. La clientèle le verra sur ses reçus.",
     "sellTitle": "Vendez vos propres billets",
     "separateSignIn": "La console des organisateurs utilise une connexion distincte sur le Web : on vous demandera votre mot de passe une fois de plus. C'est le même compte.",

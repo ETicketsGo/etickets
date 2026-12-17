@@ -163,7 +163,8 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
     [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: {
       organizationId: 'cmorgexample',
       organizationName: m.organizationName,
-      corrections: 'Your address: add your flat or house number. Payout setup: the account name must match your legal name.',
+      corrections:
+        'Your address: add your flat or house number. Payout setup: the account name must match your legal name.',
       link: `${CONSOLE}/onboarding`,
     },
     [NotificationType.ORGANIZATION_REJECTED]: {
