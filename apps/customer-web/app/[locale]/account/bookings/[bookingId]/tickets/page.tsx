@@ -47,7 +47,7 @@ import { api, tokenStore } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { ReferenceCode } from '@/components/reference-code';
 import { EventDayMode } from '@/components/event-day-mode';
-import { bookingShowCancelled, countsForDisplay } from '@/lib/cancelled-show-counts';
+import { bookingShowCancelled, countsForDisplay, ticketActions } from '@/lib/cancelled-show-counts';
 import { ShowCancelledNotice, ShowCancelledPill } from '@/components/show-cancelled-notice';
 import { BRAND_EYEBROW, BRAND_LINK, useVenueWhen } from '@/components/booking-brand';
 import {
@@ -391,8 +391,9 @@ export default function BookingTicketsViewer() {
     API sends no code for it. It reads as unusable: greyed, said so, nothing to assign or pass on.
   */
   const showOff = current.showCancellation ?? null;
-  const canAssign = !showOff && current.ownedByViewer !== false && current.status === 'ACTIVE';
-  const canTransfer = !showOff && isTransferable(current);
+  const actions = ticketActions(current, isTransferable(current));
+  const canAssign = actions.assignNow;
+  const canTransfer = actions.transfer;
   const assignmentLine = attendeeLine(current, b);
   const showNextActive = tickets.some((t) => t.status === 'ACTIVE') && current.status !== 'ACTIVE';
   const inactive = isTicketInactive(current.status) || !!showOff;
@@ -656,19 +657,28 @@ export default function BookingTicketsViewer() {
 
           {/* Quick actions */}
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-            <QuickAction icon={Share2} label={b('actionShare')} onClick={() => openShare('VIEW')} />
-            <QuickAction
-              icon={UserPlus}
-              label={b('actionAssign')}
-              onClick={() =>
-                canAssign
-                  ? setAssignOpen(true)
-                  : toast.push(
-                      current.status === 'ACTIVE' ? b('assignOwnerOnly') : b('assignClosed'),
-                      'info',
-                    )
-              }
-            />
+            {/* Nothing that hands on a cancelled show's ticket (see `ticketActions`). */}
+            {actions.share && (
+              <QuickAction
+                icon={Share2}
+                label={b('actionShare')}
+                onClick={() => openShare('VIEW')}
+              />
+            )}
+            {actions.assign && (
+              <QuickAction
+                icon={UserPlus}
+                label={b('actionAssign')}
+                onClick={() =>
+                  canAssign
+                    ? setAssignOpen(true)
+                    : toast.push(
+                        current.status === 'ACTIVE' ? b('assignOwnerOnly') : b('assignClosed'),
+                        'info',
+                      )
+                }
+              />
+            )}
             {/*
               The PDF is the print sheet, saved. It called `window.print()` on THIS page, which
               printed the site header and bottom navigation over the QR and named the file after
@@ -680,7 +690,7 @@ export default function BookingTicketsViewer() {
               onClick={() => router.push(printHref)}
             />
             {/* No pass for a ticket that cannot be used (the API refuses one too). */}
-            {!showOff && (
+            {actions.wallet && (
               <QuickAction
                 icon={Wallet}
                 label={b('actionWallet')}
@@ -779,11 +789,12 @@ export default function BookingTicketsViewer() {
 
 /**
  * Whether this person can transfer this ticket today: they hold it, it is active, and the show
- * has not ended. The same conditions the server checks before it makes a transfer link.
+ * goes ahead and has not ended. The same conditions the server checks before it makes a transfer link.
  */
 function isTransferable(t: WalletTicket): boolean {
   return (
     t.status === 'ACTIVE' &&
+    !t.showCancellation &&
     t.ownedByViewer !== false &&
     !t.transferred &&
     eventTiming(t.startsAt, Date.now()).phase !== 'ended'

@@ -7,6 +7,7 @@ import {
   Role,
   TicketStatus,
   SessionStatus,
+  eventWasCancelled,
   showRefusesEntry,
 } from '@eticketsgo/shared-types';
 import {
@@ -161,7 +162,12 @@ export class CheckinsService {
             status: true,
             eventId: true,
             event: {
-              select: { title: true, status: true, venue: { select: { country: true } } },
+              select: {
+                title: true,
+                status: true,
+                cancelledAt: true,
+                venue: { select: { country: true } },
+              },
             },
           },
         },
@@ -187,10 +193,11 @@ export class CheckinsService {
       A cancelled EVENT refuses entry too. Cancelling an event cancels only the dates still to
       come, so a date already running at that moment kept its SCHEDULED status and admitted.
     */
-    const eventCancelled = context?.eventSession?.event?.status === 'CANCELLED';
+    const eventCancelled = eventWasCancelled(context?.eventSession?.event);
     const showOff = showRefusesEntry({
       sessionStatus: context?.eventSession?.status,
       eventStatus: context?.eventSession?.event?.status,
+      eventCancelledAt: context?.eventSession?.event?.cancelledAt,
     });
     if (showOff || (context?.booking && deadBooking.includes(context.booking.status))) {
       await this.log(

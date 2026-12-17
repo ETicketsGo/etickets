@@ -8,6 +8,7 @@ import {
   Role,
   SessionStatus,
   TicketStatus,
+  showCancelledAt,
   showRefusesEntry,
 } from '@eticketsgo/shared-types';
 import {
@@ -180,7 +181,11 @@ export class OfflineReconciliationService {
             take: 1,
           },
           eventSession: {
-            select: { status: true, event: { select: { organizationId: true, status: true } } },
+            select: {
+              status: true,
+              cancelledAt: true,
+              event: { select: { organizationId: true, status: true, cancelledAt: true } },
+            },
           },
         },
       });
@@ -230,15 +235,23 @@ export class OfflineReconciliationService {
       /*
         A show cancelled after the list was downloaded: the phone admitted from a list that no
         longer stands, so the scan is recorded as revoked and the ticket is not spent.
+
+        Unless the scan was made BEFORE the cancellation: somebody was let in to a show that was
+        still on, and that admission stands. With no recorded cancellation time there is nothing
+        to compare with, and the scan is revoked (the safe side: no admission is invented).
       */
-      if (
-        outcome === 'ACCEPTED' &&
-        ticket &&
-        showRefusesEntry({
-          sessionStatus: ticket.eventSession.status,
-          eventStatus: ticket.eventSession.event.status,
-        })
-      ) {
+      const showFacts = ticket
+        ? {
+            sessionStatus: ticket.eventSession.status,
+            sessionCancelledAt: ticket.eventSession.cancelledAt,
+            eventStatus: ticket.eventSession.event.status,
+            eventCancelledAt: ticket.eventSession.event.cancelledAt,
+          }
+        : null;
+      const showOff = showFacts !== null && showRefusesEntry(showFacts);
+      const offAt = showOff && showFacts ? showCancelledAt(showFacts) : null;
+      const scannedBeforeCancel = offAt !== null && q.checkedInAt < offAt.getTime();
+      if (outcome === 'ACCEPTED' && showOff && !scannedBeforeCancel) {
         outcome = 'REVOKED_AFTER_DOWNLOAD';
       }
 
@@ -253,10 +266,13 @@ export class OfflineReconciliationService {
             id: ticket.id,
             status: TicketStatus.ACTIVE,
             // And only while the show still stands: a cancellation racing this upload wins.
+            // A scan made before the cancellation is claimed whatever the show's status now.
             eventSession: {
-              status: { not: SessionStatus.CANCELLED },
+              ...(scannedBeforeCancel ? {} : { status: { not: SessionStatus.CANCELLED } }),
               event: {
-                status: { not: EventStatus.CANCELLED },
+                ...(scannedBeforeCancel
+                  ? {}
+                  : { status: { not: EventStatus.CANCELLED }, cancelledAt: null }),
                 organization: { status: { not: OrganizationStatus.SUSPENDED } },
               },
             },

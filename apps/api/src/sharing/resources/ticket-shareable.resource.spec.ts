@@ -76,3 +76,39 @@ describe('TicketShareableResource.toShareView', () => {
     expect(view.timeZone).toBeNull();
   });
 });
+
+/*
+  A cancelled show admits nobody, so a share link to its ticket must not hand out a gate QR -
+  including a link made before the cancellation - and the ticket cannot be passed on.
+*/
+describe('TicketShareableResource on a cancelled show', () => {
+  const signer = { sign: () => 'signed' } as never;
+  const event = (over: Record<string, unknown> = {}) => ({
+    title: 'Concert',
+    experienceType: 'EVENT',
+    venue: null,
+    ...over,
+  });
+
+  it.each([
+    ['the show was cancelled', { status: 'CANCELLED', event: event() }],
+    ['the event was cancelled', { status: 'SCHEDULED', event: event({ status: 'CANCELLED' }) }],
+    [
+      'the cancelled event was later archived',
+      { status: 'SCHEDULED', event: event({ status: 'ARCHIVED', cancelledAt: new Date() }) },
+    ],
+  ])('shows no QR and refuses transfer when %s', (_label, over) => {
+    const resource = new TicketShareableResource(row(over), signer);
+    expect(resource.canShowLiveQr('GUEST' as never)).toBe(false);
+    expect(resource.liveQrToken()).toBeNull();
+    expect(resource.canTransfer('TRANSFER' as never)).toBe(false);
+    expect(resource.toShareView().status).toBe('CANCELLED');
+  });
+
+  it('still shows the QR for a show that goes ahead', () => {
+    const resource = new TicketShareableResource(row({ status: 'SCHEDULED' }), signer);
+    expect(resource.canShowLiveQr('GUEST' as never)).toBe(true);
+    expect(resource.liveQrToken()).toBe('signed');
+    expect(resource.toShareView().status).toBe('ACTIVE');
+  });
+});

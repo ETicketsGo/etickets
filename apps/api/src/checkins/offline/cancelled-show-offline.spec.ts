@@ -170,3 +170,82 @@ describe('offline upload: a scan made on a show cancelled after download', () =>
     expect(prisma.checkIn.create).not.toHaveBeenCalled();
   });
 });
+
+describe('offline upload: a scan made BEFORE the cancellation stands', () => {
+  const ISSUED = {
+    eventSessionId: 'se1',
+    version: 1,
+    deviceId: 'dev1',
+    validFrom: new Date(Date.now() - 60 * 60_000),
+    expiresAt: new Date(Date.now() + 30 * 60_000),
+    signature: 'sig-1',
+  };
+  const cancelledAt = new Date(Date.now() - 10 * 60_000);
+
+  function prismaWith(session: { status: string; cancelledAt: Date | null }) {
+    return {
+      organization: { findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED' }) },
+      checkInDevice: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ id: 'dev1', organizationId: 'org1', status: 'ACTIVE' }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      ticket: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'tk1',
+          status: 'ACTIVE',
+          nonce: 'n1',
+          qrVersion: 1,
+          eventSessionId: 'se1',
+          checkIns: [],
+          eventSession: {
+            ...session,
+            event: { organizationId: 'org1', status: 'PUBLISHED', cancelledAt: null },
+          },
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      checkIn: { create: jest.fn().mockResolvedValue({}) },
+      offlineReconciliationRecord: { create: jest.fn().mockResolvedValue({ id: 'rec1' }) },
+      checkInManifest: { findMany: jest.fn().mockResolvedValue([ISSUED]) },
+    };
+  }
+  const scanAt = (checkedInAt: number) => ({
+    ticketId: 'tk1',
+    deviceId: 'dev1',
+    nonce: 'n1',
+    version: 1,
+    eventSessionId: 'se1',
+    checkedInAt,
+    wasOverride: false,
+    manifestVersion: 1,
+    manifestSignature: 'sig-1',
+  });
+
+  it('a scan 20 minutes before the cancellation is accepted and claimed', async () => {
+    const prisma = prismaWith({ status: 'CANCELLED', cancelledAt });
+    const svc = new OfflineReconciliationService(prisma as unknown as PrismaService, access, audit);
+    const res = await svc.reconcile(USER, 'dev1', [scanAt(cancelledAt.getTime() - 20 * 60_000)]);
+    expect(res).toEqual([{ ticketId: 'tk1', outcome: 'ACCEPTED' }]);
+    // The claim does not require the show to still be on: the scan predates the cancellation.
+    const where = prisma.ticket.updateMany.mock.calls[0][0].where;
+    expect(where.eventSession.status).toBeUndefined();
+    expect(prisma.checkIn.create).toHaveBeenCalled();
+  });
+
+  it('a scan after the cancellation is revoked', async () => {
+    const prisma = prismaWith({ status: 'CANCELLED', cancelledAt });
+    const svc = new OfflineReconciliationService(prisma as unknown as PrismaService, access, audit);
+    const res = await svc.reconcile(USER, 'dev1', [scanAt(cancelledAt.getTime() + 60_000)]);
+    expect(res).toEqual([{ ticketId: 'tk1', outcome: 'REVOKED_AFTER_DOWNLOAD' }]);
+    expect(prisma.ticket.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('no recorded cancellation time: revoked (no admission is invented)', async () => {
+    const prisma = prismaWith({ status: 'CANCELLED', cancelledAt: null });
+    const svc = new OfflineReconciliationService(prisma as unknown as PrismaService, access, audit);
+    const res = await svc.reconcile(USER, 'dev1', [scanAt(Date.now() - 30 * 60_000)]);
+    expect(res).toEqual([{ ticketId: 'tk1', outcome: 'REVOKED_AFTER_DOWNLOAD' }]);
+  });
+});

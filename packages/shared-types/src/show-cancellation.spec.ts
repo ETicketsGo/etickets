@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   showCancellation,
+  showCancelledAt,
   showCancellationScope,
   showRefundState,
   showRefusesEntry,
@@ -46,6 +47,41 @@ describe('showCancellationScope', () => {
         event: { status: 'CANCELLED' },
       }),
     ).toBeNull();
+  });
+  it('a cancelled event that was later ARCHIVED stays cancelled', () => {
+    expect(
+      showCancellationScope({
+        session: live,
+        event: { status: 'ARCHIVED', cancelledAt: '2026-12-16T10:00:00Z' },
+      }),
+    ).toBe('EVENT');
+    expect(
+      showRefusesEntry({ eventStatus: 'ARCHIVED', eventCancelledAt: '2026-12-16T10:00:00Z' }),
+    ).toBe(true);
+    // Archived without ever being cancelled is not a cancellation.
+    expect(showCancellationScope({ session: live, event: { status: 'ARCHIVED' } })).toBeNull();
+  });
+  it('a legacy cancelled event with no cancelledAt: past dates happened, later ones did not', () => {
+    const now = new Date('2026-12-21T00:00:00Z').getTime();
+    const legacy = { status: 'CANCELLED', cancelledAt: null };
+    // live ended 2026-12-20T21:00Z, before now: it happened.
+    expect(showCancellationScope({ session: live, event: legacy }, now)).toBeNull();
+    const later = { ...live, startsAt: '2026-12-22T18:00:00Z', endsAt: '2026-12-22T21:00:00Z' };
+    expect(showCancellationScope({ session: later, event: legacy }, now)).toBe('EVENT');
+    // The gate refuses both regardless: the event is off.
+    expect(showRefusesEntry({ sessionStatus: 'SCHEDULED', eventStatus: 'CANCELLED' })).toBe(true);
+  });
+  it('showCancelledAt: the earliest recorded cancellation of the show, else null', () => {
+    expect(
+      showCancelledAt({
+        sessionStatus: 'CANCELLED',
+        sessionCancelledAt: '2026-12-16T10:00:00Z',
+        eventStatus: 'CANCELLED',
+        eventCancelledAt: '2026-12-17T10:00:00Z',
+      })?.toISOString(),
+    ).toBe('2026-12-16T10:00:00.000Z');
+    expect(showCancelledAt({ sessionStatus: 'SCHEDULED', eventStatus: 'PUBLISHED' })).toBeNull();
+    expect(showCancelledAt({ sessionStatus: 'CANCELLED', sessionCancelledAt: null })).toBeNull();
   });
   it('missing facts (an older API) read as going ahead', () => {
     expect(showCancellationScope({ session: null, event: null })).toBeNull();

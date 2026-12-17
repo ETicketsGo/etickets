@@ -37,6 +37,8 @@ export interface ShowCancellationFacts {
     /** When the show ends (or starts, when the end is not known). */
     endsAt?: Date | string | null;
     startsAt?: Date | string | null;
+    /** When this one date was cancelled, if it was. */
+    cancelledAt?: Date | string | null;
   } | null;
   event: { status?: string | null; cancelledAt?: Date | string | null } | null;
 }
@@ -48,36 +50,77 @@ const time = (v: Date | string | null | undefined): number | null => {
 };
 
 /**
+ * Whether the EVENT was cancelled. Its status says so until it is archived; `cancelledAt` is
+ * set once by the cancellation and survives the archive, so an archived cancelled event stays
+ * cancelled (and its code does not come back).
+ */
+export function eventWasCancelled(
+  event: { status?: string | null; cancelledAt?: Date | string | null } | null | undefined,
+): boolean {
+  return (event?.status ?? '').toUpperCase() === 'CANCELLED' || time(event?.cancelledAt) !== null;
+}
+
+/**
  * Which cancellation applies to this show, or null when it goes ahead.
  *
  * A cancelled SESSION is always cancelled. A cancelled EVENT cancels the dates still to come
  * (`events.service.ts` cancels those sessions one by one), but a date that had already ENDED
  * when the event was cancelled did happen, and its booking is not "cancelled". A date running
  * at that moment is: the gate refuses it (see checkins.service.ts), so the buyer is told too.
+ *
+ * An event cancelled before `cancelledAt` was recorded has no time to compare with. Then only
+ * a date that has not ended yet (`now`) is called cancelled: a past date most likely happened,
+ * and calling it cancelled would tell a buyer who went that their show was called off.
  */
-export function showCancellationScope(facts: ShowCancellationFacts): ShowCancellationScope | null {
+export function showCancellationScope(
+  facts: ShowCancellationFacts,
+  now: number = Date.now(),
+): ShowCancellationScope | null {
   const sessionStatus = (facts.session?.status ?? '').toUpperCase();
   if (sessionStatus === 'CANCELLED') return 'SHOW';
-  if ((facts.event?.status ?? '').toUpperCase() !== 'CANCELLED') return null;
+  if (!eventWasCancelled(facts.event)) return null;
   if (sessionStatus === 'COMPLETED') return null;
-  const cancelledAt = time(facts.event?.cancelledAt);
   const ended = time(facts.session?.endsAt) ?? time(facts.session?.startsAt);
-  if (cancelledAt !== null && ended !== null && ended <= cancelledAt) return null;
+  const cutoff = time(facts.event?.cancelledAt) ?? now;
+  if (ended !== null && ended <= cutoff) return null;
   return 'EVENT';
 }
 
 /**
  * Whether the gate must refuse a ticket for this show. Stricter than the display rule: any
- * cancelled session, or any session of a cancelled event, admits nobody.
+ * cancelled session, or any session of a cancelled event (archived or not), admits nobody.
  */
 export function showRefusesEntry(facts: {
   sessionStatus?: string | null;
   eventStatus?: string | null;
+  eventCancelledAt?: Date | string | null;
 }): boolean {
   return (
     (facts.sessionStatus ?? '').toUpperCase() === 'CANCELLED' ||
-    (facts.eventStatus ?? '').toUpperCase() === 'CANCELLED'
+    eventWasCancelled({ status: facts.eventStatus, cancelledAt: facts.eventCancelledAt })
   );
+}
+
+/**
+ * When this show stopped admitting: the session's own cancellation, else the event's. Null when
+ * the show goes ahead or the time was never recorded.
+ */
+export function showCancelledAt(facts: {
+  sessionStatus?: string | null;
+  sessionCancelledAt?: Date | string | null;
+  eventStatus?: string | null;
+  eventCancelledAt?: Date | string | null;
+}): Date | null {
+  const times: number[] = [];
+  if ((facts.sessionStatus ?? '').toUpperCase() === 'CANCELLED') {
+    const t = time(facts.sessionCancelledAt);
+    if (t !== null) times.push(t);
+  }
+  if (eventWasCancelled({ status: facts.eventStatus, cancelledAt: facts.eventCancelledAt })) {
+    const t = time(facts.eventCancelledAt);
+    if (t !== null) times.push(t);
+  }
+  return times.length ? new Date(Math.min(...times)) : null;
 }
 
 export interface ShowRefundFacts {
@@ -118,7 +161,8 @@ export function showRefundState({ booking, refunds }: ShowRefundFacts): ShowRefu
 /** The whole read model: null when the show goes ahead. */
 export function showCancellation(
   facts: ShowCancellationFacts & ShowRefundFacts,
+  now: number = Date.now(),
 ): ShowCancellation | null {
-  const scope = showCancellationScope(facts);
+  const scope = showCancellationScope(facts, now);
   return scope ? { scope, refund: showRefundState(facts) } : null;
 }

@@ -122,7 +122,7 @@ export class OfflineManifestService {
       select: {
         id: true,
         status: true,
-        event: { select: { id: true, organizationId: true, status: true } },
+        event: { select: { id: true, organizationId: true, status: true, cancelledAt: true } },
       },
     });
     if (!session)
@@ -166,6 +166,7 @@ export class OfflineManifestService {
     const showOff = showRefusesEntry({
       sessionStatus: session.status,
       eventStatus: session.event.status,
+      eventCancelledAt: session.event.cancelledAt,
     });
     const entries: ManifestEntry[] = tickets.map((t) => ({
       ticketId: t.id,
@@ -234,7 +235,7 @@ export class OfflineManifestService {
       select: {
         id: true,
         status: true,
-        event: { select: { id: true, organizationId: true, status: true } },
+        event: { select: { id: true, organizationId: true, status: true, cancelledAt: true } },
       },
     });
     if (!session)
@@ -250,6 +251,7 @@ export class OfflineManifestService {
     const showOff = showRefusesEntry({
       sessionStatus: session.status,
       eventStatus: session.event.status,
+      eventCancelledAt: session.event.cancelledAt,
     });
     const changed = await this.prisma.ticket.findMany({
       where: showOff
