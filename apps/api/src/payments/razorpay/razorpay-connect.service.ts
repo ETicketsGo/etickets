@@ -9,7 +9,6 @@ import type { RequestUser } from '../../common/decorators';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { payoutCountryFor } from '../connect/payout-country';
 import { razorpayLinkFailure, razorpayNotConfigured } from './razorpay-link-failure';
-import { isActiveSuperAdmin } from '../../admin/self-approval';
 import { optInVerifiedAccounts } from '../settlement/automatic-opt-in';
 
 const PROVIDER = 'razorpay';
@@ -64,7 +63,13 @@ export class RazorpayConnectService {
     organizationId: string,
     linkedAccountId: string,
   ): Promise<RazorpayAccountStatus> {
-    if (!(await isActiveSuperAdmin(this.prisma, user.id))) {
+    // Super Admin action (not a self-approval): the role and status are read from the database,
+    // never from the token. Recent MFA is enforced on the admin route.
+    const actor = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { roles: true, status: true },
+    });
+    if (!(actor && actor.status === 'ACTIVE' && actor.roles.includes(Role.SUPER_ADMIN))) {
       throw new AppException(
         ErrorCodes.FORBIDDEN,
         'Only an active Super Admin can connect a Razorpay account id.',
