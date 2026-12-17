@@ -580,6 +580,7 @@ export class RazorpayLinkedAccountService {
     rowId: string,
     p: RouteProductAnswer,
     sentBank?: BankFacts,
+    attempt = 0,
   ): Promise<void> {
     const row = await this.prisma.organizerPaymentAccount.findUniqueOrThrow({
       where: { id: rowId },
@@ -588,6 +589,7 @@ export class RazorpayLinkedAccountService {
         accountSource: true,
         routeBankAccountId: true,
         routeBankVersion: true,
+        updatedAt: true,
       },
     });
     const bankNow = sentBank ?? (await this.bankFacts(row.organizationId));
@@ -598,8 +600,13 @@ export class RazorpayLinkedAccountService {
     const mapped = paused
       ? { onboardingStatus: 'RESTRICTED' as const, payoutsEnabled: false }
       : onboardingFromActivation(p.activationStatus);
-    await this.prisma.organizerPaymentAccount.update({
-      where: { id: rowId },
+    /*
+      Conditional on the row being unchanged since it was read: a bank save that paused the
+      account in between (pauseRouteForBankChange) must never be overwritten with ENABLED. On a
+      miss the decision is taken again from fresh reads.
+    */
+    const written = await this.prisma.organizerPaymentAccount.updateMany({
+      where: { id: rowId, updatedAt: row.updatedAt },
       data: {
         ...(p.id ? { routeProductId: p.id } : {}),
         routeActivationStatus: p.activationStatus,
@@ -614,6 +621,10 @@ export class RazorpayLinkedAccountService {
           : {}),
       },
     });
+    if (written.count === 0) {
+      if (attempt >= 2) throw new Error('Payout account changed while its status was saved.');
+      await this.saveProduct(rowId, p, sentBank, attempt + 1);
+    }
   }
 
   // ─── Status sync (page load, webhooks, the automatic payout job) ──────────────────
