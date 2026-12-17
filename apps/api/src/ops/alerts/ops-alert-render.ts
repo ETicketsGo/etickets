@@ -234,6 +234,14 @@ export const OPS_ALERT_COPY: Record<OpsAlertKind, OpsAlertCopy> = {
     consolePath: '/admin/refunds',
     consoleLabel: 'Open refunds',
   },
+  PLATFORM_PAYOUT_ATTENTION: {
+    title: 'ETicketsGo Earnings Payout Needs Attention',
+    severity: 'medium',
+    category: 'Payments',
+    action: 'today',
+    consolePath: '/admin/finance-reconciliation',
+    consoleLabel: 'Open finance reconciliation',
+  },
 };
 
 /** The title of a staff-access alert, by the audit action that raised it. */

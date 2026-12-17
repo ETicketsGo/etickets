@@ -14,8 +14,41 @@ import {
   money,
   recordedAt,
   type BadgeTone,
+  type BankPayoutState,
   type OrganizerAutomaticPayout,
 } from '@eticketsgo/web-kit';
+
+/*
+  The bank step, shown apart from the transfer. "Paid" above means the money reached the
+  organizer's Stripe account; Stripe then pays it to their bank on its own schedule.
+*/
+function bankLine(b: BankPayoutState | null | undefined): { text: string; warn: boolean } | null {
+  if (!b || b.state === 'NOT_TRANSFERRED') return null;
+  if (b.state === 'IN_STRIPE_ACCOUNT') {
+    return {
+      text: 'Transferred to your Stripe account. Stripe pays it to your bank on its schedule.',
+      warn: false,
+    };
+  }
+  if (b.state === 'ON_THE_WAY') {
+    return {
+      text: b.expectedOn
+        ? `On the way to your bank, expected ${b.expectedOn}.`
+        : 'On the way to your bank.',
+      warn: false,
+    };
+  }
+  if (b.state === 'PAID_TO_BANK') {
+    return {
+      text: b.paidOn ? `Paid to your bank on ${b.paidOn}.` : 'Paid to your bank.',
+      warn: false,
+    };
+  }
+  return {
+    text: `Stripe could not pay this to your bank${b.reason ? `: ${b.reason}` : ''}. Check your bank details in Stripe.`,
+    warn: true,
+  };
+}
 
 const STATE: Record<
   OrganizerAutomaticPayout['state'],
@@ -99,6 +132,17 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
                       Confirmed {recordedAt(r.paidAt)}
                     </p>
                   ) : null}
+                  {(() => {
+                    const line = bankLine(r.bank);
+                    return line ? (
+                      <p
+                        className={`text-brand-meta ${line.warn ? 'text-status-error' : 'text-text-secondary'}`}
+                        data-testid="bank-step"
+                      >
+                        {line.text}
+                      </p>
+                    ) : null;
+                  })()}
                   {carried > 0 ? (
                     <p className="text-brand-meta text-text-secondary">
                       Paid, {money(carried, r.currency)} below the provider minimum is carried. It

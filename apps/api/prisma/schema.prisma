@@ -7591,3 +7591,85 @@ model EventOnlineAccess {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
+
+// ─────────── Platform earnings sweep + connected-account bank payouts (Stripe) ───────────
+
+/// Lifecycle of one payout from the PLATFORM's own Stripe balance to the company bank account.
+enum PlatformPayoutStatus {
+  /// Row written before Stripe is called, so a crash mid-call still leaves a record.
+  REQUESTED
+  /// Stripe accepted the payout (Stripe status pending or in_transit).
+  PENDING
+  IN_TRANSIT
+  /// Stripe reported the payout paid (payout.paid webhook or a read).
+  PAID
+  /// Stripe refused it, or the bank returned it (payout.failed). Nothing left the balance, or it came back.
+  FAILED
+  CANCELED
+  /// We could not tell whether Stripe acted. Looked up, never sent again blindly.
+  UNKNOWN
+}
+
+/// One platform earnings sweep payout: ETicketsGo's OWN money (Stripe available balance minus
+/// every organizer liability still in that balance minus the refund and dispute reserve) sent to
+/// the company bank. At most one per provider, currency and UTC day. See
+/// docs/finance/AUTOMATED-PAYOUTS.md section 8.
+model PlatformPayout {
+  id                      String               @id @default(cuid())
+  provider                String               @default("stripe")
+  currency                String
+  /// UTC calendar day (YYYY-MM-DD) the sweep ran for. One payout per provider + currency + day.
+  sweepDate               String
+  amountMinor             Int
+  /// The figures the amount was worked out from, kept so every payout can be checked later.
+  availableMinor          Int
+  organizerLiabilityMinor Int
+  refundLiabilityMinor    Int
+  reserveMinor            Int
+  idempotencyKey          String               @unique
+  providerPayoutId        String?              @unique
+  status                  PlatformPayoutStatus @default(REQUESTED)
+  failureCode             String?
+  failureMessage          String?
+  arrivalDate             DateTime?
+  paidAt                  DateTime?
+  failedAt                DateTime?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  @@unique([provider, currency, sweepDate])
+  @@index([status])
+}
+
+/// A payout from an organizer's connected Stripe account to the organizer's own bank, recorded
+/// from the Connect webhooks payout.* (event.account) or a reconciliation read. A transfer (tr_)
+/// puts money in the organizer's Stripe account; this row is the separate bank step.
+model ConnectedAccountPayout {
+  id                 String    @id @default(cuid())
+  provider           String    @default("stripe")
+  connectedAccountId String
+  /// The organization that owns the connected account when the payout was first seen.
+  organizationId     String?
+  providerPayoutId   String    @unique
+  amountMinor        Int
+  currency           String
+  /// Stripe payout status as reported: pending | in_transit | paid | failed | canceled.
+  status             String
+  /// Stripe made it on its schedule (true) or someone asked for it (false).
+  automatic          Boolean   @default(true)
+  arrivalDate        DateTime?
+  paidAt             DateTime?
+  failureCode        String?
+  failureMessage     String?
+  /// The platform transfers (tr_) this payout carried to the bank, read from the payout's
+  /// balance transactions. Stripe lists those for automatic payouts only.
+  transferIds        String[]  @default([])
+  /// When transferIds was read; null = not read yet.
+  itemsReadAt        DateTime?
+  providerCreatedAt  DateTime
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([connectedAccountId, providerCreatedAt])
+  @@index([organizationId])
+}

@@ -136,6 +136,11 @@ export class StripePaymentProvider implements PaymentProvider {
   private readonly timeouts: ProviderTimeouts;
   private readonly logger = new Logger('StripePaymentProvider');
   private readonly webhookSecret: string;
+  /**
+   * Signing secret of the CONNECT webhook endpoint (events from connected accounts, such as an
+   * organizer's bank payout). A Connect endpoint has its own secret; optional.
+   */
+  private readonly connectWebhookSecret: string | null;
   private readonly successUrl: string;
   private readonly cancelUrl: string;
   private readonly testMode: boolean;
@@ -145,6 +150,7 @@ export class StripePaymentProvider implements PaymentProvider {
   constructor(config: ConfigService) {
     const secretKey = requireKey(config, 'STRIPE_SECRET_KEY');
     this.webhookSecret = requireKey(config, 'STRIPE_WEBHOOK_SECRET');
+    this.connectWebhookSecret = config.get<string>('STRIPE_CONNECT_WEBHOOK_SECRET') || null;
     /*
       Derived from where the storefront actually is, not from a localhost default.
 
@@ -419,7 +425,17 @@ export class StripePaymentProvider implements PaymentProvider {
         this.webhookSecret,
       );
     } catch (err) {
-      throw webhookRejection(err);
+      // The same URL serves the Connect endpoint, which signs with its own secret.
+      if (!this.connectWebhookSecret) throw webhookRejection(err);
+      try {
+        event = this.client.webhooks.constructEvent(
+          input.rawBody,
+          input.signature,
+          this.connectWebhookSecret,
+        );
+      } catch {
+        throw webhookRejection(err);
+      }
     }
     /*
       Stripe has two payload styles and this adapter understands one of them.

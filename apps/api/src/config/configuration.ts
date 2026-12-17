@@ -811,6 +811,13 @@ const envSchema = z.object({
   // Settlement reserve withheld from each organizer transfer, in basis points
   // (100 = 1%). Configurable per deployment; 0 = no reserve. NEVER hardcoded.
   STRIPE_SETTLEMENT_RESERVE_BPS: z.coerce.number().int().min(0).max(10000).default(0),
+  // Signing secret of the Stripe CONNECT webhook endpoint (organizer bank payouts). Optional.
+  STRIPE_CONNECT_WEBHOOK_SECRET: z.string().optional(),
+  // Platform earnings sweep (docs/finance/AUTOMATED-PAYOUTS.md section 8). Default OFF.
+  PLATFORM_EARNINGS_SWEEP_ENABLED: z.string().optional(),
+  PLATFORM_SWEEP_RESERVE_BPS: z.coerce.number().int().min(0).max(10000).default(500),
+  PLATFORM_SWEEP_RESERVE_FIXED_MINOR: z.coerce.number().int().min(0).default(0),
+  PLATFORM_SWEEP_MIN_PAYOUT_MINOR: z.coerce.number().int().min(1).default(100),
 
   STORAGE_DRIVER: z.string().default('local'),
   STORAGE_LOCAL_DIR: z.string().default('.storage'),

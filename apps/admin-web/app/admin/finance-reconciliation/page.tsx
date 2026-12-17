@@ -27,6 +27,7 @@ import { useUrlFilters } from '../../../components/list-filters';
 import { missingDutyNote, useHolds } from '@/lib/capabilities';
 import { describeDiscrepancy } from '@/lib/discrepancy-detail';
 import { LatePaymentPanel, MONEY_HELD_TYPES } from '@/components/late-payment-panel';
+import { MoneyPositionSection } from '@/components/money-position';
 
 /** Where a person has got to, short of resolving. Shown beside an open item's status. */
 const WORKFLOW_LABELS: Record<string, string> = {
@@ -297,6 +298,8 @@ export default function FinanceReconciliationPage() {
           </p>
         </div>
       )}
+
+      <MoneyPositionSection />
 
       {/*
         How long the open exceptions have waited, as the API buckets them. Counts only: the aging

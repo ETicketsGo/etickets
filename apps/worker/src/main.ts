@@ -36,6 +36,8 @@ import {
   PayoutRunService,
   SettlementService,
   AutomaticPayoutService,
+  PlatformEarningsSweepService,
+  ConnectedPayoutsService,
   ReversalReconciliationService,
   OrderAttemptReconciler,
   StripeWebhookProcessor,
@@ -296,6 +298,8 @@ async function main(): Promise<void> {
   const orderAttempts = app.get(OrderAttemptReconciler);
   const payoutRuns = app.get(PayoutRunService);
   const automaticPayouts = app.get(AutomaticPayoutService);
+  const earningsSweep = app.get(PlatformEarningsSweepService);
+  const connectedPayouts = app.get(ConnectedPayoutsService);
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
   const backupAlerts = app.get(BackupAlertService);
@@ -328,6 +332,15 @@ async function main(): Promise<void> {
     Number.isFinite(RAW_AUTO_PAYOUT_MS) && RAW_AUTO_PAYOUT_MS > 0
       ? RAW_AUTO_PAYOUT_MS
       : 15 * 60_000;
+
+  /*
+    How often the platform earnings sweep checks. It pays out at most once per currency per UTC day
+    (the day's row is unique), so an hourly tick only means the day's payout happens early in the day
+    and a run that failed to reach Stripe is looked at again within the hour.
+  */
+  const RAW_SWEEP_MS = Number(process.env.PLATFORM_EARNINGS_SWEEP_EVERY_MS ?? '');
+  const PLATFORM_EARNINGS_SWEEP_EVERY_MS =
+    Number.isFinite(RAW_SWEEP_MS) && RAW_SWEEP_MS > 0 ? RAW_SWEEP_MS : 60 * 60_000;
 
   const TOKEN_PRUNE_EVERY_MS =
     Number.isFinite(RAW_TOKEN_PRUNE_MS) && RAW_TOKEN_PRUNE_MS > 0 ? RAW_TOKEN_PRUNE_MS : DAY_MS;
@@ -743,6 +756,25 @@ async function main(): Promise<void> {
     },
   );
 
+  /*
+    ── PLATFORM EARNINGS SWEEP + ORGANIZER BANK PAYOUTS (Stripe) ───────────────────────
+    Hourly. The sweep pays ETicketsGo's OWN Stripe funds to the company bank, at most once per
+    currency per UTC day, never organizer money; it does nothing unless
+    PLATFORM_EARNINGS_SWEEP_ENABLED is true and refuses unless the Stripe platform payout schedule
+    is manual. The same tick reads organizer bank payouts a missed Connect webhook did not report.
+  */
+  await queue.add(
+    'platform-earnings-sweep',
+    {},
+    {
+      repeat: { every: PLATFORM_EARNINGS_SWEEP_EVERY_MS },
+      jobId: 'platform-earnings-sweep',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+      attempts: 1,
+    },
+  );
+
   // Daily retention sweep — prune dead (expired/old-revoked) refresh tokens so the
   // PII-bearing table stays bounded. Idempotent: deleting already-gone rows is a no-op.
   await queue.add(
@@ -862,6 +894,16 @@ async function main(): Promise<void> {
           log('info', 'automatic payouts', { ...run });
         }
         return run;
+      }
+      if (job.name === 'platform-earnings-sweep') {
+        const sweep = await earningsSweep.run();
+        if (sweep.enabled) log('info', 'platform earnings sweep', { ...sweep });
+        // Bank step of organizer transfers: only where automatic payouts run.
+        const bank = settlements.automaticPayoutsEnabled
+          ? await connectedPayouts.reconcile()
+          : { accounts: 0, payouts: 0 };
+        if (bank.payouts > 0) log('info', 'organizer bank payouts read', bank);
+        return { sweep, bank };
       }
       if (job.name === 'payout-runs') {
         const run = await payoutRuns.runDue();

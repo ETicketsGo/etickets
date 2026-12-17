@@ -11,6 +11,8 @@ import { organizerShareOfProviderRefund } from '../../settlement/refund-organize
 import type { PaymentEvent } from '../../provider/payment-provider.interface';
 import { OpsAlertService } from '../../../ops/alerts/ops-alert.service';
 import { webhookDeadLetteredAlert } from '../../../ops/alerts/ops-alert-messages';
+import { PlatformEarningsSweepService } from '../../treasury/platform-earnings-sweep.service';
+import { ConnectedPayoutsService } from '../../treasury/connected-payouts.service';
 import {
   STRIPE_PURPOSE_CREDIT_PACK,
   STRIPE_PURPOSE_SUBSCRIPTION,
@@ -94,6 +96,9 @@ export class StripeWebhookProcessor {
     private readonly audit: AuditService,
     // Optional so a hand-built processor in a unit test needs no alert double.
     @Optional() private readonly alerts?: OpsAlertService,
+    // Optional for the same reason: bank payouts (platform sweep + organizer bank step).
+    @Optional() private readonly platformPayouts?: PlatformEarningsSweepService,
+    @Optional() private readonly connectedPayouts?: ConnectedPayoutsService,
   ) {}
 
   /** Process one webhook event by id (best-effort fast path + the sweep both call this). */
@@ -268,11 +273,30 @@ export class StripeWebhookProcessor {
         }
         return 'processed';
       }
+      case 'payout.created':
+      case 'payout.updated':
       case 'payout.paid':
       case 'payout.failed':
-        // Informational (our transfers are recorded synchronously on release; payouts
-        // are the connected account's own bank payouts). Acknowledge without action.
-        return 'processed';
+      case 'payout.canceled': {
+        /*
+          A payout is money leaving a Stripe balance for a bank. With `account` set it is an
+          organizer's connected account paying the organizer's bank (the step after our transfer);
+          without it, it is the platform's own balance paying the company bank (the earnings sweep).
+        */
+        const p = payload.object as { id?: string };
+        if (!p?.id) return 'ignored';
+        if (payload.account) {
+          if (!this.connectedPayouts) return 'ignored';
+          return this.connectedPayouts.onConnectedPayoutEvent(
+            payload.account,
+            payload.object as Parameters<ConnectedPayoutsService['onConnectedPayoutEvent']>[1],
+          );
+        }
+        if (!this.platformPayouts) return 'ignored';
+        return this.platformPayouts.onPlatformPayoutEvent(
+          payload.object as Parameters<PlatformEarningsSweepService['onPlatformPayoutEvent']>[0],
+        );
+      }
       default:
         // Received but not acted upon. Recorded as IGNORED so ops can see exactly which
         // event types are inert (nothing is silently dropped).
