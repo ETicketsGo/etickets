@@ -1,5 +1,5 @@
 import { OrganizationApplicationService } from './organization-application.service';
-import { payoutSetupFromBankAccounts } from './payout-setup-status';
+import { payoutSetupFromBankAccounts, payoutSetupStatus } from './payout-setup-status';
 
 /**
  * The organizer application: registering is not applying, only a complete application can be
@@ -194,5 +194,32 @@ describe('payout setup status (the one pluggable function)', () => {
     expect(payoutSetupFromBankAccounts([{ ...base, verifiedAt: new Date() }]).state).toBe(
       'VERIFIED',
     );
+  });
+});
+
+describe('payout setup with automatic provider payouts', () => {
+  const bank = (over: Partial<Parameters<typeof payoutSetupStatus>[0][number]> = {}) => ({
+    bankName: 'HDFC Bank',
+    accountLast4: '4321',
+    verifiedAt: null,
+    rejectedAt: null,
+    rejectionReason: null,
+    ...over,
+  });
+
+  it('keeps the bank-account rule when no provider pays automatically', () => {
+    expect(payoutSetupStatus([], []).state).toBe('NOT_STARTED');
+    expect(payoutSetupStatus([bank()], []).state).toBe('PENDING_VERIFICATION');
+  });
+
+  it('a provider that pays automatically counts as verified payout setup', () => {
+    const s = payoutSetupStatus([], [{ provider: 'stripe' }]);
+    expect(s.state).toBe('VERIFIED');
+    expect(s.summary).toBe('Paid automatically through Stripe');
+  });
+
+  it('a verified bank account is still reported as the bank account', () => {
+    const s = payoutSetupStatus([bank({ verifiedAt: new Date() })], [{ provider: 'razorpay' }]);
+    expect(s.summary).toBe('HDFC Bank ending 4321, verified');
   });
 });

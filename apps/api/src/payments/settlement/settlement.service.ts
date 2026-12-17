@@ -986,7 +986,25 @@ export class SettlementService {
       );
     }
 
-    const idempotencyKey = `settlement_${settlement.id}_${settlement.transferredMinor}`;
+    /*
+      ── A REFUSAL IS FINAL FOR ITS KEY ──────────────────────────────────────────────────
+      Stripe stores the answer to a keyed request, refusals included, and replays it for 24
+      hours: a retry under the same key after "insufficient funds" gets "insufficient funds"
+      back even once the balance is there (seen on QA, 2026-12-17). A FAILED attempt is a
+      definite refusal - nothing moved - so the next attempt asks again under a new key. Any
+      attempt that is not FAILED (in flight, unknown, sent) keeps the original key, so a replay
+      of an operation that may have succeeded still presents the same identity.
+    */
+    const baseKey = `settlement_${settlement.id}_${settlement.transferredMinor}`;
+    const keyed = await this.prisma.settlementTransferAttempt.findMany({
+      where: {
+        settlementId: settlement.id,
+        OR: [{ idempotencyKey: baseKey }, { idempotencyKey: { startsWith: `${baseKey}_retry` } }],
+      },
+      select: { idempotencyKey: true, status: true },
+    });
+    const refusedOnly = keyed.length > 0 && keyed.every((a) => a.status === 'FAILED');
+    const idempotencyKey = refusedOnly ? `${baseKey}_retry${keyed.length}` : baseKey;
 
     /*
       ── THE SAME IDENTITY MUST MEAN THE SAME REQUEST ──────────────────────────────────

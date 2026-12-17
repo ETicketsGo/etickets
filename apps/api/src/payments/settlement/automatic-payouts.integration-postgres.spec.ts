@@ -554,12 +554,62 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
         }
       }
       expect(refused).toHaveBeenCalledTimes(AUTOMATIC_PAYOUT_MAX_ATTEMPTS);
+      // Each retry asks under a NEW key: Stripe replays a stored refusal for a reused key.
+      const keys = (refused.mock.calls as unknown as [{ idempotencyKey: string }][]).map(
+        ([req]) => req.idempotencyKey,
+      );
+      expect(new Set(keys).size).toBe(AUTOMATIC_PAYOUT_MAX_ATTEMPTS);
       // Out of retries: further runs do nothing until a person acts.
       await job.run();
       expect(refused).toHaveBeenCalledTimes(AUTOMATIC_PAYOUT_MAX_ATTEMPTS);
       expect((await settlementOf(ev.eventId)).transferredMinor).toBe(0);
     },
   );
+
+  maybe('a retry after a refusal succeeds and pays exactly once', async () => {
+    let calls = 0;
+    const flaky = jest.fn(async (req: { amountMinor: number }) => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          kind: 'REFUSED',
+          code: 'balance_insufficient',
+          message: 'Insufficient funds',
+          retryable: true,
+          raw: {},
+        };
+      }
+      return {
+        kind: 'ACCEPTED',
+        transferId: 'tr_retry_ok',
+        confirmed: true,
+        raw: { amount: req.amountMinor },
+      };
+    });
+    const { settlements, job } = build({ createTransfer: flaky });
+    const o = await org();
+    const ev = await event(o);
+    await pay(o, ev, 10_000);
+    await settlements.syncForEvent(ev.eventId);
+    await complete(ev.eventId);
+    await job.run();
+    const failed = await settlementOf(ev.eventId);
+    expect(failed.status).toBe('FAILED');
+    await db!.settlement.update({
+      where: { id: failed.id },
+      data: { nextAutoAttemptAt: new Date(0) },
+    });
+    await job.run();
+    await job.run();
+    const paid = await settlementOf(ev.eventId);
+    expect(paid.status).toBe('TRANSFERRED');
+    expect(paid.transferConfirmedAt).not.toBeNull();
+    expect(flaky).toHaveBeenCalledTimes(2);
+    const [first, second] = (flaky.mock.calls as unknown as [{ idempotencyKey: string }][]).map(
+      ([r]) => r.idempotencyKey,
+    );
+    expect(second).not.toBe(first);
+  });
 
   maybe(
     'an unknown outcome is never resent; reconciliation applies it once when the provider shows it sent',
