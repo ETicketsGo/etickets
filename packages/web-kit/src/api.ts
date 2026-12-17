@@ -3230,6 +3230,12 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ linkedAccountId }),
       }),
+    /** Payout setup per provider, for the onboarding checklist. */
+    payoutSetup: (organizerId: string) =>
+      request<PayoutSetupReadModel>(`/organizers/${organizerId}/payments/payout-setup`),
+    /** Automatic payout status of each event. */
+    automaticPayouts: (organizerId: string) =>
+      request<OrganizerAutomaticPayout[]>(`/organizers/${organizerId}/payments/automatic-payouts`),
   },
 
   admin: {
@@ -4300,6 +4306,32 @@ export const api = {
           method: 'POST',
           body: JSON.stringify({ reason }),
         }),
+      /** Lift a hold; an automatic settlement is then paid by the job when due. */
+      releaseHold: (id: string, note?: string) =>
+        request<SettlementRow>(`/admin/settlements/${id}/release-hold`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        }),
+      /** Pay an automatic settlement now (finished event; skips the holding period). */
+      payNow: (id: string, note?: string) =>
+        request<SettlementRow>(`/admin/settlements/${id}/pay-now`, {
+          method: 'POST',
+          body: JSON.stringify({ note }),
+        }),
+      /** An organizer's automatic payout state per provider account. */
+      automaticPayoutsFor: (organizationId: string) =>
+        request<AdminAutomaticPayouts>(
+          `/admin/settlements/organizations/${organizationId}/automatic-payouts`,
+        ),
+      /** Automatic payouts on/off for an organizer's verified provider account (new events only). */
+      setAutomaticPayouts: (
+        organizationId: string,
+        body: { provider: 'stripe' | 'razorpay'; enabled: boolean },
+      ) =>
+        request<{ organizationId: string; provider: string; automaticPayoutsAt: string | null }>(
+          `/admin/settlements/organizations/${organizationId}/automatic-payouts`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
     },
 
     // ─── Runtime payment configuration (admin) ───
@@ -8589,6 +8621,14 @@ export interface SettlementRow {
   provider?: string;
   /** Why staff blocked it, when they did. */
   blockedReason?: string | null;
+  /** MANUAL = paid from the Payout ledger by bank transfer; AUTOMATIC = paid by the provider. */
+  payoutMode?: 'MANUAL' | 'AUTOMATIC';
+  /** When the provider confirmed the money arrived. Null = not paid yet (or not confirmed). */
+  transferConfirmedAt?: string | null;
+  /** Automatic release: failed tries, next try, and when the operator was alerted. */
+  autoAttempts?: number;
+  nextAutoAttemptAt?: string | null;
+  autoAlertedAt?: string | null;
   /** The provider's refusal, on a FAILED transfer. */
   failureMessage?: string | null;
   event?: { title: string; status?: string };
@@ -8623,6 +8663,55 @@ export interface SettlementPayment {
     organizerFeeMinor: number;
     taxMinor: number;
   } | null;
+}
+
+/** Admin view of one organizer's automatic payout switches. */
+export interface AdminAutomaticPayouts {
+  organizationId: string;
+  platformEnabled: boolean;
+  routeEnabled: boolean;
+  settlements: Partial<Record<'MANUAL' | 'AUTOMATIC', number>>;
+  providers: Array<{
+    provider: string;
+    verified: boolean;
+    onboardingStatus: string;
+    automaticPayoutsAt: string | null;
+  }>;
+}
+
+/** One provider's payout setup (see GET /organizers/:id/payments/payout-setup). */
+export interface PayoutSetupProvider {
+  provider: 'stripe' | 'razorpay';
+  status: 'NOT_STARTED' | 'IN_PROGRESS' | 'ACTION_REQUIRED' | 'VERIFIED';
+  requirementsDue: string[];
+  automaticPayouts: boolean;
+  start: { method: 'POST'; path: string };
+}
+export interface PayoutSetupReadModel {
+  organizationId: string;
+  automaticPayoutsAvailable: boolean;
+  providers: PayoutSetupProvider[];
+}
+/** One event's automatic payout, as the organizer sees it. */
+export interface OrganizerAutomaticPayout {
+  settlementId: string;
+  eventId: string;
+  eventTitle: string;
+  currency: string;
+  mode: 'MANUAL' | 'AUTOMATIC';
+  state:
+    | 'MANUAL'
+    | 'HELD'
+    | 'ON_HOLD_BY_ADMIN'
+    | 'PAYING'
+    | 'PAID'
+    | 'RETRYING'
+    | 'NEEDS_ATTENTION'
+    | 'CANCELLED_EVENT';
+  owedMinor: number;
+  paidMinor: number;
+  paidAt: string | null;
+  nextTryAt: string | null;
 }
 
 export interface SettlementDetail extends SettlementRow {

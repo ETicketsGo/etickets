@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { AutomaticPayouts } from './automatic-payouts';
 import {
   AlertTriangle,
   Banknote,
@@ -201,6 +202,7 @@ function PayoutsInner() {
         already know.
       */}
       <PayoutStatus orgId={activeOrg.id} />
+      <AutomaticPayouts orgId={activeOrg.id} />
 
       {/* The target of every "Add bank account" link (`#bank-account`). */}
       <div id="bank-account" className="scroll-mt-24">

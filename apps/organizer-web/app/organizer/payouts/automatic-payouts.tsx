@@ -1,0 +1,110 @@
+'use client';
+
+/*
+  ── AUTOMATIC PAYOUTS, PER EVENT ───────────────────────────────────────────────────────
+  Shown only when the organizer has events paid automatically by Stripe or Razorpay. Each row
+  says, in plain words, where that event's money is: held until the show and the holding period
+  are over, being paid, paid (only once the provider confirmed it), or on hold. Read only.
+*/
+import { useQuery } from '@tanstack/react-query';
+import {
+  api,
+  Badge,
+  Card,
+  money,
+  recordedAt,
+  type BadgeTone,
+  type OrganizerAutomaticPayout,
+} from '@eticketsgo/web-kit';
+
+const STATE: Record<
+  OrganizerAutomaticPayout['state'],
+  { label: string; tone: BadgeTone; help: string }
+> = {
+  MANUAL: {
+    label: 'Bank transfer',
+    tone: 'neutral',
+    help: 'Paid by bank transfer from this page.',
+  },
+  HELD: {
+    label: 'Held',
+    tone: 'info',
+    help: 'Held until the event is over and the holding period has passed, then paid automatically.',
+  },
+  ON_HOLD_BY_ADMIN: {
+    label: 'On hold',
+    tone: 'warning',
+    help: 'Our team has put this payout on hold. Contact support if you have questions.',
+  },
+  PAYING: {
+    label: 'Being paid',
+    tone: 'info',
+    help: 'Sent to your payout account; waiting for the provider to confirm.',
+  },
+  PAID: {
+    label: 'Paid',
+    tone: 'success',
+    help: 'The provider confirmed the money reached your payout account.',
+  },
+  RETRYING: {
+    label: 'Retrying',
+    tone: 'warning',
+    help: 'The last try did not go through. We will try again automatically.',
+  },
+  NEEDS_ATTENTION: {
+    label: 'Delayed',
+    tone: 'warning',
+    help: 'This payout is delayed. Our team has been told and is looking into it.',
+  },
+  CANCELLED_EVENT: {
+    label: 'Event cancelled',
+    tone: 'neutral',
+    help: 'The event was cancelled, so buyers are refunded and nothing is paid out.',
+  },
+};
+
+export function AutomaticPayouts({ orgId }: { orgId: string }) {
+  const q = useQuery({
+    queryKey: ['org-automatic-payouts', orgId],
+    queryFn: () => api.organizerPayments.automaticPayouts(orgId),
+  });
+  const rows = q.data ?? [];
+  if (rows.length === 0) return null;
+  return (
+    <div data-testid="automatic-payouts">
+      <Card title="Automatic payouts">
+        <p className="mb-3 max-w-prose text-brand-ui text-text-secondary">
+          These events are paid to your payout account automatically after each show and its holding
+          period. You do not need to request them.
+        </p>
+        <ul className="divide-y divide-border">
+          {rows.map((r) => {
+            const st = STATE[r.state];
+            return (
+              <li
+                key={r.settlementId}
+                className="flex flex-wrap items-start justify-between gap-2 py-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium text-text-primary">{r.eventTitle}</p>
+                  <p className="text-brand-meta text-text-secondary">{st.help}</p>
+                  {r.paidAt ? (
+                    <p className="text-brand-meta text-text-muted">
+                      Confirmed {recordedAt(r.paidAt)}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <Badge tone={st.tone}>{st.label}</Badge>
+                  <span className="text-brand-ui font-medium text-text-primary">
+                    {money(r.state === 'PAID' ? r.paidMinor : r.owedMinor, r.currency)}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+    </div>
+  );
+}

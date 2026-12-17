@@ -32,7 +32,11 @@ import {
   PaymentNotCapturedError,
   PaymentProviderError,
 } from '../domain/payment-errors';
-import { razorpayReversalFailure, razorpayTransferFailure } from './reversal-outcome';
+import {
+  razorpayReversalFailure,
+  razorpayTransferFailure,
+  redactProviderError,
+} from './reversal-outcome';
 import {
   onlyCapturedRazorpayPayment,
   razorpayProcessingFee,
@@ -543,6 +547,107 @@ export class RazorpayPaymentProvider implements PaymentProvider {
       */
       return razorpayTransferFailure(err);
     }
+  }
+
+  /**
+   * Route: transfer part of a CAPTURED payment to a linked account, ON HOLD.
+   *
+   * POST /v1/payments/:id/transfers with `on_hold: true` and no `on_hold_until`, which Razorpay
+   * documents as "on hold indefinitely": the money sits with Razorpay, earmarked for the
+   * organizer, until `setRouteTransferHold(id, false)` releases it after the event and the
+   * holding period. The platform never has to hold the money in its own balance.
+   *
+   * Every failure is INDETERMINATE for the same reason as `createTransfer`: Razorpay's Route
+   * error taxonomy is not evidenced here. One payment has at most one Route transfer (the caller
+   * keeps a unique row per payment), so a lost answer is resolved by reading the payment's
+   * transfers, never by asking again.
+   */
+  async createHeldPaymentTransfer(input: {
+    paymentRef: string;
+    linkedAccountId: string;
+    amountMinor: number;
+    currency: string;
+    notes?: Record<string, string>;
+  }): Promise<
+    { kind: 'ACCEPTED'; transferId: string; raw: unknown } | { kind: 'INDETERMINATE'; raw: unknown }
+  > {
+    if (!this.routeEnabled) {
+      return { kind: 'INDETERMINATE', raw: { message: 'RAZORPAY_ROUTE_ENABLED is false' } };
+    }
+    try {
+      const res = (await this.call('money', 'createPaymentTransfer', (c) =>
+        c.payments.transfer(input.paymentRef, {
+          transfers: [
+            {
+              account: input.linkedAccountId,
+              amount: input.amountMinor,
+              currency: input.currency.toUpperCase(),
+              on_hold: true,
+              ...(input.notes ? { notes: input.notes } : {}),
+            } as never,
+          ],
+        }),
+      )) as unknown as { items?: Array<{ id?: string }> };
+      const id = res?.items?.[0]?.id;
+      if (!id) return { kind: 'INDETERMINATE', raw: { message: 'no transfer id in the answer' } };
+      return { kind: 'ACCEPTED', transferId: id, raw: { id } };
+    } catch (err) {
+      return { kind: 'INDETERMINATE', raw: redactProviderError(err) };
+    }
+  }
+
+  /**
+   * Route: release (or re-apply) the settlement hold on a transfer. PATCH /v1/transfers/:id.
+   * RELEASED only when Razorpay's answer itself says `on_hold` is now false.
+   */
+  async setRouteTransferHold(
+    transferId: string,
+    onHold: boolean,
+  ): Promise<{ kind: 'CONFIRMED'; raw: unknown } | { kind: 'INDETERMINATE'; raw: unknown }> {
+    try {
+      const t = (await this.call('money', 'editTransfer', (c) =>
+        c.transfers.edit(transferId, { on_hold: onHold } as never),
+      )) as unknown as { on_hold?: boolean | 0 | 1 };
+      const nowHeld = t?.on_hold === true || t?.on_hold === 1;
+      return nowHeld === onHold
+        ? { kind: 'CONFIRMED', raw: { id: transferId, on_hold: nowHeld } }
+        : { kind: 'INDETERMINATE', raw: { id: transferId, on_hold: t?.on_hold ?? null } };
+    } catch (err) {
+      return { kind: 'INDETERMINATE', raw: redactProviderError(err) };
+    }
+  }
+
+  /** Route: read one transfer's status, hold and settlement state. Read only. */
+  async getRouteTransfer(transferId: string): Promise<{
+    status: string | null;
+    settlementStatus: string | null;
+    onHold: boolean | null;
+    amountMinor: number | null;
+    amountReversedMinor: number | null;
+  }> {
+    const t = (await this.call('read', 'fetchTransfer', (c) =>
+      c.transfers.fetch(transferId),
+    )) as unknown as {
+      status?: unknown;
+      settlement_status?: unknown;
+      on_hold?: unknown;
+      amount?: unknown;
+      amount_reversed?: unknown;
+    };
+    return {
+      status: typeof t?.status === 'string' ? t.status : null,
+      settlementStatus: typeof t?.settlement_status === 'string' ? t.settlement_status : null,
+      onHold:
+        t?.on_hold === true || t?.on_hold === 1
+          ? true
+          : t?.on_hold === false || t?.on_hold === 0
+            ? false
+            : null,
+      amountMinor: Number.isInteger(t?.amount) ? (t.amount as number) : null,
+      amountReversedMinor: Number.isInteger(t?.amount_reversed)
+        ? (t.amount_reversed as number)
+        : null,
+    };
   }
 
   /**

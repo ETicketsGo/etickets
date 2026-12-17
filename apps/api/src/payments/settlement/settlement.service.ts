@@ -1,8 +1,7 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type Settlement } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
-  AdminPermission,
   NotificationType,
   PaymentStatus,
   SettlementStatus,
@@ -33,6 +32,12 @@ import { allOf, dayRangeWhere } from '../../admin/list-filters';
 import { independenceFailure } from '../../payouts/payout-account-safety';
 import { isActiveSuperAdmin } from '../../admin/self-approval';
 import { lockPayoutGeneration } from '../../payouts/payout-generate-lock';
+import {
+  automaticPayoutModeFor,
+  nextAutomaticAttempt,
+  providerAccountVerified,
+  standingPayoutCover,
+} from './automatic-payout-rules';
 
 const DEFAULT_CURRENCY = 'usd';
 
@@ -56,15 +61,9 @@ const CAPTURED_PAYMENT_STATUSES = [
  * deductions are applied by the refund/dispute flows (M6) which adjust refundsMinor/
  * disputesMinor and, when funds already moved, reverse the transfer.
  */
-/**
- * Who hears about a failed organizer transfer: the staff who can approve and release it again,
- * which the settlement routes require together (settlement.controller.ts). A PAYOUT_MANAGE-only
- * holder would be paged about something their account cannot fix.
- */
-export const TRANSFER_FAILURE_AUDIENCE = [
-  AdminPermission.PAYOUT_MANAGE,
-  AdminPermission.PAYOUT_EXECUTE,
-] as const;
+import { TRANSFER_FAILURE_AUDIENCE } from './settlement-audience';
+import { RouteTransferService } from './route-transfer.service';
+export { TRANSFER_FAILURE_AUDIENCE };
 
 @Injectable()
 export class SettlementService {
@@ -76,6 +75,8 @@ export class SettlementService {
     private readonly notifications: NotificationService,
     private readonly config: ConfigService,
     private readonly resolver: PaymentProviderResolver,
+    /** Optional so the many hand-built test instances need not supply it; Nest always does. */
+    @Optional() private readonly route?: RouteTransferService,
   ) {}
 
   /** The transfer-capable adapter for a settlement's provider (Stripe or Razorpay). */
@@ -128,7 +129,13 @@ export class SettlementService {
       where: {
         organizationId_provider: { organizationId: event.organizationId, provider: providerName },
       },
-      select: { id: true, providerAccountId: true },
+      select: {
+        id: true,
+        providerAccountId: true,
+        automaticPayoutsAt: true,
+        onboardingStatus: true,
+        payoutsEnabled: true,
+      },
     });
 
     const existing = await this.prisma.settlement.findUnique({
@@ -156,6 +163,18 @@ export class SettlementService {
         grossSalesMinor,
         platformFeesMinor,
         status: nextStatus,
+        /*
+          Decided ONCE, here, and never by an update: an event's money belongs to the automatic
+          path only if its very first captured payment arrived after the organizer was switched
+          to automatic payouts. Anything older stays on the manual ledger. See
+          `automaticPayoutModeFor`.
+        */
+        payoutMode: automaticPayoutModeFor({
+          enabled: this.automaticPayoutsEnabled,
+          provider: providerName,
+          routeEnabled: this.config.get<boolean>('RAZORPAY_ROUTE_ENABLED') ?? false,
+          account,
+        }),
       },
       update: {
         provider: providerName,
@@ -182,7 +201,21 @@ export class SettlementService {
   /** Called (best-effort) when a payment succeeds so the ledger accrues immediately. */
   async onPaymentSucceeded(eventId: string): Promise<void> {
     try {
-      await this.syncForEvent(eventId);
+      const synced = await this.syncForEvent(eventId);
+      /*
+        India, automatic: hold the organizer's share of every captured payment in a Route
+        transfer now, while the payment is fresh. Idempotent per payment; the release job runs
+        `ensureHeld` again before paying out, so a miss here is caught there.
+      */
+      if (synced && this.route) {
+        const s = await this.prisma.settlement.findUnique({
+          where: { id: synced.id },
+          select: { provider: true, payoutMode: true },
+        });
+        if (s?.provider === 'razorpay' && s.payoutMode === 'AUTOMATIC') {
+          await this.route.ensureHeld(synced.id);
+        }
+      }
     } catch (err) {
       // Never block ticket issuance on settlement bookkeeping; the event-completion
       // sweep and admin view both re-sync.
@@ -481,8 +514,14 @@ export class SettlementService {
     return raw === true || raw === 'true';
   }
 
+  /** Automatic release after the hold. Needs payout execution on as well. Default OFF. */
+  get automaticPayoutsEnabled(): boolean {
+    const raw = this.config.get<string | boolean>('AUTOMATIC_PAYOUTS_ENABLED');
+    return this.payoutExecutionEnabled && (raw === true || raw === 'true');
+  }
+
   private async blockClaimed(
-    actor: RequestUser,
+    actor: RequestUser | null,
     settlement: { id: string; organizationId: string },
     reason: string,
   ): Promise<never> {
@@ -491,13 +530,21 @@ export class SettlementService {
       data: { status: 'BLOCKED', blockedReason: reason },
     });
     await this.audit.record({
-      actorUserId: actor.id,
+      actorUserId: actor?.id,
       organizationId: settlement.organizationId,
       action: 'SETTLEMENT_BLOCKED',
       entityType: 'Settlement',
       entityId: settlement.id,
       metadata: { reason },
     });
+    if (!actor) {
+      // Nobody is waiting on an automatic release: the operator must hear that it stopped.
+      await this.notifyAdmins({
+        type: NotificationType.TRANSFER_FAILED,
+        settlementId: settlement.id,
+        error: reason,
+      });
+    }
     throw new AppException(ErrorCodes.CONFLICT, reason, HttpStatus.CONFLICT);
   }
 
@@ -563,6 +610,29 @@ export class SettlementService {
    * idempotency key prevents a duplicate transfer even under a double call.
    */
   async release(actor: RequestUser, id: string, note?: string) {
+    return this.releaseSettlement(actor, id, { note });
+  }
+
+  /**
+   * The automatic release: the same code path as a staff release, with no person behind it.
+   *
+   * Owner rule 2026-12-17: once an event has finished and its holding period has passed, an
+   * AUTOMATIC settlement is paid by the provider with no approval step. Everything that protects
+   * the money still applies - the kill switches, the legal-identity hold, the ledger gate, the
+   * atomic claim, the attempt record and the recomputed amount. Only the person is absent, so the
+   * maker-checker rule (which is about two PEOPLE) does not apply and the audit names no actor.
+   */
+  async releaseAutomatically(id: string) {
+    return this.releaseSettlement(null, id, { automatic: true });
+  }
+
+  private async releaseSettlement(
+    actor: RequestUser | null,
+    id: string,
+    opts: { note?: string; automatic?: boolean },
+  ) {
+    const note = opts.note;
+    const automatic = opts.automatic === true;
     const settlement = await this.prisma.settlement.findUnique({
       where: { id },
       // The event's title is for the organizer's payout email only.
@@ -615,7 +685,15 @@ export class SettlementService {
       capability, so it holds for a super admin too. A refusal is audited and leaves the
       settlement exactly as it was.
     */
-    await this.assertIndependentReleaser(actor, settlement);
+    if (actor) await this.assertIndependentReleaser(actor, settlement);
+    if (automatic && settlement.payoutMode !== 'AUTOMATIC') {
+      // Never: a manual settlement is paid from the Payout ledger, not by this job.
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This settlement is paid manually from Payouts, not automatically.',
+        HttpStatus.CONFLICT,
+      );
+    }
 
     /*
       ── WHOSE MONEY IT IS ─────────────────────────────────────────────────────────────
@@ -633,7 +711,7 @@ export class SettlementService {
         owner.legalIdentityStatus === 'CHANGES_REQUESTED')
     ) {
       await this.audit.record({
-        actorUserId: actor.id,
+        actorUserId: actor?.id,
         organizationId: settlement.organizationId,
         action: 'SETTLEMENT_RELEASE_REFUSED',
         entityType: 'Settlement',
@@ -673,13 +751,24 @@ export class SettlementService {
       would not yet see the payout, and both would pay the event.
     */
     const ledgerGate = await this.prisma.$transaction(async (tx) => {
+      // Suspended organizers are paid by nobody, by any path.
+      const org = await tx.organization.findUnique({
+        where: { id: settlement.organizationId },
+        select: { status: true },
+      });
+      if (org?.status === 'SUSPENDED') return 'SUSPENDED' as const;
       await lockPayoutGeneration(tx, settlement.organizationId);
       const standing = await tx.payout.findMany({
         where: {
           organizationId: settlement.organizationId,
-          currency: settlement.currency,
-          OR: [{ eventId: settlement.eventId }, { eventId: null }],
+          /*
+            Payouts store the currency in upper case ('INR'), settlements in lower case ('inr').
+            This compared them exactly, so the gate never matched anything and a manual payout
+            could not stop a transfer. Both spellings, so it holds whichever way a row was written.
+          */
+          currency: { in: [settlement.currency.toLowerCase(), settlement.currency.toUpperCase()] },
           status: { in: ['PENDING', 'SCHEDULED', 'PAID'] },
+          OR: standingPayoutCover(settlement),
         },
         select: { id: true, status: true, eventId: true, netMinor: true },
       });
@@ -691,6 +780,13 @@ export class SettlementService {
       });
       return claim.count === 1 ? null : 'LOST_CLAIM';
     });
+    if (ledgerGate === 'SUSPENDED') {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'This organizer is suspended, so nothing can be paid out to them.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
     if (ledgerGate === 'LOST_CLAIM') {
       const current = await this.prisma.settlement.findUnique({ where: { id } });
       return current!;
@@ -770,7 +866,14 @@ export class SettlementService {
       unresolvedAttempts > 0 ||
       (anyAttempts === 0 && settlement.status === 'FAILED' && !settlement.providerTransferId);
 
-    if (isReplay && !adapter.capabilities.supportsIdempotentTransfer) {
+    // Route releases make no transfer (they lift holds), so a transfer replay cannot arise there.
+    const routeRelease =
+      settlement.provider === 'razorpay' && settlement.payoutMode === 'AUTOMATIC';
+    if (
+      !routeRelease &&
+      isReplay &&
+      (automatic || !adapter.capabilities.supportsIdempotentTransfer)
+    ) {
       return this.blockClaimed(
         actor,
         settlement,
@@ -798,10 +901,12 @@ export class SettlementService {
           reserveMinor: payable.reserveMinor,
           payableMinor: 0,
           releasedAt: new Date(),
+          // Nothing had to move, so there is nothing for a provider to confirm.
+          transferConfirmedAt: new Date(),
         },
       });
       await this.audit.record({
-        actorUserId: actor.id,
+        actorUserId: actor?.id,
         organizationId: settlement.organizationId,
         action: 'SETTLEMENT_RELEASED_ZERO',
         entityType: 'Settlement',
@@ -809,6 +914,60 @@ export class SettlementService {
         metadata: { note, reserveMinor: payable.reserveMinor },
       });
       return done;
+    }
+
+    /*
+      ── INDIA, AUTOMATIC: RELEASE THE HELD ROUTE TRANSFERS ──────────────────────────────
+      The organizer's share of each payment has been with Razorpay, on hold, since capture
+      (RouteTransferService.holdForPayment). Paying out is releasing those holds - not a new
+      transfer - and only when the held amounts equal what the ledger says is payable.
+    */
+    if (routeRelease) {
+      const result = this.route
+        ? await this.route.releaseHeld(settlement.id, payable.payableMinor)
+        : ({ kind: 'NOT_READY', message: 'Razorpay Route is not available.' } as const);
+      if (result.kind !== 'RELEASED') {
+        return this.failClaimed(actor, settlement, id, result.message, {
+          automatic,
+          indeterminate: result.kind === 'FAILED' ? result.indeterminate : false,
+        });
+      }
+      const released = await this.prisma.$transaction(async (tx) => {
+        const row = await tx.settlement.update({
+          where: { id },
+          data: {
+            status: 'TRANSFERRED',
+            reserveMinor: payable.reserveMinor,
+            payableMinor: payable.payableMinor,
+            // Absolute, from the transfer rows and confirmed reversals: see RouteTransferService.
+            transferredMinor: result.transferredMinor,
+            releasedMinor: result.releasedMinor,
+            releasedAt: new Date(),
+            // Razorpay's PATCH answer confirmed every hold is off.
+            transferConfirmedAt: new Date(),
+            failureMessage: null,
+            autoAttempts: 0,
+            nextAutoAttemptAt: null,
+          },
+        });
+        await this.notifyOrganizerInTransaction(tx, settlement.organizationId, {
+          type: NotificationType.SETTLEMENT_RELEASED,
+          settlementId: id,
+          amountMinor: payable.payableMinor,
+          currency: settlement.currency.toUpperCase(),
+          eventTitle: settlement.event?.title ?? '',
+        });
+        return row;
+      });
+      await this.audit.record({
+        actorUserId: actor?.id,
+        organizationId: settlement.organizationId,
+        action: 'SETTLEMENT_TRANSFERRED',
+        entityType: 'Settlement',
+        entityId: id,
+        metadata: { route: true, amountMinor: payable.payableMinor, note, automatic },
+      });
+      return released;
     }
 
     if (!settlement.connectedAccountId || !adapter.createTransfer) {
@@ -941,7 +1100,10 @@ export class SettlementService {
           respondedAt: new Date(),
         },
       });
-      return this.failClaimed(actor, settlement, id, message);
+      return this.failClaimed(actor, settlement, id, message, {
+        automatic,
+        indeterminate,
+      });
     }
 
     try {
@@ -997,6 +1159,15 @@ export class SettlementService {
             releasedMinor: { increment: payable.payableMinor },
             releasedAt: new Date(),
             failureMessage: null,
+            /*
+              Paid only on provider evidence. Stripe's transfer carries a balance transaction
+              when the money has moved into the connected account; without it (or for a
+              provider whose answer cannot prove it) the settlement waits for the webhook or the
+              reconciliation pass to confirm.
+            */
+            transferConfirmedAt: transfer.confirmed ? new Date() : null,
+            autoAttempts: 0,
+            nextAutoAttemptAt: null,
           },
         });
         /*
@@ -1022,12 +1193,18 @@ export class SettlementService {
         return row;
       });
       await this.audit.record({
-        actorUserId: actor.id,
+        actorUserId: actor?.id,
         organizationId: settlement.organizationId,
         action: 'SETTLEMENT_TRANSFERRED',
         entityType: 'Settlement',
         entityId: id,
-        metadata: { transferId: transfer.transferId, amountMinor: payable.payableMinor, note },
+        metadata: {
+          transferId: transfer.transferId,
+          amountMinor: payable.payableMinor,
+          note,
+          automatic,
+          confirmed: transfer.confirmed === true,
+        },
       });
       return released;
     } catch (err) {
@@ -1050,7 +1227,10 @@ export class SettlementService {
           respondedAt: new Date(),
         },
       });
-      return this.failClaimed(actor, settlement, id, message);
+      return this.failClaimed(actor, settlement, id, message, {
+        automatic,
+        indeterminate: true,
+      });
     }
   }
 
@@ -1063,33 +1243,320 @@ export class SettlementService {
    * what the answer actually proved.
    */
   private async failClaimed(
-    actor: RequestUser,
-    settlement: { organizationId: string },
+    actor: RequestUser | null,
+    settlement: { organizationId: string; autoAttempts?: number },
     id: string,
     message: string,
+    opts: { automatic?: boolean; indeterminate?: boolean } = {},
   ): Promise<never> {
+    /*
+      An automatic release retries on its own, with backoff, so the operator is told once - when
+      the retries run out, or at once when the outcome is unknown (that one is never retried; a
+      person has to establish what the provider did). A staff release reports every failure, as
+      it always has: the person who pressed the button is waiting for the answer.
+    */
+    const attempts = (settlement.autoAttempts ?? 0) + 1;
+    const retry = opts.automatic ? nextAutomaticAttempt(attempts, new Date()) : null;
+    const alert = !opts.automatic || opts.indeterminate === true || retry === null;
     await this.prisma.settlement.update({
       where: { id },
-      data: { status: 'FAILED', failureMessage: message.slice(0, 500) },
+      data: {
+        status: 'FAILED',
+        failureMessage: message.slice(0, 500),
+        ...(opts.automatic
+          ? {
+              autoAttempts: attempts,
+              nextAutoAttemptAt: opts.indeterminate ? null : retry,
+              ...(alert ? { autoAlertedAt: new Date() } : {}),
+            }
+          : {}),
+      },
     });
     await this.audit.record({
-      actorUserId: actor.id,
+      actorUserId: actor?.id,
       organizationId: settlement.organizationId,
       action: 'SETTLEMENT_TRANSFER_FAILED',
       entityType: 'Settlement',
       entityId: id,
-      metadata: { error: message },
+      metadata: {
+        error: message,
+        ...(opts.automatic ? { automatic: true, attempts, nextAttemptAt: retry } : {}),
+      },
     });
-    await this.notifyAdmins({
-      type: NotificationType.TRANSFER_FAILED,
-      settlementId: id,
-      error: message,
-    });
+    if (alert) {
+      await this.notifyAdmins({
+        type: NotificationType.TRANSFER_FAILED,
+        settlementId: id,
+        error: message,
+      });
+    }
     throw new AppException(
       ErrorCodes.PAYMENT_PROVIDER_UNAVAILABLE,
       `Settlement transfer failed: ${message}`,
       HttpStatus.BAD_GATEWAY,
     );
+  }
+
+  // ─── Automatic payouts: operator actions and provider confirmation ───
+
+  /**
+   * Lift a hold. A settlement an operator (or an open dispute) BLOCKED goes back to waiting:
+   * HELD, or ELIGIBLE if its event has completed. For an AUTOMATIC settlement the job then pays
+   * it once the event and holding period allow; nothing is sent by this call.
+   */
+  async releaseHold(actor: RequestUser, id: string, note?: string) {
+    const settlement = await this.prisma.settlement.findUnique({
+      where: { id },
+      include: { event: { select: { status: true } } },
+    });
+    if (!settlement)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
+    if (settlement.status !== 'BLOCKED') {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        `Only a settlement on hold can be released from hold (is ${settlement.status}).`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    const to: SettlementStatus = settlement.event?.status === 'COMPLETED' ? 'ELIGIBLE' : 'HELD';
+    return this.transition(id, to, actor, {
+      blockedReason: null,
+      autoAttempts: 0,
+      nextAutoAttemptAt: null,
+      ...(note ? { failureMessage: null } : {}),
+    });
+  }
+
+  /**
+   * Super Admin "pay now" for an AUTOMATIC settlement: release it immediately instead of waiting
+   * for the job, without waiting out the holding period (an early payout). The show must still
+   * be over and not cancelled - paying for a show that has not happened is the exact risk the
+   * hold exists for. Every release safeguard applies; the operator is recorded as approver and
+   * releaser.
+   */
+  async payNow(actor: RequestUser, id: string, note?: string) {
+    const settlement = await this.prisma.settlement.findUnique({
+      where: { id },
+      include: {
+        event: {
+          select: {
+            status: true,
+            cancelledAt: true,
+            sessions: { select: { endsAt: true }, orderBy: { endsAt: 'desc' }, take: 1 },
+          },
+        },
+      },
+    });
+    if (!settlement)
+      throw new AppException(ErrorCodes.NOT_FOUND, 'Settlement not found.', HttpStatus.NOT_FOUND);
+    if (settlement.payoutMode !== 'AUTOMATIC') {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This settlement is paid manually from Payouts. Pay it there.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const ev = settlement.event;
+    const lastEnd = ev?.sessions[0]?.endsAt ?? null;
+    const finished =
+      !!ev &&
+      ['COMPLETED', 'ARCHIVED'].includes(ev.status) &&
+      !ev.cancelledAt &&
+      (!lastEnd || lastEnd.getTime() <= Date.now());
+    if (!finished) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'The event has not finished (or was cancelled), so it cannot be paid out yet.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (settlement.status === 'HELD' || settlement.status === 'PENDING') {
+      await this.transition(id, 'ELIGIBLE', actor);
+    }
+    const current = await this.prisma.settlement.findUnique({ where: { id } });
+    if (current && (current.status === 'ELIGIBLE' || current.status === 'FAILED')) {
+      if (current.status === 'ELIGIBLE') {
+        await this.transition(id, 'APPROVED', actor, { approvedByUserId: actor.id });
+      } else {
+        await this.prisma.settlement.update({
+          where: { id },
+          data: { approvedByUserId: actor.id },
+        });
+      }
+    }
+    return this.releaseSettlement(actor, id, { note });
+  }
+
+  /**
+   * Switch automatic payouts on or off for one organizer's provider account (Super Admin).
+   *
+   * ON needs a provider-verified account. It applies to settlements created FROM NOW ON only:
+   * nothing already sold, owed or paid moves to the automatic path. OFF stops new events being
+   * automatic; events already automatic stay automatic (their money is already claimed by that
+   * path and switching them back could pay them twice) - hold them individually instead.
+   */
+  async setAutomaticPayouts(
+    actor: RequestUser,
+    organizationId: string,
+    provider: string,
+    enabled: boolean,
+  ) {
+    const account = await this.prisma.organizerPaymentAccount.findUnique({
+      where: { organizationId_provider: { organizationId, provider } },
+    });
+    if (!account) {
+      throw new AppException(
+        ErrorCodes.NOT_FOUND,
+        'This organizer has no account with that provider yet.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (enabled && !providerAccountVerified(provider, account)) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'The provider has not verified this account yet, so automatic payouts cannot be switched on.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const updated = await this.prisma.organizerPaymentAccount.update({
+      where: { id: account.id },
+      data: enabled
+        ? {
+            automaticPayoutsAt: account.automaticPayoutsAt ?? new Date(),
+            automaticPayoutsById: actor.id,
+          }
+        : { automaticPayoutsAt: null, automaticPayoutsById: actor.id },
+    });
+    await this.audit.record({
+      actorUserId: actor.id,
+      organizationId,
+      action: enabled ? 'AUTOMATIC_PAYOUTS_ENABLED' : 'AUTOMATIC_PAYOUTS_DISABLED',
+      entityType: 'OrganizerPaymentAccount',
+      entityId: account.id,
+      metadata: { provider },
+    });
+    return {
+      organizationId,
+      provider,
+      automaticPayoutsAt: updated.automaticPayoutsAt,
+      platformEnabled: this.automaticPayoutsEnabled,
+    };
+  }
+
+  /** Admin read: automatic payout state per provider account of one organizer. */
+  async automaticPayoutsFor(organizationId: string) {
+    const accounts = await this.prisma.organizerPaymentAccount.findMany({
+      where: { organizationId, provider: { in: ['stripe', 'razorpay'] } },
+      select: {
+        provider: true,
+        providerAccountId: true,
+        onboardingStatus: true,
+        payoutsEnabled: true,
+        automaticPayoutsAt: true,
+      },
+    });
+    const counts = await this.prisma.settlement.groupBy({
+      by: ['payoutMode'],
+      where: { organizationId },
+      _count: { _all: true },
+    });
+    return {
+      organizationId,
+      platformEnabled: this.automaticPayoutsEnabled,
+      routeEnabled: this.config.get<boolean>('RAZORPAY_ROUTE_ENABLED') ?? false,
+      settlements: Object.fromEntries(counts.map((c) => [c.payoutMode, c._count._all])),
+      providers: accounts.map((a) => ({
+        provider: a.provider,
+        verified: providerAccountVerified(a.provider, a),
+        onboardingStatus: a.onboardingStatus,
+        automaticPayoutsAt: a.automaticPayoutsAt,
+      })),
+    };
+  }
+
+  /**
+   * The provider confirmed a transfer we recorded as sent (Stripe `transfer.created` webhook or a
+   * provider read). Writes only the confirmation time; amounts were written at release. Idempotent.
+   */
+  async confirmTransfer(
+    providerTransferId: string,
+    evidence: { amountMinor: number | null; source: 'WEBHOOK' | 'RECONCILIATION' },
+  ): Promise<'CONFIRMED' | 'ALREADY' | 'UNKNOWN_TRANSFER' | 'AMOUNT_DISAGREES'> {
+    const attempt = await this.prisma.settlementTransferAttempt.findFirst({
+      where: { providerTransferId, status: 'SUCCEEDED' },
+      select: { settlementId: true, requestedMinor: true },
+    });
+    if (!attempt) return 'UNKNOWN_TRANSFER';
+    if (evidence.amountMinor != null && evidence.amountMinor !== attempt.requestedMinor) {
+      this.logger.error(`transfer ${providerTransferId} amount disagrees with our record`);
+      return 'AMOUNT_DISAGREES';
+    }
+    const updated = await this.prisma.settlement.updateMany({
+      where: { id: attempt.settlementId, providerTransferId, transferConfirmedAt: null },
+      data: { transferConfirmedAt: new Date() },
+    });
+    if (updated.count === 0) return 'ALREADY';
+    const settlement = await this.prisma.settlement.findUnique({
+      where: { id: attempt.settlementId },
+      select: { organizationId: true },
+    });
+    await this.audit.record({
+      organizationId: settlement?.organizationId,
+      action: 'SETTLEMENT_TRANSFER_CONFIRMED',
+      entityType: 'Settlement',
+      entityId: attempt.settlementId,
+      metadata: { providerTransferId, source: evidence.source },
+    });
+    return 'CONFIRMED';
+  }
+
+  /**
+   * A transfer whose answer we never got, and which the provider now says it SENT, for exactly
+   * the amount and currency we asked. Applies it the way a successful release would have - once:
+   * the attempt must still be UNKNOWN/REQUESTED and the settlement FAILED, both checked inside the
+   * transaction. Anything else (a different amount, a settlement that moved on) is left for a
+   * person through the reconciliation findings.
+   */
+  async applyRecoveredTransfer(
+    attemptId: string,
+    state: { transferId: string | null; amountMinor: number | null; currency: string | null },
+  ): Promise<boolean> {
+    if (!state.transferId) return false;
+    return this.prisma.$transaction(async (tx) => {
+      const attempt = await tx.settlementTransferAttempt.findUnique({ where: { id: attemptId } });
+      if (!attempt || !['UNKNOWN', 'REQUESTED'].includes(attempt.status)) return false;
+      if (
+        state.amountMinor !== attempt.requestedMinor ||
+        (state.currency ?? '').toLowerCase() !== attempt.currency.toLowerCase()
+      ) {
+        return false;
+      }
+      const claimed = await tx.settlement.updateMany({
+        where: { id: attempt.settlementId, status: 'FAILED' },
+        data: {
+          status: 'TRANSFERRED',
+          providerTransferId: state.transferId,
+          payableMinor: attempt.requestedMinor,
+          transferredMinor: { increment: attempt.requestedMinor },
+          releasedMinor: { increment: attempt.requestedMinor },
+          releasedAt: new Date(),
+          transferConfirmedAt: new Date(),
+          failureMessage: null,
+          autoAttempts: 0,
+          nextAutoAttemptAt: null,
+        },
+      });
+      if (claimed.count === 0) return false;
+      await tx.settlementTransferAttempt.update({
+        where: { id: attemptId },
+        data: {
+          status: 'SUCCEEDED',
+          providerTransferId: state.transferId,
+          respondedAt: new Date(),
+        },
+      });
+      return true;
+    });
   }
 
   // ─── Refund / dispute deductions (driven by webhooks, M6) ───
@@ -1138,9 +1605,22 @@ export class SettlementService {
    * transferred. Calls the provider, so it runs AFTER the transaction that recorded the refund
    * has committed, never inside it.
    */
-  async reverseRecordedRefund(recorded: RecordedRefund | null): Promise<void> {
+  async reverseRecordedRefund(
+    recorded: RecordedRefund | null,
+    route?: { paymentId: string; causeId: string },
+  ): Promise<void> {
     if (!recorded) return;
     const { settlement, organizerShareMinor } = recorded;
+    /*
+      India, automatic: the share sits in that payment's own Route transfer (held or released),
+      so it comes back out of that transfer, not out of a settlement-wide one.
+    */
+    if (settlement.provider === 'razorpay' && settlement.payoutMode === 'AUTOMATIC') {
+      if (route && this.route) {
+        await this.route.reverseForRefund(route.paymentId, organizerShareMinor, route.causeId);
+      }
+      return;
+    }
     await this.reverseIfTransferred(
       settlement,
       organizerShareMinor,
@@ -1404,6 +1884,24 @@ export class SettlementService {
 
   /** Backstop: a transfer.failed webhook marks the settlement FAILED for ops retry. */
   async onTransferFailed(providerTransferId: string): Promise<void> {
+    if (this.route && providerTransferId) {
+      const routeRow = await this.prisma.routeTransfer.findUnique({
+        where: { providerTransferId },
+        select: { id: true, settlementId: true },
+      });
+      if (routeRow) {
+        await this.prisma.routeTransfer.update({
+          where: { id: routeRow.id },
+          data: { status: 'FAILED', lastError: 'Razorpay reported transfer.failed' },
+        });
+        await this.notifyAdmins({
+          type: NotificationType.TRANSFER_FAILED,
+          settlementId: routeRow.settlementId,
+          error: 'route-transfer-failed',
+        });
+        return;
+      }
+    }
     const settlement = await this.prisma.settlement.findFirst({ where: { providerTransferId } });
     if (!settlement || settlement.status === 'FAILED') return;
     await this.prisma.settlement.update({
@@ -1437,6 +1935,15 @@ export class SettlementService {
    * `TransferEvidence` and runs through `reconcileTransferEvidence`. There is one place where a
    * provider fact becomes an internal money fact, and the source cannot change the arithmetic.
    */
+  /** Route transfers keep their own reversal ledger. True when the transfer was one of them. */
+  async applyRouteReversalEvidence(
+    providerTransferId: string,
+    cumulativeReversedMinor: number,
+  ): Promise<boolean> {
+    if (!this.route) return false;
+    return this.route.applyReversalEvidence(providerTransferId, cumulativeReversedMinor);
+  }
+
   async applyTransferEvidence(evidence: TransferEvidence): Promise<ReconciliationOutcome> {
     const settlement = await this.prisma.settlement.findFirst({
       where: { providerTransferId: evidence.providerTransferId },

@@ -35,6 +35,7 @@ import {
   SeatOverridesService,
   PayoutRunService,
   SettlementService,
+  AutomaticPayoutService,
   ReversalReconciliationService,
   OrderAttemptReconciler,
   StripeWebhookProcessor,
@@ -294,6 +295,7 @@ async function main(): Promise<void> {
   const reversalReconcile = app.get(ReversalReconciliationService);
   const orderAttempts = app.get(OrderAttemptReconciler);
   const payoutRuns = app.get(PayoutRunService);
+  const automaticPayouts = app.get(AutomaticPayoutService);
   const billingSweep = app.get(BillingSweepService);
   const billingPriceCheck = app.get(BillingPriceReconcileService);
   const backupAlerts = app.get(BackupAlertService);
@@ -319,6 +321,13 @@ async function main(): Promise<void> {
   const RAW_PAYOUT_RUN_MS = Number(process.env.PAYOUT_RUN_EVERY_MS ?? '');
   const PAYOUT_RUN_EVERY_MS =
     Number.isFinite(RAW_PAYOUT_RUN_MS) && RAW_PAYOUT_RUN_MS > 0 ? RAW_PAYOUT_RUN_MS : 60 * 60_000;
+
+  /** How often the automatic payout job looks for settlements to pay, confirm or recover. */
+  const RAW_AUTO_PAYOUT_MS = Number(process.env.AUTOMATIC_PAYOUT_EVERY_MS ?? '');
+  const AUTOMATIC_PAYOUT_EVERY_MS =
+    Number.isFinite(RAW_AUTO_PAYOUT_MS) && RAW_AUTO_PAYOUT_MS > 0
+      ? RAW_AUTO_PAYOUT_MS
+      : 15 * 60_000;
 
   const TOKEN_PRUNE_EVERY_MS =
     Number.isFinite(RAW_TOKEN_PRUNE_MS) && RAW_TOKEN_PRUNE_MS > 0 ? RAW_TOKEN_PRUNE_MS : DAY_MS;
@@ -715,6 +724,25 @@ async function main(): Promise<void> {
     },
   );
 
+  /*
+    ── AUTOMATIC ORGANIZER PAYOUTS ────────────────────────────────────────────────────
+    Every 15 minutes: pay AUTOMATIC settlements whose event finished and whose holding period
+    passed, confirm transfers the provider has not confirmed, and recover ones whose answer was
+    lost. Does nothing unless PAYOUT_EXECUTION_ENABLED and AUTOMATIC_PAYOUTS_ENABLED are on.
+    attempts: 1 - the job's own retries are per settlement, with backoff, inside the service.
+  */
+  await queue.add(
+    'automatic-payouts',
+    {},
+    {
+      repeat: { every: AUTOMATIC_PAYOUT_EVERY_MS },
+      jobId: 'automatic-payouts',
+      removeOnComplete: 20,
+      removeOnFail: 20,
+      attempts: 1,
+    },
+  );
+
   // Daily retention sweep — prune dead (expired/old-revoked) refresh tokens so the
   // PII-bearing table stays bounded. Idempotent: deleting already-gone rows is a no-op.
   await queue.add(
@@ -827,6 +855,13 @@ async function main(): Promise<void> {
           });
         }
         return { checked: report.checked, mismatches: report.mismatches.length };
+      }
+      if (job.name === 'automatic-payouts') {
+        const run = await automaticPayouts.run();
+        if (run.enabled && (run.considered > 0 || run.confirmed > 0 || run.recovered > 0)) {
+          log('info', 'automatic payouts', run);
+        }
+        return run;
       }
       if (job.name === 'payout-runs') {
         const run = await payoutRuns.runDue();

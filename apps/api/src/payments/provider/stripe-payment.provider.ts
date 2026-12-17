@@ -28,6 +28,8 @@ import type {
   RefundInput,
   RefundResult,
   TransferInput,
+  TransferLookup,
+  TransferState,
   TransferOutcome,
   TransferReversalInput,
   ReversalOutcome,
@@ -115,7 +117,7 @@ export class StripePaymentProvider implements PaymentProvider {
     supportsRefundStatusQuery: false,
     refundMayBeAsynchronous: false,
     supportsIdempotentTransfer: true,
-    supportsTransferStatusQuery: false,
+    supportsTransferStatusQuery: true,
     supportsConnectedAccounts: true,
     supportsApplePay: true,
     supportsGooglePay: true,
@@ -617,7 +619,17 @@ export class StripePaymentProvider implements PaymentProvider {
         ACCEPTED, not COMPLETED. Stripe took the instruction and gave us a reference; nothing
         here proves the money has settled with the organizer.
       */
-      return { kind: 'ACCEPTED', transferId: transfer.id, raw: { id: transfer.id } };
+      /*
+        A Stripe transfer moves money between Stripe balances at once; `balance_transaction` is
+        the record of that movement on the platform balance. Present = the money is in the
+        connected account. Absent = not proven; the webhook or reconciliation confirms later.
+      */
+      return {
+        kind: 'ACCEPTED',
+        transferId: transfer.id,
+        raw: { id: transfer.id },
+        confirmed: transfer.balance_transaction != null,
+      };
     } catch (err) {
       /*
         Reported, not thrown. The caller must be able to tell a refusal Stripe made BEFORE
@@ -661,6 +673,80 @@ export class StripePaymentProvider implements PaymentProvider {
       return { kind: 'ACCEPTED', reversalId: reversal.id, raw: reversal };
     } catch (err) {
       return stripeReversalFailure(err);
+    }
+  }
+
+  /**
+   * What Stripe says became of a transfer we asked for.
+   *
+   * By id when we have one; otherwise by the transfer group and destination we sent, matched on
+   * the settlement id in its metadata AND the amount (a different amount is a different request).
+   * SENT only when Stripe shows the balance movement; a found transfer without one is PENDING.
+   * Nothing found is NOT_FOUND, which (see `TransferState`) is never a clearance to send again.
+   */
+  async getTransferState(lookup: TransferLookup): Promise<TransferState> {
+    type T = {
+      id: string;
+      amount: number;
+      currency: string;
+      balance_transaction: unknown;
+      metadata?: Record<string, string> | null;
+    };
+    const describe = (t: T): TransferState => ({
+      transferId: t.id,
+      disposition: t.balance_transaction != null ? 'SENT' : 'PENDING',
+      amountMinor: t.amount,
+      currency: t.currency,
+      providerStatusRaw:
+        t.balance_transaction != null ? 'balance_transaction' : 'no_balance_transaction',
+    });
+    try {
+      if (lookup.transferId) {
+        const t = (await this.call('read', 'retrieveTransfer', (c) =>
+          c.transfers.retrieve(lookup.transferId!),
+        )) as unknown as T;
+        return describe(t);
+      }
+      if (!lookup.transferGroup || !lookup.destinationAccountId) {
+        return {
+          transferId: null,
+          disposition: 'UNKNOWN',
+          amountMinor: null,
+          currency: null,
+          providerStatusRaw: null,
+        };
+      }
+      const page = (await this.call('read', 'listTransfers', (c) =>
+        c.transfers.list({
+          transfer_group: lookup.transferGroup!,
+          destination: lookup.destinationAccountId!,
+          limit: 100,
+        }),
+      )) as unknown as { data: T[] };
+      const settlementId = lookup.metadata?.settlementId;
+      const match = page.data.find(
+        (t) =>
+          t.amount === lookup.amountMinor &&
+          (!settlementId || t.metadata?.settlementId === settlementId),
+      );
+      if (!match) {
+        return {
+          transferId: null,
+          disposition: 'NOT_FOUND',
+          amountMinor: null,
+          currency: null,
+          providerStatusRaw: null,
+        };
+      }
+      return describe(match);
+    } catch {
+      return {
+        transferId: lookup.transferId,
+        disposition: 'UNKNOWN',
+        amountMinor: null,
+        currency: null,
+        providerStatusRaw: null,
+      };
     }
   }
 

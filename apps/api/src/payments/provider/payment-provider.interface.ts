@@ -319,7 +319,16 @@ export interface TransferInput {
  */
 export type TransferOutcome =
   /** The provider took the instruction and gave us a reference. Settlement is NOT proven. */
-  | { kind: 'ACCEPTED'; transferId: string; raw: unknown }
+  | {
+      kind: 'ACCEPTED';
+      transferId: string;
+      raw: unknown;
+      /**
+       * True only when the answer itself PROVES the money moved (Stripe: the transfer carries a
+       * balance transaction). Absent means "accepted, confirmation still to come".
+       */
+      confirmed?: boolean;
+    }
   /** The provider refused, authoritatively, without acting. Not a transport failure. */
   | { kind: 'REFUSED'; code: string; message: string; retryable: boolean; raw: unknown }
   /**

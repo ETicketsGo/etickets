@@ -615,7 +615,7 @@ function BookingsTable({ detail }: { detail: SettlementDetail }) {
   );
 }
 
-type PendingAction = 'release' | 'block' | null;
+type PendingAction = 'release' | 'block' | 'payNow' | null;
 
 /*
   Actions this settlement allows, for this viewer, and nothing else. Approve and release move
@@ -667,16 +667,83 @@ function SettlementActions({ detail }: { detail: SettlementDetail }) {
     onError: (e) => toast.push(errorMessage(e), 'error'),
   });
 
-  const canApprove = automatic && mayExecute && detail.status === 'ELIGIBLE';
-  const canRelease = automatic && mayExecute && detail.status === 'APPROVED';
-  const canBlock = ['PENDING', 'HELD', 'ELIGIBLE', 'APPROVED'].includes(detail.status);
-  if (!canApprove && !canRelease && !canBlock) return null;
+  const releaseHold = useMutation({
+    mutationFn: () => api.admin.settlements.releaseHold(detail.id),
+    onSuccess: () => {
+      toast.push('Hold lifted. The settlement is waiting again.', 'success');
+      refresh();
+    },
+    onError: (e) => toast.push(errorMessage(e), 'error'),
+  });
+  const payNow = useMutation({
+    mutationFn: () => api.admin.settlements.payNow(detail.id, note.trim() || undefined),
+    onSuccess: () => {
+      toast.push('Paid out. The organizer is told when the provider confirms.', 'success');
+      close();
+      refresh();
+    },
+    onError: (e) => toast.push(errorMessage(e), 'error'),
+  });
+
+  const auto = detail.payoutMode === 'AUTOMATIC';
+  // Automatic settlements are paid by the job; staff only hold, lift a hold, or pay early.
+  const canApprove = !auto && automatic && mayExecute && detail.status === 'ELIGIBLE';
+  const canRelease = !auto && automatic && mayExecute && detail.status === 'APPROVED';
+  const canPayNow =
+    auto &&
+    automatic &&
+    mayExecute &&
+    ['PENDING', 'HELD', 'ELIGIBLE', 'FAILED'].includes(detail.status);
+  const canReleaseHold = detail.status === 'BLOCKED';
+  const canBlock = [
+    'PENDING',
+    'HELD',
+    'ELIGIBLE',
+    'APPROVED',
+    ...(auto ? ['FAILED'] : []),
+  ].includes(detail.status);
+  if (!canApprove && !canRelease && !canBlock && !canPayNow && !canReleaseHold && !auto)
+    return null;
 
   return (
     <Card title="Actions">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2 text-brand-ui text-text-secondary">
-          {automatic ? (
+          {auto ? (
+            <div className="space-y-2" data-testid="automatic-payout-actions">
+              <p className="max-w-prose">
+                Paid automatically: the provider pays the organizer after the show and the holding
+                period, with no approval step.{' '}
+                {detail.transferConfirmedAt
+                  ? `Provider confirmed on ${recordedAt(detail.transferConfirmedAt)}.`
+                  : detail.status === 'FAILED'
+                    ? detail.nextAutoAttemptAt
+                      ? `Last try failed; next try ${recordedAt(detail.nextAutoAttemptAt)}.`
+                      : 'Tries stopped: check the provider, then lift or pay now.'
+                    : ''}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {canPayNow && <Button onClick={() => setAction('payNow')}>Pay now…</Button>}
+                {canReleaseHold && (
+                  <Button
+                    variant="outline"
+                    onClick={() => releaseHold.mutate()}
+                    loading={releaseHold.isPending}
+                  >
+                    Release hold
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : canReleaseHold ? (
+            <Button
+              variant="outline"
+              onClick={() => releaseHold.mutate()}
+              loading={releaseHold.isPending}
+            >
+              Release hold
+            </Button>
+          ) : automatic ? (
             canApprove || canRelease ? (
               <div className="flex flex-wrap gap-2">
                 {canApprove && (
@@ -715,6 +782,36 @@ function SettlementActions({ detail }: { detail: SettlementDetail }) {
           </div>
         )}
       </div>
+
+      <Dialog
+        open={action === 'payNow'}
+        onClose={close}
+        title="Pay this settlement now?"
+        footer={
+          <>
+            <Button variant="secondary" onClick={close} disabled={payNow.isPending}>
+              Cancel
+            </Button>
+            <Button loading={payNow.isPending} onClick={() => payNow.mutate()}>
+              Pay now
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-brand-ui text-text-secondary">
+            The show must be over. This skips the rest of the holding period. The amount is worked
+            out again from sales, refunds and disputes, and the organizer counts as paid only when
+            the provider confirms.
+          </p>
+          <Textarea
+            label="Why now? (optional, kept in the audit log)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={2}
+          />
+        </div>
+      </Dialog>
 
       <Dialog
         open={action === 'release'}

@@ -117,16 +117,16 @@ describe('Razorpay transfers do NOT carry an idempotency identity', () => {
   });
 });
 
-describe('no adapter claims a transfer status query it does not implement', () => {
-  it('neither adapter exposes one', () => {
+describe('transfer status queries are claimed only where implemented', () => {
+  it('Stripe answers one (automated payouts); Razorpay does not', () => {
     /*
-      The contract has `getTransferReversalState` and nothing that asks about a TRANSFER. After
-      an ambiguous transfer there is no query to recover with, so both declare false and the
-      readiness assessment can rely on that rather than on hope.
+      Stripe implements `getTransferState` (2026-12, automated payouts): a transfer's balance
+      transaction is the evidence it moved. Razorpay's Route status words are not evidenced here,
+      so it still declares false and exposes nothing.
     */
-    expect(stripe().capabilities.supportsTransferStatusQuery).toBe(false);
+    expect(stripe().capabilities.supportsTransferStatusQuery).toBe(true);
+    expect(typeof (stripe() as { getTransferState?: unknown }).getTransferState).toBe('function');
     expect(razorpay().capabilities.supportsTransferStatusQuery).toBe(false);
-    expect((stripe() as { getTransferState?: unknown }).getTransferState).toBeUndefined();
     expect((razorpay() as { getTransferState?: unknown }).getTransferState).toBeUndefined();
   });
 });

@@ -42,6 +42,11 @@ import { ReversalReconciliationService } from './settlement/reversal-reconciliat
 import { TransferReconciliationService } from './settlement/transfer-reconciliation.service';
 import { TransferObservationWorker } from './settlement/transfer-observation.worker';
 import { TransferReaderRegistry } from './settlement/transfer-reader.registry';
+import { RouteTransferService } from './settlement/route-transfer.service';
+import { AutomaticPayoutService } from './settlement/automatic-payout.service';
+import { OrganizerPayoutsService } from './settlement/organizer-payouts.service';
+import { OrganizerPayoutsController } from './settlement/organizer-payouts.controller';
+import { PayoutSettingsService } from '../payouts/payout-settings.service';
 import { DisputeService } from './dispute/dispute.service';
 import { DisputeController } from './dispute/dispute.controller';
 import { PaymentProviderResolver } from './provider/payment-provider.resolver';
@@ -70,6 +75,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     ReceiptsModule,
   ],
   controllers: [
+    OrganizerPayoutsController,
     PaymentsController,
     LateCaptureController,
     PaymentAdminController,
@@ -137,6 +143,12 @@ import { CommerceModule } from '../commerce/commerce.module';
     TransferReconciliationService,
     TransferObservationWorker,
     TransferReaderRegistry,
+    // Automatic organizer payouts (India Route held transfers; the release job).
+    RouteTransferService,
+    AutomaticPayoutService,
+    OrganizerPayoutsService,
+    // The holding period terms, read by the release job (stateless; also provided by PayoutsModule).
+    PayoutSettingsService,
     // Dispute (chargeback) synchronisation.
     DisputeService,
     // Multi-provider resolver (US→Stripe, IN→Razorpay; lazy construct + register).
@@ -174,6 +186,9 @@ import { CommerceModule } from '../commerce/commerce.module';
     TransferReconciliationService,
     TransferObservationWorker,
     TransferReaderRegistry,
+    // Exported so the worker runs the automatic payout job.
+    AutomaticPayoutService,
+    RouteTransferService,
     // Exported so the worker's sweep also drains Razorpay webhooks.
     RazorpayWebhookProcessor,
   ],

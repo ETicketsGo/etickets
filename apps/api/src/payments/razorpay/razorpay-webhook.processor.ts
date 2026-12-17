@@ -247,6 +247,12 @@ export class RazorpayWebhookProcessor {
             }
           | undefined;
         if (!t?.id) return 'ignored';
+        if (
+          typeof t.amount_reversed === 'number' &&
+          (await this.settlements.applyRouteReversalEvidence(t.id, t.amount_reversed))
+        ) {
+          return 'processed';
+        }
         await this.settlements.applyTransferEvidence({
           provider: 'razorpay',
           providerTransferId: t.id,
@@ -430,7 +436,11 @@ export class RazorpayWebhookProcessor {
       }
       return this.settlements.recordRefund(tx, eventId, refund.currency ?? 'inr', organizerShare);
     });
-    await this.settlements.reverseRecordedRefund(recorded);
+    await this.settlements.reverseRecordedRefund(recorded, {
+      paymentId: payment.id,
+      // One reversal per refund: the refund id, or the cumulative total it brought us to.
+      causeId: refund.id ?? `total_${cappedTotal}`,
+    });
     return 'processed';
   }
 

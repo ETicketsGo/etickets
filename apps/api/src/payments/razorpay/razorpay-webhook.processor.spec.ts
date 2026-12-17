@@ -44,6 +44,8 @@ function makeProcessor(opts: {
     reverseRecordedRefund: jest.fn().mockResolvedValue(undefined),
     onTransferFailed: jest.fn(),
     applyTransferEvidence: jest.fn().mockResolvedValue({ kind: 'AGREES' }),
+    // Not a Route transfer we hold: falls through to the settlement-level engine.
+    applyRouteReversalEvidence: jest.fn().mockResolvedValue(false),
   };
   const disputes = { syncFromWebhook: jest.fn() };
   const audit = { record: jest.fn() };

@@ -27,6 +27,7 @@ export { ProcessingFeeRecorderService } from './payments/processing-fee/processi
 export { StuckPaymentReconciliationService } from './payments/recovery/stuck-payment-reconciliation.service';
 export { CancelledCheckoutResolverService } from './payments/recovery/cancelled-checkout-resolver.service';
 export { SettlementService } from './payments/settlement/settlement.service';
+export { AutomaticPayoutService } from './payments/settlement/automatic-payout.service';
 export { ReversalReconciliationService } from './payments/settlement/reversal-reconciliation.service';
 export { OrderAttemptReconciler } from './payments/order-attempts/order-attempt-reconciler.service';
 export { PayoutRunService } from './payouts/payout-run.service';

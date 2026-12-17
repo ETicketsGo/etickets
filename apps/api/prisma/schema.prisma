@@ -2630,8 +2630,9 @@ model Payment {
   metadata                  Json?
 
   // Which settlement batch this payment's organizer proceeds belong to (set on success).
-  settlementId String?
-  settlement   Settlement? @relation(fields: [settlementId], references: [id])
+  settlementId  String?
+  settlement    Settlement?    @relation(fields: [settlementId], references: [id])
+  routeTransfer RouteTransfer?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -4831,24 +4832,29 @@ model PaymentRoute {
 // which models ETicketsGo's OWN provider accounts). Holds only non-secret Stripe
 // identifiers + capability flags synced from account.updated. One per org per provider.
 model OrganizerPaymentAccount {
-  id                String                  @id @default(cuid())
-  organizationId    String
-  organization      Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  provider          String                  @default("stripe")
+  id                   String                  @id @default(cuid())
+  organizationId       String
+  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider             String                  @default("stripe")
   // Stripe connected account id (acct_...). A non-secret reference, never a credential.
-  providerAccountId String?
-  accountType       String                  @default("express") // express | standard | custom
-  onboardingStatus  ConnectOnboardingStatus @default(NOT_STARTED)
-  detailsSubmitted  Boolean                 @default(false)
-  chargesEnabled    Boolean                 @default(false)
-  payoutsEnabled    Boolean                 @default(false)
+  providerAccountId    String?
+  accountType          String                  @default("express") // express | standard | custom
+  onboardingStatus     ConnectOnboardingStatus @default(NOT_STARTED)
+  detailsSubmitted     Boolean                 @default(false)
+  chargesEnabled       Boolean                 @default(false)
+  payoutsEnabled       Boolean                 @default(false)
   // Stripe requirements.currently_due (field names only, never PII).
-  requirementsDue   String[]                @default([])
-  disabledReason    String?
-  country           String                  @default("US")
-  defaultCurrency   String                  @default("usd")
-  createdAt         DateTime                @default(now())
-  updatedAt         DateTime                @updatedAt
+  requirementsDue      String[]                @default([])
+  disabledReason       String?
+  country              String                  @default("US")
+  defaultCurrency      String                  @default("usd")
+  /// Automatic payouts opt-in (owner rule 2026-12-17). Set by a Super Admin once the provider
+  /// account is verified. Only settlements CREATED after this moment are paid automatically;
+  /// anything older stays on the manual payout ledger and is never migrated.
+  automaticPayoutsAt   DateTime?
+  automaticPayoutsById String?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
 
   settlements Settlement[]
 
@@ -4859,23 +4865,23 @@ model OrganizerPaymentAccount {
 // Event-scoped settlement batch: the organizer's held proceeds and their release
 // lifecycle. Funds only leave the platform via an authorised transfer after the event.
 model Settlement {
-  id                 String                   @id @default(cuid())
-  organizationId     String
-  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  eventId            String
-  event              Event                    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  accountId          String?
-  account            OrganizerPaymentAccount? @relation(fields: [accountId], references: [id])
-  provider           String                   @default("stripe")
-  currency           String                   @default("usd")
+  id                  String                   @id @default(cuid())
+  organizationId      String
+  organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  eventId             String
+  event               Event                    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  accountId           String?
+  account             OrganizerPaymentAccount? @relation(fields: [accountId], references: [id])
+  provider            String                   @default("stripe")
+  currency            String                   @default("usd")
   // Ledger (integer minor units), recomputed immediately before release.
-  grossSalesMinor    Int                      @default(0)
-  refundsMinor       Int                      @default(0)
-  disputesMinor      Int                      @default(0)
-  platformFeesMinor  Int                      @default(0)
-  reserveMinor       Int                      @default(0)
-  payableMinor       Int                      @default(0)
-  transferredMinor   Int                      @default(0)
+  grossSalesMinor     Int                      @default(0)
+  refundsMinor        Int                      @default(0)
+  disputesMinor       Int                      @default(0)
+  platformFeesMinor   Int                      @default(0)
+  reserveMinor        Int                      @default(0)
+  payableMinor        Int                      @default(0)
+  transferredMinor    Int                      @default(0)
   /// Total ever transferred OUT to the organizer, never decremented.
   ///
   /// ── WHY A SECOND NUMBER ───────────────────────────────────────────────────────
@@ -4887,26 +4893,41 @@ model Settlement {
   /// independently:
   ///     transferredMinor == releasedMinor − Σ(confirmed reversals)
   /// which is an invariant a test can assert. Without it, that equation has no left-hand side.
-  releasedMinor      Int                      @default(0)
+  releasedMinor       Int                      @default(0)
   /// When this settlement started keeping reversal attempts. Null means it predates the ledger.
   ///
   /// Historical rows are NOT backfilled. `Settlement.status` cannot say how many reversals
   /// produced a PARTIALLY_REFUNDED, for how much, or whether any failed - and a number derived
   /// from it would be a guess wearing the authority of a record. Unknown history stays visibly
   /// unknown, and reconciliation skips these rows rather than failing on them.
-  reversalLedgerFrom DateTime?
+  reversalLedgerFrom  DateTime?
   // Stripe transfer id (tr_...) once released, and the destination connected account.
-  providerTransferId String?
-  connectedAccountId String?
-  status             SettlementStatus         @default(PENDING)
-  approvedByUserId   String?
-  blockedReason      String?
-  failureMessage     String?
-  releasedAt         DateTime?
-  createdAt          DateTime                 @default(now())
-  updatedAt          DateTime                 @updatedAt
+  providerTransferId  String?
+  connectedAccountId  String?
+  status              SettlementStatus         @default(PENDING)
+  approvedByUserId    String?
+  blockedReason       String?
+  failureMessage      String?
+  releasedAt          DateTime?
+  /// Which path owns this event's organizer money. MANUAL (default, and every settlement that
+  /// existed before automatic payouts) = the Payout ledger + bank transfer. AUTOMATIC = released
+  /// by the provider after the hold, and claimed away from the Payout ledger from creation.
+  /// Decided once, when the settlement is created; never flipped by code afterwards.
+  payoutMode          SettlementPayoutMode     @default(MANUAL)
+  /// When the provider CONFIRMED the money reached the organizer's provider account (Stripe:
+  /// transfer balance transaction; Razorpay: every held transfer released and settled). A
+  /// submitted request is never enough to call a settlement paid.
+  transferConfirmedAt DateTime?
+  /// Automatic release bookkeeping: failed tries so far, when the next try is due, and when the
+  /// operator was told the retries ran out.
+  autoAttempts        Int                      @default(0)
+  nextAutoAttemptAt   DateTime?
+  autoAlertedAt       DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
 
   payments               Payment[]
+  routeTransfers         RouteTransfer[]
   reversalAttempts       SettlementReversalAttempt[]
   transferAttempts       SettlementTransferAttempt[]
   reconciliationFindings SettlementReconciliationFinding[]
@@ -4916,6 +4937,60 @@ model Settlement {
   @@index([status])
   @@index([providerTransferId])
   @@index([accountId])
+  @@index([payoutMode, status])
+}
+
+/// Who pays out a settlement. See Settlement.payoutMode.
+enum SettlementPayoutMode {
+  MANUAL
+  AUTOMATIC
+}
+
+/// Lifecycle of one Razorpay Route transfer made from one payment.
+enum RouteTransferStatus {
+  /// Written before Razorpay is called, so a crash mid-call still leaves a record.
+  REQUESTED
+  /// Razorpay created the transfer and holds it (on_hold = true). Organizer cannot use it yet.
+  HELD
+  /// We asked Razorpay to release the hold (on_hold = false); settlement to the bank follows.
+  RELEASED
+  /// Razorpay reported the transfer settled to the linked account's bank.
+  SETTLED
+  /// Razorpay refused, authoritatively. No money moved.
+  FAILED
+  /// We could not tell whether Razorpay acted. Never retried blindly.
+  UNKNOWN
+}
+
+/// One Razorpay Route transfer from one captured payment to the organizer's linked account,
+/// created ON HOLD at capture and released after the event finishes plus the holding period.
+///
+/// Razorpay holds the money for us, so there is no platform balance to run dry; the release is a
+/// PATCH, not a second money movement. One row per payment (unique), so a payment can never be
+/// transferred twice.
+model RouteTransfer {
+  id                  String              @id @default(cuid())
+  settlementId        String
+  settlement          Settlement          @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  paymentId           String              @unique
+  payment             Payment             @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  providerPaymentRef  String
+  linkedAccountId     String
+  amountMinor         Int
+  currency            String
+  status              RouteTransferStatus @default(REQUESTED)
+  providerTransferId  String?             @unique
+  /// Cumulative amount Razorpay confirmed reversed from this transfer.
+  reversedMinor       Int                 @default(0)
+  providerStatusRaw   String?
+  settlementStatusRaw String?
+  lastError           String?
+  createdAt           DateTime            @default(now())
+  releasedAt          DateTime?
+  settledAt           DateTime?
+  updatedAt           DateTime            @updatedAt
+
+  @@index([settlementId, status])
 }
 
 // Provider webhook idempotency + dead-letter store, keyed on the provider event id.
@@ -7463,16 +7538,16 @@ model SavedEvent {
 /// version an administrator ticked "this version is live in the store" for: a minimum is never
 /// raised above it, so nobody is forced onto a version they cannot download.
 model AppVersionConfig {
-  platform               String   @id
-  latestVersion          String
+  platform                String   @id
+  latestVersion           String
   minimumSupportedVersion String
-  confirmedLatestVersion String?
-  storeUrl               String
-  mandatoryEnabled       Boolean  @default(false)
-  message                String?
-  updatedByUserId        String?
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  confirmedLatestVersion  String?
+  storeUrl                String
+  mandatoryEnabled        Boolean  @default(false)
+  message                 String?
+  updatedByUserId         String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 }
 
 /// Where an ONLINE or HYBRID event is joined: the link the organizer typed, and how to use it.
