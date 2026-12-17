@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
-import { Role } from '@eticketsgo/shared-types';
-import { MFA_RECENT_KEY, ROLES_KEY } from '../../../common/decorators';
+import { AdminPermission, Role } from '@eticketsgo/shared-types';
+import { ADMIN_PERMISSION_KEY, MFA_RECENT_KEY, ROLES_KEY } from '../../../common/decorators';
 import { MoneyPositionController } from '../../treasury/money-position.controller';
 import { StripeWebhookReviewService } from './stripe-webhook-review.service';
 
@@ -138,11 +138,14 @@ describe('StripeWebhookReviewService - clearing an event that holds the earnings
 describe('MoneyPositionController - who may clear a held event', () => {
   const reflector = new Reflector();
   it.each(['retryWebhook', 'markWebhookReviewed'] as const)(
-    '%s is Super Admin only with a fresh second factor',
+    '%s is Super Admin with FINANCE_RESOLVE and a fresh second factor',
     (method) => {
       const handler = MoneyPositionController.prototype[method];
       expect(reflector.get(ROLES_KEY, handler)).toEqual([Role.SUPER_ADMIN]);
       expect(reflector.get(MFA_RECENT_KEY, handler)).toBe(true);
+      expect(reflector.get(ADMIN_PERMISSION_KEY, handler)).toEqual([
+        AdminPermission.FINANCE_RESOLVE,
+      ]);
     },
   );
 });

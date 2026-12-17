@@ -50,10 +50,11 @@ export class MoneyPositionController {
 
   /*
     The two ways to clear a Stripe webhook event that holds the earnings sweep. Super Admin on top
-    of the class's FINANCE_READ, a fresh second factor, and a reason; both audited.
+    with FINANCE_RESOLVE (closing a finance finding), a fresh second factor, and a reason; both audited.
   */
   @Post('webhooks/:id/retry')
   @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.FINANCE_RESOLVE)
   @RequiresRecentMfa()
   @ApiOperation({ summary: 'Run a stuck Stripe webhook event again (Super Admin).' })
   retryWebhook(
@@ -67,6 +68,7 @@ export class MoneyPositionController {
 
   @Post('webhooks/:id/mark-reviewed')
   @Roles(Role.SUPER_ADMIN)
+  @RequiresAdmin(AdminPermission.FINANCE_RESOLVE)
   @RequiresRecentMfa()
   @ApiOperation({ summary: 'Close a stuck Stripe webhook event after review (Super Admin).' })
   markWebhookReviewed(
