@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { t, tk } from '@/i18n';
-import { ticketState } from './schema';
+import { cancelledShow, ticketState } from './schema';
 
 /**
  * Ticket transfer, as the website does it (ADR-032, Secure Experience Sharing).
@@ -24,6 +24,8 @@ export interface TransferFacts {
   ownedByViewer?: boolean;
   assignedToViewer?: boolean;
   transferred?: boolean | null;
+  /** Set when the show (or its event) was cancelled. Absent from an older API. */
+  showCancellation?: { scope: string } | null;
 }
 
 /** Whether the show this ticket is for is over, by the website's rule. */
@@ -41,6 +43,7 @@ export function showHasEnded(startsAt: string, now: number = Date.now()): boolea
 export function isTransferable(ticket: TransferFacts, now: number = Date.now()): boolean {
   return (
     ticket.status.toUpperCase() === 'ACTIVE' &&
+    !ticket.showCancellation &&
     ticket.ownedByViewer !== false &&
     !ticket.transferred &&
     !showHasEnded(ticket.startsAt, now)
@@ -67,6 +70,8 @@ export function gaveAway(ticket: TransferFacts): boolean {
  * The next successful wallet read replaces the copy, and the pass then says "Transferred".
  */
 export function mayShowCode(ticket: TransferFacts & { presentable?: boolean }): boolean {
+  // A cancelled show opens no gate: no code, even one cached before the cancellation.
+  if (ticket.showCancellation) return false;
   if (gaveAway(ticket)) return false;
   if (ticket.presentable === false) return false;
   return ticketState(ticket.status).showCode;
@@ -74,6 +79,8 @@ export function mayShowCode(ticket: TransferFacts & { presentable?: boolean }): 
 
 /** The pass's state word: "Transferred" once the ticket has been given away, as the website. */
 export function passState(ticket: TransferFacts): ReturnType<typeof ticketState> {
+  const cancelled = cancelledShow(ticket);
+  if (cancelled) return { label: cancelled.title, tone: 'error', showCode: false };
   if (gaveAway(ticket))
     return { label: t('common.ticketStatus.TRANSFERRED'), tone: 'neutral', showCode: false };
   return ticketState(ticket.status);
@@ -117,7 +124,8 @@ export const SHARE_PERMISSIONS: Record<
 
 /** The website shows Share to the ticket's holder; the server refuses anybody else. */
 export function canShare(ticket: TransferFacts): boolean {
-  return ticket.ownedByViewer !== false && !gaveAway(ticket);
+  // Nothing to pass on for a cancelled show: the ticket cannot be used.
+  return ticket.ownedByViewer !== false && !gaveAway(ticket) && !ticket.showCancellation;
 }
 
 export type ShareExpiry = '1h' | '6h' | '24h' | 'event_end' | 'never';

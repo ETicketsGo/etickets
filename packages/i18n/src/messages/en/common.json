@@ -153,5 +153,18 @@
     "retry": "Try again",
     "cancel": "Cancel"
   },
-  "online": "Online"
+  "online": "Online",
+  "showCancellation": {
+    "SHOW": "Show cancelled",
+    "EVENT": "Event cancelled",
+    "noEntry": "This ticket cannot be used. The organizer cancelled it, so there is no entry with it.",
+    "refundLabel": "Refund",
+    "refund": {
+      "NOT_STARTED": "Not started yet",
+      "REQUESTED": "Requested, waiting for the organizer",
+      "IN_PROGRESS": "In progress",
+      "REFUNDED": "Refunded",
+      "NOT_DUE": "Nothing to refund, nothing was paid"
+    }
+  }
 }

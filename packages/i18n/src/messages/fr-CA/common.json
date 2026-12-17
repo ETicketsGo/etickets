@@ -153,5 +153,18 @@
     "retry": "Réessayer",
     "cancel": "Annuler"
   },
-  "online": "En ligne"
+  "online": "En ligne",
+  "showCancellation": {
+    "SHOW": "Représentation annulée",
+    "EVENT": "Événement annulé",
+    "noEntry": "Ce billet ne peut pas être utilisé. L'organisateur l'a annulé, il ne donne donc pas accès.",
+    "refundLabel": "Remboursement",
+    "refund": {
+      "NOT_STARTED": "Pas encore commencé",
+      "REQUESTED": "Demandé, en attente de l'organisateur",
+      "IN_PROGRESS": "En cours",
+      "REFUNDED": "Remboursé",
+      "NOT_DUE": "Rien à rembourser, rien n'a été payé"
+    }
+  }
 }

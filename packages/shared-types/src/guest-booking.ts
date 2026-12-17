@@ -1,3 +1,4 @@
+import type { ShowCancellation } from './show-cancellation';
 /**
  * What a buyer with no account is shown of their own booking.
  *
@@ -158,6 +159,11 @@ export interface GuestBookingView {
   latePayment?: LatePaymentView | null;
   /** The join link of an online event, for a valid holder. Absent on older servers. */
   onlineAccess?: OnlineJoinAccess | null;
+  /**
+   * Set when the show (or the whole event) was cancelled: which, and where the refund stands.
+   * Null when it goes ahead. Absent on older servers.
+   */
+  showCancellation?: ShowCancellation | null;
   event: GuestBookingEvent;
   buyer: GuestBookingBuyer;
   totals: GuestBookingTotals;

@@ -48,6 +48,8 @@ export class ShareableResourceRegistry {
           select: {
             startsAt: true,
             endsAt: true,
+            // Whether the show still stands: a cancelled show's ticket shares no live QR.
+            status: true,
             screen: {
               select: {
                 name: true,
@@ -59,6 +61,8 @@ export class ShareableResourceRegistry {
               select: {
                 title: true,
                 experienceType: true,
+                status: true,
+                cancelledAt: true,
                 venue: { select: { name: true, timezone: true, country: true } },
               },
             },

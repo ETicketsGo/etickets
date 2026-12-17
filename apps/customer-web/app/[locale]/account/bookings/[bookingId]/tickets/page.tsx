@@ -47,6 +47,8 @@ import { api, tokenStore } from '@/lib/api';
 import { useFormat } from '@/lib/format';
 import { ReferenceCode } from '@/components/reference-code';
 import { EventDayMode } from '@/components/event-day-mode';
+import { bookingShowCancelled, countsForDisplay, ticketActions } from '@/lib/cancelled-show-counts';
+import { ShowCancelledNotice, ShowCancelledPill } from '@/components/show-cancelled-notice';
 import { BRAND_EYEBROW, BRAND_LINK, useVenueWhen } from '@/components/booking-brand';
 import {
   PASS_CAPS,
@@ -384,11 +386,17 @@ export default function BookingTicketsViewer() {
     );
 
   const timing = eventTiming(current.startsAt, Date.now());
-  const canAssign = current.ownedByViewer !== false && current.status === 'ACTIVE';
-  const canTransfer = isTransferable(current);
+  /*
+    A cancelled show leaves the ticket ACTIVE until the refund runs, but it opens no gate and the
+    API sends no code for it. It reads as unusable: greyed, said so, nothing to assign or pass on.
+  */
+  const showOff = current.showCancellation ?? null;
+  const actions = ticketActions(current, isTransferable(current));
+  const canAssign = actions.assignNow;
+  const canTransfer = actions.transfer;
   const assignmentLine = attendeeLine(current, b);
   const showNextActive = tickets.some((t) => t.status === 'ACTIVE') && current.status !== 'ACTIVE';
-  const inactive = isTicketInactive(current.status);
+  const inactive = isTicketInactive(current.status) || !!showOff;
   const seat = current.seatLabel;
   const when = venueWhen(current.startsAt, current.timezone ?? undefined);
   const shortDay = passDay(current.startsAt, current.timezone, locale);
@@ -441,7 +449,9 @@ export default function BookingTicketsViewer() {
           <OnlineJoinPanel access={joinQ.data} />
 
           {/* Event Day Mode entry — prominent on event day, always available below */}
-          {timing.isEventDay && (
+          <ShowCancelledNotice cancellation={showOff} />
+
+          {timing.isEventDay && !showOff && (
             <button
               type="button"
               onClick={() => setEventDayOpen(true)}
@@ -526,18 +536,23 @@ export default function BookingTicketsViewer() {
                     {b('ticketOf', { index: index + 1, total: tickets.length })}
                   </p>
                 )}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  key={current.id}
-                  // A vendor barcode the server cannot draw arrives as null: show the fallback.
-                  src={current.qrDataUrl ?? qrFallbackUrl}
-                  alt={b('qrAlt', { serial: current.serial })}
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (img.src !== qrFallbackUrl) img.src = qrFallbackUrl;
-                  }}
-                  className={`h-56 w-56 rounded-brand-control border border-brand-line bg-white p-2 ${inactive ? 'opacity-40 grayscale' : ''}`}
-                />
+                {/* A cancelled show has no code: the fallback's "use the ticket ID" would mislead. */}
+                {!showOff && (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      key={current.id}
+                      // A vendor barcode the server cannot draw arrives as null: show the fallback.
+                      src={current.qrDataUrl ?? qrFallbackUrl}
+                      alt={b('qrAlt', { serial: current.serial })}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.src !== qrFallbackUrl) img.src = qrFallbackUrl;
+                      }}
+                      className={`h-56 w-56 rounded-brand-control border border-brand-line bg-white p-2 ${inactive ? 'opacity-40 grayscale' : ''}`}
+                    />
+                  </>
+                )}
 
                 {current.bookingRef && (
                   <p className="mt-4 text-brand-ui">
@@ -547,9 +562,13 @@ export default function BookingTicketsViewer() {
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                  <BrandStatusPill status={TICKET_TONE[current.status] ?? 'neutral'}>
-                    {statusLabel('ticket', current.status)}
-                  </BrandStatusPill>
+                  {showOff ? (
+                    <ShowCancelledPill scope={showOff.scope} />
+                  ) : (
+                    <BrandStatusPill status={TICKET_TONE[current.status] ?? 'neutral'}>
+                      {statusLabel('ticket', current.status)}
+                    </BrandStatusPill>
+                  )}
                   <span className="font-mono text-brand-meta text-brand-ink-3">
                     {current.serial}
                   </span>
@@ -566,7 +585,7 @@ export default function BookingTicketsViewer() {
                   </p>
                 )}
 
-                {inactive && (
+                {inactive && !showOff && (
                   <p className="mt-3 max-w-xs text-brand-meta text-brand-ink-2">
                     {b('inactive', {
                       status: statusLabel('ticket', current.status).toLowerCase(),
@@ -623,7 +642,9 @@ export default function BookingTicketsViewer() {
             for a transfer link). TRANSFER opens the same Share dialog, on "Transfer ownership".
           */}
           <div className="grid grid-cols-1 gap-3 empty:hidden min-[22.5em]:grid-cols-2 [&>*:only-child]:col-span-full">
-            <WalletPasses ticketId={current.id} ticketStatus={current.status} variant="pass" />
+            {!showOff && (
+              <WalletPasses ticketId={current.id} ticketStatus={current.status} variant="pass" />
+            )}
             {canTransfer && (
               <button type="button" onClick={() => openShare('TRANSFER')} className={PASS_OUTLINE}>
                 <Repeat className="h-4 w-4" aria-hidden /> {b('transfer')}
@@ -636,19 +657,28 @@ export default function BookingTicketsViewer() {
 
           {/* Quick actions */}
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-            <QuickAction icon={Share2} label={b('actionShare')} onClick={() => openShare('VIEW')} />
-            <QuickAction
-              icon={UserPlus}
-              label={b('actionAssign')}
-              onClick={() =>
-                canAssign
-                  ? setAssignOpen(true)
-                  : toast.push(
-                      current.status === 'ACTIVE' ? b('assignOwnerOnly') : b('assignClosed'),
-                      'info',
-                    )
-              }
-            />
+            {/* Nothing that hands on a cancelled show's ticket (see `ticketActions`). */}
+            {actions.share && (
+              <QuickAction
+                icon={Share2}
+                label={b('actionShare')}
+                onClick={() => openShare('VIEW')}
+              />
+            )}
+            {actions.assign && (
+              <QuickAction
+                icon={UserPlus}
+                label={b('actionAssign')}
+                onClick={() =>
+                  canAssign
+                    ? setAssignOpen(true)
+                    : toast.push(
+                        current.status === 'ACTIVE' ? b('assignOwnerOnly') : b('assignClosed'),
+                        'info',
+                      )
+                }
+              />
+            )}
             {/*
               The PDF is the print sheet, saved. It called `window.print()` on THIS page, which
               printed the site header and bottom navigation over the QR and named the file after
@@ -659,11 +689,14 @@ export default function BookingTicketsViewer() {
               label={b('actionPdf')}
               onClick={() => router.push(printHref)}
             />
-            <QuickAction
-              icon={Wallet}
-              label={b('actionWallet')}
-              onClick={() => toast.push(b('walletPassesSoon'), 'info')}
-            />
+            {/* No pass for a ticket that cannot be used (the API refuses one too). */}
+            {actions.wallet && (
+              <QuickAction
+                icon={Wallet}
+                label={b('actionWallet')}
+                onClick={() => toast.push(b('walletPassesSoon'), 'info')}
+              />
+            )}
             <QuickAction
               icon={Navigation}
               label={b('actionDirections')}
@@ -676,13 +709,18 @@ export default function BookingTicketsViewer() {
             />
           </div>
           <div className="-mt-2 flex flex-wrap items-center justify-between gap-x-3">
-            <button
-              type="button"
-              onClick={() => setEventDayOpen(true)}
-              className={`-ml-2 ${QUIET_LINK}`}
-            >
-              <Maximize2 className="h-4 w-4" aria-hidden /> {b('eventDayMode')}
-            </button>
+            {/* Event Day Mode is the ticket held up at the door: nothing to hold up here. */}
+            {!showOff ? (
+              <button
+                type="button"
+                onClick={() => setEventDayOpen(true)}
+                className={`-ml-2 ${QUIET_LINK}`}
+              >
+                <Maximize2 className="h-4 w-4" aria-hidden /> {b('eventDayMode')}
+              </button>
+            ) : (
+              <span />
+            )}
             {/*
               Paper, for a door that reads rather than scans, and for anyone who would rather
               not hold up a phone with a dying battery in a queue.
@@ -721,7 +759,7 @@ export default function BookingTicketsViewer() {
         </section>
       </PassStage>
 
-      {eventDayOpen && (
+      {eventDayOpen && !showOff && (
         <EventDayMode
           group={group}
           tickets={tickets}
@@ -751,11 +789,12 @@ export default function BookingTicketsViewer() {
 
 /**
  * Whether this person can transfer this ticket today: they hold it, it is active, and the show
- * has not ended. The same conditions the server checks before it makes a transfer link.
+ * goes ahead and has not ended. The same conditions the server checks before it makes a transfer link.
  */
 function isTransferable(t: WalletTicket): boolean {
   return (
     t.status === 'ACTIVE' &&
+    !t.showCancellation &&
     t.ownedByViewer !== false &&
     !t.transferred &&
     eventTiming(t.startsAt, Date.now()).phase !== 'ended'
@@ -783,7 +822,9 @@ function attendeeLine(t: WalletTicket, b: Translate): string | null {
 function GroupHeader({ group }: { group: BookingGroup }) {
   const b = useTranslations('storefront.bookingTickets');
   const locale = useLocale();
-  const { counts } = group;
+  // A cancelled show's tickets still say ACTIVE: counted as cancelled, as the app shows them.
+  const counts = countsForDisplay(group.counts, group.tickets);
+  const showOff = bookingShowCancelled(group.tickets);
   /*
     Singular or plural by the reader's language, because French agrees the word with the
     count ("1 actif", "2 actifs") where English does not. Each label is shown beside its number
@@ -800,7 +841,8 @@ function GroupHeader({ group }: { group: BookingGroup }) {
   ].filter((s) => s.n > 0);
   // Composed here: web-kit's `checkInProgress` is an English sentence.
   const progress = b('checkInProgress', { checkedIn: counts.checkedIn, total: counts.total });
-  const showProgress = counts.total > 1;
+  // Nobody is coming in to a cancelled show: no "1 remaining".
+  const showProgress = counts.total > 1 && !showOff;
 
   return (
     <header

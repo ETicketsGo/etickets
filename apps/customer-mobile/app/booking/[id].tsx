@@ -18,6 +18,7 @@ import {
   bookingTone,
   addOnItems,
   bundleItems,
+  cancelledShow,
   ticketCount,
 } from '@/features/bookings/schema';
 import {
@@ -164,7 +165,15 @@ export default function BookingScreen() {
           ) : null}
 
           <View className="gap-2">
-            <Badge label={bookingStatusLabel(booking.status)} tone={bookingTone(booking.status)} />
+            {/* A cancelled show leaves the booking CONFIRMED until the refund: say which. */}
+            {cancelledShow(booking) ? (
+              <Badge label={cancelledShow(booking)!.title} tone="error" />
+            ) : (
+              <Badge
+                label={bookingStatusLabel(booking.status)}
+                tone={bookingTone(booking.status)}
+              />
+            )}
             <Text variant="d1" accessibilityRole="header">
               {booking.event.title}
             </Text>
@@ -179,6 +188,8 @@ export default function BookingScreen() {
                   : ''}
             </Text>
           </View>
+
+          <CancelledShowCard booking={booking} />
 
           {pending ? (
             <Card tone="sunken" className="gap-1">
@@ -320,11 +331,13 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
         ) : (
           <View className="w-full items-center rounded-control bg-stage-surface px-4 py-8">
             <Text variant="ui" tone="onStage2" className="text-center">
-              {gaveAway(ticket) || ticket.status.toUpperCase() === 'TRANSFERRED'
-                ? t('mobileBooking.pass.transferred')
-                : ticket.status.toUpperCase() === 'CHECKED_IN'
-                  ? t('mobileBooking.pass.used')
-                  : t('mobileBooking.pass.cannotUse')}
+              {cancelledShow(ticket)
+                ? cancelledShow(ticket)!.noEntry
+                : gaveAway(ticket) || ticket.status.toUpperCase() === 'TRANSFERRED'
+                  ? t('mobileBooking.pass.transferred')
+                  : ticket.status.toUpperCase() === 'CHECKED_IN'
+                    ? t('mobileBooking.pass.used')
+                    : t('mobileBooking.pass.cannotUse')}
             </Text>
           </View>
         )}
@@ -393,6 +406,29 @@ function TicketPass({ ticket, timeZone }: { ticket: CachedTicket; timeZone?: str
         </View>
       </View>
     </View>
+  );
+}
+
+/**
+ * A cancelled show, said on the booking: what was cancelled, that the tickets cannot be used,
+ * and where the refund stands - two separate facts. Nothing when the show goes ahead or the API
+ * did not say (an older server), so the screen is then exactly as it was.
+ */
+function CancelledShowCard({ booking }: { booking: Parameters<typeof cancelledShow>[0] }) {
+  const cancelled = cancelledShow(booking);
+  if (!cancelled) return null;
+  return (
+    <Card tone="sunken" className="gap-1">
+      <Text variant="card">{cancelled.title}</Text>
+      <Text variant="ui" tone="secondary">
+        {cancelled.noEntry}
+      </Text>
+      {cancelled.refund ? (
+        <Text variant="uiStrong" className="mt-1">
+          {cancelled.refund}
+        </Text>
+      ) : null}
+    </Card>
   );
 }
 

@@ -590,6 +590,29 @@ describe('the QR is only ever handed over when there is something to admit', () 
   });
 });
 
+describe('a cancelled show reads as cancelled on the guest link too', () => {
+  it('says the show was cancelled and where the refund stands, without touching the booking', async () => {
+    const { service } = setup({
+      booking: {
+        ...CONFIRMED_BOOKING,
+        eventSession: { ...CONFIRMED_BOOKING.eventSession, status: 'CANCELLED' },
+        event: { ...CONFIRMED_BOOKING.event, status: 'PUBLISHED' },
+        refunds: [{ status: 'REQUESTED' }],
+        paymentMethod: 'ONLINE',
+      },
+    });
+    const view = await service.viewBySession('bk-1', session());
+    expect(view.showCancellation).toEqual({ scope: 'SHOW', refund: 'REQUESTED' });
+    expect(view.status).toBe('CONFIRMED');
+  });
+
+  it('a show going ahead has no cancellation', async () => {
+    const { service } = setup({ booking: CONFIRMED_BOOKING });
+    const view = await service.viewBySession('bk-1', session());
+    expect(view.showCancellation).toBeNull();
+  });
+});
+
 describe('the money is read, never recalculated', () => {
   it('reports the money the booking stored, in minor units', async () => {
     const { service } = setup({ booking: CONFIRMED_BOOKING });
@@ -736,6 +759,7 @@ describe('the shape a guest is handed', () => {
         'items',
         'latePayment',
         'reference',
+        'showCancellation',
         'status',
         'tickets',
         'totals',
@@ -831,6 +855,7 @@ describe('the shape a guest is handed', () => {
       currency: 'INR',
       holdExpiresAt: '2026-09-18T10:10:00.000Z',
       latePayment: null,
+      showCancellation: null,
       event: {
         title: 'Kantara',
         slug: 'kantara',

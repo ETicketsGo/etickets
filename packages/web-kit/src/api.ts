@@ -5035,6 +5035,11 @@ export interface BookingDetail {
   latePayment?: import('@eticketsgo/shared-types').LatePaymentView | null;
   /** The join link of an online event, for a valid holder. Absent on older APIs. */
   onlineAccess?: import('@eticketsgo/shared-types').OnlineJoinAccess | null;
+  /**
+   * Set when the show (or the whole event) was cancelled: which, and where the refund stands.
+   * The booking and its tickets keep their own statuses until the refund runs. Absent on older APIs.
+   */
+  showCancellation?: import('@eticketsgo/shared-types').ShowCancellation | null;
   totalMinor: number;
   subtotalMinor: number;
   bookingFeeMinor: number;
@@ -5078,7 +5083,7 @@ export interface BookingDetail {
     /** Who ran it. The confirmation offers to follow them. */
     organization?: { id: string; name: string };
   };
-  eventSession: { id: string; startsAt: string };
+  eventSession: { id: string; startsAt: string; status?: string };
   items: {
     kind?: string;
     quantity: number;
@@ -5166,7 +5171,9 @@ export interface BookingSummary {
   reference: string | null;
   status: string;
   event: { title: string; slug: string };
-  eventSession: { startsAt: string };
+  eventSession: { startsAt: string; status?: string };
+  /** Set when the show (or the whole event) was cancelled. Absent on older APIs. */
+  showCancellation?: import('@eticketsgo/shared-types').ShowCancellation | null;
   _count: { tickets: number };
   /**
    * The zone the show time is displayed in — the same value `BookingDetail.timeZone` carries,
@@ -5189,6 +5196,11 @@ export interface WalletTicket {
   qrDataUrl: string | null;
   /** Withheld (null) from a buyer who has transferred the ticket to someone else. */
   qrToken?: string | null;
+  /**
+   * Set when the show (or the whole event) was cancelled. The ticket cannot be used and the
+   * API sends no code for it. Absent on older APIs.
+   */
+  showCancellation?: { scope: import('@eticketsgo/shared-types').ShowCancellationScope } | null;
   // Booking-grouping + seat/screen context. Additive — older API responses (and
   // older cached payloads) omit these, so every consumer must treat them as
   // optional and fall back gracefully.

@@ -53,6 +53,7 @@ import {
 } from '@/components/pass-brand';
 import { Placeholder as LoadingBlock } from '@/components/home/parts';
 import { BrandEmpty, BrandPage } from '@/components/storefront-brand';
+import { ShowCancelledNotice, ShowCancelledPill } from '@/components/show-cancelled-notice';
 
 /*
   ── ONE TICKET ON THE BRAND LAYER (docs/design/DESIGN-SYSTEM.md) ───────────────────────
@@ -235,12 +236,17 @@ export default function TicketDetailPage() {
     ...(ticket.holderName ? [{ key: 'guest', label: b('guest'), value: ticket.holderName }] : []),
   ];
 
+  const showOff = ticket.showCancellation ?? null;
+
   return (
     <BrandPage>
       <PassStage>
         <PassTopBar storedOffline={storedOffline} />
 
         <div className={`${PASS_COLUMN} mt-3 space-y-5 sm:mt-5`}>
+          {/* A cancelled show: the ticket stays ACTIVE until the refund, but opens no gate. */}
+          <ShowCancelledNotice cancellation={showOff} />
+
           {/* The ticket, on paper: what it is for, the facts a doorperson reads, then the QR. */}
           <PassCard>
             <PassPhoto image={eventImage} />
@@ -283,17 +289,22 @@ export default function TicketDetailPage() {
 
             {/* The QR: what the door scans. On white, for the scanner, never tinted. */}
             <div className="flex flex-col items-center px-5 pb-6 text-center sm:px-7">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                // A vendor barcode the server cannot draw arrives as null: show the fallback.
-                src={ticket.qrDataUrl ?? fallback}
-                alt={b('qrAlt', { serial: ticket.serial })}
-                onError={(e) => {
-                  const img = e.currentTarget;
-                  if (img.src !== fallback) img.src = fallback;
-                }}
-                className="h-56 w-56 rounded-brand-control border border-brand-line bg-white p-2"
-              />
+              {/* A cancelled show has no code: the fallback's "use the ticket ID" would mislead. */}
+              {!showOff && (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    // A vendor barcode the server cannot draw arrives as null: show the fallback.
+                    src={ticket.qrDataUrl ?? fallback}
+                    alt={b('qrAlt', { serial: ticket.serial })}
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (img.src !== fallback) img.src = fallback;
+                    }}
+                    className={`h-56 w-56 rounded-brand-control border border-brand-line bg-white p-2 ${showOff ? 'opacity-40 grayscale' : ''}`}
+                  />
+                </>
+              )}
               {ticket.bookingRef && (
                 <p className="mt-4 font-mono text-brand-eyebrow uppercase text-brand-ink-2">
                   <span className="sr-only">{b('bookingReference')}: </span>
@@ -301,12 +312,16 @@ export default function TicketDetailPage() {
                 </p>
               )}
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                <BrandStatusPill status={TICKET_TONE[ticket.status] ?? 'neutral'}>
-                  {statusLabel('ticket', ticket.status)}
-                </BrandStatusPill>
+                {showOff ? (
+                  <ShowCancelledPill scope={showOff.scope} />
+                ) : (
+                  <BrandStatusPill status={TICKET_TONE[ticket.status] ?? 'neutral'}>
+                    {statusLabel('ticket', ticket.status)}
+                  </BrandStatusPill>
+                )}
                 <span className="font-mono text-brand-meta text-brand-ink-3">{ticket.serial}</span>
               </div>
-              {ticket.status === 'ACTIVE' && (
+              {ticket.status === 'ACTIVE' && !showOff && (
                 <p className="mt-3 text-brand-ui font-semibold text-brand-ink-3">{b('brighten')}</p>
               )}
             </div>
@@ -314,7 +329,9 @@ export default function TicketDetailPage() {
 
           {/* Wallet passes (only when a provider is configured + the ticket is eligible) */}
           <div className="grid grid-cols-1 gap-3 empty:hidden min-[22.5em]:grid-cols-2 [&>*:only-child]:col-span-full">
-            <WalletPasses ticketId={ticket.id} ticketStatus={ticket.status} variant="pass" />
+            {!showOff && (
+              <WalletPasses ticketId={ticket.id} ticketStatus={ticket.status} variant="pass" />
+            )}
           </div>
 
           {/* How long until, and the wishlist and share controls. */}

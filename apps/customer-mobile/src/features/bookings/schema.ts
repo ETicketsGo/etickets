@@ -13,6 +13,20 @@ import { t } from '@/i18n';
 /** Money on the wire is ALWAYS integer minor units. Never divide before formatting. */
 const minor = z.number().int();
 
+/**
+ * Set by the API when the show (or the whole event) was cancelled: `scope` is SHOW or EVENT,
+ * `refund` where the money stands (booking reads only). The booking stays CONFIRMED and its
+ * tickets ACTIVE until the refund runs, so this is the only sign of it.
+ *
+ * Optional, and never fatal: the PROD API before this change does not send it, and then the
+ * app behaves exactly as it did. Strings rather than enums so a value from a newer API does not
+ * fail the parse of the whole list; `.catch(null)` drops a malformed one.
+ */
+const showCancellationSchema = z
+  .object({ scope: z.string(), refund: z.string().nullish() })
+  .nullish()
+  .catch(null);
+
 export const bookingSchema = z.object({
   id: z.string(),
   eventId: z.string(),
@@ -39,6 +53,7 @@ export const bookingSchema = z.object({
   event: z.object({ title: z.string(), slug: z.string() }),
   eventSession: z.object({ startsAt: z.string() }),
   _count: z.object({ tickets: z.number() }),
+  showCancellation: showCancellationSchema,
 });
 
 /**
@@ -215,6 +230,8 @@ export const ticketSchema = z.object({
    * did not send it.
    */
   transferred: z.boolean().nullish(),
+  /** Set when the show (or its event) was cancelled; the API then sends no code. Optional. */
+  showCancellation: showCancellationSchema,
 });
 
 export type Booking = z.infer<typeof bookingSchema>;
@@ -341,4 +358,27 @@ export function ticketState(status: string): {
       // the gate may refuse.
       return { label: status, tone: 'neutral', showCode: false };
   }
+}
+
+/**
+ * What the screens say about a cancelled show, or null when it goes ahead (or the API did not
+ * say: an older server). Two separate facts, as the website shows them: the show was cancelled
+ * and the ticket cannot be used, and - on a booking - where the refund stands.
+ */
+export function cancelledShow(subject: {
+  showCancellation?: { scope: string; refund?: string | null } | null;
+}): { title: string; noEntry: string; refund: string | null } | null {
+  const c = subject.showCancellation;
+  if (!c) return null;
+  const scope = c.scope.toUpperCase() === 'EVENT' ? 'EVENT' : 'SHOW';
+  const refund = c.refund ? c.refund.toUpperCase() : null;
+  const known = ['NOT_STARTED', 'REQUESTED', 'IN_PROGRESS', 'REFUNDED', 'NOT_DUE'];
+  return {
+    title: t(`common.showCancellation.${scope}`),
+    noEntry: t('common.showCancellation.noEntry'),
+    refund:
+      refund && known.includes(refund)
+        ? `${t('common.showCancellation.refundLabel')}: ${t(`common.showCancellation.refund.${refund}`)}`
+        : null,
+  };
 }

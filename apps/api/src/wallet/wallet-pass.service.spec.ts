@@ -262,6 +262,14 @@ describe('authorization and eligibility', () => {
     await expect(svc.googleLinkForUser(USER, 'tk1')).rejects.toMatchObject({ status: 409 });
   });
 
+  it('refuses a ticket for a cancelled show, even with a code in hand', async () => {
+    const { svc } = build(FULL_ENV, { ...activeTicket, showCancellation: { scope: 'SHOW' } });
+    await expect(svc.googleLinkForUser(USER, 'tk1')).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/cancelled/),
+    });
+  });
+
   it('a guest is authorized by the access link, and a bad link issues nothing', async () => {
     const { svc, guests } = build(FULL_ENV);
     await expect(svc.googleLinkForGuest('tok', 'tk1')).resolves.toHaveProperty('saveUrl');

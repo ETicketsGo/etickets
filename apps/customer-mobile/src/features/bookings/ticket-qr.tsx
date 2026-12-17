@@ -6,6 +6,7 @@ import { Text } from '@/ui';
 import { useT } from '@/i18n';
 import type { CachedTicket } from '@/services/ticket-cache';
 import { gaveAway } from './transfer';
+import { cancelledShow } from './schema';
 
 /**
  * The scannable code.
@@ -25,6 +26,24 @@ export function TicketQr({ ticket }: { ticket: CachedTicket }) {
   useMaxBrightnessWhileVisible();
 
   const usable = ticket.qrDataUrl?.startsWith('data:image');
+  const cancelled = cancelledShow(ticket);
+
+  // A cancelled show: never a code, even one cached on this phone before the cancellation.
+  if (cancelled) {
+    return (
+      <View
+        testID="ticket-qr-cancelled"
+        className="h-56 w-56 items-center justify-center rounded-control bg-stage-surface px-4"
+      >
+        <Text variant="uiStrong" tone="onStage" className="text-center">
+          {cancelled.title}
+        </Text>
+        <Text variant="ui" tone="onStage2" className="mt-1 text-center">
+          {cancelled.noEntry}
+        </Text>
+      </View>
+    );
+  }
 
   // The server withheld the credential: this viewer can see the ticket but not use it. And a
   // ticket the wallet says this viewer gave away never draws a code (see mayShowCode).

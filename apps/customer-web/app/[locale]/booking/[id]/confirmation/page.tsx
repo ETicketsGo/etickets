@@ -52,6 +52,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { siteUrl } from '@/lib/site-url';
 import { FollowButton } from '@/components/follow-button';
 import { LatePaymentNotice, confirmationPollMs } from '@/components/payment/late-payment-notice';
+import { ShowCancelledNotice } from '@/components/show-cancelled-notice';
 import { OnlineJoinPanel } from '@/components/online-join-panel';
 
 /**
@@ -406,6 +407,9 @@ function AccountConfirmation() {
               : c('pendingBody')
         }
       />
+
+      {/* A show cancelled after the purchase: the booking is still CONFIRMED until the refund. */}
+      <ShowCancelledNotice cancellation={booking.showCancellation} />
 
       {closed && (
         <LatePaymentNotice
