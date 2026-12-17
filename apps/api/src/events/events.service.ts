@@ -41,10 +41,8 @@ import { OrgAccessService, type PlatformPolicy } from '../tenancy/org-access.ser
 import { AuditService } from '../audit/audit.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../common/errors';
-import {
-  BANK_ACCOUNT_FACTS,
-  payoutSetupFromBankAccounts,
-} from '../organizations/payout-setup-status';
+import { BANK_ACCOUNT_FACTS, payoutSetupStatus } from '../organizations/payout-setup-status';
+import { automaticPayoutProviders } from '../organizations/automatic-payout-providers';
 import { adminConsoleLink, redirectUrl } from '../common/console-urls';
 import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
 import { removalModes, reviewerHasSeen } from './event-lifecycle';
@@ -2185,7 +2183,10 @@ export class EventsService {
       where: { organizationId },
       select: BANK_ACCOUNT_FACTS,
     });
-    const payout = payoutSetupFromBankAccounts(accounts);
+    const payout = payoutSetupStatus(
+      accounts,
+      await automaticPayoutProviders(this.prisma, this.config, organizationId),
+    );
     if (payout.state !== 'VERIFIED') {
       const why =
         payout.state === 'PENDING_VERIFICATION'

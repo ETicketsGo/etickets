@@ -101,6 +101,8 @@ export interface PayoutSetupStatus {
   summary?: string | null;
   /** Where to set it up or check it. */
   fixPath: string;
+  /** VERIFIED through a payment provider that pays automatically, not a bank account. */
+  automatic?: boolean;
 }
 
 export interface ApplicationCorrection {
@@ -356,9 +358,11 @@ export function organizerApplication(org: OrganizerApplicationInput): OrganizerA
           ? 'We are checking your bank account. Nothing is needed from you unless we ask. Paid tickets go on sale once it is verified.'
           : payout.state === 'NEEDS_CORRECTION'
             ? 'We could not verify your bank account. Correct it on the Payouts page and save it again.'
-            : payout.state === 'VERIFIED'
-              ? 'Your bank account is verified. Your settlements are sent to it.'
-              : 'Add the bank account your ticket money is sent to. Needed only for paid tickets; free events do not need it.',
+            : payout.state === 'VERIFIED' && payout.automatic
+              ? 'Your payout account is verified. Your earnings are paid to it automatically after each event.'
+              : payout.state === 'VERIFIED'
+                ? 'Your bank account is verified. Your settlements are sent to it.'
+                : 'Add the bank account your ticket money is sent to. Needed only for paid tickets; free events do not need it.',
       requirement: org.hasPaidEvents ? 'PAID_SALES' : 'RECOMMENDED',
       summary: payout.summary ?? null,
       fixPath: payout.fixPath,

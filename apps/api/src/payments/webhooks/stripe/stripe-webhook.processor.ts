@@ -254,7 +254,20 @@ export class StripeWebhookProcessor {
         return 'processed';
       }
       case 'transfer.created':
-      case 'transfer.updated':
+      case 'transfer.updated': {
+        /*
+          Confirmation of a transfer we recorded at release: a balance transaction on it means
+          the money is in the connected account. Writes only the confirmation time, once.
+        */
+        const t = payload.object as TransferLike & { balance_transaction?: unknown };
+        if (t?.id && t.balance_transaction != null) {
+          await this.settlements.confirmTransfer(t.id, {
+            amountMinor: typeof t.amount === 'number' ? t.amount : null,
+            source: 'WEBHOOK',
+          });
+        }
+        return 'processed';
+      }
       case 'payout.paid':
       case 'payout.failed':
         // Informational (our transfers are recorded synchronously on release; payouts

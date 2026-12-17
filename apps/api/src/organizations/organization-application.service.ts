@@ -19,7 +19,8 @@ import { AppException, ErrorCodes } from '../common/errors';
 import { redirectUrl } from '../common/console-urls';
 import type { RequestUser } from '../common/decorators';
 import { registrationDigestIntent } from './organization-limits';
-import { BANK_ACCOUNT_FACTS, payoutSetupFromBankAccounts } from './payout-setup-status';
+import { BANK_ACCOUNT_FACTS, payoutSetupStatus } from './payout-setup-status';
+import { automaticPayoutProviders } from './automatic-payout-providers';
 
 /** The organization fields the checklist reads. */
 const APPLICATION_FIELDS = {
@@ -115,7 +116,7 @@ export class OrganizationApplicationService {
     if (!org) {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Organization not found.', HttpStatus.NOT_FOUND);
     }
-    const [accounts, paidTicketTypes] = await Promise.all([
+    const [accounts, paidTicketTypes, automatic] = await Promise.all([
       this.prisma.organizerPayoutAccount.findMany({
         where: { organizationId: orgId },
         select: BANK_ACCOUNT_FACTS,
@@ -129,6 +130,7 @@ export class OrganizationApplicationService {
           eventSession: { event: { organizationId: orgId, isFree: false } },
         },
       }),
+      automaticPayoutProviders(this.prisma, this.config, orgId),
     ]);
     const application = organizerApplication({
       ...org,
@@ -137,7 +139,7 @@ export class OrganizationApplicationService {
       ),
       reviewCorrections: asCorrections(org.reviewCorrections),
       hasPaidEvents: paidTicketTypes > 0,
-      payout: payoutSetupFromBankAccounts(accounts),
+      payout: payoutSetupStatus(accounts, automatic),
     });
     return { organizationId: org.id, ...application };
   }

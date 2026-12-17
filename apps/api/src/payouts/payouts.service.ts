@@ -273,6 +273,21 @@ export const SETTLEMENT_CLAIMED_STATUSES = [
 ];
 
 /**
+ * The settlements whose event a provider path owns, as a Prisma condition.
+ *
+ * A settlement in AUTOMATIC mode owns its event from the moment it is created - while the money
+ * is still held, not only once a transfer was made. Otherwise the manual ledger could raise a
+ * payout for an automatic event during the hold and the provider would then pay it again. One
+ * definition, used by the payout generator, `markPaid` and `eventMembership`, so the two paths
+ * can never disagree about who pays an event.
+ */
+export function providerClaimedSettlementWhere(): Prisma.SettlementWhereInput {
+  return {
+    OR: [{ status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] } }, { payoutMode: 'AUTOMATIC' }],
+  };
+}
+
+/**
  * What one settlement pass produced: the money, and which bookings it is made of.
  *
  * Returned together deliberately. If a caller could obtain the totals without the allocations it
@@ -283,6 +298,47 @@ interface SettleResult {
   settlements: CurrencySettlement[];
   /** Keyed by the payout currency, case already folded as the calculator folds it. */
   allocations: Map<string, AllocationDraft[]>;
+}
+
+/**
+ * Which events' revenue may be paid out at `until`: finished (COMPLETED/ARCHIVED, never
+ * cancelled) and past the holding period - the event's own override (0-30 days) or the
+ * organizer's terms. Shared by the payout ledger and the automatic provider release, so both
+ * paths wait for exactly the same rule.
+ */
+export function payableEventWhere(until: Date, holdDays: number): Prisma.EventWhereInput {
+  const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
+  return {
+    status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
+    /*
+      A CANCELLED event that was later archived is still a show that never ran: its money is
+      owed back, never paid out. Archiving records cancelledAt (when an old cancellation had
+      none), so this one clause keeps it out of totals, allocations and the held list alike.
+    */
+    cancelledAt: null,
+    /*
+      No session ending after the cutoff: the run is over AND the hold has expired. Written
+      as `none` rather than comparing a stored "last session" so an added date extends the
+      hold by itself.
+
+      An event can carry its own holding period (`payoutHoldDays`, 0-30, set by an admin with
+      a reason). It is one clause per possible value rather than a second query, so this stays
+      ONE filter that the totals, the allocations, the refunds and the held list all share.
+    */
+    OR: [
+      { payoutHoldDays: null, sessions: { none: { endsAt: { gt: cutoff(holdDays) } } } },
+      /*
+        `not: null` is load-bearing. This filter is also used under NOT (the held list), and in
+        SQL `NULL = 0` is unknown, not false: without the explicit IS NOT NULL an event with no
+        override of its own made the whole clause unknown, NOT of unknown is unknown, and the
+        event vanished from the held list for the first two days after its show.
+      */
+      ...EVENT_HOLD_DAYS.map((days) => ({
+        payoutHoldDays: { equals: days, not: null },
+        sessions: { none: { endsAt: { gt: cutoff(days) } } },
+      })),
+    ],
+  };
 }
 
 /**
@@ -636,38 +692,7 @@ export class PayoutsService {
   }
 
   private payableEventFilter(until: Date, holdDays: number): Prisma.EventWhereInput {
-    const cutoff = (days: number) => new Date(until.getTime() - days * 24 * 60 * 60 * 1000);
-    return {
-      status: { in: [EventStatus.COMPLETED, EventStatus.ARCHIVED] },
-      /*
-        A CANCELLED event that was later archived is still a show that never ran: its money is
-        owed back, never paid out. Archiving records cancelledAt (when an old cancellation had
-        none), so this one clause keeps it out of totals, allocations and the held list alike.
-      */
-      cancelledAt: null,
-      /*
-        No session ending after the cutoff: the run is over AND the hold has expired. Written
-        as `none` rather than comparing a stored "last session" so an added date extends the
-        hold by itself.
-
-        An event can carry its own holding period (`payoutHoldDays`, 0-30, set by an admin with
-        a reason). It is one clause per possible value rather than a second query, so this stays
-        ONE filter that the totals, the allocations, the refunds and the held list all share.
-      */
-      OR: [
-        { payoutHoldDays: null, sessions: { none: { endsAt: { gt: cutoff(holdDays) } } } },
-        /*
-          `not: null` is load-bearing. This filter is also used under NOT (the held list), and in
-          SQL `NULL = 0` is unknown, not false: without the explicit IS NOT NULL an event with no
-          override of its own made the whole clause unknown, NOT of unknown is unknown, and the
-          event vanished from the held list for the first two days after its show.
-        */
-        ...EVENT_HOLD_DAYS.map((days) => ({
-          payoutHoldDays: { equals: days, not: null },
-          sessions: { none: { endsAt: { gt: cutoff(days) } } },
-        })),
-      ],
-    };
+    return payableEventWhere(until, holdDays);
   }
 
   /**
@@ -816,7 +841,7 @@ export class PayoutsService {
       where: {
         organizationId,
         ...(eventId ? { eventId } : {}),
-        status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] },
+        ...providerClaimedSettlementWhere(),
       },
       select: { eventId: true },
     });
@@ -2852,7 +2877,7 @@ export class PayoutsService {
           where: {
             organizationId: payout.organizationId,
             eventId: { in: coveredEventIds },
-            status: { in: SETTLEMENT_CLAIMED_STATUSES as never[] },
+            ...providerClaimedSettlementWhere(),
           },
           select: { id: true, eventId: true },
         });

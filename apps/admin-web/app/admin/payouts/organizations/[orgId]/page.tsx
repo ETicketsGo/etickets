@@ -39,6 +39,7 @@ import { Blockers, Step, Steps } from '@/components/pay-steps';
 import { EventHoldCard } from '@/components/event-hold';
 import { useHolds } from '@/lib/capabilities';
 import { useMayRecordExternal } from '@/components/external-payout';
+import { AutomaticPayoutsCard } from '@/components/automatic-payouts';
 
 export default function OrganizerPayoutPage() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -75,6 +76,7 @@ function OrganizerPayoutView({ data }: { data: PayoutDeskOrganization }) {
       ) : (
         data.rows.map((r) => <CurrencyDesk key={r.currency} row={r} data={data} />)
       )}
+      <AutomaticPayoutsCard organizationId={data.organization.id} />
       <EventHolds data={data} />
       <PayoutHistory data={data} />
     </div>

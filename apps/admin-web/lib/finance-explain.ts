@@ -197,6 +197,12 @@ export function explainSettlement(
     };
   }
 
+  // Automatic payouts: no approval step; the worker job pays it once the hold has passed.
+  if (detail.payoutMode === 'AUTOMATIC') {
+    const auto = explainAutomaticPayout(detail, eventOver(detail, ctx.now, ends), from, ctx);
+    if (auto) return auto;
+  }
+
   // Automatic transfers: the provider settlement's own states are the lifecycle.
   switch (detail.status) {
     case 'PENDING':
@@ -579,4 +585,85 @@ export function payoutTimeline(
       detail: paid && p.paidAt ? fmt(p.paidAt) : null,
     },
   ];
+}
+
+function eventOver(detail: SettlementDetail, now: Date, ends: Date | null): boolean {
+  return ENDED.has(detail.event?.status ?? '') || (ends !== null && ends <= now);
+}
+
+/**
+ * An automatic settlement has no approval step: the worker job transfers it once the event has
+ * finished and the hold has passed, and retries a refused transfer on its own. Null falls back
+ * to the shared provider states (in progress, transferred, reversed).
+ */
+function explainAutomaticPayout(
+  detail: SettlementDetail,
+  over: boolean,
+  from: Date | null,
+  ctx: { holdDays: number | null; now: Date; fmt: Fmt },
+): Explanation | null {
+  switch (detail.status) {
+    case 'PENDING':
+    case 'HELD':
+    case 'ELIGIBLE':
+    case 'APPROVED':
+      if (!over) {
+        return {
+          tone: 'warning',
+          title: 'Held: the event has not finished',
+          why: 'Paid automatically by the provider after the event ends and the holding period has passed.',
+          action: 'Nothing. No approval is needed.',
+          who: 'Nobody',
+          when: from ? `Earliest it can be paid: ${ctx.fmt(from)}.` : null,
+        };
+      }
+      if (from && from > ctx.now) {
+        return {
+          tone: 'warning',
+          title: 'Held: holding period',
+          why: `The event has finished. Earnings stay held for ${holdWords(ctx.holdDays)} so refunds and disputes can settle first.`,
+          action: 'Nothing. It is paid automatically when the hold ends.',
+          who: 'Nobody',
+          when: `Earliest it can be paid: ${ctx.fmt(from)}.`,
+        };
+      }
+      return {
+        tone: 'info',
+        title: 'Due: the next automatic run pays it',
+        why: 'The holding period has passed. The automatic payout job sends it to the provider on its next run.',
+        action: 'Nothing. No approval is needed.',
+        who: 'The automatic payout job',
+        when: null,
+      };
+    case 'FAILED': {
+      const next = detail.nextAutoAttemptAt ? new Date(detail.nextAutoAttemptAt) : null;
+      return {
+        tone: 'error',
+        title: next
+          ? 'Transfer failed: it will be tried again'
+          : 'Transfer failed: needs attention',
+        why: detail.failureMessage ?? 'The provider refused the transfer.',
+        action: next
+          ? 'Nothing unless the cause needs fixing. You can also pay it now.'
+          : 'Fix the cause, then use Pay now. Automatic retries have stopped.',
+        who: next ? 'The automatic payout job' : 'The super admin',
+        when: next ? `Next try: ${ctx.fmt(next)}.` : null,
+      };
+    }
+    case 'TRANSFERRED':
+      if (detail.transferConfirmedAt) return null;
+      return {
+        tone: 'info',
+        title: 'Released, waiting for the provider',
+        why:
+          detail.provider === 'razorpay'
+            ? 'The Route transfers were released. Razorpay has not yet reported them settled to the organizer, so this is not paid yet.'
+            : 'The transfer was sent. The provider has not confirmed it yet, so this is not paid yet.',
+        action: 'Nothing. The automatic job checks with the provider.',
+        who: 'The payment provider',
+        when: null,
+      };
+    default:
+      return null;
+  }
 }

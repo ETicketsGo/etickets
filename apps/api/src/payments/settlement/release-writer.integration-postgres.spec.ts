@@ -550,7 +550,12 @@ describe('integration-real-postgres: what release() persists', () => {
     await service.release(actor as never, s.id, 'two');
 
     const all = await attemptsFor(s.id);
-    expect(all.map((a: { status: string }) => a.status)).toEqual(['UNKNOWN', 'SUCCEEDED']);
+    // The replay under the same key answered for both tries, so the unknown one is resolved
+    // too (an unresolved attempt would otherwise block every later release of this settlement).
+    expect(all.map((a: { status: string }) => a.status)).toEqual(['SUCCEEDED', 'SUCCEEDED']);
+    expect(new Set(all.map((a: { providerTransferId: string }) => a.providerTransferId)).size).toBe(
+      1,
+    );
     // Two attempts at ONE operation: the identity is shared on purpose.
     expect(new Set(all.map((a: { idempotencyKey: string }) => a.idempotencyKey)).size).toBe(1);
   });

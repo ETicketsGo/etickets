@@ -124,18 +124,22 @@ describe.each(adapters)('%s adapter capability declarations', (_name, make) => {
 });
 
 describe('the transfer capabilities as they actually stand', () => {
-  it('no adapter can answer a transfer status query yet', () => {
+  it('only Stripe answers a transfer status query', () => {
     /*
-      The honest state of the system, asserted so it cannot drift unnoticed. The SEAM exists -
-      `getTransferState` is on the contract - but no adapter implements it, because mapping a
-      provider status word to a disposition requires evidence from that provider.
+      The honest state of the system, asserted so it cannot drift unnoticed. Stripe implements
+      `getTransferState` (automated payouts, 2026-12): a transfer carries a balance transaction
+      once the money moved, which is the evidence the mapping rests on. Razorpay's Route status
+      words are still unevidenced here, so it does not claim one.
 
-      When one does, this test fails and must be updated deliberately. That is the point.
+      When another adapter gains one, this test fails and must be updated deliberately.
     */
-    for (const [, make] of adapters) {
+    const answering = adapters
+      .filter(([, make]) => make().capabilities.supportsTransferStatusQuery)
+      .map(([name]) => name);
+    expect(answering).toEqual(['stripe']);
+    for (const [name, make] of adapters) {
       const p = make();
-      expect(p.capabilities.supportsTransferStatusQuery).toBe(false);
-      expect(p.getTransferState).toBeUndefined();
+      if (name !== 'stripe') expect(p.getTransferState).toBeUndefined();
     }
   });
 

@@ -64,3 +64,38 @@ export function payoutSetupFromBankAccounts(accounts: BankAccountFacts[]): Payou
   }
   return { state: 'NOT_STARTED', summary: null, fixPath: PAYOUT_SETUP_PATH };
 }
+
+/**
+ * A provider that pays this organization automatically (Stripe Connect transfer or Razorpay
+ * Route), as `automaticPayoutModeFor` decides it: platform switches on, Super Admin opted the
+ * organization in, provider account verified to receive money.
+ */
+export interface AutomaticPayoutProvider {
+  provider: string;
+}
+
+const PROVIDER_NAMES: Record<string, string> = { stripe: 'Stripe', razorpay: 'Razorpay' };
+
+/**
+ * Payout setup with automatic provider payouts taken into account.
+ *
+ * A verified bank account is still the answer when there is one. Without one, an organization
+ * that a provider pays automatically is VERIFIED: its new settlements are paid by the provider and
+ * never need the bank account. Every other organization keeps the bank-account rule unchanged,
+ * and so does every organization the moment its automatic payouts are switched off (the list is
+ * then empty).
+ */
+export function payoutSetupStatus(
+  accounts: BankAccountFacts[],
+  automatic: AutomaticPayoutProvider[],
+): PayoutSetupStatus {
+  const bank = payoutSetupFromBankAccounts(accounts);
+  if (bank.state === 'VERIFIED' || automatic.length === 0) return bank;
+  const names = automatic.map((p) => PROVIDER_NAMES[p.provider] ?? p.provider).join(' and ');
+  return {
+    state: 'VERIFIED',
+    summary: `Paid automatically through ${names}`,
+    fixPath: '/organizer/payouts',
+    automatic: true,
+  };
+}
