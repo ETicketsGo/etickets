@@ -420,3 +420,52 @@ describe('explainPayout', () => {
     expect(e.who).toMatch(/payment provider/);
   });
 });
+
+describe('automatic payouts need no approval', () => {
+  const auto = (over: Partial<SettlementDetail>) =>
+    detail({
+      payoutMode: 'AUTOMATIC',
+      automaticTransfers: { enabled: true, reason: null },
+      ...over,
+    } as Partial<SettlementDetail>);
+
+  it('a due automatic settlement is paid by the job, not approved by staff', () => {
+    const e = explainSettlement(
+      auto({
+        status: 'ELIGIBLE',
+        event: { title: 'x', status: 'COMPLETED' },
+      } as Partial<SettlementDetail>),
+      ctx('2026-12-17T10:00:00Z', { holdDays: 0 }),
+    );
+    expect(e.title).toMatch(/next automatic run/);
+    expect(e.action).toMatch(/No approval/);
+  });
+
+  it('a refused automatic transfer says when it is tried again', () => {
+    const e = explainSettlement(
+      auto({
+        status: 'FAILED',
+        failureMessage: 'balance_insufficient',
+        nextAutoAttemptAt: '2026-12-17T10:52:00Z',
+        event: { title: 'x', status: 'COMPLETED' },
+      } as Partial<SettlementDetail>),
+      ctx('2026-12-17T10:30:00Z', { holdDays: 0 }),
+    );
+    expect(e.title).toMatch(/tried again/);
+    expect(e.when).toBe('Next try: 2026-12-17.');
+    expect(e.action).not.toMatch(/approve/i);
+  });
+
+  it('after the last retry it asks the super admin to act', () => {
+    const e = explainSettlement(
+      auto({
+        status: 'FAILED',
+        nextAutoAttemptAt: null,
+        event: { title: 'x', status: 'COMPLETED' },
+      } as Partial<SettlementDetail>),
+      ctx('2026-12-17T10:30:00Z', { holdDays: 0 }),
+    );
+    expect(e.title).toMatch(/needs attention/);
+    expect(e.who).toBe('The super admin');
+  });
+});

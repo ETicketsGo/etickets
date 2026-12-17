@@ -75,6 +75,13 @@ export default function SettlementDetailPage() {
     queryKey: ['admin', 'payout-settings'],
     queryFn: () => api.admin.payoutSettings(),
   });
+  // The event's own hold overrides the organization's; the timeline must count from the same.
+  const eventId = q.data?.eventId ?? '';
+  const eventHold = useQuery({
+    queryKey: ['admin', 'event-hold', eventId],
+    queryFn: () => api.admin.eventHold(eventId),
+    enabled: eventId !== '',
+  });
 
   if (q.isError && !isNotFound(q.error))
     return (
@@ -94,8 +101,20 @@ export default function SettlementDetailPage() {
     );
 
   return (
-    <SettlementView detail={q.data} terms={effectiveTerms(terms.data, q.data.organizationId)} />
+    <SettlementView
+      detail={q.data}
+      terms={withEventHold(effectiveTerms(terms.data, q.data.organizationId), eventHold.data)}
+    />
   );
+}
+
+function withEventHold(
+  terms: { holdDays: number | null; autoGenerate: boolean | null },
+  hold: { holdDays: number | null; source?: string } | undefined,
+) {
+  return hold?.source === 'event' && hold.holdDays != null
+    ? { ...terms, holdDays: hold.holdDays }
+    : terms;
 }
 
 function SettlementView({
@@ -148,9 +167,12 @@ function SettlementView({
         breadcrumbs={[{ label: 'Settlements', href: '/admin/settlements' }, { label: title }]}
         meta={<MoneyStatusPill entity="settlement" status={detail.status} />}
         action={
-          <ButtonLink href={`/admin/payouts/organizations/${detail.organizationId}`} size="sm">
-            Pay organizer
-          </ButtonLink>
+          // An automatic settlement is paid by the provider; a bank payout never covers it.
+          detail.payoutMode === 'AUTOMATIC' ? undefined : (
+            <ButtonLink href={`/admin/payouts/organizations/${detail.organizationId}`} size="sm">
+              Pay organizer
+            </ButtonLink>
+          )
         }
       />
 
