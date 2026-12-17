@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import type { GroupCounts } from '@eticketsgo/web-kit';
+import { bookingShowCancelled, countsForDisplay } from './cancelled-show-counts';
+
+/*
+  The booking header on the tickets page said "1 Active" for a cancelled show, because the
+  ticket stays ACTIVE until the refund runs. It is counted as cancelled, as the app shows it.
+*/
+
+const counts = (over: Partial<GroupCounts> = {}): GroupCounts => ({
+  total: 2,
+  active: 1,
+  checkedIn: 1,
+  refunded: 0,
+  cancelled: 0,
+  transferred: 0,
+  other: 0,
+  ...over,
+});
+
+describe('countsForDisplay', () => {
+  it('counts an ACTIVE ticket on a cancelled show as cancelled, not active', () => {
+    const tickets = [
+      { status: 'ACTIVE', showCancellation: { scope: 'SHOW' as const } },
+      { status: 'CHECKED_IN', showCancellation: { scope: 'SHOW' as const } },
+    ];
+    expect(countsForDisplay(counts(), tickets)).toEqual(counts({ active: 0, cancelled: 1 }));
+    expect(bookingShowCancelled(tickets)).toBe(true);
+  });
+
+  it('leaves a show going ahead (or an older API without the field) exactly as it was', () => {
+    const tickets = [{ status: 'ACTIVE' }, { status: 'CHECKED_IN', showCancellation: null }];
+    const before = counts();
+    expect(countsForDisplay(before, tickets)).toBe(before);
+    expect(bookingShowCancelled(tickets)).toBe(false);
+  });
+});
