@@ -216,6 +216,7 @@ describe('payout setup with automatic provider payouts', () => {
     const s = payoutSetupStatus([], [{ provider: 'stripe' }]);
     expect(s.state).toBe('VERIFIED');
     expect(s.summary).toBe('Paid automatically through Stripe');
+    expect(s.automatic).toBe(true);
   });
 
   it('a verified bank account is still reported as the bank account', () => {

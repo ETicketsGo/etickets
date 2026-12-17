@@ -96,5 +96,6 @@ export function payoutSetupStatus(
     state: 'VERIFIED',
     summary: `Paid automatically through ${names}`,
     fixPath: '/organizer/payouts',
+    automatic: true,
   };
 }
