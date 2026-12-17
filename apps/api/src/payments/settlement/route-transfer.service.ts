@@ -7,7 +7,11 @@ import { NotificationService } from '../../notifications/notification.service';
 import { staffHolding } from '../../notifications/admin-audience.service';
 import { PaymentProviderResolver } from '../provider/payment-provider.resolver';
 import { redactProviderError } from '../provider/reversal-outcome';
-import type { ReversalOutcome } from '../provider/payment-provider.interface';
+import type {
+  ReversalOutcome,
+  TransferInput,
+  TransferOutcome,
+} from '../provider/payment-provider.interface';
 import { TRANSFER_FAILURE_AUDIENCE } from './settlement-audience';
 
 /** The Route surface of the Razorpay adapter this service needs. Checked at runtime. */
@@ -37,6 +41,8 @@ interface RouteAdapter {
     amountMinor?: number;
     idempotencyKey: string;
   }): Promise<ReversalOutcome>;
+  /** Direct transfer from the platform balance (POST /v1/transfers). Optional on the adapter. */
+  createTransfer?(input: TransferInput): Promise<TransferOutcome>;
 }
 
 const CAPTURED = [
@@ -48,6 +54,12 @@ const CAPTURED = [
 const MIN_TRANSFER_MINOR = 100;
 /** Rows that record a payment's share but carry no Razorpay transfer. */
 const NO_TRANSFER: RouteTransferStatus[] = ['NOT_HELD', 'TOO_SMALL'];
+/**
+ * The one direct transfer per settlement that pays the shares too small to hold. Recorded as a
+ * SettlementTransferAttempt under this key: a lost answer leaves it UNKNOWN, which blocks every
+ * later payout of the settlement until an operator settles it with Razorpay (never resent).
+ */
+export const topUpKey = (settlementId: string) => `route_topup_${settlementId}`;
 
 export type RouteReleaseResult =
   | { kind: 'RELEASED'; releasedMinor: number; transferredMinor: number }
@@ -328,6 +340,14 @@ export class RouteTransferService {
       };
     }
 
+    /*
+      Shares too small to hold are still the organizer's. Together they are paid in ONE direct
+      transfer from the platform balance, before any hold is lifted; when even their sum is below
+      Razorpay's minimum it is recorded on the settlement as carried, never dropped.
+    */
+    const topUp = await this.payBelowMinimumShares(settlementId, tooSmall, adapter);
+    if (topUp.kind !== 'OK') return topUp.result;
+
     for (const r of rows.filter((x) => x.status === 'HELD' && x.providerTransferId)) {
       if (r.amountMinor - r.reversedMinor <= 0) continue; // fully reversed: nothing to release
       const res = await adapter
@@ -354,7 +374,7 @@ export class RouteTransferService {
       });
     }
 
-    const released = rows.reduce((t, r) => t + r.amountMinor, 0);
+    const released = rows.reduce((t, r) => t + r.amountMinor, 0) + topUp.paidMinor;
     const confirmedReversals = await this.prisma.settlementReversalAttempt.aggregate({
       where: { settlementId, status: 'COMPLETED' },
       _sum: { confirmedMinor: true },
@@ -364,6 +384,121 @@ export class RouteTransferService {
       releasedMinor: released,
       transferredMinor: released - (confirmedReversals._sum.confirmedMinor ?? 0),
     };
+  }
+
+  /**
+   * Pay (or record as carried) the settlement's shares that were too small to hold. Idempotent
+   * across retries: a SUCCEEDED transfer for the same amount is reused, an unresolved one blocks.
+   */
+  private async payBelowMinimumShares(
+    settlementId: string,
+    sumMinor: number,
+    adapter: RouteAdapter,
+  ): Promise<{ kind: 'OK'; paidMinor: number } | { kind: 'STOP'; result: RouteReleaseResult }> {
+    const key = topUpKey(settlementId);
+    const prior = await this.prisma.settlementTransferAttempt.findMany({
+      where: { settlementId, idempotencyKey: key },
+      orderBy: { requestedAt: 'asc' },
+    });
+    const stop = (message: string, kind: 'NOT_READY' | 'FAILED' = 'NOT_READY', ind = false) => ({
+      kind: 'STOP' as const,
+      result:
+        kind === 'NOT_READY'
+          ? ({ kind, message } as RouteReleaseResult)
+          : ({ kind, message, indeterminate: ind } as RouteReleaseResult),
+    });
+    if (prior.some((a) => a.status === 'UNKNOWN' || a.status === 'REQUESTED')) {
+      return stop(
+        'The transfer of the shares below the Razorpay minimum has no confirmed outcome. Check it in Razorpay before paying out.',
+      );
+    }
+    const sent = prior.find((a) => a.status === 'SUCCEEDED');
+    if (sent) {
+      if (sent.requestedMinor !== sumMinor) {
+        await this.alert(
+          settlementId,
+          `The below-minimum transfer (${sent.requestedMinor}) no longer matches those shares (${sumMinor}). Resolve it in Razorpay.`,
+        );
+        return stop('The below-minimum transfer no longer matches the shares it paid.');
+      }
+      return { kind: 'OK', paidMinor: sumMinor };
+    }
+
+    if (sumMinor < MIN_TRANSFER_MINOR) {
+      // Carried, in the open: the settlement says how much is still owed outside Route.
+      const changed = await this.prisma.settlement.updateMany({
+        where: { id: settlementId, owedBelowMinimumMinor: { not: sumMinor } },
+        data: { owedBelowMinimumMinor: sumMinor },
+      });
+      if (changed.count === 1 && sumMinor > 0) {
+        await this.alert(
+          settlementId,
+          `${sumMinor} of the organizer's share is below Razorpay's minimum transfer and is carried, not paid. Pay it by hand.`,
+        );
+      }
+      return { kind: 'OK', paidMinor: 0 };
+    }
+
+    const settlement = await this.prisma.settlement.findUnique({
+      where: { id: settlementId },
+      select: { connectedAccountId: true, currency: true },
+    });
+    if (!settlement?.connectedAccountId || typeof adapter.createTransfer !== 'function') {
+      return stop('The shares below the Razorpay minimum cannot be transferred to this account.');
+    }
+    const attempt = await this.prisma.settlementTransferAttempt.create({
+      data: {
+        settlementId,
+        requestedMinor: sumMinor,
+        currency: settlement.currency,
+        provider: 'razorpay',
+        destinationAccountId: settlement.connectedAccountId,
+        idempotencyKey: key,
+        status: 'REQUESTED',
+      },
+    });
+    const outcome: TransferOutcome = await adapter
+      .createTransfer({
+        amountMinor: sumMinor,
+        currency: settlement.currency,
+        destinationAccountId: settlement.connectedAccountId,
+        idempotencyKey: key,
+        metadata: { settlementId, purpose: 'below_minimum_shares' },
+      })
+      .catch((err: unknown) => ({ kind: 'INDETERMINATE' as const, raw: redactProviderError(err) }));
+    if (outcome.kind === 'ACCEPTED') {
+      await this.prisma.settlementTransferAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          status: 'SUCCEEDED',
+          providerTransferId: outcome.transferId,
+          respondedAt: new Date(),
+        },
+      });
+      return { kind: 'OK', paidMinor: sumMinor };
+    }
+    const refused = outcome.kind === 'REFUSED';
+    await this.prisma.settlementTransferAttempt.update({
+      where: { id: attempt.id },
+      data: {
+        status: refused ? 'FAILED' : 'UNKNOWN',
+        lastError: refused ? outcome.message.slice(0, 500) : null,
+        respondedAt: new Date(),
+      },
+    });
+    await this.alert(
+      settlementId,
+      refused
+        ? `Razorpay refused the below-minimum transfer: ${outcome.message}`
+        : 'The below-minimum transfer got no answer from Razorpay. Check it there before anything is resent.',
+    );
+    return stop(
+      refused
+        ? `Razorpay refused the below-minimum transfer: ${outcome.message}`
+        : 'The below-minimum transfer got no answer from Razorpay.',
+      'FAILED',
+      !refused,
+    );
   }
 
   /**
@@ -440,6 +575,8 @@ export class RouteTransferService {
     if (NO_TRANSFER.includes(row.status)) {
       if (!(await addUnapplied()))
         return this.reverseForRefund(paymentId, shareMinor, cause, knownSettlementId);
+      if (row.status === 'TOO_SMALL')
+        await this.refundBelowMinimumShare(row.settlementId, shareMinor);
       return;
     }
     const adapter = this.adapter();
@@ -519,6 +656,35 @@ export class RouteTransferService {
       row.settlementId,
       'A Route reversal for a refund did not complete. Check it in Razorpay.',
     );
+  }
+
+  /**
+   * A refund of a share too small to hold. Before the release the release nets it. After it, a
+   * carried amount comes down by it; a share already paid in the below-minimum transfer cannot
+   * be taken back automatically, so the operator is told.
+   */
+  private async refundBelowMinimumShare(settlementId: string, shareMinor: number): Promise<void> {
+    const paid = await this.prisma.settlementTransferAttempt.count({
+      where: { settlementId, idempotencyKey: topUpKey(settlementId), status: 'SUCCEEDED' },
+    });
+    if (paid > 0) {
+      await this.alert(
+        settlementId,
+        `A refund of ${shareMinor} hit a share already paid in the below-minimum transfer. Take it back in Razorpay.`,
+      );
+      return;
+    }
+    const s = await this.prisma.settlement.findUnique({
+      where: { id: settlementId },
+      select: { owedBelowMinimumMinor: true },
+    });
+    const less = Math.min(shareMinor, s?.owedBelowMinimumMinor ?? 0);
+    if (less > 0) {
+      await this.prisma.settlement.updateMany({
+        where: { id: settlementId, owedBelowMinimumMinor: { gte: less } },
+        data: { owedBelowMinimumMinor: { decrement: less } },
+      });
+    }
   }
 
   /** A refund recorded while the transfer was being created, reversed once it is HELD. */
@@ -633,6 +799,45 @@ export class RouteTransferService {
         await this.confirmIfAllSettled(r.settlementId);
       }
     }
+
+    // The below-minimum direct transfers: paid only once Razorpay reports them settled.
+    const topUps = await this.prisma.settlementTransferAttempt.findMany({
+      where: {
+        provider: 'razorpay',
+        idempotencyKey: { startsWith: 'route_topup_' },
+        status: 'SUCCEEDED',
+        providerTransferId: { not: null },
+        // NULL-safe: a plain NOT would skip the rows never read yet (providerStatusRaw null).
+        OR: [{ providerStatusRaw: null }, { providerStatusRaw: { not: 'settled' } }],
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    for (const a of topUps) {
+      const t = await adapter.getRouteTransfer(a.providerTransferId!).catch(() => null);
+      if (!t) continue;
+      await this.prisma.settlementTransferAttempt.update({
+        where: { id: a.id },
+        data: {
+          providerStatusRaw: t.settlementStatus ?? t.status,
+          lastReconciledAt: new Date(),
+          reconcileCount: { increment: 1 },
+        },
+      });
+    }
+
+    // Released Route settlements still waiting: re-checked every run, so no event is needed.
+    const waiting = await this.prisma.settlement.findMany({
+      where: {
+        provider: 'razorpay',
+        payoutMode: 'AUTOMATIC',
+        status: { in: ['TRANSFERRED', 'PARTIALLY_REFUNDED', 'REVERSED'] },
+        transferConfirmedAt: null,
+      },
+      select: { id: true },
+      take: limit,
+    });
+    for (const w of waiting) await this.confirmIfAllSettled(w.id);
     return { settled, reversals };
   }
 
@@ -650,7 +855,15 @@ export class RouteTransferService {
       there is nothing left to wait for (the settlement status below proves the release happened).
     */
     const carrying = rows.filter((r) => r.amountMinor - r.reversedMinor > 0);
-    if (rows.length === 0 || carrying.some((r) => r.status !== 'SETTLED')) return false;
+    if (carrying.some((r) => r.status !== 'SETTLED')) return false;
+    // The below-minimum direct transfer, when one was made, must be settled as well.
+    const topUps = await this.prisma.settlementTransferAttempt.findMany({
+      where: { settlementId, idempotencyKey: topUpKey(settlementId) },
+      select: { status: true, providerStatusRaw: true },
+    });
+    if (topUps.some((a) => a.status !== 'SUCCEEDED' || a.providerStatusRaw !== 'settled')) {
+      return false;
+    }
     const done = await this.prisma.settlement.updateMany({
       where: {
         id: settlementId,

@@ -8657,6 +8657,8 @@ export interface SettlementRow {
   payoutMode?: 'MANUAL' | 'AUTOMATIC';
   /** When the provider confirmed the money arrived. Null = not paid yet (or not confirmed). */
   transferConfirmedAt?: string | null;
+  /** Razorpay Route: owed below the provider's minimum transfer, carried and paid by hand. */
+  owedBelowMinimumMinor?: number;
   /** Automatic release: failed tries, next try, and when the operator was alerted. */
   autoAttempts?: number;
   nextAutoAttemptAt?: string | null;
@@ -8745,6 +8747,8 @@ export interface OrganizerAutomaticPayout {
   paidMinor: number;
   /** Paid out, then taken back for refunds or lost disputes. */
   takenBackMinor?: number;
+  /** Below the provider's minimum transfer: not paid through the provider, owed separately. */
+  carriedMinor?: number;
   paidAt: string | null;
   nextTryAt: string | null;
 }

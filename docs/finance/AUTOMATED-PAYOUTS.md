@@ -86,8 +86,13 @@ Every unit of organizer revenue belongs to exactly one settlement path, and is p
 - Stripe: one transfer attempt row written before the call, idempotency key from the settlement,
   replay gate, UNKNOWN attempts never retried blindly (looked up first).
 - Route: one `RouteTransfer` per payment (unique), released once, release only when held total
-  equals the ledger payable.
-- Tested in `automatic-payouts.integration-postgres.spec.ts` (15 tests, real Postgres).
+  plus the shares too small to hold equals the ledger payable.
+- Route shares below Razorpay's 100 paise minimum (`TOO_SMALL` rows) are paid in ONE direct
+  transfer from the platform balance (attempt key `route_topup_<settlementId>`, never resent
+  after a lost answer, paid only once Razorpay reports it settled). When their sum is also below
+  the minimum it is recorded as `Settlement.owedBelowMinimumMinor` and shown on the admin and
+  organizer pages as "Paid, Rs0.xx below the provider minimum is carried", to be paid by hand.
+- Tested in `automatic-payouts.integration-postgres.spec.ts` (31 tests, real Postgres).
 
 ## 4. R1-R8 status
 

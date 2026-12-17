@@ -85,6 +85,7 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
         <ul className="divide-y divide-border">
           {rows.map((r) => {
             const st = STATE[r.state];
+            const carried = r.state === 'PAID' ? (r.carriedMinor ?? 0) : 0;
             return (
               <li
                 key={r.settlementId}
@@ -98,6 +99,12 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
                       Confirmed {recordedAt(r.paidAt)}
                     </p>
                   ) : null}
+                  {carried > 0 ? (
+                    <p className="text-brand-meta text-text-secondary">
+                      Paid, {money(carried, r.currency)} below the provider minimum is carried. It
+                      is too small for the provider to transfer, so we pay it to you separately.
+                    </p>
+                  ) : null}
                   {(r.takenBackMinor ?? 0) > 0 ? (
                     <p className="text-brand-meta text-text-secondary">
                       {money(r.takenBackMinor ?? 0, r.currency)} was taken back from your payout
@@ -106,7 +113,9 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
                   ) : null}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
-                  <Badge tone={st.tone}>{st.label}</Badge>
+                  <Badge tone={carried > 0 ? 'warning' : st.tone}>
+                    {carried > 0 ? 'Paid, part carried' : st.label}
+                  </Badge>
                   <span className="text-brand-ui font-medium text-text-primary">
                     {money(r.state === 'PAID' ? r.paidMinor : r.owedMinor, r.currency)}
                   </span>

@@ -50,6 +50,8 @@ export interface OrganizerSettlementRow {
   paidMinor: number;
   /** Paid out, then taken back from the provider account for refunds or lost disputes. */
   takenBackMinor: number;
+  /** Below the provider's minimum transfer, so not paid through the provider. Owed by hand. */
+  carriedMinor: number;
   paidAt: string | null;
   nextTryAt: string | null;
 }
@@ -122,6 +124,7 @@ export class OrganizerPayoutsService {
         transferredMinor: true,
         releasedMinor: true,
         transferConfirmedAt: true,
+        owedBelowMinimumMinor: true,
         nextAutoAttemptAt: true,
         blockedReason: true,
         releasedAt: true,
@@ -147,6 +150,7 @@ export class OrganizerPayoutsService {
         owedMinor: Math.max(0, s.grossSalesMinor - s.refundsMinor - s.disputesMinor),
         paidMinor: state === 'PAID' ? s.transferredMinor : 0,
         takenBackMinor: state === 'PAID' ? Math.max(0, s.releasedMinor - s.transferredMinor) : 0,
+        carriedMinor: s.owedBelowMinimumMinor,
         paidAt: state === 'PAID' ? (s.transferConfirmedAt?.toISOString() ?? null) : null,
         nextTryAt: s.nextAutoAttemptAt?.toISOString() ?? null,
       };

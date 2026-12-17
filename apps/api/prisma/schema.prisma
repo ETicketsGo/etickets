@@ -4878,23 +4878,23 @@ model OrganizerPaymentAccount {
 // Event-scoped settlement batch: the organizer's held proceeds and their release
 // lifecycle. Funds only leave the platform via an authorised transfer after the event.
 model Settlement {
-  id                  String                   @id @default(cuid())
-  organizationId      String
-  organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  eventId             String
-  event               Event                    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  accountId           String?
-  account             OrganizerPaymentAccount? @relation(fields: [accountId], references: [id])
-  provider            String                   @default("stripe")
-  currency            String                   @default("usd")
+  id                    String                   @id @default(cuid())
+  organizationId        String
+  organization          Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  eventId               String
+  event                 Event                    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  accountId             String?
+  account               OrganizerPaymentAccount? @relation(fields: [accountId], references: [id])
+  provider              String                   @default("stripe")
+  currency              String                   @default("usd")
   // Ledger (integer minor units), recomputed immediately before release.
-  grossSalesMinor     Int                      @default(0)
-  refundsMinor        Int                      @default(0)
-  disputesMinor       Int                      @default(0)
-  platformFeesMinor   Int                      @default(0)
-  reserveMinor        Int                      @default(0)
-  payableMinor        Int                      @default(0)
-  transferredMinor    Int                      @default(0)
+  grossSalesMinor       Int                      @default(0)
+  refundsMinor          Int                      @default(0)
+  disputesMinor         Int                      @default(0)
+  platformFeesMinor     Int                      @default(0)
+  reserveMinor          Int                      @default(0)
+  payableMinor          Int                      @default(0)
+  transferredMinor      Int                      @default(0)
   /// Total ever transferred OUT to the organizer, never decremented.
   ///
   /// ── WHY A SECOND NUMBER ───────────────────────────────────────────────────────
@@ -4906,38 +4906,41 @@ model Settlement {
   /// independently:
   ///     transferredMinor == releasedMinor − Σ(confirmed reversals)
   /// which is an invariant a test can assert. Without it, that equation has no left-hand side.
-  releasedMinor       Int                      @default(0)
+  releasedMinor         Int                      @default(0)
   /// When this settlement started keeping reversal attempts. Null means it predates the ledger.
   ///
   /// Historical rows are NOT backfilled. `Settlement.status` cannot say how many reversals
   /// produced a PARTIALLY_REFUNDED, for how much, or whether any failed - and a number derived
   /// from it would be a guess wearing the authority of a record. Unknown history stays visibly
   /// unknown, and reconciliation skips these rows rather than failing on them.
-  reversalLedgerFrom  DateTime?
+  reversalLedgerFrom    DateTime?
   // Stripe transfer id (tr_...) once released, and the destination connected account.
-  providerTransferId  String?
-  connectedAccountId  String?
-  status              SettlementStatus         @default(PENDING)
-  approvedByUserId    String?
-  blockedReason       String?
-  failureMessage      String?
-  releasedAt          DateTime?
+  providerTransferId    String?
+  connectedAccountId    String?
+  status                SettlementStatus         @default(PENDING)
+  approvedByUserId      String?
+  blockedReason         String?
+  failureMessage        String?
+  releasedAt            DateTime?
   /// Which path owns this event's organizer money. MANUAL (default, and every settlement that
   /// existed before automatic payouts) = the Payout ledger + bank transfer. AUTOMATIC = released
   /// by the provider after the hold, and claimed away from the Payout ledger from creation.
   /// Decided once, when the settlement is created; never flipped by code afterwards.
-  payoutMode          SettlementPayoutMode     @default(MANUAL)
+  payoutMode            SettlementPayoutMode     @default(MANUAL)
   /// When the provider CONFIRMED the money reached the organizer's provider account (Stripe:
   /// transfer balance transaction; Razorpay: every held transfer released and settled). A
   /// submitted request is never enough to call a settlement paid.
-  transferConfirmedAt DateTime?
+  /// Razorpay Route: the organizer's shares too small to hold whose SUM is also below Razorpay's
+  /// minimum transfer. Not paid through Route; carried and shown until paid by hand.
+  owedBelowMinimumMinor Int                      @default(0)
+  transferConfirmedAt   DateTime?
   /// Automatic release bookkeeping: failed tries so far, when the next try is due, and when the
   /// operator was told the retries ran out.
-  autoAttempts        Int                      @default(0)
-  nextAutoAttemptAt   DateTime?
-  autoAlertedAt       DateTime?
-  createdAt           DateTime                 @default(now())
-  updatedAt           DateTime                 @updatedAt
+  autoAttempts          Int                      @default(0)
+  nextAutoAttemptAt     DateTime?
+  autoAlertedAt         DateTime?
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
 
   payments               Payment[]
   routeTransfers         RouteTransfer[]

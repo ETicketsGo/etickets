@@ -587,6 +587,12 @@ export function payoutTimeline(
   ];
 }
 
+/** Plain ASCII money for titles: Rs0.50, USD 1.20. */
+function minorText(minor: number, currency: string): string {
+  const v = (minor / 100).toFixed(2);
+  return currency.toLowerCase() === 'inr' ? `Rs${v}` : `${currency.toUpperCase()} ${v}`;
+}
+
 function eventOver(detail: SettlementDetail, now: Date, ends: Date | null): boolean {
   return ENDED.has(detail.event?.status ?? '') || (ends !== null && ends <= now);
 }
@@ -651,7 +657,19 @@ function explainAutomaticPayout(
       };
     }
     case 'TRANSFERRED':
-      if (detail.transferConfirmedAt) return null;
+      if (detail.transferConfirmedAt) {
+        const carried = detail.owedBelowMinimumMinor ?? 0;
+        if (carried <= 0) return null;
+        // Never shown as paid in full: part of the share is below what the provider can move.
+        return {
+          tone: 'warning',
+          title: `Paid, ${minorText(carried, detail.currency)} below the provider minimum is carried`,
+          why: "Some of the organizer's share was too small for Razorpay to transfer, even added together. It was not paid through Route.",
+          action: 'Pay this amount to the organizer by hand and record it.',
+          who: 'The super admin',
+          when: null,
+        };
+      }
       return {
         tone: 'info',
         title: 'Released, waiting for the provider',
