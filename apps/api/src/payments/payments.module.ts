@@ -35,6 +35,7 @@ import { OrganizerConnectService } from './connect/organizer-connect.service';
 import { StripeWebhookController } from './webhooks/stripe/stripe-webhook.controller';
 import { StripeWebhookService } from './webhooks/stripe/stripe-webhook.service';
 import { StripeWebhookProcessor } from './webhooks/stripe/stripe-webhook.processor';
+import { StripeWebhookReviewService } from './webhooks/stripe/stripe-webhook-review.service';
 import { SettlementController } from './settlement/settlement.controller';
 import { SettlementService } from './settlement/settlement.service';
 import { ReconciliationReaderRegistry } from './settlement/reconciliation-reader.registry';
@@ -142,6 +143,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     // Durable, idempotent Stripe webhook pipeline (ingest + async processor).
     StripeWebhookService,
     StripeWebhookProcessor,
+    StripeWebhookReviewService,
     // Marketplace settlement lifecycle + transfers.
     SettlementService,
     ReconciliationReaderRegistry,

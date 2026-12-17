@@ -4519,6 +4519,19 @@ export const api = {
       csvUrl: () => `${apiUrl()}/admin/payments/finance/discrepancies.csv`,
       /** Stripe money position: organizer liabilities, reserve, company funds, earnings payouts. */
       position: () => request<MoneyPosition>('/admin/payments/finance/position'),
+      /** Clear a Stripe webhook event holding the sweep (Super Admin, step-up MFA, reason). */
+      webhooks: {
+        retry: (id: string, reason: string) =>
+          request<{ id: string; processingStatus: string | null; errorMessage: string | null }>(
+            `/admin/payments/finance/webhooks/${encodeURIComponent(id)}/retry`,
+            { method: 'POST', body: JSON.stringify({ reason }) },
+          ),
+        markReviewed: (id: string, reason: string) =>
+          request<{ id: string; processingStatus: string }>(
+            `/admin/payments/finance/webhooks/${encodeURIComponent(id)}/mark-reviewed`,
+            { method: 'POST', body: JSON.stringify({ reason }) },
+          ),
+      },
       /** Captured payments no booking applied, and the work of returning or applying them. */
       lateCaptures: {
         list: () => request<LateCaptureRow[]>('/admin/payments/late-captures'),
@@ -8814,6 +8827,18 @@ export interface MoneyPosition {
   balanceRead: boolean;
   positions: MoneyPositionCurrency[];
   recentPayouts: PlatformPayoutRow[];
+  /** Stripe webhook events holding the earnings sweep (oldest first). Empty when none. */
+  blockingWebhooks?: BlockingWebhookRow[];
+}
+
+export interface BlockingWebhookRow {
+  id: string;
+  providerEventId: string;
+  eventType: string;
+  processingStatus: string;
+  attempts: number;
+  errorMessage: string | null;
+  createdAt: string;
 }
 
 export interface SettlementDetail extends SettlementRow {

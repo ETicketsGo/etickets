@@ -239,6 +239,11 @@ pays out at most once per currency per UTC day:
 - Refuses and alerts while any Stripe `WebhookEvent` is FAILED or DEAD_LETTER, or RECEIVED /
   PROCESSING for longer than `PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES` (default 30): a charge whose
   webhook was not handled is in the balance but in no liability, so it would read as company money.
+  Age never clears a dead letter. The alert names the blocking event ids and links to Admin >
+  Finance reconciliation, where "Stripe events holding the earnings sweep" lists them with two
+  Super Admin actions (fresh MFA code, reason, audited): **Retry** runs the event through the
+  processor again with fresh attempts (processed clears it), **Mark reviewed** closes it as
+  IGNORED without applying it, for an event checked in Stripe that can never apply.
 - One `PlatformPayout` row per provider + currency + day (unique), written before Stripe is called;
   its key is Stripe's idempotency key. A lost answer is looked up by `metadata.etg_sweep_key`,
   never re-sent. Confirmed by `payout.paid` / `payout.failed` on the platform endpoint and by a

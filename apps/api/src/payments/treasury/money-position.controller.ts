@@ -1,8 +1,21 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
-import { RequiresAdmin, Roles } from '../../common/decorators';
+import {
+  CurrentUser,
+  RequiresAdmin,
+  RequiresRecentMfa,
+  Roles,
+  type RequestUser,
+} from '../../common/decorators';
+import { ZodValidationPipe } from '../../common/zod-validation.pipe';
+import { requestClientIp } from '../../common/client-ip';
 import { PlatformEarningsSweepService } from './platform-earnings-sweep.service';
+import { StripeWebhookReviewService } from '../webhooks/stripe/stripe-webhook-review.service';
+
+const reasonBody = z.object({ reason: z.string().trim().min(3).max(500) });
 
 /**
  * Money position for the admin finance page: per currency, what of the platform's Stripe balance
@@ -15,7 +28,10 @@ import { PlatformEarningsSweepService } from './platform-earnings-sweep.service'
 @RequiresAdmin(AdminPermission.FINANCE_READ)
 @Controller('admin/payments/finance')
 export class MoneyPositionController {
-  constructor(private readonly sweep: PlatformEarningsSweepService) {}
+  constructor(
+    private readonly sweep: PlatformEarningsSweepService,
+    private readonly review: StripeWebhookReviewService,
+  ) {}
 
   @Get('position')
   @ApiOperation({ summary: 'Stripe money position and earnings sweep payouts (admin, read only).' })
@@ -28,6 +44,37 @@ export class MoneyPositionController {
       balanceRead,
       positions,
       recentPayouts: await this.sweep.recent(10),
+      blockingWebhooks: await this.sweep.blockingWebhooks(),
     };
+  }
+
+  /*
+    The two ways to clear a Stripe webhook event that holds the earnings sweep. Super Admin on top
+    of the class's FINANCE_READ, a fresh second factor, and a reason; both audited.
+  */
+  @Post('webhooks/:id/retry')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Run a stuck Stripe webhook event again (Super Admin).' })
+  retryWebhook(
+    @CurrentUser() actor: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reasonBody)) body: z.infer<typeof reasonBody>,
+    @Req() req: Request,
+  ) {
+    return this.review.retry(actor, id, body.reason, { ip: requestClientIp(req) });
+  }
+
+  @Post('webhooks/:id/mark-reviewed')
+  @Roles(Role.SUPER_ADMIN)
+  @RequiresRecentMfa()
+  @ApiOperation({ summary: 'Close a stuck Stripe webhook event after review (Super Admin).' })
+  markWebhookReviewed(
+    @CurrentUser() actor: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reasonBody)) body: z.infer<typeof reasonBody>,
+    @Req() req: Request,
+  ) {
+    return this.review.markReviewed(actor, id, body.reason, { ip: requestClientIp(req) });
   }
 }

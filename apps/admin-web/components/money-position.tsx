@@ -10,6 +10,7 @@ import {
   type PillTone,
   type PlatformPayoutRow,
 } from '@eticketsgo/web-kit';
+import { StripeWebhookHolds } from './stripe-webhook-holds';
 
 const PAYOUT_LABEL: Record<PlatformPayoutRow['status'], [string, PillTone]> = {
   REQUESTED: ['Requested', 'neutral'],
@@ -63,7 +64,8 @@ export function MoneyPositionSection() {
       p.inConnectedAccountsMinor !== 0 ||
       p.paidToBankMinor !== 0,
   );
-  if (!shown.length && !data.recentPayouts.length) return null;
+  const holds = data.blockingWebhooks ?? [];
+  if (!shown.length && !data.recentPayouts.length && !holds.length) return null;
 
   const revenueOf = (currency: string) =>
     overview.data?.currencies.find((c) => c.currency.toLowerCase() === currency);
@@ -85,6 +87,7 @@ export function MoneyPositionSection() {
           : ''}
         .{data.balanceRead ? '' : ' Stripe balance could not be read just now.'}
       </p>
+      <StripeWebhookHolds rows={holds} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {shown.map((p) => (
           <PositionCard key={p.currency} p={p} revenue={revenueOf(p.currency)} />
