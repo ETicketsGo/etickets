@@ -8711,6 +8711,8 @@ export interface OrganizerAutomaticPayout {
     | 'CANCELLED_EVENT';
   owedMinor: number;
   paidMinor: number;
+  /** Paid out, then taken back for refunds or lost disputes. */
+  takenBackMinor?: number;
   paidAt: string | null;
   nextTryAt: string | null;
 }

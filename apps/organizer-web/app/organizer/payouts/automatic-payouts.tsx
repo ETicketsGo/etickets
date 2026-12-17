@@ -98,6 +98,12 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
                       Confirmed {recordedAt(r.paidAt)}
                     </p>
                   ) : null}
+                  {(r.takenBackMinor ?? 0) > 0 ? (
+                    <p className="text-brand-meta text-text-secondary">
+                      {money(r.takenBackMinor ?? 0, r.currency)} was taken back from your payout
+                      account for refunds after it was paid.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <Badge tone={st.tone}>{st.label}</Badge>
