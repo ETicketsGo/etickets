@@ -752,6 +752,19 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     };
   },
 
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: (l, p) => {
+    const organization = str(p, 'organizationName', t(l, 'emails.fragments.yourOrganization'));
+    return {
+      subject: t(l, 'emails.ORGANIZATION_CHANGES_REQUESTED.subject', { organization }),
+      body: t(l, 'emails.ORGANIZATION_CHANGES_REQUESTED.body', {
+        organization,
+        // Each item with what to change: "Your address: add your flat number." A request that
+        // names nothing would leave the organizer guessing, which is the chase this replaces.
+        corrections: str(p, 'corrections', ''),
+      }),
+    };
+  },
+
   [NotificationType.ORGANIZATION_REJECTED]: (l, p) => {
     const organization = str(p, 'organizationName', t(l, 'emails.fragments.yourOrganization'));
     return {

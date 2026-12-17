@@ -459,6 +459,8 @@ enum NotificationType {
   ORGANIZATION_REGISTERED
   ORGANIZATION_APPROVED
   ORGANIZATION_REJECTED
+  /// A reviewer asked the organizer to correct specific items of their application.
+  ORGANIZATION_CHANGES_REQUESTED
   EVENT_SUBMITTED
   EVENT_APPROVED
   EVENT_REJECTED
@@ -1159,6 +1161,17 @@ model Organization {
   grievanceOfficerName  String?
   grievanceOfficerEmail String?
   grievanceOfficerPhone String?
+
+  /// ── THE APPLICATION (see organizer-application.ts in shared-types) ──────────────────
+  /// Registering creates a PENDING organization; applying is a separate, later step that the
+  /// API allows only when the checklist is complete. Set when a complete application is sent;
+  /// cleared when a reviewer asks for corrections. Null on a PENDING organization means
+  /// "setup incomplete" or "ready to submit", never "waiting for us".
+  submittedForReviewAt         DateTime?
+  /// What the reviewer asked to be corrected: [{ key, note }], key = a checklist item.
+  reviewCorrections            Json?
+  correctionsRequestedAt       DateTime?
+  correctionsRequestedByUserId String?
 
   // Verification badge is a manual/admin placeholder for now (no automated flow).
   verified  Boolean  @default(false)

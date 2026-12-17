@@ -2,6 +2,7 @@ import { money, type PayoutSummary } from '@eticketsgo/web-kit';
 import { venueInputZone } from '../../../lib/zoned-time';
 import { zoneShortName, type EventListRow } from '../../../components/events/event-list-model';
 import { localPlace } from '../../../lib/calendar';
+import { ORGANIZER_STAGE_LABEL, type OrganizerApplicationStage } from '@eticketsgo/shared-types';
 import {
   ON_SALE_STATUSES,
   notYetOnSale,
@@ -256,8 +257,16 @@ export function needsContext(needs: NeedsAction): string {
 
 /**
  * The organization's standing with the platform, in plain words beside the page title.
+ *
+ * Before approval it is the APPLICATION stage, never a bare "Waiting for approval": an organizer
+ * who has not finished their checklist is not waiting for us, and saying so sent them to wait.
+ * `stage` comes from GET /organizations/:id/application; until it answers, PENDING reads
+ * "Setup incomplete", which is the honest default for an unsubmitted application.
  */
-export function orgStanding(status: string): {
+export function orgStanding(
+  status: string,
+  stage?: OrganizerApplicationStage | null,
+): {
   label: string;
   tone: 'positive' | 'caution' | 'critical';
 } {
@@ -265,10 +274,13 @@ export function orgStanding(status: string): {
     case 'APPROVED':
       // Said quietly, as the old welcome band did: organizers look for it.
       return { label: 'Approved organizer', tone: 'positive' };
-    case 'PENDING':
-    case 'PENDING_REVIEW':
-    case 'UNDER_REVIEW':
-      return { label: 'Waiting for approval', tone: 'caution' };
+    case 'PENDING': {
+      const s = stage && stage !== 'APPROVED' ? stage : 'SETUP_INCOMPLETE';
+      return {
+        label: ORGANIZER_STAGE_LABEL[s],
+        tone: s === 'ACTION_REQUIRED' ? 'critical' : 'caution',
+      };
+    }
     case 'SUSPENDED':
       return { label: 'Suspended', tone: 'critical' };
     case 'REJECTED':
@@ -284,9 +296,8 @@ export function orgStanding(status: string): {
 /**
  * What the standing pill MEANS, for the standings where something is held back.
  *
- * "Waiting for approval" was a pill and nothing else: no screen said what was blocked, what to
- * do meanwhile, or what approval needs. A new organizer's first question is exactly that, so
- * the answer sits under the pill. Approved organizers get nothing - there is nothing to explain.
+ * Each pre-approval stage says whose turn it is and links to the checklist, where every item
+ * says exactly what to do. Approved organizers get nothing - there is nothing to explain.
  */
 export interface StandingNote {
   text: string;
@@ -294,28 +305,41 @@ export interface StandingNote {
   linkLabel: string;
 }
 
+const CHECKLIST = '/organizer/onboarding';
+
 export function standingNote(
   status: string,
   orgName: string,
-  /** Whether the legal identity approval needs is still missing (the `legal-identity` action). */
-  legalIdentityMissing = false,
+  stage?: OrganizerApplicationStage | null,
 ): StandingNote | null {
   switch (status) {
-    case 'PENDING':
-    case 'PENDING_REVIEW':
-    case 'UNDER_REVIEW': {
-      const meanwhile = `ETicketsGo is checking ${orgName} before it can sell. Meanwhile you can add venues, build events and send them for review; they go on sale once we approve you and the event.`;
-      return legalIdentityMissing
-        ? {
-            text: `${meanwhile} To approve you we need your registered legal name, legal form and country.`,
-            href: '/organizer/settings#legal',
-            linkLabel: 'Add your legal details',
-          }
-        : {
-            text: `${meanwhile} You have given us what approval needs, and we will tell you here when it is done.`,
-            href: '/organizer/settings#legal',
-            linkLabel: 'Check your legal details',
+    case 'PENDING': {
+      switch (stage ?? 'SETUP_INCOMPLETE') {
+        case 'READY_TO_SUBMIT':
+          return {
+            text: `Your checklist for ${orgName} is complete. Submit it for approval and we will review it.`,
+            href: CHECKLIST,
+            linkLabel: 'Submit for approval',
           };
+        case 'UNDER_REVIEW':
+          return {
+            text: `We are reviewing ${orgName} and will email you when it is decided. Meanwhile you can add venues and build draft events.`,
+            href: CHECKLIST,
+            linkLabel: 'View your checklist',
+          };
+        case 'ACTION_REQUIRED':
+          return {
+            text: `We need a change before we can approve ${orgName}. Each item to fix is marked on your checklist.`,
+            href: CHECKLIST,
+            linkLabel: 'See what to correct',
+          };
+        default:
+          return {
+            text: `Finish your checklist and submit ${orgName} for approval. Your progress is saved. Meanwhile you can add venues and build draft events.`,
+            href: CHECKLIST,
+            linkLabel: 'Open your checklist',
+          };
+      }
     }
     case 'REJECTED':
       return {

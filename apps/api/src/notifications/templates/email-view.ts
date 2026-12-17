@@ -99,6 +99,7 @@ const CTA_KEY: Partial<Record<NotificationType, string>> = {
   [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'openReports',
   [NotificationType.ORGANIZATION_APPROVED]: 'openConsole',
   [NotificationType.ORGANIZATION_REJECTED]: 'openConsole',
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: 'openConsole',
   [NotificationType.EVENT_SUBMITTED]: 'reviewEvent',
   [NotificationType.EVENT_LIFECYCLE_CHANGED]: 'openAdminEvent',
   [NotificationType.PAYOUT_ACCOUNT_AWAITING_VERIFICATION]: 'openConsole',

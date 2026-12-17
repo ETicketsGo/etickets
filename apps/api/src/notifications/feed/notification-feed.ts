@@ -73,6 +73,7 @@ const CATEGORY_OF: Record<string, FeedCategory> = {
   EVENT_LIFECYCLE_CHANGED: 'EVENT_APPROVALS',
   ORGANIZATION_APPROVED: 'EVENT_APPROVALS',
   ORGANIZATION_REJECTED: 'EVENT_APPROVALS',
+  ORGANIZATION_CHANGES_REQUESTED: 'EVENT_APPROVALS',
   ORGANIZATION_REGISTERED: 'EVENT_APPROVALS',
 
   SETTLEMENT_RELEASED: 'PAYMENTS_AND_PAYOUTS',
@@ -113,6 +114,7 @@ const SEVERITY_OF: Record<string, FeedSeverity> = {
   EVENT_RESUMED_BY_ADMIN: 'SUCCESS',
   PAYOUT_ACCOUNT_UPDATED: 'WARNING',
   ORGANIZATION_REJECTED: 'WARNING',
+  ORGANIZATION_CHANGES_REQUESTED: 'WARNING',
   PAYMENT_FAILED: 'WARNING',
   EVENT_APPROVED: 'SUCCESS',
   ORGANIZATION_APPROVED: 'SUCCESS',
@@ -273,6 +275,9 @@ function actionFor(type: string, payload: Record<string, unknown>): FeedAction |
     case 'EVENT_CANCELLED_BY_ADMIN':
       return eventId ? { label: 'Open event', href: `/organizer/events/${eventId}` } : null;
     case 'ORGANIZATION_APPROVED':
+    case 'ORGANIZATION_CHANGES_REQUESTED':
+      // The checklist: every item there links to where it is fixed.
+      return { label: 'Open your checklist', href: '/organizer/onboarding' };
     case 'ORGANIZATION_REJECTED':
       return { label: 'Open settings', href: '/organizer/settings' };
     case 'SETTLEMENT_RELEASED':

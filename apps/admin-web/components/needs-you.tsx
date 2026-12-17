@@ -112,9 +112,12 @@ function fetchCount(queue: AttentionQueue, now: Date): Promise<Count> {
         .list({ status: 'UNDECIDED', page: 1, pageSize: 1 })
         .then((r) => ({ count: r.meta.total }));
     case 'organizers-pending':
-      return api.admin
-        .organizers({ ...one, status: 'PENDING' })
-        .then((r) => ({ count: r.meta.total }));
+      return (
+        api.admin
+          // Submitted, complete applications only: never one still being filled in.
+          .organizers({ ...one, status: 'PENDING', application: 'SUBMITTED' })
+          .then((r) => ({ count: r.meta.total }))
+      );
     case 'organizers-legal-review':
       return api.admin
         .organizers({ ...one, legalIdentity: 'PENDING_REVIEW' })

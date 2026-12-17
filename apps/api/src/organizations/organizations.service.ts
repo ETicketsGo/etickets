@@ -6,6 +6,7 @@ import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import {
   AdminPermission,
+  organizerApplication,
   FeedbackKind,
   NotificationType,
   OrganizationStatus,
@@ -31,11 +32,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SHOW_ZONE_SELECT, showZone } from '../refunds/cash-returns.service';
 import { AuditService } from '../audit/audit.service';
 import { checkLegalIdentity, findNameCollisions } from './organization-identity';
-import {
-  MAX_PENDING_ORGANIZATIONS_PER_ACCOUNT,
-  registrationDigestIntent,
-  registrationLockKey,
-} from './organization-limits';
+import { MAX_PENDING_ORGANIZATIONS_PER_ACCOUNT, registrationLockKey } from './organization-limits';
 import { assertAcceptablePassword } from '../auth/password-acceptance';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { OrgAccessService } from '../tenancy/org-access.service';
@@ -126,6 +123,35 @@ export function organizerStatusWhere(
   if (!status) return {};
   if (status === ACTIVE_ORGANIZERS) return { status: { not: OrganizationStatus.SUSPENDED } };
   return { status };
+}
+
+/**
+ * Where a PENDING organizer's application stands, as a list filter:
+ *  - SUBMITTED: sent complete, waiting for us (the review queue and the dashboard count);
+ *  - CORRECTIONS: we asked for changes, waiting for them;
+ *  - NOT_SUBMITTED: still filling it in (never counted as waiting for us).
+ */
+export type ApplicationFilter = 'SUBMITTED' | 'CORRECTIONS' | 'NOT_SUBMITTED';
+
+export function applicationWhere(filter?: ApplicationFilter): Prisma.OrganizationWhereInput {
+  switch (filter) {
+    case 'SUBMITTED':
+      return { status: OrganizationStatus.PENDING, submittedForReviewAt: { not: null } };
+    case 'CORRECTIONS':
+      return {
+        status: OrganizationStatus.PENDING,
+        submittedForReviewAt: null,
+        correctionsRequestedAt: { not: null },
+      };
+    case 'NOT_SUBMITTED':
+      return {
+        status: OrganizationStatus.PENDING,
+        submittedForReviewAt: null,
+        correctionsRequestedAt: null,
+      };
+    default:
+      return {};
+  }
 }
 
 @Injectable()
@@ -222,35 +248,13 @@ export class OrganizationsService {
     });
 
     /*
-      Tell the admins something is waiting.
-
-      A new organization is PENDING and cannot sell a ticket until a human approves it. The
-      audit entry above recorded that it happened; nothing told anyone to look. So an
-      organizer signed up, saw "awaiting approval", and waited on a queue no one had been
-      paged about.
-
-      Never throws — see AdminAudienceService. The organization is committed by this point
-      and losing it to a mail outage would be far worse than a missed email.
+      ── NOBODY IS PAGED AT REGISTRATION ──────────────────────────────────────────────
+      This used to email every admin the moment an organization was created, so the owner was
+      paged for organizers who had told us nothing and then had to chase each one. Registering
+      now only creates the account; the organizer fills the application checklist and the
+      admins hear about it when a COMPLETE application is submitted
+      (OrganizationApplicationService.submit).
     */
-    await this.audience.notifyAdmins(
-      NotificationType.ORGANIZATION_REGISTERED,
-      {
-        organizationId: org.id,
-        organizationName: org.name,
-        // A phone-only account's placeholder is not a mailbox: no contact beats a dead one.
-        contactEmail: org.contactEmail ?? (isReservedEmail(user.email) ? null : user.email),
-        registeredByUserId: user.id,
-      },
-      {
-        /*
-        One email per admin per hour, however many register. Each registration used to email
-        every admin, so a burst of junk could spend the sending allowance — 200 a day on a
-        sandboxed account — and the booking confirmations after it would not go out. The
-        email says others may be waiting and points at the queue, which is the source of truth.
-      */
-        intentKey: registrationDigestIntent(),
-      },
-    );
 
     return org;
   }
@@ -704,7 +708,7 @@ export class OrganizationsService {
   }
 
   /** The tax-invoice readiness of one organization, read by a platform administrator. */
-  async adminLegalIdentityStatus(id: string) {
+  async adminLegalIdentityStatus(id: string, viewer?: RequestUser) {
     const org = await this.prisma.organization.findUnique({
       where: { id },
       select: {
@@ -772,9 +776,19 @@ export class OrganizationsService {
       changedByUserId: org.legalIdentityChangedByUserId,
       note: org.legalIdentityReviewNote,
     };
+    /*
+      Whether the admin reading this belongs to the organization. A member can never decide its
+      legal-identity review (reviewLegalIdentity refuses, Super Admin or not), so the console
+      says so up front instead of offering a self-approval the API will refuse.
+    */
+    const viewerIsMember = viewer
+      ? (await this.prisma.organizationMember.count({
+          where: { organizationId: id, userId: viewer.id, status: 'ACTIVE' },
+        })) > 0
+      : false;
     return {
       ...org,
-      identityReview,
+      identityReview: { ...identityReview, viewerIsMember },
       missing,
       canIssueTaxInvoice:
         Boolean(org.taxRegistrationNumber?.trim()) &&
@@ -1765,6 +1779,7 @@ export class OrganizationsService {
     scope: GroupScope = {},
     country?: string,
     legalIdentity?: 'PENDING_REVIEW',
+    application?: ApplicationFilter,
   ) {
     const inCountry = countryWhere('organizers', country);
     const where: Prisma.OrganizationWhereInput = {
@@ -1775,6 +1790,7 @@ export class OrganizationsService {
       ...groupScopeWhere('organizers', scope),
       ...organizerStatusWhere(status),
       ...(legalIdentity ? { legalIdentityStatus: legalIdentity } : {}),
+      ...applicationWhere(application),
       ...(query
         ? {
             OR: [
@@ -1822,7 +1838,18 @@ export class OrganizationsService {
     );
 
     return {
-      data: data.map((o) => ({ ...o, openComplaints: openByOrg.get(o.id) ?? 0 })),
+      data: data.map((o) => ({
+        ...o,
+        openComplaints: openByOrg.get(o.id) ?? 0,
+        // The stage the organizer sees, so the queue never says "pending" for someone who has
+        // not applied. Approval items only depend on the row, so no extra query is needed.
+        applicationStage: organizerApplication({
+          ...o,
+          reviewCorrections: null,
+          hasPaidEvents: false,
+          payout: { state: 'NOT_STARTED', fixPath: '' },
+        }).stage,
+      })),
       meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
     };
   }

@@ -321,6 +321,15 @@ const PANELS: Partial<Record<NotificationType, PanelBuilder>> = {
       rowsOf(row(l, 'organizationName', text(p, 'organizationName'))),
     ),
 
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: (l, p) =>
+    panel(
+      [t(l, 'emails.leads.ORGANIZATION_CHANGES_REQUESTED')],
+      rowsOf(
+        row(l, 'organizationName', text(p, 'organizationName')),
+        row(l, 'corrections', text(p, 'corrections')),
+      ),
+    ),
+
   [NotificationType.ORGANIZATION_REJECTED]: (l, p) =>
     panel(
       [t(l, 'emails.leads.ORGANIZATION_REJECTED')],
