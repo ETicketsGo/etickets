@@ -388,6 +388,18 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     privacy: 'business',
     status: 'live',
   },
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: {
+    audience: 'organizer',
+    purpose: 'What to correct in your application before it can be approved.',
+    trigger: 'Admin asks for corrections on a submitted application.',
+    producer: 'organizations/organization-application.service.ts',
+    recipients: 'The organization owners.',
+    emailAddress: 'owner user.email',
+    required: ['organizationName', 'corrections'],
+    importance: 'high',
+    privacy: 'business',
+    status: 'live',
+  },
   [NotificationType.ORGANIZATION_REJECTED]: {
     audience: 'organizer',
     purpose: 'Your organization was not approved, and why.',
@@ -537,9 +549,9 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
   // ── Staff (back office) ────────────────────────────────────────────────────────
   [NotificationType.ORGANIZATION_REGISTERED]: {
     audience: 'staff',
-    purpose: 'A new organizer is waiting for review.',
-    trigger: 'Organizer sign-up.',
-    producer: 'organizations/organizations.service.ts',
+    purpose: 'An organizer sent a complete application and is waiting for review.',
+    trigger: 'Organizer submits a complete application (never at sign-up).',
+    producer: 'organizations/organization-application.service.ts',
     recipients: 'Active admins (approval queue).',
     emailAddress: 'staff user.email',
     required: ['organizationName'],

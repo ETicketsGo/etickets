@@ -95,12 +95,16 @@
     "body": "L'accès à votre billet a été révoqué."
   },
   "ORGANIZATION_REGISTERED": {
-    "subject": "Nouveaux organisateurs en attente d'approbation",
-    "body": "{organization} s'est inscrit et attend une révision. Contact : {contact}. Ouvrez la file de révision pour voir toutes les personnes en attente. Nous envoyons au plus un de ces courriels par heure. Un organisateur ne peut pas vendre de billets tant qu'un administrateur ne l'a pas approuvé."
+    "subject": "Demandes d'organisateurs en attente de révision",
+    "body": "{organization} a envoyé une demande complète et attend une révision. Contact : {contact}. Ouvrez la file de révision pour voir toutes les personnes en attente. Nous envoyons au plus un de ces courriels par heure."
   },
   "ORGANIZATION_APPROVED": {
     "subject": "{organization} est approuvé",
     "body": "{organization} a été approuvé et peut maintenant vendre des billets. Ouvrez la console organisateur pour ajouter vos lieux et vos événements."
+  },
+  "ORGANIZATION_CHANGES_REQUESTED": {
+    "subject": "{organization} : quelques corrections avant l'approbation",
+    "body": "Avant de pouvoir approuver {organization}, veuillez corriger ce qui suit. {corrections} Ouvrez votre liste de vérification, corrigez chaque élément, puis renvoyez-la pour révision."
   },
   "ORGANIZATION_REJECTED": {
     "subject": "{organization} n'a pas été approuvé",
@@ -405,6 +409,7 @@
     "amountToGiveBack": "Montant à rendre",
     "ticketNumber": "Numéro du billet",
     "contact": "Contact",
+    "corrections": "À corriger",
     "problem": "Problème",
     "why": "Ce qui s'est passé",
     "bank": "Banque",
@@ -518,8 +523,9 @@
     "ATTENDEE_ACCEPTED": "Un billet que vous avez partagé a été récupéré. Vous n'avez rien à faire.",
     "ATTENDEE_DECLINED": "Une invitation pour votre billet a été refusée. Le billet est toujours à vous et vous pouvez inviter une autre personne depuis votre compte.",
     "SHARE_CREATED": "Un accès {permission} à un billet vous a été transmis. Ouvrez le lien pour le consulter.",
-    "ORGANIZATION_REGISTERED": "Un organisateur s'est inscrit et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Un organisateur ne peut pas vendre de billets avant qu'un administrateur l'approuve. Ouvrez la file d'examen pour voir tout le monde.",
+    "ORGANIZATION_REGISTERED": "Un organisateur a envoyé une demande complète et attend son examen. Nous envoyons au plus un de ces courriels par heure : d'autres personnes peuvent donc attendre aussi. Ouvrez la file d'examen pour voir tout le monde.",
     "ORGANIZATION_APPROVED": "Votre organisation a été approuvée et peut maintenant vendre des billets. Ouvrez la console d'organisateur pour ajouter vos lieux et vos événements.",
+    "ORGANIZATION_CHANGES_REQUESTED": "Nous avons examiné votre demande et avons besoin de quelques corrections avant de vous approuver. Ouvrez votre liste de vérification : chaque élément mène à l'endroit où le corriger. Renvoyez-la ensuite pour révision.",
     "ORGANIZATION_REJECTED": "Votre organisation n'a pas été approuvée. Communiquez avec le soutien si vous souhaitez en discuter.",
     "EVENT_APPROVED": "Votre événement a été approuvé et est maintenant publié. Ouvrez la console organisateur pour le consulter.",
     "EVENT_REJECTED": "Votre événement n'a pas été approuvé. Apportez les modifications et soumettez-le de nouveau.",

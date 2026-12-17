@@ -254,6 +254,10 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /organizations/:id': ORG_READ('organization.read'),
   'GET /organizations/:id/readiness': ORG_READ('organization.read'),
   'GET /organizations/:id/actions': ORG_READ('organization.read'),
+  /** The application checklist; the admin console reads it on /admin/organizers/:id/application. */
+  'GET /organizations/:id/application': ORG_READ('organization.read'),
+  /** Submitting for approval is the organizer's own act. Staff decide on /admin routes. */
+  'POST /organizations/:id/application/submit': 'NONE',
   'POST /organizations/:id/logo': 'NONE',
   'DELETE /organizations/:id/logo': 'NONE',
   // The stored picture for the crop dialog: members who can edit it, as for uploading.

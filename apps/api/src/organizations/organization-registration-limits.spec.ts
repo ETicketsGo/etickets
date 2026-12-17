@@ -98,13 +98,14 @@ describe('organizations awaiting review, per account', () => {
 describe('the admin email', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('is keyed to the hour, so a burst of registrations sends one email per admin', async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-09-10T14:25:00Z'));
+  it('is not sent at registration: only a complete application pages the admins', async () => {
+    /*
+      Registering used to email every admin at once, for organizers who had told us nothing.
+      The digest key below is now used by OrganizationApplicationService.submit.
+    */
     const { service, notifyAdmins } = harness(0);
     await service.register(owner, form);
-    expect(notifyAdmins.mock.calls[0][2]).toEqual({
-      intentKey: 'organization-registered:2026-09-10T14',
-    });
+    expect(notifyAdmins).not.toHaveBeenCalled();
   });
 
   it('shares a key within the hour and not across hours', () => {
