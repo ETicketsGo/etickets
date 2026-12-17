@@ -336,3 +336,36 @@ organization page Automatic payouts toggle; organizer Payouts page "Automatic pa
 (Paid / Retrying / Event cancelled / Disputed, and the amount taken back after refunds).
 
 Razorpay Route: not verified live. Route endpoints answer "URL not found" on the test account.
+
+### Platform earnings sweep and bank step (QA, Stripe TEST, 2026-12-17, PR #831)
+
+QA api/worker on `1453b900`, admin-web/organizer-web on `d2b57363`; `PLATFORM_EARNINGS_SWEEP_ENABLED=true`,
+`PLATFORM_EARNINGS_SWEEP_EVERY_MS=600000`, reserve defaults (5%, min $1.00).
+
+- Schedule guard: with the QA test platform schedule still `daily`, the 21:30 UTC run paid nothing
+  and raised `PLATFORM_PAYOUT_ATTENTION` (OPS-J6YQX4). The QA test platform schedule was then set
+  to `manual` (`POST /v1/balance_settings`) and the test balance topped up with a $700 charge that
+  belongs to no booking (`ch_3UnmFy2W0PwCkcw50ESr4Dx5`), i.e. company money.
+- Before the run (21:30:39): available $861.36; organizer liabilities $573.00 (manual unpaid
+  $249.00, payments not yet in a settlement $324.00); open buyer refunds $22.00; reserve $47.84
+  (5% of $956.75); company funds $218.52.
+- 21:40:00 run: `PlatformPayout` `cmxs31r130081h2vel6tbah5c`, $218.52, key
+  `etg_platform_sweep_stripe_usd_2026-12-17`, Stripe `po_1UnmP72W0PwCkcw5P98k2JHa`; confirmed
+  PAID by webhook `evt_1UnmP72W0PwCkcw5V2G7GJxV` (payout.paid) 2 s later; audit
+  PLATFORM_PAYOUT_CREATED / PLATFORM_PAYOUT_PAID.
+- After: available $642.84 = organizer liabilities $573.00 + refunds $22.00 + reserve $47.84
+  exactly; organizer liabilities unchanged; company funds $0.00. Later runs the same day: already
+  swept, no second payout.
+- Connect endpoint `we_1Unlyy2W0PwCkcw522Jm4LbJ` (test, Events on connected accounts) created,
+  its secret in QA `STRIPE_CONNECT_WEBHOOK_SECRET`; payout events added to the platform endpoint.
+  Test payout on Treasure Valley Live's account (`po_1UnmJ7F9tYQDuXZbp0ckdVep`, $1.00, manual):
+  `payout.created`/`payout.paid` verified with the Connect secret and recorded in
+  `ConnectedAccountPayout` (organization mapped, status paid, no transfer list because Stripe lists
+  items for automatic payouts only).
+- Transfer-to-payout linkage checked against Stripe data: on test account `acct_1TwWne2W0PWTQN6V`
+  the automatic payout `po_1UB2OU2W0PWTQN6Vt61O9CyI` lists a payment `py_...` whose
+  `source_transfer` is `tr_3UAweG2W0PwCkcw50HPAGvxx`, which is what the code reads.
+- Organizer Payouts page (Treasure Valley Live): each paid event now also says "Transferred to your
+  Stripe account. Stripe pays it to your bank on its schedule." Its first automatic Stripe payout
+  (daily, 2-day delay) had not happened yet; the hourly job reads it when it does.
+- Admin > Finance reconciliation shows the Money position card (USD) with the same figures.
