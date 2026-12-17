@@ -65,7 +65,9 @@ have paid it twice. The gate now matches either case and is allocation-aware.
 
 ### Defect found on QA and fixed
 
-A refused Stripe transfer was retried under the same idempotency key. Stripe stores the refusal
+A refused Stripe transfer was retried under the same idempotency key (and, after review, a
+replay now reuses exactly the key of an attempt that may have sent money; two such keys, or one
+older than 23 hours, block for a person). Stripe stores the refusal
 for that key and replays it for 24 hours, so every automatic retry within a day failed with the
 original error even after the cause was fixed. Now a FAILED attempt (a definite refusal, nothing
 moved) makes the next attempt use `<key>_retry<n>`; an attempt that may have sent money keeps
@@ -220,6 +222,16 @@ Super Admin then put it on hold (BLOCKED), released the hold (ELIGIBLE) and used
 person, recent MFA, transferred $15.00 and confirmed at 11:23:04 (`tr_1Uncm42W0PwCkcw5EPxSKQKx`).
 Audit: SETTLEMENT_BLOCKED, SETTLEMENT_ELIGIBLE, SETTLEMENT_APPROVED, SETTLEMENT_TRANSFERRED, each
 with the admin as actor.
+
+After the review fixes (QA on `fa99bd4f`, 13:05-13:10 UTC):
+
+- Event I `cmxrkc9np002msz79tnxtyzys` (dispute `du_1UneEb2W0PwCkcw5693PCcgr`): while the
+  dispute was open, Release hold and Pay now were both refused (409, "disputed and the dispute
+  is still open"). After it was won the job paid it (`tr_1UneRY2W0PwCkcw5jXmTmjQ7`).
+- Event H `cmxrkaxez000zsz79w6xkpcvm` (7-day hold): Super Admin hold, release hold (now recent
+  MFA + active Super Admin), Pay now: `tr_1UneRZ2W0PwCkcw5VJJTxG9o`, confirmed.
+- Route changes (refunds before the hold, unconfirmed transfers, lost disputes, paid only when
+  settled) are covered by integration tests only; Route is not enabled on the test account.
 
 Screens checked: admin settlement page for an automatic settlement (failed with next try, hold
 0 days from the event override, Pay now and Block, no manual "Pay organizer" button); admin
