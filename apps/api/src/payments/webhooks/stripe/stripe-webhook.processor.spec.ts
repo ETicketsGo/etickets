@@ -557,3 +557,122 @@ describe('StripeWebhookProcessor charge.refunded is atomic and counted once (AR-
     expect(db.state.settlement.refundsMinor).toBe(4000);
   });
 });
+
+/*
+  Events from a connected account (Connect endpoint, `account` set) happened inside an
+  organizer's own Stripe account. Only its bank payouts and account status are read from them:
+  a checkout.session.completed or payment_intent.succeeded there, even one carrying a real
+  bookingId, must not confirm, refund or settle anything of ours.
+*/
+describe('StripeWebhookProcessor - events from connected accounts', () => {
+  function withPayouts(eventType: string, payload: Record<string, unknown>, automatic: boolean) {
+    const base = makeProcessor({ record: record({ eventType, payload }) });
+    const settlements = { ...base.settlements, automaticPayoutsEnabled: automatic };
+    const platformPayouts = { onPlatformPayoutEvent: jest.fn().mockResolvedValue('processed') };
+    const connectedPayouts = { onConnectedPayoutEvent: jest.fn().mockResolvedValue('processed') };
+    const processor = new StripeWebhookProcessor(
+      base.prisma as never,
+      base.payments as never,
+      base.connect as never,
+      settlements as never,
+      base.disputes as never,
+      base.audit as never,
+      undefined,
+      platformPayouts as never,
+      connectedPayouts as never,
+    );
+    return { ...base, processor, platformPayouts, connectedPayouts };
+  }
+
+  const touchedNothing = (h: ReturnType<typeof withPayouts>) => {
+    expect(h.payments.processVerifiedEvent).not.toHaveBeenCalled();
+    expect(h.prisma.payment.update).not.toHaveBeenCalled();
+    expect(h.prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(h.prisma.$transaction).not.toHaveBeenCalled();
+    expect(h.settlements.recordRefund).not.toHaveBeenCalled();
+    expect(h.disputes.syncFromWebhook).not.toHaveBeenCalled();
+    expect(h.updates.at(-1)).toMatchObject({ processingStatus: 'IGNORED' });
+  };
+
+  it.each([
+    [
+      'checkout.session.completed',
+      {
+        metadata: { bookingId: 'b1' },
+        amount_total: 5000,
+        payment_intent: 'pi_1',
+        payment_status: 'paid',
+      },
+    ],
+    [
+      'checkout.session.async_payment_succeeded',
+      {
+        metadata: { bookingId: 'b1' },
+        amount_total: 5000,
+        payment_intent: 'pi_1',
+        payment_status: 'paid',
+      },
+    ],
+    ['payment_intent.succeeded', { id: 'pi_1', amount: 5000, metadata: { bookingId: 'b1' } }],
+    ['payment_intent.payment_failed', { id: 'pi_1', metadata: { bookingId: 'b1' } }],
+    ['charge.refunded', { id: 'ch_1', payment_intent: 'pi_1', amount_refunded: 5000 }],
+    [
+      'charge.dispute.created',
+      { id: 'dp_1', charge: 'ch_1', payment_intent: 'pi_1', amount: 5000 },
+    ],
+    ['transfer.reversed', { id: 'tr_1', amount_reversed: 100 }],
+  ])('a Connect %s with a real bookingId changes nothing', async (eventType, object) => {
+    const h = withPayouts(eventType, { account: 'acct_org', object }, true);
+    await h.processor.process('w1');
+    touchedNothing(h);
+  });
+
+  it('the same checkout.session.completed from the platform account still confirms', async () => {
+    const h = withPayouts(
+      'checkout.session.completed',
+      {
+        object: {
+          metadata: { bookingId: 'b1' },
+          amount_total: 5000,
+          payment_intent: 'pi_1',
+          payment_status: 'paid',
+        },
+      },
+      true,
+    );
+    await h.processor.process('w1');
+    expect(h.payments.processVerifiedEvent).toHaveBeenCalled();
+  });
+
+  it('a connected account.updated still syncs onboarding status', async () => {
+    const h = withPayouts(
+      'account.updated',
+      { account: 'acct_org', object: { id: 'acct_org' } },
+      false,
+    );
+    await h.processor.process('w1');
+    expect(h.connect.syncByProviderAccountId).toHaveBeenCalled();
+  });
+
+  it('a connected payout is not recorded or looked up while automatic payouts are off', async () => {
+    const h = withPayouts('payout.paid', { account: 'acct_org', object: { id: 'po_1' } }, false);
+    await h.processor.process('w1');
+    expect(h.connectedPayouts.onConnectedPayoutEvent).not.toHaveBeenCalled();
+    expect(h.updates.at(-1)).toMatchObject({ processingStatus: 'IGNORED' });
+  });
+
+  it('a connected payout is recorded when automatic payouts are on', async () => {
+    const h = withPayouts('payout.paid', { account: 'acct_org', object: { id: 'po_1' } }, true);
+    await h.processor.process('w1');
+    expect(h.connectedPayouts.onConnectedPayoutEvent).toHaveBeenCalledWith('acct_org', {
+      id: 'po_1',
+    });
+  });
+
+  it('a platform payout (no account) goes to the earnings sweep', async () => {
+    const h = withPayouts('payout.paid', { object: { id: 'po_p' } }, false);
+    await h.processor.process('w1');
+    expect(h.platformPayouts.onPlatformPayoutEvent).toHaveBeenCalledWith({ id: 'po_p' });
+    expect(h.connectedPayouts.onConnectedPayoutEvent).not.toHaveBeenCalled();
+  });
+});

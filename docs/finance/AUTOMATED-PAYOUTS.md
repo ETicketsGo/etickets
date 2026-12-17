@@ -179,12 +179,16 @@ Every unit of organizer revenue belongs to exactly one settlement path, and is p
 
 ## 5. Flags
 
-| Variable                    | Service     | QA                                            | PROD           |
-| --------------------------- | ----------- | --------------------------------------------- | -------------- |
-| `PAYOUT_EXECUTION_ENABLED`  | api, worker | true                                          | unset (off)    |
-| `AUTOMATIC_PAYOUTS_ENABLED` | api, worker | true                                          | unset (off)    |
-| `AUTOMATIC_PAYOUT_EVERY_MS` | worker      | 120000                                        | unset (15 min) |
-| `RAZORPAY_ROUTE_ENABLED`    | api, worker | unset (Route not enabled on the test account) | unset          |
+| Variable                                                                    | Service     | QA                                            | PROD                                            |
+| --------------------------------------------------------------------------- | ----------- | --------------------------------------------- | ----------------------------------------------- |
+| `PAYOUT_EXECUTION_ENABLED`                                                  | api, worker | true                                          | unset (off)                                     |
+| `AUTOMATIC_PAYOUTS_ENABLED`                                                 | api, worker | true                                          | unset (off)                                     |
+| `AUTOMATIC_PAYOUT_EVERY_MS`                                                 | worker      | 120000                                        | unset (15 min)                                  |
+| `RAZORPAY_ROUTE_ENABLED`                                                    | api, worker | unset (Route not enabled on the test account) | unset                                           |
+| `PLATFORM_EARNINGS_SWEEP_ENABLED`                                           | api, worker | true                                          | unset (off)                                     |
+| `PLATFORM_EARNINGS_SWEEP_EVERY_MS`                                          | worker      | 600000                                        | unset (1 hour)                                  |
+| `PLATFORM_SWEEP_RESERVE_BPS` / `_RESERVE_FIXED_MINOR` / `_MIN_PAYOUT_MINOR` | api, worker | defaults                                      | defaults (500 / 0 / 100)                        |
+| `STRIPE_CONNECT_WEBHOOK_SECRET`                                             | api         | QA Connect test endpoint secret               | unset until the owner adds the Connect endpoint |
 
 With the flags on, a verified approved organizer is opted in automatically (Super Admin can turn
 one off and it stays off), and only settlements created after the opt-in are automatic.
@@ -250,16 +254,113 @@ and `submitRazorpayLinkedAccount`.
 
 ## 8. Provider requirements and owner steps
 
-Stripe Connect (USA):
+### 8.1 What Stripe documents (read 2026-12-17)
 
-1. Stripe Dashboard > Settings > Payouts: set the platform payout schedule to manual, or add a
-   delay longer than the hold. With daily automatic payouts the platform balance is swept to the
-   bank and transfers fail for lack of funds (they retry 3 times, then alert).
-2. Each organizer finishes Stripe onboarding (Express account, `transfers` capability active).
-3. Turn on `PAYOUT_EXECUTION_ENABLED` and `AUTOMATIC_PAYOUTS_ENABLED` on PROD api and worker
-   (owner decision; the standing release gate still applies).
-4. Super Admin > Payouts > organization > Automatic payouts > Stripe: On.
-5. Webhook endpoint must include `transfer.created`, `transfer.updated`, `transfer.reversed`.
+| Question                                                                                               | Stripe's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Source                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Payout schedule options                                                                                | `manual` (nothing leaves the balance unless asked), `daily` (paid out `delay_days` after the charge), `weekly` (chosen weekdays), `monthly` (chosen days 1-31). Schedule only controls when payouts are sent, not when pending funds become available.                                                                                                                                                                                                                                                                                                     | [Payouts](https://docs.stripe.com/payouts), [Manage payout schedule](https://docs.stripe.com/connect/manage-payout-schedule)                                    |
+| Creating a payout                                                                                      | `POST /v1/payouts` from the available balance; "Your Stripe balance must cover the payout amount", otherwise an Insufficient Funds error. With several balance source types the payout must name `source_type`. Manual payouts typically arrive in 1-4 business days (US same-day possible before 5 pm ET, up to 10 a day).                                                                                                                                                                                                                                | [Create a payout](https://docs.stripe.com/api/payouts/create), [Payouts](https://docs.stripe.com/payouts)                                                       |
+| Why the schedule matters for us                                                                        | "Automatic payouts can interfere with transfers that don't have a defined `source_transaction`." A transfer that exceeds the available balance fails and "Stripe doesn't automatically retry failed transfer requests".                                                                                                                                                                                                                                                                                                                                    | [Separate charges and transfers](https://docs.stripe.com/connect/separate-charges-and-transfers)                                                                |
+| `source_transaction`                                                                                   | Ties a transfer to one charge: the request succeeds even before the charge settles, the money becomes available to the organizer when the charge's funds do; amount must not exceed the charge, currency must match. We transfer one total per event (many charges), so we do not use it and need the money in the available balance.                                                                                                                                                                                                                      | same page, "Transfer availability"                                                                                                                              |
+| How long money may stay in the platform balance before transfer                                        | No separate limit is documented for separate charges and transfers. Stripe asks platforms to hold funds only "when there's a clear purpose and a commitment to transfer them ... when an event occurs or a precondition is satisfied" (our case: the event plus the hold). For compliance Stripe "can hold funds in reserve" for a period by business country: United States 2 years, Thailand 10 days, all other countries 90 days; the same periods bound manual payouts on connected accounts. Our longest hold is the event date plus at most 30 days. | [Connect account balances, Hold funds](https://docs.stripe.com/connect/account-balances), [Manual payouts](https://docs.stripe.com/connect/manual-payouts)      |
+| Cross-border                                                                                           | Separate charges and transfers are supported in the listed regions (US yes, India no). Cross-border transfers only between the US, Canada, UK, EEA and Switzerland; otherwise platform and connected account must be in the same region. A US platform paying US organizers is fine.                                                                                                                                                                                                                                                                       | [Separate charges and transfers](https://docs.stripe.com/connect/separate-charges-and-transfers)                                                                |
+| Connect fees (platform pays; QA's Express account shows `controller.fees.payer = application_express`) | $2 per monthly active account (an account that received a payout to its bank that month); 0.25% + 25c per payout to an organizer's bank; Instant Payouts 1%; cross-border payouts from 0.25%; 1099 e-file $2.99 (IRS) + $1.49 (state). Payouts from the platform's own balance to our bank carry no Connect fee.                                                                                                                                                                                                                                           | [Connect pricing](https://stripe.com/connect/pricing)                                                                                                           |
+| Minimum amounts                                                                                        | Payouts: "typically one base unit of the local currency"; US table: 0.01 USD. Below the minimum the money stays in the balance. No separate minimum for transfers is stated on the pages above.                                                                                                                                                                                                                                                                                                                                                            | [Payouts](https://docs.stripe.com/payouts)                                                                                                                      |
+| Connected-account bank payouts                                                                         | Each connected account pays out on its own schedule (Express default: daily, 2-day delay in the US). The events `payout.paid` / `payout.failed` for a connected account reach only a **Connect** webhook endpoint (`event.account` set), which has its own signing secret. A payout's balance transactions can be listed by `payout` for automatic payouts only.                                                                                                                                                                                           | [Manage payout schedule](https://docs.stripe.com/connect/manage-payout-schedule), [Balance transactions](https://docs.stripe.com/api/balance_transactions/list) |
+
+Checked on the QA test account (2026-12-17): a manual `POST /v1/payouts` works even with a daily
+schedule (`po_1Unlhz2W0PwCkcw5y98LRfUF`, paid at once in test mode). So Stripe does not stop us
+creating payouts; it is the automatic schedule that would sweep organizer money, which is why
+the sweep refuses to run unless the schedule is manual.
+
+### 8.2 Recommended setting
+
+- **Platform account payout schedule: Manual.** Not a delay: any automatic schedule (daily with a
+  delay, weekly, monthly) pays out the WHOLE available balance, including organizer money held
+  for events weeks away, and the next organizer transfer then fails with `balance_insufficient`.
+- **ETicketsGo receives its own earnings automatically** through the platform earnings sweep
+  (8.3), once a day, never touching organizer money.
+- **Connected accounts (organizers): keep Stripe's default automatic daily schedule.** After our
+  transfer, Stripe pays the organizer's bank by itself; we only track it (8.4).
+- Sweep settings: `PLATFORM_SWEEP_RESERVE_BPS=500` (5% of the last 90 days of Stripe sales, net
+  of refunds), `PLATFORM_SWEEP_RESERVE_FIXED_MINOR=0`, `PLATFORM_SWEEP_MIN_PAYOUT_MINOR=100`
+  ($1.00). Raise the reserve if disputes grow.
+
+### 8.3 Platform earnings sweep (built, flag `PLATFORM_EARNINGS_SWEEP_ENABLED`, default off)
+
+Worker job `platform-earnings-sweep` (every `PLATFORM_EARNINGS_SWEEP_EVERY_MS`, default 1 hour)
+pays out at most once per currency per UTC day:
+
+    company funds = Stripe AVAILABLE balance (pending never counted)
+                  - organizer money still in it:
+                      AUTOMATIC settlements held (PENDING/HELD/BLOCKED) and due (not yet transferred),
+                      MANUAL settlements not covered by a PAID manual payout,
+                      captured Stripe payments not yet in a settlement,
+                      Stripe payments started but not yet recorded as succeeded
+                        (PROCESSING / AUTHORIZED with a PaymentIntent; counted in full)
+                  - buyer refunds requested/approved/processing
+                  - reserve (fixed + bps x last 90 days of sales)
+    never below zero; paid only when >= the minimum.
+
+- Code: `apps/api/src/payments/treasury/` (`platform-earnings-rules.ts` pure rules,
+  `stripe-money-position.service.ts` liabilities, `platform-earnings-sweep.service.ts` the job,
+  `stripe-treasury.client.ts` the only Stripe calls: balance, balance settings, payouts).
+- Every term is an over-estimate of what is owed (a legacy manual payout without allocations does
+  not count as paying; organizer money still pending in Stripe is subtracted in full), so an
+  error can only leave too much in Stripe. One consequence: when PROD switches from daily to
+  manual, the manual-path money already swept to the bank is still counted as owed until those
+  manual payouts are marked paid, so the sweep pays less (never more) until then.
+- Refuses and alerts (`PLATFORM_PAYOUT_ATTENTION`) when the schedule is not manual.
+- Refuses and alerts while any Stripe `WebhookEvent` is FAILED or DEAD_LETTER, or RECEIVED /
+  PROCESSING for longer than `PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES` (default 30): a charge whose
+  webhook was not handled is in the balance but in no liability, so it would read as company money.
+- One `PlatformPayout` row per provider + currency + day (unique), written before Stripe is called;
+  its key is Stripe's idempotency key. A lost answer is looked up by `metadata.etg_sweep_key`,
+  never re-sent. Confirmed by `payout.paid` / `payout.failed` on the platform endpoint and by a
+  read on the next run; a failure alerts.
+- Tests: `platform-earnings-rules.spec.ts` (incl. a 5,000-case property test that what stays in
+  Stripe always covers organizers + refunds + reserve), `platform-earnings-sweep.integration-postgres.spec.ts`.
+
+### 8.4 Organizer bank step (transfer is not bank)
+
+A transfer (`tr_`) puts money in the organizer's Stripe account. Settlement PAID keeps its #828
+meaning (transfer confirmed). Separately, `ConnectedAccountPayout` records each connected-account
+payout from Connect webhooks `payout.*` (event.account set) and, for missed webhooks, from a read
+in the same hourly job (only while automatic payouts are on). For automatic payouts it reads which
+transfers the payout carried. The organizer Payouts page shows per event: "Transferred to your
+Stripe account", "On the way to your bank, expected <date>", "Paid to your bank on <date>", or the
+failure reason. Admin > Finance reconciliation > Money position shows the totals.
+
+Events from a connected account (`account` set, Connect endpoint) are acted on only for
+`payout.*` and `account.updated`; every other type (a checkout or payment_intent event, say) is
+recorded IGNORED and never confirms, refunds or settles anything. A Connect-signed event without
+an account is refused. Connected `payout.*` events are recorded only while automatic payouts are
+on, so with the flags off PROD behaves as before.
+
+### 8.5 Owner steps (Stripe live dashboard)
+
+1. Settings > Payouts (platform account): schedule **Manual**. Do this before turning on
+   `PAYOUT_EXECUTION_ENABLED` / `AUTOMATIC_PAYOUTS_ENABLED`.
+2. Developers > Webhooks > platform endpoint `https://api.eticketsgo.com/api/payments/webhooks/stripe`:
+   events `transfer.created`, `transfer.updated`, `transfer.reversed`, `transfer.failed`,
+   `payout.paid`, `payout.failed`, `payout.canceled`, `payout.updated`.
+3. Developers > Webhooks > Add endpoint, "Events on Connected accounts", same URL, events
+   `payout.created`, `payout.updated`, `payout.paid`, `payout.failed`, `payout.canceled`,
+   `account.updated`; put its signing secret in PROD api `STRIPE_CONNECT_WEBHOOK_SECRET`.
+4. Each organizer finishes Stripe onboarding (Express account, `transfers` capability active).
+5. Release this code, set `PLATFORM_EARNINGS_SWEEP_ENABLED=true` on PROD api + worker (reserve
+   defaults apply), then the payout flags and per-org opt-in as before (owner decision; the
+   standing release gate still applies).
+
+### 8.6 Razorpay (India): same principle, no code
+
+Razorpay settles the platform's captured payments to the platform bank automatically (its own
+settlement cycle). With Route, each organizer's share is transferred from the payment with
+`on_hold: true` at capture, so it is no longer part of the platform's settlement; only the
+platform's own share (fees) settles to the company bank. Organizer money is released by us after
+the hold (`PATCH on_hold:false`). So ETicketsGo already receives only its own earnings
+automatically; no sweep is needed. Until Route is live, India organizer money is in the platform
+settlement and is paid manually, as today.
 
 Razorpay Route (India) - owner steps:
 
@@ -311,7 +412,11 @@ What Razorpay's documentation says (checked 2026-12-17; the account's pricing pl
   Razorpay then pays into it. The checklist and Payouts page say so.
 - Razorpay disputes on Route payments: the dispute deduction is not reversed from the held
   transfer automatically; the release refuses (held total no longer equals payable) and alerts.
-- Unified finance does not show AUTOMATIC events as a separate class yet.
+- Unified finance does not show AUTOMATIC events as a separate class yet (the admin Money
+  position does, for Stripe).
+- Organizer bank step: a MANUAL connected-account payout's transfers cannot be listed (Stripe
+  lists balance transactions by payout for automatic payouts only), so such a payout is recorded
+  but the event keeps showing "Transferred to your Stripe account".
 
 ## 10. QA evidence (Stripe TEST, 2026-12-17)
 
@@ -352,3 +457,36 @@ organization page Automatic payouts toggle; organizer Payouts page "Automatic pa
 (Paid / Retrying / Event cancelled / Disputed, and the amount taken back after refunds).
 
 Razorpay Route: not verified live. Route endpoints answer "URL not found" on the test account.
+
+### Platform earnings sweep and bank step (QA, Stripe TEST, 2026-12-17, PR #831)
+
+QA api/worker on `1453b900`, admin-web/organizer-web on `d2b57363`; `PLATFORM_EARNINGS_SWEEP_ENABLED=true`,
+`PLATFORM_EARNINGS_SWEEP_EVERY_MS=600000`, reserve defaults (5%, min $1.00).
+
+- Schedule guard: with the QA test platform schedule still `daily`, the 21:30 UTC run paid nothing
+  and raised `PLATFORM_PAYOUT_ATTENTION` (OPS-J6YQX4). The QA test platform schedule was then set
+  to `manual` (`POST /v1/balance_settings`) and the test balance topped up with a $700 charge that
+  belongs to no booking (`ch_3UnmFy2W0PwCkcw50ESr4Dx5`), i.e. company money.
+- Before the run (21:30:39): available $861.36; organizer liabilities $573.00 (manual unpaid
+  $249.00, payments not yet in a settlement $324.00); open buyer refunds $22.00; reserve $47.84
+  (5% of $956.75); company funds $218.52.
+- 21:40:00 run: `PlatformPayout` `cmxs31r130081h2vel6tbah5c`, $218.52, key
+  `etg_platform_sweep_stripe_usd_2026-12-17`, Stripe `po_1UnmP72W0PwCkcw5P98k2JHa`; confirmed
+  PAID by webhook `evt_1UnmP72W0PwCkcw5V2G7GJxV` (payout.paid) 2 s later; audit
+  PLATFORM_PAYOUT_CREATED / PLATFORM_PAYOUT_PAID.
+- After: available $642.84 = organizer liabilities $573.00 + refunds $22.00 + reserve $47.84
+  exactly; organizer liabilities unchanged; company funds $0.00. Later runs the same day: already
+  swept, no second payout.
+- Connect endpoint `we_1Unlyy2W0PwCkcw522Jm4LbJ` (test, Events on connected accounts) created,
+  its secret in QA `STRIPE_CONNECT_WEBHOOK_SECRET`; payout events added to the platform endpoint.
+  Test payout on Treasure Valley Live's account (`po_1UnmJ7F9tYQDuXZbp0ckdVep`, $1.00, manual):
+  `payout.created`/`payout.paid` verified with the Connect secret and recorded in
+  `ConnectedAccountPayout` (organization mapped, status paid, no transfer list because Stripe lists
+  items for automatic payouts only).
+- Transfer-to-payout linkage checked against Stripe data: on test account `acct_1TwWne2W0PWTQN6V`
+  the automatic payout `po_1UB2OU2W0PWTQN6Vt61O9CyI` lists a payment `py_...` whose
+  `source_transfer` is `tr_3UAweG2W0PwCkcw50HPAGvxx`, which is what the code reads.
+- Organizer Payouts page (Treasure Valley Live): each paid event now also says "Transferred to your
+  Stripe account. Stripe pays it to your bank on its schedule." Its first automatic Stripe payout
+  (daily, 2-day delay) had not happened yet; the hourly job reads it when it does.
+- Admin > Finance reconciliation shows the Money position card (USD) with the same figures.

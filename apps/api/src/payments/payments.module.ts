@@ -46,6 +46,11 @@ import { RouteTransferService } from './settlement/route-transfer.service';
 import { AutomaticPayoutService } from './settlement/automatic-payout.service';
 import { OrganizerPayoutsService } from './settlement/organizer-payouts.service';
 import { OrganizerPayoutsController } from './settlement/organizer-payouts.controller';
+import { StripeTreasuryClient } from './treasury/stripe-treasury.client';
+import { StripeMoneyPositionService } from './treasury/stripe-money-position.service';
+import { PlatformEarningsSweepService } from './treasury/platform-earnings-sweep.service';
+import { ConnectedPayoutsService } from './treasury/connected-payouts.service';
+import { MoneyPositionController } from './treasury/money-position.controller';
 import { PayoutSettingsService } from '../payouts/payout-settings.service';
 import { DisputeService } from './dispute/dispute.service';
 import { DisputeController } from './dispute/dispute.controller';
@@ -83,6 +88,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     MerchantOnboardingController,
     PromotionController,
     FinanceReconciliationController,
+    MoneyPositionController,
     PaymentOutageController,
     OrganizerConnectController,
     StripeWebhookController,
@@ -148,6 +154,11 @@ import { CommerceModule } from '../commerce/commerce.module';
     RouteTransferService,
     AutomaticPayoutService,
     OrganizerPayoutsService,
+    // Platform earnings sweep + organizer bank payouts (Stripe).
+    StripeTreasuryClient,
+    StripeMoneyPositionService,
+    PlatformEarningsSweepService,
+    ConnectedPayoutsService,
     // The holding period terms, read by the release job (stateless; also provided by PayoutsModule).
     PayoutSettingsService,
     // Dispute (chargeback) synchronisation.
@@ -191,6 +202,9 @@ import { CommerceModule } from '../commerce/commerce.module';
     // Exported so the worker runs the automatic payout job.
     AutomaticPayoutService,
     RouteTransferService,
+    // Exported so the worker runs the earnings sweep and the bank-payout reconciliation.
+    PlatformEarningsSweepService,
+    ConnectedPayoutsService,
     // Exported so the worker's sweep also drains Razorpay webhooks.
     RazorpayWebhookProcessor,
   ],

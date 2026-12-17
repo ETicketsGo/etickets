@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Role } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -10,6 +10,8 @@ import {
   type OrganizerPayoutState,
   type PayoutSetupStatus,
 } from './automatic-payout-rules';
+import { ConnectedPayoutsService } from '../treasury/connected-payouts.service';
+import type { BankPayoutState } from '../treasury/platform-earnings-rules';
 
 const VIEW_ROLES = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 
@@ -59,6 +61,12 @@ export interface OrganizerSettlementRow {
   carriedPaidMinor: number;
   paidAt: string | null;
   nextTryAt: string | null;
+  /**
+   * The bank step, separate from the transfer: a PAID settlement is in the organizer's Stripe
+   * account; this says whether Stripe has paid it on to their bank (and when), or that it failed.
+   * Stripe only; null for Razorpay.
+   */
+  bank: BankPayoutState | null;
 }
 
 /**
@@ -71,6 +79,8 @@ export class OrganizerPayoutsService {
     private readonly prisma: PrismaService,
     private readonly access: OrgAccessService,
     private readonly config: ConfigService,
+    // Optional so a hand-built instance in a unit test needs no Stripe reader.
+    @Optional() private readonly bankPayouts?: ConnectedPayoutsService,
   ) {}
 
   private get available(): boolean {
@@ -134,9 +144,15 @@ export class OrganizerPayoutsService {
         nextAutoAttemptAt: true,
         blockedReason: true,
         releasedAt: true,
+        provider: true,
+        providerTransferId: true,
+        connectedAccountId: true,
         event: { select: { title: true, status: true, cancelledAt: true } },
       },
     });
+    const bank = this.bankPayouts
+      ? await this.bankPayouts.bankStates(rows.filter((r) => r.provider === 'stripe'))
+      : new Map<string, BankPayoutState>();
     return rows.map((s) => {
       const state = organizerPayoutState({
         payoutMode: s.payoutMode,
@@ -161,6 +177,7 @@ export class OrganizerPayoutsService {
         carriedPaidMinor: s.carryPaidAt ? s.owedBelowMinimumMinor : 0,
         paidAt: state === 'PAID' ? (s.transferConfirmedAt?.toISOString() ?? null) : null,
         nextTryAt: s.nextAutoAttemptAt?.toISOString() ?? null,
+        bank: s.provider === 'stripe' ? (bank.get(s.id) ?? { state: 'NOT_TRANSFERRED' }) : null,
       };
     });
   }

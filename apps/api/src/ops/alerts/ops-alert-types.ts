@@ -72,7 +72,13 @@ export type OpsAlertKind =
    * (requested, being processed, or failed). The owner rule is that a buyer gets 100% back in
    * every cancellation, whatever the organizer does: an admin approves or retries them.
    */
-  | 'CANCELLATION_REFUND_STALE';
+  | 'CANCELLATION_REFUND_STALE'
+  /**
+   * The platform earnings sweep could not pay ETicketsGo's own Stripe funds to the company bank
+   * (Stripe refused, the bank returned it, or the platform payout schedule is not manual).
+   * Organizer money is never part of that payout.
+   */
+  | 'PLATFORM_PAYOUT_ATTENTION';
 
 /** A fact printed in the alert. Ids, amounts, codes and statuses only - never a person. */
 export type OpsAlertFact = string | number | boolean | null | undefined;

@@ -116,6 +116,8 @@ const THROTTLE_MS: Record<OpsAlertKind, number> = {
   CANCELLATION_COST_PENDING: PER_ENTITY_THROTTLE_MS,
   // One fixed key, checked every sweep: one email a day while any cancellation refund waits.
   CANCELLATION_REFUND_STALE: PER_DAY_THROTTLE_MS,
+  // Keyed by payout (one email per failed payout) or by day for a wrong schedule.
+  PLATFORM_PAYOUT_ATTENTION: PER_ENTITY_THROTTLE_MS,
 };
 
 /**

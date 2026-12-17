@@ -23,8 +23,9 @@ jest.mock('stripe', () =>
   })),
 );
 
-function makeProvider(): StripePaymentProvider {
+function makeProvider(extra: Record<string, string> = {}): StripePaymentProvider {
   const values: Record<string, string> = {
+    ...extra,
     STRIPE_SECRET_KEY: 'sk_test_123',
     STRIPE_WEBHOOK_SECRET: 'whsec_test',
     STRIPE_SUCCESS_URL: 'http://localhost:3000/ok?session_id={CHECKOUT_SESSION_ID}',
@@ -47,6 +48,56 @@ beforeEach(() => {
 });
 
 describe('StripePaymentProvider', () => {
+  describe('Connect endpoint signature', () => {
+    const signedOnlyBy = (secret: string, event: Record<string, unknown>) =>
+      mockConstructEvent.mockImplementation((_b: string, _s: string, key: string) => {
+        if (key !== secret)
+          throw Object.assign(new Error('bad sig'), { type: 'StripeSignatureVerificationError' });
+        return event;
+      });
+
+    it('accepts a connected-account event signed with the Connect secret, account kept', () => {
+      signedOnlyBy('whsec_connect', {
+        id: 'evt_c',
+        type: 'payout.paid',
+        created: 1,
+        account: 'acct_1',
+        data: { object: { id: 'po_1' } },
+      });
+      const env = makeProvider({ STRIPE_CONNECT_WEBHOOK_SECRET: 'whsec_connect' })
+        .verifySignedEnvelope!({ rawBody: '{}', signature: 'sig' });
+      expect(env).toMatchObject({ type: 'payout.paid', account: 'acct_1' });
+    });
+
+    it('refuses a Connect-signed event that names no account (it would read as the platform own)', () => {
+      signedOnlyBy('whsec_connect', {
+        id: 'evt_c',
+        type: 'checkout.session.completed',
+        created: 1,
+        data: { object: { id: 'cs_1', metadata: { bookingId: 'b1' } } },
+      });
+      expect(() =>
+        makeProvider({ STRIPE_CONNECT_WEBHOOK_SECRET: 'whsec_connect' }).verifySignedEnvelope!({
+          rawBody: '{}',
+          signature: 'sig',
+        }),
+      ).toThrow();
+    });
+
+    it('without a Connect secret, only the platform secret verifies', () => {
+      signedOnlyBy('whsec_connect', {
+        id: 'e',
+        type: 'payout.paid',
+        created: 1,
+        account: 'a',
+        data: { object: {} },
+      });
+      expect(() =>
+        makeProvider().verifySignedEnvelope!({ rawBody: '{}', signature: 'sig' }),
+      ).toThrow();
+    });
+  });
+
   describe('webhook payload style', () => {
     /*
       Stripe destinations can be created with a "thin" payload style, which carries ids
