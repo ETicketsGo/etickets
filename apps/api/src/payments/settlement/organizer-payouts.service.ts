@@ -120,6 +120,7 @@ export class OrganizerPayoutsService {
         transferredMinor: true,
         transferConfirmedAt: true,
         nextAutoAttemptAt: true,
+        blockedReason: true,
         releasedAt: true,
         event: { select: { title: true, status: true, cancelledAt: true } },
       },
@@ -131,6 +132,7 @@ export class OrganizerPayoutsService {
         transferConfirmedAt: s.transferConfirmedAt,
         nextAutoAttemptAt: s.nextAutoAttemptAt,
         eventCancelled: !!s.event?.cancelledAt || s.event?.status === 'CANCELLED',
+        blockedReason: s.blockedReason,
       });
       return {
         settlementId: s.id,

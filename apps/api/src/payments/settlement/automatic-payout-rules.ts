@@ -110,6 +110,7 @@ export type OrganizerPayoutState =
   | 'MANUAL'
   | 'HELD'
   | 'ON_HOLD_BY_ADMIN'
+  | 'DISPUTED'
   | 'PAYING'
   | 'PAID'
   | 'RETRYING'
@@ -122,6 +123,7 @@ export function organizerPayoutState(s: {
   transferConfirmedAt: Date | null;
   nextAutoAttemptAt: Date | null;
   eventCancelled: boolean;
+  blockedReason?: string | null;
 }): OrganizerPayoutState {
   if (s.payoutMode !== 'AUTOMATIC') return 'MANUAL';
   if (
@@ -133,7 +135,9 @@ export function organizerPayoutState(s: {
   if (s.eventCancelled && !['TRANSFER_PROCESSING', 'TRANSFERRED'].includes(s.status)) {
     return 'CANCELLED_EVENT';
   }
-  if (s.status === 'BLOCKED') return 'ON_HOLD_BY_ADMIN';
+  if (s.status === 'BLOCKED') {
+    return s.blockedReason === DISPUTE_BLOCK_REASON ? 'DISPUTED' : 'ON_HOLD_BY_ADMIN';
+  }
   if (s.status === 'FAILED') return s.nextAutoAttemptAt ? 'RETRYING' : 'NEEDS_ATTENTION';
   if (['APPROVED', 'TRANSFER_PROCESSING', 'TRANSFERRED'].includes(s.status)) return 'PAYING';
   return 'HELD';

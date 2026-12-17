@@ -8703,6 +8703,7 @@ export interface OrganizerAutomaticPayout {
     | 'MANUAL'
     | 'HELD'
     | 'ON_HOLD_BY_ADMIN'
+    | 'DISPUTED'
     | 'PAYING'
     | 'PAID'
     | 'RETRYING'

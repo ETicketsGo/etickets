@@ -107,6 +107,9 @@ describe('organizerPayoutState', () => {
     expect(organizerPayoutState({ ...s, payoutMode: 'MANUAL' })).toBe('MANUAL');
     expect(organizerPayoutState(s)).toBe('HELD');
     expect(organizerPayoutState({ ...s, status: 'BLOCKED' })).toBe('ON_HOLD_BY_ADMIN');
+    expect(
+      organizerPayoutState({ ...s, status: 'BLOCKED', blockedReason: 'Open payment dispute' }),
+    ).toBe('DISPUTED');
     expect(organizerPayoutState({ ...s, status: 'FAILED', nextAutoAttemptAt: new Date() })).toBe(
       'RETRYING',
     );

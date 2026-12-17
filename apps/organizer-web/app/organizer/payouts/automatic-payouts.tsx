@@ -36,6 +36,11 @@ const STATE: Record<
     tone: 'warning',
     help: 'Our team has put this payout on hold. Contact support if you have questions.',
   },
+  DISPUTED: {
+    label: 'Disputed',
+    tone: 'warning',
+    help: 'A buyer disputed a payment for this event. It is paid automatically once the dispute is resolved.',
+  },
   PAYING: {
     label: 'Being paid',
     tone: 'info',
