@@ -20,6 +20,7 @@ import {
   missingSavedFacts,
   onboardingFromActivation,
   ROUTE_BUSINESS_CATEGORIES,
+  routeBankOutOfDate,
   routeSetupFromAccount,
   storedRequirements,
   type BankFacts,
@@ -56,6 +57,7 @@ export interface LinkedAccountAdapter {
     body: Record<string, unknown>,
   ): Promise<RouteProductAnswer>;
   getRouteProduct(accountId: string, productId: string): Promise<RouteProductAnswer>;
+  getLinkedAccountReference?(accountId: string): Promise<string | null>;
   getConnectedAccount?(accountId: string): Promise<{
     detailsSubmitted: boolean;
     chargesEnabled: boolean;
@@ -273,7 +275,8 @@ export class RazorpayLinkedAccountService {
         HttpStatus.CONFLICT,
       );
     }
-    if (existing?.routeActivationStatus === 'activated')
+    // Nothing to send: activated and not paused for a bank change.
+    if (existing?.routeActivationStatus === 'activated' && existing.onboardingStatus === 'ENABLED')
       return this.buildView(organizationId, user);
 
     const full = await this.prisma.organizerPayoutAccount.findUniqueOrThrow({
@@ -317,6 +320,7 @@ export class RazorpayLinkedAccountService {
       },
       update: {},
     });
+    const claimAt = new Date();
     const claimed = await this.prisma.organizerPaymentAccount.updateMany({
       where: {
         id: row.id,
@@ -326,7 +330,7 @@ export class RazorpayLinkedAccountService {
         ],
       },
       data: {
-        routeSubmittingAt: new Date(),
+        routeSubmittingAt: claimAt,
         businessCategory: form.category,
         businessSubcategory: form.subcategory,
       },
@@ -400,7 +404,7 @@ export class RazorpayLinkedAccountService {
         const p = await this.step(row.id, () =>
           adapter.updateRouteProduct(accountId!, productId!, requests.settlements),
         );
-        await this.saveProduct(row.id, p, { bankId: bank.id, bankVersion: bank.version });
+        await this.saveProduct(row.id, p, bank);
         steps.push('settlements');
       }
       await this.prisma.organizerPaymentAccount.update({
@@ -408,8 +412,9 @@ export class RazorpayLinkedAccountService {
         data: { routeLastError: null },
       });
     } finally {
-      await this.prisma.organizerPaymentAccount.update({
-        where: { id: row.id },
+      // Only our own claim: a later submission that took over an expired claim keeps its own.
+      await this.prisma.organizerPaymentAccount.updateMany({
+        where: { id: row.id, routeSubmittingAt: claimAt },
         data: { routeSubmittingAt: null },
       });
       await this.audit
@@ -450,6 +455,19 @@ export class RazorpayLinkedAccountService {
       */
       const existing = existingAccountIn(err);
       if (!existing) throw await this.refusal(rowId, err);
+      /*
+        The email match alone is not proof: an account made by hand, or for another of our
+        organizations, can share it. Adopted only when Razorpay says WE made it for THIS
+        organization (`reference_id`, set from our organization id at creation).
+      */
+      const reference = await adapter.getLinkedAccountReference?.(existing).catch(() => null);
+      if (reference !== String(body.reference_id ?? '')) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'Razorpay already has a payout account with this email that we did not create for your organization. Use a different finance contact email under Legal details, or contact support.',
+          HttpStatus.CONFLICT,
+        );
+      }
       accountId = existing;
     }
     if (!/^acc_[A-Za-z0-9]+$/.test(accountId)) {
@@ -531,7 +549,7 @@ export class RazorpayLinkedAccountService {
     if (
       status === 401 ||
       status === 403 ||
-      /requested url was not found|not enabled|not activated|access is forbidden/i.test(raw)
+      /requested url was not found|access is forbidden/i.test(raw)
     ) {
       return razorpayNotConfigured();
     }
@@ -553,12 +571,33 @@ export class RazorpayLinkedAccountService {
     );
   }
 
+  /**
+   * Store the Route product's state. `sentBank` is the bank account just sent to Razorpay (step 4);
+   * without it the stored one stands, and an activated account is PAUSED (RESTRICTED, so no
+   * automatic release) while Razorpay still holds a bank the organizer has since changed.
+   */
   private async saveProduct(
     rowId: string,
     p: RouteProductAnswer,
-    bank?: { bankId: string; bankVersion: number },
+    sentBank?: BankFacts,
   ): Promise<void> {
-    const mapped = onboardingFromActivation(p.activationStatus);
+    const row = await this.prisma.organizerPaymentAccount.findUniqueOrThrow({
+      where: { id: rowId },
+      select: {
+        organizationId: true,
+        accountSource: true,
+        routeBankAccountId: true,
+        routeBankVersion: true,
+      },
+    });
+    const bankNow = sentBank ?? (await this.bankFacts(row.organizationId));
+    const stored = sentBank
+      ? { ...row, routeBankAccountId: sentBank.id, routeBankVersion: sentBank.version }
+      : row;
+    const paused = p.activationStatus === 'activated' && routeBankOutOfDate(stored, bankNow);
+    const mapped = paused
+      ? { onboardingStatus: 'RESTRICTED' as const, payoutsEnabled: false }
+      : onboardingFromActivation(p.activationStatus);
     await this.prisma.organizerPaymentAccount.update({
       where: { id: rowId },
       data: {
@@ -570,7 +609,9 @@ export class RazorpayLinkedAccountService {
         payoutsEnabled: mapped.payoutsEnabled,
         chargesEnabled: mapped.payoutsEnabled,
         requirementsDue: storedRequirements(p.requirements).map((r) => r.fieldReference),
-        ...(bank ? { routeBankAccountId: bank.bankId, routeBankVersion: bank.bankVersion } : {}),
+        ...(sentBank
+          ? { routeBankAccountId: sentBank.id, routeBankVersion: sentBank.version }
+          : {}),
       },
     });
   }

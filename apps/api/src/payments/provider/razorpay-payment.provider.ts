@@ -778,6 +778,14 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     return { id: String(a?.id ?? accountId), status: a?.status ?? null };
   }
 
+  /** GET /v2/accounts/:id - the `reference_id` we set at creation (our organization id). */
+  async getLinkedAccountReference(accountId: string): Promise<string | null> {
+    const a = (await this.call('read', 'fetchLinkedAccount', (c) =>
+      c.accounts.fetch(accountId),
+    )) as unknown as { reference_id?: unknown };
+    return typeof a?.reference_id === 'string' ? a.reference_id : null;
+  }
+
   /** POST /v2/accounts/:id/stakeholders (one per Route account). */
   async createStakeholder(
     accountId: string,

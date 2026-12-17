@@ -302,6 +302,13 @@ What Razorpay's documentation says (checked 2026-12-17; the account's pricing pl
 - Razorpay "document_missing" requirements cannot be answered from our form; the organizer is
   told to contact support.
 - A carried amount under Rs 1 waits for the organizer's next below-minimum share (see 3).
+  Carries are matched on the linked account: after a Super Admin connects a different account,
+  older carries are not picked up automatically. A below-minimum transfer with no answer keeps
+  its carries claimed until a person resolves it in Razorpay. Neither can pay twice; both need
+  a person to settle by hand.
+- Bank change: saving or disputing the rupee bank account pauses automatic Route payouts
+  (account RESTRICTED) until the organizer sends the form again with the new verified account;
+  Razorpay then pays into it. The checklist and Payouts page say so.
 - Razorpay disputes on Route payments: the dispute deduction is not reversed from the held
   transfer automatically; the release refuses (held total no longer equals payable) and alerts.
 - Unified finance does not show AUTOMATIC events as a separate class yet.

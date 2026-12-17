@@ -557,6 +557,18 @@ export function routeSetupFromAccount(account: RouteAccountFacts | null) {
       lastError: null,
     });
   }
+  /*
+    Razorpay activated the account, but our side paused it (`onboardingStatus` not ENABLED): the
+    organizer changed or disputed the bank account, and Razorpay still holds the old one.
+  */
+  if (account?.routeActivationStatus === 'activated' && account.onboardingStatus !== 'ENABLED') {
+    return {
+      state: 'ACTION_REQUIRED' as const,
+      summary: 'Automatic payouts are paused: your bank account changed',
+      nextAction:
+        'Once your new bank account is verified, send the form on the Payouts page again so Razorpay pays into it.',
+    };
+  }
   return routeSetupState({
     accountId: account?.providerAccountId ?? null,
     productId: account?.routeProductId ?? null,
@@ -572,5 +584,26 @@ function asRequirements(json: unknown): RouteRequirement[] {
   return json.filter(
     (r): r is RouteRequirement =>
       !!r && typeof r.fieldReference === 'string' && typeof r.reasonCode === 'string',
+  );
+}
+
+/**
+ * The bank Razorpay pays into is no longer the organizer's current verified rupee account: they
+ * saved new details or disputed them. Automatic Route payouts must pause until it is re-sent.
+ */
+export function routeBankOutOfDate(
+  account: {
+    accountSource: string | null;
+    routeBankAccountId: string | null;
+    routeBankVersion: number | null;
+  },
+  bank: { id: string; version: number; verified: boolean } | null,
+): boolean {
+  if (account.accountSource !== 'API' || !account.routeBankAccountId) return false;
+  return (
+    !bank ||
+    !bank.verified ||
+    bank.id !== account.routeBankAccountId ||
+    bank.version !== account.routeBankVersion
   );
 }

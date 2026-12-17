@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { RazorpayLinkedAccountService } from './razorpay-linked-account.service';
 import { encryptAccountNumber } from '../../payouts/bank-secret';
+import { pauseRouteForBankChange } from './route-bank-change';
 
 /**
  * integration-real-postgres - Razorpay Route linked accounts created through the API from the
@@ -72,6 +73,9 @@ function fakeRazorpay() {
       }
       return { id, status: 'created' };
     }),
+    getLinkedAccountReference: jest.fn(async (id: string) =>
+      String(accounts.get(id)?.body.reference_id ?? ''),
+    ),
     editLinkedAccount: jest.fn(async (id: string, body: Record<string, unknown>) => {
       calls.push({ op: 'editLinkedAccount', body });
       return { id, status: 'created' };
@@ -405,6 +409,69 @@ describe('integration-real-postgres: Razorpay linked accounts created from saved
       expect(r.providerAccountId).toBeNull();
       expect(r.routeLastError).toBeNull();
       expect(r.routeSubmittingAt).toBeNull();
+    },
+  );
+
+  maybe(
+    'a bank change after activation pauses automatic payouts until the new verified bank is sent to Razorpay',
+    async () => {
+      const { svc, fake } = service();
+      const o = await indianOrg();
+      await svc.submit(owner, o, form);
+      const r1 = await row(o);
+      fake.products.get(r1.routeProductId!)!.activation = 'activated';
+      await svc.refresh(o);
+      expect((await row(o)).onboardingStatus).toBe('ENABLED');
+
+      // The organizer saves new bank details (what PayoutAccountsService.save does).
+      const bank = await db!.organizerPayoutAccount.findFirstOrThrow({
+        where: { organizationId: o },
+      });
+      await db!.organizerPayoutAccount.update({
+        where: { id: bank.id },
+        data: { version: { increment: 1 }, verifiedAt: null },
+      });
+      await pauseRouteForBankChange(db as never, o, 'INR');
+      let r = await row(o);
+      expect(r.onboardingStatus).toBe('RESTRICTED');
+      expect(r.payoutsEnabled).toBe(false);
+      // Razorpay still says activated: reading it back must not un-pause.
+      await svc.refresh(o);
+      r = await row(o);
+      expect(r.onboardingStatus).toBe('RESTRICTED');
+      const v = await svc.view(owner, o);
+      expect(v.setup.state).toBe('ACTION_REQUIRED');
+      expect(v.canSubmit).toBe(false); // the new bank is not verified yet
+
+      await db!.organizerPayoutAccount.update({
+        where: { id: bank.id },
+        data: { verifiedAt: new Date() },
+      });
+      expect((await svc.view(owner, o)).canSubmit).toBe(true);
+      fake.calls.length = 0;
+      await svc.submit(owner, o, form);
+      expect(fake.calls.map((c) => c.op)).toEqual(['updateRouteProduct']);
+      // The fake moves the product back to under_review on a bank change, like a new penny test.
+      fake.products.get(r1.routeProductId!)!.activation = 'activated';
+      await svc.refresh(o);
+      r = await row(o);
+      expect(r.onboardingStatus).toBe('ENABLED');
+      expect(r.routeBankVersion).toBe(bank.version + 1);
+    },
+  );
+
+  maybe(
+    'an existing Razorpay account with the same email that we did not create is not adopted',
+    async () => {
+      const { svc, fake } = service();
+      const o = await indianOrg();
+      // Made by hand in the dashboard with the same email: no reference_id of ours.
+      await fake.api.createLinkedAccount({
+        email: (await db!.organization.findUniqueOrThrow({ where: { id: o } })).financeContactEmail,
+        reference_id: 'dashboard',
+      });
+      await expect(svc.submit(owner, o, form)).rejects.toMatchObject({ status: 409 });
+      expect((await row(o)).providerAccountId).toBeNull();
     },
   );
 

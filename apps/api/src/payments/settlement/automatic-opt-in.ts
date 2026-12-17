@@ -30,7 +30,11 @@ export async function optInVerifiedAccounts(
   const candidates = await prisma.organizerPaymentAccount.findMany({
     where: {
       ...(scope.organizationId ? { organizationId: scope.organizationId } : {}),
-      provider: { in: ['stripe', 'razorpay'] },
+      // Only rows that can qualify, so unsynced Stripe accounts never fill the page.
+      OR: [
+        { provider: 'stripe', transfersActive: true, chargesEnabled: true, payoutsEnabled: true },
+        { provider: 'razorpay', payoutsEnabled: true },
+      ],
       providerAccountId: { not: null },
       onboardingStatus: 'ENABLED',
       automaticPayoutsAt: null,
@@ -50,6 +54,7 @@ export async function optInVerifiedAccounts(
       automaticPayoutsOffAt: true,
       organization: { select: { status: true } },
     },
+    orderBy: { updatedAt: 'asc' },
     take: scope.limit ?? 100,
   });
   let switched = 0;

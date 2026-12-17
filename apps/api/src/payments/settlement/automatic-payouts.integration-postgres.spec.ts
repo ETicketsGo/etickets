@@ -1129,7 +1129,7 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
   );
 
   maybe(
-    'Route: a share below the minimum is TOO_SMALL once, alerted once, and carried in the open when the sum is below the minimum too',
+    'Route: a share below the minimum is TOO_SMALL once, recorded once (no pay-by-hand alert), and carried in the open when the sum is below the minimum too',
     async () => {
       const { settlements, job, razorpay, audit } = build();
       const o = await org({ provider: 'razorpay' });
@@ -1144,11 +1144,16 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
       await settlements.onPaymentSucceeded(ev.eventId); // a second pass never re-alerts
       const row = await db!.routeTransfer.findUnique({ where: { paymentId: tiny.id } });
       expect(row!.status).toBe('TOO_SMALL');
-      const minimumAlerts = (audit.record.mock.calls as unknown[][]).filter((c) => {
-        const a = c[0] as { action?: string; metadata?: { error?: string } };
-        return a.action === 'ROUTE_TRANSFER_ATTENTION' && a.metadata?.error?.includes('minimum');
-      });
-      expect(minimumAlerts).toHaveLength(1);
+      // Recorded once, and NOT an operator alert: it is paid automatically (a hand payment
+      // on top would pay it twice).
+      const recorded = (audit.record.mock.calls as unknown[][]).filter(
+        (c) => (c[0] as { action?: string }).action === 'ROUTE_SHARE_BELOW_MINIMUM',
+      );
+      expect(recorded).toHaveLength(1);
+      const alerts = (audit.record.mock.calls as unknown[][]).filter(
+        (c) => (c[0] as { action?: string }).action === 'ROUTE_TRANSFER_ATTENTION',
+      );
+      expect(alerts).toHaveLength(0);
       expect(razorpay.createHeldPaymentTransfer).toHaveBeenCalledTimes(1);
 
       await complete(ev.eventId);

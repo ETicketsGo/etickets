@@ -185,10 +185,20 @@ export class RouteTransferService {
       */
       const marked = await this.markTooSmall(payment, s.id, prior, refunded);
       if (marked) {
-        await this.alert(
-          s.id,
-          `A payment's remaining organizer share (${amount}) is below Razorpay's minimum transfer, so it is not paid through Route. Pay it manually.`,
-        );
+        await this.audit
+          .record({
+            action: 'ROUTE_SHARE_BELOW_MINIMUM',
+            entityType: 'Settlement',
+            entityId: s.id,
+            metadata: {
+              paymentId: payment.id,
+              shareMinor: amount,
+              // Not an alert: it is paid automatically with this or a later below-minimum
+              // transfer. Paying it by hand as well would pay it twice.
+              paidBy: 'below-minimum transfer',
+            },
+          })
+          .catch(() => undefined);
       }
       return 'SKIPPED';
     }
