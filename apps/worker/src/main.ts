@@ -859,7 +859,7 @@ async function main(): Promise<void> {
       if (job.name === 'automatic-payouts') {
         const run = await automaticPayouts.run();
         if (run.enabled && (run.considered > 0 || run.confirmed > 0 || run.recovered > 0)) {
-          log('info', 'automatic payouts', run);
+          log('info', 'automatic payouts', { ...run });
         }
         return run;
       }
