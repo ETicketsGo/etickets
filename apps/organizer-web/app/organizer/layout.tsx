@@ -96,6 +96,8 @@ function useSetupNotice(orgId: string, enabled: boolean): ShellNotice | null {
     };
   }
   if (!enabled || dismissed || isLoading || isError || total === 0 || allComplete) return null;
+  // Not known yet whether the organizer is approved: show nothing rather than the wrong count.
+  if (application.isLoading) return null;
   return {
     label: 'Finish setup',
     detail: `${completed} of ${total} done`,
