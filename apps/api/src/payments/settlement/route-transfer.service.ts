@@ -456,7 +456,8 @@ export class RouteTransferService {
       where: { id: row.id, unappliedRefundMinor: amount },
       data: { unappliedRefundMinor: 0 },
     });
-    if (taken.count === 1) await this.reverseForRefund(row.paymentId, amount, `late_${row.reversedMinor}_${amount}`);
+    if (taken.count === 1)
+      await this.reverseForRefund(row.paymentId, amount, `late_${row.reversedMinor}_${amount}`);
   }
 
   /**
