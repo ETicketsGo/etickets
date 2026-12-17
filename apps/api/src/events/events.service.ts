@@ -41,6 +41,10 @@ import { OrgAccessService, type PlatformPolicy } from '../tenancy/org-access.ser
 import { AuditService } from '../audit/audit.service';
 import { AdminAudienceService } from '../notifications/admin-audience.service';
 import { AppException, ErrorCodes } from '../common/errors';
+import {
+  BANK_ACCOUNT_FACTS,
+  payoutSetupFromBankAccounts,
+} from '../organizations/payout-setup-status';
 import { adminConsoleLink, redirectUrl } from '../common/console-urls';
 import { EventLifecycleNoticeService } from '../notifications/producers/event-lifecycle-notices.service';
 import { removalModes, reviewerHasSeen } from './event-lifecycle';
@@ -2141,6 +2145,64 @@ export class EventsService {
     return { org, autoApprove };
   }
 
+  /**
+   * The organization-level gates on putting an event up for sale, checked when it is submitted.
+   *
+   * 1. The organizer is approved. Drafts are fine at any stage of onboarding; submitting is not,
+   *    because an unapproved organizer's event can never be listed - it would sit in the review
+   *    queue as work nobody can finish.
+   * 2. Paid tickets need payout setup verified (`payoutSetupFromBankAccounts`, the one rule the
+   *    checklist shows). Free events never do. Checked only here, on the way to sale: an event
+   *    already on sale is never touched.
+   *
+   * Each refusal says what to do and links to where it is done.
+   */
+  private async assertOrganizationMaySell(
+    organizationId: string,
+    eventId: string,
+    skipPayoutCheck: boolean,
+  ) {
+    const org = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { status: true },
+    });
+    if (org?.status !== 'APPROVED') {
+      throw new AppException(
+        ErrorCodes.ORGANIZATION_NOT_APPROVED,
+        'Your organization is not approved yet, so events cannot go on sale. Keep this event as ' +
+          'a draft: finish your checklist on Get started and submit it for approval. Once we ' +
+          'approve you, submit this event again.',
+        HttpStatus.CONFLICT,
+        { fixPath: '/organizer/onboarding' },
+      );
+    }
+    if (skipPayoutCheck) return;
+    const paidTickets = await this.prisma.ticketType.count({
+      where: { eventSession: { eventId }, priceMinor: { gt: 0 } },
+    });
+    if (paidTickets === 0) return;
+    const accounts = await this.prisma.organizerPayoutAccount.findMany({
+      where: { organizationId },
+      select: BANK_ACCOUNT_FACTS,
+    });
+    const payout = payoutSetupFromBankAccounts(accounts);
+    if (payout.state !== 'VERIFIED') {
+      const why =
+        payout.state === 'PENDING_VERIFICATION'
+          ? 'We are still verifying your bank account; you will be told when it is done.'
+          : payout.state === 'NEEDS_CORRECTION'
+            ? 'We could not verify your bank account. Correct it on the Payouts page.'
+            : 'Add the bank account your ticket money is sent to on the Payouts page.';
+      throw new AppException(
+        ErrorCodes.PAYOUT_SETUP_REQUIRED,
+        `Paid tickets can go on sale only once your payout setup is verified. ${why} ` +
+          'Free events do not need it.',
+        HttpStatus.CONFLICT,
+        { fixPath: payout.fixPath, payoutState: payout.state },
+      );
+    }
+  }
+
   async submitForReview(user: RequestUser, id: string) {
     const event = await this.loadOwnedEvent(user, id);
     const submittable: EventStatus[] = [EventStatus.DRAFT, EventStatus.PAUSED];
@@ -2170,6 +2232,13 @@ export class EventsService {
         HttpStatus.CONFLICT,
       );
     }
+
+    await this.assertOrganizationMaySell(
+      event.organizationId,
+      id,
+      // An event that has been on sale before (paused, now resubmitted) keeps selling as it did.
+      Boolean(event.isFree) || event.publishedAt !== null,
+    );
 
     /*
       Everything checkout will refuse, checked here instead.

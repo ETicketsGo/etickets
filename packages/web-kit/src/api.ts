@@ -30,6 +30,9 @@ import type {
   PayoutProviderSummary,
   LayoutDocument,
   LayoutDocumentCounts,
+  OrganizerApplication,
+  OrganizerApplicationStage,
+  ApplicationCorrection,
 } from '@eticketsgo/shared-types';
 import type {
   AdminCampaignDetail,
@@ -1659,6 +1662,14 @@ export const api = {
      * setup surface reads this; none of them derives completion separately.
      */
     actions: (id: string) => request<OrganizerActionSummary>(`/organizations/${id}/actions`),
+    /** The application checklist: stage, items, progress, and whether it can be submitted. */
+    application: (id: string) =>
+      request<OrganizerApplicationView>(`/organizations/${id}/application`),
+    /** Submit a complete application for approval. 409 APPLICATION_INCOMPLETE otherwise. */
+    submitApplication: (id: string) =>
+      request<OrganizerApplicationView>(`/organizations/${id}/application/submit`, {
+        method: 'POST',
+      }),
     /**
      * The organization's profile picture. JPG, PNG or WebP, at most 1 MB.
      *
@@ -3657,8 +3668,19 @@ export const api = {
         q?: string;
         country?: string;
         legalIdentity?: 'PENDING_REVIEW';
+        /** Pending organizers by application: SUBMITTED is the review queue. */
+        application?: 'SUBMITTED' | 'CORRECTIONS' | 'NOT_SUBMITTED';
       } & AdminGroupFilter,
     ) => request<Paged<Organization>>(`/admin/organizers${qs(params)}`),
+    /** The organizer's application checklist, every item with what is on file. */
+    organizerApplication: (id: string) =>
+      request<OrganizerApplicationView>(`/admin/organizers/${id}/application`),
+    /** Ask for specific corrections; the organizer is emailed each item with a link. */
+    requestOrganizerCorrections: (id: string, corrections: ApplicationCorrection[]) =>
+      request<OrganizerApplicationView>(`/admin/organizers/${id}/application/corrections`, {
+        method: 'POST',
+        body: JSON.stringify({ corrections }),
+      }),
     /**
      * `overrideReason` approves despite a missing legal identity, on the record (the API needs
      * at least ten characters of it). Omitted, the identity gate holds.
@@ -5548,7 +5570,15 @@ export interface LegalIdentityReview {
   changedAt: string | null;
   changedByUserId: string | null;
   note: string | null;
+  /**
+   * The admin reading this belongs to the organization. The API refuses any decision from a
+   * member (Super Admin or not), so the console says so instead of offering one.
+   */
+  viewerIsMember?: boolean;
 }
+
+/** The organizer application checklist, as GET /organizations/:id/application returns it. */
+export type OrganizerApplicationView = OrganizerApplication & { organizationId: string };
 
 export interface OrganizationLegalIdentity extends OrganizationLegalIdentityFields {
   /** Human-readable labels for the fields still blank. */
@@ -5587,6 +5617,8 @@ export interface Organization {
    * and it cannot be made from a name and a join date.
    */
   openComplaints?: number;
+  /** On the admin list: the stage the organizer sees (never "pending" before they applied). */
+  applicationStage?: OrganizerApplicationStage;
   contactEmail: string | null;
   createdAt: string;
   /**

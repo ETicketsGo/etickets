@@ -113,10 +113,13 @@ export const ACTION_QUEUES: ActionQueue[] = [
   },
   {
     key: 'organizers-pending',
-    label: (n) =>
-      plural(n, 'organizer waiting to be approved', 'organizers waiting to be approved'),
-    consequence: 'They have applied and cannot sell anything until somebody looks.',
-    href: '/admin/organizers?status=PENDING',
+    label: (n) => plural(n, 'organizer application to review', 'organizer applications to review'),
+    /*
+      Only COMPLETE applications the organizer has submitted. An organizer still filling in
+      their checklist is not waiting for us, and counting them sent the owner chasing people.
+    */
+    consequence: 'They sent a complete application and cannot sell anything until somebody looks.',
+    href: '/admin/organizers?status=PENDING&application=SUBMITTED',
     needs: 'ORGANIZER_REVIEW',
     tone: 'normal',
   },

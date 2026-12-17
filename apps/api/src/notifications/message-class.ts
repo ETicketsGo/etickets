@@ -99,6 +99,7 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   [NotificationType.ORGANIZATION_REGISTERED]: 'TRANSACTIONAL',
   [NotificationType.ORGANIZATION_APPROVED]: 'TRANSACTIONAL',
   [NotificationType.ORGANIZATION_REJECTED]: 'TRANSACTIONAL',
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: 'TRANSACTIONAL',
   [NotificationType.EVENT_SUBMITTED]: 'TRANSACTIONAL',
   // A queue item for the platform team: an event they reviewed was cancelled, archived, paused or moved.
   [NotificationType.EVENT_LIFECYCLE_CHANGED]: 'TRANSACTIONAL',
@@ -244,6 +245,7 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   [NotificationType.TRANSFER_FAILED]: 'ORGANIZER',
   [NotificationType.ORGANIZATION_APPROVED]: 'ORGANIZER',
   [NotificationType.ORGANIZATION_REJECTED]: 'ORGANIZER',
+  [NotificationType.ORGANIZATION_CHANGES_REQUESTED]: 'ORGANIZER',
   [NotificationType.EVENT_APPROVED]: 'ORGANIZER',
   [NotificationType.EVENT_NOT_SELLABLE]: 'ORGANIZER',
   [NotificationType.EVENT_REJECTED]: 'ORGANIZER',

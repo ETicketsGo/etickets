@@ -398,6 +398,25 @@ async function main() {
     },
   });
 
+  /*
+    A verified bank account, because paid tickets can be put up for sale only once payout setup
+    is verified (EventsService.assertOrganizationMaySell). Without it every seeded paid event
+    would be refused at submit. The cipher is a placeholder: nothing in a seeded world decrypts
+    it, and no money moves.
+  */
+  await prisma.organizerPayoutAccount.create({
+    data: {
+      organizationId: org.id,
+      currency: 'INR',
+      holderName: 'Bengaluru Live',
+      bankName: 'Seed Bank',
+      bankCode: 'SEED0000001',
+      accountLast4: '0000',
+      accountCipher: 'seed-fixture',
+      verifiedAt: new Date(),
+    },
+  });
+
   console.log('Seeding venues...');
   const arena = await prisma.venue.create({
     data: {

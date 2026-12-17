@@ -95,12 +95,16 @@
     "body": "Access to your ticket has been revoked."
   },
   "ORGANIZATION_REGISTERED": {
-    "subject": "New organizers awaiting approval",
-    "body": "{organization} has registered and is waiting for review. Contact: {contact}. Open the review queue to see everyone who is waiting. We send at most one of these emails an hour. An organizer cannot sell tickets until an admin approves them."
+    "subject": "Organizer applications waiting for review",
+    "body": "{organization} has sent a complete application and is waiting for review. Contact: {contact}. Open the review queue to see everyone who is waiting. We send at most one of these emails an hour."
   },
   "ORGANIZATION_APPROVED": {
     "subject": "{organization} is approved",
     "body": "{organization} has been approved and can now sell tickets. Open the organizer console to add your venues and events."
+  },
+  "ORGANIZATION_CHANGES_REQUESTED": {
+    "subject": "{organization}: a few changes before approval",
+    "body": "Before we can approve {organization}, please correct the following. {corrections} Open your checklist, fix each item, then send it back for review."
   },
   "ORGANIZATION_REJECTED": {
     "subject": "{organization} was not approved",
@@ -405,6 +409,7 @@
     "amountToGiveBack": "Amount to give back",
     "ticketNumber": "Ticket number",
     "contact": "Contact",
+    "corrections": "What to correct",
     "problem": "Problem",
     "why": "What happened",
     "bank": "Bank",
@@ -518,8 +523,9 @@
     "ATTENDEE_ACCEPTED": "A ticket you shared has been claimed. You do not need to do anything.",
     "ATTENDEE_DECLINED": "An invitation for your ticket was declined. The ticket is still yours, and you can invite someone else from your account.",
     "SHARE_CREATED": "You have been sent {permission} access to a ticket. Open the link to view it.",
-    "ORGANIZATION_REGISTERED": "An organizer has registered and is waiting for review. We send at most one of these emails an hour, so others may be waiting too. An organizer cannot sell tickets until an admin approves them. Open the review queue to see everyone who is waiting.",
+    "ORGANIZATION_REGISTERED": "An organizer has sent a complete application and is waiting for review. We send at most one of these emails an hour, so others may be waiting too. Open the review queue to see everyone who is waiting.",
     "ORGANIZATION_APPROVED": "Your organization has been approved and can now sell tickets. Open the organizer console to add your venues and events.",
+    "ORGANIZATION_CHANGES_REQUESTED": "We reviewed your application and need a few changes before we can approve you. Open your checklist: each item links to where it is fixed. Then send it back for review.",
     "ORGANIZATION_REJECTED": "Your organization has not been approved. Contact support if you would like to discuss it.",
     "EVENT_APPROVED": "Your event has been approved and is now published. Open the organizer console to see it.",
     "EVENT_REJECTED": "Your event was not approved. Make the changes and submit it again.",

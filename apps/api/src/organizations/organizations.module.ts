@@ -10,6 +10,7 @@ import {
 import { OrganizationsService } from './organizations.service';
 import { OrganizationImagesService } from './organization-images.service';
 import { OrganizationLifecycleService } from './organization-lifecycle.service';
+import { OrganizationApplicationService } from './organization-application.service';
 
 @Module({
   imports: [AuthModule],
@@ -19,7 +20,17 @@ import { OrganizationLifecycleService } from './organization-lifecycle.service';
     PublicInvitationsController,
     PublicOrganizerLogoController,
   ],
-  providers: [OrganizationsService, OrganizationImagesService, OrganizationLifecycleService],
-  exports: [OrganizationsService, OrganizationImagesService, OrganizationLifecycleService],
+  providers: [
+    OrganizationsService,
+    OrganizationImagesService,
+    OrganizationLifecycleService,
+    OrganizationApplicationService,
+  ],
+  exports: [
+    OrganizationsService,
+    OrganizationImagesService,
+    OrganizationLifecycleService,
+    OrganizationApplicationService,
+  ],
 })
 export class OrganizationsModule {}
