@@ -657,6 +657,26 @@ ALERTS.push(
     'PRODUCTION',
   ],
   [
+    'PLATFORM-PAYOUT-ATTENTION',
+    {
+      kind: 'PLATFORM_PAYOUT_ATTENTION',
+      key: 'cmppay0000000000000000001',
+      summary: 'ETicketsGo earnings payout failed (USD 218.52)',
+      facts: {
+        platformPayoutId: 'cmppay0000000000000000001',
+        currency: 'usd',
+        amountMinor: 21852,
+        failureCode: 'account_closed',
+      },
+      where:
+        'Admin > Finance reconciliation > Money position (recent earnings payouts), and Stripe ' +
+        'Dashboard > Balance > Payouts. Organizer money is not affected. The next daily run pays ' +
+        'the company funds again once the cause (usually the bank account) is fixed.',
+    },
+    null,
+    'PRODUCTION',
+  ],
+  [
     'CANCELLATION-COST-PENDING',
     {
       kind: 'CANCELLATION_COST_PENDING',
