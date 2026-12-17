@@ -26,4 +26,4 @@ ADD COLUMN     "carryPaidAt" TIMESTAMP(3);
 ALTER TABLE "SettlementTransferAttempt" ADD COLUMN     "includedCarryMinor" INTEGER NOT NULL DEFAULT 0;
 
 -- CreateIndex
-CREATE INDEX "Settlement_organizationId_provider_currency_owedBelowMinimumMinor_idx" ON "Settlement"("organizationId", "provider", "currency", "owedBelowMinimumMinor");
+CREATE INDEX "Settlement_organizationId_provider_currency_owedBelowMinimu_idx" ON "Settlement"("organizationId", "provider", "currency", "owedBelowMinimumMinor");
