@@ -4963,6 +4963,9 @@ enum SettlementPayoutMode {
 enum RouteTransferStatus {
   /// No transfer yet; the row only records refunds that arrived before one existed.
   NOT_HELD
+  /// Final: the share left is below Razorpay's minimum transfer, so it is not paid through Route.
+  /// The operator is alerted once to pay it by hand; the release does not wait on it.
+  TOO_SMALL
   /// Written before Razorpay is called, so a crash mid-call still leaves a record.
   REQUESTED
   /// Razorpay created the transfer and holds it (on_hold = true). Organizer cannot use it yet.

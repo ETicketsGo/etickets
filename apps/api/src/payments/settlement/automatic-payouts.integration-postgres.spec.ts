@@ -1066,6 +1066,142 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
     expect(s.transferConfirmedAt).not.toBeNull();
   });
 
+  // ── Route edge cases (follow-up review) ────────────────────────────────────────────────
+
+  maybe(
+    'Route: a refund that read NOT_HELD just before the hold landed is reversed, not lost',
+    async () => {
+      const { settlements, route, razorpay } = build();
+      const o = await org({ provider: 'razorpay' });
+      const ev = await event(o);
+      const p = await pay(o, ev, 50_000, 'razorpay');
+      await settlements.syncForEvent(ev.eventId);
+      const r1 = await settlements.recordRefund(db as never, ev.eventId, 'inr', 10_000);
+      await settlements.reverseRecordedRefund(r1, { paymentId: p.id, causeId: 'rf_race_1' });
+      const stale = await db!.routeTransfer.findUnique({ where: { paymentId: p.id } });
+      expect(stale!.status).toBe('NOT_HELD');
+      await settlements.onPaymentSucceeded(ev.eventId); // the hold completes: HELD, 40,000
+      expect((await db!.routeTransfer.findUnique({ where: { paymentId: p.id } }))!.status).toBe(
+        'HELD',
+      );
+
+      // The next refund's first read is the stale NOT_HELD row, as if it raced the hold.
+      let staleOnce: unknown = { ...stale, settlement: null };
+      const rt = db!.routeTransfer;
+      const racingRt = new Proxy(rt, {
+        get(target, key) {
+          if (key === 'findUnique' && staleOnce) {
+            return async () => {
+              const s = staleOnce;
+              staleOnce = null;
+              return s;
+            };
+          }
+          const v = (target as unknown as Record<string | symbol, unknown>)[key];
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+        },
+      });
+      const racingDb = new Proxy(db!, {
+        get(target, key) {
+          if (key === 'routeTransfer') return racingRt;
+          const v = (target as unknown as Record<string | symbol, unknown>)[key];
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+        },
+      });
+      (route as unknown as { prisma: unknown }).prisma = racingDb;
+      await route.reverseForRefund(p.id, 5_000, 'rf_race_2');
+      (route as unknown as { prisma: unknown }).prisma = db;
+
+      expect(razorpay.reverseTransfer).toHaveBeenCalledWith(
+        expect.objectContaining({ amountMinor: 5_000 }),
+      );
+      const row = await db!.routeTransfer.findUnique({ where: { paymentId: p.id } });
+      expect(row!.unappliedRefundMinor).toBe(0);
+    },
+  );
+
+  maybe(
+    'Route: a share below the minimum is marked TOO_SMALL once, alerts once, and does not block the release',
+    async () => {
+      const { settlements, job, razorpay, audit } = build();
+      const o = await org({ provider: 'razorpay' });
+      const ev = await event(o);
+      const tiny = await pay(o, ev, 50_000, 'razorpay');
+      await pay(o, ev, 30_000, 'razorpay');
+      await settlements.syncForEvent(ev.eventId);
+      const r = await settlements.recordRefund(db as never, ev.eventId, 'inr', 49_950);
+      await settlements.reverseRecordedRefund(r, { paymentId: tiny.id, causeId: 'rf_tiny' });
+
+      await settlements.onPaymentSucceeded(ev.eventId);
+      await settlements.onPaymentSucceeded(ev.eventId); // a second pass never re-alerts
+      const row = await db!.routeTransfer.findUnique({ where: { paymentId: tiny.id } });
+      expect(row!.status).toBe('TOO_SMALL');
+      const minimumAlerts = (audit.record.mock.calls as unknown[][]).filter((c) => {
+        const a = c[0] as { action?: string; metadata?: { error?: string } };
+        return a.action === 'ROUTE_TRANSFER_ATTENTION' && a.metadata?.error?.includes('minimum');
+      });
+      expect(minimumAlerts).toHaveLength(1);
+      expect(razorpay.createHeldPaymentTransfer).toHaveBeenCalledTimes(1);
+
+      await complete(ev.eventId);
+      await job.run();
+      const s = await settlementOf(ev.eventId);
+      expect(s.status).toBe('TRANSFERRED');
+      expect(s.transferredMinor).toBe(30_000);
+    },
+  );
+
+  maybe('Route: a full reversal of the last unsettled transfer completes the payout', async () => {
+    const getRouteTransfer = jest.fn(async () => ({
+      status: 'processed',
+      settlementStatus: 'pending',
+      onHold: false,
+      amountMinor: null,
+      amountReversedMinor: null,
+    }));
+    const { settlements, job } = build({ route: { getRouteTransfer } });
+    const o = await org({ provider: 'razorpay' });
+    const ev = await event(o);
+    const p = await pay(o, ev, 50_000, 'razorpay');
+    await settlements.onPaymentSucceeded(ev.eventId);
+    await complete(ev.eventId);
+    await job.run();
+    expect((await settlementOf(ev.eventId)).transferConfirmedAt).toBeNull();
+
+    const r = await settlements.recordRefund(db as never, ev.eventId, 'inr', 50_000);
+    await settlements.reverseRecordedRefund(r, { paymentId: p.id, causeId: 'rf_full' });
+    const row = await db!.routeTransfer.findUnique({ where: { paymentId: p.id } });
+    await settlements.applyRouteReversalEvidence(row!.providerTransferId!, 50_000);
+    const s = await settlementOf(ev.eventId);
+    expect(s.transferredMinor).toBe(0);
+    expect(s.transferConfirmedAt).not.toBeNull();
+  });
+
+  maybe(
+    'Route: a refund on a payment not yet linked to its settlement is recorded and netted',
+    async () => {
+      const { settlements, razorpay } = build();
+      const o = await org({ provider: 'razorpay' });
+      const ev = await event(o);
+      await pay(o, ev, 30_000, 'razorpay');
+      await settlements.syncForEvent(ev.eventId);
+      const late = await pay(o, ev, 50_000, 'razorpay'); // not linked yet
+      expect((await db!.payment.findUnique({ where: { id: late.id } }))!.settlementId).toBeNull();
+      const r = await settlements.recordRefund(db as never, ev.eventId, 'inr', 20_000);
+      await settlements.reverseRecordedRefund(r, { paymentId: late.id, causeId: 'rf_unlinked' });
+      const row = await db!.routeTransfer.findUnique({ where: { paymentId: late.id } });
+      expect(row).toMatchObject({ status: 'NOT_HELD', unappliedRefundMinor: 20_000 });
+
+      await settlements.onPaymentSucceeded(ev.eventId);
+      expect(razorpay.createHeldPaymentTransfer).toHaveBeenCalledWith(
+        expect.objectContaining({ amountMinor: 30_000 }),
+      );
+      expect(razorpay.createHeldPaymentTransfer).not.toHaveBeenCalledWith(
+        expect.objectContaining({ amountMinor: 50_000 }),
+      );
+    },
+  );
+
   maybe('a Stripe transfer webhook never marks a MANUAL settlement paid', async () => {
     const { settlements } = build();
     const o = await org({ optIn: false });

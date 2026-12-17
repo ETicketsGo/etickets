@@ -1741,7 +1741,12 @@ export class SettlementService {
     */
     if (settlement.provider === 'razorpay' && settlement.payoutMode === 'AUTOMATIC') {
       if (route && this.route) {
-        await this.route.reverseForRefund(route.paymentId, organizerShareMinor, route.causeId);
+        await this.route.reverseForRefund(
+          route.paymentId,
+          organizerShareMinor,
+          route.causeId,
+          settlement.id,
+        );
       }
       return;
     }
@@ -2015,6 +2020,7 @@ export class SettlementService {
             opts.paymentId,
             opts.amountMinor,
             `dispute_${opts.disputeId ?? settlement.disputesMinor}`,
+            settlement.id,
           );
         } else {
           await this.notifyAdmins({
