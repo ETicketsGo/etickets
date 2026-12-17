@@ -327,6 +327,8 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /organizers/:organizerId/payments/stripe/dashboard-link': 'ORGANIZER_ONLY',
   'POST /organizers/:organizerId/payments/razorpay/account': 'ORGANIZER_ONLY',
   'GET /organizers/:organizerId/payments/razorpay/status': 'ORGANIZER_ONLY',
+  'GET /organizers/:organizerId/payments/payout-setup': 'ORGANIZER_ONLY',
+  'GET /organizers/:organizerId/payments/automatic-payouts': 'ORGANIZER_ONLY',
   // ── Money ──
   'POST /payments/:bookingId/collect-cash': 'ORGANIZER_ONLY',
   'GET /payouts': 'NONE',
