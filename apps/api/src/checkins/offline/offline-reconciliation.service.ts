@@ -3,9 +3,12 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   CheckInResult,
   CheckInDeviceStatus,
+  EventStatus,
   OrganizationStatus,
   Role,
+  SessionStatus,
   TicketStatus,
+  showRefusesEntry,
 } from '@eticketsgo/shared-types';
 import {
   classifyReconciliation,
@@ -176,7 +179,9 @@ export class OfflineReconciliationService {
             orderBy: { createdAt: 'asc' },
             take: 1,
           },
-          eventSession: { select: { event: { select: { organizationId: true } } } },
+          eventSession: {
+            select: { status: true, event: { select: { organizationId: true, status: true } } },
+          },
         },
       });
       /*
@@ -222,6 +227,20 @@ export class OfflineReconciliationService {
         ? 'MANIFEST_NOT_VALID'
         : classifyReconciliation(q, server);
       if (outcome === 'ACCEPTED' && suspendedMidUpload) outcome = 'DEVICE_NOT_ACTIVE';
+      /*
+        A show cancelled after the list was downloaded: the phone admitted from a list that no
+        longer stands, so the scan is recorded as revoked and the ticket is not spent.
+      */
+      if (
+        outcome === 'ACCEPTED' &&
+        ticket &&
+        showRefusesEntry({
+          sessionStatus: ticket.eventSession.status,
+          eventStatus: ticket.eventSession.event.status,
+        })
+      ) {
+        outcome = 'REVOKED_AFTER_DOWNLOAD';
+      }
 
       if (outcome === 'ACCEPTED' && ticket) {
         /*
@@ -233,8 +252,13 @@ export class OfflineReconciliationService {
           where: {
             id: ticket.id,
             status: TicketStatus.ACTIVE,
+            // And only while the show still stands: a cancellation racing this upload wins.
             eventSession: {
-              event: { organization: { status: { not: OrganizationStatus.SUSPENDED } } },
+              status: { not: SessionStatus.CANCELLED },
+              event: {
+                status: { not: EventStatus.CANCELLED },
+                organization: { status: { not: OrganizationStatus.SUSPENDED } },
+              },
             },
           },
           data: { status: TicketStatus.CHECKED_IN },

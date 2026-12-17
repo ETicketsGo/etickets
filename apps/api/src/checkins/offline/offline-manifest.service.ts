@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { Role, TicketStatus } from '@eticketsgo/shared-types';
+import { Role, TicketStatus, showRefusesEntry } from '@eticketsgo/shared-types';
 import type {
   DeltaChange,
   ManifestEntry,
@@ -119,7 +119,11 @@ export class OfflineManifestService {
   ): Promise<SignedManifest> {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: eventSessionId },
-      select: { id: true, event: { select: { id: true, organizationId: true } } },
+      select: {
+        id: true,
+        status: true,
+        event: { select: { id: true, organizationId: true, status: true } },
+      },
     });
     if (!session)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Session not found.', HttpStatus.NOT_FOUND);
@@ -158,6 +162,11 @@ export class OfflineManifestService {
       expiresAt: now + this.windowMs(),
       deviceId: device.id,
     };
+    // A cancelled show (or event) admits nobody offline either, whatever the ticket says.
+    const showOff = showRefusesEntry({
+      sessionStatus: session.status,
+      eventStatus: session.event.status,
+    });
     const entries: ManifestEntry[] = tickets.map((t) => ({
       ticketId: t.id,
       eventSessionId,
@@ -165,7 +174,7 @@ export class OfflineManifestService {
       version: t.qrVersion,
       status: t.status,
       // Same rule as the online gate: a refunded or unpaid booking admits no one offline either.
-      eligible: t.status === TicketStatus.ACTIVE && bookingAdmits(t.booking.status),
+      eligible: !showOff && t.status === TicketStatus.ACTIVE && bookingAdmits(t.booking.status),
     }));
     const signature = this.sign(meta, entries);
 
@@ -222,15 +231,30 @@ export class OfflineManifestService {
   ): Promise<RevocationDelta> {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: eventSessionId },
-      select: { id: true, event: { select: { id: true, organizationId: true } } },
+      select: {
+        id: true,
+        status: true,
+        event: { select: { id: true, organizationId: true, status: true } },
+      },
     });
     if (!session)
       throw new AppException(ErrorCodes.NOT_FOUND, 'Session not found.', HttpStatus.NOT_FOUND);
     await this.access.assertMember(user, session.event.organizationId, STAFF_ROLES);
     const device = await this.deviceFor(deviceId, session);
 
+    /*
+      Cancelling a show does not touch its tickets, so "changed since" would find none of them
+      and a phone holding an earlier list would keep admitting. Once the show (or its event) is
+      cancelled, every ticket on it is sent as not eligible, whatever the device last saw.
+    */
+    const showOff = showRefusesEntry({
+      sessionStatus: session.status,
+      eventStatus: session.event.status,
+    });
     const changed = await this.prisma.ticket.findMany({
-      where: { eventSessionId, updatedAt: { gt: new Date(sinceMs) } },
+      where: showOff
+        ? { eventSessionId }
+        : { eventSessionId, updatedAt: { gt: new Date(sinceMs) } },
       select: {
         id: true,
         nonce: true,
@@ -245,7 +269,7 @@ export class OfflineManifestService {
       version: t.qrVersion,
       status: t.status,
       // Same rule as the online gate: a refunded or unpaid booking admits no one offline either.
-      eligible: t.status === TicketStatus.ACTIVE && bookingAdmits(t.booking.status),
+      eligible: !showOff && t.status === TicketStatus.ACTIVE && bookingAdmits(t.booking.status),
     }));
     const base = {
       eventSessionId,

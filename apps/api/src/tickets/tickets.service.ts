@@ -1,7 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { OrgAccessService } from '../tenancy/org-access.service';
 import { AuditService } from '../audit/audit.service';
-import { Role, TicketInviteKind, TicketInviteStatus } from '@eticketsgo/shared-types';
+import {
+  Role,
+  TicketInviteKind,
+  TicketInviteStatus,
+  showCancellationScope,
+} from '@eticketsgo/shared-types';
 import { showTimezone } from '../spaces/space-owner';
 import * as QRCode from 'qrcode';
 import { BookingStatus, TicketStatus } from '@eticketsgo/shared-types';
@@ -27,6 +32,9 @@ const TICKET_INCLUDE = {
   eventSession: {
     select: {
       startsAt: true,
+      // Whether the show still stands: a cancelled show's ticket is shown, but not its code.
+      endsAt: true,
+      status: true,
       screen: {
         select: {
           name: true,
@@ -39,6 +47,8 @@ const TICKET_INCLUDE = {
           title: true,
           slug: true,
           experienceType: true,
+          status: true,
+          cancelledAt: true,
           // ONLINE events carry a placeholder venue; see venueName below.
           attendanceMode: true,
           // The venue's zone is the fallback for every event that is not in a cinema.
@@ -231,11 +241,15 @@ export class TicketsService {
       ticketType: { name: string };
       eventSession: {
         startsAt: Date;
+        endsAt?: Date | null;
+        status?: string | null;
         screen: { name: string; cinema: { name: string; timezone: string | null } | null } | null;
         event: {
           title: string;
           slug: string;
           experienceType: string;
+          status?: string | null;
+          cancelledAt?: Date | null;
           attendanceMode?: string | null;
           venue: {
             name: string;
@@ -277,7 +291,20 @@ export class TicketsService {
     */
     const transferred = isTransferred(ticket);
     const holderUserId = currentHolderUserId(ticket);
-    const mayPresent = !transferred || isViewer(holderUserId) || isViewer(ticket.attendeeUserId);
+    /*
+      ── A CANCELLED SHOW'S TICKET OPENS NO GATE ─────────────────────────────────────
+      Cancelling a show leaves its tickets ACTIVE until the refund runs, and the gate refuses
+      them (checkins.service.ts). Handing out the code anyway put a valid-looking QR on the
+      buyer's screen for a show that is not happening. The ticket is still listed, marked
+      cancelled (`showCancellation`); only the credential is withheld, for every viewer.
+    */
+    const cancelledScope = showCancellationScope({
+      session: ticket.eventSession,
+      event: ticket.eventSession.event,
+    });
+    const mayPresent =
+      !cancelledScope &&
+      (!transferred || isViewer(holderUserId) || isViewer(ticket.attendeeUserId));
 
     const token = mayPresent
       ? this.qr.sign({
@@ -315,6 +342,8 @@ export class TicketsService {
       ticketType: ticket.ticketType.name,
       event: { title: event.title, slug: event.slug },
       startsAt: ticket.eventSession.startsAt,
+      // Set when the show (or the whole event) was cancelled: the ticket cannot be used.
+      showCancellation: cancelledScope ? { scope: cancelledScope } : null,
       // Null when this viewer may see the ticket but not present it (see above).
       qrToken: token,
       qrDataUrl,

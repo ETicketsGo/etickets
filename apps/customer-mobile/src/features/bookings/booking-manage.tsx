@@ -5,7 +5,7 @@ import { useNow } from '@/hooks/use-now';
 import { useT } from '@/i18n';
 import { formatEventWhen, formatMoney } from '@/services/locale';
 import { messageForError } from '@/services/errors';
-import type { BookingDetail } from './schema';
+import { cancelledShow, type BookingDetail } from './schema';
 import {
   refundStatusLabel,
   refundWindow,
@@ -90,7 +90,15 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
     );
   }
 
-  if (refundWin.kind === 'not-applicable' && (refunds.data ?? []).length === 0) return null;
+  /*
+    A cancelled show's refund is opened for the buyer, and the booking screen says where it
+    stands. Offering "Ask for a refund" beside it invited a second request; the refunds already
+    made are still listed.
+  */
+  const showOff = cancelledShow(booking) !== null;
+  if ((refundWin.kind === 'not-applicable' || showOff) && (refunds.data ?? []).length === 0) {
+    return null;
+  }
 
   return (
     <Card className="gap-4 p-5">
@@ -115,7 +123,7 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
         );
       })}
 
-      {refundWin.kind === 'open' && open.length === 0 ? (
+      {refundWin.kind === 'open' && open.length === 0 && !showOff ? (
         free ? (
           <>
             <Text variant="ui" tone="secondary">
@@ -144,12 +152,12 @@ export function BookingManage({ booking }: { booking: BookingDetail }) {
           </>
         )
       ) : null}
-      {refundWin.kind === 'closed' ? (
+      {refundWin.kind === 'closed' && !showOff ? (
         <Text variant="ui" tone="secondary">
           {t('mobileBooking.manage.closed', { when: formatEventWhen(refundWin.closedAt, tz) })}
         </Text>
       ) : null}
-      {refundWin.kind === 'not-offered' ? (
+      {refundWin.kind === 'not-offered' && !showOff ? (
         <Text variant="ui" tone="secondary">
           {t('mobileBooking.manage.notOffered')}
         </Text>

@@ -18,6 +18,7 @@ import { wasCancelledInThisBrowser } from '@/lib/guest-session';
 import { BRAND_EYEBROW, BRAND_LINK, BRAND_PANEL } from '@/components/booking-brand';
 import { ReferenceCode } from '@/components/reference-code';
 import { useStatusLabel } from '@/lib/status-label';
+import { ShowCancelledNotice, ShowCancelledPill } from '@/components/show-cancelled-notice';
 
 /**
  * The show time in the venue's clock with the zone written next to it ("7:30 pm IST").
@@ -117,9 +118,14 @@ export function GuestBookingSummary({ view }: { view: GuestBookingView }) {
           <p className="font-brand-display text-brand-d3 text-brand-ink">{view.event.title}</p>
           {/* Never squeezed by a long title: a pill's fixed height cannot take two lines. */}
           <span className="shrink-0 whitespace-nowrap">
-            <BrandStatusPill status={STATUS_TONE[view.status] ?? 'neutral'}>
-              {statusLabel('booking', view.status)}
-            </BrandStatusPill>
+            {/* A cancelled show leaves the booking CONFIRMED until the refund: say which. */}
+            {view.showCancellation ? (
+              <ShowCancelledPill scope={view.showCancellation.scope} />
+            ) : (
+              <BrandStatusPill status={STATUS_TONE[view.status] ?? 'neutral'}>
+                {statusLabel('booking', view.status)}
+              </BrandStatusPill>
+            )}
           </span>
         </div>
         <p className="flex items-center gap-1.5 text-brand-ui text-brand-ink-2">
@@ -133,6 +139,8 @@ export function GuestBookingSummary({ view }: { view: GuestBookingView }) {
           </p>
         ) : null}
       </div>
+
+      <ShowCancelledNotice cancellation={view.showCancellation} />
 
       {/*
         A reference is assigned when a booking is paid for, so an unpaid one has none. The row
@@ -310,7 +318,9 @@ export function GuestTickets({
           {g('openTickets')}
         </Link>
       ) : null}
-      <p className="text-brand-meta text-brand-ink-3">{g('showAtDoor')}</p>
+      {!view.showCancellation && (
+        <p className="text-brand-meta text-brand-ink-3">{g('showAtDoor')}</p>
+      )}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   priceBundle,
   salesCloseAt,
   sellsDuringEvent,
+  showCancellation,
   type SalesWindowEvent,
 } from '@eticketsgo/shared-types';
 import {
@@ -2821,10 +2822,15 @@ export class BookingsService {
             inclusive: true,
           },
         },
+        // Only the status: where the money stands when the show is cancelled (`showCancellation`).
+        refunds: { select: { status: true } },
         event: {
           select: {
             // The id seeds "You might also like", which keeps to this event's market.
             id: true,
+            // Whether it was cancelled, and when: see `showCancellation` below.
+            status: true,
+            cancelledAt: true,
             title: true,
             slug: true,
             // The organizer's terms, so the buyer is not offered a refund the organizer
@@ -2850,6 +2856,10 @@ export class BookingsService {
             // exists, the API will honour it, and nowhere tells the buyer it is there.
             id: true,
             startsAt: true,
+            // Whether the show still stands. A cancelled show leaves the booking CONFIRMED
+            // until its refund runs, so the buyer is told from these, not from the booking.
+            endsAt: true,
+            status: true,
             // A showtime means the time AT THE VENUE. Without this the page renders it in
             // the reader's own zone, which is how a ticket and its confirmation email came
             // to disagree by eleven and a half hours. `showTimezone` reads these.
@@ -2890,8 +2900,19 @@ export class BookingsService {
     ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
     await authorize(booking);
+    const { refunds, ...row } = booking;
     return {
-      ...booking,
+      ...row,
+      /*
+        Set when the show (or the whole event) was cancelled: which one, and where the refund
+        stands. Null when the show goes ahead. The booking and ticket statuses are untouched.
+      */
+      showCancellation: showCancellation({
+        session: booking.eventSession,
+        event: booking.event,
+        booking,
+        refunds,
+      }),
       /*
         The fees all-in, with the GST on them — the same figures the checkout quote gives, from
         the lines this booking stored. Without them the payment screen lost the "GST on fees"
@@ -2937,14 +2958,20 @@ export class BookingsService {
               title: true,
               slug: true,
               venue: { select: { timezone: true, country: true } },
+              // A cancelled show is said so on the row, not only in the drawer.
+              status: true,
+              cancelledAt: true,
             },
           },
           eventSession: {
             select: {
               startsAt: true,
+              endsAt: true,
+              status: true,
               screen: { select: SHOW_ZONE_SCREEN_SELECT },
             },
           },
+          refunds: { select: { status: true } },
           _count: { select: { tickets: true } },
         },
       }),
@@ -2954,7 +2981,16 @@ export class BookingsService {
       zone, so "My bookings" printed every date in the reader's browser while the drawer beside
       it used the venue's — on QA one booking showed two different start times on one screen.
     */
-    const data = rows.map((booking) => ({ ...booking, timeZone: bookingTimeZone(booking) }));
+    const data = rows.map(({ refunds, ...booking }) => ({
+      ...booking,
+      timeZone: bookingTimeZone(booking),
+      showCancellation: showCancellation({
+        session: booking.eventSession,
+        event: booking.event,
+        booking,
+        refunds,
+      }),
+    }));
     return { data, meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
   }
 }

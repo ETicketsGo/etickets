@@ -25,6 +25,7 @@ interface TicketShape {
   holderEmail: string | null;
   ticketType: { name: string };
   booking: { reference: string | null; status: string };
+  eventSession?: { status: string; eventId: string; event: { title: string; status: string } };
 }
 
 function ticket(over: Partial<TicketShape> = {}): TicketShape {
@@ -79,6 +80,40 @@ function setup(opts: {
   );
   return { service, qr, prisma, access, audit, notifications };
 }
+
+describe('CheckinsService.scan: a cancelled show admits nobody', () => {
+  const on = (sessionStatus: string, eventStatus: string) =>
+    ticket({
+      eventSession: {
+        status: sessionStatus,
+        eventId: 'ev-1',
+        event: { title: 'Gig', status: eventStatus },
+      },
+    });
+
+  it('refuses a ticket on a CANCELLED session and never claims it', async () => {
+    const { service, prisma } = setup({ ticket: on('CANCELLED', 'PUBLISHED') });
+    const out = await service.scan(STAFF, 'token', {});
+    expect(out.result).toBe(CheckInResult.CANCELLED);
+    expect(out.message).toMatch(/session was cancelled/);
+    expect(prisma.ticket.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses a ticket on a still-SCHEDULED session of a CANCELLED event', async () => {
+    const { service, prisma } = setup({ ticket: on('SCHEDULED', 'CANCELLED') });
+    const out = await service.scan(STAFF, 'token', {});
+    expect(out.result).toBe(CheckInResult.CANCELLED);
+    expect(out.message).toMatch(/event was cancelled/);
+    expect(prisma.ticket.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a visual admission is refused the same way', async () => {
+    const { service, prisma } = setup({ ticket: on('SCHEDULED', 'CANCELLED') });
+    const out = await service.admitVisually(STAFF, 'tk1', {});
+    expect(out.result).toBe(CheckInResult.CANCELLED);
+    expect(prisma.ticket.updateMany).not.toHaveBeenCalled();
+  });
+});
 
 describe('CheckinsService.scan', () => {
   it('SUCCESS: atomically flips ACTIVE → CHECKED_IN, logs, audits, notifies', async () => {

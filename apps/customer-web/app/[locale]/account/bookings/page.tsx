@@ -32,6 +32,7 @@ import { useTranslations } from 'next-intl';
 import { useMounted } from '@/lib/use-mounted';
 import { useStatusLabel } from '@/lib/status-label';
 import { splitBookings } from '@/lib/booking-list';
+import { ShowCancelledNotice, ShowCancelledPill } from '@/components/show-cancelled-notice';
 
 const REFUNDABLE = ['CONFIRMED', 'PARTIALLY_REFUNDED'];
 
@@ -257,10 +258,15 @@ export default function BookingsPage() {
                   )}
                 </div>
                 <span className="shrink-0">
-                  <AccountStatusPill
-                    status={row.status}
-                    label={statusLabel('booking', row.status)}
-                  />
+                  {/* A cancelled show leaves the booking CONFIRMED until the refund: say which. */}
+                  {row.showCancellation ? (
+                    <ShowCancelledPill scope={row.showCancellation.scope} />
+                  ) : (
+                    <AccountStatusPill
+                      status={row.status}
+                      label={statusLabel('booking', row.status)}
+                    />
+                  )}
                 </span>
               </div>
             ))}
@@ -306,7 +312,11 @@ export default function BookingsPage() {
             <div>
               <div className="flex items-center justify-between gap-2">
                 <p className="font-brand-display text-brand-card text-brand-ink">{b.event.title}</p>
-                <AccountStatusPill status={b.status} label={statusLabel('booking', b.status)} />
+                {b.showCancellation ? (
+                  <ShowCancelledPill scope={b.showCancellation.scope} />
+                ) : (
+                  <AccountStatusPill status={b.status} label={statusLabel('booking', b.status)} />
+                )}
               </div>
               <p className="mt-1 text-brand-ui tabular-nums text-brand-ink-2">
                 {/* The cinema's clock, named — see the API comment on `timeZone`. */}
@@ -324,6 +334,8 @@ export default function BookingsPage() {
                 </p>
               )}
             </div>
+
+            <ShowCancelledNotice cancellation={b.showCancellation} />
 
             {/*
               The same breakdown the buyer paid against, not a sum of its own.
@@ -385,7 +397,15 @@ export default function BookingsPage() {
                         <span className="text-brand-ink-2"> - {t.ticketTypeName}</span>
                       ) : null}
                     </span>
-                    <AccountStatusPill status={t.status} label={statusLabel('ticket', t.status)} />
+                    {/* Still ACTIVE until the refund runs, but it opens no gate. */}
+                    {b.showCancellation && t.status === 'ACTIVE' ? (
+                      <ShowCancelledPill scope={b.showCancellation.scope} />
+                    ) : (
+                      <AccountStatusPill
+                        status={t.status}
+                        label={statusLabel('ticket', t.status)}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
@@ -479,6 +499,12 @@ export default function BookingsPage() {
                   </div>
                 );
               }
+
+              /*
+                A cancelled show's refund is opened for the buyer (see the notice above, which
+                says where it stands). Offering "Ask for a refund" beside it invited a second one.
+              */
+              if (b.showCancellation) return null;
 
               const openRefund = (refunds.data ?? []).find((r) =>
                 OPEN_REFUND_STATUSES.includes(r.status),

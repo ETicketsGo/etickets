@@ -10,7 +10,13 @@ import { formatEventWhen, formatMoney, formatShortTime, dateParts } from '@/serv
 import { useBookings } from './api';
 import { useOfflineTickets } from './use-offline-tickets';
 import { OfflineWallet } from './offline-wallet';
-import { bookingStatusLabel, bookingTone, isLiveBooking, type Booking } from './schema';
+import {
+  bookingStatusLabel,
+  bookingTone,
+  cancelledShow,
+  isLiveBooking,
+  type Booking,
+} from './schema';
 import { receivedGroups, showHasEnded, type ReceivedGroup } from './transfer';
 import type { CachedTicket } from '@/services/ticket-cache';
 
@@ -232,7 +238,10 @@ export function BookingList() {
 function BookingCard({ booking }: { booking: Booking }) {
   const t = useT();
   const router = useRouter();
-  const tone = bookingTone(booking.status);
+  // A cancelled show leaves the booking CONFIRMED until the refund: the row says so instead.
+  const cancelled = cancelledShow(booking);
+  const tone = cancelled ? 'error' : bookingTone(booking.status);
+  const statusLabel = cancelled ? cancelled.title : bookingStatusLabel(booking.status);
   /*
     Issued tickets, which an unpaid hold does not have yet: the row said "0 tickets -
     Rs 1,440.24 - Waiting for payment" for a hold of three (QA, 2026-12-05). The list carries
@@ -255,7 +264,7 @@ function BookingCard({ booking }: { booking: Booking }) {
         when,
         countLabel,
         total,
-        bookingStatusLabel(booking.status),
+        statusLabel,
         booking.reference
           ? t('mobileBooking.list.reference', { reference: booking.reference })
           : null,
@@ -303,7 +312,7 @@ function BookingCard({ booking }: { booking: Booking }) {
           ) : (
             <View className="flex-1" />
           )}
-          <Badge label={bookingStatusLabel(booking.status)} tone={tone} />
+          <Badge label={statusLabel} tone={tone} />
         </View>
       </View>
     </Pressable>

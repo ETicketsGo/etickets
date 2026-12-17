@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import {
   BookingStatus,
   NotificationType,
+  showCancellation,
   type GuestBookingClaim,
   type GuestBookingView,
   type GuestReceiptsView,
@@ -138,6 +139,9 @@ const VIEW_SELECT = {
     select: {
       title: true,
       slug: true,
+      // Whether it was cancelled, and when (`showCancellation`).
+      status: true,
+      cancelledAt: true,
       // What the organizer promised about refunds, so a buyer is told before paying.
       refundsEnabled: true,
       refundCutoffHours: true,
@@ -149,6 +153,9 @@ const VIEW_SELECT = {
   eventSession: {
     select: {
       startsAt: true,
+      // Whether the show still stands; see `showCancellation`.
+      endsAt: true,
+      status: true,
       screen: {
         select: {
           name: true,
@@ -158,6 +165,11 @@ const VIEW_SELECT = {
       },
     },
   },
+  // Only the status: where the money stands when the show is cancelled.
+  refunds: { select: { status: true } },
+  // Read for the refund state of a cancelled show (cash is handed back, not refunded online).
+  paymentMethod: true,
+  cashReturnedAt: true,
   tickets: {
     select: {
       id: true,
@@ -217,9 +229,14 @@ type BookingForView = {
     addOn: { name: string } | null;
     bundle: { name: string } | null;
   }[];
+  refunds: { status: string }[];
+  paymentMethod: string;
+  cashReturnedAt: Date | null;
   event: {
     title: string;
     slug: string;
+    status: string;
+    cancelledAt: Date | null;
     refundsEnabled: boolean;
     refundCutoffHours: number;
     refundPolicy: string | null;
@@ -227,6 +244,8 @@ type BookingForView = {
   };
   eventSession: {
     startsAt: Date;
+    endsAt: Date;
+    status: string;
     screen: { name: string; cinema: { name: string; timezone: string | null } | null } | null;
   } | null;
   tickets: {
@@ -877,6 +896,13 @@ export class GuestBookingService {
       currency: booking.currency,
       holdExpiresAt: iso(booking.holdExpiresAt),
       latePayment: await latePaymentForBooking(this.prisma, booking.id),
+      // Set when the show (or the whole event) was cancelled; the same read as the account's.
+      showCancellation: showCancellation({
+        session: booking.eventSession,
+        event: booking.event,
+        booking,
+        refunds: booking.refunds ?? [],
+      }),
       event: {
         title: booking.event.title,
         slug: booking.event.slug,

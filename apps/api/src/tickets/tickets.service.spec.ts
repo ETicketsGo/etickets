@@ -343,3 +343,44 @@ describe("TicketsService - a suspended organizer's customers keep their tickets"
     expect(organizerStatusFilters({ findMany })).toEqual([]);
   });
 });
+
+describe('TicketsService: a cancelled show', () => {
+  const sessionWith = (status: string, eventStatus = 'PUBLISHED') => ({
+    startsAt: new Date('2026-09-01T10:00:00.000Z'),
+    endsAt: new Date('2026-09-01T13:00:00.000Z'),
+    status,
+    screen: null,
+    event: {
+      title: 'DevConf India 2026',
+      slug: 'devconf-india-2026',
+      experienceType: 'EVENT',
+      status: eventStatus,
+      cancelledAt: eventStatus === 'CANCELLED' ? new Date('2026-08-20T10:00:00.000Z') : null,
+      venue: { name: 'Hall A', city: 'Bengaluru' },
+    },
+  });
+
+  it('a cancelled session: the ticket is listed, marked cancelled, and has no code', async () => {
+    const { svc } = setup([row({ eventSession: sessionWith('CANCELLED') })]);
+    const [t] = await svc.wallet(USER);
+    expect(t.showCancellation).toEqual({ scope: 'SHOW' });
+    expect(t.qrToken).toBeNull();
+    expect(t.qrDataUrl).toBeNull();
+    // The ticket's own status is not touched: the refund decides that.
+    expect(t.status).toBe('ACTIVE');
+  });
+
+  it('a cancelled event withholds the code on a date still to come', async () => {
+    const { svc } = setup([row({ eventSession: sessionWith('SCHEDULED', 'CANCELLED') })]);
+    const [t] = await svc.wallet(USER);
+    expect(t.showCancellation).toEqual({ scope: 'EVENT' });
+    expect(t.qrDataUrl).toBeNull();
+  });
+
+  it('a show going ahead keeps its code and says nothing about cancellation', async () => {
+    const { svc } = setup([row({ eventSession: sessionWith('SCHEDULED') })]);
+    const [t] = await svc.wallet(USER);
+    expect(t.showCancellation).toBeNull();
+    expect(t.qrDataUrl).not.toBeNull();
+  });
+});

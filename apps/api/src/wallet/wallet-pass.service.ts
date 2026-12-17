@@ -29,6 +29,8 @@ interface PassableTicket {
   bookingRef: string;
   qrToken: string | null;
   vendorBarcode?: string | null;
+  /** Set when the show (or its event) was cancelled: no pass, the ticket cannot be used. */
+  showCancellation?: { scope: string } | null;
 }
 
 /**
@@ -115,6 +117,14 @@ export class WalletPassService {
       throw new AppException(
         ErrorCodes.CONFLICT,
         `This ticket is ${ticket.status.toLowerCase().replace(/_/g, ' ')} and cannot be added to a wallet.`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (ticket.showCancellation) {
+      await audit({ status: 'refused', reason: 'SHOW_CANCELLED' });
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This show was cancelled, so its ticket cannot be added to a wallet.',
         HttpStatus.CONFLICT,
       );
     }
