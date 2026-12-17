@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import {
   api,
+  Badge,
   Button,
   Card,
   DataTable,
@@ -34,6 +35,11 @@ export default function OrganizerDetail() {
   const toast = useToast();
 
   const orgQ = useQuery({ queryKey: ['org', id], queryFn: () => api.organizations.get(id) });
+  const applicationQ = useQuery({
+    queryKey: ['admin', 'organizer-application', id],
+    queryFn: () => api.admin.organizerApplication(id),
+    enabled: orgQ.data?.status === 'PENDING',
+  });
   const membersQ = useQuery({
     queryKey: ['org', id, 'members'],
     queryFn: () => api.organizations.members(id),
@@ -101,7 +107,12 @@ export default function OrganizerDetail() {
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-brand-ui">
             <dt className="text-text-muted">Status</dt>
             <dd>
-              <StatusBadge status={org.status} />
+              {org.status === 'PENDING' && applicationQ.data ? (
+                // Never "Pending" for an organizer still filling in their checklist.
+                <Badge tone="neutral">{applicationQ.data.stageLabel}</Badge>
+              ) : (
+                <StatusBadge status={org.status} />
+              )}
             </dd>
             <dt className="text-text-muted">Contact</dt>
             <dd className="break-all text-text-primary">
