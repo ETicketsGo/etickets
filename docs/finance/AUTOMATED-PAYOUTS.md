@@ -1,6 +1,8 @@
 # Automated organizer payouts
 
-Status: built on `feat/automated-payouts` (PR #828). On QA only. OFF in PROD.
+Status: built on `feat/automated-payouts` (PR #828), extended on `feat/razorpay-linked-accounts`
+(Razorpay linked accounts created through the API, default-on opt-in, carried amounts below Rs 1
+paid once). On QA only. OFF in PROD.
 
 The organizer's share of an event is held until the event has finished and its holding period
 has passed. The provider then pays it out on its own: Stripe Connect in the USA, Razorpay Route
@@ -55,6 +57,61 @@ Code:
 - Organizer payouts page: "Automatic payouts" card with each event's state (Held until, Paying,
   Paid, Retrying, Needs attention, Held by ETicketsGo, Event cancelled).
 
+### Razorpay linked accounts created for the organizer (2026-12-17)
+
+Organizers no longer create a linked account in the Razorpay dashboard or type an `acc_` id.
+
+- `linked-account-request.ts` (pure, unit-tested) builds the Razorpay Route v2 requests from what
+  the organizer already saved: legal name, legal form (mapped to `business_type`), registered
+  address (state in capitals), finance contact email and phone, GSTIN (the business PAN is read
+  out of it, characters 3-12) or PAN, and the newest VERIFIED rupee bank account (decrypted with
+  `bank-secret.ts` only for the call). It lists what is missing in plain words with where to fix
+  it (approval, address, phone, verified bank...).
+- One small form on the organizer Payouts page asks only for what we do not hold: what the
+  business does (category/subcategory, default `media_and_entertainment` / `ticketing`), the
+  business PAN when no GSTIN/PAN was saved, the owner's (individual, proprietor; required) or
+  signatory's (optional) name, email and personal PAN, and acceptance of Razorpay's terms.
+- `RazorpayLinkedAccountService` runs the four steps, recording each id as it succeeds so a
+  resubmission continues where the last one stopped: `POST /v2/accounts` ->
+  `POST /v2/accounts/:id/stakeholders` -> `POST /v2/accounts/:id/products {product_name: route}`
+  -> `PATCH /v2/accounts/:id/products/:pid {settlements, tnc_accepted}`. A claim column
+  (`routeSubmittingAt`) stops two clicks creating two accounts. Account creation has no
+  idempotency key at Razorpay: a lost answer is recovered from Razorpay's "already exists ...
+  acc_X" refusal, and that id is adopted only if no other organization owns it.
+- `needs_clarification`: the product's `requirements[]` are stored as field + reason only and
+  shown in plain words ("Razorpay asked us to correct your business's PAN. Check it and send the
+  form again."). Resubmitting edits the account and stakeholder and re-sends the bank details;
+  it never creates a second account.
+- Status is read back from Razorpay, never taken from a webhook body: on page load, on the
+  webhooks `product.route.activated|needs_clarification|under_review` and
+  `account.activated|under_review|needs_clarification|updated`, and by the automatic payout job
+  for accounts still waiting (a missed webhook costs one run).
+- Privacy: PANs and the account number are sent to Razorpay and never stored by us, never
+  audited, never logged (Razorpay error text is passed through `redactValues`).
+- The organizer endpoint that took a typed id (`POST .../razorpay/account`) is gone. A Super Admin
+  can still connect an existing id: admin organization payouts page > Automatic payouts >
+  Override (`POST /admin/settlements/organizations/:id/razorpay-linked-account`, recent MFA).
+- Checklist: `payoutSetupStatus(bank, automatic, routeSetup)` adds `automaticSetup` (state,
+  summary, next action) beside the bank account; the "Payout setup" item shows it. It never
+  changes the item's state or the paid-ticket gate.
+
+### Automatic payouts are the default (2026-12-17)
+
+`shouldOptInAutomatically` + `optInVerifiedAccounts`: with the platform switches on, an APPROVED
+organization whose provider account is verified is switched to automatic payouts without anyone
+pressing a switch - Stripe: charges and payouts enabled and the `transfers` capability `active`
+(new `transfersActive` column, read from `account.updated` / status refresh); Razorpay: Route
+product `activated` and `RAZORPAY_ROUTE_ENABLED`. Runs every automatic payout job and right after
+a provider status change. Only settlements created afterwards are AUTOMATIC (unchanged rule), so
+existing manual settlements stay manual. A Super Admin OFF is remembered
+(`automaticPayoutsOffAt`) and the job never switches that organizer back on; Super Admin ON clears
+it. With the switches off (PROD today) nothing is switched on.
+
+Note for the PROD flag decision: when `PAYOUT_EXECUTION_ENABLED` and `AUTOMATIC_PAYOUTS_ENABLED`
+are turned on, every approved organizer with a verified provider account is switched on at the
+next job run (today: DeepTrics Idaho, Stripe, once its `transfersActive` has been read). Their
+existing settlements stay manual.
+
 ### Defect found and fixed during the audit
 
 The release gate that stops a provider transfer when a manual payout already covers the event
@@ -90,9 +147,22 @@ Every unit of organizer revenue belongs to exactly one settlement path, and is p
 - Route shares below Razorpay's 100 paise minimum (`TOO_SMALL` rows) are paid in ONE direct
   transfer from the platform balance (attempt key `route_topup_<settlementId>`, never resent
   after a lost answer, paid only once Razorpay reports it settled). When their sum is also below
-  the minimum it is recorded as `Settlement.owedBelowMinimumMinor` and shown on the admin and
-  organizer pages as "Paid, Rs0.xx below the provider minimum is carried", to be paid by hand.
-- Tested in `automatic-payouts.integration-postgres.spec.ts` (31 tests, real Postgres).
+  the minimum it is CARRIED as `Settlement.owedBelowMinimumMinor`.
+- Carried amounts accumulate per organizer (same linked account and currency, released
+  settlements only) and are added to the organizer's next below-minimum transfer once own +
+  carried reaches Rs 1. Exactly once: the transfer attempt (`includedCarryMinor`) and the claim of
+  every carried settlement it includes (`carryPaidByAttemptId`, conditional on nobody else
+  having claimed it) are written in ONE transaction before Razorpay is called. A definite refusal
+  gives every claim back (carried again, never dropped); a lost answer keeps them claimed and
+  blocks for a person (never paid twice). The organizer page says "carried" until then and
+  "paid with a later payout" after.
+  Limit: a carry is paid only together with another below-minimum share; an organizer whose
+  later events have no tiny shares keeps a carried amount (under Rs 1 in total) until one does.
+- Stripe: no minimum for a transfer to a connected account is documented (payouts to the bank
+  are in Stripe's hands; standard USD minimum is $0.01), so nothing is carried on Stripe.
+- Tested in `automatic-payouts.integration-postgres.spec.ts` (37 tests) and
+  `razorpay-linked-account.integration-postgres.spec.ts` (8 tests, faithful fake of the v2 API),
+  real Postgres.
 
 ## 4. R1-R8 status
 
@@ -116,8 +186,8 @@ Every unit of organizer revenue belongs to exactly one settlement path, and is p
 | `AUTOMATIC_PAYOUT_EVERY_MS` | worker      | 120000                                        | unset (15 min) |
 | `RAZORPAY_ROUTE_ENABLED`    | api, worker | unset (Route not enabled on the test account) | unset          |
 
-Even with the flags on, nothing pays out until an organization is opted in by Super Admin, and only
-settlements created after the opt-in.
+With the flags on, a verified approved organizer is opted in automatically (Super Admin can turn
+one off and it stays off), and only settlements created after the opt-in are automatic.
 
 ## 6. Existing records
 
@@ -153,7 +223,7 @@ Run it: `psql ... -f scripts/finance/automatic-payout-eligibility.sql` (it sets
       "status": "...",
       "requirementsDue": [],
       "automaticPayouts": false,
-      "start": { "method": "POST", "path": "/api/organizers/:id/payments/razorpay/account" }
+      "start": { "method": "POST", "path": "/api/organizers/:id/payments/razorpay/linked-account" }
     }
   ]
 }
@@ -173,6 +243,11 @@ provider account verified; `automaticPayoutProviders` applies the same rule a ne
 uses) is VERIFIED, summary "Paid automatically through Stripe". With the switches off (PROD
 today) the list is empty and the bank-account rule is exactly as before.
 
+`GET|POST /api/organizers/:organizerId/payments/razorpay/linked-account` (GET: OWNER or MANAGER;
+POST: OWNER): the Razorpay account's state, the next step, what will be sent (no account number
+or PAN), what is missing, and the form. web-kit: `api.organizerPayments.razorpayLinkedAccount`
+and `submitRazorpayLinkedAccount`.
+
 ## 8. Provider requirements and owner steps
 
 Stripe Connect (USA):
@@ -186,21 +261,47 @@ Stripe Connect (USA):
 4. Super Admin > Payouts > organization > Automatic payouts > Stripe: On.
 5. Webhook endpoint must include `transfer.created`, `transfer.updated`, `transfer.reversed`.
 
-Razorpay Route (India):
+Razorpay Route (India) - owner steps:
 
-1. Ask Razorpay to enable Route on the account (test and live). On the QA test account the Route
-   endpoints answer "URL not found", so Route is not enabled.
-2. Create a linked account per organizer (KYC, bank account, penny test until `activated`).
-   Creating linked accounts from saved legal and bank details is not built yet; today the
-   organizer's linked account id is entered (existing flow).
-3. Webhooks: `transfer.processed`, `transfer.failed`, `transfer.reversed`, `settlement.processed`.
-4. Set `RAZORPAY_ROUTE_ENABLED=true`, then the two payout flags, then opt the organization in.
-5. Fees: Route charges a transfer fee on top of the gateway fee. Platform fee stays 2% FLAT.
+1. Ask Razorpay support to enable Route on the account, test and live (Dashboard > Account &
+   Settings, or a support ticket), and accept Route's pricing. Ask them in the same ticket to
+   enable direct transfers from the account balance (POST /v1/transfers), which the
+   below-minimum top-up uses. Probed on the QA test account 2026-12-17: `POST /v2/accounts`
+   answers 403 "Access is forbidden", `GET /v2/accounts/:id` 404, `GET /v1/transfers` 400 "The
+   requested URL was not found on the server": Route is not enabled there.
+2. Dashboard > Account & Settings > Webhooks: on the existing endpoint tick `transfer.processed`,
+   `transfer.failed`, `transfer.reversed`, `settlement.processed`, `product.route.activated`,
+   `product.route.needs_clarification`, `product.route.under_review`, and if offered
+   `account.activated`, `account.under_review`, `account.needs_clarification`, `account.updated`.
+3. Set `RAZORPAY_ROUTE_ENABLED=true` (api, worker), then the two payout flags. Organizers then
+   fill in the form on their Payouts page; nobody types account ids.
+4. Platform fee stays 2% FLAT. Route's transfer fee is a cost to ETicketsGo (below).
+
+What Razorpay's documentation says (checked 2026-12-17; the account's pricing plan can differ):
+
+| Topic                  | Finding                                                                                                                                                                                                                                                      | Source                                                                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Transfer fee           | 0.25% of the transferred amount + 18% GST, charged to the PLATFORM balance (worked example: Rs 900 transfer costs Rs 2.66). "Based on pricing plan": confirm on the live account. The fee must be covered by the platform balance when the transfer is made. | https://razorpay.com/docs/payments/route/transfer-fees-example/                                                                |
+| Minimum transfer       | 100 paise (Rs 1). The same page's error text says Rs 100; treat Rs 1 as the API rule and confirm in test mode once Route is on.                                                                                                                              | https://razorpay.com/docs/api/payments/route/direct-transfers/                                                                 |
+| Hold                   | `on_hold: true` with no `on_hold_until` holds indefinitely; no maximum hold is documented. Released with PATCH `on_hold: false`.                                                                                                                             | https://razorpay.com/docs/api/payments/route/direct-transfers/                                                                 |
+| Settlement cycle       | Linked accounts settle on T+2 working days after release, whatever the platform's own cycle.                                                                                                                                                                 | https://razorpay.com/docs/payments/route/linked-account/                                                                       |
+| Linked account KYC     | Penny test of the bank account takes about a minute (bank accounts settle in test mode too, UPI only live); Razorpay's compliance review takes 5-7 working days. activation_status: requested, under_review, needs_clarification, activated, suspended.      | https://razorpay.com/docs/payments/route/faqs/ , https://razorpay.com/docs/api/payments/route/product-configuration-entity/    |
+| Business types and KYC | individual / not_yet_registered: owner PAN; proprietorship: owner PAN; registered types: business PAN (+ GST); bank account for all. Business PAN 4th letter C/H/F/A/T/B/J/G/L; personal PAN 4th letter P. One stakeholder per Route account.                | https://razorpay.com/docs/payments/route/integration-guide/ , https://razorpay.com/docs/api/payments/route/create-stakeholder/ |
+| Create account         | `email`, `phone` (8-15), `legal_business_name` (4-200), `business_type`, `profile.category` / `subcategory`, `profile.addresses.registered` (street1/2 <= 100, state 2-32, 6-digit PIN, country IN). `reference_id` max 20.                                  | https://razorpay.com/docs/api/payments/route/create-linked-account/                                                            |
+| Reversals              | Partial and multiple reversals allowed, minimum Rs 1, need balance on the linked account.                                                                                                                                                                    | https://razorpay.com/docs/api/payments/route/reverse-a-transfer/                                                               |
+| Direct transfers       | From the platform balance, an on-demand feature Razorpay Support enables.                                                                                                                                                                                    | https://razorpay.com/docs/api/payments/route/direct-transfers/                                                                 |
+| Webhooks               | `transfer.processed`, `transfer.failed`, `settlement.processed`, `product.route.under_review`, `product.route.needs_clarification`, `product.route.activated`; `account.*` events are documented for VPA linked accounts.                                    | https://razorpay.com/docs/webhooks/route/                                                                                      |
+| Stripe minimums        | No documented minimum for a transfer to a connected account; bank payouts' minimum is one base unit ($0.01). Instant payouts $0.50.                                                                                                                          | https://docs.stripe.com/payouts , https://docs.stripe.com/payouts/instant-payouts                                              |
 
 ## 9. Known gaps
 
-- Razorpay Route is implemented and unit/integration tested but not live-verified (Route not
-  enabled on the test account). Do not call it production ready.
+- Razorpay Route, including linked-account creation, is implemented and unit/integration tested
+  against a fake that follows the documented v2 API, but not live-verified (Route not enabled on
+  the test account). Do not call it production ready. First live account: watch the request
+  bodies Razorpay refuses (state spelling, `reference_id` length, stakeholder PAN rules).
+- Razorpay "document_missing" requirements cannot be answered from our form; the organizer is
+  told to contact support.
+- A carried amount under Rs 1 waits for the organizer's next below-minimum share (see 3).
 - Razorpay disputes on Route payments: the dispute deduction is not reversed from the held
   transfer automatically; the release refuses (held total no longer equals payable) and alerts.
 - Unified finance does not show AUTOMATIC events as a separate class yet.

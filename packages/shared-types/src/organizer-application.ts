@@ -103,6 +103,21 @@ export interface PayoutSetupStatus {
   fixPath: string;
   /** VERIFIED through a payment provider that pays automatically, not a bank account. */
   automatic?: boolean;
+  /**
+   * The automatic payout account the provider is still setting up (India: Razorpay Route), with
+   * the exact next step. Absent when automatic payouts do not apply. Never blocks: the bank
+   * account above is what the paid-ticket gate reads.
+   */
+  automaticSetup?: AutomaticPayoutSetup | null;
+}
+
+export interface AutomaticPayoutSetup {
+  provider: 'razorpay' | 'stripe';
+  state: 'NOT_STARTED' | 'IN_PROGRESS' | 'ACTION_REQUIRED' | 'VERIFIED';
+  /** e.g. "Razorpay is checking your details". */
+  summary: string;
+  /** Exactly what to do next, in plain words; null when nothing is needed. */
+  nextAction: string | null;
 }
 
 export interface ApplicationCorrection {
@@ -360,9 +375,13 @@ export function organizerApplication(org: OrganizerApplicationInput): OrganizerA
             ? 'We could not verify your bank account. Correct it on the Payouts page and save it again.'
             : payout.state === 'VERIFIED' && payout.automatic
               ? 'Your payout account is verified. Your earnings are paid to it automatically after each event.'
-              : payout.state === 'VERIFIED'
-                ? 'Your bank account is verified. Your settlements are sent to it.'
-                : 'Add the bank account your ticket money is sent to. Needed only for paid tickets; free events do not need it.',
+              : payout.state === 'VERIFIED' &&
+                  payout.automaticSetup &&
+                  payout.automaticSetup.state !== 'VERIFIED'
+                ? `Your bank account is verified. Automatic payouts: ${payout.automaticSetup.summary}. ${payout.automaticSetup.nextAction ?? ''}`.trim()
+                : payout.state === 'VERIFIED'
+                  ? 'Your bank account is verified. Your settlements are sent to it.'
+                  : 'Add the bank account your ticket money is sent to. Needed only for paid tickets; free events do not need it.',
       requirement: org.hasPaidEvents ? 'PAID_SALES' : 'RECOMMENDED',
       summary: payout.summary ?? null,
       fixPath: payout.fixPath,

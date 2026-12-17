@@ -59,6 +59,7 @@ import { RazorpayWebhookService } from './razorpay/razorpay-webhook.service';
 import { RazorpayWebhookProcessor } from './razorpay/razorpay-webhook.processor';
 import { RazorpayWebhookController } from './razorpay/razorpay-webhook.controller';
 import { RazorpayConnectService } from './razorpay/razorpay-connect.service';
+import { RazorpayLinkedAccountService } from './razorpay/razorpay-linked-account.service';
 import { RazorpayConnectController } from './razorpay/razorpay-connect.controller';
 import { InventoryModule } from '../inventory/inventory.module';
 import { BookingReferenceModule } from '../bookings/booking-reference.module';
@@ -163,6 +164,7 @@ import { CommerceModule } from '../commerce/commerce.module';
     RazorpayWebhookProcessor,
     // Organizer India (Razorpay Route) payout account onboarding.
     RazorpayConnectService,
+    RazorpayLinkedAccountService,
   ],
   exports: [
     PaymentsService,

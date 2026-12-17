@@ -756,6 +756,82 @@ export class RazorpayPaymentProvider implements PaymentProvider {
     };
   }
 
+  // ─── Route linked-account onboarding (v2 API). Errors are rethrown as Razorpay sent them;
+  // RazorpayLinkedAccountService turns them into organizer-facing words. ───
+
+  /** POST /v2/accounts (type "route"). Not idempotent on Razorpay's side: see the service. */
+  async createLinkedAccount(body: Record<string, unknown>): Promise<RouteAccountAnswer> {
+    const a = (await this.call('money', 'createLinkedAccount', (c) =>
+      c.accounts.create(body as never),
+    )) as unknown as { id?: string; status?: string };
+    return { id: String(a?.id ?? ''), status: a?.status ?? null };
+  }
+
+  /** PATCH /v2/accounts/:id - correct saved details after Razorpay asked for a clarification. */
+  async editLinkedAccount(
+    accountId: string,
+    body: Record<string, unknown>,
+  ): Promise<RouteAccountAnswer> {
+    const a = (await this.call('money', 'editLinkedAccount', (c) =>
+      c.accounts.edit(accountId, body as never),
+    )) as unknown as { id?: string; status?: string };
+    return { id: String(a?.id ?? accountId), status: a?.status ?? null };
+  }
+
+  /** POST /v2/accounts/:id/stakeholders (one per Route account). */
+  async createStakeholder(
+    accountId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ id: string }> {
+    const st = (await this.call('money', 'createStakeholder', (c) =>
+      c.stakeholders.create(accountId, body as never),
+    )) as unknown as { id?: string };
+    return { id: String(st?.id ?? '') };
+  }
+
+  /** PATCH /v2/accounts/:id/stakeholders/:sid */
+  async editStakeholder(
+    accountId: string,
+    stakeholderId: string,
+    body: Record<string, unknown>,
+  ): Promise<{ id: string }> {
+    const st = (await this.call('money', 'editStakeholder', (c) =>
+      c.stakeholders.edit(accountId, stakeholderId, body as never),
+    )) as unknown as { id?: string };
+    return { id: String(st?.id ?? stakeholderId) };
+  }
+
+  /** POST /v2/accounts/:id/products {product_name: "route", tnc_accepted: true}. */
+  async requestRouteProduct(accountId: string): Promise<RouteProductAnswer> {
+    const p = await this.call('money', 'requestRouteProduct', (c) =>
+      c.products.requestProductConfiguration(accountId, {
+        product_name: 'route',
+        tnc_accepted: true,
+      } as never),
+    );
+    return routeProductAnswer(p);
+  }
+
+  /** PATCH /v2/accounts/:id/products/:pid - settlement bank details and tnc_accepted. */
+  async updateRouteProduct(
+    accountId: string,
+    productId: string,
+    body: Record<string, unknown>,
+  ): Promise<RouteProductAnswer> {
+    const p = await this.call('money', 'updateRouteProduct', (c) =>
+      c.products.edit(accountId, productId, body as never),
+    );
+    return routeProductAnswer(p);
+  }
+
+  /** GET /v2/accounts/:id/products/:pid - activation_status and open requirements. Read only. */
+  async getRouteProduct(accountId: string, productId: string): Promise<RouteProductAnswer> {
+    const p = await this.call('read', 'fetchRouteProduct', (c) =>
+      c.products.fetch(accountId, productId),
+    );
+    return routeProductAnswer(p);
+  }
+
   /** Fetch a Linked Account and map its KYC/activation state to our snapshot. */
   async getConnectedAccount(accountId: string): Promise<ConnectedAccountSnapshot> {
     const acc = (await this.call('read', 'fetchAccount', (c) =>
@@ -1003,4 +1079,25 @@ function requireKey(config: ConfigService, key: string): string {
     );
   }
   return value;
+}
+
+export interface RouteAccountAnswer {
+  id: string;
+  status: string | null;
+}
+
+export interface RouteProductAnswer {
+  id: string;
+  activationStatus: string | null;
+  /** Razorpay's requirements[] as sent; the caller keeps field_reference + reason_code only. */
+  requirements: unknown[];
+}
+
+function routeProductAnswer(raw: unknown): RouteProductAnswer {
+  const p = (raw ?? {}) as { id?: unknown; activation_status?: unknown; requirements?: unknown };
+  return {
+    id: typeof p.id === 'string' ? p.id : '',
+    activationStatus: typeof p.activation_status === 'string' ? p.activation_status : null,
+    requirements: Array.isArray(p.requirements) ? p.requirements : [],
+  };
 }
