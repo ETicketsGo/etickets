@@ -469,6 +469,22 @@ describe('automatic payouts need no approval', () => {
     expect(e.title).toBe('Released, waiting for the provider');
   });
 
+  it('a Route payout with a carried below-minimum amount is never shown as paid in full', () => {
+    const e = explainSettlement(
+      auto({
+        status: 'TRANSFERRED',
+        provider: 'razorpay',
+        currency: 'inr',
+        transferConfirmedAt: '2026-12-16T10:00:00Z',
+        owedBelowMinimumMinor: 50,
+        event: { title: 'x', status: 'COMPLETED' },
+      } as Partial<SettlementDetail>),
+      ctx('2026-12-17T10:30:00Z', { holdDays: 0 }),
+    );
+    expect(e.title).toBe('Paid, Rs0.50 below the provider minimum is carried');
+    expect(e.tone).toBe('warning');
+  });
+
   it('after the last retry it asks the super admin to act', () => {
     const e = explainSettlement(
       auto({
