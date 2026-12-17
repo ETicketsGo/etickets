@@ -89,10 +89,12 @@ export class SettlementController {
     return this.settlements.release(user, id, body.note);
   }
 
+  @RequiresRecentMfa()
   @Post(':id/release-hold')
+  @RequiresAdmin(AdminPermission.PAYOUT_MANAGE, AdminPermission.PAYOUT_EXECUTE)
   @ApiOperation({
     summary:
-      'Lift a hold: the settlement goes back to waiting (automatic ones are then paid by the job).',
+      'Lift a hold (Super Admin): the settlement goes back to waiting (automatic ones are then paid by the job).',
   })
   releaseHold(
     @CurrentUser() user: RequestUser,

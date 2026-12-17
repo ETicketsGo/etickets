@@ -4961,6 +4961,8 @@ enum SettlementPayoutMode {
 
 /// Lifecycle of one Razorpay Route transfer made from one payment.
 enum RouteTransferStatus {
+  /// No transfer yet; the row only records refunds that arrived before one existed.
+  NOT_HELD
   /// Written before Razorpay is called, so a crash mid-call still leaves a record.
   REQUESTED
   /// Razorpay created the transfer and holds it (on_hold = true). Organizer cannot use it yet.
@@ -4982,26 +4984,29 @@ enum RouteTransferStatus {
 /// PATCH, not a second money movement. One row per payment (unique), so a payment can never be
 /// transferred twice.
 model RouteTransfer {
-  id                  String              @id @default(cuid())
-  settlementId        String
-  settlement          Settlement          @relation(fields: [settlementId], references: [id], onDelete: Cascade)
-  paymentId           String              @unique
-  payment             Payment             @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-  providerPaymentRef  String
-  linkedAccountId     String
-  amountMinor         Int
-  currency            String
-  status              RouteTransferStatus @default(REQUESTED)
-  providerTransferId  String?             @unique
+  id                   String              @id @default(cuid())
+  settlementId         String
+  settlement           Settlement          @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  paymentId            String              @unique
+  payment              Payment             @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  providerPaymentRef   String
+  linkedAccountId      String
+  amountMinor          Int
+  currency             String
+  status               RouteTransferStatus @default(REQUESTED)
+  providerTransferId   String?             @unique
   /// Cumulative amount Razorpay confirmed reversed from this transfer.
-  reversedMinor       Int                 @default(0)
-  providerStatusRaw   String?
-  settlementStatusRaw String?
-  lastError           String?
-  createdAt           DateTime            @default(now())
-  releasedAt          DateTime?
-  settledAt           DateTime?
-  updatedAt           DateTime            @updatedAt
+  reversedMinor        Int                 @default(0)
+  /// Organizer share refunded while no confirmed transfer existed to reverse it from. A new hold
+  /// nets it; an unconfirmed transfer keeps it here (and alerts) until someone resolves it.
+  unappliedRefundMinor Int                 @default(0)
+  providerStatusRaw    String?
+  settlementStatusRaw  String?
+  lastError            String?
+  createdAt            DateTime            @default(now())
+  releasedAt           DateTime?
+  settledAt            DateTime?
+  updatedAt            DateTime            @updatedAt
 
   @@index([settlementId, status])
 }

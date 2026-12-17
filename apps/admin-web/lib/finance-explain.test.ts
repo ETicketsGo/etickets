@@ -456,6 +456,19 @@ describe('automatic payouts need no approval', () => {
     expect(e.action).not.toMatch(/approve/i);
   });
 
+  it('released to Razorpay but not settled is not called paid', () => {
+    const e = explainSettlement(
+      auto({
+        status: 'TRANSFERRED',
+        provider: 'razorpay',
+        transferConfirmedAt: null,
+        event: { title: 'x', status: 'COMPLETED' },
+      } as Partial<SettlementDetail>),
+      ctx('2026-12-17T10:30:00Z', { holdDays: 0 }),
+    );
+    expect(e.title).toBe('Released, waiting for the provider');
+  });
+
   it('after the last retry it asks the super admin to act', () => {
     const e = explainSettlement(
       auto({

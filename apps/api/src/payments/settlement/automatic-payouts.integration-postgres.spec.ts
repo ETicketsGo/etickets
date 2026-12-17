@@ -38,6 +38,7 @@ type Client = InstanceType<typeof PrismaClient>;
 const COUNTRY = 'Autopayland';
 const DAY = 24 * 60 * 60 * 1000;
 const admin = { id: 'autopay-test-admin', role: 'SUPER_ADMIN' } as never;
+const staffAdmin = { id: 'autopay-test-staff', role: 'ADMIN' } as never;
 
 describe('integration-real-postgres: automatic organizer payouts', () => {
   const url = loadDatabaseUrl();
@@ -51,8 +52,34 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
     try {
       db = new PrismaClient({ datasources: { db: { url } } });
       await db.$queryRaw`SELECT 1`;
+      // Hold release, Pay now and the switch read the Super Admin role from the database.
+      await db.user.upsert({
+        where: { id: 'autopay-test-admin' },
+        create: {
+          id: 'autopay-test-admin',
+          email: 'autopay-test-admin@example.test',
+          passwordHash: 'not-a-real-hash',
+          fullName: 'Autopay Test',
+          roles: ['SUPER_ADMIN'],
+          status: 'ACTIVE',
+        },
+        update: { roles: ['SUPER_ADMIN'], status: 'ACTIVE' },
+      });
+      await db.user.upsert({
+        where: { id: 'autopay-test-staff' },
+        create: {
+          id: 'autopay-test-staff',
+          email: 'autopay-test-staff@example.test',
+          passwordHash: 'not-a-real-hash',
+          fullName: 'Autopay Test',
+          roles: ['ADMIN'],
+          status: 'ACTIVE',
+        },
+        update: { roles: ['ADMIN'], status: 'ACTIVE' },
+      });
       available = true;
-    } catch {
+    } catch (err) {
+      console.warn(`integration database unavailable: ${(err as Error).message.slice(-300)}`);
       available = false;
     }
   }, 60_000);
@@ -824,5 +851,246 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
     await job.run();
     expect(razorpay.setRouteTransferHold).not.toHaveBeenCalled();
     expect((await settlementOf(ev.eventId)).transferredMinor).toBe(0);
+  });
+
+  // ── review fixes ───────────────────────────────────────────────────────────────────────
+
+  maybe(
+    'a staff replay after refused + unknown attempts reuses the unknown attempt key, never a new one',
+    async () => {
+      const results = [
+        {
+          kind: 'REFUSED',
+          code: 'balance_insufficient',
+          message: 'no funds',
+          retryable: true,
+          raw: {},
+        },
+        { kind: 'INDETERMINATE', raw: { message: 'timeout' } },
+        { kind: 'ACCEPTED', transferId: 'tr_replayed', raw: {}, confirmed: true },
+      ];
+      const createTransfer = jest.fn(async () => results.shift());
+      const { settlements, job } = build({ createTransfer });
+      const o = await org();
+      const ev = await event(o);
+      await pay(o, ev, 10_000);
+      await settlements.syncForEvent(ev.eventId);
+      await complete(ev.eventId);
+      await job.run(); // refused under the base key
+      const s1 = await settlementOf(ev.eventId);
+      await db!.settlement.update({
+        where: { id: s1.id },
+        data: { nextAutoAttemptAt: new Date(0) },
+      });
+      await job.run(); // unknown under base_retry1
+      const unknown = await db!.settlementTransferAttempt.findFirst({
+        where: { settlementId: s1.id, status: 'UNKNOWN' },
+      });
+      expect(unknown!.idempotencyKey).toMatch(/_retry1$/);
+
+      await settlements.payNow(admin, s1.id);
+      const keys = (createTransfer.mock.calls as unknown as [{ idempotencyKey: string }][]).map(
+        ([r]) => r.idempotencyKey,
+      );
+      expect(keys[2]).toBe(unknown!.idempotencyKey);
+      const after = await db!.settlementTransferAttempt.findUnique({ where: { id: unknown!.id } });
+      expect(after!.status).toBe('SUCCEEDED');
+      expect((await settlementOf(ev.eventId)).transferredMinor).toBe(10_000);
+    },
+  );
+
+  maybe('an unknown attempt too old for the provider to match blocks a replay', async () => {
+    const createTransfer = jest
+      .fn()
+      .mockResolvedValueOnce({ kind: 'INDETERMINATE', raw: { message: 'timeout' } });
+    const { settlements, job } = build({ createTransfer });
+    const o = await org();
+    const ev = await event(o);
+    await pay(o, ev, 10_000);
+    await settlements.syncForEvent(ev.eventId);
+    await complete(ev.eventId);
+    await job.run();
+    const s = await settlementOf(ev.eventId);
+    await db!.settlementTransferAttempt.updateMany({
+      where: { settlementId: s.id },
+      data: { requestedAt: new Date(Date.now() - 2 * 86_400_000) },
+    });
+    await settlements.payNow(admin, s.id).catch(() => undefined);
+    expect(createTransfer).toHaveBeenCalledTimes(1);
+    expect((await settlementOf(ev.eventId)).status).toBe('BLOCKED');
+  });
+
+  maybe('an open dispute stops hold release and Pay now', async () => {
+    const { settlements, createTransfer } = build();
+    const o = await org();
+    const ev = await event(o);
+    const p = await pay(o, ev, 10_000);
+    await settlements.syncForEvent(ev.eventId);
+    await complete(ev.eventId);
+    await db!.dispute.create({
+      data: {
+        providerDisputeId: `du_review_${Date.now()}`,
+        provider: 'stripe',
+        organizationId: o.id,
+        eventId: ev.eventId,
+        paymentId: p.id,
+        amountMinor: 10_000,
+        currency: 'usd',
+        status: 'NEEDS_RESPONSE',
+      } as never,
+    });
+    await settlements.applyDispute(ev.eventId, 'usd', {
+      amountMinor: 10_000,
+      open: true,
+      lost: false,
+    });
+    const s = await settlementOf(ev.eventId);
+    expect(s.status).toBe('BLOCKED');
+    await expect(settlements.releaseHold(admin, s.id)).rejects.toThrow(/dispute/);
+    await db!.settlement.update({ where: { id: s.id }, data: { status: 'ELIGIBLE' } });
+    await expect(settlements.payNow(admin, s.id)).rejects.toThrow(/dispute/);
+    expect(createTransfer).not.toHaveBeenCalled();
+  });
+
+  maybe('hold release, Pay now and the switch need an active Super Admin', async () => {
+    const { settlements, createTransfer } = build();
+    const o = await org();
+    const ev = await event(o);
+    await pay(o, ev, 10_000);
+    await settlements.syncForEvent(ev.eventId);
+    await complete(ev.eventId);
+    const s = await settlementOf(ev.eventId);
+    await settlements.block(admin, s.id, 'Checking');
+    await expect(settlements.releaseHold(staffAdmin, s.id)).rejects.toThrow(/Super Admin/);
+    await expect(settlements.payNow(staffAdmin, s.id)).rejects.toThrow(/Super Admin/);
+    await expect(
+      settlements.setAutomaticPayouts(staffAdmin, o.id, 'stripe', false),
+    ).rejects.toThrow(/Super Admin/);
+    expect(createTransfer).not.toHaveBeenCalled();
+  });
+
+  maybe(
+    'Route: a refund before the hold exists is netted; a fully refunded payment is never held',
+    async () => {
+      const { settlements, job, razorpay } = build();
+      const o = await org({ provider: 'razorpay' });
+      const ev = await event(o);
+      const p1 = await pay(o, ev, 50_000, 'razorpay');
+      const p2 = await pay(o, ev, 30_000, 'razorpay');
+      await settlements.syncForEvent(ev.eventId);
+      // Refunds land before any transfer exists.
+      const r1 = await settlements.recordRefund(db as never, ev.eventId, 'inr', 20_000);
+      await settlements.reverseRecordedRefund(r1, { paymentId: p1.id, causeId: 'rf_early_1' });
+      const r2 = await settlements.recordRefund(db as never, ev.eventId, 'inr', 30_000);
+      await settlements.reverseRecordedRefund(r2, { paymentId: p2.id, causeId: 'rf_early_2' });
+      expect(razorpay.reverseTransfer).not.toHaveBeenCalled();
+
+      await settlements.onPaymentSucceeded(ev.eventId);
+      expect(razorpay.createHeldPaymentTransfer).toHaveBeenCalledTimes(1);
+      expect(razorpay.createHeldPaymentTransfer).toHaveBeenCalledWith(
+        expect.objectContaining({ amountMinor: 30_000 }),
+      );
+      await complete(ev.eventId);
+      await job.run();
+      const s = await settlementOf(ev.eventId);
+      expect(s.status).toBe('TRANSFERRED');
+      expect(s.transferredMinor).toBe(30_000);
+    },
+  );
+
+  maybe('Route: a refund while the transfer is unconfirmed blocks release and alerts', async () => {
+    const { settlements, job, razorpay, audit } = build({
+      route: {
+        createHeldPaymentTransfer: jest.fn(async () => ({
+          kind: 'INDETERMINATE',
+          raw: { message: 'timeout' },
+        })),
+      },
+    });
+    const o = await org({ provider: 'razorpay' });
+    const ev = await event(o);
+    const p = await pay(o, ev, 50_000, 'razorpay');
+    await settlements.onPaymentSucceeded(ev.eventId);
+    const r = await settlements.recordRefund(db as never, ev.eventId, 'inr', 10_000);
+    await settlements.reverseRecordedRefund(r, { paymentId: p.id, causeId: 'rf_unknown' });
+    const row = await db!.routeTransfer.findUnique({ where: { paymentId: p.id } });
+    expect(row!.unappliedRefundMinor).toBe(10_000);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'ROUTE_TRANSFER_ATTENTION' }),
+    );
+    await complete(ev.eventId);
+    await job.run();
+    expect(razorpay.setRouteTransferHold).not.toHaveBeenCalled();
+  });
+
+  maybe('Route: a lost dispute is reversed out of the payment transfer', async () => {
+    const { settlements, razorpay } = build();
+    const o = await org({ provider: 'razorpay' });
+    const ev = await event(o);
+    const p = await pay(o, ev, 50_000, 'razorpay');
+    await settlements.onPaymentSucceeded(ev.eventId);
+    await settlements.applyDispute(ev.eventId, 'inr', {
+      amountMinor: 50_000,
+      open: false,
+      lost: true,
+      paymentId: p.id,
+      disputeId: 'disp_route_1',
+    });
+    expect(razorpay.reverseTransfer).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 50_000 }),
+    );
+  });
+
+  maybe('Route: released is not paid until Razorpay reports every transfer settled', async () => {
+    let settledNow = false;
+    const getRouteTransfer = jest.fn(async () => ({
+      status: 'processed',
+      settlementStatus: settledNow ? 'settled' : 'pending',
+      onHold: false,
+      amountMinor: null,
+      amountReversedMinor: null,
+    }));
+    const { settlements, job } = build({ route: { getRouteTransfer } });
+    const o = await org({ provider: 'razorpay' });
+    const ev = await event(o);
+    await pay(o, ev, 50_000, 'razorpay');
+    await settlements.onPaymentSucceeded(ev.eventId);
+    await complete(ev.eventId);
+    await job.run();
+    let s = await settlementOf(ev.eventId);
+    expect(s.status).toBe('TRANSFERRED');
+    expect(s.transferConfirmedAt).toBeNull();
+    settledNow = true;
+    await job.run();
+    s = await settlementOf(ev.eventId);
+    expect(s.transferConfirmedAt).not.toBeNull();
+  });
+
+  maybe('a Stripe transfer webhook never marks a MANUAL settlement paid', async () => {
+    const { settlements } = build();
+    const o = await org({ optIn: false });
+    const ev = await event(o);
+    await pay(o, ev, 10_000);
+    await settlements.syncForEvent(ev.eventId);
+    const s = await settlementOf(ev.eventId);
+    expect(s.payoutMode).toBe('MANUAL');
+    await db!.settlement.update({
+      where: { id: s.id },
+      data: { status: 'TRANSFERRED', providerTransferId: 'tr_manual_1' },
+    });
+    await db!.settlementTransferAttempt.create({
+      data: {
+        settlementId: s.id,
+        requestedMinor: 10_000,
+        currency: 'usd',
+        provider: 'stripe',
+        destinationAccountId: 'acct_x',
+        idempotencyKey: `manual_${s.id}`,
+        status: 'SUCCEEDED',
+        providerTransferId: 'tr_manual_1',
+      },
+    });
+    await settlements.confirmTransfer('tr_manual_1', { amountMinor: 10_000, source: 'WEBHOOK' });
+    expect((await settlementOf(ev.eventId)).transferConfirmedAt).toBeNull();
   });
 });

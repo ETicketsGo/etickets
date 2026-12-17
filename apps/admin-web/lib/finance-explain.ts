@@ -650,6 +650,19 @@ function explainAutomaticPayout(
         when: next ? `Next try: ${ctx.fmt(next)}.` : null,
       };
     }
+    case 'TRANSFERRED':
+      if (detail.transferConfirmedAt) return null;
+      return {
+        tone: 'info',
+        title: 'Released, waiting for the provider',
+        why:
+          detail.provider === 'razorpay'
+            ? 'The Route transfers were released. Razorpay has not yet reported them settled to the organizer, so this is not paid yet.'
+            : 'The transfer was sent. The provider has not confirmed it yet, so this is not paid yet.',
+        action: 'Nothing. The automatic job checks with the provider.',
+        who: 'The payment provider',
+        when: null,
+      };
     default:
       return null;
   }

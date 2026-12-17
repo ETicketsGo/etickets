@@ -35,11 +35,14 @@ import { lockPayoutGeneration } from '../../payouts/payout-generate-lock';
 import {
   automaticPayoutModeFor,
   nextAutomaticAttempt,
+  OPEN_DISPUTE_STATUSES,
   providerAccountVerified,
   standingPayoutCover,
 } from './automatic-payout-rules';
 
 const DEFAULT_CURRENCY = 'usd';
+/** How long a provider still matches a repeated transfer request to its key (Stripe: 24 h), with margin. */
+const REPLAY_KEY_WINDOW_MS = 23 * 60 * 60 * 1000;
 
 /** A refund share written to a settlement's ledger, with the settlement as it was before. */
 export interface RecordedRefund {
@@ -856,14 +859,16 @@ export class SettlementService {
       Settlements released before the attempt table existed have no rows at all. For those the
       old, coarser test is still the only evidence available, and it stays conservative.
     */
-    const unresolvedAttempts = await this.prisma.settlementTransferAttempt.count({
+    const unresolved = await this.prisma.settlementTransferAttempt.findMany({
       where: { settlementId: settlement.id, status: { in: ['UNKNOWN', 'REQUESTED'] } },
+      orderBy: { requestedAt: 'asc' },
+      select: { idempotencyKey: true, requestedAt: true },
     });
     const anyAttempts = await this.prisma.settlementTransferAttempt.count({
       where: { settlementId: settlement.id },
     });
     const isReplay =
-      unresolvedAttempts > 0 ||
+      unresolved.length > 0 ||
       (anyAttempts === 0 && settlement.status === 'FAILED' && !settlement.providerTransferId);
 
     // Route releases make no transfer (they lift holds), so a transfer replay cannot arise there.
@@ -881,6 +886,30 @@ export class SettlementService {
           'cannot prove a repeated request would not pay twice, so the payout needs a person to ' +
           'confirm with the provider what happened.',
       );
+    }
+
+    /*
+      ── A REPLAY REUSES EXACTLY THE UNRESOLVED KEY ─────────────────────────────────────
+      An attempt that may have sent money (UNKNOWN or REQUESTED) under ANY key is the only
+      identity a new request may carry: the provider then answers with that transfer instead of
+      making a second one. That holds only while the provider still remembers the key (Stripe:
+      24 hours) and only for one such identity. Two unresolved keys, or one too old to be
+      deduplicated, need a person to establish with the provider what was sent.
+    */
+    let replayKey: string | null = null;
+    if (!routeRelease && unresolved.length > 0) {
+      const keys = new Set(unresolved.map((a) => a.idempotencyKey));
+      const oldest = unresolved[0].requestedAt.getTime();
+      if (keys.size > 1 || Date.now() - oldest > REPLAY_KEY_WINDOW_MS) {
+        return this.blockClaimed(
+          actor,
+          settlement,
+          'An earlier transfer attempt may have sent this money and the provider can no longer ' +
+            'match a repeated request to it. Confirm with the provider what was sent before ' +
+            'paying again.',
+        );
+      }
+      replayKey = unresolved[0].idempotencyKey;
     }
 
     // Recompute payable immediately before transfer (deduct refunds/disputes/prior/reserve).
@@ -943,8 +972,12 @@ export class SettlementService {
             transferredMinor: result.transferredMinor,
             releasedMinor: result.releasedMinor,
             releasedAt: new Date(),
-            // Razorpay's PATCH answer confirmed every hold is off.
-            transferConfirmedAt: new Date(),
+            /*
+              Released, not yet paid: Razorpay accepted on_hold=false, but the money is the
+              organizer's only once Razorpay reports each transfer settled. Reconciliation
+              (RouteTransferService.reconcile) sets this when the last one is.
+            */
+            transferConfirmedAt: null,
             failureMessage: null,
             autoAttempts: 0,
             nextAutoAttemptAt: null,
@@ -1004,7 +1037,7 @@ export class SettlementService {
       select: { idempotencyKey: true, status: true },
     });
     const refusedOnly = keyed.length > 0 && keyed.every((a) => a.status === 'FAILED');
-    const idempotencyKey = refusedOnly ? `${baseKey}_retry${keyed.length}` : baseKey;
+    const idempotencyKey = replayKey ?? (refusedOnly ? `${baseKey}_retry${keyed.length}` : baseKey);
 
     /*
       ── THE SAME IDENTITY MUST MEAN THE SAME REQUEST ──────────────────────────────────
@@ -1103,6 +1136,19 @@ export class SettlementService {
           : `${outcome.code}: ${outcome.message}`;
       const indeterminate = outcome.kind === 'INDETERMINATE';
 
+      if (outcome.kind === 'REFUSED' && replayKey) {
+        // A refusal under the same key settles the earlier unknown attempts too: the provider
+        // would have answered with their transfer had any of them gone through.
+        await this.prisma.settlementTransferAttempt.updateMany({
+          where: {
+            settlementId: settlement.id,
+            idempotencyKey,
+            status: { in: ['UNKNOWN', 'REQUESTED'] },
+            id: { not: attempt.id },
+          },
+          data: { status: 'FAILED', lastError: 'Resolved by a refused replay under the same key' },
+        });
+      }
       await this.prisma.settlementTransferAttempt.update({
         where: { id: attempt.id },
         data: {
@@ -1201,6 +1247,21 @@ export class SettlementService {
             respondedAt: new Date(),
           },
         });
+        // A replay answered with the original transfer resolves the attempts it replayed.
+        if (replayKey)
+          await tx.settlementTransferAttempt.updateMany({
+            where: {
+              settlementId: id,
+              idempotencyKey,
+              status: { in: ['UNKNOWN', 'REQUESTED'] },
+              id: { not: attempt.id },
+            },
+            data: {
+              status: 'SUCCEEDED',
+              providerTransferId: transfer.transferId,
+              respondedAt: new Date(),
+            },
+          });
         await this.notifyOrganizerInTransaction(tx, settlement.organizationId, {
           type: NotificationType.SETTLEMENT_RELEASED,
           settlementId: id,
@@ -1323,6 +1384,7 @@ export class SettlementService {
    * it once the event and holding period allow; nothing is sent by this call.
    */
   async releaseHold(actor: RequestUser, id: string, note?: string) {
+    await this.assertSuperAdmin(actor);
     const settlement = await this.prisma.settlement.findUnique({
       where: { id },
       include: { event: { select: { status: true } } },
@@ -1336,6 +1398,7 @@ export class SettlementService {
         HttpStatus.CONFLICT,
       );
     }
+    await this.refuseWhileDisputed(settlement.eventId);
     const to: SettlementStatus = settlement.event?.status === 'COMPLETED' ? 'ELIGIBLE' : 'HELD';
     return this.transition(id, to, actor, {
       blockedReason: null,
@@ -1346,6 +1409,40 @@ export class SettlementService {
   }
 
   /**
+   * Hold release, Pay now and the automatic-payout switch are Super Admin decisions: one person,
+   * no second approver, so the role is read from the database (active, still Super Admin) rather
+   * than trusted from the session.
+   */
+  private async assertSuperAdmin(actor: RequestUser) {
+    if (!(await isActiveSuperAdmin(this.prisma, actor.id))) {
+      throw new AppException(
+        ErrorCodes.FORBIDDEN,
+        'Only an active Super Admin can do this.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+  }
+
+  /**
+   * A payment of this event is disputed and the dispute is still open: what it will cost is not
+   * known yet, so nobody lifts the hold or pays early. It lifts itself once the dispute closes.
+   */
+  private async refuseWhileDisputed(eventId: string | null) {
+    if (!eventId) return;
+    const open = await this.prisma.dispute.count({
+      where: { eventId, status: { in: [...OPEN_DISPUTE_STATUSES] } },
+    });
+    if (open > 0) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'A payment for this event is disputed and the dispute is still open. It is paid once the ' +
+          'dispute is resolved.',
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  /**
    * Super Admin "pay now" for an AUTOMATIC settlement: release it immediately instead of waiting
    * for the job, without waiting out the holding period (an early payout). The show must still
    * be over and not cancelled - paying for a show that has not happened is the exact risk the
@@ -1353,6 +1450,7 @@ export class SettlementService {
    * releaser.
    */
   async payNow(actor: RequestUser, id: string, note?: string) {
+    await this.assertSuperAdmin(actor);
     const settlement = await this.prisma.settlement.findUnique({
       where: { id },
       include: {
@@ -1388,6 +1486,7 @@ export class SettlementService {
         HttpStatus.CONFLICT,
       );
     }
+    await this.refuseWhileDisputed(settlement.eventId);
     if (settlement.status === 'HELD' || settlement.status === 'PENDING') {
       await this.transition(id, 'ELIGIBLE', actor);
     }
@@ -1419,6 +1518,7 @@ export class SettlementService {
     provider: string,
     enabled: boolean,
   ) {
+    await this.assertSuperAdmin(actor);
     const account = await this.prisma.organizerPaymentAccount.findUnique({
       where: { organizationId_provider: { organizationId, provider } },
     });
@@ -1510,7 +1610,13 @@ export class SettlementService {
       return 'AMOUNT_DISAGREES';
     }
     const updated = await this.prisma.settlement.updateMany({
-      where: { id: attempt.settlementId, providerTransferId, transferConfirmedAt: null },
+      // Automatic settlements only: a manual one's paid state is the bank payout, not this field.
+      where: {
+        id: attempt.settlementId,
+        providerTransferId,
+        payoutMode: 'AUTOMATIC',
+        transferConfirmedAt: null,
+      },
       data: { transferConfirmedAt: new Date() },
     });
     if (updated.count === 0) return 'ALREADY';
@@ -1857,7 +1963,14 @@ export class SettlementService {
   async applyDispute(
     eventId: string,
     currency: string,
-    opts: { amountMinor: number; open: boolean; lost: boolean },
+    opts: {
+      amountMinor: number;
+      open: boolean;
+      lost: boolean;
+      /** The disputed payment and the dispute, so an India Route loss comes out of ITS transfer. */
+      paymentId?: string | null;
+      disputeId?: string | null;
+    },
   ): Promise<void> {
     const settlement = await this.prisma.settlement.findUnique({
       where: { eventId_currency: { eventId, currency: currency.toLowerCase() } },
@@ -1891,6 +2004,27 @@ export class SettlementService {
         where: { id: settlement.id },
         data: { disputesMinor: { increment: opts.amountMinor } },
       });
+      /*
+        India, automatic: there is no settlement-wide transfer to reverse - the share sits in the
+        disputed payment's own Route transfer. Without the payment it cannot be found, and that
+        is said out loud rather than skipped.
+      */
+      if (settlement.provider === 'razorpay' && settlement.payoutMode === 'AUTOMATIC') {
+        if (opts.paymentId && this.route) {
+          await this.route.reverseForRefund(
+            opts.paymentId,
+            opts.amountMinor,
+            `dispute_${opts.disputeId ?? settlement.disputesMinor}`,
+          );
+        } else {
+          await this.notifyAdmins({
+            type: NotificationType.TRANSFER_FAILED,
+            settlementId: settlement.id,
+            error: 'route-dispute-payment-unknown',
+          });
+        }
+        return;
+      }
       await this.reverseIfTransferred(
         settlement,
         opts.amountMinor,
