@@ -40,6 +40,7 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
   let available = false;
   const orgIds: string[] = [];
   const payoutKeys: string[] = [];
+  const webhookIds: string[] = [];
   let seq = 0;
 
   beforeAll(async () => {
@@ -56,6 +57,7 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
   afterAll(async () => {
     if (!available || !db) return;
     await db.platformPayout.deleteMany({ where: { idempotencyKey: { in: payoutKeys } } });
+    await db.webhookEvent.deleteMany({ where: { id: { in: webhookIds } } });
     for (const orgId of orgIds) {
       await db.connectedAccountPayout.deleteMany({ where: { organizationId: orgId } });
       await db.refund.deleteMany({ where: { organizationId: orgId } });
@@ -228,7 +230,16 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
     };
   }
 
-  function build(stripe: ReturnType<typeof fakeStripe>, cfg: Record<string, unknown> = {}) {
+  /**
+   * @param realWebhooks Read the real WebhookEvent table for the webhook guard. Off by default:
+   *   the table is shared with suites running in parallel, so a stray FAILED row there must not
+   *   decide the money assertions here. The guard's own tests turn it on.
+   */
+  function build(
+    stripe: ReturnType<typeof fakeStripe>,
+    cfg: Record<string, unknown> = {},
+    realWebhooks = false,
+  ) {
     const config = {
       get: (k: string) =>
         ({
@@ -250,6 +261,11 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
       audit as never,
       alerts as never,
     );
+    if (!realWebhooks) {
+      jest
+        .spyOn(sweep, 'webhooksBehind')
+        .mockResolvedValue({ failed: 0, deadLettered: 0, waiting: 0 });
+    }
     return { sweep, alerts, audit, position };
   }
 
@@ -659,4 +675,105 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
     });
     expect(stored).toMatchObject({ status: 'paid', transferIds: [w.sentTransferId] });
   });
+  maybe(
+    'a payment started at Stripe but not yet recorded as succeeded is organizer money',
+    async () => {
+      const w = await world();
+      const e = await event(w.orgId);
+      const b = await booking(w.orgId, e, 3_300);
+      const p = await payment(b.id, 3_300, 3_000, null);
+      await db!.payment.update({
+        where: { id: p.id },
+        data: { status: 'PROCESSING', providerPaymentIntentId: `pi_inflight_${seq}`, paidAt: null },
+      });
+      // Started but never sent to Stripe: no PaymentIntent, nothing can be in the balance.
+      const b2 = await booking(w.orgId, e, 9_900);
+      const p2 = await payment(b2.id, 9_900, 9_000, null);
+      await db!.payment.update({ where: { id: p2.id }, data: { status: 'REQUIRES_PAYMENT' } });
+
+      const stripe = fakeStripe({
+        balance: jest.fn(async () => [
+          {
+            currency: 'usd',
+            // Exactly what our records say is owed, plus the in-flight charge (in full).
+            availableMinor: w.organizerMinor + w.refundMinor + 3_300,
+            pendingMinor: 0,
+            availableBySource: {},
+          },
+        ]),
+      });
+      const { sweep, position } = build(stripe);
+      const l = (await position.liabilities(new Date(), { organizationIds: [w.orgId] })).get(
+        'usd',
+      )!;
+      expect(l.inFlightPaymentsMinor).toBe(3_300);
+      expect(l.totalMinor).toBe(w.organizerMinor + 3_300);
+
+      const now = new Date(Date.now() + 41 * DAY);
+      payoutKeys.push(`etg_platform_sweep_stripe_usd_${now.toISOString().slice(0, 10)}`);
+      const run = await sweep.run(now, { organizationIds: [w.orgId] });
+      expect(run.currencies[0].outcome).toBe('NOTHING_TO_PAY');
+      expect(stripe.createPlatformPayout).not.toHaveBeenCalled();
+    },
+  );
+
+  maybe('a failed or dead-lettered Stripe webhook holds the sweep and alerts', async () => {
+    const w = await world();
+    for (const status of ['FAILED', 'DEAD_LETTER'] as const) {
+      seq += 1;
+      const ev = await db!.webhookEvent.create({
+        data: {
+          provider: 'stripe',
+          providerEventId: `evt_sweep_guard_${Date.now()}_${seq}`,
+          eventType: 'payment_intent.succeeded',
+          processingStatus: status,
+        },
+      });
+      webhookIds.push(ev.id);
+      const stripe = fakeStripe({
+        balance: jest.fn(async () => [
+          { currency: 'usd', availableMinor: 10_000_000, pendingMinor: 0, availableBySource: {} },
+        ]),
+      });
+      const { sweep, alerts } = build(stripe, {}, true);
+      const run = await sweep.run(new Date(Date.now() + 42 * DAY), {
+        organizationIds: [w.orgId],
+      });
+      expect(run.skipped).toBe('WEBHOOKS_BEHIND');
+      expect(run.currencies).toHaveLength(0);
+      expect(stripe.createPlatformPayout).not.toHaveBeenCalled();
+      expect(stripe.balance).not.toHaveBeenCalled();
+      expect(alerts.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'PLATFORM_PAYOUT_ATTENTION' }),
+      );
+      await db!.webhookEvent.update({
+        where: { id: ev.id },
+        data: { processingStatus: 'PROCESSED' },
+      });
+    }
+  });
+
+  maybe(
+    'a Stripe webhook waiting longer than the limit holds the sweep; a fresh one does not',
+    async () => {
+      seq += 1;
+      const ev = await db!.webhookEvent.create({
+        data: {
+          provider: 'stripe',
+          providerEventId: `evt_sweep_wait_${Date.now()}_${seq}`,
+          eventType: 'payment_intent.succeeded',
+          processingStatus: 'RECEIVED',
+        },
+      });
+      webhookIds.push(ev.id);
+      const { sweep } = build(fakeStripe(), { PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES: 30 }, true);
+      const fresh = await sweep.webhooksBehind(new Date(ev.createdAt.getTime() + 29 * 60_000));
+      const stale = await sweep.webhooksBehind(new Date(ev.createdAt.getTime() + 31 * 60_000));
+      expect(stale.waiting - fresh.waiting).toBeGreaterThanOrEqual(1);
+      await db!.webhookEvent.update({
+        where: { id: ev.id },
+        data: { processingStatus: 'PROCESSED' },
+      });
+    },
+  );
 });

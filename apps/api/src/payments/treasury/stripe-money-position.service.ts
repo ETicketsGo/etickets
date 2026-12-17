@@ -9,6 +9,11 @@ import {
 const CAPTURED = ['SUCCEEDED', 'PARTIALLY_REFUNDED', 'REFUNDED'] as const;
 /** Buyer refunds that are owed but have not left the Stripe balance yet. */
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'PROCESSING'] as const;
+/**
+ * A Stripe payment whose charge may have succeeded at Stripe while our row has not caught up
+ * (the webhook is delayed, failed or dead-lettered). Its money can already be in the balance.
+ */
+const IN_FLIGHT = ['PROCESSING', 'AUTHORIZED'] as const;
 
 /** Organizer money for Stripe-collected sales, per currency (lower case), in minor units. */
 export interface StripeLiabilities {
@@ -21,7 +26,12 @@ export interface StripeLiabilities {
   manualUnpaidMinor: number;
   /** Captured Stripe payments not yet linked to any settlement (organizer net, in full). */
   unlinkedPaymentsMinor: number;
-  /** Sum of the four lines above: organizer money still in the platform's Stripe balance. */
+  /**
+   * Stripe payments started at Stripe (a PaymentIntent exists) but not yet recorded as
+   * succeeded: counted in full (what the buyer pays), as the charge may already be in the balance.
+   */
+  inFlightPaymentsMinor: number;
+  /** Sum of the five lines above: organizer money still in the platform's Stripe balance. */
   totalMinor: number;
   /** Buyer refunds approved or in flight, not yet sent. */
   refundLiabilityMinor: number;
@@ -65,6 +75,7 @@ export class StripeMoneyPositionService {
           automaticDueMinor: 0,
           manualUnpaidMinor: 0,
           unlinkedPaymentsMinor: 0,
+          inFlightPaymentsMinor: 0,
           totalMinor: 0,
           refundLiabilityMinor: 0,
           recentCapturedMinor: 0,
@@ -141,6 +152,18 @@ export class StripeMoneyPositionService {
     });
     for (const u of unlinked) of(u.currency).unlinkedPaymentsMinor += u._sum.organizerNetMinor ?? 0;
 
+    const inFlight = await this.prisma.payment.groupBy({
+      by: ['currency'],
+      where: {
+        provider: 'stripe',
+        status: { in: [...IN_FLIGHT] },
+        providerPaymentIntentId: { not: null },
+        ...(scope ? { booking: orgs } : {}),
+      },
+      _sum: { amountMinor: true },
+    });
+    for (const f of inFlight) of(f.currency).inFlightPaymentsMinor += f._sum.amountMinor ?? 0;
+
     const refunds = await this.prisma.refund.findMany({
       where: {
         status: { in: [...OPEN_REFUND] },
@@ -185,7 +208,11 @@ export class StripeMoneyPositionService {
 
     for (const l of out.values()) {
       l.totalMinor =
-        l.automaticHeldMinor + l.automaticDueMinor + l.manualUnpaidMinor + l.unlinkedPaymentsMinor;
+        l.automaticHeldMinor +
+        l.automaticDueMinor +
+        l.manualUnpaidMinor +
+        l.unlinkedPaymentsMinor +
+        l.inFlightPaymentsMinor;
     }
     return out;
   }

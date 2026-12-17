@@ -22,6 +22,8 @@ import {
 const PROVIDER = 'stripe';
 /** An UNKNOWN or REQUESTED row is looked up only after this, so a slow live call is not raced. */
 const LOOKUP_GRACE_MS = 5 * 60 * 1000;
+/** A Stripe webhook event not yet handled after this many minutes holds the sweep (default). */
+const WEBHOOK_STALE_MINUTES_DEFAULT = 30;
 
 export interface SweepCurrencyResult {
   currency: string;
@@ -38,7 +40,9 @@ export interface SweepCurrencyResult {
 
 export interface SweepRun {
   enabled: boolean;
-  skipped?: 'STRIPE_NOT_CONFIGURED' | 'SCHEDULE_NOT_MANUAL';
+  skipped?: 'STRIPE_NOT_CONFIGURED' | 'SCHEDULE_NOT_MANUAL' | 'WEBHOOKS_BEHIND';
+  /** Stripe webhook events failed, dead-lettered or waiting too long (why WEBHOOKS_BEHIND). */
+  webhooksBehind?: { failed: number; deadLettered: number; waiting: number };
   scheduleInterval?: string;
   currencies: SweepCurrencyResult[];
   reconciled: number;
@@ -106,6 +110,29 @@ export class PlatformEarningsSweepService {
       reserveFixedMinor: n('PLATFORM_SWEEP_RESERVE_FIXED_MINOR', 0),
       minPayoutMinor: Math.max(1, n('PLATFORM_SWEEP_MIN_PAYOUT_MINOR', 100)),
     };
+  }
+
+  /** Stripe webhook events that are not handled yet: FAILED, DEAD_LETTER, or waiting too long. */
+  async webhooksBehind(
+    now = new Date(),
+  ): Promise<{ failed: number; deadLettered: number; waiting: number }> {
+    const v = Number(this.config.get<string | number>('PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES'));
+    const minutes = Number.isFinite(v) && v > 0 ? v : WEBHOOK_STALE_MINUTES_DEFAULT;
+    const before = new Date(now.getTime() - minutes * 60 * 1000);
+    const [failed, deadLettered, waiting] = await Promise.all([
+      this.prisma.webhookEvent.count({ where: { provider: PROVIDER, processingStatus: 'FAILED' } }),
+      this.prisma.webhookEvent.count({
+        where: { provider: PROVIDER, processingStatus: 'DEAD_LETTER' },
+      }),
+      this.prisma.webhookEvent.count({
+        where: {
+          provider: PROVIDER,
+          processingStatus: { in: ['RECEIVED', 'PROCESSING'] },
+          createdAt: { lt: before },
+        },
+      }),
+    ]);
+    return { failed, deadLettered, waiting };
   }
 
   /** The company's position per currency (read only). Stripe's balance is best effort. */
@@ -182,6 +209,30 @@ export class PlatformEarningsSweepService {
           'Stripe Dashboard > Settings > Payouts (platform account): set the schedule to Manual. ' +
           'With an automatic schedule Stripe pays out the whole balance, organizer money included, ' +
           'and organizer transfers fail. See docs/finance/AUTOMATED-PAYOUTS.md section 8.',
+      });
+      return report;
+    }
+
+    /*
+      Our records are only as current as the Stripe webhooks behind them. A charge that
+      succeeded at Stripe whose payment_intent.succeeded has not been handled (failed,
+      dead-lettered, or still waiting) is in the balance but in no liability, so it would read as
+      company money. Until every Stripe event is handled, nothing is paid out.
+    */
+    const behind = await this.webhooksBehind(now);
+    if (behind.failed + behind.deadLettered + behind.waiting > 0) {
+      report.skipped = 'WEBHOOKS_BEHIND';
+      report.webhooksBehind = behind;
+      await this.alert({
+        kind: 'PLATFORM_PAYOUT_ATTENTION',
+        key: `webhooks_${sweepDateOf(now)}`,
+        summary: 'Stripe webhook events are not all handled: earnings sweep did not run',
+        facts: { provider: PROVIDER, ...behind },
+        where:
+          'WebhookEvent rows with provider stripe and status FAILED, DEAD_LETTER, or RECEIVED / ' +
+          'PROCESSING for longer than PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES. Resolve each (the ' +
+          'error is on the row; audit action WEBHOOK_DEAD_LETTER); the sweep runs again on its ' +
+          'next schedule once none are left. Organizer money is not affected.',
       });
       return report;
     }
@@ -463,6 +514,7 @@ function emptyLiabilities(currency: string): StripeLiabilities {
     automaticDueMinor: 0,
     manualUnpaidMinor: 0,
     unlinkedPaymentsMinor: 0,
+    inFlightPaymentsMinor: 0,
     totalMinor: 0,
     refundLiabilityMinor: 0,
     recentCapturedMinor: 0,

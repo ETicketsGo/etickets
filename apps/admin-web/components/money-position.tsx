@@ -127,6 +127,7 @@ function PositionCard({
   revenue?: {
     bookingFeesMinor?: number;
     paymentFeesMinor?: number;
+    taxMinor: number;
     providerCostMinor: number;
     providerCostUnknown: number;
   };
@@ -147,6 +148,10 @@ function PositionCard({
               value={m(revenue.paymentFeesMinor ?? 0)}
             />
             <Line
+              label="Tax collected from buyers (owed as tax, not revenue)"
+              value={m(revenue.taxMinor)}
+            />
+            <Line
               label={`Provider processing fees${revenue.providerCostUnknown ? ` (${revenue.providerCostUnknown} not yet known)` : ''}`}
               value={m(revenue.providerCostMinor)}
             />
@@ -164,6 +169,12 @@ function PositionCard({
           <Line
             label="Organizers: payments not yet in a settlement"
             value={m(p.unlinkedPaymentsMinor)}
+          />
+        )}
+        {p.inFlightPaymentsMinor > 0 && (
+          <Line
+            label="Payments started, not yet confirmed (held in full)"
+            value={m(p.inFlightPaymentsMinor)}
           />
         )}
         <Line label="Buyer refunds not yet sent" value={m(p.refundLiabilityMinor)} />

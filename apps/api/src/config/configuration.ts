@@ -818,6 +818,8 @@ const envSchema = z.object({
   PLATFORM_SWEEP_RESERVE_BPS: z.coerce.number().int().min(0).max(10000).default(500),
   PLATFORM_SWEEP_RESERVE_FIXED_MINOR: z.coerce.number().int().min(0).default(0),
   PLATFORM_SWEEP_MIN_PAYOUT_MINOR: z.coerce.number().int().min(1).default(100),
+  // A Stripe webhook event still unhandled after this many minutes holds the earnings sweep.
+  PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES: z.coerce.number().int().min(1).default(30),
 
   STORAGE_DRIVER: z.string().default('local'),
   STORAGE_LOCAL_DIR: z.string().default('.storage'),

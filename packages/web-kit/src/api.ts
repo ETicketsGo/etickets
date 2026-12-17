@@ -8775,6 +8775,8 @@ export interface MoneyPositionCurrency {
   automaticDueMinor: number;
   manualUnpaidMinor: number;
   unlinkedPaymentsMinor: number;
+  /** Stripe payments started but not yet recorded as succeeded (counted in full). */
+  inFlightPaymentsMinor: number;
   /** Organizer money still in the platform's Stripe balance. */
   totalMinor: number;
   refundLiabilityMinor: number;

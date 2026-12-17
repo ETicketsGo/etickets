@@ -436,6 +436,9 @@ export class StripePaymentProvider implements PaymentProvider {
       } catch {
         throw webhookRejection(err);
       }
+      // A Connect endpoint only delivers events of connected accounts, which always name one.
+      // Without it the event would read as the platform's own, so it is refused.
+      if (!event.account) throw webhookRejection(err);
     }
     /*
       Stripe has two payload styles and this adapter understands one of them.

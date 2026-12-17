@@ -220,7 +220,9 @@ pays out at most once per currency per UTC day:
                   - organizer money still in it:
                       AUTOMATIC settlements held (PENDING/HELD/BLOCKED) and due (not yet transferred),
                       MANUAL settlements not covered by a PAID manual payout,
-                      captured Stripe payments not yet in a settlement
+                      captured Stripe payments not yet in a settlement,
+                      Stripe payments started but not yet recorded as succeeded
+                        (PROCESSING / AUTHORIZED with a PaymentIntent; counted in full)
                   - buyer refunds requested/approved/processing
                   - reserve (fixed + bps x last 90 days of sales)
     never below zero; paid only when >= the minimum.
@@ -234,6 +236,9 @@ pays out at most once per currency per UTC day:
   manual, the manual-path money already swept to the bank is still counted as owed until those
   manual payouts are marked paid, so the sweep pays less (never more) until then.
 - Refuses and alerts (`PLATFORM_PAYOUT_ATTENTION`) when the schedule is not manual.
+- Refuses and alerts while any Stripe `WebhookEvent` is FAILED or DEAD_LETTER, or RECEIVED /
+  PROCESSING for longer than `PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES` (default 30): a charge whose
+  webhook was not handled is in the balance but in no liability, so it would read as company money.
 - One `PlatformPayout` row per provider + currency + day (unique), written before Stripe is called;
   its key is Stripe's idempotency key. A lost answer is looked up by `metadata.etg_sweep_key`,
   never re-sent. Confirmed by `payout.paid` / `payout.failed` on the platform endpoint and by a
@@ -250,6 +255,12 @@ in the same hourly job (only while automatic payouts are on). For automatic payo
 transfers the payout carried. The organizer Payouts page shows per event: "Transferred to your
 Stripe account", "On the way to your bank, expected <date>", "Paid to your bank on <date>", or the
 failure reason. Admin > Finance reconciliation > Money position shows the totals.
+
+Events from a connected account (`account` set, Connect endpoint) are acted on only for
+`payout.*` and `account.updated`; every other type (a checkout or payment_intent event, say) is
+recorded IGNORED and never confirms, refunds or settles anything. A Connect-signed event without
+an account is refused. Connected `payout.*` events are recorded only while automatic payouts are
+on, so with the flags off PROD behaves as before.
 
 ### 8.5 Owner steps (Stripe live dashboard)
 
