@@ -1,3 +1,4 @@
+import { redactValues } from './razorpay-linked-account.service';
 import {
   buildLinkedAccountRequests,
   formNeeds,
@@ -268,5 +269,15 @@ describe('linked account status in plain words', () => {
       routeSetupFromAccount({ ...connected, onboardingStatus: 'PENDING_VERIFICATION' }).state,
     ).toBe('IN_PROGRESS');
     expect(routeSetupFromAccount(null).state).toBe('NOT_STARTED');
+  });
+});
+
+describe('redactValues (Razorpay refusal text that is stored and shown)', () => {
+  it('masks email addresses, GSTIN, PAN and long numbers', () => {
+    expect(
+      redactValues(
+        'Email asha.rao+fin@la.test exists; GSTIN 29ABCDE1234F1Z5, PAN ABCPE1234F, a/c 123456789',
+      ),
+    ).toBe('Email [email] exists; GSTIN [GSTIN], PAN [PAN], a/c [number]');
   });
 });

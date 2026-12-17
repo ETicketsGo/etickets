@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { pauseRouteForBankChange } from '../payments/razorpay/route-bank-change';
 import { isActiveSuperAdmin, selfApprovalReason } from '../admin/self-approval';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
@@ -658,6 +659,8 @@ export class OrganizationsService {
           where: { accountId: a.id, status: 'PENDING_VERIFICATION' },
           data: { status: 'SUPERSEDED' },
         });
+        // Verification revoked: Razorpay Route must not keep paying into this bank.
+        await pauseRouteForBankChange(tx, orgId, a.currency);
         await tx.organizerPayoutAccountVersion.create({
           data: {
             accountId: a.id,

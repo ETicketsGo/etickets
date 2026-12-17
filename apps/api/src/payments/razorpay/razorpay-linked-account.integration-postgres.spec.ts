@@ -485,4 +485,35 @@ describe('integration-real-postgres: Razorpay linked accounts created from saved
     expect(results.filter((x) => x.status === 'fulfilled').length).toBeGreaterThanOrEqual(1);
     expect(fake.api.createLinkedAccount).toHaveBeenCalledTimes(1);
   });
+  maybe(
+    'with Route off, a page view or account webhook never calls Razorpay or rewrites a dashboard-linked account',
+    async () => {
+      const fake = fakeRazorpay();
+      const getConnectedAccount = jest.fn();
+      (fake.api as Record<string, unknown>).getConnectedAccount = getConnectedAccount;
+      const { svc } = service(fake, { RAZORPAY_ROUTE_ENABLED: undefined });
+      const o = await indianOrg();
+      const accId = `acc_DASH${String(stamp).slice(-10)}`;
+      await db!.organizerPaymentAccount.create({
+        data: {
+          organizationId: o,
+          provider: 'razorpay',
+          providerAccountId: accId,
+          accountSource: 'ADMIN',
+          onboardingStatus: 'ENABLED',
+          chargesEnabled: true,
+          payoutsEnabled: true,
+        },
+      });
+      const before = await row(o);
+      await svc.view(owner, o);
+      expect(await svc.onAccountEvent(accId)).toBe(false);
+      expect(getConnectedAccount).not.toHaveBeenCalled();
+      expect(fake.calls).toEqual([]);
+      const after = await row(o);
+      expect(after.updatedAt).toEqual(before.updatedAt);
+      expect(after.onboardingStatus).toBe('ENABLED');
+      expect(after.payoutsEnabled).toBe(true);
+    },
+  );
 });

@@ -631,6 +631,9 @@ export class RazorpayLinkedAccountService {
 
   /** Read the Route product (or, for an id connected by hand, the account) back from Razorpay. */
   async refresh(organizationId: string): Promise<boolean> {
+    // Route off (the PROD default): never call Razorpay and never rewrite a dashboard-linked
+    // account's status here; RazorpayConnectService keeps its existing mapping.
+    if (!this.routeEnabled()) return false;
     const row = await this.prisma.organizerPaymentAccount.findUnique({
       where: { organizationId_provider: { organizationId, provider: PROVIDER } },
     });
@@ -687,6 +690,7 @@ export class RazorpayLinkedAccountService {
    * never set it. False when the account is not one of ours.
    */
   async onAccountEvent(linkedAccountId: string): Promise<boolean> {
+    if (!this.routeEnabled()) return false;
     if (!/^acc_[A-Za-z0-9]+$/.test(linkedAccountId)) return false;
     const row = await this.prisma.organizerPaymentAccount.findFirst({
       where: { provider: PROVIDER, providerAccountId: linkedAccountId },
@@ -778,6 +782,7 @@ export function existingAccountIn(err: unknown): string | null {
 /** Strip anything that could be a PAN, a GSTIN or an account number from a provider message. */
 export function redactValues(text: string): string {
   return text
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
     .replace(/\b\d{2}[A-Z]{5}\d{4}[A-Z][0-9A-Z]{3}\b/g, '[GSTIN]')
     .replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, '[PAN]')
     .replace(/\b\d{6,}\b/g, '[number]');
