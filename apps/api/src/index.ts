@@ -28,6 +28,8 @@ export { StuckPaymentReconciliationService } from './payments/recovery/stuck-pay
 export { CancelledCheckoutResolverService } from './payments/recovery/cancelled-checkout-resolver.service';
 export { SettlementService } from './payments/settlement/settlement.service';
 export { AutomaticPayoutService } from './payments/settlement/automatic-payout.service';
+export { PlatformEarningsSweepService } from './payments/treasury/platform-earnings-sweep.service';
+export { ConnectedPayoutsService } from './payments/treasury/connected-payouts.service';
 export { ReversalReconciliationService } from './payments/settlement/reversal-reconciliation.service';
 export { OrderAttemptReconciler } from './payments/order-attempts/order-attempt-reconciler.service';
 export { PayoutRunService } from './payouts/payout-run.service';

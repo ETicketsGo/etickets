@@ -4517,6 +4517,8 @@ export const api = {
       resolvedWithoutEvidence: () =>
         request<DiscrepancyRow[]>('/admin/payments/finance/resolved-without-evidence'),
       csvUrl: () => `${apiUrl()}/admin/payments/finance/discrepancies.csv`,
+      /** Stripe money position: organizer liabilities, reserve, company funds, earnings payouts. */
+      position: () => request<MoneyPosition>('/admin/payments/finance/position'),
       /** Captured payments no booking applied, and the work of returning or applying them. */
       lateCaptures: {
         list: () => request<LateCaptureRow[]>('/admin/payments/late-captures'),
@@ -8751,6 +8753,67 @@ export interface OrganizerAutomaticPayout {
   carriedMinor?: number;
   paidAt: string | null;
   nextTryAt: string | null;
+  /**
+   * The bank step, separate from the transfer (Stripe only; null for Razorpay, absent on older
+   * APIs). PAID means the money is in the organizer's Stripe account; this says whether Stripe
+   * has paid it on to their bank.
+   */
+  bank?: BankPayoutState | null;
+}
+
+export type BankPayoutState =
+  | { state: 'NOT_TRANSFERRED' }
+  | { state: 'IN_STRIPE_ACCOUNT' }
+  | { state: 'ON_THE_WAY'; expectedOn: string | null; payoutId: string }
+  | { state: 'PAID_TO_BANK'; paidOn: string | null; payoutId: string }
+  | { state: 'BANK_PAYOUT_FAILED'; reason: string | null; payoutId: string };
+
+/** One currency of the Stripe money position (admin finance). Minor units, lower-case currency. */
+export interface MoneyPositionCurrency {
+  currency: string;
+  automaticHeldMinor: number;
+  automaticDueMinor: number;
+  manualUnpaidMinor: number;
+  unlinkedPaymentsMinor: number;
+  /** Stripe payments started but not yet recorded as succeeded (counted in full). */
+  inFlightPaymentsMinor: number;
+  /** Organizer money still in the platform's Stripe balance. */
+  totalMinor: number;
+  refundLiabilityMinor: number;
+  recentCapturedMinor: number;
+  inConnectedAccountsMinor: number;
+  paidToBankMinor: number;
+  /** Null when Stripe's balance could not be read. */
+  availableMinor: number | null;
+  pendingMinor: number | null;
+  reserveMinor: number;
+  companyAvailableMinor: number | null;
+}
+
+export interface PlatformPayoutRow {
+  id: string;
+  currency: string;
+  sweepDate: string;
+  amountMinor: number;
+  availableMinor: number;
+  organizerLiabilityMinor: number;
+  refundLiabilityMinor: number;
+  reserveMinor: number;
+  status: 'REQUESTED' | 'PENDING' | 'IN_TRANSIT' | 'PAID' | 'FAILED' | 'CANCELED' | 'UNKNOWN';
+  providerPayoutId: string | null;
+  arrivalDate: string | null;
+  paidAt: string | null;
+  failureMessage: string | null;
+  createdAt: string;
+}
+
+export interface MoneyPosition {
+  asOf: string;
+  sweepEnabled: boolean;
+  terms: { reserveBps: number; reserveFixedMinor: number; minPayoutMinor: number };
+  balanceRead: boolean;
+  positions: MoneyPositionCurrency[];
+  recentPayouts: PlatformPayoutRow[];
 }
 
 export interface SettlementDetail extends SettlementRow {
