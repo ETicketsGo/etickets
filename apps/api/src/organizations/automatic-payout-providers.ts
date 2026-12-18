@@ -2,6 +2,8 @@ import type { ConfigService } from '@nestjs/config';
 import type { PrismaService } from '../prisma/prisma.service';
 import { automaticPayoutModeFor } from '../payments/settlement/automatic-payout-rules';
 import type { AutomaticPayoutProvider } from './payout-setup-status';
+import type { AutomaticPayoutSetup } from '@eticketsgo/shared-types';
+import { routeSetupFromAccount } from '../payments/razorpay/linked-account-request';
 
 const flag = (config: ConfigService | undefined, key: string) => {
   const raw = config?.get<string | boolean>(key);
@@ -38,4 +40,35 @@ export async function automaticPayoutProviders(
         'AUTOMATIC',
     )
     .map((a) => ({ provider: a.provider }));
+}
+
+/**
+ * Where an Indian organization's automatic payout account (Razorpay Route) stands, with the next
+ * step, for the checklist's "Payout setup" item. Null when Route is off for the platform or the
+ * organization is not registered in India: nothing to set up then.
+ */
+export async function routePayoutSetup(
+  prisma: PrismaService,
+  config: ConfigService | undefined,
+  organizationId: string,
+): Promise<AutomaticPayoutSetup | null> {
+  if (!flag(config, 'RAZORPAY_ROUTE_ENABLED')) return null;
+  const org = await prisma.organization.findUnique({
+    where: { id: organizationId },
+    select: { registeredCountry: true },
+  });
+  if ((org?.registeredCountry ?? '').toUpperCase() !== 'IN') return null;
+  const account = await prisma.organizerPaymentAccount.findUnique({
+    where: { organizationId_provider: { organizationId, provider: 'razorpay' } },
+    select: {
+      providerAccountId: true,
+      accountSource: true,
+      routeProductId: true,
+      routeActivationStatus: true,
+      routeRequirements: true,
+      routeLastError: true,
+      onboardingStatus: true,
+    },
+  });
+  return { provider: 'razorpay', ...routeSetupFromAccount(account) };
 }

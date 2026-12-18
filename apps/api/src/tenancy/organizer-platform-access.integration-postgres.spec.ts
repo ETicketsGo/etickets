@@ -348,10 +348,15 @@ describe('integration-real-postgres: platform staff on organizer routes', () => 
     },
   );
 
-  it.each(STAFF_KEYS)('%s cannot link a Razorpay payout account', async (actor) => {
+  it.each(STAFF_KEYS)('%s cannot create a Razorpay linked account', async (actor) => {
     if (skipIfUnavailable()) return;
-    const res = await call(actor, 'POST', `/organizers/${orgA}/payments/razorpay/account`, {
-      linkedAccountId: 'acc_ATTACKER0000001',
+    const res = await call(actor, 'POST', `/organizers/${orgA}/payments/razorpay/linked-account`, {
+      category: 'media_and_entertainment',
+      subcategory: 'ticketing',
+      stakeholderName: 'Attacker',
+      stakeholderEmail: 'attacker@example.com',
+      stakeholderPan: 'ABCPE1234F',
+      acceptTerms: true,
     });
     expect(res.status).toBe(403);
     expect(await prisma.organizerPaymentAccount.count({ where: { organizationId: orgA } })).toBe(0);

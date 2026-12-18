@@ -112,6 +112,31 @@ describe('organizer application', () => {
     expect(payout.fixPath).toBe('/x');
   });
 
+  it('shows the automatic payout account step beside a verified bank, without changing the item state', () => {
+    const app = organizerApplication(
+      india({
+        hasPaidEvents: true,
+        payout: {
+          state: 'VERIFIED',
+          summary: 'HDFC Bank ending 6789, verified',
+          fixPath: '/organizer/payouts#bank-account',
+          automaticSetup: {
+            provider: 'razorpay',
+            state: 'ACTION_REQUIRED',
+            summary: 'Razorpay needs a correction',
+            nextAction:
+              "Razorpay asked us to correct your business's PAN. Check it and send the form again.",
+          },
+        },
+      }),
+    );
+    const payout = app.items.find((i) => i.key === 'payout-setup')!;
+    expect(payout.state).toBe('DONE');
+    expect(payout.instruction).toBe(
+      "Your bank account is verified. Automatic payouts: Razorpay needs a correction. Razorpay asked us to correct your business's PAN. Check it and send the form again.",
+    );
+  });
+
   it('a submitted application is under review and cannot be submitted twice', () => {
     const app = organizerApplication(india({ submittedForReviewAt: new Date() }));
     expect(app.stage).toBe('UNDER_REVIEW');

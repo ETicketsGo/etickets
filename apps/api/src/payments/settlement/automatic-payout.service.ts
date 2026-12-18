@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { RazorpayLinkedAccountService } from '../razorpay/razorpay-linked-account.service';
 import { canTransitionSettlement, type SettlementStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -24,6 +25,7 @@ export interface AutomaticPayoutRun {
   holdsLifted: number;
   routeSettled: number;
   routeReversals: number;
+  optedIn: number;
 }
 
 /** A recovery read waits this long so a slow-but-live release is not second-guessed mid-call. */
@@ -54,6 +56,8 @@ export class AutomaticPayoutService {
     private readonly settlements: SettlementService,
     private readonly readers: TransferReaderRegistry,
     private readonly route: RouteTransferService,
+    // Optional so hand-built test instances need not supply it; Nest always does.
+    @Optional() private readonly linkedAccounts?: RazorpayLinkedAccountService,
   ) {}
 
   async run(now = new Date(), limit = 50): Promise<AutomaticPayoutRun> {
@@ -68,9 +72,18 @@ export class AutomaticPayoutService {
       holdsLifted: 0,
       routeSettled: 0,
       routeReversals: 0,
+      optedIn: 0,
     };
     if (!report.enabled) return report;
 
+    // Route accounts still waiting on Razorpay are re-read (a missed webhook costs one run).
+    await this.linkedAccounts
+      ?.refreshPending()
+      .catch((err: unknown) =>
+        this.logger.warn(`linked account refresh failed: ${(err as Error).message}`),
+      );
+    // Default-on: newly verified organizers are switched to automatic payouts here.
+    report.optedIn = await this.settlements.optInVerifiedAccounts();
     report.holdsLifted = await this.liftDisputeHolds();
     await this.releaseDue(now, limit, report);
     report.confirmed = await this.confirmPending(limit);

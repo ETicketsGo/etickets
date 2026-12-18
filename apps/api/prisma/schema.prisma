@@ -4866,6 +4866,33 @@ model OrganizerPaymentAccount {
   /// anything older stays on the manual payout ledger and is never migrated.
   automaticPayoutsAt   DateTime?
   automaticPayoutsById String?
+  /// A Super Admin switched automatic payouts OFF for this account. While set, the automatic
+  /// opt-in (default ON once the account is verified) never switches it back on by itself.
+  automaticPayoutsOffAt   DateTime?
+  automaticPayoutsOffById String?
+  /// Stripe: the `transfers` capability is active (null = not read yet). Razorpay: unused.
+  transfersActive      Boolean?
+  /// How the provider account id got here: API (created by ETicketsGo from the organizer's
+  /// saved details), LINKED (an id typed in before 2026-12), ADMIN (Super Admin override).
+  accountSource        String?
+  /// Razorpay Route onboarding, created through the API (docs/finance/AUTOMATED-PAYOUTS.md):
+  /// stakeholder id, Route product id, the product's activation_status and its open requirements
+  /// (field_reference + reason_code only, never the values), and the last time we read them.
+  routeStakeholderId   String?
+  routeProductId       String?
+  routeActivationStatus String?
+  routeRequirements    Json?
+  routeStatusAt        DateTime?
+  /// Business category the organizer chose for Razorpay (e.g. media_and_entertainment/ticketing).
+  businessCategory     String?
+  businessSubcategory  String?
+  /// Which saved bank account (and version of it) was sent to Razorpay as the settlement account.
+  routeBankAccountId   String?
+  routeBankVersion     Int?
+  /// Razorpay's last refusal while creating the account, in its own words (no personal values).
+  routeLastError       String?
+  /// Set while one form submission is talking to Razorpay, so two clicks never create two accounts.
+  routeSubmittingAt    DateTime?
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt
 
@@ -4933,6 +4960,11 @@ model Settlement {
   /// Razorpay Route: the organizer's shares too small to hold whose SUM is also below Razorpay's
   /// minimum transfer. Not paid through Route; carried and shown until paid by hand.
   owedBelowMinimumMinor Int                      @default(0)
+  /// The below-minimum transfer (SettlementTransferAttempt, usually of a LATER settlement of the
+  /// same organizer) that paid `owedBelowMinimumMinor`. Null while it is still carried. Claimed
+  /// in the same transaction that records that transfer, so a carried amount is paid once.
+  carryPaidByAttemptId  String?
+  carryPaidAt           DateTime?
   transferConfirmedAt   DateTime?
   /// Automatic release bookkeeping: failed tries so far, when the next try is due, and when the
   /// operator was told the retries ran out.
@@ -4954,6 +4986,7 @@ model Settlement {
   @@index([providerTransferId])
   @@index([accountId])
   @@index([payoutMode, status])
+  @@index([organizationId, provider, currency, owedBelowMinimumMinor])
 }
 
 /// Who pays out a settlement. See Settlement.payoutMode.
@@ -6057,6 +6090,10 @@ model SettlementTransferAttempt {
 
   /// The OPERATION identity. Not unique: replays of one operation share it.
   idempotencyKey String
+
+  /// Route below-minimum transfers: the part of `requestedMinor` that pays amounts carried from
+  /// OTHER settlements of the organizer (they point back here by `carryPaidByAttemptId`).
+  includedCarryMinor Int @default(0)
 
   status             SettlementTransferStatus @default(REQUESTED)
   providerTransferId String?

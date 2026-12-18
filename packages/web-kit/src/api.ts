@@ -3236,11 +3236,20 @@ export const api = {
     // India (Razorpay Route) payout account.
     razorpayStatus: (organizerId: string) =>
       request<RazorpayAccountStatus>(`/organizers/${organizerId}/payments/razorpay/status`),
-    razorpayLink: (organizerId: string, linkedAccountId: string) =>
-      request<RazorpayAccountStatus>(`/organizers/${organizerId}/payments/razorpay/account`, {
-        method: 'POST',
-        body: JSON.stringify({ linkedAccountId }),
-      }),
+    /**
+     * Automatic payouts in India: the Razorpay account ETicketsGo creates from the organizer's
+     * saved details, its status and next step, and what the one form must ask. Organizers never
+     * type a Razorpay account id.
+     */
+    razorpayLinkedAccount: (organizerId: string) =>
+      request<RazorpayLinkedAccountView>(
+        `/organizers/${organizerId}/payments/razorpay/linked-account`,
+      ),
+    submitRazorpayLinkedAccount: (organizerId: string, body: RazorpayLinkedAccountForm) =>
+      request<RazorpayLinkedAccountView>(
+        `/organizers/${organizerId}/payments/razorpay/linked-account`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
     /** Payout setup per provider, for the onboarding checklist. */
     payoutSetup: (organizerId: string) =>
       request<PayoutSetupReadModel>(`/organizers/${organizerId}/payments/payout-setup`),
@@ -4341,6 +4350,12 @@ export const api = {
           body: JSON.stringify({ note }),
         }),
       /** An organizer's automatic payout state per provider account. */
+      /** Super Admin override: connect an existing Razorpay linked account id. */
+      linkRazorpayAccount: (organizationId: string, linkedAccountId: string) =>
+        request<RazorpayAccountStatus>(
+          `/admin/settlements/organizations/${organizationId}/razorpay-linked-account`,
+          { method: 'POST', body: JSON.stringify({ linkedAccountId }) },
+        ),
       automaticPayoutsFor: (organizationId: string) =>
         request<AdminAutomaticPayouts>(
           `/admin/settlements/organizations/${organizationId}/automatic-payouts`,
@@ -8602,6 +8617,46 @@ export interface PayResult {
 }
 
 /** India (Razorpay Route) payout account status (client-safe). */
+export interface RazorpayLinkedAccountForm {
+  category: string;
+  subcategory: string;
+  businessPan?: string | null;
+  stakeholderName: string;
+  stakeholderEmail: string;
+  stakeholderPan?: string | null;
+  acceptTerms: boolean;
+}
+
+/** GET/POST /organizers/:id/payments/razorpay/linked-account. */
+export interface RazorpayLinkedAccountView {
+  organizationId: string;
+  available: boolean;
+  setup: {
+    state: 'NOT_STARTED' | 'IN_PROGRESS' | 'ACTION_REQUIRED' | 'VERIFIED';
+    summary: string;
+    nextAction: string | null;
+  };
+  source: 'API' | 'LINKED' | 'ADMIN' | null;
+  hasAccount: boolean;
+  automaticPayouts: boolean;
+  missing: Array<{ key: string; message: string; fixPath: string }>;
+  prefill: {
+    legalName: string | null;
+    legalForm: string | null;
+    address: string | null;
+    email: string | null;
+    phoneLast4: string | null;
+    bank: string | null;
+    category: string;
+    subcategory: string;
+    stakeholderName: string;
+    stakeholderEmail: string;
+  };
+  needs: { businessPan: boolean; stakeholderPanRequired: boolean; stakeholderPanOptional: boolean };
+  categories: Array<{ category: string; subcategory: string; label: string }>;
+  canSubmit: boolean;
+}
+
 export interface RazorpayAccountStatus {
   organizationId: string;
   provider: 'razorpay';
@@ -8712,6 +8767,11 @@ export interface AdminAutomaticPayouts {
     verified: boolean;
     onboardingStatus: string;
     automaticPayoutsAt: string | null;
+    /** A Super Admin switched it off; the default-on opt-in leaves it off. */
+    switchedOffAt?: string | null;
+    accountId?: string | null;
+    /** API (created by ETicketsGo), LINKED (typed in before 2026-12) or ADMIN (override). */
+    accountSource?: string | null;
   }>;
 }
 
@@ -8749,8 +8809,10 @@ export interface OrganizerAutomaticPayout {
   paidMinor: number;
   /** Paid out, then taken back for refunds or lost disputes. */
   takenBackMinor?: number;
-  /** Below the provider's minimum transfer: not paid through the provider, owed separately. */
+  /** Below the provider's minimum transfer: carried, and added to a later transfer. */
   carriedMinor?: number;
+  /** A carried amount since paid inside a later transfer. */
+  carriedPaidMinor?: number;
   paidAt: string | null;
   nextTryAt: string | null;
   /**

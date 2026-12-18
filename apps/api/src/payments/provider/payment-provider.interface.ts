@@ -269,6 +269,8 @@ export interface ConnectedAccountSnapshot {
   disabledReason?: string | null;
   defaultCurrency?: string | null;
   country?: string | null;
+  /** Stripe: the `transfers` capability is active. Absent when the provider does not say. */
+  transfersActive?: boolean | null;
 }
 
 export interface OnboardingLinkInput {

@@ -588,6 +588,7 @@ export class StripePaymentProvider implements PaymentProvider {
       disabledReason: a.requirements?.disabled_reason ?? null,
       defaultCurrency: a.default_currency ?? null,
       country: a.country ?? null,
+      transfersActive: a.capabilities?.transfers === 'active',
     };
   }
 

@@ -32,6 +32,7 @@ import { allOf, dayRangeWhere } from '../../admin/list-filters';
 import { independenceFailure } from '../../payouts/payout-account-safety';
 import { isActiveSuperAdmin } from '../../admin/self-approval';
 import { lockPayoutGeneration } from '../../payouts/payout-generate-lock';
+import { optInVerifiedAccounts } from './automatic-opt-in';
 import {
   automaticPayoutModeFor,
   nextAutomaticAttempt,
@@ -518,6 +519,11 @@ export class SettlementService {
   }
 
   /** Automatic release after the hold. Needs payout execution on as well. Default OFF. */
+  /** Default-on automatic payouts: switch verified, approved, not-switched-off accounts on. */
+  optInVerifiedAccounts(scope: { organizationId?: string; limit?: number } = {}): Promise<number> {
+    return optInVerifiedAccounts(this.prisma, this.config, this.audit, scope);
+  }
+
   get automaticPayoutsEnabled(): boolean {
     const raw = this.config.get<string | boolean>('AUTOMATIC_PAYOUTS_ENABLED');
     return this.payoutExecutionEnabled && (raw === true || raw === 'true');
@@ -1538,12 +1544,23 @@ export class SettlementService {
     }
     const updated = await this.prisma.organizerPaymentAccount.update({
       where: { id: account.id },
+      /*
+        OFF is remembered (automaticPayoutsOffAt) so the default-on opt-in never switches the
+        organizer back on by itself; ON clears it.
+      */
       data: enabled
         ? {
             automaticPayoutsAt: account.automaticPayoutsAt ?? new Date(),
             automaticPayoutsById: actor.id,
+            automaticPayoutsOffAt: null,
+            automaticPayoutsOffById: null,
           }
-        : { automaticPayoutsAt: null, automaticPayoutsById: actor.id },
+        : {
+            automaticPayoutsAt: null,
+            automaticPayoutsById: actor.id,
+            automaticPayoutsOffAt: new Date(),
+            automaticPayoutsOffById: actor.id,
+          },
     });
     await this.audit.record({
       actorUserId: actor.id,
@@ -1571,6 +1588,8 @@ export class SettlementService {
         onboardingStatus: true,
         payoutsEnabled: true,
         automaticPayoutsAt: true,
+        automaticPayoutsOffAt: true,
+        accountSource: true,
       },
     });
     const counts = await this.prisma.settlement.groupBy({
@@ -1588,6 +1607,9 @@ export class SettlementService {
         verified: providerAccountVerified(a.provider, a),
         onboardingStatus: a.onboardingStatus,
         automaticPayoutsAt: a.automaticPayoutsAt,
+        switchedOffAt: a.automaticPayoutsOffAt,
+        accountId: a.providerAccountId,
+        accountSource: a.accountSource,
       })),
     };
   }

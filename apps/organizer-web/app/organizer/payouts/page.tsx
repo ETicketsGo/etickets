@@ -4,15 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AutomaticPayouts } from './automatic-payouts';
-import {
-  AlertTriangle,
-  Banknote,
-  CheckCircle2,
-  ExternalLink,
-  Info,
-  Link2,
-  XCircle,
-} from 'lucide-react';
+import { AlertTriangle, Banknote, CheckCircle2, ExternalLink, Info, XCircle } from 'lucide-react';
 import {
   api,
   Badge,
@@ -20,7 +12,6 @@ import {
   Card,
   DataTable,
   Dialog,
-  Input,
   Skeleton,
   StatusBadge,
   ErrorState,
@@ -55,6 +46,7 @@ import { downloadCsv, minorAsDecimal, toCsv, type CsvCell } from '@/lib/csv';
 import { BankAccount } from './bank-account';
 import { PayoutStatus } from './payout-status';
 import { SetupFailure } from './setup-failure';
+import { RazorpayAutomaticSetup } from './razorpay-automatic-setup';
 
 export default function PayoutsPage() {
   return (
@@ -596,16 +588,13 @@ function StripePayoutSetup({ orgId, scope }: { orgId: string; scope: MarketScope
 }
 
 /**
- * India payout setup via Razorpay Route. The organizer's Linked Account is
- * created + KYC-verified in the Razorpay dashboard; here they only paste its
- * (non-secret) account id so the platform can settle to it. No API secret is
- * ever shown or requested.
+ * India payout setup. With Route off for the platform, rupee payouts are manual bank transfers
+ * (the card says so). With Route on, ETicketsGo creates the organizer's Razorpay payout account
+ * from their saved details plus one short form (RazorpayAutomaticSetup). The organizer never
+ * types a Razorpay account id.
  */
 function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketScope }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [linkedAccountId, setLinkedAccountId] = useState('');
-
+  const { can } = useOrg();
   const {
     data: status,
     isLoading,
@@ -616,35 +605,23 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
     queryFn: () => api.organizerPayments.razorpayStatus(orgId),
   });
 
-  const link = useMutation({
-    mutationFn: () => api.organizerPayments.razorpayLink(orgId, linkedAccountId.trim()),
-    onSuccess: () => {
-      toast.push('Razorpay linked account connected.', 'success');
-      qc.invalidateQueries({ queryKey: ['org-payments-razorpay-status', orgId] });
-      setLinkedAccountId('');
-    },
-    onError: (e) => toast.push(payoutSetupErrorMessage(e), 'error'),
-  });
-
   if (isLoading) {
     return (
-      <Card title="Payouts (Razorpay · India)">
+      <Card title="Payouts (India, rupees)">
         <Skeleton className="h-28" />
       </Card>
     );
   }
   if (isError || !status) {
     return (
-      <Card title="Payouts (Razorpay · India)">
+      <Card title="Payouts (India, rupees)">
         <ErrorState
-          message="We couldn't load your Razorpay payout status. Please try again."
+          message="We couldn't load your payout status. Please try again."
           onRetry={() => refetch()}
         />
       </Card>
     );
   }
-
-  const canLink = status.routeEnabled && !status.hasAccount;
 
   /*
     Route off: rupee payouts are manual settlements, which work. The card used to show the
@@ -681,111 +658,7 @@ function RazorpayPayoutSetup({ orgId, scope }: { orgId: string; scope: MarketSco
     );
   }
 
-  return (
-    <Card
-      title="Payouts (Razorpay · India)"
-      action={
-        <Badge tone={status.payoutReady ? 'success' : 'neutral'}>
-          {status.payoutReady ? (
-            <CheckCircle2 className="h-3.5 w-3.5" />
-          ) : (
-            <XCircle className="h-3.5 w-3.5" />
-          )}
-          {status.payoutReady ? 'Payout ready' : 'Payout not ready'}
-        </Badge>
-      }
-    >
-      <div className="space-y-4">
-        {/*
-          Payouts only. Rupee checkout never reads this account, so nothing here may suggest it
-          blocks a sale - see lib/provider-panel-messages.ts for what the server enforces.
-
-          The sentence used to read "Razorpay Route is not yet enabled for this platform -
-          payouts are held; contact support to enable Route settlements", which named a provider
-          product, stated OUR configuration and sent the organizer to support for it.
-        */}
-        <PanelNotice message={razorpayPanelMessage(status, scope)} />
-
-        <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <dt className="text-brand-meta text-text-muted">Payout account</dt>
-            {/*
-              Words, not the enum. This printed PENDING_VERIFICATION and RESTRICTED and REJECTED
-              as they are spelled in our database.
-            */}
-            <dd className="mt-1 text-brand-control text-text-primary">
-              {connectWords(status.onboardingStatus).label}
-            </dd>
-            {connectWords(status.onboardingStatus).note && (
-              <dd className="mt-0.5 text-brand-meta text-text-muted">
-                {connectWords(status.onboardingStatus).note}
-              </dd>
-            )}
-          </div>
-          <div>
-            <dt className="text-brand-meta text-text-muted">Account</dt>
-            {/*
-              No "Route" badge. Route is a capability of OUR platform account, not of theirs, so
-              showing it here invited an organizer to read our configuration as their own fault.
-            */}
-            <dd className="mt-1 flex flex-wrap gap-2">
-              <EnabledBadge label="Charges" on={status.chargesEnabled} />
-              <EnabledBadge label="Payouts" on={status.payoutsEnabled} />
-            </dd>
-          </div>
-        </dl>
-
-        {status.linkedAccountId && (
-          <p className="text-brand-meta text-text-muted">
-            Linked account:{' '}
-            <span className="font-mono text-text-secondary">{status.linkedAccountId}</span>
-          </p>
-        )}
-
-        {status.requirementsDue.length > 0 && (
-          <div>
-            <p className="mb-1.5 text-brand-meta font-medium text-text-muted">
-              Information still required
-            </p>
-            <ul className="list-disc space-y-0.5 pl-5 text-brand-ui text-text-secondary">
-              {status.requirementsDue.map((req) => (
-                <li key={req}>{titleCase(req.replaceAll('.', ' ').replaceAll('_', ' '))}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {canLink && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (linkedAccountId.trim()) link.mutate();
-            }}
-            className="space-y-3 border-t border-border pt-4"
-          >
-            <Input
-              id="razorpay-linked-account"
-              label="Razorpay Linked Account ID"
-              placeholder="acc_XXXXXXXXXXXXXX"
-              autoComplete="off"
-              value={linkedAccountId}
-              onChange={(e) => setLinkedAccountId(e.target.value)}
-              hint="Create and KYC-verify the Linked Account in your Razorpay dashboard first, then paste its account id here. We never ask for API secrets."
-            />
-            <Button type="submit" loading={link.isPending} disabled={!linkedAccountId.trim()}>
-              <Link2 className="h-4 w-4" /> Link Razorpay account
-            </Button>
-          </form>
-        )}
-
-        <p className="text-brand-meta text-text-muted">
-          Payouts are settled via Razorpay Route ({status.country?.toUpperCase()} ·{' '}
-          {status.currency?.toUpperCase()}). Razorpay holds the bank details you give them, and we
-          never hold API secrets for your account.
-        </p>
-      </div>
-    </Card>
-  );
+  return <RazorpayAutomaticSetup orgId={orgId} isOwner={can.ownerActions} />;
 }
 
 /*

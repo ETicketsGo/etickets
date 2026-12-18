@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { pauseRouteForBankChange } from '../payments/razorpay/route-bank-change';
 import { ConfigService } from '@nestjs/config';
 import { AdminPermission, NotificationType, Role } from '@eticketsgo/shared-types';
 import { Prisma } from '@prisma/client';
@@ -348,6 +349,9 @@ export class PayoutAccountsService {
         : await tx.organizerPayoutAccount.create({
             data: { organizationId, currency, version: 1, ...data },
           });
+
+      // Razorpay still holds the old details: automatic Route payouts pause until re-sent.
+      await pauseRouteForBankChange(tx, organizationId, currency);
 
       // Details nobody got to decide on are superseded, not silently overwritten.
       await tx.organizerPayoutAccountVersion.updateMany({
@@ -993,6 +997,7 @@ export class PayoutAccountsService {
         HttpStatus.CONFLICT,
       );
     }
+    await pauseRouteForBankChange(this.prisma, row.organizationId, row.currency);
     const saved = await this.prisma.organizerPayoutAccount.findUniqueOrThrow({ where: { id } });
     await this.record(user.id, row.organizationId, id, 'PAYOUT_ACCOUNT_DISPUTED', 'SUCCESS', {
       currency: row.currency,
