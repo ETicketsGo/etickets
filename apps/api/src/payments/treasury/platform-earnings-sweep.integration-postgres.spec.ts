@@ -5,6 +5,7 @@ import { StripeMoneyPositionService } from './stripe-money-position.service';
 import { ConnectedPayoutsService } from './connected-payouts.service';
 import { OrganizerPayoutsService } from '../settlement/organizer-payouts.service';
 import type { StripePayoutSnapshot } from './stripe-treasury.client';
+import { StripeWebhookReviewService } from '../webhooks/stripe/stripe-webhook-review.service';
 
 /**
  * integration-real-postgres - the platform earnings sweep and the organizer bank step against a
@@ -41,6 +42,7 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
   const orgIds: string[] = [];
   const payoutKeys: string[] = [];
   const webhookIds: string[] = [];
+  const userIds: string[] = [];
   let seq = 0;
 
   beforeAll(async () => {
@@ -58,6 +60,7 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
     if (!available || !db) return;
     await db.platformPayout.deleteMany({ where: { idempotencyKey: { in: payoutKeys } } });
     await db.webhookEvent.deleteMany({ where: { id: { in: webhookIds } } });
+    await db.user.deleteMany({ where: { id: { in: userIds } } });
     for (const orgId of orgIds) {
       await db.connectedAccountPayout.deleteMany({ where: { organizationId: orgId } });
       await db.refund.deleteMany({ where: { organizationId: orgId } });
@@ -751,6 +754,75 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
         data: { processingStatus: 'PROCESSED' },
       });
     }
+  });
+
+  maybe('an old dead letter is named in the alert and cleared by Mark reviewed', async () => {
+    seq += 1;
+    const providerEventId = `evt_sweep_reviewed_${Date.now()}_${seq}`;
+    const piId = `pi_sweep_reviewed_${Date.now()}_${seq}`;
+    const ev = await db!.webhookEvent.create({
+      data: {
+        provider: 'stripe',
+        providerEventId,
+        eventType: 'payment_intent.payment_failed',
+        processingStatus: 'DEAD_LETTER',
+        payload: { object: { id: piId } },
+        attempts: 6,
+        errorMessage: 'Booking not found',
+        // Months old: age alone never clears it, a person does.
+        createdAt: new Date(Date.now() - 120 * DAY),
+      },
+    });
+    webhookIds.push(ev.id);
+    const { sweep, alerts } = build(fakeStripe(), {}, true);
+    const now = new Date(Date.now() + 43 * DAY);
+    expect((await sweep.blockingWebhooks(now, 1000)).map((b) => b.id)).toContain(ev.id);
+    const run = await sweep.run(now);
+    expect(run.skipped).toBe('WEBHOOKS_BEHIND');
+    const facts = (
+      alerts.notify.mock.calls[0] as unknown as [{ facts: Record<string, unknown> }]
+    )[0].facts;
+    expect(String(facts.blockingEvents)).toMatch(/evt_/);
+
+    const audit = { record: jest.fn(async () => undefined) };
+    const superAdmin = await db!.user.create({
+      data: {
+        email: `sweep-super-${Date.now()}-${seq}@test.invalid`,
+        fullName: 'Sweep Super',
+        passwordHash: 'x',
+        roles: ['SUPER_ADMIN'],
+      },
+    });
+    userIds.push(superAdmin.id);
+    // Stripe says the PaymentIntent never took money, and we hold no payment for it: closing
+    // the event without applying it changes nothing.
+    const stripe = {
+      configured: true,
+      paymentIntentState: jest.fn(async () => ({
+        status: 'canceled',
+        amountReceivedMinor: 0,
+        amountRefundedMinor: 0,
+      })),
+    };
+    const review = new StripeWebhookReviewService(
+      db as never,
+      { process: jest.fn() } as never,
+      audit as never,
+      stripe as never,
+    );
+    await review.markReviewed(
+      { id: superAdmin.id } as never,
+      ev.id,
+      'booking deleted by organizer',
+    );
+    expect(stripe.paymentIntentState).toHaveBeenCalledWith(piId);
+    const after = await db!.webhookEvent.findUnique({ where: { id: ev.id } });
+    expect(after!.processingStatus).toBe('IGNORED');
+    expect(after!.errorMessage).toMatch(/Marked reviewed by an admin: booking deleted/);
+    expect((await sweep.blockingWebhooks(now, 1000)).map((b) => b.id)).not.toContain(ev.id);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'WEBHOOK_MARKED_REVIEWED', entityId: ev.id }),
+    );
   });
 
   maybe(

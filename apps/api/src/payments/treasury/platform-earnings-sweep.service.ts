@@ -49,6 +49,17 @@ export interface SweepRun {
 }
 
 /** The reserve and minimum, from configuration. */
+/** A Stripe webhook event the sweep is waiting on. */
+export interface BlockingWebhook {
+  id: string;
+  providerEventId: string;
+  eventType: string;
+  processingStatus: string;
+  attempts: number;
+  errorMessage: string | null;
+  createdAt: Date;
+}
+
 export interface SweepTerms {
   reserveBps: number;
   reserveFixedMinor: number;
@@ -133,6 +144,37 @@ export class PlatformEarningsSweepService {
       }),
     ]);
     return { failed, deadLettered, waiting };
+  }
+
+  /**
+   * The Stripe webhook events holding the sweep (the rows `webhooksBehind` counts), oldest first,
+   * for the alert and the admin page. Each is cleared by a retry that processes it, or by a
+   * Super Admin marking it reviewed (StripeWebhookReviewService).
+   */
+  async blockingWebhooks(now = new Date(), limit = 20): Promise<BlockingWebhook[]> {
+    const v = Number(this.config.get<string | number>('PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES'));
+    const minutes = Number.isFinite(v) && v > 0 ? v : WEBHOOK_STALE_MINUTES_DEFAULT;
+    const before = new Date(now.getTime() - minutes * 60 * 1000);
+    return this.prisma.webhookEvent.findMany({
+      where: {
+        provider: PROVIDER,
+        OR: [
+          { processingStatus: { in: ['FAILED', 'DEAD_LETTER'] } },
+          { processingStatus: { in: ['RECEIVED', 'PROCESSING'] }, createdAt: { lt: before } },
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        providerEventId: true,
+        eventType: true,
+        processingStatus: true,
+        attempts: true,
+        errorMessage: true,
+        createdAt: true,
+      },
+    });
   }
 
   /** The company's position per currency (read only). Stripe's balance is best effort. */
@@ -223,16 +265,23 @@ export class PlatformEarningsSweepService {
     if (behind.failed + behind.deadLettered + behind.waiting > 0) {
       report.skipped = 'WEBHOOKS_BEHIND';
       report.webhooksBehind = behind;
+      const blocking = await this.blockingWebhooks(now, 5);
       await this.alert({
         kind: 'PLATFORM_PAYOUT_ATTENTION',
         key: `webhooks_${sweepDateOf(now)}`,
         summary: 'Stripe webhook events are not all handled: earnings sweep did not run',
-        facts: { provider: PROVIDER, ...behind },
+        facts: {
+          provider: PROVIDER,
+          ...behind,
+          blockingEvents: blocking
+            .map((b) => `${b.providerEventId} (${b.eventType}, ${b.processingStatus})`)
+            .join('; '),
+        },
         where:
-          'WebhookEvent rows with provider stripe and status FAILED, DEAD_LETTER, or RECEIVED / ' +
-          'PROCESSING for longer than PLATFORM_SWEEP_WEBHOOK_STALE_MINUTES. Resolve each (the ' +
-          'error is on the row; audit action WEBHOOK_DEAD_LETTER); the sweep runs again on its ' +
-          'next schedule once none are left. Organizer money is not affected.',
+          'Admin > Finance reconciliation > "Stripe events holding the earnings sweep": Retry ' +
+          'each event (it clears once processed), or, after checking it in Stripe, Mark reviewed ' +
+          'with a reason (Super Admin). The sweep runs again on its next schedule once none are ' +
+          'left. Organizer money is not affected.',
       });
       return report;
     }
