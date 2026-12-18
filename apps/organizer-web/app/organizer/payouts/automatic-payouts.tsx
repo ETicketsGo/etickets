@@ -119,6 +119,7 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
           {rows.map((r) => {
             const st = STATE[r.state];
             const carried = r.state === 'PAID' ? (r.carriedMinor ?? 0) : 0;
+            const carriedPaid = r.state === 'PAID' ? (r.carriedPaidMinor ?? 0) : 0;
             return (
               <li
                 key={r.settlementId}
@@ -146,7 +147,14 @@ export function AutomaticPayouts({ orgId }: { orgId: string }) {
                   {carried > 0 ? (
                     <p className="text-brand-meta text-text-secondary">
                       Paid, {money(carried, r.currency)} below the provider minimum is carried. It
-                      is too small for the provider to transfer, so we pay it to you separately.
+                      is too small for the provider to transfer on its own, so it is added to a
+                      later payout once your carried amounts reach the minimum.
+                    </p>
+                  ) : null}
+                  {carriedPaid > 0 ? (
+                    <p className="text-brand-meta text-text-secondary">
+                      {money(carriedPaid, r.currency)} that was carried has been paid with a later
+                      payout.
                     </p>
                   ) : null}
                   {(r.takenBackMinor ?? 0) > 0 ? (

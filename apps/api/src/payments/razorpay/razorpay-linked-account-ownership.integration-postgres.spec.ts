@@ -42,6 +42,19 @@ describe('integration-real-postgres: Razorpay linked-account ownership', () => {
     try {
       db = new PrismaClient({ datasources: { db: { url } } });
       await db!.$queryRaw`SELECT 1`;
+      // Connecting an id is a Super Admin override; the actor is read from the database.
+      await db!.user.upsert({
+        where: { id: 'user-x' },
+        create: {
+          id: 'user-x',
+          email: `user-x-${stamp}@example.test`,
+          passwordHash: 'not-a-real-hash',
+          fullName: 'Override Test',
+          roles: ['SUPER_ADMIN'],
+          status: 'ACTIVE',
+        },
+        update: { roles: ['SUPER_ADMIN'], status: 'ACTIVE' },
+      });
       available = true;
     } catch {
       return;

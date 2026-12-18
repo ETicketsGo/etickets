@@ -1,4 +1,4 @@
-import type { PayoutSetupStatus } from '@eticketsgo/shared-types';
+import type { AutomaticPayoutSetup, PayoutSetupStatus } from '@eticketsgo/shared-types';
 
 /**
  * Where an organization's payout setup stands: the ONE function the application checklist and
@@ -88,8 +88,13 @@ const PROVIDER_NAMES: Record<string, string> = { stripe: 'Stripe', razorpay: 'Ra
 export function payoutSetupStatus(
   accounts: BankAccountFacts[],
   automatic: AutomaticPayoutProvider[],
+  /**
+   * Where the provider's automatic payout account stands (India: Razorpay Route onboarding), for
+   * the status and next action shown beside the bank account. Never changes `state`.
+   */
+  automaticSetup: AutomaticPayoutSetup | null = null,
 ): PayoutSetupStatus {
-  const bank = payoutSetupFromBankAccounts(accounts);
+  const bank = withSetup(payoutSetupFromBankAccounts(accounts), automaticSetup);
   if (bank.state === 'VERIFIED' || automatic.length === 0) return bank;
   const names = automatic.map((p) => PROVIDER_NAMES[p.provider] ?? p.provider).join(' and ');
   return {
@@ -98,4 +103,11 @@ export function payoutSetupStatus(
     fixPath: '/organizer/payouts',
     automatic: true,
   };
+}
+
+function withSetup(
+  status: PayoutSetupStatus,
+  automaticSetup: AutomaticPayoutSetup | null,
+): PayoutSetupStatus {
+  return automaticSetup ? { ...status, automaticSetup } : status;
 }

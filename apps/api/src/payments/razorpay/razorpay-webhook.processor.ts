@@ -15,6 +15,7 @@ import type { PaymentEvent } from '../provider/payment-provider.interface';
 import { OpsAlertService } from '../../ops/alerts/ops-alert.service';
 import { webhookDeadLetteredAlert } from '../../ops/alerts/ops-alert-messages';
 import { LateCaptureService } from '../recovery/late-capture.service';
+import { RazorpayLinkedAccountService } from './razorpay-linked-account.service';
 
 const MAX_ATTEMPTS = 6;
 const RETRY_BACKOFF_MS = 30_000;
@@ -73,6 +74,29 @@ interface StoredPayload {
 type DispatchResult = 'processed' | 'ignored';
 
 /**
+ * The linked account a Route onboarding event is about. Razorpay puts it on the product entity
+ * (`merchant_product.entity.account_id`), the account entity (`account.entity.id`), or the
+ * envelope's `account_id`; the first one shaped like an account id wins.
+ */
+export function linkedAccountIdOf(payload: StoredPayload): string | null {
+  const o = (payload.object ?? {}) as Record<
+    string,
+    { entity?: Record<string, unknown> } | undefined
+  >;
+  const candidates = [
+    o.merchant_product?.entity?.account_id,
+    o.product?.entity?.account_id,
+    o.account?.entity?.id,
+    o.account?.entity?.account_id,
+    payload.account,
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'string' && /^acc_[A-Za-z0-9]+$/.test(c)) return c;
+  }
+  return null;
+}
+
+/**
  * Processes durably-accepted Razorpay webhook events. Same idempotency/retry/dead-letter
  * discipline as the Stripe processor (atomic RECEIVED/FAILED→PROCESSING claim), reusing
  * the SAME downstream issuance/refund/dispute/settlement services. Kept separate from the
@@ -92,6 +116,8 @@ export class RazorpayWebhookProcessor {
     @Optional() private readonly alerts?: OpsAlertService,
     // Optional for the same reason; refunds of a late capture are followed there, not here.
     @Optional() private readonly lateCaptures?: LateCaptureService,
+    // Optional for the same reason; Route linked-account status is read back there.
+    @Optional() private readonly linkedAccounts?: RazorpayLinkedAccountService,
   ) {}
 
   async process(webhookEventId: string): Promise<void> {
@@ -265,6 +291,23 @@ export class RazorpayWebhookProcessor {
           source: 'WEBHOOK',
         });
         return 'processed';
+      }
+      /*
+        Route linked-account onboarding. The event only says WHICH account changed; its status
+        is read back from Razorpay (product / account), so the payload never sets it.
+      */
+      case 'product.route.activated':
+      case 'product.route.needs_clarification':
+      case 'product.route.under_review':
+      case 'product.route.suspended':
+      case 'account.activated':
+      case 'account.under_review':
+      case 'account.needs_clarification':
+      case 'account.suspended':
+      case 'account.updated': {
+        const accountId = linkedAccountIdOf(payload);
+        if (!accountId || !this.linkedAccounts) return 'ignored';
+        return (await this.linkedAccounts.onAccountEvent(accountId)) ? 'processed' : 'ignored';
       }
       case 'transfer.processed':
       case 'settlement.processed':

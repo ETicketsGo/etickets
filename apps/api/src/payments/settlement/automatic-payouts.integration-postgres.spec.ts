@@ -6,6 +6,7 @@ import { RouteTransferService } from './route-transfer.service';
 import { PayoutSettingsService } from '../../payouts/payout-settings.service';
 import { providerClaimedSettlementWhere } from '../../payouts/payouts.service';
 import { AUTOMATIC_PAYOUT_MAX_ATTEMPTS } from './automatic-payout-rules';
+import { optInVerifiedAccounts } from './automatic-opt-in';
 
 /**
  * integration-real-postgres - automatic organizer payouts end to end against a real database.
@@ -1128,7 +1129,7 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
   );
 
   maybe(
-    'Route: a share below the minimum is TOO_SMALL once, alerted once, and carried in the open when the sum is below the minimum too',
+    'Route: a share below the minimum is TOO_SMALL once, recorded once (no pay-by-hand alert), and carried in the open when the sum is below the minimum too',
     async () => {
       const { settlements, job, razorpay, audit } = build();
       const o = await org({ provider: 'razorpay' });
@@ -1143,11 +1144,16 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
       await settlements.onPaymentSucceeded(ev.eventId); // a second pass never re-alerts
       const row = await db!.routeTransfer.findUnique({ where: { paymentId: tiny.id } });
       expect(row!.status).toBe('TOO_SMALL');
-      const minimumAlerts = (audit.record.mock.calls as unknown[][]).filter((c) => {
-        const a = c[0] as { action?: string; metadata?: { error?: string } };
-        return a.action === 'ROUTE_TRANSFER_ATTENTION' && a.metadata?.error?.includes('minimum');
-      });
-      expect(minimumAlerts).toHaveLength(1);
+      // Recorded once, and NOT an operator alert: it is paid automatically (a hand payment
+      // on top would pay it twice).
+      const recorded = (audit.record.mock.calls as unknown[][]).filter(
+        (c) => (c[0] as { action?: string }).action === 'ROUTE_SHARE_BELOW_MINIMUM',
+      );
+      expect(recorded).toHaveLength(1);
+      const alerts = (audit.record.mock.calls as unknown[][]).filter(
+        (c) => (c[0] as { action?: string }).action === 'ROUTE_TRANSFER_ATTENTION',
+      );
+      expect(alerts).toHaveLength(0);
       expect(razorpay.createHeldPaymentTransfer).toHaveBeenCalledTimes(1);
 
       await complete(ev.eventId);
@@ -1156,13 +1162,13 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
       const s = await settlementOf(ev.eventId);
       expect(s.status).toBe('TRANSFERRED');
       expect(s.transferredMinor).toBe(30_000);
-      // The 50 is not dropped: carried on the settlement, alerted once, and no transfer tried.
+      // The 50 is not dropped: carried on the settlement, recorded once, and no transfer tried.
       expect(s.owedBelowMinimumMinor).toBe(50);
+      expect(s.carryPaidByAttemptId).toBeNull();
       expect(razorpay.createTransfer).not.toHaveBeenCalled();
-      const carried = (audit.record.mock.calls as unknown[][]).filter((c) => {
-        const a = c[0] as { action?: string; metadata?: { error?: string } };
-        return a.action === 'ROUTE_TRANSFER_ATTENTION' && a.metadata?.error?.includes('carried');
-      });
+      const carried = (audit.record.mock.calls as unknown[][]).filter(
+        (c) => (c[0] as { action?: string }).action === 'ROUTE_BELOW_MINIMUM_CARRIED',
+      );
       expect(carried).toHaveLength(1);
     },
   );
@@ -1343,4 +1349,227 @@ describe('integration-real-postgres: automatic organizer payouts', () => {
     await settlements.confirmTransfer('tr_manual_1', { amountMinor: 10_000, source: 'WEBHOOK' });
     expect((await settlementOf(ev.eventId)).transferConfirmedAt).toBeNull();
   });
+
+  // ── carried below-minimum amounts, across settlements (Route) ──────────────────────────
+
+  /** An event of `o` whose only below-minimum share is `tinyMinor` paise, released by the job. */
+  async function eventCarrying(
+    o: string,
+    tools: ReturnType<typeof build>,
+    tinyMinor: number,
+    now = new Date(),
+  ) {
+    const ev = await event(o);
+    const tiny = await pay(o, ev, 50_000, 'razorpay');
+    await pay(o, ev, 30_000, 'razorpay');
+    await tools.settlements.syncForEvent(ev.eventId);
+    const r = await tools.settlements.recordRefund(
+      db as never,
+      ev.eventId,
+      'inr',
+      50_000 - tinyMinor,
+    );
+    await tools.settlements.reverseRecordedRefund(r, { paymentId: tiny.id, causeId: `rf_${seq}` });
+    await tools.settlements.onPaymentSucceeded(ev.eventId);
+    await complete(ev.eventId);
+    await tools.job.run(now);
+    return ev;
+  }
+
+  maybe(
+    'Route: amounts below Rs 1 accumulate across events and are paid ONCE, inside the transfer that takes the total to Rs 1',
+    async () => {
+      const tools = build();
+      const o = await org({ provider: 'razorpay' });
+      const a = await eventCarrying(o, tools, 50);
+      const b = await eventCarrying(o, tools, 30);
+      // 50 + 30 is still below the minimum: both carried, nothing transferred.
+      expect(tools.razorpay.createTransfer).not.toHaveBeenCalled();
+      expect((await settlementOf(a.eventId)).owedBelowMinimumMinor).toBe(50);
+      expect((await settlementOf(b.eventId)).owedBelowMinimumMinor).toBe(30);
+
+      const c = await eventCarrying(o, tools, 40);
+      // 40 + 50 + 30 = 120: one direct transfer pays all three.
+      expect(tools.razorpay.createTransfer).toHaveBeenCalledTimes(1);
+      expect(tools.razorpay.createTransfer).toHaveBeenCalledWith(
+        expect.objectContaining({ amountMinor: 120, currency: 'inr' }),
+      );
+      const sc = await settlementOf(c.eventId);
+      const attempt = await db!.settlementTransferAttempt.findFirstOrThrow({
+        where: { settlementId: sc.id },
+      });
+      expect(attempt).toMatchObject({
+        status: 'SUCCEEDED',
+        requestedMinor: 120,
+        includedCarryMinor: 80,
+      });
+      // C's own 40 is paid in it; A and B point at the transfer that paid them.
+      expect(sc.owedBelowMinimumMinor).toBe(0);
+      expect(sc.transferredMinor).toBe(30_040);
+      for (const ev of [a, b]) {
+        const s = await settlementOf(ev.eventId);
+        expect(s.carryPaidByAttemptId).toBe(attempt.id);
+        expect(s.carryPaidAt).not.toBeNull();
+      }
+
+      // Never paid twice: more runs, and a fourth tiny event, never include A or B again.
+      await tools.job.run();
+      await tools.job.run();
+      expect(tools.razorpay.createTransfer).toHaveBeenCalledTimes(1);
+      await eventCarrying(o, tools, 20);
+      expect(tools.razorpay.createTransfer).toHaveBeenCalledTimes(1);
+      const carriedNow = await db!.settlement.aggregate({
+        where: { organizationId: o, carryPaidByAttemptId: null },
+        _sum: { owedBelowMinimumMinor: true },
+      });
+      expect(carriedNow._sum.owedBelowMinimumMinor).toBe(20);
+    },
+  );
+
+  maybe(
+    'Route: a refused carried-amount transfer gives every claim back (carried, never dropped); the retry pays it once',
+    async () => {
+      let refuse = true;
+      const createTransfer = jest.fn(async () =>
+        refuse
+          ? { kind: 'REFUSED', message: 'Insufficient balance', raw: {} }
+          : { kind: 'ACCEPTED', transferId: `trf_topup_${Date.now()}`, raw: {} },
+      );
+      const tools = build({ route: { createTransfer } });
+      const o = await org({ provider: 'razorpay' });
+      const a = await eventCarrying(o, tools, 70);
+      const b = await eventCarrying(o, tools, 60);
+      expect(createTransfer).toHaveBeenCalledTimes(1);
+      let sa = await settlementOf(a.eventId);
+      let sb = await settlementOf(b.eventId);
+      expect(sa.carryPaidByAttemptId).toBeNull();
+      expect(sa.owedBelowMinimumMinor).toBe(70);
+      expect(sb.status).toBe('FAILED');
+
+      refuse = false;
+      await tools.job.run(new Date(Date.now() + 2 * 3600_000));
+      expect(createTransfer).toHaveBeenCalledTimes(2);
+      expect(createTransfer).toHaveBeenLastCalledWith(
+        expect.objectContaining({ amountMinor: 130 }),
+      );
+      sa = await settlementOf(a.eventId);
+      sb = await settlementOf(b.eventId);
+      expect(sb.status).toBe('TRANSFERRED');
+      expect(sa.carryPaidByAttemptId).not.toBeNull();
+      const paid = await db!.settlementTransferAttempt.findMany({
+        where: { settlementId: sb.id, status: 'SUCCEEDED' },
+      });
+      expect(paid).toHaveLength(1);
+      expect(paid[0].includedCarryMinor).toBe(70);
+      await tools.job.run(new Date(Date.now() + 4 * 3600_000));
+      expect(createTransfer).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  maybe(
+    'Route: a carried-amount transfer with no answer keeps its claims, so nothing is sent again',
+    async () => {
+      const createTransfer = jest.fn(async () => ({ kind: 'INDETERMINATE', raw: {} }));
+      const tools = build({ route: { createTransfer } });
+      const o = await org({ provider: 'razorpay' });
+      const a = await eventCarrying(o, tools, 70);
+      const b = await eventCarrying(o, tools, 60);
+      expect(createTransfer).toHaveBeenCalledTimes(1);
+      const attempt = await db!.settlementTransferAttempt.findFirstOrThrow({
+        where: { settlement: { eventId: b.eventId } },
+      });
+      expect(attempt.status).toBe('UNKNOWN');
+      expect((await settlementOf(a.eventId)).carryPaidByAttemptId).toBe(attempt.id);
+      await tools.job.run(new Date(Date.now() + 2 * 3600_000));
+      await tools.job.run(new Date(Date.now() + 4 * 3600_000));
+      expect(createTransfer).toHaveBeenCalledTimes(1);
+      // A third event cannot take A's carry either: it is claimed by the unresolved transfer.
+      await eventCarrying(o, tools, 50);
+      expect(createTransfer).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // ── default-on automatic payouts ───────────────────────────────────────────────────────
+
+  maybe(
+    'a verified, approved organizer is switched to automatic payouts by the job; older events stay manual',
+    async () => {
+      const tools = build();
+      const o = await org({ provider: 'stripe', optIn: false });
+      await db!.organizerPaymentAccount.updateMany({
+        where: { organizationId: o },
+        data: { transfersActive: true },
+      });
+      const before = await event(o);
+      await pay(o, before, 5_000);
+      await tools.settlements.syncForEvent(before.eventId);
+      expect((await settlementOf(before.eventId)).payoutMode).toBe('MANUAL');
+
+      const report = await tools.job.run();
+      expect(report.optedIn).toBe(1);
+      const acct = await db!.organizerPaymentAccount.findFirstOrThrow({
+        where: { organizationId: o },
+      });
+      expect(acct.automaticPayoutsAt).not.toBeNull();
+      expect(acct.automaticPayoutsById).toBeNull();
+
+      const after = await event(o);
+      await pay(o, after, 5_000);
+      await tools.settlements.syncForEvent(after.eventId);
+      expect((await settlementOf(after.eventId)).payoutMode).toBe('AUTOMATIC');
+      await pay(o, before, 5_000);
+      await tools.settlements.syncForEvent(before.eventId);
+      expect((await settlementOf(before.eventId)).payoutMode).toBe('MANUAL');
+      expect((await tools.job.run()).optedIn).toBe(0);
+    },
+  );
+
+  maybe('a Super Admin OFF stands: the job never switches that organizer back on', async () => {
+    const tools = build();
+    const o = await org({ provider: 'stripe', optIn: false });
+    await db!.organizerPaymentAccount.updateMany({
+      where: { organizationId: o },
+      data: { transfersActive: true },
+    });
+    await tools.job.run();
+    await tools.settlements.setAutomaticPayouts(admin, o, 'stripe', false);
+    expect((await tools.job.run()).optedIn).toBe(0);
+    let acct = await db!.organizerPaymentAccount.findFirstOrThrow({ where: { organizationId: o } });
+    expect(acct.automaticPayoutsAt).toBeNull();
+    expect(acct.automaticPayoutsOffAt).not.toBeNull();
+    await tools.settlements.setAutomaticPayouts(admin, o, 'stripe', true);
+    acct = await db!.organizerPaymentAccount.findFirstOrThrow({ where: { organizationId: o } });
+    expect(acct.automaticPayoutsAt).not.toBeNull();
+    expect(acct.automaticPayoutsOffAt).toBeNull();
+  });
+
+  maybe(
+    'no automatic opt-in without approval, without an active Stripe transfers capability, without Route, or with the switches off',
+    async () => {
+      const pending = await org({ provider: 'stripe', optIn: false });
+      await db!.organization.update({ where: { id: pending }, data: { status: 'PENDING' } });
+      await db!.organizerPaymentAccount.updateMany({
+        where: { organizationId: pending },
+        data: { transfersActive: true },
+      });
+      const noTransfers = await org({ provider: 'stripe', optIn: false }); // transfersActive null
+      const india = await org({ provider: 'razorpay', optIn: false });
+      const offRoute = build({ routeEnabled: false });
+      await offRoute.job.run();
+      for (const o of [pending, noTransfers, india]) {
+        const a = await db!.organizerPaymentAccount.findFirstOrThrow({
+          where: { organizationId: o },
+        });
+        expect(a.automaticPayoutsAt).toBeNull();
+      }
+      // Switches off (PROD today): nothing is switched on, whatever the account says.
+      expect(await optInVerifiedAccounts(db as never, { get: () => undefined }, undefined)).toBe(0);
+      // Route on: the verified Indian organizer is switched on.
+      await build().job.run();
+      const a = await db!.organizerPaymentAccount.findFirstOrThrow({
+        where: { organizationId: india },
+      });
+      expect(a.automaticPayoutsAt).not.toBeNull();
+    },
+  );
 });

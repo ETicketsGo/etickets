@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { RouteTransferStatus } from '@prisma/client';
+import type { RouteTransferStatus, SettlementStatus } from '@prisma/client';
 import { NotificationType, PaymentStatus } from '@eticketsgo/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -60,6 +60,30 @@ const NO_TRANSFER: RouteTransferStatus[] = ['NOT_HELD', 'TOO_SMALL'];
  * later payout of the settlement until an operator settles it with Razorpay (never resent).
  */
 export const topUpKey = (settlementId: string) => `route_topup_${settlementId}`;
+
+/** Thrown inside the claim transaction when a carried amount moved under us; rolls it back. */
+class CarryMoved extends Error {}
+
+/**
+ * The organizer's amounts still carried from OTHER released Route settlements to the same
+ * linked account and currency: what the next below-minimum transfer adds on top.
+ */
+export function carriedForOrganizer(
+  s: { organizationId: string; currency: string; connectedAccountId: string | null },
+  excludeSettlementId: string,
+) {
+  return {
+    id: { not: excludeSettlementId },
+    organizationId: s.organizationId,
+    provider: 'razorpay',
+    currency: s.currency,
+    payoutMode: 'AUTOMATIC' as const,
+    connectedAccountId: s.connectedAccountId,
+    status: { in: ['TRANSFERRED', 'PARTIALLY_REFUNDED', 'REVERSED'] as SettlementStatus[] },
+    owedBelowMinimumMinor: { gt: 0 },
+    carryPaidByAttemptId: null,
+  };
+}
 
 export type RouteReleaseResult =
   | { kind: 'RELEASED'; releasedMinor: number; transferredMinor: number }
@@ -161,10 +185,20 @@ export class RouteTransferService {
       */
       const marked = await this.markTooSmall(payment, s.id, prior, refunded);
       if (marked) {
-        await this.alert(
-          s.id,
-          `A payment's remaining organizer share (${amount}) is below Razorpay's minimum transfer, so it is not paid through Route. Pay it manually.`,
-        );
+        await this.audit
+          .record({
+            action: 'ROUTE_SHARE_BELOW_MINIMUM',
+            entityType: 'Settlement',
+            entityId: s.id,
+            metadata: {
+              paymentId: payment.id,
+              shareMinor: amount,
+              // Not an alert: it is paid automatically with this or a later below-minimum
+              // transfer. Paying it by hand as well would pay it twice.
+              paidBy: 'below-minimum transfer',
+            },
+          })
+          .catch(() => undefined);
       }
       return 'SKIPPED';
     }
@@ -387,12 +421,21 @@ export class RouteTransferService {
   }
 
   /**
-   * Pay (or record as carried) the settlement's shares that were too small to hold. Idempotent
-   * across retries: a SUCCEEDED transfer for the same amount is reused, an unresolved one blocks.
+   * Pay (or carry) the settlement's shares that were too small to hold, together with any amounts
+   * carried from the organizer's EARLIER settlements.
+   *
+   * Razorpay will not transfer less than its minimum (100 paise). Below it, an amount is carried
+   * on its settlement (`owedBelowMinimumMinor`) and added to the organizer's next below-minimum
+   * transfer once own + carried reaches the minimum. Exactly once:
+   *   - the transfer attempt is written, and every carried settlement it includes is CLAIMED
+   *     (`carryPaidByAttemptId`), in ONE transaction, conditional on nobody else claiming it;
+   *   - a definite refusal releases the claims (the amounts are carried again, never dropped);
+   *   - a lost answer keeps them claimed and blocks for a person (never paid twice).
+   * Idempotent across retries: a SUCCEEDED transfer for the same own amount is reused.
    */
   private async payBelowMinimumShares(
     settlementId: string,
-    sumMinor: number,
+    ownMinor: number,
     adapter: RouteAdapter,
   ): Promise<{ kind: 'OK'; paidMinor: number } | { kind: 'STOP'; result: RouteReleaseResult }> {
     const key = topUpKey(settlementId);
@@ -414,78 +457,177 @@ export class RouteTransferService {
     }
     const sent = prior.find((a) => a.status === 'SUCCEEDED');
     if (sent) {
-      if (sent.requestedMinor !== sumMinor) {
+      if (sent.requestedMinor - sent.includedCarryMinor !== ownMinor) {
         await this.alert(
           settlementId,
-          `The below-minimum transfer (${sent.requestedMinor}) no longer matches those shares (${sumMinor}). Resolve it in Razorpay.`,
+          `The below-minimum transfer (${sent.requestedMinor - sent.includedCarryMinor}) no longer matches those shares (${ownMinor}). Resolve it in Razorpay.`,
         );
         return stop('The below-minimum transfer no longer matches the shares it paid.');
       }
-      return { kind: 'OK', paidMinor: sumMinor };
-    }
-
-    if (sumMinor < MIN_TRANSFER_MINOR) {
-      // Carried, in the open: the settlement says how much is still owed outside Route.
-      const changed = await this.prisma.settlement.updateMany({
-        where: { id: settlementId, owedBelowMinimumMinor: { not: sumMinor } },
-        data: { owedBelowMinimumMinor: sumMinor },
-      });
-      if (changed.count === 1 && sumMinor > 0) {
-        await this.alert(
-          settlementId,
-          `${sumMinor} of the organizer's share is below Razorpay's minimum transfer and is carried, not paid. Pay it by hand.`,
-        );
-      }
-      return { kind: 'OK', paidMinor: 0 };
+      return { kind: 'OK', paidMinor: ownMinor };
     }
 
     const settlement = await this.prisma.settlement.findUnique({
       where: { id: settlementId },
-      select: { connectedAccountId: true, currency: true },
-    });
-    if (!settlement?.connectedAccountId || typeof adapter.createTransfer !== 'function') {
-      return stop('The shares below the Razorpay minimum cannot be transferred to this account.');
-    }
-    const attempt = await this.prisma.settlementTransferAttempt.create({
-      data: {
-        settlementId,
-        requestedMinor: sumMinor,
-        currency: settlement.currency,
-        provider: 'razorpay',
-        destinationAccountId: settlement.connectedAccountId,
-        idempotencyKey: key,
-        status: 'REQUESTED',
+      select: {
+        organizationId: true,
+        connectedAccountId: true,
+        currency: true,
+        owedBelowMinimumMinor: true,
+        carryPaidByAttemptId: true,
       },
     });
+    if (!settlement) return stop('Settlement not found.');
+    // This settlement's own carry was already paid inside a later settlement's transfer.
+    if (settlement.carryPaidByAttemptId) return { kind: 'OK', paidMinor: 0 };
+
+    const carries = settlement.connectedAccountId
+      ? await this.prisma.settlement.findMany({
+          where: carriedForOrganizer(settlement, settlementId),
+          select: { id: true, owedBelowMinimumMinor: true },
+          orderBy: { createdAt: 'asc' },
+          take: 100,
+        })
+      : [];
+    const carriedMinor = carries.reduce((t, c) => t + c.owedBelowMinimumMinor, 0);
+
+    if (ownMinor + carriedMinor < MIN_TRANSFER_MINOR) {
+      // Carried, in the open, and added to the organizer's next below-minimum transfer.
+      const changed = await this.prisma.settlement.updateMany({
+        where: { id: settlementId, owedBelowMinimumMinor: { not: ownMinor } },
+        data: { owedBelowMinimumMinor: ownMinor },
+      });
+      if (changed.count === 1 && ownMinor > 0) {
+        await this.audit
+          .record({
+            action: 'ROUTE_BELOW_MINIMUM_CARRIED',
+            entityType: 'Settlement',
+            entityId: settlementId,
+            metadata: {
+              carriedMinor: ownMinor,
+              organizerCarriedTotalMinor: ownMinor + carriedMinor,
+            },
+          })
+          .catch(() => undefined);
+      }
+      return { kind: 'OK', paidMinor: 0 };
+    }
+
+    if (!settlement.connectedAccountId || typeof adapter.createTransfer !== 'function') {
+      return stop('The shares below the Razorpay minimum cannot be transferred to this account.');
+    }
+    const destination = settlement.connectedAccountId;
+    const total = ownMinor + carriedMinor;
+    let attemptId: string;
+    try {
+      attemptId = await this.prisma.$transaction(async (tx) => {
+        const attempt = await tx.settlementTransferAttempt.create({
+          data: {
+            settlementId,
+            requestedMinor: total,
+            includedCarryMinor: carriedMinor,
+            currency: settlement.currency,
+            provider: 'razorpay',
+            destinationAccountId: destination,
+            idempotencyKey: key,
+            status: 'REQUESTED',
+          },
+        });
+        for (const c of carries) {
+          const claimed = await tx.settlement.updateMany({
+            where: {
+              id: c.id,
+              carryPaidByAttemptId: null,
+              owedBelowMinimumMinor: c.owedBelowMinimumMinor,
+            },
+            data: { carryPaidByAttemptId: attempt.id },
+          });
+          if (claimed.count !== 1) throw new CarryMoved();
+        }
+        // This settlement's own share is inside this transfer, so it is no longer carried.
+        await tx.settlement.update({
+          where: { id: settlementId },
+          data: { owedBelowMinimumMinor: 0 },
+        });
+        return attempt.id;
+      });
+    } catch (err) {
+      if (err instanceof CarryMoved) {
+        return stop(
+          'A carried amount changed while it was being paid. It is tried again next run.',
+        );
+      }
+      throw err;
+    }
+
     const outcome: TransferOutcome = await adapter
       .createTransfer({
-        amountMinor: sumMinor,
+        amountMinor: total,
         currency: settlement.currency,
-        destinationAccountId: settlement.connectedAccountId,
+        destinationAccountId: destination,
         idempotencyKey: key,
-        metadata: { settlementId, purpose: 'below_minimum_shares' },
+        metadata: {
+          settlementId,
+          purpose: 'below_minimum_shares',
+          ...(carriedMinor > 0 ? { carriedMinor: String(carriedMinor) } : {}),
+        },
       })
       .catch((err: unknown) => ({ kind: 'INDETERMINATE' as const, raw: redactProviderError(err) }));
     if (outcome.kind === 'ACCEPTED') {
-      await this.prisma.settlementTransferAttempt.update({
-        where: { id: attempt.id },
-        data: {
-          status: 'SUCCEEDED',
-          providerTransferId: outcome.transferId,
-          respondedAt: new Date(),
-        },
-      });
-      return { kind: 'OK', paidMinor: sumMinor };
+      const now = new Date();
+      await this.prisma.$transaction([
+        this.prisma.settlementTransferAttempt.update({
+          where: { id: attemptId },
+          data: { status: 'SUCCEEDED', providerTransferId: outcome.transferId, respondedAt: now },
+        }),
+        this.prisma.settlement.updateMany({
+          where: { carryPaidByAttemptId: attemptId },
+          data: { carryPaidAt: now },
+        }),
+      ]);
+      if (carriedMinor > 0) {
+        await this.audit
+          .record({
+            action: 'ROUTE_CARRIED_AMOUNTS_PAID',
+            entityType: 'Settlement',
+            entityId: settlementId,
+            metadata: {
+              attemptId,
+              carriedMinor,
+              settlements: carries.map((c) => c.id),
+            },
+          })
+          .catch(() => undefined);
+      }
+      return { kind: 'OK', paidMinor: ownMinor };
     }
     const refused = outcome.kind === 'REFUSED';
-    await this.prisma.settlementTransferAttempt.update({
-      where: { id: attempt.id },
-      data: {
-        status: refused ? 'FAILED' : 'UNKNOWN',
-        lastError: refused ? outcome.message.slice(0, 500) : null,
-        respondedAt: new Date(),
-      },
-    });
+    await this.prisma.$transaction([
+      this.prisma.settlementTransferAttempt.update({
+        where: { id: attemptId },
+        data: {
+          status: refused ? 'FAILED' : 'UNKNOWN',
+          lastError: refused ? outcome.message.slice(0, 500) : null,
+          respondedAt: new Date(),
+        },
+      }),
+      /*
+        Refused: nothing moved, so every amount goes back to being carried (own included).
+        No answer: the claims stay, so nothing can be paid a second time while a person checks.
+      */
+      ...(refused
+        ? [
+            this.prisma.settlement.updateMany({
+              where: { carryPaidByAttemptId: attemptId },
+              data: { carryPaidByAttemptId: null },
+            }),
+            this.prisma.settlement.update({
+              where: { id: settlementId },
+              data: { owedBelowMinimumMinor: settlement.owedBelowMinimumMinor },
+            }),
+          ]
+        : []),
+    ]);
     await this.alert(
       settlementId,
       refused
@@ -676,12 +818,23 @@ export class RouteTransferService {
     }
     const s = await this.prisma.settlement.findUnique({
       where: { id: settlementId },
-      select: { owedBelowMinimumMinor: true },
+      select: { owedBelowMinimumMinor: true, carryPaidByAttemptId: true },
     });
+    if (s?.carryPaidByAttemptId) {
+      await this.alert(
+        settlementId,
+        `A refund of ${shareMinor} hit a carried share already paid with a later payout. Take it back in Razorpay.`,
+      );
+      return;
+    }
     const less = Math.min(shareMinor, s?.owedBelowMinimumMinor ?? 0);
     if (less > 0) {
       await this.prisma.settlement.updateMany({
-        where: { id: settlementId, owedBelowMinimumMinor: { gte: less } },
+        where: {
+          id: settlementId,
+          owedBelowMinimumMinor: { gte: less },
+          carryPaidByAttemptId: null,
+        },
         data: { owedBelowMinimumMinor: { decrement: less } },
       });
     }

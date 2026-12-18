@@ -65,6 +65,8 @@ function setup(
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       create: jest.fn().mockResolvedValue({}),
     },
+    // Razorpay Route linked account paused when the bank loses its verification.
+    organizerPaymentAccount: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   prisma.$transaction = (fn: (tx: unknown) => unknown) => fn(prisma);
   const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
@@ -324,6 +326,16 @@ describe('reviewing a changed identity', () => {
         entityId: 'acct-1',
       }),
     );
+    // Razorpay keeps paying the bank it was given: automatic Route payouts pause until the
+    // organizer sends the re-verified bank again.
+    expect(prisma.organizerPaymentAccount.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        organizationId: 'org-1',
+        provider: 'razorpay',
+        accountSource: 'API',
+      }),
+      data: { onboardingStatus: 'RESTRICTED', payoutsEnabled: false, chargesEnabled: false },
+    });
   });
 
   it('a tax-number-only change approves without sending the bank account back', async () => {
@@ -336,6 +348,7 @@ describe('reviewing a changed identity', () => {
     const r = await service.reviewLegalIdentity(STAFF_B, 'org-1', { decision: 'APPROVE' });
     expect(r.bankAccountsToReverify).toEqual([]);
     expect(prisma.organizerPayoutAccount.update).not.toHaveBeenCalled();
+    expect(prisma.organizerPaymentAccount.updateMany).not.toHaveBeenCalled();
   });
 
   it('asking for changes keeps payouts on hold and leaves the bank account alone', async () => {

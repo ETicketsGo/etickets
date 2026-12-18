@@ -1,5 +1,6 @@
 import {
   AUTOMATIC_PAYOUT_MAX_ATTEMPTS,
+  shouldOptInAutomatically,
   automaticPayoutModeFor,
   nextAutomaticAttempt,
   organizerPayoutState,
@@ -115,5 +116,61 @@ describe('organizerPayoutState', () => {
     );
     expect(organizerPayoutState({ ...s, status: 'FAILED' })).toBe('NEEDS_ATTENTION');
     expect(organizerPayoutState({ ...s, eventCancelled: true })).toBe('CANCELLED_EVENT');
+  });
+});
+
+describe('shouldOptInAutomatically (default-on automatic payouts)', () => {
+  const account = {
+    providerAccountId: 'acct_1',
+    onboardingStatus: 'ENABLED',
+    payoutsEnabled: true,
+    chargesEnabled: true,
+    transfersActive: true as boolean | null,
+    automaticPayoutsAt: null as Date | null,
+    automaticPayoutsOffAt: null as Date | null,
+  };
+  const base = {
+    enabled: true,
+    routeEnabled: true,
+    organizationStatus: 'APPROVED',
+    provider: 'stripe',
+    account,
+  };
+  it('switches on a verified, approved organizer', () => {
+    expect(shouldOptInAutomatically(base)).toBe(true);
+    expect(shouldOptInAutomatically({ ...base, provider: 'razorpay' })).toBe(true);
+  });
+  it('never when the switches are off, the org is not approved, or a Super Admin switched it off', () => {
+    expect(shouldOptInAutomatically({ ...base, enabled: false })).toBe(false);
+    expect(shouldOptInAutomatically({ ...base, organizationStatus: 'PENDING' })).toBe(false);
+    expect(
+      shouldOptInAutomatically({
+        ...base,
+        account: { ...account, automaticPayoutsOffAt: new Date() },
+      }),
+    ).toBe(false);
+    expect(
+      shouldOptInAutomatically({
+        ...base,
+        account: { ...account, automaticPayoutsAt: new Date() },
+      }),
+    ).toBe(false);
+  });
+  it('Stripe needs the transfers capability active; Razorpay needs Route on', () => {
+    expect(
+      shouldOptInAutomatically({ ...base, account: { ...account, transfersActive: null } }),
+    ).toBe(false);
+    expect(
+      shouldOptInAutomatically({ ...base, account: { ...account, chargesEnabled: false } }),
+    ).toBe(false);
+    expect(shouldOptInAutomatically({ ...base, provider: 'razorpay', routeEnabled: false })).toBe(
+      false,
+    );
+    expect(
+      shouldOptInAutomatically({
+        ...base,
+        account: { ...account, onboardingStatus: 'RESTRICTED' },
+      }),
+    ).toBe(false);
   });
 });

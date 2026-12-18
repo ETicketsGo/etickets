@@ -52,8 +52,13 @@ export interface OrganizerSettlementRow {
   paidMinor: number;
   /** Paid out, then taken back from the provider account for refunds or lost disputes. */
   takenBackMinor: number;
-  /** Below the provider's minimum transfer, so not paid through the provider. Owed by hand. */
+  /**
+   * Below the provider's minimum transfer (Rs 1), so carried: added to the organizer's next
+   * below-minimum transfer once the carried total reaches the minimum.
+   */
   carriedMinor: number;
+  /** A carried amount that has since been paid inside a later transfer. */
+  carriedPaidMinor: number;
   paidAt: string | null;
   nextTryAt: string | null;
   /**
@@ -110,7 +115,7 @@ export class OrganizerPayoutsService {
         start:
           provider === 'stripe'
             ? { method: 'POST', path: `${base}/stripe/onboarding-link` }
-            : { method: 'POST', path: `${base}/razorpay/account` },
+            : { method: 'POST', path: `${base}/razorpay/linked-account` },
       };
     });
     return { organizationId, automaticPayoutsAvailable: this.available, providers };
@@ -135,6 +140,7 @@ export class OrganizerPayoutsService {
         releasedMinor: true,
         transferConfirmedAt: true,
         owedBelowMinimumMinor: true,
+        carryPaidAt: true,
         nextAutoAttemptAt: true,
         blockedReason: true,
         releasedAt: true,
@@ -166,7 +172,9 @@ export class OrganizerPayoutsService {
         owedMinor: Math.max(0, s.grossSalesMinor - s.refundsMinor - s.disputesMinor),
         paidMinor: state === 'PAID' ? s.transferredMinor : 0,
         takenBackMinor: state === 'PAID' ? Math.max(0, s.releasedMinor - s.transferredMinor) : 0,
-        carriedMinor: s.owedBelowMinimumMinor,
+        // Still carried (added to a later payout once the carried total reaches Rs 1), or paid.
+        carriedMinor: s.carryPaidAt ? 0 : s.owedBelowMinimumMinor,
+        carriedPaidMinor: s.carryPaidAt ? s.owedBelowMinimumMinor : 0,
         paidAt: state === 'PAID' ? (s.transferConfirmedAt?.toISOString() ?? null) : null,
         nextTryAt: s.nextAutoAttemptAt?.toISOString() ?? null,
         bank: s.provider === 'stripe' ? (bank.get(s.id) ?? { state: 'NOT_TRANSFERRED' }) : null,

@@ -160,3 +160,41 @@ export function payoutSetupStatus(
   }
   return 'IN_PROGRESS';
 }
+
+/**
+ * Whether an account is switched to automatic payouts WITHOUT anybody pressing a switch (owner
+ * rule 2026-12-17: automatic is the default once a provider has verified the organizer).
+ *
+ * All of these must hold: the platform switches are on; the organization is APPROVED; it is not
+ * on automatic payouts already; a Super Admin has not switched it OFF (that choice stands until a
+ * Super Admin switches it on again); and the provider verified the account to receive money -
+ * Stripe with charges and payouts enabled AND the `transfers` capability active, Razorpay with the
+ * Route product activated and Route switched on for the platform.
+ *
+ * Only settlements created after the switch are automatic (`automaticPayoutModeFor`), so an
+ * opt-in never moves money already owed on the manual ledger.
+ */
+export function shouldOptInAutomatically(input: {
+  enabled: boolean;
+  routeEnabled: boolean;
+  organizationStatus: string;
+  provider: string;
+  account: Pick<
+    AutomaticPayoutAccount,
+    'providerAccountId' | 'onboardingStatus' | 'payoutsEnabled' | 'automaticPayoutsAt'
+  > & {
+    automaticPayoutsOffAt: Date | null;
+    chargesEnabled: boolean;
+    transfersActive: boolean | null;
+  };
+}): boolean {
+  const { account } = input;
+  if (!input.enabled || input.organizationStatus !== 'APPROVED') return false;
+  if (account.automaticPayoutsAt || account.automaticPayoutsOffAt) return false;
+  if (!providerAccountVerified(input.provider, account)) return false;
+  if (input.provider === 'stripe') {
+    return account.payoutsEnabled && account.chargesEnabled && account.transfersActive === true;
+  }
+  if (input.provider === 'razorpay') return input.routeEnabled && account.payoutsEnabled;
+  return false;
+}
