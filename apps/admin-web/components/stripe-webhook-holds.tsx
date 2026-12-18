@@ -25,7 +25,7 @@ const COPY: Record<Action, { title: string; body: string; confirm: string }> = {
   },
   review: {
     title: 'Mark this Stripe event reviewed?',
-    body: 'The event is closed WITHOUT being applied. Do this only after checking it in Stripe and our records (for example the booking was deleted, or it is an event type we do not use). The earnings sweep stops waiting for it.',
+    body: 'The event is closed WITHOUT being applied. Do this only after checking it in Stripe and our records (for example the booking was deleted, or it is an event type we do not use). The earnings sweep stops waiting for it. For a payment, refund, dispute or transfer event it is allowed only when Stripe and our records already agree; otherwise use Retry.',
     confirm: 'Mark reviewed',
   },
 };

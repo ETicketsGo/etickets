@@ -42,6 +42,7 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
   const orgIds: string[] = [];
   const payoutKeys: string[] = [];
   const webhookIds: string[] = [];
+  const userIds: string[] = [];
   let seq = 0;
 
   beforeAll(async () => {
@@ -59,6 +60,7 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
     if (!available || !db) return;
     await db.platformPayout.deleteMany({ where: { idempotencyKey: { in: payoutKeys } } });
     await db.webhookEvent.deleteMany({ where: { id: { in: webhookIds } } });
+    await db.user.deleteMany({ where: { id: { in: userIds } } });
     for (const orgId of orgIds) {
       await db.connectedAccountPayout.deleteMany({ where: { organizationId: orgId } });
       await db.refund.deleteMany({ where: { organizationId: orgId } });
@@ -757,12 +759,14 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
   maybe('an old dead letter is named in the alert and cleared by Mark reviewed', async () => {
     seq += 1;
     const providerEventId = `evt_sweep_reviewed_${Date.now()}_${seq}`;
+    const piId = `pi_sweep_reviewed_${Date.now()}_${seq}`;
     const ev = await db!.webhookEvent.create({
       data: {
         provider: 'stripe',
         providerEventId,
-        eventType: 'payment_intent.succeeded',
+        eventType: 'payment_intent.payment_failed',
         processingStatus: 'DEAD_LETTER',
+        payload: { object: { id: piId } },
         attempts: 6,
         errorMessage: 'Booking not found',
         // Months old: age alone never clears it, a person does.
@@ -781,12 +785,37 @@ describe('integration-real-postgres: platform earnings sweep + organizer bank pa
     expect(String(facts.blockingEvents)).toMatch(/evt_/);
 
     const audit = { record: jest.fn(async () => undefined) };
+    const superAdmin = await db!.user.create({
+      data: {
+        email: `sweep-super-${Date.now()}-${seq}@test.invalid`,
+        fullName: 'Sweep Super',
+        passwordHash: 'x',
+        roles: ['SUPER_ADMIN'],
+      },
+    });
+    userIds.push(superAdmin.id);
+    // Stripe says the PaymentIntent never took money, and we hold no payment for it: closing
+    // the event without applying it changes nothing.
+    const stripe = {
+      configured: true,
+      paymentIntentState: jest.fn(async () => ({
+        status: 'canceled',
+        amountReceivedMinor: 0,
+        amountRefundedMinor: 0,
+      })),
+    };
     const review = new StripeWebhookReviewService(
       db as never,
       { process: jest.fn() } as never,
       audit as never,
+      stripe as never,
     );
-    await review.markReviewed({ id: 'super1' } as never, ev.id, 'booking deleted by organizer');
+    await review.markReviewed(
+      { id: superAdmin.id } as never,
+      ev.id,
+      'booking deleted by organizer',
+    );
+    expect(stripe.paymentIntentState).toHaveBeenCalledWith(piId);
     const after = await db!.webhookEvent.findUnique({ where: { id: ev.id } });
     expect(after!.processingStatus).toBe('IGNORED');
     expect(after!.errorMessage).toMatch(/Marked reviewed by an admin: booking deleted/);

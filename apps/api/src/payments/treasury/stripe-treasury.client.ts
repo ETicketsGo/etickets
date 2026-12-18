@@ -125,6 +125,33 @@ export class StripeTreasuryClient {
     }
   }
 
+  /**
+   * READ ONLY. Where a PaymentIntent stands at Stripe, and how much of it was refunded: what a
+   * reviewer compares with our Payment before closing a stuck webhook event about it.
+   */
+  async paymentIntentState(
+    id: string,
+  ): Promise<{ status: string; amountReceivedMinor: number; amountRefundedMinor: number }> {
+    const pi = await this.stripe().paymentIntents.retrieve(id, { expand: ['latest_charge'] });
+    const charge = typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
+    return {
+      status: pi.status,
+      amountReceivedMinor: pi.amount_received ?? 0,
+      amountRefundedMinor: charge?.amount_refunded ?? 0,
+    };
+  }
+
+  /** READ ONLY. A transfer's amount and how much of it was reversed. */
+  async transferState(id: string): Promise<{ amountMinor: number; amountReversedMinor: number }> {
+    const t = await this.stripe().transfers.retrieve(id);
+    return { amountMinor: t.amount, amountReversedMinor: t.amount_reversed ?? 0 };
+  }
+
+  /** READ ONLY. A dispute's status at Stripe (needs_response, under_review, won, lost, ...). */
+  async disputeStatus(id: string): Promise<string> {
+    return (await this.stripe().disputes.retrieve(id)).status;
+  }
+
   async getPlatformPayout(id: string): Promise<StripePayoutSnapshot> {
     return snapshot(await this.stripe().payouts.retrieve(id));
   }

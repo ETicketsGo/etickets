@@ -6,9 +6,31 @@ import { StripeWebhookReviewService } from './stripe-webhook-review.service';
 
 const actor = { id: 'admin1' } as never;
 
-function harness(row: Record<string, unknown> | null, afterStatus = 'PROCESSED') {
+interface World {
+  user?: { roles: string[]; status: string } | null;
+  payment?: { status: string; refundedMinor: number } | null;
+  dispute?: { status: string } | null;
+  settlement?: { transferredMinor: number; transferConfirmedAt: Date | null } | null;
+  pi?: { status: string; amountReceivedMinor: number; amountRefundedMinor: number };
+  disputeStatus?: string;
+  transfer?: { amountMinor: number; amountReversedMinor: number };
+}
+
+function harness(
+  row: Record<string, unknown> | null,
+  afterStatus = 'PROCESSED',
+  world: World = {},
+) {
   let status = (row?.processingStatus as string) ?? null;
   const prisma = {
+    user: {
+      findUnique: jest.fn(async () =>
+        world.user === undefined ? { roles: ['SUPER_ADMIN'], status: 'ACTIVE' } : world.user,
+      ),
+    },
+    payment: { findFirst: jest.fn(async () => world.payment ?? null) },
+    dispute: { findUnique: jest.fn(async () => world.dispute ?? null) },
+    settlement: { findFirst: jest.fn(async () => world.settlement ?? null) },
     webhookEvent: {
       findUnique: jest.fn(async ({ select }: { select?: unknown }) =>
         select ? { processingStatus: status, errorMessage: null } : row,
@@ -34,16 +56,34 @@ function harness(row: Record<string, unknown> | null, afterStatus = 'PROCESSED')
     }),
   };
   const audit = { record: jest.fn(async () => undefined) };
-  const svc = new StripeWebhookReviewService(prisma as never, processor as never, audit as never);
-  return { svc, prisma, processor, audit, status: () => status };
+  const stripe = {
+    configured: true,
+    paymentIntentState: jest.fn(async () => {
+      if (!world.pi) throw new Error('no pi');
+      return world.pi;
+    }),
+    disputeStatus: jest.fn(async () => world.disputeStatus ?? 'needs_response'),
+    transferState: jest.fn(
+      async () => world.transfer ?? { amountMinor: 0, amountReversedMinor: 0 },
+    ),
+  };
+  const svc = new StripeWebhookReviewService(
+    prisma as never,
+    processor as never,
+    audit as never,
+    stripe as never,
+  );
+  return { svc, prisma, processor, audit, stripe, status: () => status };
 }
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: 'w1',
   provider: 'stripe',
   providerEventId: 'evt_dead',
-  eventType: 'payment_intent.succeeded',
+  // A type we do not act on with money unless a test says otherwise.
+  eventType: 'payout.paid',
   processingStatus: 'DEAD_LETTER',
+  payload: { object: { id: 'po_1' } },
   attempts: 6,
   errorMessage: 'Booking not found',
   updatedAt: new Date(),
@@ -111,10 +151,13 @@ describe('StripeWebhookReviewService - clearing an event that holds the earnings
   });
 
   it('a PROCESSING row is refused while fresh, cleared once abandoned', async () => {
-    const fresh = harness(row({ processingStatus: 'PROCESSING', updatedAt: new Date() }));
+    // 59 minutes: a slow original run may still be going.
+    const fresh = harness(
+      row({ processingStatus: 'PROCESSING', updatedAt: new Date(Date.now() - 59 * 60_000) }),
+    );
     await expect(fresh.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/not stuck/);
     const old = harness(
-      row({ processingStatus: 'PROCESSING', updatedAt: new Date(Date.now() - 60 * 60_000) }),
+      row({ processingStatus: 'PROCESSING', updatedAt: new Date(Date.now() - 61 * 60_000) }),
     );
     await old.svc.markReviewed(actor, 'w1', 'handler died');
     expect(old.status()).toBe('IGNORED');
@@ -132,6 +175,127 @@ describe('StripeWebhookReviewService - clearing an event that holds the earnings
     h.prisma.webhookEvent.updateMany.mockResolvedValueOnce({ count: 0 });
     await expect(h.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/changed/);
     expect(h.audit.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('StripeWebhookReviewService - Mark reviewed on a money event needs Stripe and us to agree', () => {
+  const ev = (eventType: string, object: Record<string, unknown>) =>
+    row({ eventType, payload: { object } });
+
+  it('refuses a payment_intent.succeeded whose money Stripe took but we did not record', async () => {
+    const h = harness(ev('payment_intent.succeeded', { id: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'succeeded', amountReceivedMinor: 5000, amountRefundedMinor: 0 },
+      payment: { status: 'PROCESSING', refundedMinor: 0 },
+    });
+    await expect(h.svc.markReviewed(actor, 'w1', 'looks fine')).rejects.toThrow(/Use Retry/);
+    expect(h.status()).toBe('DEAD_LETTER');
+    expect(h.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses when we hold no payment at all for money Stripe took (late capture)', async () => {
+    const h = harness(ev('checkout.session.completed', { payment_intent: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'succeeded', amountReceivedMinor: 5000, amountRefundedMinor: 0 },
+      payment: null,
+    });
+    await expect(h.svc.markReviewed(actor, 'w1', 'gone')).rejects.toThrow(/missing/);
+  });
+
+  it('allows it once the payment succeeded at Stripe and here', async () => {
+    const h = harness(ev('payment_intent.succeeded', { id: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'succeeded', amountReceivedMinor: 5000, amountRefundedMinor: 0 },
+      payment: { status: 'SUCCEEDED', refundedMinor: 0 },
+    });
+    await h.svc.markReviewed(actor, 'w1', 'already applied by the sweep');
+    expect(h.status()).toBe('IGNORED');
+    expect(h.stripe.paymentIntentState).toHaveBeenCalledWith('pi_1');
+  });
+
+  it('refuses while the PaymentIntent is not final at Stripe', async () => {
+    const h = harness(ev('payment_intent.payment_failed', { id: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'processing', amountReceivedMinor: 0, amountRefundedMinor: 0 },
+    });
+    await expect(h.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/not final/);
+  });
+
+  it('allows a failed payment Stripe took no money for and we hold none', async () => {
+    const h = harness(ev('payment_intent.payment_failed', { id: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'requires_payment_method', amountReceivedMinor: 0, amountRefundedMinor: 0 },
+      payment: null,
+    });
+    await h.svc.markReviewed(actor, 'w1', 'booking deleted');
+    expect(h.status()).toBe('IGNORED');
+  });
+
+  it('refuses a charge.refunded until our refunds match Stripe', async () => {
+    const h = harness(ev('charge.refunded', { id: 'ch_1', payment_intent: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'succeeded', amountReceivedMinor: 5000, amountRefundedMinor: 2000 },
+      payment: { status: 'SUCCEEDED', refundedMinor: 0 },
+    });
+    await expect(h.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/refunded 2000/);
+    const ok = harness(ev('charge.refunded', { id: 'ch_1', payment_intent: 'pi_1' }), 'PROCESSED', {
+      pi: { status: 'succeeded', amountReceivedMinor: 5000, amountRefundedMinor: 2000 },
+      payment: { status: 'PARTIALLY_REFUNDED', refundedMinor: 2000 },
+    });
+    await ok.svc.markReviewed(actor, 'w1', 'refund recorded by hand');
+    expect(ok.status()).toBe('IGNORED');
+  });
+
+  it('refuses a dispute event unless Stripe and we both hold the same final status', async () => {
+    const open = harness(ev('charge.dispute.created', { id: 'dp_1' }), 'PROCESSED', {
+      disputeStatus: 'needs_response',
+    });
+    await expect(open.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/not final/);
+    const differ = harness(ev('charge.dispute.closed', { id: 'dp_1' }), 'PROCESSED', {
+      disputeStatus: 'lost',
+      dispute: { status: 'UNDER_REVIEW' },
+    });
+    await expect(differ.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/UNDER_REVIEW/);
+    const agree = harness(ev('charge.dispute.closed', { id: 'dp_1' }), 'PROCESSED', {
+      disputeStatus: 'lost',
+      dispute: { status: 'LOST' },
+    });
+    await agree.svc.markReviewed(actor, 'w1', 'dispute already recorded');
+    expect(agree.status()).toBe('IGNORED');
+  });
+
+  it('refuses a transfer.reversed our settlement has not taken in', async () => {
+    const h = harness(ev('transfer.reversed', { id: 'tr_1' }), 'PROCESSED', {
+      transfer: { amountMinor: 5000, amountReversedMinor: 5000 },
+      settlement: { transferredMinor: 5000, transferConfirmedAt: new Date() },
+    });
+    await expect(h.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/stands at 0/);
+    const ok = harness(ev('transfer.reversed', { id: 'tr_1' }), 'PROCESSED', {
+      transfer: { amountMinor: 5000, amountReversedMinor: 5000 },
+      settlement: { transferredMinor: 0, transferConfirmedAt: new Date() },
+    });
+    await ok.svc.markReviewed(actor, 'w1', 'reversal already recorded');
+    expect(ok.status()).toBe('IGNORED');
+  });
+
+  it('refuses when Stripe cannot be asked', async () => {
+    const h = harness(ev('payment_intent.succeeded', { id: 'pi_1' }), 'PROCESSED', {});
+    await expect(h.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/could not be asked/);
+  });
+
+  it('a type we never act on with money needs no Stripe check', async () => {
+    const h = harness(row({ eventType: 'payout.paid' }));
+    await h.svc.markReviewed(actor, 'w1', 'not ours');
+    expect(h.stripe.paymentIntentState).not.toHaveBeenCalled();
+    expect(h.status()).toBe('IGNORED');
+  });
+});
+
+describe('StripeWebhookReviewService - Super Admin is checked in the database', () => {
+  it.each([
+    ['no longer a Super Admin', { roles: ['ADMIN'], status: 'ACTIVE' }],
+    ['suspended', { roles: ['SUPER_ADMIN'], status: 'SUSPENDED' }],
+    ['deleted', null],
+  ])('refuses an account that is %s, whatever its token says', async (_label, user) => {
+    const h = harness(row(), 'PROCESSED', { user });
+    await expect(h.svc.retry(actor, 'w1', 'x x x')).rejects.toThrow(/active Super Admin/);
+    await expect(h.svc.markReviewed(actor, 'w1', 'x x x')).rejects.toThrow(/active Super Admin/);
+    expect(h.processor.process).not.toHaveBeenCalled();
+    expect(h.status()).toBe('DEAD_LETTER');
   });
 });
 

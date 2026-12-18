@@ -243,7 +243,12 @@ pays out at most once per currency per UTC day:
   Finance reconciliation, where "Stripe events holding the earnings sweep" lists them with two
   Super Admin actions (fresh MFA code, reason, audited): **Retry** runs the event through the
   processor again with fresh attempts (processed clears it), **Mark reviewed** closes it as
-  IGNORED without applying it, for an event checked in Stripe that can never apply.
+  IGNORED without applying it. For a payment, refund, dispute or transfer event, Mark reviewed is
+  refused unless Stripe (read live) and our record already agree on a final state (PaymentIntent
+  succeeded and our payment captured, or no money taken on either side; refunded amounts equal;
+  dispute won/lost/warning_closed on both; transfer net amount equal); otherwise Retry. Super
+  Admin is checked in the database (active account), not only in the token. A PROCESSING row
+  counts as abandoned after 60 minutes untouched.
 - One `PlatformPayout` row per provider + currency + day (unique), written before Stripe is called;
   its key is Stripe's idempotency key. A lost answer is looked up by `metadata.etg_sweep_key`,
   never re-sent. Confirmed by `payout.paid` / `payout.failed` on the platform endpoint and by a
