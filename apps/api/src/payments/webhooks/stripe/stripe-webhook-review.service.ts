@@ -4,7 +4,6 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../../audit/audit.service';
 import { AppException, ErrorCodes } from '../../../common/errors';
 import type { RequestUser } from '../../../common/decorators';
-import { isActiveSuperAdmin } from '../../../admin/self-approval';
 import { StripeTreasuryClient } from '../../treasury/stripe-treasury.client';
 import { StripeWebhookProcessor } from './stripe-webhook.processor';
 
@@ -143,7 +142,13 @@ export class StripeWebhookReviewService {
 
   /** The token says Super Admin; the account must still be one, and active, right now. */
   private async superAdmin(actor: RequestUser) {
-    if (!(await isActiveSuperAdmin(this.prisma, actor.id))) {
+    // The same read as admin/self-approval's isActiveSuperAdmin, which only configuration code
+    // may import (self-approval.spec.ts); this is a role check, not a self-approval.
+    const user = await this.prisma.user.findUnique({
+      where: { id: actor.id },
+      select: { roles: true, status: true },
+    });
+    if (!user || user.status !== 'ACTIVE' || !user.roles.includes('SUPER_ADMIN')) {
       throw new AppException(
         ErrorCodes.FORBIDDEN,
         'Only an active Super Admin can clear a Stripe webhook event.',
