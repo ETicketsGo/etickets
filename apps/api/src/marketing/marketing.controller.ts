@@ -10,6 +10,7 @@ import {
   type RequestUser,
 } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { OrganizerOnly } from '../tenancy/organizer-only.guard';
 import { MarketingService } from './marketing.service';
 import { FollowerAnnouncementService } from './follower-announcement.service';
 
@@ -53,6 +54,7 @@ export class OrganizerMarketingController {
   }
 
   @Post('events/:eventId/follower-push')
+  @OrganizerOnly('marketing.follower-push')
   @HttpCode(200)
   @ApiOperation({ summary: 'Confirm the follower push for this event (once per event).' })
   followerPushConfirm(
