@@ -68,7 +68,7 @@ export function AvailabilityDisplaySettings({
       <legend className="px-1 text-brand-ui font-semibold text-text-primary">
         Availability on your event page
       </legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {AVAILABILITY_CHOICES.map((c) => (
           <label
             key={c.mode}
@@ -91,7 +91,7 @@ export function AvailabilityDisplaySettings({
         ))}
       </div>
       {(usesCount || usesFast) && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {usesCount && (
             <Input
               id="availability-threshold"
