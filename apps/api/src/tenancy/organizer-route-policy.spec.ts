@@ -173,6 +173,7 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'PATCH /events/:id': 'NONE',
   /** Selling after the start: the organizer's own setting, like the edit above. */
   'PATCH /events/:id/sales-window': 'NONE',
+  'PATCH /events/:id/availability-display': 'NONE',
   /** An online event's join link (EVT-07): owners and managers only, never platform staff. */
   'GET /events/:id/online-access': 'NONE',
   'PUT /events/:id/online-access': 'NONE',
