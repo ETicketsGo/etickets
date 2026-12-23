@@ -102,7 +102,10 @@ export function paymentModelEligibility(f: EligibilityFacts): Eligibility {
     {
       code: 'COMPLETED_EVENTS',
       ok: f.completedEvents >= f.minCompletedEvents,
-      label: `${f.completedEvents} of ${f.minCompletedEvents} completed events with ETicketsGo.`,
+      label:
+        f.completedEvents >= f.minCompletedEvents
+          ? `${f.completedEvents} completed events with ETicketsGo (${f.minCompletedEvents} needed).`
+          : `${f.completedEvents} of ${f.minCompletedEvents} completed events needed with ETicketsGo.`,
     },
   ];
   return {

@@ -226,7 +226,9 @@ describe('organizer requests', () => {
 
   it('is checked on the server: an ineligible organizer is refused', async () => {
     const { service, prisma } = setup({ completedEvents: 1 });
-    await expect(service.request(owner, 'org-1', ask)).rejects.toThrow(/1 of 3 completed events/);
+    await expect(service.request(owner, 'org-1', ask)).rejects.toThrow(
+      /1 of 3 completed events needed/,
+    );
     expect(prisma.paymentModelRequest.create).not.toHaveBeenCalled();
   });
 
