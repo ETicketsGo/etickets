@@ -399,4 +399,63 @@ describe('integration-real-postgres: marketing share report and featured rail', 
     expect(got).toContain(slugs.Plain);
     expect(got).toContain(slugs.Expired);
   });
+  maybe(
+    'end now: the event leaves the Featured rail at once, is audited, and cannot end twice',
+    async () => {
+      const admin = await db!.user.create({
+        data: {
+          email: `admin-${suffix}@example.test`,
+          passwordHash: 'x',
+          fullName: 'Admin',
+          roles: ['SUPER_ADMIN'],
+        },
+      });
+      const req = await db!.featuredEventRequest.create({
+        data: {
+          organizationId: ids.org,
+          eventId: ids.event,
+          status: 'APPROVED',
+          requestedByUserId: admin.id,
+          approvedFrom: new Date(Date.now() - DAY),
+          approvedUntil: new Date(Date.now() + 5 * DAY),
+        },
+      });
+      try {
+        const listFeatured = async () =>
+          (
+            await events.list({
+              page: 1,
+              pageSize: 50,
+              city: CITY,
+              cityCountry: 'United States',
+              featured: true,
+            } as never)
+          ).data.map((e: { slug: string }) => e.slug);
+        expect(await listFeatured()).toContain(slugs.Main);
+        const recorded: unknown[] = [];
+        const svc = new MarketingService(
+          db as never,
+          { assertMember: async () => undefined } as never,
+          {
+            recordInTransaction: async (_tx: unknown, e: unknown) => void recorded.push(e),
+            afterCommit: () => undefined,
+          } as never,
+        );
+        const out = await svc.endNow({ id: admin.id } as never, req.id);
+        expect(out.status).toBe('APPROVED');
+        expect(await listFeatured()).not.toContain(slugs.Main);
+        const row = await db!.featuredEventRequest.findUnique({ where: { id: req.id } });
+        expect(row!.endedAt).not.toBeNull();
+        expect(row!.endedByUserId).toBe(admin.id);
+        expect(recorded).toHaveLength(1);
+        expect(recorded[0]).toMatchObject({ action: 'FEATURED_ENDED_EARLY', entityId: req.id });
+        await expect(svc.endNow({ id: admin.id } as never, req.id)).rejects.toMatchObject({
+          status: 409,
+        });
+      } finally {
+        await db!.featuredEventRequest.deleteMany({ where: { id: req.id } });
+        await db!.user.delete({ where: { id: admin.id } });
+      }
+    },
+  );
 });

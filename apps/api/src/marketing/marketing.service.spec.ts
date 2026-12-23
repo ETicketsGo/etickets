@@ -8,12 +8,20 @@ const ORGANIZER = { id: 'u-org', roles: ['ORGANIZER_OWNER'] } as never;
 const ADMIN = { id: 'u-admin', roles: ['SUPER_ADMIN'] } as never;
 
 /** A tiny in-memory stand-in for the three tables the featured flow touches. */
-function setup(opts: { eventStatus?: string; adminRoles?: string[]; adminStatus?: string } = {}) {
+function setup(
+  opts: {
+    eventStatus?: string;
+    adminRoles?: string[];
+    adminStatus?: string;
+    experienceType?: string;
+  } = {},
+) {
   const requests: any[] = [];
   const event: any = {
     id: 'ev1',
     title: 'Show',
     status: opts.eventStatus ?? 'PUBLISHED',
+    experienceType: opts.experienceType ?? 'EVENT',
     featuredFrom: null,
     featuredUntil: null,
   };
@@ -21,11 +29,15 @@ function setup(opts: { eventStatus?: string; adminRoles?: string[]; adminStatus?
     'u-admin': { roles: opts.adminRoles ?? ['SUPER_ADMIN'], status: opts.adminStatus ?? 'ACTIVE' },
     'u-org': { roles: ['ORGANIZER_OWNER'], status: 'ACTIVE' },
   };
-  const matches = (r: any, w: any) => Object.entries(w).every(([k, v]) => r[k] === v);
+  const matches = (r: any, w: any) =>
+    Object.entries(w).every(([k, v]) =>
+      v && typeof v === 'object' && 'gt' in (v as object) ? r[k] > (v as any).gt : r[k] === v,
+    );
   const prisma: any = {
     event: {
       findFirst: async ({ where }: any) =>
         where.id === event.id && where.organizationId === 'org1' ? event : null,
+      findUnique: async () => event,
       update: async ({ data }: any) => Object.assign(event, data),
     },
     user: { findUnique: async ({ where }: any) => users[where.id] ?? null },
@@ -43,6 +55,7 @@ function setup(opts: { eventStatus?: string; adminRoles?: string[]; adminStatus?
           decisionReason: null,
           approvedFrom: null,
           approvedUntil: null,
+          endedAt: null,
           decidedAt: null,
           createdAt: new Date(),
           ...data,
@@ -70,7 +83,7 @@ function setup(opts: { eventStatus?: string; adminRoles?: string[]; adminStatus?
     afterCommit: jest.fn(),
   };
   const service = new MarketingService(prisma, access as never, audit as never);
-  return { service, requests, event, access, audit };
+  return { service, requests, event, access, audit, users };
 }
 
 describe('featured request lifecycle', () => {
@@ -150,6 +163,85 @@ describe('featured request lifecycle', () => {
         until: new Date(Date.now() + 5 * DAY),
       }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('films cannot be featured', () => {
+  it('a request for a film is refused with a plain message, and the card is told it is a film', async () => {
+    const { service } = setup({ experienceType: 'MOVIE' });
+    await expect(service.requestFeatured(ORGANIZER, 'org1', 'ev1', {})).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/Films cannot be featured/),
+    });
+    expect((await service.featuredForEvent(ORGANIZER, 'org1', 'ev1')).isFilm).toBe(true);
+  });
+
+  it('approving a pending film request is refused too, and the film is not featured', async () => {
+    const { service, event, requests } = setup();
+    const r = await service.requestFeatured(ORGANIZER, 'org1', 'ev1', {});
+    event.experienceType = 'MOVIE';
+    await expect(
+      service.approve(ADMIN, r.id, {
+        from: new Date(Date.now() + DAY),
+        until: new Date(Date.now() + 5 * DAY),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(event.featuredUntil).toBeNull();
+    expect(requests[0].status).toBe('PENDING');
+  });
+});
+
+describe('ending a featured spot early', () => {
+  const approved = async (o: Parameters<typeof setup>[0] = {}) => {
+    const s = setup(o);
+    const r = await s.service.requestFeatured(ORGANIZER, 'org1', 'ev1', {});
+    await s.service.approve(ADMIN, r.id, {
+      from: new Date(Date.now() - 1000),
+      until: new Date(Date.now() + 10 * DAY),
+    });
+    return { ...s, id: r.id };
+  };
+
+  it('sets the end to now, records who and when, and audits in the transaction', async () => {
+    const { service, event, requests, audit, id } = await approved();
+    const now = new Date();
+    await service.endNow(ADMIN, id, now);
+    expect(event.featuredUntil).toEqual(now);
+    expect(requests[0]).toMatchObject({ endedAt: now, endedByUserId: 'u-admin' });
+    expect(audit.recordInTransaction).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: 'FEATURED_ENDED_EARLY', actorUserId: 'u-admin' }),
+    );
+  });
+
+  it('refuses a second end, a pending request, a rejected one and an unknown one', async () => {
+    const { service, id } = await approved();
+    await service.endNow(ADMIN, id);
+    await expect(service.endNow(ADMIN, id)).rejects.toMatchObject({ status: 409 });
+    const p = setup();
+    const pending = await p.service.requestFeatured(ORGANIZER, 'org1', 'ev1', {});
+    await expect(p.service.endNow(ADMIN, pending.id)).rejects.toMatchObject({ status: 400 });
+    await p.service.reject(ADMIN, pending.id, 'Not enough detail on the page.');
+    await expect(p.service.endNow(ADMIN, pending.id)).rejects.toMatchObject({ status: 400 });
+    await expect(p.service.endNow(ADMIN, 'nope')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('refuses a spot whose window is already over', async () => {
+    const { service, id } = await approved();
+    await expect(service.endNow(ADMIN, id, new Date(Date.now() + 20 * DAY))).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it('is Super Admin only, read from the database, and writes nothing otherwise', async () => {
+    const { service, event, requests, audit, users, id } = await approved();
+    users['u-admin'].roles = ['ADMIN'];
+    audit.recordInTransaction.mockClear();
+    await expect(service.endNow(ADMIN, id)).rejects.toMatchObject({ status: 403 });
+    await expect(service.endNow(ORGANIZER, id)).rejects.toMatchObject({ status: 403 });
+    expect(requests[0].endedAt).toBeNull();
+    expect(event.featuredUntil).not.toBeNull();
+    expect(audit.recordInTransaction).not.toHaveBeenCalled();
   });
 });
 

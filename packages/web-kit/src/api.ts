@@ -4340,6 +4340,11 @@ export const api = {
           `/admin/featured-requests/${encodeURIComponent(id)}/approve`,
           { method: 'POST', body: JSON.stringify(body) },
         ),
+      end: (id: string) =>
+        request<{ id: string; status: 'APPROVED'; endedAt: string }>(
+          `/admin/featured-requests/${encodeURIComponent(id)}/end`,
+          { method: 'POST' },
+        ),
       reject: (id: string, reason: string) =>
         request<{ id: string; status: 'REJECTED' }>(
           `/admin/featured-requests/${encodeURIComponent(id)}/reject`,
@@ -7085,11 +7090,15 @@ export interface FeaturedRequestRow {
   decisionReason: string | null;
   approvedFrom: string | null;
   approvedUntil: string | null;
+  /** Set when a Super Admin ended the spot before its end date. */
+  endedAt?: string | null;
   createdAt: string;
   decidedAt: string | null;
 }
 export interface FeaturedForEvent {
   eventStatus: string;
+  /** A film: it lives on the Movies pages, so it cannot be featured on the home page. */
+  isFilm?: boolean;
   featuredFrom: string | null;
   featuredUntil: string | null;
   requests: FeaturedRequestRow[];

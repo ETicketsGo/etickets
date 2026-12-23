@@ -38,7 +38,10 @@ export function groupShareRows(rows: ShareResultRow[]): ShareEventGroup[] {
 }
 
 /** What an organizer reads for a request's state. */
-export function featuredStatusWords(r: Pick<FeaturedRequestRow, 'status'>): string {
+export function featuredStatusWords(
+  r: Pick<FeaturedRequestRow, 'status'> & { endedAt?: string | null },
+): string {
+  if (r.status === 'APPROVED' && r.endedAt) return 'Ended early';
   switch (r.status) {
     case 'PENDING':
       return 'Waiting for review';
@@ -49,4 +52,20 @@ export function featuredStatusWords(r: Pick<FeaturedRequestRow, 'status'>): stri
     default:
       return 'Withdrawn';
   }
+}
+
+/**
+ * A preferred date is a calendar date, not a moment: send it as that date in UTC (start of the
+ * day for a start, end of the day for an end) so every screen shows the day the organizer picked.
+ */
+export function preferredDateIso(ymd: string, edge: 'start' | 'end'): string | null {
+  if (!ymd) return null;
+  return `${ymd}${edge === 'start' ? 'T00:00:00.000Z' : 'T23:59:59.000Z'}`;
+}
+
+/** The featured window that is running now, or null (never set, over, or ended early). */
+export function featuredLiveWindow<
+  T extends { featuredFrom: string | null; featuredUntil: string | null },
+>(f: T, now: Date = new Date()): T | null {
+  return f.featuredUntil && new Date(f.featuredUntil).getTime() > now.getTime() ? f : null;
 }

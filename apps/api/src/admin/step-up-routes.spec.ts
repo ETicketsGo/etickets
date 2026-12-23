@@ -123,7 +123,7 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
   // A Super Admin decision on how an organizer is paid. Records only, but it is a money decision.
   ['payment model requests', AdminPaymentModelController, ['approve', 'reject']],
   // Featured placement: a Super Admin decision on what the storefront promotes.
-  ['featured requests', AdminFeaturedController, ['approve', 'reject']],
+  ['featured requests', AdminFeaturedController, ['approve', 'end', 'reject']],
 ];
 
 /** Reads on the same controllers: a fresh code must NOT be demanded to look. */

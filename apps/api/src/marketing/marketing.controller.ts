@@ -152,6 +152,14 @@ export class AdminFeaturedController {
   }
 
   @RequiresRecentMfa()
+  @Post(':id/end')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'End an approved, running featured spot now.' })
+  end(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.marketing.endNow(user, id);
+  }
+
+  @RequiresRecentMfa()
   @Post(':id/reject')
   @HttpCode(200)
   @ApiOperation({ summary: 'Reject, with a reason the organizer sees.' })
