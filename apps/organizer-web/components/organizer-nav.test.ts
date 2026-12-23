@@ -226,11 +226,7 @@ describe('sidebar labels equal page titles', () => {
     Calendar titles are drawn by their own components (desk.tsx "Overview", organizer-calendar.tsx
     "Calendar"), not by a literal in page.tsx.
   */
-  const PERSONAL = new Set([
-    '/organizer/onboarding',
-    '/organizer',
-    '/organizer/calendar',
-  ]);
+  const PERSONAL = new Set(['/organizer/onboarding', '/organizer', '/organizer/calendar']);
 
   function titleOf(href: string): string | null {
     const file = join(APP, href.replace('/organizer', ''), 'page.tsx');
