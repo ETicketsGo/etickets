@@ -377,6 +377,15 @@ export const EVENT_POLICY: Partial<Record<NotificationType, EventPolicy>> = {
     urgency: 'ROUTINE',
     guaranteed: [],
   },
+  /*
+    "New from {organizer}": push only, nothing guaranteed, so the per-type switch in the app
+    turns it off completely. No email (organizer email has campaigns), no inbox row, no SMS.
+  */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: {
+    channels: [P],
+    urgency: 'ROUTINE',
+    guaranteed: [],
+  },
 };
 
 /** Email + inbox + push, and never a paid channel. What an unlisted type gets. */

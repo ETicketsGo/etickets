@@ -1062,6 +1062,10 @@
       "EVENT_REMINDER": {
         "title": "Reminders",
         "description": "A nudge before a show you have tickets for."
+      },
+      "ORGANIZER_ANNOUNCEMENT": {
+        "title": "New from organizers you follow",
+        "description": "A push when an organizer you follow, and said yes to news from, has a new event. At most twice a week per organizer."
       }
     },
     "channels": {

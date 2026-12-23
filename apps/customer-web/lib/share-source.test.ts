@@ -19,6 +19,11 @@ describe('tracked share link on the storefront', () => {
     expect(currentShareSource()).toBe('whatsapp');
   });
 
+  it('keeps push, the tag on a follower push link, so the booking counts for it', () => {
+    expect(captureShareSource('?src=push')).toBe('push');
+    expect(currentShareSource()).toBe('push');
+  });
+
   it('ignores anything not on the allow-list, and keeps what it already had', () => {
     captureShareSource('?src=qr');
     for (const bad of ['?src=tiktok', '?src=<script>', '?src=', '?x=1', '']) {

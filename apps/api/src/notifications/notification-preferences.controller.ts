@@ -21,8 +21,8 @@ import { smsConsentRequiredFor } from './policy/sms-consent';
  * produces a settings page nobody reads, and a page nobody reads is a page where somebody
  * switches off the wrong thing.
  *
- * These six are the ones a customer actually has an opinion about: what happens to their
- * booking, and whether they want reminding.
+ * These are the ones a customer actually has an opinion about: what happens to their
+ * booking, whether they want reminding, and whether organizers they follow may push them.
  */
 const CUSTOMER_TYPES: NotificationType[] = [
   NotificationType.BOOKING_CONFIRMED,
@@ -31,6 +31,8 @@ const CUSTOMER_TYPES: NotificationType[] = [
   NotificationType.BOOKING_CANCELLED,
   NotificationType.REFUND_COMPLETED,
   NotificationType.EVENT_REMINDER,
+  // "New from organizers you follow": push only. Off here means no follower push at all.
+  NotificationType.ORGANIZER_ANNOUNCEMENT,
 ];
 
 /**

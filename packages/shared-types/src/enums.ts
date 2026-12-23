@@ -493,6 +493,13 @@ export const NotificationType = {
    * who has not turned it off. Behind ORGANIZER_DAILY_SALES_SUMMARY_ENABLED.
    */
   ORGANIZER_DAILY_SALES_SUMMARY: 'ORGANIZER_DAILY_SALES_SUMMARY',
+  /**
+   * "New from {organizer}": one push to the followers of an organization about one of its
+   * published events. Push only, fixed words (no text from the organizer), sent only to followers
+   * who said yes to that organizer's news and did not turn this off. Behind
+   * FOLLOWER_PUSH_ANNOUNCEMENTS_ENABLED. Produced by marketing/follower-announcement.service.ts.
+   */
+  ORGANIZER_ANNOUNCEMENT: 'ORGANIZER_ANNOUNCEMENT',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];
 

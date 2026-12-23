@@ -156,6 +156,14 @@ export const MESSAGE_CLASS: Record<NotificationType, MessageClass> = {
   [NotificationType.ADMIN_MESSAGE]: 'TRANSACTIONAL',
   // A report on the organizer's own sales, never promotion. Turned off per person in preferences.
   [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'TRANSACTIONAL',
+  /*
+    "New from {organizer}": promotion of an event, so MARKETING. It never goes through the
+    resolver's platform-marketing gate: the producer (marketing/follower-announcement.service.ts)
+    decides each recipient in SQL with the organizer's OWN consent rule (the one the email
+    FOLLOWERS audience uses), the per-type push opt-out and an active device, and writes push rows
+    directly. ETicketsGo's own offers switch is a different decision and is not read for it.
+  */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: 'MARKETING',
 };
 
 export function messageClassOf(type: NotificationType): MessageClass {
@@ -269,6 +277,8 @@ export const MESSAGE_AUDIENCE: Record<NotificationType, MessageAudience> = {
   // To the account holder themselves, whatever their role: the email is the only channel.
   [NotificationType.ADMIN_MESSAGE]: 'CUSTOMER',
   [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: 'ORGANIZER',
+  // To a follower, about an event they may want to buy for.
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: 'CUSTOMER',
 };
 
 /**

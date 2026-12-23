@@ -398,6 +398,48 @@ export class NotificationService {
   }
 
   /**
+   * "New from {organizer}" push rows for people the producer has ALREADY decided may get one.
+   *
+   * Only for ORGANIZER_ANNOUNCEMENT, and only on `push`. The producer
+   * (marketing/follower-announcement.service.ts) applies the organizer's own consent rule, the
+   * per-type opt-out and the device test in one SQL statement, so nothing here reads consent;
+   * the platform-marketing gate in the resolver is a different decision (ETicketsGo's own offers)
+   * and is deliberately not applied. Rows are PENDING and delivered by the ordinary worker sweep,
+   * so a push provider failure stays on these rows and touches nothing else.
+   *
+   * Idempotent: the dedupe key is the person and the announcement, so a rerun writes nothing
+   * twice. Returns how many rows were written.
+   */
+  async fanOutFollowerPush(input: {
+    recipients: { userId: string; locale: string | null }[];
+    payload: Record<string, unknown> & { announcementId: string };
+  }): Promise<number> {
+    const type = NotificationType.ORGANIZER_ANNOUNCEMENT;
+    if (input.recipients.length === 0 || !this.channels.has('push')) return 0;
+    const rows: Prisma.NotificationCreateManyInput[] = input.recipients.map((r) => ({
+      type,
+      userId: r.userId,
+      toEmail: null,
+      payload: input.payload as Prisma.InputJsonValue,
+      channel: 'push',
+      locale: r.locale ?? DEFAULT_LOCALE,
+      status: 'PENDING',
+      scheduledFor: new Date(),
+      dedupeKey: dedupeKeyFor({
+        type,
+        channel: 'push',
+        recipientRef: r.userId,
+        payload: input.payload,
+      }),
+      intentKey: intentKeyFor({ type, recipientRef: r.userId, payload: input.payload }),
+      bookingId: null,
+      sendReason: SendKind.PRIMARY,
+    }));
+    const created = await this.prisma.notification.createMany({ data: rows, skipDuplicates: true });
+    return created.count;
+  }
+
+  /**
    * Persists a notification per resolved channel with status SCHEDULED and the
    * given `scheduledFor`, WITHOUT delivering. Returns the created row ids.
    */

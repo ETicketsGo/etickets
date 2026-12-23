@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { env } from '@/services/env';
 import { pushBookingId, pushTapUrl } from '@/services/push-tap';
+import { pushVisit, rememberVisitSource } from '@/services/visit-source';
 import { openAppLink } from '@/hooks/use-deep-links';
 import { bookingKeys } from '@/features/bookings/api';
 import { refundKeys } from '@/features/bookings/refunds';
@@ -47,6 +48,9 @@ export function usePushTaps() {
       handled.current.add(id);
       const data = response.notification.request.content.data;
       refreshBooking(queryClient, data);
+      // A follower push: a booking made for this event on this visit is tagged `push`.
+      const visit = pushVisit(data);
+      if (visit) rememberVisitSource(visit.slug, visit.source);
       const url = pushTapUrl(data);
       if (url) openAppLink(url);
     };

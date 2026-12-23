@@ -52,6 +52,7 @@ const KNOWN_TYPES = new Set([
   'BOOKING_CANCELLED',
   'REFUND_COMPLETED',
   'EVENT_REMINDER',
+  'ORGANIZER_ANNOUNCEMENT',
 ]);
 
 /** Channels with a name in the catalogue; anything else is shown as the API spells it. */

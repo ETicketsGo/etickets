@@ -48,6 +48,8 @@ export interface CreateBookingArgs {
   addOns?: AddOnLine[];
   /** Bundles chosen with the tickets, as the website sends them. Omitted when there are none. */
   bundles?: BundleLine[];
+  /** How the buyer arrived (`push` after a follower push tap). The server keeps allow-listed values only. */
+  source?: string;
 }
 
 /**

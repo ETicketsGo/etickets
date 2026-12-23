@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { SHARE_SOURCES, type ShareSource } from '@eticketsgo/shared-types';
+import { TRACKED_SOURCES, type ShareSource } from '@eticketsgo/shared-types';
 
 /** Bookings that count as sales here: the same two states campaign analytics uses. */
 export const PAID_STATUSES = Prisma.sql`('CONFIRMED', 'PARTIALLY_REFUNDED')`;
@@ -55,7 +55,7 @@ export function shareResultsQuery(organizationId: string, eventId?: string) {
 export function shapeShareRows(rows: RawShareRow[]): ShareResultRow[] {
   const merged = new Map<string, ShareResultRow>();
   for (const r of rows) {
-    const source = (SHARE_SOURCES as readonly string[]).includes(r.source ?? '')
+    const source = (TRACKED_SOURCES as readonly string[]).includes(r.source ?? '')
       ? (r.source as ShareSource)
       : null;
     const key = `${r.eventId}|${source ?? ''}|${r.currency}`;

@@ -7,6 +7,7 @@ import {
 } from '@eticketsgo/shared-types';
 import { DEFAULT_LOCALE, isLocale, t, type Locale } from '@eticketsgo/i18n';
 import { sharePermission } from './share-permission';
+import { announcementText } from '../channels/transports/push-content';
 import { supportRequestText } from './support-request';
 
 /** The rendered pieces of a notification message. */
@@ -1180,6 +1181,15 @@ const BUILDERS: Partial<Record<NotificationType, Builder>> = {
     (retention/admin-message.service.ts). Nothing is added to the sentence: the layout carries the
     branding, the footer says who wrote and why.
   */
+  /*
+    "New from {organizer}": the fixed words from push-content.ts, never anything else. Push only;
+    the browser push reads subject and body, so they are the same two lines the phone shows.
+  */
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: (l, p) => {
+    const { title, body } = announcementText(p, l);
+    return { subject: title, body };
+  },
+
   [NotificationType.ADMIN_MESSAGE]: (l, p) => ({
     subject: str(p, 'subject', t(l, 'emails.ADMIN_MESSAGE.subject')),
     body: str(p, 'body', t(l, 'emails.ADMIN_MESSAGE.body')),

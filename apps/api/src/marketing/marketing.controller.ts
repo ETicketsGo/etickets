@@ -11,6 +11,7 @@ import {
 } from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { MarketingService } from './marketing.service';
+import { FollowerAnnouncementService } from './follower-announcement.service';
 
 const date = z.coerce.date();
 const requestSchema = z.object({
@@ -34,7 +35,39 @@ const resultsSchema = z.object({ eventId: z.string().trim().min(1).max(64).optio
 @ApiBearerAuth()
 @Controller('organizations/:id')
 export class OrganizerMarketingController {
-  constructor(private readonly marketing: MarketingService) {}
+  constructor(
+    private readonly marketing: MarketingService,
+    private readonly announcements: FollowerAnnouncementService,
+  ) {}
+
+  @Get('events/:eventId/follower-push')
+  @ApiOperation({
+    summary: 'Tell your followers: how many followers would get the push, and whether it can go.',
+  })
+  followerPushPreview(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Param('eventId') eventId: string,
+  ) {
+    return this.announcements.preview(user, id, eventId);
+  }
+
+  @Post('events/:eventId/follower-push')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Confirm the follower push for this event (once per event).' })
+  followerPushConfirm(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Param('eventId') eventId: string,
+  ) {
+    return this.announcements.confirm(user, id, eventId);
+  }
+
+  @Get('marketing/follower-pushes')
+  @ApiOperation({ summary: 'Follower pushes sent, with delivery counts and confirmed sales.' })
+  followerPushResults(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.announcements.results(user, id);
+  }
 
   @Get('marketing/overview')
   @ApiOperation({ summary: 'Active coupons, followers and campaigns sent in the last 30 days.' })
