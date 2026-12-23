@@ -399,6 +399,72 @@ describe('integration-real-postgres: marketing share report and featured rail', 
     expect(got).toContain(slugs.Plain);
     expect(got).toContain(slugs.Expired);
   });
+  maybe("end now on an older approval never ends a later approval's window", async () => {
+    const admin = await db!.user.create({
+      data: {
+        email: `admin2-${suffix}@example.test`,
+        passwordHash: 'x',
+        fullName: 'Admin',
+        roles: ['SUPER_ADMIN'],
+      },
+    });
+    const base = {
+      organizationId: ids.org,
+      eventId: ids.event,
+      status: 'APPROVED' as const,
+      requestedByUserId: admin.id,
+    };
+    const older = await db!.featuredEventRequest.create({
+      data: {
+        ...base,
+        approvedFrom: new Date(Date.now() - DAY),
+        approvedUntil: new Date(Date.now() + 5 * DAY),
+      },
+    });
+    const later = await db!.featuredEventRequest.create({
+      data: {
+        ...base,
+        approvedFrom: new Date(Date.now() - DAY / 2),
+        approvedUntil: new Date(Date.now() + 20 * DAY),
+      },
+    });
+    // The later approval wrote its window over the older one's.
+    await db!.event.update({
+      where: { id: ids.event },
+      data: { featuredFrom: later.approvedFrom, featuredUntil: later.approvedUntil },
+    });
+    const svc = new MarketingService(
+      db as never,
+      { assertMember: async () => undefined } as never,
+      { recordInTransaction: async () => undefined, afterCommit: () => undefined } as never,
+    );
+    try {
+      await expect(svc.endNow({ id: admin.id } as never, older.id)).rejects.toMatchObject({
+        status: 409,
+      });
+      const ev = await db!.event.findUnique({ where: { id: ids.event } });
+      expect(ev!.featuredUntil!.toISOString()).toBe(later.approvedUntil!.toISOString());
+      // The refused claim rolled back: the older request is not marked ended.
+      expect(
+        (await db!.featuredEventRequest.findUnique({ where: { id: older.id } }))!.endedAt,
+      ).toBeNull();
+      // A spot that has not started cannot be ended.
+      const future = await db!.featuredEventRequest.create({
+        data: {
+          ...base,
+          approvedFrom: new Date(Date.now() + 2 * DAY),
+          approvedUntil: new Date(Date.now() + 9 * DAY),
+        },
+      });
+      await expect(svc.endNow({ id: admin.id } as never, future.id)).rejects.toMatchObject({
+        status: 400,
+      });
+    } finally {
+      await db!.featuredEventRequest.deleteMany({ where: { requestedByUserId: admin.id } });
+      await db!.user.delete({ where: { id: admin.id } });
+    }
+  });
+
   maybe(
     'end now: the event leaves the Featured rail at once, is audited, and cannot end twice',
     async () => {
@@ -419,6 +485,11 @@ describe('integration-real-postgres: marketing share report and featured rail', 
           approvedFrom: new Date(Date.now() - DAY),
           approvedUntil: new Date(Date.now() + 5 * DAY),
         },
+      });
+      // As approve leaves it: the event carries this request's window.
+      await db!.event.update({
+        where: { id: ids.event },
+        data: { featuredFrom: req.approvedFrom, featuredUntil: req.approvedUntil },
       });
       try {
         const listFeatured = async () =>

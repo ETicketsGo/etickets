@@ -332,6 +332,13 @@ export class MarketingService {
           HttpStatus.BAD_REQUEST,
         );
       }
+      if (req.approvedFrom && req.approvedFrom.getTime() > now.getTime()) {
+        throw fail(
+          ErrorCodes.VALIDATION_FAILED,
+          'This featured spot has not started yet, so it cannot be ended.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
       if (req.endedAt || req.approvedUntil.getTime() <= now.getTime()) {
         throw fail(
           ErrorCodes.CONFLICT,
@@ -355,7 +362,23 @@ export class MarketingService {
         where: { id: req.eventId },
         select: { featuredFrom: true, featuredUntil: true },
       });
-      await tx.event.update({ where: { id: req.eventId }, data: { featuredUntil: now } });
+      // Only this request's own window is ended. If a later approval has since given the event
+      // other dates, those belong to that request: refuse, and the claim above rolls back.
+      const ended = await tx.event.updateMany({
+        where: {
+          id: req.eventId,
+          featuredFrom: req.approvedFrom,
+          featuredUntil: req.approvedUntil,
+        },
+        data: { featuredUntil: now },
+      });
+      if (ended.count === 0) {
+        throw fail(
+          ErrorCodes.CONFLICT,
+          "The event's featured dates have changed since this spot was approved. Reload the page.",
+          HttpStatus.CONFLICT,
+        );
+      }
       entry = {
         actorUserId: admin.id,
         organizationId: req.organizationId,

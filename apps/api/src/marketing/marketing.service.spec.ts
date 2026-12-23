@@ -39,6 +39,15 @@ function setup(
         where.id === event.id && where.organizationId === 'org1' ? event : null,
       findUnique: async () => event,
       update: async ({ data }: any) => Object.assign(event, data),
+      updateMany: async ({ where, data }: any) => {
+        const same = (a: any, b: any) => (a?.getTime?.() ?? a) === (b?.getTime?.() ?? b);
+        const hit =
+          where.id === event.id &&
+          same(event.featuredFrom, where.featuredFrom) &&
+          same(event.featuredUntil, where.featuredUntil);
+        if (hit) Object.assign(event, data);
+        return { count: hit ? 1 : 0 };
+      },
     },
     user: { findUnique: async ({ where }: any) => users[where.id] ?? null },
     featuredEventRequest: {
