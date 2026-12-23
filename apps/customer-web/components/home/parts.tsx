@@ -369,11 +369,15 @@ export function EventTile({
   event,
   showCity = false,
   state,
+  featured = false,
 }: {
   event: PublicEventCard;
   showCity?: boolean;
   state?: Buyability;
+  /** Labelled "Featured": the event was chosen for the rail, not found by the visitor's filters. */
+  featured?: boolean;
 }) {
+  const featuredLabel = useTranslations('home.sections')('featured');
   const place = useEventPlace();
   const when = useVenueWhen()(event.nextSessionAt, eventZone(event));
   const image = cardImage(event, 'card');
@@ -400,6 +404,11 @@ export function EventTile({
           {eventKind(event)}
           {showCity ? ` / ${place(event).city}` : ''}
         </span>
+        {featured && (
+          <span className="rounded-full bg-brand-marigold px-2 py-0.5 text-brand-ink">
+            {featuredLabel}
+          </span>
+        )}
         <ContentLabelBadge label={event.contentLabel} />
       </p>
       <h3 className="mt-1 line-clamp-2 font-brand-display text-brand-card text-brand-ink">

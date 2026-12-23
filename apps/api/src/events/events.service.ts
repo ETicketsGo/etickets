@@ -27,6 +27,7 @@ import {
   paymentOutcome,
   reachedGatewayOf,
   TEST_EVENT_REASON_MIN,
+  withShareSource,
 } from '@eticketsgo/shared-types';
 import type {
   CreateEventInput,
@@ -753,7 +754,11 @@ export class EventsService {
   async promotion(user: RequestUser, eventId: string) {
     const event = await this.loadOwnedEvent(user, eventId);
     const publicUrl = this.eventPublicUrl(event.slug);
-    const qrDataUrl = await QRCode.toDataURL(publicUrl, { margin: 1, width: 512 });
+    // The QR (and the poster built on it) carries src=qr, so scans show up in the share report.
+    const qrDataUrl = await QRCode.toDataURL(withShareSource(publicUrl, 'qr'), {
+      margin: 1,
+      width: 512,
+    });
     return {
       eventId: event.id,
       title: event.title,

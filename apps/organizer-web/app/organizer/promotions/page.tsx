@@ -297,7 +297,7 @@ export default function PromotionsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Marketing"
+        title="Discount codes"
         description="Create and manage discount codes buyers can apply at checkout, for all your events or just one."
         action={<Button onClick={openCreate}>New discount code</Button>}
       />

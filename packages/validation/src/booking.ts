@@ -63,6 +63,12 @@ export const createBookingSchema = z
      * a defined answer rather than a gap.
      */
     buyerRegion: z.string().trim().min(2).max(64).optional(),
+    /**
+     * The tracked share link the buyer arrived by (`?src=whatsapp`). Loose here on purpose: the
+     * server keeps it only when it is on the fixed allow-list (`parseShareSource`) and otherwise
+     * stores nothing, so an odd value never turns a booking away.
+     */
+    source: z.string().trim().max(32).optional(),
     paymentMethod: z.enum(['ONLINE', 'CASH']).optional(),
     /**
      * The `feeScheduleVersion` of the quote the buyer saw. Optional. When it is sent and the

@@ -173,6 +173,14 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         needs: 'EVENT_REVIEW',
         keywords: ['shows', 'schedule'],
       },
+      // Super Admin only: PLATFORM_CONFIG is carried by no staff bundle (see app versions).
+      {
+        label: 'Featured requests',
+        href: '/admin/featured',
+        icon: Sparkles,
+        needs: 'PLATFORM_CONFIG',
+        keywords: ['featured', 'home page', 'promote', 'spotlight'],
+      },
       // GET /admin/movies inherits AdminController's BOOKING_READ.
       {
         label: 'Movies',

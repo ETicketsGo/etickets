@@ -568,6 +568,8 @@ export class PublicEventsController {
           // below. Coercing it would make `?freeOnly=false` mean true, `'false'` being a
           // perfectly truthy string.
           freeOnly: z.enum(['true', 'false']).optional(),
+          // Only events featured right now (the home "Featured" rail). Same text-not-boolean rule.
+          featured: z.enum(['true', 'false']).optional(),
         }),
       ),
     )
@@ -585,9 +587,14 @@ export class PublicEventsController {
       dateFrom?: Date;
       dateTo?: Date;
       freeOnly?: 'true' | 'false';
+      featured?: 'true' | 'false';
     },
   ) {
-    return this.publicEvents.list({ ...q, freeOnly: q.freeOnly === 'true' });
+    return this.publicEvents.list({
+      ...q,
+      freeOnly: q.freeOnly === 'true',
+      featured: q.featured === 'true',
+    });
   }
 
   @Public()

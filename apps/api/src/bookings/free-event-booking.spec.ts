@@ -323,3 +323,45 @@ describe('the guest mobile number on the booking row', () => {
     expect(bookingCreate.mock.calls[0][0].data.buyerPhone).toBeNull();
   });
 });
+
+describe('the tracked share link on the booking row', () => {
+  const order = {
+    eventSessionId: 'sess-1',
+    items: [{ ticketTypeId: 'tt-1', quantity: 1 }],
+    buyerName: 'Guest Buyer',
+    buyerEmail: 'guest@t.test',
+  };
+
+  it.each(['whatsapp', 'instagram', 'facebook', 'x', 'email', 'qr'])(
+    'stores the listed channel %s, for a guest and for an account booking',
+    async (source) => {
+      const guest = setup();
+      await guest.service.create(null, { ...order, source } as never);
+      expect(guest.bookingCreate.mock.calls[0][0].data.source).toBe(source);
+      const account = setup();
+      await account.service.create(BUYER, { ...order, source } as never);
+      expect(account.bookingCreate.mock.calls[0][0].data.source).toBe(source);
+    },
+  );
+
+  it('stores a listed channel in its normal spelling whatever case was sent', async () => {
+    const { service, bookingCreate } = setup();
+    await service.create(null, { ...order, source: ' WhatsApp ' } as never);
+    expect(bookingCreate.mock.calls[0][0].data.source).toBe('whatsapp');
+  });
+
+  it.each(['tiktok', '<script>', 'qr; drop table', ''])(
+    'stores nothing for %j, and the booking still goes through',
+    async (source) => {
+      const { service, bookingCreate } = setup();
+      await service.create(null, { ...order, source } as never);
+      expect(bookingCreate.mock.calls[0][0].data.source).toBeNull();
+    },
+  );
+
+  it('stores nothing when no channel was sent', async () => {
+    const { service, bookingCreate } = setup();
+    await service.create(null, order as never);
+    expect(bookingCreate.mock.calls[0][0].data.source).toBeNull();
+  });
+});

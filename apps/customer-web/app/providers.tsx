@@ -10,7 +10,9 @@ import {
   type CitySeed,
   type HumanCheckLabels,
 } from '@eticketsgo/web-kit';
+import { useEffect } from 'react';
 import { ReaderZoneProvider } from '@/lib/reader-zone';
+import { captureShareSource } from '@/lib/share-source';
 
 export function Providers({
   children,
@@ -26,6 +28,10 @@ export function Providers({
   // The human-check dialog speaks the storefront's language (the consoles keep English).
   const t = useTranslations('common.humanCheck');
   const locale = useLocale();
+  // A tracked share link (`?src=whatsapp`) is remembered for the visit; see lib/share-source.ts.
+  useEffect(() => {
+    captureShareSource(window.location.search);
+  }, []);
   const humanCheckLabels: HumanCheckLabels = {
     title: t('title'),
     description: t('description'),

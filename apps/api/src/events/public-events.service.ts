@@ -46,6 +46,12 @@ import {
 
 export interface PublicEventFilters {
   q?: string;
+  /**
+   * Only events a Super Admin has featured, inside their featured window right now. Every other
+   * rule (published, approved organizer, still to come, the visitor's place) applies on top, so a
+   * featured event that was unpublished, finished or is outside the visitor's scope is not shown.
+   */
+  featured?: boolean;
   city?: string;
   /**
    * Restrict to specific events, for a caller that already holds a list of ids.
@@ -208,6 +214,10 @@ export function endedEventVisible(event: {
   );
 }
 
+const FEATURED_MAX_PAGE_SIZE = 12;
+/** Featured events are curated by hand; this only bounds the work if that ever grows. */
+const FEATURED_CANDIDATE_CAP = 100;
+
 @Injectable()
 export class PublicEventsService {
   constructor(
@@ -218,9 +228,13 @@ export class PublicEventsService {
     @Optional() private readonly config?: ConfigService,
   ) {}
 
-  async list(filters: PublicEventFilters) {
+  async list(rawFilters: PublicEventFilters) {
+    // The Featured rail is a handful of cards, never a catalogue.
+    const filters = rawFilters.featured
+      ? { ...rawFilters, pageSize: Math.min(rawFilters.pageSize, FEATURED_MAX_PAGE_SIZE) }
+      : rawFilters;
     const now = new Date();
-    const where: Prisma.EventWhereInput = {
+    let where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
       /*
         Only an approved organizer's events. A suspended organizer's events stay PUBLISHED (the
@@ -318,6 +332,7 @@ export class PublicEventsService {
       // Declared, never inferred. `isFree` is a property of the event, not of whether
       // somebody happened to price a ticket type at zero.
       ...(filters.freeOnly ? { isFree: true } : {}),
+      ...(filters.featured ? { featuredFrom: { lte: now }, featuredUntil: { gt: now } } : {}),
       /*
         Something still to come.
 
@@ -356,6 +371,43 @@ export class PublicEventsService {
         },
       },
     };
+
+    /*
+      The Featured list only ever shows what a visitor can buy right now: a "Featured" label
+      over a sold-out, closed or not-yet-on-sale event would be a promise the next page breaks.
+      Decided BEFORE paginating, so such events take no slot and `meta.total` is honest. Judged
+      by the event page's own answer (the same stock and sale-window rules), over the handful of
+      events a Super Admin has featured. Unpublished, ended and out-of-scope events are already
+      out of `where` above.
+    */
+    if (filters.featured) {
+      const candidates = await this.prisma.event.findMany({
+        where,
+        select: { id: true, slug: true },
+        orderBy: { publishedAt: 'desc' },
+        take: FEATURED_CANDIDATE_CAP,
+      });
+      const sellable = await Promise.all(
+        candidates.map(async (c) => {
+          try {
+            const detail = await this.getBySlug(c.slug);
+            return (
+              !detail.ended &&
+              detail.sessions.some(
+                (x) =>
+                  x.status === SessionStatus.SCHEDULED &&
+                  x.ticketTypes.some((t) => t.saleState === 'ON_SALE' && t.available > 0),
+              )
+            );
+          } catch {
+            return false;
+          }
+        }),
+      );
+      where = {
+        AND: [where, { id: { in: candidates.filter((_, i) => sellable[i]).map((c) => c.id) } }],
+      };
+    }
 
     /*
       DEMO before TEST, outside production, across the WHOLE result and not just the page.

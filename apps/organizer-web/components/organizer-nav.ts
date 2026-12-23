@@ -164,8 +164,8 @@ export function navFor({
     { label: 'Notifications', href: '/organizer/notifications', icon: Bell },
     {
       label: 'Marketing',
-      keywords: ['promotions', 'coupons', 'promote', 'discount codes', 'promo codes'],
-      href: '/organizer/promotions',
+      keywords: ['promote', 'share', 'featured', 'qr code', 'poster', 'social', 'tracked links'],
+      href: '/organizer/marketing',
       icon: Megaphone,
       /*
         Followers and audience counts (aggregates only, never names), as a TAB of Marketing
@@ -174,6 +174,12 @@ export function navFor({
         "followers". Campaigns and their results are tabs here too, for the same reason.
       */
       children: [
+        {
+          label: 'Discount codes',
+          href: '/organizer/promotions',
+          icon: Ticket,
+          keywords: ['promotions', 'coupons', 'discount codes', 'promo codes', 'early bird'],
+        },
         {
           label: 'Audience & growth',
           href: '/organizer/audience',

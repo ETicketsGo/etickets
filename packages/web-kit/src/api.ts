@@ -1982,6 +1982,34 @@ export const api = {
       ),
   },
 
+  /** Marketing hub for an organizer (owners and managers): overview, share-link results, featured. */
+  marketing: {
+    overview: (orgId: string) =>
+      request<MarketingOverview>(`/organizations/${encodeURIComponent(orgId)}/marketing/overview`),
+    shareResults: (orgId: string, eventId?: string) =>
+      request<{ rows: ShareResultRow[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/marketing/share-results${qs({ eventId })}`,
+      ),
+    featured: (orgId: string, eventId: string) =>
+      request<FeaturedForEvent>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests`,
+      ),
+    requestFeatured: (
+      orgId: string,
+      eventId: string,
+      body: { preferredFrom?: string | null; preferredUntil?: string | null; note?: string | null },
+    ) =>
+      request<FeaturedRequestRow>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    withdrawFeatured: (orgId: string, eventId: string, requestId: string) =>
+      request<{ ok: boolean }>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests/${encodeURIComponent(requestId)}`,
+        { method: 'DELETE' },
+      ),
+  },
+
   /**
    * Organizer email campaigns. Owners and managers; every route also checks the plan. Counts
    * and statuses only - the API never returns a recipient.
@@ -4289,6 +4317,21 @@ export const api = {
           body: JSON.stringify(body),
         }),
     },
+    /** Featured-spot requests (Super Admin only). */
+    featured: {
+      list: (status?: FeaturedRequestStatusValue | 'ALL') =>
+        request<FeaturedAdminRow[]>(`/admin/featured-requests${qs({ status })}`),
+      approve: (id: string, body: { from: string; until: string; note?: string | null }) =>
+        request<{ id: string; status: 'APPROVED' }>(
+          `/admin/featured-requests/${encodeURIComponent(id)}/approve`,
+          { method: 'POST', body: JSON.stringify(body) },
+        ),
+      reject: (id: string, reason: string) =>
+        request<{ id: string; status: 'REJECTED' }>(
+          `/admin/featured-requests/${encodeURIComponent(id)}/reject`,
+          { method: 'POST', body: JSON.stringify({ reason }) },
+        ),
+    },
     /** The mobile app version settings (Super Admin to change; a fresh second factor is asked). */
     appVersions: {
       list: () => request<{ platforms: AppVersionSetting[] }>('/admin/app-versions'),
@@ -5093,6 +5136,8 @@ export interface BookingRequest {
   buyerEmail: string;
   /** Guest checkout only: the buyer's mobile number, E.164. Required by POST /bookings/guest. */
   buyerPhone?: string;
+  /** The tracked share link the visit came from (`whatsapp`, `qr`, ...). The API keeps only listed values. */
+  source?: string;
   couponCode?: string;
   /** Ask to pay in cash at the venue. Refused unless the organizer has enabled it. */
   paymentMethod?: 'ONLINE' | 'CASH';
@@ -6963,6 +7008,49 @@ export interface OrganizerSessionSaleEligibility {
   openTicketTypeIds: string[];
   closedTicketTypeIds: string[];
   eventId: string;
+}
+export interface MarketingOverview {
+  activeCoupons: number;
+  followers: number;
+  campaignsLast30Days: number;
+}
+export interface ShareResultRow {
+  eventId: string;
+  eventTitle: string;
+  /** A tracked channel (whatsapp, instagram, facebook, x, email, qr) or null: no tracked link. */
+  source: string | null;
+  currency: string;
+  bookings: number;
+  tickets: number;
+  ticketRevenueMinor: number;
+}
+export type FeaturedRequestStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export interface FeaturedRequestRow {
+  id: string;
+  eventId: string;
+  status: FeaturedRequestStatusValue;
+  preferredFrom: string | null;
+  preferredUntil: string | null;
+  note: string | null;
+  decisionReason: string | null;
+  approvedFrom: string | null;
+  approvedUntil: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+export interface FeaturedForEvent {
+  eventStatus: string;
+  featuredFrom: string | null;
+  featuredUntil: string | null;
+  requests: FeaturedRequestRow[];
+}
+export interface FeaturedAdminRow extends FeaturedRequestRow {
+  eventTitle: string;
+  eventSlug: string;
+  eventStatus: string;
+  organizerName: string;
+  city: string;
+  country: string;
 }
 export interface EventPromotion {
   eventId: string;

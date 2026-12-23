@@ -105,7 +105,15 @@ describe('the organizer sidebar', () => {
 
   it('has one level only: secondary pages are tabs of Marketing, Finance and Settings', () => {
     const parents = owner.filter((i) => i.children?.length).map((i) => i.href);
-    expect(parents).toEqual(['/organizer/promotions', '/organizer/finance', '/organizer/settings']);
+    expect(parents).toEqual(['/organizer/marketing', '/organizer/finance', '/organizer/settings']);
+    // Marketing opens its overview; discount codes, audience and campaigns are its tabs.
+    const marketing = owner.find((i) => i.href === '/organizer/marketing');
+    expect(marketing?.children?.map((c) => c.href)).toEqual([
+      '/organizer/promotions',
+      '/organizer/audience',
+      '/organizer/campaigns',
+      '/organizer/campaigns/analytics',
+    ]);
     for (const kid of owner.flatMap((i) => i.children ?? [])) {
       expect(kid.children, `${kid.href} nests a third level`).toBeUndefined();
     }

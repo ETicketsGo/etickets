@@ -54,6 +54,7 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { EngagementModule } from './engagement/engagement.module';
 import { RetentionModule } from './retention/retention.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
+import { MarketingModule } from './marketing/marketing.module';
 import { SupportModule } from './support/support.module';
 import { AiModule } from './ai/ai.module';
 import { AiGrowthModule } from './ai-growth/ai-growth.module';
@@ -159,6 +160,7 @@ import { HttpObservationMiddleware } from './common/http-observation.middleware'
     EngagementModule,
     RetentionModule,
     CampaignsModule,
+    MarketingModule,
     SupportModule,
     AiModule,
     AiGrowthModule,
