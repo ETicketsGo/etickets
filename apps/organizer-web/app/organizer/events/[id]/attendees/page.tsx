@@ -76,6 +76,21 @@ function attendeeIsSomeoneElse(r: AttendeeRow): boolean {
   return Boolean(r.attendeeName && r.attendeeName !== r.buyerName);
 }
 
+/**
+ * The mobile number a guest gave at checkout, so the organizer can reach them about this booking.
+ * The API sends it to owners and managers only, and never an account holder's own phone.
+ */
+function BuyerPhone({ phone }: { phone: string }) {
+  return (
+    <p className="text-brand-label text-text-muted">
+      <span className="sr-only">Phone: </span>
+      <a href={`tel:${phone}`} className="hover:underline">
+        {phone}
+      </a>
+    </p>
+  );
+}
+
 export default function AttendeesTab() {
   const { id } = useParams<{ id: string }>();
   const toast = useToast();
@@ -153,6 +168,7 @@ export default function AttendeesTab() {
           {r.buyerEmail && (
             <p className="break-all text-brand-label text-text-muted">{r.buyerEmail}</p>
           )}
+          {r.buyerPhone && <BuyerPhone phone={r.buyerPhone} />}
           {attendeeIsSomeoneElse(r) && (
             <p className="mt-1 text-brand-label text-text-secondary">
               For: {r.attendeeName}
@@ -409,6 +425,7 @@ export default function AttendeesTab() {
                     {r.buyerEmail && (
                       <p className="break-all text-brand-label text-text-muted">{r.buyerEmail}</p>
                     )}
+                    {r.buyerPhone && <BuyerPhone phone={r.buyerPhone} />}
                   </div>
                   <StatusBadge status={r.status} label={STATE_LABELS[r.status]} />
                 </div>

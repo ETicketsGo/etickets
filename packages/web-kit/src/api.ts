@@ -5043,6 +5043,8 @@ export interface BookingRequest {
   bundles?: { bundleId: string; quantity: number }[];
   buyerName: string;
   buyerEmail: string;
+  /** Guest checkout only: the buyer's mobile number, E.164. Required by POST /bookings/guest. */
+  buyerPhone?: string;
   couponCode?: string;
   /** Ask to pay in cash at the venue. Refused unless the organizer has enabled it. */
   paymentMethod?: 'ONLINE' | 'CASH';
@@ -7211,6 +7213,9 @@ export interface AttendeeRow {
   bookedAt: string;
   buyerName: string;
   buyerEmail: string | null;
+  /** The mobile number a guest gave at checkout (E.164). Null for gate staff, account bookings
+   *  and older bookings; optional so an older API without the field reads as null. */
+  buyerPhone?: string | null;
   attendeeName: string | null;
   attendeeEmail: string | null;
   attendeePhone: string | null;

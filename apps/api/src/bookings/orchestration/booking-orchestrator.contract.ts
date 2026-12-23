@@ -25,6 +25,8 @@ export interface InitiateBookingRequest {
   organizerId?: string;
   buyerName?: string;
   buyerEmail?: string;
+  /** Guest bookings only: the E.164 mobile number the guest route already normalised. */
+  buyerPhone?: string;
   couponCode?: string;
   /** Same key + same normalized request ⇒ the same booking (idempotent). */
   idempotencyKey: string;

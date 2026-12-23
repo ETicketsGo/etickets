@@ -54,6 +54,7 @@ export * from './sale-state';
 export * from './payout-provider-readiness';
 export * from './tax-classification';
 export * from './phone-identity';
+export * from './phone-number';
 export * from './entitlements';
 export * from './organizer-contact';
 export * from './bank-ownership';

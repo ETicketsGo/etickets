@@ -1,5 +1,9 @@
 import { HttpStatus } from '@nestjs/common';
-import { MARKETS } from '@eticketsgo/shared-types';
+import {
+  PHONE_PROBLEM_MESSAGES,
+  parseInternationalPhone,
+  parseMobileNumber,
+} from '@eticketsgo/shared-types';
 import { AppException, ErrorCodes } from '../common/errors';
 
 /**
@@ -19,78 +23,42 @@ import { AppException, ErrorCodes } from '../common/errors';
  * bare national number gets the default prefix.
  */
 
-/** The calling codes this platform sells in, longest first so +971 is not read as +9. */
-const CALLING_CODES: readonly string[] = [...new Set(MARKETS.map((m) => m.callingCode))].sort(
-  (a, b) => b.length - a.length || a.localeCompare(b),
-);
-
 export function normalisePhone(input: string): string {
-  const raw = (input ?? '').trim();
-  if (!raw) {
-    throw new AppException(
-      ErrorCodes.VALIDATION_FAILED,
-      'Enter a mobile number.',
-      HttpStatus.BAD_REQUEST,
-    );
-  }
-
-  let digits = raw.replace(/\D/g, '');
-  // `00` is the other way of writing `+`.
-  const international = raw.startsWith('+') || digits.startsWith('00');
-  if (digits.startsWith('00')) digits = digits.slice(2);
-
-  if (!international) {
-    /*
-      A bare national number does not say which country it is from, and this is the one place
-      that cannot guess. It used to assume India, which is correct for the launch market and
-      silently wrong everywhere else: ten digits is also the national length in the United
-      States and Canada, so `4155550132` became `+914155550132` — a real Indian number
-      belonging to somebody else, who then received a stranger's sign-in code. Refusing is the
-      only answer that cannot send a code to the wrong person.
-    */
-    throw new AppException(
-      ErrorCodes.VALIDATION_FAILED,
-      'Start your number with the country code, for example +91 or +1.',
-      HttpStatus.BAD_REQUEST,
-    );
-  }
-
-  digits = withoutTrunkPrefix(digits);
-
+  // The one normaliser, shared with the storefront (@eticketsgo/shared-types phone-number.ts).
+  const parsed = parseInternationalPhone(input);
+  if (parsed.ok) return parsed.e164;
   /*
-    Bounds from E.164: a country code plus a subscriber number is never shorter than eight
-    digits and never longer than fifteen. Deliberately NOT a per-country pattern — this
-    platform already sells in two countries and a regex per market is a list somebody
-    forgets to extend, which rejects a real customer's real number.
+    A bare national number does not say which country it is from, and this is the one place
+    that cannot guess. It used to assume India, which is correct for the launch market and
+    silently wrong everywhere else: ten digits is also the national length in the United
+    States and Canada, so `4155550132` became `+914155550132` - a real Indian number
+    belonging to somebody else, who then received a stranger's sign-in code. Refusing is the
+    only answer that cannot send a code to the wrong person.
   */
-  if (digits.length < 8 || digits.length > 15) {
-    throw new AppException(
-      ErrorCodes.VALIDATION_FAILED,
-      'That does not look like a mobile number.',
-      HttpStatus.BAD_REQUEST,
-    );
-  }
-
-  return `+${digits}`;
+  const message =
+    parsed.problem === 'empty'
+      ? 'Enter a mobile number.'
+      : parsed.problem === 'no-country-code'
+        ? 'Start your number with the country code, for example +91 or +1.'
+        : 'That does not look like a mobile number.';
+  throw new AppException(ErrorCodes.VALIDATION_FAILED, message, HttpStatus.BAD_REQUEST);
 }
 
 /**
- * Drops the domestic trunk `0` somebody kept when they wrote their number in full:
- * `+91 09000012345`. Left in, it is a different number from `+919000012345`, so the same
- * person gets a second account and neither has their tickets in it.
+ * The guest checkout mobile number, as E.164, or a 400 with a plain message.
  *
- * Only applied after a calling code this platform actually sells in, because a leading zero
- * is not always a trunk prefix: an Italian number keeps it (+39 06…). Italy is not a market
- * here, and restricting the rule to known codes means adding one cannot break that country
- * by accident.
+ * Stricter than sign-in on purpose (`parseMobileNumber`): India +91 and US/Canada +1 numbers must
+ * have the shape of a real mobile, because the organizer may need to reach the buyer. No code
+ * is sent to it - it is contact information, not a proof of anything.
  */
-function withoutTrunkPrefix(digits: string): string {
-  for (const code of CALLING_CODES) {
-    if (digits.startsWith(code) && digits[code.length] === '0') {
-      return `${code}${digits.slice(code.length + 1)}`;
-    }
-  }
-  return digits;
+export function normaliseGuestMobile(input: string | null | undefined): string {
+  const parsed = parseMobileNumber(input);
+  if (parsed.ok) return parsed.e164;
+  throw new AppException(
+    ErrorCodes.VALIDATION_FAILED,
+    PHONE_PROBLEM_MESSAGES[parsed.problem],
+    HttpStatus.BAD_REQUEST,
+  );
 }
 
 /** The last four digits, for telling somebody which number a code went to. */

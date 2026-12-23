@@ -193,6 +193,8 @@ export class BookingExecutionRouter {
       requestOwner: owner,
       buyerName: ctx.body.buyerName,
       buyerEmail: ctx.body.buyerEmail,
+      // Only a guest booking carries a phone; the account route never stores one.
+      buyerPhone: ctx.user?.id ? undefined : ctx.body.buyerPhone,
       couponCode: ctx.body.couponCode,
       idempotencyKey,
       correlationId: ctx.correlationId,

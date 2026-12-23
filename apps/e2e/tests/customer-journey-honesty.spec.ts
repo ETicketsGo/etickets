@@ -74,6 +74,8 @@ test('a closed ticket tier cannot be picked, and the refund terms show before pa
   await chooseQuantity(page.getByLabel(/Quantity of Open tier/), 1);
   await page.getByLabel('Your name').fill('Journey Buyer');
   await page.getByLabel('Email', { exact: true }).fill(`journey_${Date.now()}@e2e.test`);
+  await page.getByLabel('Country code', { exact: true }).selectOption('US');
+  await page.getByLabel('Mobile number', { exact: true }).fill('415 555 0132');
   await page.getByRole('button', { name: /^Reserve/ }).click();
   await expect(page).toHaveURL(/\/booking\/.+\/payment/);
 

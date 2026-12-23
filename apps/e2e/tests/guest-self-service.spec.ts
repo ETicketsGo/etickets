@@ -28,6 +28,8 @@ async function buyAsGuest(page: import('@playwright/test').Page) {
 
   await page.getByLabel('Your name').fill(guest.name);
   await page.getByLabel('Email', { exact: true }).fill(guest.email);
+  await page.getByLabel('Country code', { exact: true }).selectOption('US');
+  await page.getByLabel('Mobile number', { exact: true }).fill('415 555 0132');
   await page.getByRole('button', { name: /^Reserve/ }).click();
 
   await expect(page).toHaveURL(/\/booking\/.+\/payment/, { timeout: 20_000 });

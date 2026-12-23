@@ -132,3 +132,79 @@ describe('the choices kept until the booking is confirmed', () => {
     expect(guestChoicesFor('bk_1')).toBeNull();
   });
 });
+
+describe('the guest mobile number', () => {
+  async function fillBuyer(country: string, typed: string) {
+    await act(async () => {
+      latest!.setBuyer({ name: 'Test Guest', email: 'guest@example.test' });
+      latest!.phone.setCountry(country);
+    });
+    await act(async () => latest!.phone.type(typed));
+  }
+  const phoneInput = () => document.getElementById('guest-phone') as HTMLInputElement | null;
+
+  it('asks for it with the country select, the label and the plain hint', async () => {
+    await mount({ organizerName: 'Treasure Valley Arts' });
+    expect(phoneInput()).not.toBeNull();
+    expect(document.getElementById('guest-phone-country')).not.toBeNull();
+    const text = host!.textContent ?? '';
+    expect(text).toContain('Mobile number');
+    expect(text).toContain(
+      'The organizer may contact you about this booking. We do not send marketing by text.',
+    );
+  });
+
+  it('sends an India number as E.164', async () => {
+    await mount({});
+    await fillBuyer('IN', '098765 43210');
+    let buyer: unknown;
+    await act(async () => {
+      buyer = latest!.validate();
+    });
+    expect(buyer).toEqual({
+      name: 'Test Guest',
+      email: 'guest@example.test',
+      phone: '+919876543210',
+    });
+  });
+
+  it('sends a US number as E.164', async () => {
+    await mount({});
+    await fillBuyer('US', '(415) 555-0132');
+    let buyer: unknown;
+    await act(async () => {
+      buyer = latest!.validate();
+    });
+    expect(buyer).toMatchObject({ phone: '+14155550132' });
+  });
+
+  it('refuses a number that is not a real US mobile, and says so', async () => {
+    await mount({});
+    await fillBuyer('US', '123 555 0132');
+    let buyer: unknown = 'unset';
+    await act(async () => {
+      buyer = latest!.validate();
+    });
+    expect(buyer).toBeNull();
+    expect(host!.textContent).toContain('Enter a valid mobile number for the country you chose.');
+    expect(document.activeElement).toBe(phoneInput());
+  });
+
+  it('requires it: an empty number stops the booking', async () => {
+    await mount({});
+    await act(async () => {
+      latest!.setBuyer({ name: 'Test Guest', email: 'guest@example.test' });
+    });
+    let buyer: unknown = 'unset';
+    await act(async () => {
+      buyer = latest!.validate();
+    });
+    expect(buyer).toBeNull();
+    expect(host!.textContent).toContain('Enter your mobile number.');
+  });
+
+  it('is not asked of a signed-in buyer filling in missing details', async () => {
+    await mount({ variant: 'account' });
+    expect(phoneInput()).toBeNull();
+  });
+});

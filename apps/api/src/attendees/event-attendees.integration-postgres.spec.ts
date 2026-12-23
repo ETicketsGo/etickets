@@ -148,6 +148,7 @@ describe('integration-real-postgres: organizer attendee list + CSV export', () =
     status: string;
     buyerName: string;
     buyerEmail: string;
+    buyerPhone?: string | null;
     reference?: string | null;
     paymentMethod?: 'ONLINE' | 'CASH';
     paymentStatus?: string;
@@ -164,6 +165,7 @@ describe('integration-real-postgres: organizer attendee list + CSV export', () =
         eventSessionId: spec.sessionId,
         buyerName: spec.buyerName,
         buyerEmail: spec.buyerEmail,
+        buyerPhone: spec.buyerPhone ?? null,
         reference: spec.reference ?? null,
         status: spec.status as never,
         paymentMethod: spec.paymentMethod ?? 'ONLINE',
@@ -257,6 +259,7 @@ describe('integration-real-postgres: organizer attendee list + CSV export', () =
       status: 'CONFIRMED',
       buyerName: 'Only Guest',
       buyerEmail: `only-${tag}@test.invalid`,
+      buyerPhone: '+14155550132',
       reference: `${tag}-FREE-1`,
       tickets: [{ status: 'ACTIVE' }],
     });
@@ -537,6 +540,16 @@ describe('integration-real-postgres: organizer attendee list + CSV export', () =
     expect(header).not.toContain('Payment');
     expect(line[header.indexOf('Booking status')]).toBe('Confirmed');
     expect(line).toHaveLength(header.length);
+    // The guest's checkout mobile number: on screen and in the file, for owners and managers.
+    expect(res.data[0].buyerPhone).toBe('+14155550132');
+    expect(header.indexOf('Buyer phone')).toBe(header.indexOf('Buyer email') + 1);
+    expect(line[header.indexOf('Buyer phone')]).toBe('+14155550132');
+  });
+
+  maybe('gate staff never see the guest buyer phone', async () => {
+    const res = await svc.list(staff, freeEventId, {}, 1, 25);
+    expect(res.data).toHaveLength(1);
+    expect(res.data[0].buyerPhone).toBeNull();
   });
 
   maybe('100 attendees with every awkward case mixed in are counted by state', async () => {
@@ -677,6 +690,7 @@ describe('integration-real-postgres: organizer attendee list + CSV export', () =
       expect(r.buyerEmail).toBeNull();
       expect(r.attendeeEmail).toBeNull();
       expect(r.attendeePhone).toBeNull();
+      expect(r.buyerPhone).toBeNull();
       expect(r.payment).toBeNull();
     }
     // They cannot use the search box to confirm an address they are not shown.

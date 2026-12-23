@@ -139,6 +139,7 @@ describe('integration-real-postgres: booking cancelled notices and ticket links'
         items: [{ ticketTypeId: show.ticketTypeId, quantity }],
         buyerName: 'Walk Buyer',
         buyerEmail: who.email,
+        buyerPhone: '+14155550132',
       },
       who.anon ? { 'x-anon-session': who.anon } : {},
     );

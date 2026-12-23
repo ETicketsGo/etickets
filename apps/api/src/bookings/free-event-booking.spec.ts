@@ -301,3 +301,25 @@ describe('booking a paid event is unchanged', () => {
     expect(bookingCreate.mock.calls[0][0].data.payment.create.currency).toBe('INR');
   });
 });
+
+describe('the guest mobile number on the booking row', () => {
+  const order = {
+    eventSessionId: 'sess-1',
+    items: [{ ticketTypeId: 'tt-1', quantity: 1 }],
+    buyerName: 'Guest Buyer',
+    buyerEmail: 'guest@t.test',
+    buyerPhone: '+14155550132',
+  };
+
+  it('stores the E.164 number a guest booking carries', async () => {
+    const { service, bookingCreate } = setup();
+    await service.create(null, order as never);
+    expect(bookingCreate.mock.calls[0][0].data.buyerPhone).toBe('+14155550132');
+  });
+
+  it('never stores a phone on a signed-in account booking, even if one is sent', async () => {
+    const { service, bookingCreate } = setup();
+    await service.create(BUYER, order as never);
+    expect(bookingCreate.mock.calls[0][0].data.buyerPhone).toBeNull();
+  });
+});

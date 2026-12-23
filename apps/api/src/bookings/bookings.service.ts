@@ -883,6 +883,12 @@ export class BookingsService {
           couponId,
           buyerName: input.buyerName,
           buyerEmail: input.buyerEmail,
+          /*
+            A guest's mobile number, already normalised to E.164 by the guest route. Never for a
+            signed-in buyer: the account's own phone is not given to the organizer, and nothing
+            here copies it.
+          */
+          buyerPhone: user ? null : input.buyerPhone?.trim() || null,
           // Stored, not re-derived later: a GST invoice states the place of supply, and a
           // registration or a rate can change after the sale. See the schema comment.
           customerRegion: input.buyerRegion?.trim() || null,

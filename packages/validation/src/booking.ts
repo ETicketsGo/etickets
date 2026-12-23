@@ -36,6 +36,12 @@ export const createBookingSchema = z
     buyerName: z.string().trim().min(2).max(120),
     buyerEmail: deliverableEmailSchema,
     /**
+     * The guest buyer's mobile number, with its country code. Loose here on purpose: the guest
+     * route requires it and normalises it with the shared rule (`parseMobileNumber`), and the
+     * account route ignores it - a signed-in buyer's booking never stores a phone.
+     */
+    buyerPhone: z.string().trim().max(32).optional(),
+    /**
      * How the buyer intends to pay.
      *
      * A REQUEST, not a decision. The server refuses CASH unless the organizer has turned

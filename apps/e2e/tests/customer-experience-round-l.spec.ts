@@ -253,6 +253,8 @@ test.describe('on a phone', () => {
     // And it works: the same handler, so a valid form goes to payment.
     await name.fill('L Sticky Buyer');
     await page.getByLabel('Email', { exact: true }).fill(uniqueEmail('l_sticky'));
+    await page.getByLabel('Country code', { exact: true }).selectOption('US');
+    await page.getByLabel('Mobile number', { exact: true }).fill('415 555 0132');
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(sticky).toBeVisible();
     await sticky.locator('button').click({ force: true });
@@ -278,6 +280,8 @@ test.describe('on a phone', () => {
     await chooseQuantity(quantitySteppers(page).first(), 1);
     await page.getByLabel('Your name').fill('L Cancel Guest');
     await page.getByLabel('Email', { exact: true }).fill(uniqueEmail('l_cancel'));
+    await page.getByLabel('Country code', { exact: true }).selectOption('US');
+    await page.getByLabel('Mobile number', { exact: true }).fill('415 555 0132');
     await page.getByRole('button', { name: /^Reserve/ }).click();
     await expect(page).toHaveURL(/\/booking\/([^/]+)\/payment/, { timeout: 30_000 });
     const id = /\/booking\/([^/]+)\/payment/.exec(page.url())![1];

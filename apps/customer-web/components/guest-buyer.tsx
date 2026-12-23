@@ -2,11 +2,21 @@
 
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { GUEST_CHOICES_VERSION, guestChoiceText } from '@eticketsgo/shared-types';
+import {
+  GUEST_CHOICES_VERSION,
+  guestChoiceText,
+  parseMobileNumber,
+  type PhoneParseProblem,
+} from '@eticketsgo/shared-types';
 import { BrandInput } from '@/components/brand-forms';
 import { BRAND_LINK } from '@/components/booking-brand';
 import { Link, usePathname } from '@/i18n/navigation';
 import { tokenStore } from '@/lib/api';
+import {
+  PhoneNumberField,
+  usePhoneNumber,
+  type PhoneNumberState,
+} from '@/components/phone-number-field';
 import { useMounted } from '@/lib/use-mounted';
 import type { GuestChoices } from '@/lib/guest-session';
 
@@ -14,6 +24,11 @@ import type { GuestChoices } from '@/lib/guest-session';
 export interface GuestBuyer {
   name: string;
   email: string;
+  /**
+   * The guest's mobile number, E.164, checked with the API's own rule (`parseMobileNumber`).
+   * Only for a guest: a signed-in buyer is never asked, and their account phone is never sent.
+   */
+  phone?: string;
 }
 
 /**
@@ -36,7 +51,11 @@ export interface GuestBuyerState {
   needsContact: boolean;
   buyer: GuestBuyer;
   setBuyer: Dispatch<SetStateAction<GuestBuyer>>;
-  errors: { name?: string; email?: string };
+  errors: { name?: string; email?: string; phone?: string };
+  /** The guest's mobile number as country + national digits (see `usePhoneNumber`). */
+  phone: PhoneNumberState;
+  /** Clear the number's error as the guest edits it. */
+  clearPhoneError: () => void;
   /**
    * The buyer, trimmed, or null -- in which case the form now says what is wrong and the
    * first bad field has focus. Call it before starting a booking and stop on null.
@@ -55,6 +74,16 @@ export interface GuestBuyerState {
 /** The two field ids, so the hook can put focus where the mistake is. */
 const NAME_ID = 'guest-name';
 const EMAIL_ID = 'guest-email';
+const PHONE_ID = 'guest-phone';
+const PHONE_COUNTRY_ID = 'guest-phone-country';
+
+/** Which message key says what is wrong with the number. */
+const PHONE_PROBLEM_KEY: Record<PhoneParseProblem, string> = {
+  empty: 'phoneRequired',
+  'no-country-code': 'phoneNoCountry',
+  letters: 'phoneLetters',
+  invalid: 'phoneInvalid',
+};
 
 /*
   Focus the field that is wrong.
@@ -94,21 +123,41 @@ export function useGuestBuyer(
     if (!accountName && !accountEmail) return;
     setBuyer((p) => ({ name: p.name || accountName, email: p.email || accountEmail }));
   }, [accountName, accountEmail]);
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string; email?: string; phone?: string }>({});
+  // Opens on the visitor's country, like phone sign-in; the guest can change it.
+  const phone = usePhoneNumber();
   // Never preselected (owner decision 2026-12-14): both boxes start, and stay, unticked until
   // the buyer ticks them.
   const [boxes, setBoxes] = useState({ feedbackRequests: false, organizerUpdates: false });
   const locale = useLocale();
   const g = useTranslations('storefront.guest');
 
+  const asGuest = mounted && !tokenStore.access;
+
   const validate = (): GuestBuyer | null => {
     const name = buyer.name.trim();
     const email = buyer.email.trim();
-    const next: { name?: string; email?: string } = {};
+    const next: { name?: string; email?: string; phone?: string } = {};
     // Two characters, not one: a single letter is never a name, and the ticket carries this.
     if (name.length < 2) next.name = g('nameRequired');
     if (!email) next.email = g('emailRequired');
     else if (!EMAIL.test(email)) next.email = g('emailInvalid');
+    /*
+      A guest's mobile number, by the same rule the API applies, so the form never lets through
+      a number the server would refuse. A number typed with no country chosen is the
+      no-country-code case, not "empty".
+    */
+    let phoneE164: string | undefined;
+    if (asGuest) {
+      const typed = phone.national.trim();
+      const parsed = !typed
+        ? ({ ok: false, problem: 'empty' } as const)
+        : !phone.country
+          ? ({ ok: false, problem: 'no-country-code' } as const)
+          : parseMobileNumber(phone.e164);
+      if (parsed.ok) phoneE164 = parsed.e164;
+      else next.phone = g(PHONE_PROBLEM_KEY[parsed.problem]);
+    }
     setErrors(next);
     if (next.name) {
       focusField(NAME_ID);
@@ -118,10 +167,13 @@ export function useGuestBuyer(
       focusField(EMAIL_ID);
       return null;
     }
-    return { name, email };
+    if (next.phone) {
+      focusField(PHONE_ID);
+      return null;
+    }
+    return phoneE164 ? { name, email, phone: phoneE164 } : { name, email };
   };
 
-  const asGuest = mounted && !tokenStore.access;
   return {
     asGuest,
     needsContact:
@@ -132,6 +184,8 @@ export function useGuestBuyer(
     buyer,
     setBuyer,
     errors,
+    phone,
+    clearPhoneError: () => setErrors((p) => (p.phone ? { ...p, phone: undefined } : p)),
     validate,
     boxes,
     setBoxes,
@@ -211,6 +265,26 @@ export function GuestBuyerFields({
         hint={g('emailHint')}
         onChange={(e) => state.setBuyer((p) => ({ ...p, email: e.target.value }))}
       />
+      {/*
+        A guest's mobile number, required (organizer feedback) and never verified by a code:
+        the organizer may need to reach the buyer about this booking. Country first, opening on
+        where the visitor is, the same pattern as phone sign-in. Not asked of a signed-in buyer.
+      */}
+      {forAccount ? null : (
+        <PhoneNumberField
+          brand
+          stacked
+          phone={state.phone}
+          ids={{ country: PHONE_COUNTRY_ID, number: PHONE_ID }}
+          label={g('phoneLabel')}
+          countryLabel={g('phoneCountryLabel')}
+          countryPlaceholder={g('phoneCountryPlaceholder')}
+          error={state.errors.phone}
+          hint={g('phoneHint')}
+          onEdit={state.clearPhoneError}
+          required
+        />
+      )}
       {/*
         Two sentences, on two lines. Run together they read as one -- "Already have an account?
         Sign in We keep your selection on this page." -- because the link ends a sentence and
