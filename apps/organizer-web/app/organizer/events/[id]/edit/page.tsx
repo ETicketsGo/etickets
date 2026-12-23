@@ -44,6 +44,7 @@ import {
 } from '@eticketsgo/web-kit';
 import { useOrg } from '@/components/org-context';
 import { EditStateNote } from '@/components/events/edit-state-note';
+import { AvailabilityDisplaySettings } from '@/components/events/availability-display-settings';
 import { SellDuringEventSettings } from '@/components/events/sell-during-event-settings';
 import { OnlineJoinSettings } from '@/components/events/online-join-settings';
 import {
@@ -533,6 +534,7 @@ export default function EditEvent() {
     ...(sellsSettingShown
       ? [['edit-selling', 'Selling during the event'] as [string, string]]
       : []),
+    ['edit-availability', 'Availability on page'],
     ...(joinLinkShown ? [['edit-online', 'Join link'] as [string, string]] : []),
   ];
 
@@ -909,6 +911,23 @@ export default function EditEvent() {
               />
             </Section>
           ) : null}
+
+          <Section
+            id="edit-availability"
+            icon={Ticket}
+            tone="teal"
+            title="Availability on your event page"
+            intro="Saved on its own, and can change while the event is on sale."
+            kind={sellingState}
+          >
+            <AvailabilityDisplaySettings
+              eventId={id}
+              availabilityDisplay={event.availabilityDisplay}
+              fewLeftThreshold={event.fewLeftThreshold}
+              fillingFastPercent={event.fillingFastPercent}
+              disabled={sellingState === 'locked'}
+            />
+          </Section>
 
           {joinLinkShown ? (
             <Section

@@ -63,3 +63,4 @@ export * from './sales-window';
 export * from './test-event-dependencies';
 export * from './show-cancellation';
 export * from './organizer-application';
+export * from './availability-badge';

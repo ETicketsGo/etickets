@@ -6,6 +6,7 @@ import {
   createBookingSchema,
   createTicketTypeSchema,
   createOrganizationSchema,
+  eventAvailabilitySchema,
 } from './index';
 
 describe('auth schemas', () => {
@@ -132,5 +133,30 @@ describe('updateOrganizationProfileSchema picture fields', () => {
     expect(
       updateOrganizationProfileSchema.safeParse({ website: '/public/organizers/x/logo' }).success,
     ).toBe(false);
+  });
+});
+
+describe('eventAvailabilitySchema', () => {
+  const ok = { availabilityDisplay: 'BOTH', fewLeftThreshold: 10, fillingFastPercent: 70 };
+  it('accepts the four modes and the edges of both ranges', () => {
+    for (const availabilityDisplay of ['NONE', 'FILLING_FAST', 'COUNT', 'BOTH']) {
+      expect(eventAvailabilitySchema.safeParse({ ...ok, availabilityDisplay }).success).toBe(true);
+    }
+    expect(eventAvailabilitySchema.safeParse({ ...ok, fewLeftThreshold: 1 }).success).toBe(true);
+    expect(eventAvailabilitySchema.safeParse({ ...ok, fewLeftThreshold: 100 }).success).toBe(true);
+    expect(eventAvailabilitySchema.safeParse({ ...ok, fillingFastPercent: 50 }).success).toBe(true);
+    expect(eventAvailabilitySchema.safeParse({ ...ok, fillingFastPercent: 95 }).success).toBe(true);
+  });
+  it('refuses a number outside its range, a fraction, and an unknown mode', () => {
+    for (const bad of [
+      { fewLeftThreshold: 0 },
+      { fewLeftThreshold: 101 },
+      { fewLeftThreshold: 2.5 },
+      { fillingFastPercent: 49 },
+      { fillingFastPercent: 96 },
+      { availabilityDisplay: 'LOUD' },
+    ]) {
+      expect(eventAvailabilitySchema.safeParse({ ...ok, ...bad }).success).toBe(false);
+    }
   });
 });

@@ -2668,6 +2668,21 @@ export const api = {
         `/events/${id}/sales-window`,
         { method: 'PATCH', body: JSON.stringify(body) },
       ),
+    /** Choose the "Only N left" / "Filling fast" badges and thresholds. Allowed while on sale. */
+    setAvailabilityDisplay: (
+      id: string,
+      body: {
+        availabilityDisplay: 'NONE' | 'FILLING_FAST' | 'COUNT' | 'BOTH';
+        fewLeftThreshold: number;
+        fillingFastPercent: number;
+      },
+    ) =>
+      request<{
+        id: string;
+        availabilityDisplay: 'NONE' | 'FILLING_FAST' | 'COUNT' | 'BOTH';
+        fewLeftThreshold: number;
+        fillingFastPercent: number;
+      }>(`/events/${id}/availability-display`, { method: 'PATCH', body: JSON.stringify(body) }),
     /** An online or hybrid event's join link (owners and managers). Never on a public read. */
     onlineAccess: (id: string) => request<EventOnlineAccess>(`/events/${id}/online-access`),
     /** Set the https join link, or remove it with `joinUrl: null`. Holders see the new one. */
@@ -5013,6 +5028,8 @@ export interface PublicEvent extends EventDetails {
     salesCloseAt?: string;
     /** The session is already running (it is listed only while its sales are open). */
     started?: boolean;
+    /** "Only N left" / "Filling fast" for this date, as the organizer set it; null shows nothing. */
+    availabilityBadge?: PublicAvailabilityBadge | null;
     ticketTypes: {
       id: string;
       name: string;
@@ -5031,10 +5048,16 @@ export interface PublicEvent extends EventDetails {
       saleState?: 'ON_SALE' | 'NOT_YET' | 'CLOSED';
       /** When sales open, only for NOT_YET. */
       salesStartAt?: string | null;
+      /** The badge to show on this ticket (see `availabilityBadge` in shared-types). */
+      availabilityBadge?: PublicAvailabilityBadge | null;
     }[];
   }[];
   attendanceMode?: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
 }
+
+/** The scarcity badge the API computed for a ticket or a date. */
+export type PublicAvailabilityBadge =
+  { kind: 'FEW_LEFT'; count: number } | { kind: 'FILLING_FAST' };
 
 export interface BookingRequest {
   eventSessionId: string;
@@ -7083,6 +7106,12 @@ export interface OrgEventDetail extends EventDetails {
   /** Keep selling after a session starts, until this many minutes before its end. */
   sellDuringEvent?: boolean;
   sellDuringEventStopMinutes?: number;
+  /** What the event page says about tickets left (NONE, FILLING_FAST, COUNT, BOTH). */
+  availabilityDisplay?: 'NONE' | 'FILLING_FAST' | 'COUNT' | 'BOTH';
+  /** "Only N left" shows at or below this many (1-100). */
+  fewLeftThreshold?: number;
+  /** "Filling fast" shows once this percent is sold (50-95). */
+  fillingFastPercent?: number;
   publishedAt: string | null;
   reviewNote: string | null;
   venue: Venue;

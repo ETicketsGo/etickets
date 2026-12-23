@@ -264,8 +264,8 @@ struct TicketSelectionView: View {
                             .font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
                         if model.cap(type) == 0 {
                             Text("Sold out").font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.critical)
-                        } else if type.available <= 10 {
-                            Text("Only \(type.available) left").font(ETGFont.caption).foregroundStyle(ETGColor.goldText)
+                        } else if let badge = type.availabilityBadge?.text {
+                            Text(badge).font(ETGFont.caption).foregroundStyle(ETGColor.goldText)
                         }
                     }
                     Spacer()

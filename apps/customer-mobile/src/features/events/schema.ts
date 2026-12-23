@@ -6,6 +6,14 @@ import { eventImageFields } from './event-image';
  * Verified against the QA API on 2026-08-04.
  */
 
+/** "Only N left" / "Filling fast", as the organizer set it. Absent from an older API. */
+const availabilityBadgeSchema = z
+  .union([
+    z.object({ kind: z.literal('FEW_LEFT'), count: z.number().int() }),
+    z.object({ kind: z.literal('FILLING_FAST') }),
+  ])
+  .nullish();
+
 export const ticketTypeSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -32,6 +40,7 @@ export const ticketTypeSchema = z.object({
    * session, sold by quantity like general admission. Optional: an older API did not send it.
    */
   inventoryKind: z.string().nullish(),
+  availabilityBadge: availabilityBadgeSchema,
 });
 
 export const sessionSchema = z.object({
@@ -54,6 +63,8 @@ export const sessionSchema = z.object({
   salesCloseAt: z.string().optional(),
   /** The session is already running; the API lists it only while its sales are open. */
   started: z.boolean().optional(),
+  /** The most urgent badge among this date's tickets. */
+  availabilityBadge: availabilityBadgeSchema,
   ticketTypes: z.array(ticketTypeSchema),
 });
 

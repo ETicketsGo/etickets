@@ -28,7 +28,9 @@ import {
   createEventSchema,
   createSessionSchema,
   createTicketTypeSchema,
+  eventAvailabilitySchema,
   eventSalesWindowSchema,
+  type EventAvailabilityInput,
   type EventSalesWindowInput,
   updateSessionSeatingSchema,
   updateSessionStandingSpaceSchema,
@@ -236,6 +238,19 @@ export class EventsController {
     @Body(new ZodValidationPipe(updateEventBody)) body: z.infer<typeof updateEventBody>,
   ) {
     return this.events.update(user, id, body);
+  }
+
+  @Patch(':id/availability-display')
+  @ApiOperation({
+    summary:
+      'Choose whether the event page says "Only N left" and/or "Filling fast", and the thresholds. Allowed while the event is on sale.',
+  })
+  setAvailabilityDisplay(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(eventAvailabilitySchema)) body: EventAvailabilityInput,
+  ) {
+    return this.events.setAvailabilityDisplay(user, id, body);
   }
 
   @Patch(':id/sales-window')
