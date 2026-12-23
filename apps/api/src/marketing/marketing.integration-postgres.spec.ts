@@ -98,6 +98,8 @@ describe('integration-real-postgres: marketing share report and featured rail', 
         status?: string;
         featured?: [number, number] | null;
         startsInDays?: number;
+        sold?: number;
+        saleClosed?: boolean;
       } = {},
     ) => {
       const now = Date.now();
@@ -123,7 +125,16 @@ describe('integration-real-postgres: marketing share report and featured rail', 
         data: { eventId: e.id, startsAt: start, endsAt: new Date(start.getTime() + 7_200_000) },
       });
       const tt = await db!.ticketType.create({
-        data: { eventSessionId: s.id, name: 'General', priceMinor: 5000, quantityTotal: 100 },
+        data: {
+          eventSessionId: s.id,
+          name: 'General',
+          priceMinor: 5000,
+          quantityTotal: 100,
+          ...(o.saleClosed ? { salesEndAt: new Date(now - DAY) } : {}),
+        },
+      });
+      await db!.ticketInventory.create({
+        data: { ticketTypeId: tt.id, quantityTotal: 100, quantitySold: o.sold ?? 0 },
       });
       slugs[label] = e.slug;
       return { e, s, tt };
@@ -135,6 +146,8 @@ describe('integration-real-postgres: marketing share report and featured rail', 
     await make('Future', { featured: [2, 9] });
     await make('Draft', { featured: [-1, 5], status: 'DRAFT' });
     await make('Over', { featured: [-1, 5], startsInDays: -3 });
+    await make('SoldOut', { featured: [-1, 5], sold: 100 });
+    await make('SalesClosed', { featured: [-1, 5], saleClosed: true });
     await make('Plain');
     await make('Faraway', { featured: [-1, 5], venueId: faraway.id });
     const o = await make('OtherOrg', { orgId: other.id, venueId: otherVenue.id });
@@ -310,7 +323,7 @@ describe('integration-real-postgres: marketing share report and featured rail', 
   });
 
   maybe(
-    'rail: only open-window, published, still-to-come events in the visitor scope',
+    'rail: only open-window, published, in-scope events that can still be bought (not sold out, sales open)',
     async () => {
       const out = await events.list({
         page: 1,

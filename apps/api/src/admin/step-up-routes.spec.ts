@@ -14,6 +14,7 @@ import { PlatformFeePoliciesController } from './platform-fee-policies.controlle
 import { FeeSchedulesController } from './fee-schedules.controller';
 import { AdminEventsController, EventsController } from '../events/events.controller';
 import { CancellationCostAdminController } from '../refunds/cancellation-cost.controller';
+import { AdminFeaturedController } from '../marketing/marketing.controller';
 import { AdminPaymentModelController } from '../payment-model-requests/payment-model-requests.controller';
 
 /*
@@ -121,6 +122,8 @@ const STEP_UP: Array<[string, new (...a: never[]) => unknown, string[]]> = [
   ['event delete or archive by staff', EventsController, ['remove']],
   // A Super Admin decision on how an organizer is paid. Records only, but it is a money decision.
   ['payment model requests', AdminPaymentModelController, ['approve', 'reject']],
+  // Featured placement: a Super Admin decision on what the storefront promotes.
+  ['featured requests', AdminFeaturedController, ['approve', 'reject']],
 ];
 
 /** Reads on the same controllers: a fresh code must NOT be demanded to look. */
@@ -129,6 +132,7 @@ const NOT_STEP_UP: Array<[new (...a: never[]) => unknown, string[]]> = [
   [CancellationCostAdminController, ['list', 'pending']],
   [AdminEventsController, ['remainingDates']],
   [AdminPaymentModelController, ['list']],
+  [AdminFeaturedController, ['list']],
   // Rejecting or withdrawing changes no price; only an approval (or the emergency path) does.
   [
     PlatformFeePoliciesController,

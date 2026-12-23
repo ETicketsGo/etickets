@@ -230,9 +230,6 @@ describe('sidebar labels equal page titles', () => {
     '/organizer/onboarding',
     '/organizer',
     '/organizer/calendar',
-    // The "Discount codes" tab still carries its page's old title, "Marketing" (that page is
-    // being edited elsewhere); the Marketing overview now owns that name.
-    '/organizer/promotions',
   ]);
 
   function titleOf(href: string): string | null {

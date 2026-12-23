@@ -467,6 +467,43 @@ export class PublicEventsService {
       }),
     );
 
+    /*
+      The Featured list only ever shows what a visitor can buy right now: a "Featured" label
+      over a sold-out, closed or not-yet-on-sale event would be a promise the next page breaks.
+      Judged by the event page's own answer (the same stock and sale-window rules), on the
+      handful of events a Super Admin has featured. Unpublished, ended, and out-of-scope events
+      are already out of the query above.
+    */
+    if (filters.featured) {
+      const sellable = await Promise.all(
+        data.map(async (card) => {
+          try {
+            const detail = await this.getBySlug(card.slug);
+            return (
+              !detail.ended &&
+              detail.sessions.some(
+                (x) =>
+                  x.status === SessionStatus.SCHEDULED &&
+                  x.ticketTypes.some((t) => t.saleState === 'ON_SALE' && t.available > 0),
+              )
+            );
+          } catch {
+            return false;
+          }
+        }),
+      );
+      const kept = data.filter((_, i) => sellable[i]);
+      return {
+        data: kept,
+        meta: {
+          page: filters.page,
+          pageSize: filters.pageSize,
+          total: kept.length,
+          totalPages: Math.max(1, Math.ceil(kept.length / filters.pageSize)),
+        },
+      };
+    }
+
     return {
       data,
       meta: {

@@ -2,7 +2,13 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@ne
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AdminPermission, Role } from '@eticketsgo/shared-types';
-import { CurrentUser, RequiresAdmin, Roles, type RequestUser } from '../common/decorators';
+import {
+  CurrentUser,
+  RequiresAdmin,
+  RequiresRecentMfa,
+  Roles,
+  type RequestUser,
+} from '../common/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { MarketingService } from './marketing.service';
 
@@ -98,6 +104,7 @@ export class AdminFeaturedController {
     return this.marketing.adminList(user, q.status);
   }
 
+  @RequiresRecentMfa()
   @Post(':id/approve')
   @HttpCode(200)
   @ApiOperation({ summary: 'Approve with a date range.' })
@@ -109,6 +116,7 @@ export class AdminFeaturedController {
     return this.marketing.approve(user, id, body);
   }
 
+  @RequiresRecentMfa()
   @Post(':id/reject')
   @HttpCode(200)
   @ApiOperation({ summary: 'Reject, with a reason the organizer sees.' })
