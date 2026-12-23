@@ -355,6 +355,8 @@ export class PersonalDataExportService {
         status: true,
         buyerName: true,
         buyerEmail: true,
+        // The mobile number a guest gave at checkout is theirs to see in their own export.
+        buyerPhone: true,
         paymentMethod: true,
         currency: true,
         subtotalMinor: true,
@@ -389,6 +391,7 @@ export class PersonalDataExportService {
       status: b.status,
       buyerName: b.buyerName,
       buyerEmail: b.buyerEmail,
+      buyerPhone: b.buyerPhone ?? null,
       event: b.event.title,
       startsAt: iso(b.eventSession.startsAt),
       endsAt: iso(b.eventSession.endsAt),

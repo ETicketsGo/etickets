@@ -471,6 +471,7 @@ export function EventDetailPage() {
             ...order,
             buyerName: buyer.name,
             buyerEmail: buyer.email,
+            buyerPhone: buyer.phone,
           },
           guest.choices(),
         );

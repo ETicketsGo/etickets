@@ -87,8 +87,10 @@ export function PhoneNumberField({
   required,
   autoFocus,
   error,
+  hint,
   onEdit,
   countryOnly = false,
+  stacked = false,
   brand = false,
 }: {
   phone: PhoneNumberState;
@@ -99,10 +101,14 @@ export function PhoneNumberField({
   required?: boolean;
   autoFocus?: boolean;
   error?: string;
+  /** A line under the number box, read out with it. */
+  hint?: string;
   /** Called on any change, so a form can clear an error about the number. */
   onEdit?: () => void;
   /** Only the country select, for a moment when no number can be used. */
   countryOnly?: boolean;
+  /** Country above number at every width, for a narrow panel (the checkout side column). */
+  stacked?: boolean;
   /**
    * Draw the two fields in brand tokens, for a page inside `data-brand="customer"` (the account
    * pages). The same fields, ids, labels and behaviour; only the classes differ. Sign-in keeps
@@ -115,8 +121,8 @@ export function PhoneNumberField({
   return (
     <div
       className={
-        countryOnly
-          ? 'grid grid-cols-1'
+        countryOnly || stacked
+          ? 'grid grid-cols-1 gap-3'
           : 'grid grid-cols-1 gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]'
       }
     >
@@ -153,6 +159,7 @@ export function PhoneNumberField({
           }}
           required={required}
           error={error}
+          hint={hint}
         />
       )}
     </div>

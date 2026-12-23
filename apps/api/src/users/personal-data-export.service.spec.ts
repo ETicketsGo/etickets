@@ -243,6 +243,7 @@ describe('PersonalDataExportService', () => {
       'status',
       'buyerName',
       'buyerEmail',
+      'buyerPhone',
       'event',
       'startsAt',
       'endsAt',

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 import {
   BookingStatus,
+  maskPhoneNumber,
   NotificationType,
   showCancellation,
   type GuestBookingClaim,
@@ -94,6 +95,8 @@ const VIEW_SELECT = {
   createdAt: true,
   buyerName: true,
   buyerEmail: true,
+  // Read only to be masked (`maskPhoneNumber`); the full number never reaches this view.
+  buyerPhone: true,
   // The money exactly as the booking snapshotted it. Nothing here is recomputed: a total that
   // is derived twice is a total that can disagree with the receipt and the card statement.
   subtotalMinor: true,
@@ -202,6 +205,7 @@ type BookingForView = {
   createdAt: Date;
   buyerName: string;
   buyerEmail: string;
+  buyerPhone: string | null;
   subtotalMinor: number;
   customerFeeMinor: number;
   taxMinor: number;
@@ -917,7 +921,11 @@ export class GuestBookingService {
         cinemaName: screen?.cinema?.name ?? null,
         screenName: screen?.name ?? null,
       },
-      buyer: { name: booking.buyerName, emailMasked: maskEmail(booking.buyerEmail) },
+      buyer: {
+        name: booking.buyerName,
+        emailMasked: maskEmail(booking.buyerEmail),
+        phoneMasked: maskPhoneNumber(booking.buyerPhone),
+      },
       /*
         Read, never recalculated. `feesMinor` is the customer's own fee column — not the
         organizer's share and not the platform's revenue, neither of which is any of this

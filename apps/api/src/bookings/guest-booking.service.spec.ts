@@ -26,6 +26,7 @@ const CONFIRMED_BOOKING = {
   createdAt: new Date('2026-09-18T09:50:00.000Z'),
   buyerName: 'Bobby Tables',
   buyerEmail: 'bobby.tables@example.com',
+  buyerPhone: '+919876543210',
   subtotalMinor: 50000,
   customerFeeMinor: 3000,
   taxMinor: 1500,
@@ -240,6 +241,9 @@ describe('the masked buyer address never carries the whole address', () => {
     const view = await service.viewBySession('bk-1', session());
     expect(view.buyer.emailMasked).toBe('bo***@example.com');
     expect(JSON.stringify(view)).not.toContain('bobby.tables@example.com');
+    // The checkout mobile number is masked the same way: never whole on a forwardable link.
+    expect(view.buyer.phoneMasked).toBe('+91 ********10');
+    expect(JSON.stringify(view)).not.toContain('9876543210');
   });
 });
 
@@ -868,7 +872,11 @@ describe('the shape a guest is handed', () => {
         cinemaName: 'PVR Vijayawada',
         screenName: 'Screen 3',
       },
-      buyer: { name: 'Bobby Tables', emailMasked: 'bo***@example.com' },
+      buyer: {
+        name: 'Bobby Tables',
+        emailMasked: 'bo***@example.com',
+        phoneMasked: '+91 ********10',
+      },
       totals: {
         subtotalMinor: 50000,
         feesMinor: 3000,

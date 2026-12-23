@@ -282,6 +282,7 @@ export class LocalBookingOrchestrator implements BookingOrchestrator, OnModuleIn
           items: request.items,
           buyerName: request.buyerName ?? '',
           buyerEmail: request.buyerEmail ?? '',
+          buyerPhone: request.buyerPhone,
           couponCode: request.couponCode,
         } as never,
         request.idempotencyKey,

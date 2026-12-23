@@ -185,7 +185,11 @@ describe('what is retained, and anonymised', () => {
     // are the records being retained for tax and dispute purposes.
     expect(tx.booking.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u_1' },
-      data: { buyerName: 'Deleted user', buyerEmail: 'deleted+u_1@deleted.invalid' },
+      data: {
+        buyerName: 'Deleted user',
+        buyerEmail: 'deleted+u_1@deleted.invalid',
+        buyerPhone: null,
+      },
     });
     expect(tx.booking).not.toHaveProperty('deleteMany');
   });
@@ -421,7 +425,11 @@ describe('bookings, refunds and organizer businesses still in flight', () => {
     // CONFIRMED), amounts and the account link are untouched, so the ticket stays valid.
     expect(tx.booking.updateMany).toHaveBeenCalledWith({
       where: { userId: 'u_1' },
-      data: { buyerName: 'Deleted user', buyerEmail: 'deleted+u_1@deleted.invalid' },
+      data: {
+        buyerName: 'Deleted user',
+        buyerEmail: 'deleted+u_1@deleted.invalid',
+        buyerPhone: null,
+      },
     });
     for (const [call] of tx.ticket.updateMany.mock.calls) {
       for (const field of ['status', 'bookingId', 'serial', 'qrNonce', 'validFrom', 'validUntil']) {
@@ -609,7 +617,7 @@ describe('identity held outside the user row', () => {
       });
       expect(tx.booking.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ['b_g1', 'b_g2'] }, userId: null },
-        data: { buyerName: 'Deleted user', buyerEmail: ANON },
+        data: { buyerName: 'Deleted user', buyerEmail: ANON, buyerPhone: null },
       });
       const ticketCall = tx.ticket.updateMany.mock.calls
         .map((c: unknown[]) => c[0] as { where: Record<string, unknown>; data: object })
@@ -694,7 +702,7 @@ describe('identity held outside the user row', () => {
 
       expect(tx.booking.updateMany).toHaveBeenCalledTimes(2);
       for (const [call] of tx.booking.updateMany.mock.calls) {
-        expect(Object.keys(call.data).sort()).toEqual(['buyerEmail', 'buyerName']);
+        expect(Object.keys(call.data).sort()).toEqual(['buyerEmail', 'buyerName', 'buyerPhone']);
         for (const field of FINANCIAL) expect(call.data).not.toHaveProperty(field);
       }
       for (const model of ['booking', 'ticket', 'marketingConsent', 'ticketInvite', 'feedback']) {

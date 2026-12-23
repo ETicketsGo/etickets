@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Post, Query, Req } from '@nestjs/common';
+import { normaliseGuestMobile } from '../auth/phone';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { Throttle } from '@nestjs/throttler';
@@ -243,13 +244,19 @@ export class GuestBookingsController {
     @Headers('x-correlation-id') correlationId?: string,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
+    /*
+      A guest must leave a mobile number the organizer can reach them on about this booking
+      (organizer feedback). Normalised to E.164 here, once, so every path below stores the same
+      spelling. No code is sent to it: contact information, not a verification.
+    */
+    const guestBody = { ...body, buyerPhone: normaliseGuestMobile(body.buyerPhone) };
     // Anonymous ownership: in active mode the router issues a server-side session token
     // when the guest presents none, and returns it once as `anonymousSessionToken`.
     // The idempotency key works as on the account route, scoped to the address on the order,
     // and the client address feeds the per-IP hold limit - this route is the public one.
     return this.router.initiate({
       user: null,
-      body,
+      body: guestBody,
       anonymousToken,
       correlationId,
       idempotencyKey,

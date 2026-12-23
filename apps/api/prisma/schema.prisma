@@ -2189,6 +2189,11 @@ model Booking {
   reference  String?       @unique
   buyerName  String
   buyerEmail String
+  /// The guest buyer's mobile number, E.164 (`+919876543210`), collected at guest checkout so the
+  /// organizer can reach them about THIS booking. Null for account bookings and for every booking
+  /// made before the field existed. Contact data only: never verified, never an SMS or marketing
+  /// audience, and erased wherever `buyerEmail` is erased.
+  buyerPhone String?
   status     BookingStatus @default(PENDING_PAYMENT)
 
   /// Whether this booking holds named seats, decided when it was created.

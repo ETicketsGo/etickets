@@ -76,6 +76,8 @@ test.describe('guest checkout', () => {
     await expect(page.getByText('Buy as a guest')).toBeVisible();
     await page.getByLabel('Your name').fill(guest.name);
     await page.getByLabel('Email', { exact: true }).fill(guest.email);
+    await page.getByLabel('Country code', { exact: true }).selectOption('US');
+    await page.getByLabel('Mobile number', { exact: true }).fill('415 555 0132');
     // Signing in is still offered; it is an alternative, not the only way.
     await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
 
@@ -226,6 +228,8 @@ test.describe('guest checkout', () => {
     await chooseQuantity(quantity, 1);
     await page.getByLabel('Your name').fill(guest.name);
     await page.getByLabel('Email', { exact: true }).fill(uniqueEmail('guestcancel'));
+    await page.getByLabel('Country code', { exact: true }).selectOption('US');
+    await page.getByLabel('Mobile number', { exact: true }).fill('415 555 0132');
     await page.getByRole('button', { name: /^Reserve/ }).click();
     await expect(page).toHaveURL(/\/booking\/.+\/payment/, { timeout: 20_000 });
     const cancelledId = /\/booking\/([^/]+)\/payment/.exec(page.url())?.[1] ?? '';

@@ -62,7 +62,7 @@ export const EXIT_FEEDBACK_WAIT_MS = 2_000;
  *   - user.passwordHash     → a fresh hash of an unguessable value, so the column stays
  *                             a valid bcrypt hash for any code that reads it while
  *                             matching no password that can ever be typed
- *   - booking.buyerName / buyerEmail → the PII on retained financial rows, for account
+ *   - booking.buyerName / buyerEmail / buyerPhone → the PII on retained financial rows, for account
  *                             bookings and for guest bookings made with the account's
  *                             VERIFIED email (plus the attendee fields on those tickets)
  *   - marketing consent     → email and phone snapshot; the consent evidence stays
@@ -220,7 +220,7 @@ export class AccountDeletionService {
       // Financial records stay; the personal data on them does not.
       await tx.booking.updateMany({
         where: { userId },
-        data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail },
+        data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail, buyerPhone: null },
       });
 
       /*
@@ -284,7 +284,7 @@ export class AccountDeletionService {
         if (guestBookingIds.length > 0) {
           await tx.booking.updateMany({
             where: { id: { in: guestBookingIds }, userId: null },
-            data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail },
+            data: { buyerName: 'Deleted user', buyerEmail: anonymousEmail, buyerPhone: null },
           });
           /*
             The attendee details the buyer typed onto those tickets. A ticket somebody has

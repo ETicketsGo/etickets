@@ -47,6 +47,8 @@ export interface GuestBookingEvent {
 export interface GuestBookingBuyer {
   name: string;
   emailMasked: string;
+  /** The mobile number given at checkout, masked the same way (`+91 ********10`); null when none. */
+  phoneMasked?: string | null;
 }
 
 /**

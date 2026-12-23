@@ -549,7 +549,7 @@ export function SeatSelectionPage() {
         const buyer = guest.validate();
         if (!buyer) throw new Error('details');
         return startGuestBooking(
-          { ...order, buyerName: buyer.name, buyerEmail: buyer.email },
+          { ...order, buyerName: buyer.name, buyerEmail: buyer.email, buyerPhone: buyer.phone },
           guest.choices(),
         );
       }
