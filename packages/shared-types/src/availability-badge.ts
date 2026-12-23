@@ -90,21 +90,3 @@ export function availabilityBadge(
   }
   return null;
 }
-
-/**
- * A date's badge from its ticket types' badges: the most urgent one. "Only N left" beats
- * "Filling fast"; of several counts, the smallest.
- */
-export function strongestAvailabilityBadge(
-  badges: Array<AvailabilityBadge | null | undefined>,
-): AvailabilityBadge | null {
-  let fast: AvailabilityBadge | null = null;
-  let few: Extract<AvailabilityBadge, { kind: 'FEW_LEFT' }> | null = null;
-  for (const b of badges) {
-    if (!b) continue;
-    if (b.kind === 'FEW_LEFT') {
-      if (!few || b.count < few.count) few = b;
-    } else fast = b;
-  }
-  return few ?? fast;
-}

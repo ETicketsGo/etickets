@@ -1042,7 +1042,7 @@ describe('PublicEventsService and an event that sells while it runs', () => {
       ).toBeNull();
     });
 
-    it('takes a date badge from the most urgent ticket and uses inventory totals for general tickets', async () => {
+    it('uses inventory totals for general tickets, and badges each ticket on its own', async () => {
       const a = {
         ...zoneTicket('a'),
         seatZoneId: null,
@@ -1059,7 +1059,51 @@ describe('PublicEventsService and an event that sells while it runs', () => {
       );
       expect(sess.ticketTypes[0].availabilityBadge).toEqual({ kind: 'FILLING_FAST' });
       expect(sess.ticketTypes[1].availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 3 });
-      expect(sess.availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 3 });
+    });
+
+    it('does not call a whole date "Only 3 left" because one small ticket is nearly gone', async () => {
+      const vip = {
+        ...zoneTicket('vip'),
+        seatZoneId: null,
+        inventory: { quantityTotal: 20, quantitySold: 17, quantityHeld: 0 },
+      };
+      const ga = {
+        ...zoneTicket('ga'),
+        seatZoneId: null,
+        inventory: { quantityTotal: 500, quantitySold: 0, quantityHeld: 0 },
+      };
+      const sess = await load(
+        { availabilityDisplay: 'BOTH' },
+        { ...session('s1', 24), ticketTypes: [vip, ga] },
+      );
+      expect(sess.ticketTypes[0].availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 3 });
+      expect(sess.availabilityBadge).toBeNull();
+    });
+
+    it('counts the date from the sum when every ticket is low, and ignores a closed ticket', async () => {
+      const a = {
+        ...zoneTicket('a'),
+        seatZoneId: null,
+        inventory: { quantityTotal: 50, quantitySold: 47, quantityHeld: 0 },
+      };
+      const b = {
+        ...zoneTicket('b'),
+        seatZoneId: null,
+        inventory: { quantityTotal: 50, quantitySold: 46, quantityHeld: 0 },
+      };
+      const closed = {
+        ...{
+          ...zoneTicket('c'),
+          seatZoneId: null,
+          inventory: { quantityTotal: 50, quantitySold: 0, quantityHeld: 0 },
+        },
+        salesEndAt: new Date(Date.now() - HOUR),
+      };
+      const sess = await load(
+        { availabilityDisplay: 'COUNT' },
+        { ...session('s1', 24), ticketTypes: [a, b, closed] },
+      );
+      expect(sess.availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 7 });
     });
   });
 });

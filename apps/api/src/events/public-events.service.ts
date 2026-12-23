@@ -9,7 +9,6 @@ import {
   venueZone,
   availabilityBadge as availabilityBadgeFor,
   isSessionOnSale,
-  strongestAvailabilityBadge,
 } from '@eticketsgo/shared-types';
 import { AttendanceMode, Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
@@ -750,6 +749,8 @@ export class PublicEventsService {
     const ticketViewOf = (s: (typeof sessions)[number]) => {
       const sessionSelling =
         s.status === SessionStatus.SCHEDULED && isSessionOnSale(s, event, sessionsNow);
+      // What each on-sale ticket really has, for the date's own badge (below).
+      const onSaleStock: { available: number; capacity: number; sold: number }[] = [];
       const ticketTypes = s.ticketTypes.map((t) => {
         const freeSeats = seatsFree.get(t.id);
         const zone = t.seatZoneId
@@ -780,6 +781,7 @@ export class PublicEventsService {
                 }
               : { available: 0, capacity: 0, sold: 0 };
         const window = ticketSaleWindow(t.salesStartAt, t.salesEndAt);
+        if (window.saleState === 'ON_SALE') onSaleStock.push(stock);
         // Confirmed sales only: `sold` leaves holds out, so abandoned carts cannot inflate it.
         const availabilityBadge = availabilityBadgeFor(
           {
@@ -818,7 +820,21 @@ export class PublicEventsService {
       });
       return {
         ticketTypes,
-        badge: strongestAvailabilityBadge(ticketTypes.map((t) => t.availabilityBadge)),
+        /*
+          The date's badge is worked out from the date's TOTALS across its on-sale tickets, not
+          from its scarcest ticket: 3 VIP left beside 500 General must not make the whole date
+          read "Only 3 left". Same rule and honesty checks as a ticket, over the sums.
+        */
+        badge: availabilityBadgeFor(
+          {
+            available: onSaleStock.reduce((n, x) => n + x.available, 0),
+            capacity: onSaleStock.reduce((n, x) => n + x.capacity, 0),
+            sold: onSaleStock.reduce((n, x) => n + x.sold, 0),
+            onSale: onSaleStock.length > 0,
+            sessionSelling,
+          },
+          badgeSettings,
+        ),
       };
     };
     const ticketViews = new Map(sessions.map((s) => [s.id, ticketViewOf(s)] as const));

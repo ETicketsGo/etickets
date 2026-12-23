@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availabilityBadge, strongestAvailabilityBadge } from './availability-badge';
+import { availabilityBadge } from './availability-badge';
 
 const base = { available: 100, capacity: 100, sold: 0, onSale: true, sessionSelling: true };
 const both = { availabilityDisplay: 'BOTH', fewLeftThreshold: 10, fillingFastPercent: 70 } as const;
@@ -101,17 +101,5 @@ describe('availabilityBadge', () => {
     ],
   ] as const)('%s', (_name, input, settings, expected) => {
     expect(availabilityBadge(input, settings)).toEqual(expected);
-  });
-
-  it('picks the most urgent badge for a date', () => {
-    expect(
-      strongestAvailabilityBadge([
-        null,
-        { kind: 'FILLING_FAST' },
-        { kind: 'FEW_LEFT', count: 6 },
-        { kind: 'FEW_LEFT', count: 3 },
-      ]),
-    ).toEqual({ kind: 'FEW_LEFT', count: 3 });
-    expect(strongestAvailabilityBadge([null])).toBeNull();
   });
 });

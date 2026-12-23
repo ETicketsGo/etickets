@@ -1028,6 +1028,13 @@ export class EventsService {
    */
   async setAvailabilityDisplay(user: RequestUser, id: string, input: EventAvailabilityInput) {
     const event = await this.loadOwnedEvent(user, id);
+    if (event.status === EventStatus.CANCELLED || event.status === EventStatus.ARCHIVED) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This event is cancelled or archived, so its page cannot change.',
+        HttpStatus.CONFLICT,
+      );
+    }
     const updated = await this.prisma.event.update({
       where: { id },
       data: {
