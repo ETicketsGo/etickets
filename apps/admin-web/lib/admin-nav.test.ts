@@ -43,6 +43,8 @@ describe('the admin menu', () => {
       '/admin/settings/schedule': '/admin/settings',
       // The finance overview is opened from the "Finance overview" button on Payouts.
       '/admin/payouts/overview': '/admin/payouts',
+      // Organizer payment model requests are opened from "Payment model requests" on Payouts.
+      '/admin/payouts/payment-model-requests': '/admin/payouts',
       // One organizer's payout page is opened from "Organizers to pay" on Payouts.
       '/admin/payouts/organizations/[orgId]': '/admin/payouts',
       // Recording a payment already made is opened from that organizer's payout page.

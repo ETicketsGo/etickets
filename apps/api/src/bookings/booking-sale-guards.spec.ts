@@ -11,8 +11,9 @@ import { BookingsService } from './bookings.service';
 const IN_THREE_DAYS = () => new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
 const A_MINUTE_AGO = () => new Date(Date.now() - 60 * 1000);
 
-function coupon(organizationId: string | null) {
+function coupon(organizationId: string | null, eventId: string | null = null) {
   return {
+    eventId,
     id: `cp-${organizationId ?? 'platform'}`,
     organizationId,
     code: 'TENOFF',
@@ -361,5 +362,52 @@ describe('a discount code from another organization', () => {
     const { service } = setup({ coupon: coupon(null) });
     const res = await service.quote(cart('TENOFF'));
     expect(res.coupon.applied).toBe(true);
+  });
+});
+
+describe('a discount code limited to one event', () => {
+  it('applies on its own event', async () => {
+    const { service, pricing } = setup({ coupon: coupon('org-1', 'ev-1') });
+    const res = await service.quote(cart('TENOFF'));
+    expect(res.coupon).toEqual({ code: 'TENOFF', applied: true });
+    expect(pricing.quote.mock.calls[0][2]).toBe(10_000);
+  });
+
+  it('is refused on another event of the same organizer, with a plain message', async () => {
+    const { service, pricing } = setup({ coupon: coupon('org-1', 'ev-other') });
+    const res = await service.quote(cart('TENOFF'));
+    expect(res.coupon).toEqual({
+      code: 'TENOFF',
+      applied: false,
+      message: 'That code is for a different event, so it cannot be used for this one.',
+    });
+    expect(pricing.quote.mock.calls[0][2]).toBe(0);
+  });
+
+  it('an organization-wide code (no event) still applies to every event, unchanged', async () => {
+    const { service, pricing } = setup({ coupon: coupon('org-1', null) });
+    const res = await service.quote(cart('TENOFF'));
+    expect(res.coupon).toEqual({ code: 'TENOFF', applied: true });
+    expect(pricing.quote.mock.calls[0][2]).toBe(10_000);
+  });
+
+  it("another organizer's event-scoped code still reads as unknown (no message)", async () => {
+    const { service } = setup({ coupon: coupon('org-2', 'ev-1') });
+    const res = await service.quote(cart('TENOFF'));
+    expect(res.coupon).toEqual({ code: 'TENOFF', applied: false });
+  });
+
+  it('public offers only list a scoped code on its own event', async () => {
+    const { service, prisma } = setup();
+    (prisma.eventSession.findUnique as jest.Mock).mockResolvedValueOnce({
+      eventId: 'ev-1',
+      event: { organizationId: 'org-1', organization: { status: 'APPROVED' } },
+    });
+    const findMany = jest.fn().mockResolvedValue([]);
+    (prisma.coupon as unknown as { findMany: jest.Mock }).findMany = findMany;
+    await service.publicOffers('sess-1');
+    expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
+      OR: [{ eventId: null }, { eventId: 'ev-1' }],
+    });
   });
 });

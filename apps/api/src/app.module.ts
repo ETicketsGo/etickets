@@ -25,6 +25,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { VenuesModule } from './venues/venues.module';
 import { EventsModule } from './events/events.module';
 import { CouponsModule } from './coupons/coupons.module';
+import { PaymentModelRequestsModule } from './payment-model-requests/payment-model-requests.module';
 import { CommerceModule } from './commerce/commerce.module';
 import { MoviesModule } from './movies/movies.module';
 import { CinemasModule } from './cinemas/cinemas.module';
@@ -130,6 +131,7 @@ import { HttpObservationMiddleware } from './common/http-observation.middleware'
     EventsModule,
     NotificationFeedModule,
     CouponsModule,
+    PaymentModelRequestsModule,
     CommerceModule,
     MoviesModule,
     CinemasModule,

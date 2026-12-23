@@ -3043,7 +3043,8 @@ export const api = {
         fees: BookingResult['fees'];
         /** Send back on the booking, so a schedule published in between is not charged. */
         feeScheduleVersion?: string | null;
-        coupon: { code: string | null; applied: boolean };
+        /** `message`: why a recognised code did not apply (another event, another currency). */
+        coupon: { code: string | null; applied: boolean; message?: string };
       }>('/bookings/quote', { method: 'POST', body: JSON.stringify(body), auth: false }),
     /** Codes the organizer chose to advertise. Private codes are never listed. */
     offers: (eventSessionId: string) =>
@@ -3299,6 +3300,22 @@ export const api = {
     /** Automatic payout status of each event. */
     automaticPayouts: (organizerId: string) =>
       request<OrganizerAutomaticPayout[]>(`/organizers/${organizerId}/payments/automatic-payouts`),
+    /** "How you get paid": the current model, eligibility and requests. Moves no money. */
+    paymentModel: (organizerId: string) =>
+      request<OrganizerPaymentModelView>(`/organizers/${organizerId}/payment-model`),
+    requestPaymentModel: (
+      organizerId: string,
+      body: { kind: PaymentModelKindValue; reason: string },
+    ) =>
+      request<PaymentModelRequestView>(`/organizers/${organizerId}/payment-model/requests`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    withdrawPaymentModel: (organizerId: string, requestId: string) =>
+      request<PaymentModelRequestView>(
+        `/organizers/${organizerId}/payment-model/requests/${requestId}/withdraw`,
+        { method: 'POST' },
+      ),
   },
 
   admin: {
@@ -4414,6 +4431,14 @@ export const api = {
           `/admin/settlements/organizations/${organizationId}/razorpay-linked-account`,
           { method: 'POST', body: JSON.stringify({ linkedAccountId }) },
         ),
+      /** Organizer payment model requests (Super Admin queue). A decision moves no money. */
+      paymentModelRequests: (status?: PaymentModelRequestStatusValue) =>
+        request<AdminPaymentModelRequests>(`/admin/payment-model-requests${qs({ status })}`),
+      decidePaymentModelRequest: (id: string, decision: 'approve' | 'reject', reason: string) =>
+        request<PaymentModelRequestView>(`/admin/payment-model-requests/${id}/${decision}`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        }),
       automaticPayoutsFor: (organizationId: string) =>
         request<AdminAutomaticPayouts>(
           `/admin/settlements/organizations/${organizationId}/automatic-payouts`,
@@ -6111,6 +6136,62 @@ export interface Coupon {
   /** Whether buyers are shown this code at checkout. */
   isPublic?: boolean;
   publicLabel?: string | null;
+  /** The one event this code applies to; null = every event of the organization. */
+  eventId?: string | null;
+  event?: { id: string; title: string } | null;
+}
+export type PaymentModelKindValue = 'EARLIER_PAYOUTS' | 'DIRECT_COLLECTION';
+export type PaymentModelRequestStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+export interface PaymentModelEligibilityCheck {
+  code:
+    'ORGANIZATION_APPROVED' | 'PROVIDER_ACCOUNT_VERIFIED' | 'NO_OPEN_DISPUTE' | 'COMPLETED_EVENTS';
+  ok: boolean;
+  label: string;
+}
+export interface PaymentModelEligibility {
+  eligible: boolean;
+  provider: 'razorpay' | 'stripe' | null;
+  completedEvents: number;
+  minCompletedEvents: number;
+  checks: PaymentModelEligibilityCheck[];
+}
+export interface PaymentModelRequestView {
+  id: string;
+  kind: PaymentModelKindValue;
+  kindLabel: string;
+  status: PaymentModelRequestStatusValue;
+  /** "Approved - not switched on yet. ..." for an approved request. */
+  statusText: string;
+  reason: string;
+  requestedAt: string;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  withdrawnAt: string | null;
+}
+export interface PaymentModelCurrent {
+  code: 'STANDARD';
+  label: string;
+  description: string;
+}
+export type OrganizerPaymentModelView =
+  | { enabled: false; currentModel: PaymentModelCurrent }
+  | {
+      enabled: true;
+      currentModel: PaymentModelCurrent;
+      eligibility: PaymentModelEligibility;
+      openRequest: PaymentModelRequestView | null;
+      requests: PaymentModelRequestView[];
+    };
+export interface AdminPaymentModelRequests {
+  enabled: boolean;
+  data: Array<
+    PaymentModelRequestView & {
+      organizationId: string;
+      organizationName: string;
+      country: string | null;
+      eligibilityAtRequest: PaymentModelEligibility | null;
+    }
+  >;
 }
 export interface CreateCouponBody {
   organizationId: string;
@@ -6125,6 +6206,8 @@ export interface CreateCouponBody {
   publicLabel?: string;
   startsAt?: string;
   endsAt?: string;
+  /** One of the organization's events; omitted or null = all of them. */
+  eventId?: string | null;
 }
 export interface UpdateCouponBody {
   value?: number;
@@ -6136,6 +6219,8 @@ export interface UpdateCouponBody {
   startsAt?: string | null;
   endsAt?: string | null;
   status?: 'ACTIVE' | 'INACTIVE';
+  /** One event, or null for all of them. Omitted: unchanged. */
+  eventId?: string | null;
 }
 
 export type MovieStatusValue = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
