@@ -175,7 +175,7 @@ export function PaymentModel({ orgId }: { orgId: string }) {
                   </li>
                 ))}
               </ul>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {OPTIONS.map((o) => {
                   const already = approved.some((r) => r.kind === o.kind);
                   return (
