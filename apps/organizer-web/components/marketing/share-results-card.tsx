@@ -46,7 +46,9 @@ export function ShareResultsCard({ orgId, eventId }: { orgId: string; eventId?: 
                       <th className="py-1 pr-4 font-medium">Channel</th>
                       <th className="py-1 pr-4 text-right font-medium">Confirmed bookings</th>
                       <th className="py-1 pr-4 text-right font-medium">Tickets</th>
-                      <th className="py-1 text-right font-medium">Ticket revenue</th>
+                      <th className="py-1 text-right font-medium">
+                        Ticket revenue (before refunds)
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="text-text-secondary">
@@ -68,7 +70,8 @@ export function ShareResultsCard({ orgId, eventId }: { orgId: string; eventId?: 
           ))}
           <p className="text-brand-meta text-text-muted">
             Confirmed bookings only. Ticket revenue is the ticket price after any discount, before
-            fees and tax. A sale counts for the last tracked link the buyer used in that visit.
+            fees, tax and any refunds (a partly refunded booking counts at its full ticket value). A
+            sale counts for the last tracked link the buyer used in that visit.
           </p>
         </div>
       )}

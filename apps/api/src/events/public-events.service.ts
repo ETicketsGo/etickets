@@ -214,6 +214,10 @@ export function endedEventVisible(event: {
   );
 }
 
+const FEATURED_MAX_PAGE_SIZE = 12;
+/** Featured events are curated by hand; this only bounds the work if that ever grows. */
+const FEATURED_CANDIDATE_CAP = 100;
+
 @Injectable()
 export class PublicEventsService {
   constructor(
@@ -224,9 +228,13 @@ export class PublicEventsService {
     @Optional() private readonly config?: ConfigService,
   ) {}
 
-  async list(filters: PublicEventFilters) {
+  async list(rawFilters: PublicEventFilters) {
+    // The Featured rail is a handful of cards, never a catalogue.
+    const filters = rawFilters.featured
+      ? { ...rawFilters, pageSize: Math.min(rawFilters.pageSize, FEATURED_MAX_PAGE_SIZE) }
+      : rawFilters;
     const now = new Date();
-    const where: Prisma.EventWhereInput = {
+    let where: Prisma.EventWhereInput = {
       status: EventStatus.PUBLISHED,
       /*
         Only an approved organizer's events. A suspended organizer's events stay PUBLISHED (the
@@ -365,6 +373,43 @@ export class PublicEventsService {
     };
 
     /*
+      The Featured list only ever shows what a visitor can buy right now: a "Featured" label
+      over a sold-out, closed or not-yet-on-sale event would be a promise the next page breaks.
+      Decided BEFORE paginating, so such events take no slot and `meta.total` is honest. Judged
+      by the event page's own answer (the same stock and sale-window rules), over the handful of
+      events a Super Admin has featured. Unpublished, ended and out-of-scope events are already
+      out of `where` above.
+    */
+    if (filters.featured) {
+      const candidates = await this.prisma.event.findMany({
+        where,
+        select: { id: true, slug: true },
+        orderBy: { publishedAt: 'desc' },
+        take: FEATURED_CANDIDATE_CAP,
+      });
+      const sellable = await Promise.all(
+        candidates.map(async (c) => {
+          try {
+            const detail = await this.getBySlug(c.slug);
+            return (
+              !detail.ended &&
+              detail.sessions.some(
+                (x) =>
+                  x.status === SessionStatus.SCHEDULED &&
+                  x.ticketTypes.some((t) => t.saleState === 'ON_SALE' && t.available > 0),
+              )
+            );
+          } catch {
+            return false;
+          }
+        }),
+      );
+      where = {
+        AND: [where, { id: { in: candidates.filter((_, i) => sellable[i]).map((c) => c.id) } }],
+      };
+    }
+
+    /*
       DEMO before TEST, outside production, across the WHOLE result and not just the page.
 
       Sorting a page after the fact would leave a demo event on page 2 behind a full page of
@@ -466,43 +511,6 @@ export class PublicEventsService {
         };
       }),
     );
-
-    /*
-      The Featured list only ever shows what a visitor can buy right now: a "Featured" label
-      over a sold-out, closed or not-yet-on-sale event would be a promise the next page breaks.
-      Judged by the event page's own answer (the same stock and sale-window rules), on the
-      handful of events a Super Admin has featured. Unpublished, ended, and out-of-scope events
-      are already out of the query above.
-    */
-    if (filters.featured) {
-      const sellable = await Promise.all(
-        data.map(async (card) => {
-          try {
-            const detail = await this.getBySlug(card.slug);
-            return (
-              !detail.ended &&
-              detail.sessions.some(
-                (x) =>
-                  x.status === SessionStatus.SCHEDULED &&
-                  x.ticketTypes.some((t) => t.saleState === 'ON_SALE' && t.available > 0),
-              )
-            );
-          } catch {
-            return false;
-          }
-        }),
-      );
-      const kept = data.filter((_, i) => sellable[i]);
-      return {
-        data: kept,
-        meta: {
-          page: filters.page,
-          pageSize: filters.pageSize,
-          total: kept.length,
-          totalPages: Math.max(1, Math.ceil(kept.length / filters.pageSize)),
-        },
-      };
-    }
 
     return {
       data,

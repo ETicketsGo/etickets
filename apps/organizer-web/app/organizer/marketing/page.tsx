@@ -117,11 +117,11 @@ export default function MarketingPage() {
               href="/organizer/promotions"
             />
             <StatCard
-              label="Followers"
+              label="Followers (all)"
               value={overview.data.followers}
               icon={Megaphone}
               href="/organizer/audience"
-              hint="People who chose to follow you"
+              hint="Everyone who follows you. Email reaches only those who agreed."
             />
             <StatCard
               label="Campaigns sent, last 30 days"

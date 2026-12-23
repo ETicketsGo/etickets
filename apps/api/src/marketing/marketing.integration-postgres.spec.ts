@@ -337,6 +337,45 @@ describe('integration-real-postgres: marketing share report and featured rail', 
     },
   );
 
+  maybe(
+    'rail: an on-sale event with sales open but 0 available is excluded, takes no slot, total is honest',
+    async () => {
+      // The fixture really is "on sale, sales open, nothing left" - not closed, not unpublished.
+      const sold = await db!.ticketType.findFirst({
+        where: { eventSession: { event: { slug: slugs.SoldOut } } },
+        include: { inventory: true },
+      });
+      expect(sold!.salesEndAt).toBeNull();
+      expect(sold!.inventory!.quantitySold).toBe(sold!.inventory!.quantityTotal);
+      const detail = await events.getBySlug(slugs.SoldOut);
+      expect(detail.sessions[0].ticketTypes[0]).toMatchObject({
+        saleState: 'ON_SALE',
+        available: 0,
+      });
+      // SoldOut is newer than Main, so with a page of one it would take the only slot if kept.
+      const out = await events.list({
+        page: 1,
+        pageSize: 1,
+        city: CITY,
+        cityCountry: 'United States',
+        featured: true,
+      } as never);
+      expect(out.data.map((e: { slug: string }) => e.slug)).toEqual([slugs.Main]);
+      expect(out.meta.total).toBe(1);
+    },
+  );
+
+  maybe('rail: the page size is clamped to 12', async () => {
+    const out = await events.list({
+      page: 1,
+      pageSize: 100,
+      city: CITY,
+      cityCountry: 'United States',
+      featured: true,
+    } as never);
+    expect(out.meta.pageSize).toBe(12);
+  });
+
   maybe('rail: a visitor in another country does not see it', async () => {
     const out = await events.list({
       page: 1,
