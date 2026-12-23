@@ -235,6 +235,14 @@ const envSchema = z.object({
     BookingsService.couponsDisabled). On by default so nothing changes where it is not set.
   */
   COUPONS_ENABLED: z.enum(['true', 'false']).default('true'),
+  /*
+    Organizer payment model requests ("How you get paid" on the Payouts page, and the Super Admin
+    queue). Records a request and a decision only - no money code reads it (see
+    docs/finance/DIRECT-ORGANIZER-PAYMENTS.md). Off unless 'true'.
+  */
+  ORGANIZER_PAYMENT_MODEL_REQUESTS_ENABLED: z.enum(['true', 'false']).default('false'),
+  /** Completed events an organizer needs before asking for a different payment model. */
+  ORGANIZER_PAYMENT_MODEL_MIN_COMPLETED_EVENTS: z.coerce.number().int().min(0).max(1000).default(3),
   BOOKING_HOLD_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
   /*
     ── WHAT HAPPENS TO MONEY THAT ARRIVES AFTER ITS BOOKING ENDED ─────────────────────

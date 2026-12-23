@@ -543,6 +543,7 @@ export class BookingsService {
       subtotal,
       session.event.organizationId,
       currency,
+      session.eventId,
     );
     // Where this sale happens, for tax. The same function the quote uses, so the two cannot
     // disagree about the place of supply or the buyer's state - see `saleTaxPlace`.
@@ -1267,6 +1268,7 @@ export class BookingsService {
     const session = await this.prisma.eventSession.findUnique({
       where: { id: eventSessionId },
       select: {
+        eventId: true,
         event: { select: { organizationId: true, organization: { select: { status: true } } } },
       },
     });
@@ -1280,6 +1282,8 @@ export class BookingsService {
         status: 'ACTIVE',
         OR: [{ organizationId: session.event.organizationId }, { organizationId: null }],
         AND: [
+          // A code limited to one event is offered on that event only.
+          { OR: [{ eventId: null }, { eventId: session.eventId }] },
           { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
           { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
         ],
@@ -1572,11 +1576,16 @@ export class BookingsService {
       input.items.map((i) => byId.get(i.ticketTypeId)!),
       session.event.venue?.country,
     );
-    const { discountMinor, couponId } = await this.resolveCoupon(
+    const {
+      discountMinor,
+      couponId,
+      refusal: couponRefusal,
+    } = await this.resolveCoupon(
       input.couponCode,
       subtotal,
       session.event.organizationId,
       currency,
+      session.eventId,
     );
     /*
       The quote resolves the SAME policy the booking will, at the same instant, so the
@@ -1626,8 +1635,14 @@ export class BookingsService {
       feeScheduleVersion: fees.feeScheduleVersion ?? null,
       // Stated rather than inferred from a zero discount: "the code you typed was not
       // recognised" and "you typed no code" are different answers and the screen says which.
+      // `message` only when there is a reason worth telling the buyer (wrong event, wrong
+      // currency); an unknown code stays indistinguishable from another organizer's.
       coupon: input.couponCode
-        ? { code: input.couponCode, applied: Boolean(couponId) }
+        ? {
+            code: input.couponCode,
+            applied: Boolean(couponId),
+            ...(couponRefusal ? { message: couponRefusal } : {}),
+          }
         : { code: null, applied: false },
     };
   }
@@ -1895,6 +1910,7 @@ export class BookingsService {
       booking.subtotalMinor,
       booking.organizationId,
       booking.currency,
+      booking.eventId,
     );
     // An unrecognised code is told to the buyer rather than silently ignored: a discount box
     // that accepts anything and changes nothing is worse than one that says no.
@@ -2076,6 +2092,7 @@ export class BookingsService {
     subtotal: number,
     sellingOrganizationId: string,
     currency: string,
+    eventId: string,
   ): Promise<{ discountMinor: number; couponId: string | null; refusal?: string }> {
     if (!code) return { discountMinor: 0, couponId: null };
     if (this.couponsDisabled()) {
@@ -2095,6 +2112,21 @@ export class BookingsService {
       (!coupon.endsAt || coupon.endsAt >= now) &&
       (coupon.maxRedemptions === null || coupon.redemptions < coupon.maxRedemptions);
     if (!valid) return { discountMinor: 0, couponId: null };
+
+    /*
+      ── A CODE LIMITED TO ONE EVENT ──────────────────────────────────────────────────
+      `eventId` null is every event of the organization - every code made before the column
+      existed, unchanged. A code for one event is refused on the organizer's other events with
+      its own reason: the scope check above has already established it is this organization's
+      code, so saying so tells the buyer nothing about anybody else.
+    */
+    if (coupon.eventId && coupon.eventId !== eventId) {
+      return {
+        discountMinor: 0,
+        couponId: null,
+        refusal: 'That code is for a different event, so it cannot be used for this one.',
+      };
+    }
 
     /*
       ── A FIXED AMOUNT IS MONEY IN ONE CURRENCY ──────────────────────────────────────

@@ -335,6 +335,10 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /organizers/:organizerId/payments/razorpay/status': 'ORGANIZER_ONLY',
   'GET /organizers/:organizerId/payments/payout-setup': 'ORGANIZER_ONLY',
   'GET /organizers/:organizerId/payments/automatic-payouts': 'ORGANIZER_ONLY',
+  // "How you get paid": a request and the organizer's own view of it. Records only, moves no money.
+  'GET /organizers/:organizerId/payment-model': 'ORGANIZER_ONLY',
+  'POST /organizers/:organizerId/payment-model/requests': 'ORGANIZER_ONLY',
+  'POST /organizers/:organizerId/payment-model/requests/:id/withdraw': 'ORGANIZER_ONLY',
   // ── Money ──
   'POST /payments/:bookingId/collect-cash': 'ORGANIZER_ONLY',
   'GET /payouts': 'NONE',

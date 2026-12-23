@@ -25,7 +25,12 @@ function makeService(
     ...(overrides.coupon ?? {}),
   };
   const venue = { findMany: jest.fn().mockResolvedValue(overrides.venues ?? []) };
-  const prisma = { coupon, venue };
+  const event = {
+    findFirst: jest.fn(async ({ where }: { where: { id: string; organizationId: string } }) =>
+      where.organizationId === 'org1' && where.id.startsWith('ev-') ? { id: where.id } : null,
+    ),
+  };
+  const prisma = { coupon, venue, event };
   const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new CouponsService(prisma as never, access as never, audit as never);
@@ -178,5 +183,79 @@ describe('CouponsService — the currency of a fixed amount', () => {
   it('accepts a currency code in any case and stores it upper-cased', () => {
     expect(createCouponSchema.parse({ ...fixed, currency: ' usd ' }).currency).toBe('USD');
     expect(createCouponSchema.safeParse({ ...fixed, currency: 'rupees' }).success).toBe(false);
+  });
+
+  describe('the event a code is limited to', () => {
+    const existing = (over: Record<string, unknown> = {}) => ({
+      id: 'c1',
+      organizationId: 'org1',
+      code: 'SAVE10',
+      type: 'PERCENT',
+      value: 10,
+      currency: null,
+      redemptions: 0,
+      eventId: null,
+      ...over,
+    });
+
+    it("creates a code for one of the organization's own events", async () => {
+      const { service, coupon } = makeService();
+      await service.create(user, { ...baseInput, eventId: 'ev-1' });
+      expect(coupon.create.mock.calls[0][0].data.eventId).toBe('ev-1');
+    });
+
+    it('creates an organization-wide code when no event is chosen (as before)', async () => {
+      const { service, coupon } = makeService();
+      await service.create(user, baseInput);
+      expect(coupon.create.mock.calls[0][0].data.eventId).toBeNull();
+    });
+
+    it("refuses another organization's event", async () => {
+      const { service, coupon } = makeService();
+      await expect(service.create(user, { ...baseInput, eventId: 'other-ev' })).rejects.toThrow(
+        /one of your own events/,
+      );
+      expect(coupon.create).not.toHaveBeenCalled();
+    });
+
+    it("changes an unused code's event and audits before and after", async () => {
+      const { service, coupon, audit } = makeService({
+        coupon: { findUnique: jest.fn().mockResolvedValue(existing()) },
+      });
+      await service.update(user, 'c1', { eventId: 'ev-2' });
+      expect(coupon.update.mock.calls[0][0].data.eventId).toBe('ev-2');
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'COUPON_UPDATED',
+          metadata: expect.objectContaining({ eventId: 'ev-2', previousEventId: null }),
+        }),
+      );
+    });
+
+    it('refuses to change the event of a code that has been used', async () => {
+      const { service, coupon } = makeService({
+        coupon: {
+          findUnique: jest.fn().mockResolvedValue(existing({ redemptions: 2, eventId: 'ev-1' })),
+        },
+      });
+      await expect(service.update(user, 'c1', { eventId: 'ev-2' })).rejects.toThrow(
+        'This code has been used. Create a new code for another event.',
+      );
+      await expect(service.update(user, 'c1', { eventId: null })).rejects.toThrow(/has been used/);
+      expect(coupon.update).not.toHaveBeenCalled();
+    });
+
+    it('a used code can still be edited otherwise, and re-sending its own event is no change', async () => {
+      const { service, coupon } = makeService({
+        coupon: {
+          findUnique: jest.fn().mockResolvedValue(existing({ redemptions: 2, eventId: 'ev-1' })),
+        },
+      });
+      await service.update(user, 'c1', { eventId: 'ev-1', status: 'INACTIVE' });
+      expect(coupon.update.mock.calls[0][0].data).toMatchObject({
+        status: 'INACTIVE',
+        eventId: undefined,
+      });
+    });
   });
 });

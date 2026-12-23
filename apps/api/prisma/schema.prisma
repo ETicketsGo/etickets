@@ -1183,6 +1183,7 @@ model Organization {
   events                  Event[]
   payouts                 Payout[]
   payoutSetting           PayoutSetting?
+  paymentModelRequests    PaymentModelRequest[]
   payoutAccounts          OrganizerPayoutAccount[]
   images                  OrganizationImage[]
   refunds                 Refund[]
@@ -1871,6 +1872,8 @@ model Event {
 
   sessions         EventSession[]
   bookings         Booking[]
+  /// Discount codes the organizer limited to this event (Coupon.eventId).
+  coupons          Coupon[]
   reviews          Review[]
   /// "How was it?" emails sent about this event, one per attendee account.
   feedbackRequests EventFeedbackRequest[]
@@ -2160,12 +2163,23 @@ model Coupon {
   /// to a description generated from the discount when blank.
   publicLabel String?
 
+  /// The one event this code applies to. NULL = every event of the organization (and every
+  /// coupon made before this column existed keeps working exactly as before).
+  ///
+  /// Checked at quote, booking and re-price: a code for another event of the same organizer is
+  /// refused with a plain reason and takes nothing off. Cascade: an event can only be deleted
+  /// while it has no bookings, so no redeemed code is lost, and a code must never outlive its
+  /// event by silently becoming organization-wide.
+  eventId String?
+  event   Event?  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   bookings Booking[]
 
   @@index([isPublic, status])
+  @@index([eventId])
 }
 
 model Booking {
@@ -3069,6 +3083,57 @@ model PayoutSetting {
   updatedBy       User?    @relation(fields: [updatedByUserId], references: [id], onDelete: SetNull)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+/// What an organizer asked to change about how they are paid. See
+/// docs/finance/DIRECT-ORGANIZER-PAYMENTS.md.
+enum PaymentModelRequestKind {
+  /// The platform still collects every payment; the organizer's share moves before the event.
+  EARLIER_PAYOUTS
+  /// The organizer becomes the merchant (or settlement merchant) of their own sales.
+  DIRECT_COLLECTION
+}
+
+enum PaymentModelRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// An organizer's request for a different payment model, and the Super Admin's decision on it.
+///
+/// ── A RECORD OF A DECISION, NOT A SWITCH ────────────────────────────────────────────
+/// Nothing that takes, holds, settles or pays out money reads this table: no booking, payment,
+/// settlement, payout or fee code. An APPROVED row means "approved - not switched on yet"; the
+/// standard model (platform collects, pays after the event) stays in force until a separate,
+/// tested change switches a model on with the payment provider. A spec asserts this.
+model PaymentModelRequest {
+  id             String                    @id @default(cuid())
+  organizationId String
+  organization   Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  kind           PaymentModelRequestKind
+  status         PaymentModelRequestStatus @default(PENDING)
+  /// The organizer's reason, as typed.
+  reason         String
+  /// Eligibility as the server found it when the request was made (codes and counts only).
+  eligibility    Json?
+  /// Set to the organization id while the request is PENDING and cleared on any decision, so the
+  /// unique index allows one open request per organization even under two clicks at once.
+  openKey        String?                   @unique
+  requestedById  String
+  requestedAt    DateTime                  @default(now())
+  decidedById    String?
+  decidedAt      DateTime?
+  /// The Super Admin's reason, mandatory for both approve and reject.
+  decisionReason String?
+  withdrawnById  String?
+  withdrawnAt    DateTime?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([status, createdAt])
 }
 
 // ─────────── Offline gate check-in (ADR-035) — DISABLED by default ───────────

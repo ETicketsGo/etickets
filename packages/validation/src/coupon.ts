@@ -42,6 +42,11 @@ export const createCouponSchema = z
     isPublic: z.boolean().optional(),
     /** Shown beside the code in the offers list, e.g. "10% off your first booking". */
     publicLabel: z.string().trim().max(80).optional(),
+    /**
+     * Limit the code to one of the organization's events. Omitted or null: every event of the
+     * organization ("All my events"), which is what every code made before this could be.
+     */
+    eventId: z.string().min(1).nullable().optional(),
   })
   .refine((c) => c.type !== 'PERCENT' || c.value <= 100, {
     message: 'A percentage discount must be between 1 and 100.',
@@ -65,6 +70,8 @@ export const updateCouponSchema = z
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
     isPublic: z.boolean().optional(),
     publicLabel: z.string().trim().max(80).nullable().optional(),
+    /** One event of the organization, or null for all of them. Omitted: unchanged. */
+    eventId: z.string().min(1).nullable().optional(),
   })
   .refine((c) => !c.startsAt || !c.endsAt || c.endsAt >= c.startsAt, {
     message: 'End must be on or after start.',
