@@ -143,7 +143,9 @@ test.describe('a concert with assigned seats', () => {
     expect(session.ticketTypes).toHaveLength(1);
     expect(session.ticketTypes[0].name).toBe('Stalls');
     expect(session.ticketTypes[0].priceMinor).toBe(30_000);
-    expect(session.ticketTypes[0].available).toBe(12);
+    // Twelve seats are drawn, but the public count never goes above one order (maxPerOrder), so
+    // the exact stock is not published; "Only N left" says it only when the organizer asks.
+    expect(session.ticketTypes[0].available).toBe(Math.min(12, session.ticketTypes[0].maxPerOrder));
   });
 
   test('2: the seat map is readable by a customer', async ({ request }) => {
