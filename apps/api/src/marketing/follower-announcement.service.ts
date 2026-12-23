@@ -506,15 +506,28 @@ export class FollowerAnnouncementService {
           data: { updatedAt: now },
         });
         if (!claim.count) continue;
-        if (!this.enabled()) {
-          // Switched off since: send no more, record what did go out.
+        const facts = await this.eventFacts(a.organizationId, a.eventId, now);
+        const block = !this.enabled() ? 'SWITCHED_OFF' : await this.eventBlock(facts, now);
+        if (block) {
+          // Switched off, or the event stopped selling since: send no more, record what went out.
           await this.prisma.organizerAnnouncement.update({
             where: { id: a.id },
             data: { queuedCount: await this.pushRows(a.id) },
           });
           continue;
         }
-        const facts = await this.eventFacts(a.organizationId, a.eventId, now);
+        // eventBlock guarantees a time zone. Night at the venue: the rest waits for 09:00. Back
+        // to SCHEDULED, so the normal dispatch picks it up then; the dedupe key keeps the pushes
+        // already written from being written twice.
+        const sendAt = announcementSendAt(now, facts.timeZone as string);
+        if (sendAt.getTime() > now.getTime()) {
+          await this.prisma.organizerAnnouncement.update({
+            where: { id: a.id },
+            data: { status: 'SCHEDULED', sendAt },
+          });
+          summary.rescheduled += 1;
+          continue;
+        }
         summary.pushes += await this.fanOut(a, facts);
         summary.resumed += 1;
       } catch (err) {

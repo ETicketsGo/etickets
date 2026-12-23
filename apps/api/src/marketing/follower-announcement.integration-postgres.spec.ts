@@ -620,4 +620,69 @@ describe('integration-real-postgres: follower push announcements', () => {
     expect(again).toMatchObject({ status: 'SCHEDULED', skipReason: null });
     expect(await db!.organizerAnnouncement.count({ where: { organizationId: R } })).toBe(1);
   });
+
+  describe('a stalled send is re-checked before it is finished', () => {
+    const rowsFor = (announcementId: string) =>
+      db!.notification.findMany({
+        where: {
+          type: 'ORGANIZER_ANNOUNCEMENT',
+          payload: { path: ['announcementId'], equals: announcementId },
+        },
+        select: { id: true, userId: true },
+      });
+    /** Confirm, send to both R followers at `at`, then lose one push and stall the row. */
+    const sendThenStall = async (at: Date) => {
+      await db!.organizerAnnouncement.deleteMany({ where: { organizationId: ids.R } });
+      const svc = build();
+      const a = await svc.confirm(user('owner'), ids.R, ids.ER, noonIst);
+      expect(await svc.dispatchDue(at)).toMatchObject({ queued: 1, pushes: 2 });
+      await db!.notification.delete({ where: { id: (await rowsFor(a.id))[0].id } });
+      await db!.organizerAnnouncement.update({
+        where: { id: a.id },
+        data: { queuedCount: null, updatedAt: new Date(at.getTime() - 1000) },
+      });
+      return a.id;
+    };
+
+    maybe('claimed at 20:58, re-run at 21:08: nothing more until 09:00', async () => {
+      const claimedAt = new Date(noonIst.getTime() + (8 * 60 + 58) * 60_000); // 20:58 IST
+      const rerunAt = new Date(claimedAt.getTime() + 10 * 60_000); // 21:08 IST
+      const id = await sendThenStall(claimedAt);
+      const svc = build();
+      expect(await svc.dispatchDue(rerunAt)).toMatchObject({ rescheduled: 1, pushes: 0 });
+      expect((await rowsFor(id)).length).toBe(1);
+      const row = await db!.organizerAnnouncement.findUnique({ where: { id } });
+      expect(row).toMatchObject({ status: 'SCHEDULED' });
+      expect(row!.sendAt.toISOString()).toBe(nextNineIst.toISOString());
+      // Still night just before 09:00.
+      await svc.dispatchDue(new Date(nextNineIst.getTime() - 60_000));
+      expect((await rowsFor(id)).length).toBe(1);
+      // At 09:00 the missing push goes, once.
+      expect(await svc.dispatchDue(nextNineIst)).toMatchObject({ queued: 1, pushes: 1 });
+      const rows = await rowsFor(id);
+      expect(new Set(rows.map((r: { userId: string }) => r.userId)).size).toBe(2);
+      expect(rows.length).toBe(2);
+      expect(await db!.organizerAnnouncement.findUnique({ where: { id } })).toMatchObject({
+        status: 'QUEUED',
+        queuedCount: 2,
+      });
+    });
+
+    maybe('event cancelled before the re-run: nothing more is sent', async () => {
+      const id = await sendThenStall(noonIst);
+      await db!.event.update({ where: { id: ids.ER }, data: { status: 'CANCELLED' } });
+      try {
+        // Re-run 15 minutes later, past the 10-minute stall window.
+        const rerunAt = new Date(noonIst.getTime() + 15 * 60_000);
+        expect(await build().dispatchDue(rerunAt)).toMatchObject({ resumed: 0, pushes: 0 });
+        expect((await rowsFor(id)).length).toBe(1);
+        expect(await db!.organizerAnnouncement.findUnique({ where: { id } })).toMatchObject({
+          status: 'QUEUED',
+          queuedCount: 1,
+        });
+      } finally {
+        await db!.event.update({ where: { id: ids.ER }, data: { status: 'PUBLISHED' } });
+      }
+    });
+  });
 });

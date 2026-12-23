@@ -325,6 +325,26 @@ describe('integration-real-postgres: organizer follows and communication consent
     },
   );
 
+  maybe(
+    "another person's app switch never reads as mine, and my unfollow writes no stop",
+    async () => {
+      const uma = await makeUser('uma');
+      const vik = await makeUser('vik');
+      await follows.follow(uma, orgB, 'ORGANIZER_PAGE');
+      await follows.follow(vik, orgB, 'ORGANIZER_PAGE');
+      await follows.setPreferences(uma, orgB, { appUpdates: true }, ctx);
+      expect((await follows.preferences(uma, orgB)).appUpdates).toBe(true);
+      expect((await follows.preferences(vik, orgB)).appUpdates).toBe(false);
+
+      await follows.unfollow(vik, orgB, ctx);
+      expect(
+        await db!.communicationConsent.count({ where: { userId: vik.id, channel: 'push' } }),
+      ).toBe(0);
+      // Uma's grant stands, untouched by Vik leaving.
+      expect((await follows.preferences(uma, orgB)).appUpdates).toBe(true);
+    },
+  );
+
   maybe('org A cannot read org B audience, and counts never cross tenants', async () => {
     // Make the two totals differ, so a count read from the wrong tenant cannot pass.
     await follows.follow(await makeUser('extra-a1'), orgA, 'ORGANIZER_PAGE');
