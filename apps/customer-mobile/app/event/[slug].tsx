@@ -513,7 +513,21 @@ export default function EventDetailScreen() {
                         <View key={tt.id}>
                           {i > 0 ? <Separator /> : null}
                           <View className="flex-row items-center justify-between py-2">
-                            <Text variant="card">{tt.name}</Text>
+                            {/* The organizer's availability badge, as the website shows it on
+                                seat categories ("Only 4 left" / "Filling fast"). */}
+                            <View className="flex-1 gap-1">
+                              <Text variant="card">{tt.name}</Text>
+                              {availabilityBadgeText(tt.availabilityBadge) ? (
+                                <Text
+                                  variant="eyebrow"
+                                  tone={
+                                    tt.availabilityBadge?.kind === 'FEW_LEFT' ? 'danger' : 'gold'
+                                  }
+                                >
+                                  {availabilityBadgeText(tt.availabilityBadge)}
+                                </Text>
+                              ) : null}
+                            </View>
                             {allIn ? (
                               <TicketPriceText ticketType={tt} mode={priceMode} />
                             ) : (
