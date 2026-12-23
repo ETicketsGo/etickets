@@ -170,6 +170,7 @@ struct SessionCard: View {
                 Text(when.day).font(ETGFont.headline)
                 Text(when.time).font(ETGFont.headline.monospacedDigit()).foregroundStyle(ETGColor.muted)
                 Spacer()
+                if let badge = session.availabilityBadge?.text { Pill(text: badge) }
                 if session.seatBased == true { Pill(text: "Reserved seating") }
             }
             .foregroundStyle(ETGColor.ink)

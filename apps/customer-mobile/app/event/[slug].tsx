@@ -47,6 +47,10 @@ import {
 import { useQuote } from '@/features/checkout/api';
 import { SaveEventButton } from '@/features/saved/save-button';
 import { startedNoRefundText, onNowText } from '@/features/events/sales-window';
+import {
+  availabilityBadgeText,
+  type AvailabilityBadge,
+} from '@/features/events/availability-badge';
 import { QuantityStepper } from '@/features/events/quantity-stepper';
 import { EventPicture } from '@/features/events/event-picture';
 import { ContentLabelPill } from '@/features/events/content-label';
@@ -485,6 +489,7 @@ export default function EventDetailScreen() {
                         <DateTile
                           key={s.id}
                           startsAt={s.startsAt}
+                          badge={s.availabilityBadge}
                           timeZone={tz}
                           selected={session?.id === s.id}
                           onPress={() => {
@@ -832,26 +837,33 @@ function FactsGrid({ event, session }: { event: EventDetail; session: EventSessi
 /** A date tile, as on the storefront's film page: "FRI / 13 Nov / 8:00 pm", ink when selected. */
 function DateTile({
   startsAt,
+  badge,
   timeZone,
   selected,
   onPress,
 }: {
   startsAt: string;
+  badge?: AvailabilityBadge | null;
   timeZone?: string;
   selected: boolean;
   onPress: () => void;
 }) {
   const { weekday, day, month } = dateParts(startsAt, timeZone);
+  const badgeText = availabilityBadgeText(badge);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${formatEventWhen(startsAt, timeZone)}`}
+      accessibilityLabel={
+        badgeText
+          ? `${formatEventWhen(startsAt, timeZone)}, ${badgeText}`
+          : `${formatEventWhen(startsAt, timeZone)}`
+      }
       onPress={() => {
         haptics.select();
         onPress();
       }}
-      style={{ width: 84, minHeight: 84 }}
+      style={{ width: 84, minHeight: 84, paddingVertical: badge ? 6 : 0 }}
       className={`items-center justify-center gap-0.5 rounded-control border ${
         selected ? 'border-ink bg-ink' : 'border-border-strong bg-background-surface'
       }`}
@@ -865,6 +877,15 @@ function DateTile({
       <Text variant="meta" tone={selected ? 'onAccent' : 'secondary'}>
         {formatShortTime(startsAt, timeZone)}
       </Text>
+      {badgeText ? (
+        <Text
+          variant="eyebrow"
+          tone={selected ? 'onAccent' : 'danger'}
+          className="px-1 text-center"
+        >
+          {badgeText}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -895,7 +916,7 @@ function TicketTypeRow({
       : t('storefront.event.salesClosed')
     : soldOut
       ? t('common.state.soldOut')
-      : t('storefront.event.left', { count: ticketType.available });
+      : availabilityBadgeText(ticketType.availabilityBadge);
 
   return (
     <View className="flex-row items-center gap-3 py-4">
@@ -909,7 +930,13 @@ function TicketTypeRow({
         </View>
         <Text
           variant="eyebrow"
-          tone={!onSale || soldOut ? 'muted' : ticketType.available <= 10 ? 'danger' : 'gold'}
+          tone={
+            !onSale || soldOut
+              ? 'muted'
+              : ticketType.availabilityBadge?.kind === 'FEW_LEFT'
+                ? 'danger'
+                : 'gold'
+          }
         >
           {note}
         </Text>

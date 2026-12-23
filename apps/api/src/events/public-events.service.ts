@@ -7,6 +7,9 @@ import {
   SessionStatus,
   marketFor,
   venueZone,
+  availabilityBadge as availabilityBadgeFor,
+  isSessionOnSale,
+  strongestAvailabilityBadge,
 } from '@eticketsgo/shared-types';
 import { AttendanceMode, Prisma } from '@prisma/client';
 import type { FeeMode } from '@eticketsgo/shared-types';
@@ -23,10 +26,13 @@ import { countryAliases } from '../common/country';
 import { contentLabelFor, contentLabelPolicy } from '../common/content-label';
 import { PUBLIC_ORGANIZER, isPublicOrganizer } from '../organizations/public-organizer';
 import { SHOW_ZONE_SCREEN_SELECT, showTimezone } from '../spaces/space-owner';
-import { availableSeatsByTicketType, canQueryRaw } from '../inventory/seated-availability';
+import {
+  availableSeatsByTicketType,
+  canQueryRaw,
+  seatedStockByTicketType,
+} from '../inventory/seated-availability';
 import {
   hasSessionStarted,
-  isSessionOnSale,
   salesCloseAt,
   sellsDuringEvent,
   sessionRunningOnSaleWhere,
@@ -687,6 +693,17 @@ export class PublicEventsService {
           sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
         )
       : new Map<string, number>();
+    const seatedStock = canQueryRaw(this.prisma)
+      ? await seatedStockByTicketType(
+          this.prisma,
+          sessions.filter((x) => x.screenId).flatMap((x) => x.ticketTypes.map((t) => t.id)),
+        )
+      : new Map<string, { capacity: number; sold: number }>();
+    const badgeSettings = {
+      availabilityDisplay: event.availabilityDisplay,
+      fewLeftThreshold: event.fewLeftThreshold,
+      fillingFastPercent: event.fillingFastPercent,
+    };
 
     /*
       ── THE ALL-IN PRICE OF EACH TICKET (issue #785) ──────────────────────────────────
@@ -729,6 +746,82 @@ export class PublicEventsService {
           ),
       ),
     );
+
+    const ticketViewOf = (s: (typeof sessions)[number]) => {
+      const sessionSelling =
+        s.status === SessionStatus.SCHEDULED && isSessionOnSale(s, event, sessionsNow);
+      const ticketTypes = s.ticketTypes.map((t) => {
+        const freeSeats = seatsFree.get(t.id);
+        const zone = t.seatZoneId
+          ? s.showZones.find((candidate) => candidate.zoneId === t.seatZoneId)
+          : null;
+        // Zone capacity is authoritative in ShowZone. TicketInventory remains a reporting
+        // mirror and must never decide whether another GA ticket can be sold.
+        const seated = seatedStock.get(t.id);
+        const stock = zone
+          ? {
+              available: Math.max(zone.capacity - zone.sold - zone.held, 0),
+              capacity: zone.capacity,
+              sold: zone.sold,
+            }
+          : freeSeats !== undefined
+            ? // Reserved seating: counted from the seats, so house, closed and hidden seats
+              // are never advertised (`availableSeatsByTicketType`).
+              { available: freeSeats, capacity: seated?.capacity ?? 0, sold: seated?.sold ?? 0 }
+            : t.inventory
+              ? {
+                  available: availableUnits(
+                    t.inventory.quantityTotal,
+                    t.inventory.quantitySold,
+                    t.inventory.quantityHeld,
+                  ),
+                  capacity: t.inventory.quantityTotal,
+                  sold: t.inventory.quantitySold,
+                }
+              : { available: 0, capacity: 0, sold: 0 };
+        const window = ticketSaleWindow(t.salesStartAt, t.salesEndAt);
+        // Confirmed sales only: `sold` leaves holds out, so abandoned carts cannot inflate it.
+        const availabilityBadge = availabilityBadgeFor(
+          {
+            available: stock.available,
+            capacity: stock.capacity,
+            sold: stock.sold,
+            onSale: window.saleState === 'ON_SALE',
+            sessionSelling,
+          },
+          badgeSettings,
+        );
+        return {
+          id: t.id,
+          name: t.name,
+          priceMinor: t.priceMinor,
+          /** One ticket with every mandatory fee in it; null where prices are itemised. */
+          allInPriceMinor: allInByType.get(t.id) ?? null,
+          currency: t.currency,
+          maxPerOrder: t.maxPerOrder,
+          inventoryKind: t.seatZoneId ? ('ZONE' as const) : ('SEAT' as const),
+          /*
+              Whether this ticket type can be bought right now. The booking path refuses a type
+              outside its sales window ("is not currently on sale"), but this payload said
+              nothing about the window, so the page offered a closed tier with "10 left" and let
+              the buyer pick it, fill in their details and find out at the last step.
+            */
+          ...window,
+          /*
+              What a buyer can take right now. Capped at the most one order may hold: the page
+              needs "more than zero" and "how many can I pick", never the exact stock, and an
+              exact count is shown only when the organizer chose "Only N left" (the badge).
+            */
+          available: Math.min(stock.available, t.maxPerOrder),
+          availabilityBadge,
+        };
+      });
+      return {
+        ticketTypes,
+        badge: strongestAvailabilityBadge(ticketTypes.map((t) => t.availabilityBadge)),
+      };
+    };
+    const ticketViews = new Map(sessions.map((s) => [s.id, ticketViewOf(s)] as const));
 
     return {
       id: event.id,
@@ -823,44 +916,9 @@ export class PublicEventsService {
           one in a seated theatre and one in a standing room.
         */
         seatBased: Boolean(s.screenId),
-        ticketTypes: s.ticketTypes.map((t) => {
-          const freeSeats = seatsFree.get(t.id);
-          const zone = t.seatZoneId
-            ? s.showZones.find((candidate) => candidate.zoneId === t.seatZoneId)
-            : null;
-          return {
-            id: t.id,
-            name: t.name,
-            priceMinor: t.priceMinor,
-            /** One ticket with every mandatory fee in it; null where prices are itemised. */
-            allInPriceMinor: allInByType.get(t.id) ?? null,
-            currency: t.currency,
-            maxPerOrder: t.maxPerOrder,
-            inventoryKind: t.seatZoneId ? ('ZONE' as const) : ('SEAT' as const),
-            /*
-              Whether this ticket type can be bought right now. The booking path refuses a type
-              outside its sales window ("is not currently on sale"), but this payload said
-              nothing about the window, so the page offered a closed tier with "10 left" and let
-              the buyer pick it, fill in their details and find out at the last step.
-            */
-            ...ticketSaleWindow(t.salesStartAt, t.salesEndAt),
-            // Zone capacity is authoritative in ShowZone. TicketInventory remains a reporting
-            // mirror and must never decide whether another GA ticket can be sold.
-            available: zone
-              ? Math.max(zone.capacity - zone.sold - zone.held, 0)
-              : freeSeats !== undefined
-                ? // Reserved seating: counted from the seats, so house, closed and hidden
-                  // seats are never advertised (`availableSeatsByTicketType`).
-                  freeSeats
-                : t.inventory
-                  ? availableUnits(
-                      t.inventory.quantityTotal,
-                      t.inventory.quantitySold,
-                      t.inventory.quantityHeld,
-                    )
-                  : 0,
-          };
-        }),
+        /** The most urgent badge among this date's tickets; null shows nothing. */
+        availabilityBadge: ticketViews.get(s.id)!.badge,
+        ticketTypes: ticketViews.get(s.id)!.ticketTypes,
       })),
     };
   }

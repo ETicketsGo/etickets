@@ -976,4 +976,90 @@ describe('PublicEventsService and an event that sells while it runs', () => {
     const event = await service.getBySlug('e1');
     expect(event.sessions.map((s) => s.id)).toEqual(['later']);
   });
+
+  describe('availability badges', () => {
+    const zoneTicket = (id: string, extra = {}) => ({
+      id,
+      name: id,
+      priceMinor: 1000,
+      currency: 'USD',
+      maxPerOrder: 6,
+      seatZoneId: 'z-' + id,
+      salesStartAt: null,
+      salesEndAt: null,
+      inventory: null,
+      ...extra,
+    });
+    const withZone = (
+      t: ReturnType<typeof zoneTicket>,
+      capacity: number,
+      sold: number,
+      held: number,
+    ) => ({
+      ...session('s1', 24),
+      ticketTypes: [t],
+      showZones: [{ zoneId: t.seatZoneId, capacity, sold, held }],
+    });
+    const load = async (event: Record<string, unknown>, sess: unknown) =>
+      (await detailService(event, [sess]).getBySlug('e1')).sessions[0];
+
+    it('caps the public count at one order and shows the exact count only as a badge', async () => {
+      const t = zoneTicket('ga');
+      const sess = await load(
+        { availabilityDisplay: 'COUNT', fewLeftThreshold: 10 },
+        withZone(t, 200, 190, 0),
+      );
+      expect(sess.ticketTypes[0].available).toBe(6);
+      expect(sess.ticketTypes[0].availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 10 });
+      expect(sess.availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 10 });
+    });
+
+    it('hides the badge when the organizer chose none', async () => {
+      const t = zoneTicket('ga');
+      const sess = await load({ availabilityDisplay: 'NONE' }, withZone(t, 200, 198, 0));
+      expect(sess.ticketTypes[0].availabilityBadge).toBeNull();
+      expect(sess.ticketTypes[0].available).toBe(2);
+    });
+
+    it('says filling fast from confirmed sales, not from holds', async () => {
+      const t = zoneTicket('ga');
+      const held = await load({ availabilityDisplay: 'FILLING_FAST' }, withZone(t, 100, 5, 80));
+      expect(held.ticketTypes[0].availabilityBadge).toBeNull();
+      const sold = await load({ availabilityDisplay: 'FILLING_FAST' }, withZone(t, 100, 75, 0));
+      expect(sold.ticketTypes[0].availabilityBadge).toEqual({ kind: 'FILLING_FAST' });
+    });
+
+    it('shows nothing for a ticket whose sale has closed, a cancelled date, or sold out', async () => {
+      const closed = zoneTicket('c', { salesEndAt: new Date(Date.now() - HOUR) });
+      expect(
+        (await load({}, withZone(closed, 100, 95, 0))).ticketTypes[0].availabilityBadge,
+      ).toBeNull();
+      const open = zoneTicket('o');
+      const cancelled = { ...withZone(open, 100, 95, 0), status: 'CANCELLED' };
+      expect((await load({}, cancelled)).ticketTypes[0].availabilityBadge).toBeNull();
+      expect(
+        (await load({}, withZone(open, 100, 100, 0))).ticketTypes[0].availabilityBadge,
+      ).toBeNull();
+    });
+
+    it('takes a date badge from the most urgent ticket and uses inventory totals for general tickets', async () => {
+      const a = {
+        ...zoneTicket('a'),
+        seatZoneId: null,
+        inventory: { quantityTotal: 50, quantitySold: 38, quantityHeld: 0 },
+      };
+      const b = {
+        ...zoneTicket('b'),
+        seatZoneId: null,
+        inventory: { quantityTotal: 50, quantitySold: 47, quantityHeld: 0 },
+      };
+      const sess = await load(
+        { availabilityDisplay: 'BOTH' },
+        { ...session('s1', 24), ticketTypes: [a, b] },
+      );
+      expect(sess.ticketTypes[0].availabilityBadge).toEqual({ kind: 'FILLING_FAST' });
+      expect(sess.ticketTypes[1].availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 3 });
+      expect(sess.availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 3 });
+    });
+  });
 });

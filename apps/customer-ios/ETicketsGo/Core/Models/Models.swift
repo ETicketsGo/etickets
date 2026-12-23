@@ -103,6 +103,22 @@ struct Page<Item: Codable & Hashable & Sendable>: Codable, Hashable, Sendable {
     let meta: PageMeta
 }
 
+/// "Only N left" or "Filling fast", decided by the API from the organizer's setting. The app only
+/// draws it: `available` is capped at one order and is not stock. kind is FEW_LEFT or FILLING_FAST.
+struct AvailabilityBadge: Codable, Hashable, Sendable {
+    let kind: String
+    var count: Int? = nil
+
+    /// The words for the badge, or nil for a kind this build does not know.
+    var text: String? {
+        switch kind {
+        case "FEW_LEFT": return count.map { "Only \($0) left" }
+        case "FILLING_FAST": return "Filling fast"
+        default: return nil
+        }
+    }
+}
+
 struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     let id: String
     let name: String
@@ -112,6 +128,8 @@ struct TicketTypeOption: Codable, Hashable, Identifiable, Sendable {
     let currency: String
     let maxPerOrder: Int
     let available: Int
+    /// Optional: an older API does not send it, and then nothing is said about stock.
+    var availabilityBadge: AvailabilityBadge? = nil
 }
 
 struct EventSession: Codable, Hashable, Identifiable, Sendable {
@@ -121,6 +139,8 @@ struct EventSession: Codable, Hashable, Identifiable, Sendable {
     let status: String
     let seatBased: Bool?
     let ticketTypes: [TicketTypeOption]
+    /// The most urgent badge among this date's tickets. Optional, as above.
+    var availabilityBadge: AvailabilityBadge? = nil
     /// The zone this session is shown in: the cinema's for a screening, else the venue's.
     let timeZone: String?
 }

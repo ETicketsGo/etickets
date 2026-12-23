@@ -1701,6 +1701,13 @@ enum AttendanceMode {
   HYBRID
 }
 
+enum EventAvailabilityDisplay {
+  NONE
+  FILLING_FAST
+  COUNT
+  BOTH
+}
+
 model Event {
   id             String         @id @default(cuid())
   organizationId String
@@ -1794,6 +1801,13 @@ model Event {
   /// With `sellDuringEvent` on, sales stop this many minutes before the session ENDS.
   /// 0 sells until the end. Never earlier than the start.
   sellDuringEventStopMinutes Int       @default(0)
+  /// What the public page says about how many tickets are left: NONE, FILLING_FAST, COUNT
+  /// ("Only N left") or BOTH. The rule is `availabilityBadge` in shared-types.
+  availabilityDisplay        EventAvailabilityDisplay @default(COUNT)
+  /// "Only N left" shows when this many or fewer tickets can still be bought (1-100).
+  fewLeftThreshold           Int       @default(10)
+  /// "Filling fast" shows once this percent of the sellable tickets are sold (50-95).
+  fillingFastPercent         Int       @default(70)
   publishedAt                DateTime?
   reviewedByUserId           String?
   reviewNote                 String?

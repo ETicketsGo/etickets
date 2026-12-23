@@ -91,6 +91,7 @@ import {
   BRAND_EYEBROW,
   BRAND_LINK,
   QuantityStepper,
+  AvailabilityBadgePill,
   TicketAvailability,
   useVenueWhen,
 } from '@/components/booking-brand';
@@ -767,10 +768,10 @@ export function EventDetailPage() {
           <>
             <TicketAvailability
               available={t.available}
+              badge={t.availabilityBadge}
               saleState={t.saleState}
               salesStartAt={t.salesStartAt}
               zone={zone}
-              tone="caps"
             />
             {allInBreakdown(t)}
           </>
@@ -1530,12 +1531,18 @@ export function EventDetailPage() {
                                     })}
                                   </span>
                                 </span>
-                                <span
-                                  className={`shrink-0 text-brand-meta ${
-                                    soldOut || blocked ? 'text-brand-ink-3' : 'text-brand-ink-2'
-                                  }`}
-                                >
-                                  {active ? sf('event.sessionSelected') : status}
+                                <span className="flex shrink-0 flex-col items-end gap-1">
+                                  <span
+                                    className={`text-brand-meta ${
+                                      soldOut || blocked ? 'text-brand-ink-3' : 'text-brand-ink-2'
+                                    }`}
+                                  >
+                                    {active ? sf('event.sessionSelected') : status}
+                                  </span>
+                                  {/* The date's most urgent badge, never on a closed or sold-out one. */}
+                                  {soldOut || blocked ? null : (
+                                    <AvailabilityBadgePill badge={s.availabilityBadge} />
+                                  )}
                                 </span>
                               </label>
                             </li>
@@ -1635,10 +1642,10 @@ export function EventDetailPage() {
                                   <>
                                     <TicketAvailability
                                       available={t.available}
+                                      badge={t.availabilityBadge}
                                       saleState={t.saleState}
                                       salesStartAt={t.salesStartAt}
                                       zone={zone}
-                                      tone="caps"
                                     />
                                     {allInBreakdown(t)}
                                   </>

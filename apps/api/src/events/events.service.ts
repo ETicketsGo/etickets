@@ -31,6 +31,7 @@ import {
 import type {
   CreateEventInput,
   EventSalesWindowInput,
+  EventAvailabilityInput,
   CreateSessionInput,
   CreateTicketTypeInput,
   UpdateTicketTypeInput,
@@ -491,6 +492,13 @@ export class EventsService {
       ...(input.sellDuringEvent !== undefined ? { sellDuringEvent: input.sellDuringEvent } : {}),
       ...(input.sellDuringEventStopMinutes !== undefined
         ? { sellDuringEventStopMinutes: input.sellDuringEventStopMinutes }
+        : {}),
+      ...(input.availabilityDisplay !== undefined
+        ? { availabilityDisplay: input.availabilityDisplay }
+        : {}),
+      ...(input.fewLeftThreshold !== undefined ? { fewLeftThreshold: input.fewLeftThreshold } : {}),
+      ...(input.fillingFastPercent !== undefined
+        ? { fillingFastPercent: input.fillingFastPercent }
         : {}),
       feeMode: input.feeMode,
       isFree: input.isFree,
@@ -1010,6 +1018,54 @@ export class EventsService {
       id: updated.id,
       sellDuringEvent: updated.sellDuringEvent,
       sellDuringEventStopMinutes: updated.sellDuringEventStopMinutes,
+    };
+  }
+
+  /**
+   * Which scarcity badge the event page shows, and when. Its own call (like the sales window)
+   * so it can change on a live event; it is a presentation setting, not a reviewed detail, and
+   * it never changes what can be bought. Same roles as any event edit (`loadOwnedEvent`).
+   */
+  async setAvailabilityDisplay(user: RequestUser, id: string, input: EventAvailabilityInput) {
+    const event = await this.loadOwnedEvent(user, id);
+    const updated = await this.prisma.event.update({
+      where: { id },
+      data: {
+        availabilityDisplay: input.availabilityDisplay,
+        fewLeftThreshold: input.fewLeftThreshold,
+        fillingFastPercent: input.fillingFastPercent,
+      },
+    });
+    if (
+      updated.availabilityDisplay !== event.availabilityDisplay ||
+      updated.fewLeftThreshold !== event.fewLeftThreshold ||
+      updated.fillingFastPercent !== event.fillingFastPercent
+    ) {
+      await this.audit.record({
+        actorUserId: user.id,
+        organizationId: event.organizationId,
+        action: 'EVENT_AVAILABILITY_DISPLAY_CHANGED',
+        entityType: 'Event',
+        entityId: id,
+        metadata: {
+          before: {
+            availabilityDisplay: event.availabilityDisplay,
+            fewLeftThreshold: event.fewLeftThreshold,
+            fillingFastPercent: event.fillingFastPercent,
+          },
+          after: {
+            availabilityDisplay: updated.availabilityDisplay,
+            fewLeftThreshold: updated.fewLeftThreshold,
+            fillingFastPercent: updated.fillingFastPercent,
+          },
+        },
+      });
+    }
+    return {
+      id: updated.id,
+      availabilityDisplay: updated.availabilityDisplay,
+      fewLeftThreshold: updated.fewLeftThreshold,
+      fillingFastPercent: updated.fillingFastPercent,
     };
   }
 
