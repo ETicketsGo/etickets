@@ -179,23 +179,26 @@ export class PaymentModelRequestsService {
     this.assertEnabled();
     await this.access.assertMember(user, organizationId, REQUEST_ROLES);
     const now = new Date();
-    const res = await this.prisma.paymentModelRequest.updateMany({
-      where: { id, organizationId, status: { in: ['PENDING', 'APPROVED'] } },
-      data: { status: 'WITHDRAWN', openKey: null, withdrawnById: user.id, withdrawnAt: now },
-    });
-    if (res.count === 0) {
-      throw new AppException(
-        ErrorCodes.NOT_FOUND,
-        'There is no open request to withdraw.',
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    await this.audit.record({
-      actorUserId: user.id,
-      organizationId,
-      action: 'PAYMENT_MODEL_REQUEST_WITHDRAWN',
-      entityType: 'PaymentModelRequest',
-      entityId: id,
+    // The status change and its audit row commit together or not at all.
+    await this.prisma.$transaction(async (tx) => {
+      const res = await tx.paymentModelRequest.updateMany({
+        where: { id, organizationId, status: { in: ['PENDING', 'APPROVED'] } },
+        data: { status: 'WITHDRAWN', openKey: null, withdrawnById: user.id, withdrawnAt: now },
+      });
+      if (res.count === 0) {
+        throw new AppException(
+          ErrorCodes.NOT_FOUND,
+          'There is no open request to withdraw.',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      await this.audit.recordInTransaction(tx, {
+        actorUserId: user.id,
+        organizationId,
+        action: 'PAYMENT_MODEL_REQUEST_WITHDRAWN',
+        entityType: 'PaymentModelRequest',
+        entityId: id,
+      });
     });
     const row = await this.prisma.paymentModelRequest.findUniqueOrThrow({
       where: { id },
@@ -260,31 +263,34 @@ export class PaymentModelRequestsService {
       throw new AppException(ErrorCodes.NOT_FOUND, 'Request not found.', HttpStatus.NOT_FOUND);
     }
     // Conditional on PENDING, so two clicks (or a withdrawal at the same moment) decide once.
-    const res = await this.prisma.paymentModelRequest.updateMany({
-      where: { id, status: 'PENDING' },
-      data: {
-        status: decision,
-        openKey: null,
-        decidedById: admin.id,
-        decidedAt: new Date(),
-        decisionReason: trimmed,
-      },
-    });
-    if (res.count === 0) {
-      throw new AppException(
-        ErrorCodes.CONFLICT,
-        'This request has already been decided or withdrawn.',
-        HttpStatus.CONFLICT,
-      );
-    }
-    await this.audit.record({
-      actorUserId: admin.id,
-      organizationId: existing.organizationId,
-      action: decision === 'APPROVED' ? 'PAYMENT_MODEL_APPROVED' : 'PAYMENT_MODEL_REJECTED',
-      entityType: 'PaymentModelRequest',
-      entityId: id,
-      // Stated in the trail too: nothing was switched on by this decision.
-      metadata: { kind: existing.kind, reason: trimmed, switchedOn: false },
+    // The decision and its audit row commit together or not at all.
+    await this.prisma.$transaction(async (tx) => {
+      const res = await tx.paymentModelRequest.updateMany({
+        where: { id, status: 'PENDING' },
+        data: {
+          status: decision,
+          openKey: null,
+          decidedById: admin.id,
+          decidedAt: new Date(),
+          decisionReason: trimmed,
+        },
+      });
+      if (res.count === 0) {
+        throw new AppException(
+          ErrorCodes.CONFLICT,
+          'This request has already been decided or withdrawn.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      await this.audit.recordInTransaction(tx, {
+        actorUserId: admin.id,
+        organizationId: existing.organizationId,
+        action: decision === 'APPROVED' ? 'PAYMENT_MODEL_APPROVED' : 'PAYMENT_MODEL_REJECTED',
+        entityType: 'PaymentModelRequest',
+        entityId: id,
+        // Stated in the trail too: nothing was switched on by this decision.
+        metadata: { kind: existing.kind, reason: trimmed, switchedOn: false },
+      });
     });
     const row = await this.prisma.paymentModelRequest.findUniqueOrThrow({
       where: { id },
@@ -322,18 +328,37 @@ export class PaymentModelRequestsService {
           payoutsEnabled: true,
         },
       }),
+      /*
+        A dispute counts when it names the organization, or when it names no organization but its
+        payment belongs to one of this organization's bookings (older webhook rows left
+        organizationId empty). Known gap: a dispute row with neither organizationId nor paymentId
+        (only a bare bookingId, which has no relation to filter on) is not seen here - see
+        docs/finance/DIRECT-ORGANIZER-PAYMENTS.md, section 9.
+      */
       this.prisma.dispute.count({
-        where: { organizationId, status: { in: [...OPEN_DISPUTE_STATUSES] } },
+        where: {
+          status: { in: [...OPEN_DISPUTE_STATUSES] },
+          OR: [{ organizationId }, { payment: { booking: { organizationId } } }],
+        },
       }),
       /*
         Events that actually happened: COMPLETED, or ARCHIVED after a show that has ended. Never a
         cancelled event or one a Super Admin flagged as a test, so a demo cannot earn eligibility.
+        And only events that SOLD: at least one confirmed booking with a captured payment, so three
+        tiny events nobody paid for do not count.
       */
       this.prisma.event.count({
         where: {
           organizationId,
           cancelledAt: null,
           testMarkedAt: null,
+          bookings: {
+            some: {
+              status: { in: ['CONFIRMED', 'PARTIALLY_REFUNDED'] },
+              totalMinor: { gt: 0 },
+              payment: { status: { in: ['SUCCEEDED', 'PARTIALLY_REFUNDED'] } },
+            },
+          },
           OR: [
             { status: 'COMPLETED' },
             { status: 'ARCHIVED', sessions: { some: { endsAt: { lt: now } } } },

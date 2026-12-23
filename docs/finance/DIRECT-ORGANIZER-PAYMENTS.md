@@ -88,9 +88,10 @@ organizer's share moves changes.
 - Linked accounts settle on the main account's schedule and cannot be shorter than it; Razorpay
   pages are not consistent on this (one also says 2 working days). **Confirm with provider.**
   [Linked account](https://razorpay.com/docs/payments/route/linked-account.md)
-- Restrictions: INR only; total transfers cannot exceed the captured amount; minimum transfer
-  INR 1.00; linked account must be activated (penny test) and transfers are blocked while it is
-  in verification; VPA settlements capped at Rs 1 lakh per transfer. **Route eligibility needs
+- Restrictions: INR only; total transfers cannot exceed the captured amount; a minimum transfer
+  of INR 1.00 (**confirm with Razorpay**: not on the pages cited here); the linked account must
+  be activated (a penny test is reported but not on the cited pages: **confirm with Razorpay**)
+  and transfers are blocked while it is in verification; VPA settlements capped at Rs 1 lakh per transfer. **Route eligibility needs
   domestic turnover over Rs 40 lakh (or exports over Rs 5 lakh) in FY25 or FY26; accounts that
   did not qualify lost Route from 1 January 2026.** This is a gating question for us: **confirm
   with Razorpay that our account keeps Route.**
@@ -100,7 +101,8 @@ organizer's share moves changes.
 
 - We use separate charges and transfers. A transfer can be made before the charge's funds are
   available by passing `source_transaction`; it then settles when the charge's funds become
-  available. Do not use it for ACH or SEPA. Transfers can be reversed fully or partly, but only
+  available. With asynchronous payment methods (for example ACH or SEPA debits) Stripe says to
+  wait for `charge.succeeded` before transferring. Transfers can be reversed fully or partly, but only
   up to the connected account's balance.
   [Separate charges and transfers](https://docs.stripe.com/connect/separate-charges-and-transfers)
 - Earlier settlement means **creating the transfer before the event** (all or part of the
@@ -271,14 +273,23 @@ Owner, CA and counsel:
   (model 3) with a short reason, and withdraw it.
 - Eligibility, shown and checked on the server: organization APPROVED; the provider account for
   its market verified (Razorpay in India, Stripe in the USA); no open dispute; at least N
-  completed events (not cancelled, not test events), N =
-  `ORGANIZER_PAYMENT_MODEL_MIN_COMPLETED_EVENTS`, default 3.
+  completed events (not cancelled, not test events, and with at least one confirmed, paid
+  booking), N = `ORGANIZER_PAYMENT_MODEL_MIN_COMPLETED_EVENTS`, default 3.
 - One open request per organization (a unique key on the open request).
 - Super Admin queue: Admin -> Payouts -> "Payment model requests". Approve or reject with a
   mandatory reason; Super Admin read from the database, fresh MFA, audited
-  (`PAYMENT_MODEL_APPROVED` / `PAYMENT_MODEL_REJECTED`, with `switchedOn: false`).
+  (`PAYMENT_MODEL_APPROVED` / `PAYMENT_MODEL_REJECTED`, with `switchedOn: false`). The decision,
+  and an organizer's withdrawal, commit in the same transaction as their audit row.
 - Approval stores the decision only. A test fails if any code outside the module reads the
   `PaymentModelRequest` table, and an integration test shows a quote, booking, payment and payout
   path are identical before and after an approval.
 - Feature flag `ORGANIZER_PAYMENT_MODEL_REQUESTS_ENABLED`, default off. Off, organizers see
   nothing and no request or decision can be made.
+
+Known limitations:
+
+- Open disputes are matched by the dispute's organization, or through its payment to the
+  booking's organization. A dispute row with neither (only a bare `bookingId`, which has no
+  relation to filter on) is not seen by the eligibility check. Every dispute is still shown to
+  the Super Admin, who decides each request by hand, so this cannot switch anything on.
+- A coupon's event cannot be changed once the code has been used; create a new code instead.

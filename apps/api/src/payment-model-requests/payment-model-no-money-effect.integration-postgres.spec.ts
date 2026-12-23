@@ -50,6 +50,27 @@ describe('integration-real-postgres: an approved payment model request moves no 
   let adminId = '';
   let sale = { sessionId: '', ticketTypeId: '' };
   let seq = 0;
+  const pastEvents: Array<{ eventId: string; sessionId: string }> = [];
+
+  /** A confirmed, captured booking on a past event (what makes it count as a sold event). */
+  async function paidBooking(p: { eventId: string; sessionId: string }) {
+    const n = ++seq;
+    await db!.booking.create({
+      data: {
+        organizationId: orgId,
+        eventId: p.eventId,
+        eventSessionId: p.sessionId,
+        buyerName: `Past buyer ${n}`,
+        buyerEmail: `past-${n}-${tag}@test.invalid`,
+        subtotalMinor: 50_000,
+        totalMinor: 50_000,
+        currency: 'INR',
+        status: 'CONFIRMED',
+        holdExpiresAt: new Date(),
+        payment: { create: { provider: 'mock', status: 'SUCCEEDED', amountMinor: 50_000 } },
+      } as never,
+    });
+  }
 
   const input = () => {
     const n = ++seq;
@@ -161,10 +182,14 @@ describe('integration-real-postgres: an approved payment model request moves no 
         },
       });
       const at = new Date(Date.now() - (30 + i) * DAY);
-      await db!.eventSession.create({
+      const ps = await db!.eventSession.create({
         data: { eventId: past.id, startsAt: at, endsAt: new Date(at.getTime() + 3_600_000) },
       });
+      pastEvents.push({ eventId: past.id, sessionId: ps.id });
     }
+    // Before any of them sold, none counts: three events with no paid booking are not a history.
+    expect((await requests.eligibility(orgId)).completedEvents).toBe(0);
+    for (const p of pastEvents) await paidBooking(p);
     const ev = await db!.event.create({
       data: {
         organizationId: orgId,

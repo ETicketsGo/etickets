@@ -127,10 +127,21 @@ export class CouponsService {
       coupon.type === 'FIXED' && (input.currency || !coupon.currency)
         ? await this.currencyFor(coupon.organizationId!, 'FIXED', input.currency)
         : undefined;
-    const eventId =
-      input.eventId === undefined
-        ? undefined
-        : await this.eventFor(coupon.organizationId!, input.eventId);
+    /*
+      Which event a code is for is part of what its buyers were promised. Once anybody has used
+      it, its bookings were priced under that scope, so it is fixed: a new scope is a new code.
+    */
+    const scopeChanges = input.eventId !== undefined && (input.eventId ?? null) !== coupon.eventId;
+    if (scopeChanges && coupon.redemptions > 0) {
+      throw new AppException(
+        ErrorCodes.CONFLICT,
+        'This code has been used. Create a new code for another event.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const eventId = scopeChanges
+      ? await this.eventFor(coupon.organizationId!, input.eventId)
+      : undefined;
     const updated = await this.prisma.coupon.update({
       where: { id: coupon.id },
       data: {
@@ -153,6 +164,8 @@ export class CouponsService {
       entityId: coupon.id,
       metadata: {
         ...input,
+        // The scope, before and after, whenever it changed.
+        ...(scopeChanges ? { eventId: eventId ?? null, previousEventId: coupon.eventId } : {}),
         currency: currency ?? undefined,
         startsAt: input.startsAt ?? undefined,
         endsAt: input.endsAt ?? undefined,

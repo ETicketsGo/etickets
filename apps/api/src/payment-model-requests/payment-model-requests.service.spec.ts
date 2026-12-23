@@ -140,8 +140,14 @@ function setup(
       findUniqueOrThrow: jest.fn().mockResolvedValue({ ...row, status: 'APPROVED' }),
     },
   };
+  (prisma as Record<string, unknown>).$transaction = jest.fn(async (fn: (tx: unknown) => unknown) =>
+    fn(prisma),
+  );
   const access = { assertMember: jest.fn().mockResolvedValue(undefined) };
-  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const audit = {
+    record: jest.fn().mockResolvedValue(undefined),
+    recordInTransaction: jest.fn().mockResolvedValue(undefined),
+  };
   const env = opts.env ?? { ORGANIZER_PAYMENT_MODEL_REQUESTS_ENABLED: 'true' };
   const config = { get: jest.fn((k: string) => env[k]) };
   const service = new PaymentModelRequestsService(
@@ -274,8 +280,12 @@ describe('organizer requests', () => {
   });
 
   it('withdraw frees the open slot, only for this organization and an open request', async () => {
-    const { service, prisma } = setup();
+    const { service, prisma, audit } = setup();
     await service.withdraw(owner, 'org-1', 'req-1');
+    expect(audit.recordInTransaction).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ action: 'PAYMENT_MODEL_REQUEST_WITHDRAWN' }),
+    );
     expect(prisma.paymentModelRequest.updateMany.mock.calls[0][0]).toMatchObject({
       where: { id: 'req-1', organizationId: 'org-1', status: { in: ['PENDING', 'APPROVED'] } },
       data: { status: 'WITHDRAWN', openKey: null, withdrawnById: 'u-owner' },
@@ -312,7 +322,10 @@ describe('Super Admin decisions', () => {
       where: { id: 'req-1', status: 'PENDING' },
       data: { status: 'APPROVED', openKey: null, decidedById: 'u-admin' },
     });
-    expect(audit.record).toHaveBeenCalledWith(
+    // In the same transaction as the status change.
+    expect(audit.record).not.toHaveBeenCalled();
+    expect(audit.recordInTransaction).toHaveBeenCalledWith(
+      prisma,
       expect.objectContaining({
         action: 'PAYMENT_MODEL_APPROVED',
         metadata: expect.objectContaining({ switchedOn: false }),
@@ -326,5 +339,34 @@ describe('Super Admin decisions', () => {
     await expect(service.decide(admin, 'req-1', 'REJECTED', 'Not enough history')).rejects.toThrow(
       /already been decided/,
     );
+  });
+});
+
+describe('eligibility as the server counts it', () => {
+  it('counts only completed events that sold (confirmed, paid bookings)', async () => {
+    const { service, prisma } = setup();
+    await service.eligibility('org-1');
+    const where = prisma.event.count.mock.calls[0][0].where;
+    expect(where).toMatchObject({
+      organizationId: 'org-1',
+      cancelledAt: null,
+      testMarkedAt: null,
+      bookings: {
+        some: {
+          status: { in: ['CONFIRMED', 'PARTIALLY_REFUNDED'] },
+          totalMinor: { gt: 0 },
+          payment: { status: { in: ['SUCCEEDED', 'PARTIALLY_REFUNDED'] } },
+        },
+      },
+    });
+  });
+
+  it('sees disputes through the payment when the dispute row names no organization', async () => {
+    const { service, prisma } = setup();
+    await service.eligibility('org-1');
+    expect(prisma.dispute.count.mock.calls[0][0].where).toEqual({
+      status: { in: ['NEEDS_RESPONSE', 'UNDER_REVIEW'] },
+      OR: [{ organizationId: 'org-1' }, { payment: { booking: { organizationId: 'org-1' } } }],
+    });
   });
 });

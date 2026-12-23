@@ -392,6 +392,8 @@ export default function PromotionsPage() {
             id="eventId"
             label="Applies to"
             value={form.eventId}
+            // A used code keeps its event: its bookings were priced under it.
+            disabled={dialog === 'edit' && (editing?.redemptions ?? 0) > 0}
             onChange={(e) => setForm({ ...form, eventId: e.target.value })}
           >
             <option value="">All my events</option>
@@ -402,9 +404,11 @@ export default function PromotionsPage() {
             ))}
           </Select>
           <p className="-mt-2 text-brand-meta text-text-muted">
-            {form.eventId
-              ? 'Buyers can use this code for this event only. On your other events it is refused with a short explanation.'
-              : 'Buyers can use this code for any of your events.'}
+            {dialog === 'edit' && (editing?.redemptions ?? 0) > 0
+              ? 'This code has been used, so the event it applies to cannot change. Create a new code for another event.'
+              : form.eventId
+                ? 'Buyers can use this code for this event only. On your other events it is refused with a short explanation.'
+                : 'Buyers can use this code for any of your events.'}
           </p>
           <Input
             id="max"
