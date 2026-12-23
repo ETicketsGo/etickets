@@ -1055,7 +1055,7 @@ async function main(): Promise<void> {
       }
       if (job.name === 'follower-push-announcements') {
         const summary = await followerPushes.dispatchDue(new Date());
-        if (summary.queued > 0 || summary.skipped > 0) {
+        if (Object.values(summary).some((n) => n > 0)) {
           log('info', 'follower push announcements', { ...summary });
         }
         return summary;

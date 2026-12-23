@@ -24,6 +24,12 @@ import { PAID_STATUSES } from './share-results';
 
 const MANAGERS: string[] = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 const PAGE = 1000;
+/**
+ * A QUEUED announcement whose recipient count was never written after this long had its worker
+ * stop mid-send. It is picked up again; the per-recipient dedupe key makes the re-run add only
+ * the pushes that are missing.
+ */
+export const STUCK_AFTER_MS = 10 * 60_000;
 
 const fail = (code: string, message: string, status: HttpStatus) =>
   new AppException(code, message, status);
@@ -47,7 +53,8 @@ const BLOCK_TEXT: Record<AnnouncementBlock, string> = {
   NO_TIME_ZONE: 'Set the venue time zone first, so the push is not sent at night.',
   ALREADY_SENT: 'You have already told your followers about this event.',
   WEEKLY_LIMIT: `You can send ${ANNOUNCEMENTS_PER_WINDOW} follower pushes in any ${ANNOUNCEMENT_WINDOW_DAYS} days. Try again later.`,
-  NO_RECIPIENTS: 'None of your followers can get a push yet.',
+  NO_RECIPIENTS:
+    'None of your followers has turned on app notifications for you yet. They can do it on your page in the app.',
 };
 
 const BLOCK_ERROR: Record<AnnouncementBlock, { code: string; status: HttpStatus }> = {
@@ -75,7 +82,7 @@ interface EventFacts {
 
 /**
  * "Tell your followers": one fixed push (notification type ORGANIZER_ANNOUNCEMENT) about one
- * event to the organization's consenting followers. The organizer sees a COUNT and confirms;
+ * event to the followers who turned on app notifications for this organization. The organizer sees a COUNT and confirms;
  * nobody's name or address leaves the database. Who qualifies is follower-announcement-rules.ts;
  * the words are push-content.ts.
  *
@@ -224,7 +231,9 @@ export class FollowerAnnouncementService {
       where: { eventId: facts.id },
     });
     const used = await this.usedInWindow(this.prisma, organizationId, now);
-    let block: AnnouncementBlock | null = existing ? 'ALREADY_SENT' : null;
+    // A SKIPPED one sent nothing, so it does not use up the event: it can be confirmed again.
+    let block: AnnouncementBlock | null =
+      existing && existing.status !== 'SKIPPED' ? 'ALREADY_SENT' : null;
     block ??= await this.eventBlock(facts, now);
     if (!block && used >= ANNOUNCEMENTS_PER_WINDOW) block = 'WEEKLY_LIMIT';
     const recipients = await this.recipientCount(organizationId);
@@ -266,21 +275,34 @@ export class FollowerAnnouncementService {
       created = await this.prisma.$transaction(async (tx) => {
         // One organization at a time, so the weekly count cannot be raced past the limit.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`org-announcement:${organizationId}`}))`;
-        if (await tx.organizerAnnouncement.findUnique({ where: { eventId: facts.id } })) {
-          throw this.blocked('ALREADY_SENT');
-        }
+        const existing = await tx.organizerAnnouncement.findUnique({
+          where: { eventId: facts.id },
+        });
+        if (existing && existing.status !== 'SKIPPED') throw this.blocked('ALREADY_SENT');
         if ((await this.usedInWindow(tx, organizationId, now)) >= ANNOUNCEMENTS_PER_WINDOW) {
           throw this.blocked('WEEKLY_LIMIT');
         }
+        const data = {
+          sendAt,
+          eligibleAtConfirm: recipients,
+          requestedByUserId: user.id,
+          createdAt: now,
+        };
+        if (existing) {
+          // A skipped one wrote no pushes, so its row is reused as a fresh confirmation.
+          return tx.organizerAnnouncement.update({
+            where: { id: existing.id },
+            data: {
+              ...data,
+              status: 'SCHEDULED',
+              skipReason: null,
+              queuedAt: null,
+              queuedCount: null,
+            },
+          });
+        }
         return tx.organizerAnnouncement.create({
-          data: {
-            organizationId,
-            eventId: facts.id,
-            sendAt,
-            eligibleAtConfirm: recipients,
-            requestedByUserId: user.id,
-            createdAt: now,
-          },
+          data: { ...data, organizationId, eventId: facts.id },
         });
       });
     } catch (err) {
@@ -394,11 +416,10 @@ export class FollowerAnnouncementService {
     let failed = 0;
     let pending = 0;
     if (a.queuedAt) {
-      // Indexed by (type, createdAt); the payload filter only reads this announcement's rows.
+      // The type index keeps this to announcement rows; the payload picks out this one's.
       const rows = await this.prisma.$queryRaw<{ status: string; n: number }[]>(Prisma.sql`
         SELECT status, count(*)::int AS n FROM "Notification"
         WHERE type::text = ${ANNOUNCEMENT_TYPE}
-          AND "createdAt" >= ${new Date(a.queuedAt.getTime() - 60_000)}
           AND payload->>'announcementId' = ${a.id}
         GROUP BY status`);
       for (const r of rows) {
@@ -426,15 +447,31 @@ export class FollowerAnnouncementService {
 
   // ── The worker's side ────────────────────────────────────────────────────────
 
+  /** How many push rows this announcement has, however many runs wrote them. */
+  private async pushRows(announcementId: string): Promise<number> {
+    const rows = await this.prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
+      SELECT count(*)::int AS n FROM "Notification"
+      WHERE type::text = ${ANNOUNCEMENT_TYPE}
+        AND payload->>'announcementId' = ${announcementId}`);
+    return rows[0]?.n ?? 0;
+  }
+
   /**
    * Send every confirmed announcement whose time has come. Each one is claimed by a guarded
    * update, so two workers cannot both send it. The event, the organization and the switch are
-   * checked again; if any no longer allows it, it is SKIPPED with the reason and nothing is sent.
+   * checked again; if any no longer allows it, it is SKIPPED with the reason and nothing is sent
+   * (and the event is free to be announced again later). A late tick that lands in quiet hours
+   * moves it to the next 09:00 instead of sending at night. Finally, any send whose worker
+   * stopped part-way is finished.
    */
-  async dispatchDue(
-    now = new Date(),
-  ): Promise<{ queued: number; skipped: number; pushes: number }> {
-    const summary = { queued: 0, skipped: 0, pushes: 0 };
+  async dispatchDue(now = new Date()): Promise<{
+    queued: number;
+    skipped: number;
+    rescheduled: number;
+    resumed: number;
+    pushes: number;
+  }> {
+    const summary = { queued: 0, skipped: 0, rescheduled: 0, resumed: 0, pushes: 0 };
     const due = await this.prisma.organizerAnnouncement.findMany({
       where: { status: 'SCHEDULED', sendAt: { lte: now } },
       orderBy: { sendAt: 'asc' },
@@ -443,59 +480,123 @@ export class FollowerAnnouncementService {
     });
     for (const a of due) {
       try {
-        const facts = await this.eventFacts(a.organizationId, a.eventId, now);
-        const block = !this.enabled() ? 'SWITCHED_OFF' : await this.eventBlock(facts, now);
-        if (block) {
-          const r = await this.prisma.organizerAnnouncement.updateMany({
-            where: { id: a.id, status: 'SCHEDULED' },
-            data: { status: 'SKIPPED', skipReason: block, queuedAt: null },
-          });
-          if (r.count) summary.skipped += 1;
-          continue;
-        }
-        // Claim it. Only the worker whose update matched goes on to write the pushes.
-        const claim = await this.prisma.organizerAnnouncement.updateMany({
-          where: { id: a.id, status: 'SCHEDULED' },
-          data: { status: 'QUEUED', queuedAt: now },
-        });
-        if (!claim.count) continue;
-        const payload = {
-          announcementId: a.id,
-          eventId: facts.id,
-          eventSlug: facts.slug,
-          eventTitle: facts.title,
-          organizerName: facts.orgName,
-          startsAt: facts.nextStartsAt?.toISOString() ?? null,
-          timeZone: facts.timeZone,
-          url: this.eventUrl(facts.slug),
-          source: 'push',
-        };
-        let written = 0;
-        let after = '';
-        for (let i = 0; i < 1000; i++) {
-          const page = await this.prisma.$queryRaw<{ userId: string; locale: string | null }[]>(
-            followerPushPageSql(a.organizationId, after, PAGE),
-          );
-          if (page.length === 0) break;
-          written += await this.notifications.fanOutFollowerPush({ recipients: page, payload });
-          after = page[page.length - 1].userId;
-          if (page.length < PAGE) break;
-        }
-        await this.prisma.organizerAnnouncement.update({
-          where: { id: a.id },
-          data: { queuedCount: written },
-        });
-        summary.queued += 1;
-        summary.pushes += written;
+        await this.dispatchOne(a, now, summary);
       } catch (err) {
-        // One announcement's failure must not stop the others; it stays for the next tick
-        // only if it was never claimed.
+        // One announcement's failure must not stop the others.
         this.logger.warn(
           `announcement ${a.id} not sent: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
+    const stuck = await this.prisma.organizerAnnouncement.findMany({
+      where: {
+        status: 'QUEUED',
+        queuedCount: null,
+        updatedAt: { lt: new Date(now.getTime() - STUCK_AFTER_MS) },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: 20,
+      select: { id: true, organizationId: true, eventId: true, updatedAt: true },
+    });
+    for (const a of stuck) {
+      try {
+        // Re-claimed by moving updatedAt, so a second worker's guard no longer matches.
+        const claim = await this.prisma.organizerAnnouncement.updateMany({
+          where: { id: a.id, status: 'QUEUED', queuedCount: null, updatedAt: a.updatedAt },
+          data: { updatedAt: now },
+        });
+        if (!claim.count) continue;
+        if (!this.enabled()) {
+          // Switched off since: send no more, record what did go out.
+          await this.prisma.organizerAnnouncement.update({
+            where: { id: a.id },
+            data: { queuedCount: await this.pushRows(a.id) },
+          });
+          continue;
+        }
+        const facts = await this.eventFacts(a.organizationId, a.eventId, now);
+        summary.pushes += await this.fanOut(a, facts);
+        summary.resumed += 1;
+      } catch (err) {
+        this.logger.warn(
+          `announcement ${a.id} not resumed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     return summary;
+  }
+
+  private async dispatchOne(
+    a: { id: string; organizationId: string; eventId: string },
+    now: Date,
+    summary: { queued: number; skipped: number; rescheduled: number; pushes: number },
+  ): Promise<void> {
+    const facts = await this.eventFacts(a.organizationId, a.eventId, now);
+    const block = !this.enabled() ? 'SWITCHED_OFF' : await this.eventBlock(facts, now);
+    if (block) {
+      const r = await this.prisma.organizerAnnouncement.updateMany({
+        where: { id: a.id, status: 'SCHEDULED' },
+        data: { status: 'SKIPPED', skipReason: block, queuedAt: null },
+      });
+      if (r.count) summary.skipped += 1;
+      return;
+    }
+    // eventBlock guarantees a time zone. A tick that is late into the night waits for 09:00.
+    const sendAt = announcementSendAt(now, facts.timeZone as string);
+    if (sendAt.getTime() > now.getTime()) {
+      const r = await this.prisma.organizerAnnouncement.updateMany({
+        where: { id: a.id, status: 'SCHEDULED' },
+        data: { sendAt },
+      });
+      if (r.count) summary.rescheduled += 1;
+      return;
+    }
+    // Claim it. Only the worker whose update matched goes on to write the pushes.
+    const claim = await this.prisma.organizerAnnouncement.updateMany({
+      where: { id: a.id, status: 'SCHEDULED' },
+      data: { status: 'QUEUED', queuedAt: now },
+    });
+    if (!claim.count) return;
+    summary.pushes += await this.fanOut(a, facts);
+    summary.queued += 1;
+  }
+
+  /**
+   * Write the push rows for every current recipient, then record how many the announcement has.
+   * Safe to run twice: each recipient's row has a dedupe key made from the announcement id, so a
+   * second run adds only the rows the first did not write. Returns the rows this run added.
+   */
+  private async fanOut(
+    a: { id: string; organizationId: string },
+    facts: EventFacts,
+  ): Promise<number> {
+    const payload = {
+      announcementId: a.id,
+      eventId: facts.id,
+      eventSlug: facts.slug,
+      eventTitle: facts.title,
+      organizerName: facts.orgName,
+      startsAt: facts.nextStartsAt?.toISOString() ?? null,
+      timeZone: facts.timeZone,
+      url: this.eventUrl(facts.slug),
+      source: 'push',
+    };
+    let written = 0;
+    let after = '';
+    for (let i = 0; i < 1000; i++) {
+      const page = await this.prisma.$queryRaw<{ userId: string; locale: string | null }[]>(
+        followerPushPageSql(a.organizationId, after, PAGE),
+      );
+      if (page.length === 0) break;
+      written += await this.notifications.fanOutFollowerPush({ recipients: page, payload });
+      after = page[page.length - 1].userId;
+      if (page.length < PAGE) break;
+    }
+    await this.prisma.organizerAnnouncement.update({
+      where: { id: a.id },
+      data: { queuedCount: await this.pushRows(a.id) },
+    });
+    return written;
   }
 
   /** The storefront event page, tagged so a booking from a browser push counts as `push`. */

@@ -18,7 +18,8 @@ import {
 import { followerPushStatusWords, sendTimeWords } from '@/lib/follower-push';
 
 /**
- * "Tell your followers": one push about this event to followers who said yes to your news.
+ * "Tell your followers": one push about this event to followers who turned on app notifications
+ * for this organizer in the app (their own switch, off by default; email consent does not count).
  *
  * The organizer sees how many people it would reach - a number, never a name - and the exact
  * words, which are fixed: "New from {organizer}" and "{event}, {date}". There is nothing to
@@ -78,8 +79,8 @@ export function FollowerPushCard({ orgId, eventId }: { orgId: string; eventId: s
     <Card title="Tell your followers">
       <div className="space-y-4">
         <p className="text-brand-meta text-text-secondary">
-          Send one push to the app of every follower who said yes to news from you. The words are
-          fixed, so there is nothing to write.
+          Send one push to followers who turned on app notifications for you. The words are fixed,
+          so there is nothing to write.
         </p>
         <div className="rounded-lg border border-border bg-background-subtle p-3">
           <p className="text-brand-ui font-semibold text-text-primary">{d.preview.title}</p>
@@ -92,7 +93,8 @@ export function FollowerPushCard({ orgId, eventId }: { orgId: string; eventId: s
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-brand-ui text-text-primary">
-                <span className="font-semibold tabular-nums">{people}</span> can get it now
+                <span className="font-semibold tabular-nums">{people}</span> turned on app
+                notifications for you
               </p>
               <p className="text-brand-meta text-text-muted">
                 {d.usedInWindow} of {d.limit} used in the last {d.windowDays} days. One per event.
@@ -118,7 +120,7 @@ export function FollowerPushCard({ orgId, eventId }: { orgId: string; eventId: s
         open={confirming}
         onClose={() => setConfirming(false)}
         title="Send this push?"
-        description={`It goes to ${people} and cannot be sent again for this event.`}
+        description={`It goes to ${people} who turned on app notifications for you, and cannot be sent again for this event.`}
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setConfirming(false)}>
@@ -136,7 +138,10 @@ export function FollowerPushCard({ orgId, eventId }: { orgId: string; eventId: s
             <p>{body}</p>
           </div>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Only followers who said yes to your news and use the app get it.</li>
+            <li>
+              Only followers who turned on app notifications for you get it. Email subscribers do
+              not, unless they also turned it on in the app.
+            </li>
             <li>{when ?? 'It goes out now.'}</li>
             <li>
               You can send {d.limit} of these in any {d.windowDays} days. This one uses 1.

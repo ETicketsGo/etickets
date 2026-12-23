@@ -1065,7 +1065,7 @@
       },
       "ORGANIZER_ANNOUNCEMENT": {
         "title": "Nouveautes des organisateurs suivis",
-        "description": "Une notification quand un organisateur que vous suivez, et dont vous acceptez les nouvelles, annonce un evenement. Au plus deux fois par semaine par organisateur."
+        "description": "Une notification quand un organisateur que vous suivez, et pour qui vous avez active les notifications de l'appli, annonce un evenement. Au plus deux fois par semaine par organisateur. Desactivez ceci pour les arreter pour tous les organisateurs."
       }
     },
     "channels": {

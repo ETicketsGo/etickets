@@ -143,7 +143,13 @@ function FollowedCard({ item }: { item: FollowedOrganizer }) {
           onPress={() => unfollow.mutate()}
         />
       </View>
-      {open ? <FollowPreferencesPanel organizationId={org.id} initial={item.preferences} /> : null}
+      {open ? (
+        <FollowPreferencesPanel
+          organizationId={org.id}
+          organizationName={org.name}
+          initial={item.preferences}
+        />
+      ) : null}
       {error ? (
         <Text variant="footnote" tone="danger" accessibilityRole="alert">
           {error}

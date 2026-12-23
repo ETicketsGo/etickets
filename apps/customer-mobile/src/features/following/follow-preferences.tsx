@@ -56,9 +56,12 @@ export const savedNote = (globalOff: boolean) =>
  */
 export function FollowPreferencesPanel({
   organizationId,
+  organizationName,
   initial,
 }: {
   organizationId: string;
+  /** Given, the panel also offers the app (push) switch for this organizer, off by default. */
+  organizationName?: string;
   initial: FollowPreferences;
 }) {
   const t = useT();
@@ -128,6 +131,24 @@ export function FollowPreferencesPanel({
           />
         </View>
       ))}
+      {organizationName ? (
+        <View className="flex-row items-center justify-between gap-4">
+          <View className="flex-1">
+            <Text variant="ui">
+              {t('mobileAccount.following.appUpdates', { name: organizationName })}
+            </Text>
+            <Text variant="meta" tone="secondary">
+              {t('mobileAccount.following.appUpdatesHint')}
+            </Text>
+          </View>
+          <Toggle
+            value={prefs.appUpdates === true}
+            disabled={save.isPending}
+            accessibilityLabel={t('mobileAccount.following.appUpdates', { name: organizationName })}
+            onValueChange={(v) => save.mutate({ appUpdates: v })}
+          />
+        </View>
+      ) : null}
       <View className="gap-1" accessibilityRole="radiogroup">
         <Text variant="ui" className="font-semibold">
           {t('storefront.following.cadenceLabel')}

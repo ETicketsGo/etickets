@@ -1065,7 +1065,7 @@
       },
       "ORGANIZER_ANNOUNCEMENT": {
         "title": "New from organizers you follow",
-        "description": "A push when an organizer you follow, and said yes to news from, has a new event. At most twice a week per organizer."
+        "description": "A push when an organizer you follow, and turned on app notifications for, has a new event. At most twice a week per organizer. Turn this off to stop them from every organizer."
       }
     },
     "channels": {

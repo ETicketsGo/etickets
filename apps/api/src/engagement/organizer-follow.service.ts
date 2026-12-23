@@ -7,7 +7,12 @@ import {
   CommunicationConsentService,
   type ConsentDecisionContext,
 } from './communication-consent.service';
-import { ConsentPurpose, ORGANIZER_PURPOSES, type OrganizerPurpose } from './consent-purpose';
+import {
+  ConsentPurpose,
+  GUEST_CHECKOUT_SOURCE,
+  ORGANIZER_PURPOSES,
+  type OrganizerPurpose,
+} from './consent-purpose';
 import { PUBLIC_ORGANIZER } from '../organizations/public-organizer';
 
 /** Where a follow came from. Server-checked, so the analytics cannot be fed free text. */
@@ -32,6 +37,12 @@ export interface FollowPreferencesView {
   /** Email permission for new-event news (ORGANIZER_UPDATES). Off by default. */
   emailUpdates: boolean;
   /**
+   * App (push) permission for new-event news from this organizer: ORGANIZER_UPDATES on channel
+   * `push`, owned by the ACCOUNT. Off by default and separate from the email switch - email
+   * consent is never read as push consent. See `appUpdatesGranted`.
+   */
+  appUpdates: boolean;
+  /**
    * True while the person's "unsubscribe from all marketing email" stands. The switches above
    * still record their choice for this organizer, but no organizer email is sent until they
    * turn marketing email back on in their account-wide settings.
@@ -45,7 +56,13 @@ export interface FollowPreferencesInput {
   offers?: boolean;
   cadence?: OrganizerUpdateCadence;
   emailUpdates?: boolean;
+  appUpdates?: boolean;
 }
+
+/** The channel of the account's own "notify me in the app" grant for one organizer. */
+export const APP_UPDATES_CHANNEL = 'push';
+/** How a push grant or stop was recorded. Set by the server. */
+export const APP_UPDATES_SOURCE = 'following-preferences:ORGANIZER_UPDATES:push';
 
 /**
  * Organizers a person may start following: approved ones only. A suspended, rejected or pending
@@ -115,6 +132,7 @@ export class OrganizerFollowService {
     const subject = { userId: user.id, email: user.email };
     const state = await this.consent.organizerState(subject, organizationId);
     const granted = ORGANIZER_PURPOSES.filter((p) => state[p].granted);
+    const pushGranted = await this.appUpdatesGranted(user.id, organizationId);
     await this.prisma.$transaction(async (tx) => {
       await tx.organizerFollow.deleteMany({ where: { userId: user.id, organizationId } });
       await tx.organizerNotificationPreference.deleteMany({
@@ -124,6 +142,19 @@ export class OrganizerFollowService {
         await this.consent.record(
           subject,
           { purpose, organizationId, granted: false },
+          { ...context, source: 'withdrawn-on-unfollow' },
+          tx,
+        );
+      }
+      if (pushGranted) {
+        await this.consent.record(
+          subject,
+          {
+            purpose: ConsentPurpose.ORGANIZER_UPDATES,
+            organizationId,
+            granted: false,
+            channel: APP_UPDATES_CHANNEL,
+          },
           { ...context, source: 'withdrawn-on-unfollow' },
           tx,
         );
@@ -200,12 +231,13 @@ export class OrganizerFollowService {
     opts: { requireFollow?: boolean } = {},
   ): Promise<FollowPreferencesView> {
     if (opts.requireFollow !== false) await this.assertFollowing(user, organizationId);
-    const [pref, state, globalMarketingUnsubscribed] = await Promise.all([
+    const [pref, state, globalMarketingUnsubscribed, appUpdates] = await Promise.all([
       this.prisma.organizerNotificationPreference.findUnique({
         where: { userId_organizationId: { userId: user.id, organizationId } },
       }),
       this.consent.organizerState({ userId: user.id, email: user.email }, organizationId),
       this.consent.globalMarketingUnsubscribed(user.email),
+      this.appUpdatesGranted(user.id, organizationId),
     ]);
     return {
       organizationId,
@@ -218,6 +250,7 @@ export class OrganizerFollowService {
       offers: state.OFFERS.granted,
       cadence: pref?.cadence ?? 'INSTANT',
       emailUpdates: state.ORGANIZER_UPDATES.granted,
+      appUpdates,
       globalMarketingUnsubscribed,
     };
   }
@@ -244,6 +277,10 @@ export class OrganizerFollowService {
     consider(ConsentPurpose.ORGANIZER_UPDATES, input.emailUpdates, current.emailUpdates);
     consider(ConsentPurpose.EARLY_ACCESS, input.earlyAccess, current.earlyAccess);
     consider(ConsentPurpose.OFFERS, input.offers, current.offers);
+    const appChange =
+      input.appUpdates !== undefined && input.appUpdates !== current.appUpdates
+        ? input.appUpdates
+        : undefined;
 
     await this.prisma.$transaction(async (tx) => {
       await tx.organizerNotificationPreference.upsert({
@@ -276,8 +313,45 @@ export class OrganizerFollowService {
           tx,
         );
       }
+      if (appChange !== undefined) {
+        await this.consent.record(
+          subject,
+          {
+            purpose: ConsentPurpose.ORGANIZER_UPDATES,
+            organizationId,
+            granted: appChange,
+            channel: APP_UPDATES_CHANNEL,
+          },
+          {
+            ...context,
+            source: appChange ? APP_UPDATES_SOURCE : `withdrawn-by-user:${APP_UPDATES_SOURCE}`,
+          },
+          tx,
+        );
+      }
     });
     return this.preferences(user, organizationId);
+  }
+
+  /**
+   * The account's own push grant for one organizer: the newest ORGANIZER_UPDATES row on channel
+   * `push` that belongs to this ACCOUNT (matched by user id, never by email hash) and was not
+   * made at guest checkout. No row is no. The same rule the push audience applies in SQL
+   * (marketing/follower-announcement-rules.ts).
+   */
+  async appUpdatesGranted(userId: string, organizationId: string): Promise<boolean> {
+    const row = await this.prisma.communicationConsent.findFirst({
+      where: {
+        userId,
+        organizationId,
+        purpose: ConsentPurpose.ORGANIZER_UPDATES,
+        channel: APP_UPDATES_CHANNEL,
+        source: { not: GUEST_CHECKOUT_SOURCE },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { granted: true },
+    });
+    return row?.granted ?? false;
   }
 
   private async assertFollowing(user: RequestUser, organizationId: string) {

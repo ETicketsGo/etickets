@@ -94,8 +94,13 @@ const TITLE_MAX = 80;
  */
 function oneLine(raw: unknown, max: number): string {
   if (typeof raw !== 'string') return '';
+  // Invisible characters go entirely: bidi controls (which can reverse how a name reads) and
+  // zero-width ones (which can hide text or split a word).
+  const visible = raw.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
   // eslint-disable-next-line no-control-regex
-  const flat = raw.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ');
+  const flat = visible
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ');
   const v = flat.trim();
   return v.length > max ? `${v.slice(0, max - 3).trimEnd()}...` : v;
 }

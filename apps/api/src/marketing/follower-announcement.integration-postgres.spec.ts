@@ -3,14 +3,16 @@ import { resolve } from 'node:path';
 import { NotificationService } from '../notifications/notification.service';
 import { SuppressionService } from '../notifications/delivery/suppression.service';
 import { SaleEligibilityService } from '../pricing/cinema-policy/sale-eligibility.service';
+import { CommunicationConsentService } from '../engagement/communication-consent.service';
+import { APP_UPDATES_SOURCE } from '../engagement/organizer-follow.service';
 import { FollowerAnnouncementService } from './follower-announcement.service';
 
 /**
  * integration-real-postgres: "Tell your followers" on real rows.
  *
- *   - WHO: only a follower with an app device, a current YES to this organizer's news (the email
- *     FOLLOWERS rule), no unsubscribe, no "new events" off, no push opt-out. Each exclusion has
- *     its own person below.
+ *   - WHO: only a follower with an app device whose ACCOUNT's newest app (push) decision for this
+ *     organizer is YES, with no unsubscribe, no "new events" off, no push opt-out. Email consent
+ *     and guest-checkout rows never count. Each exclusion has its own person below.
  *   - LIMITS: one per event, 2 per organization per rolling 7 days, quiet hours 21:00-09:00 at
  *     the venue (queued for 09:00, nothing sent before).
  *   - ROLE AND TENANCY: owner or manager seat only; another organization's event is not found.
@@ -56,6 +58,20 @@ describe('integration-real-postgres: follower push announcements', () => {
   const userIds: string[] = [];
   const ids: Record<string, string> = {};
   const people: Record<string, { id: string; email: string }> = {};
+  let emailGrant: (userId: string, organizationId: string) => Promise<unknown>;
+  let guestGrant: (
+    email: string,
+    organizationId: string,
+    channel: string,
+    userId?: string,
+  ) => Promise<unknown>;
+  let pushGrant: (
+    userId: string,
+    organizationId: string,
+    granted: boolean,
+    ago?: number,
+  ) => Promise<unknown>;
+  let makeFollower: (key: string, organizationId: string) => Promise<string>;
 
   const config = (on: boolean) => ({
     get: (k: string) => (k === 'FOLLOWER_PUSH_ANNOUNCEMENTS_ENABLED' && on ? 'true' : undefined),
@@ -105,6 +121,8 @@ describe('integration-real-postgres: follower push announcements', () => {
     const B = await org('B');
     const Q = await org('Q');
     const S = await org('S', 'SUSPENDED');
+    await org('G');
+    await org('R');
 
     const person = async (key: string) => {
       const email = `${key}-${suffix}@test.invalid`;
@@ -117,6 +135,7 @@ describe('integration-real-postgres: follower push announcements', () => {
     };
     const follow = (userId: string, organizationId: string) =>
       db!.organizerFollow.create({ data: { userId, organizationId, source: 'ORGANIZER_PAGE' } });
+    /** The account's own "notify me in the app" decision (what the app's switch writes). */
     const consent = (userId: string, organizationId: string, granted: boolean, ago = 0) =>
       db!.communicationConsent.create({
         data: {
@@ -124,12 +143,44 @@ describe('integration-real-postgres: follower push announcements', () => {
           subjectHash: `subj-${userId}`,
           organizationId,
           purpose: 'ORGANIZER_UPDATES',
-          channel: 'email',
+          channel: 'push',
           granted,
-          source: 'follow-screen',
+          source: APP_UPDATES_SOURCE,
           createdAt: new Date(Date.now() - ago),
         },
       });
+    emailGrant = (userId: string, organizationId: string) =>
+      db!.communicationConsent.create({
+        data: {
+          userId,
+          subjectHash: `subj-${userId}`,
+          organizationId,
+          purpose: 'ORGANIZER_UPDATES',
+          channel: 'email',
+          granted: true,
+          source: 'following-preferences:ORGANIZER_UPDATES',
+        },
+      });
+    /** A box ticked at guest checkout with this person's address: no account on the row. */
+    guestGrant = (email: string, organizationId: string, channel: string, userId?: string) =>
+      db!.communicationConsent.create({
+        data: {
+          userId: userId ?? null,
+          subjectHash: CommunicationConsentService.subjectHash(email),
+          organizationId,
+          purpose: 'ORGANIZER_UPDATES',
+          channel,
+          granted: true,
+          source: 'guest-checkout',
+        },
+      });
+    pushGrant = consent;
+    makeFollower = async (key: string, organizationId: string) => {
+      const id = await person(key);
+      await follow(id, organizationId);
+      await device(id);
+      return id;
+    };
     const device = (userId: string, extra: Record<string, unknown> = {}) =>
       db!.userDevice.create({
         data: {
@@ -186,6 +237,18 @@ describe('integration-real-postgres: follower push announcements', () => {
     const notFollower = await person('notFollower');
     await consent(notFollower, A, true, 60_000);
     await device(notFollower);
+    // Email "yes" only: not consent to a push.
+    const emailOnly = await person('emailOnly');
+    await follow(emailOnly, A);
+    await device(emailOnly);
+    await emailGrant(emailOnly, A);
+    // Guest-checkout ticks on their address, with and without the account on the row.
+    const guestTicked = await person('guestTicked');
+    await follow(guestTicked, A);
+    await device(guestTicked);
+    await guestGrant(people.guestTicked.email, A, 'email');
+    await guestGrant(people.guestTicked.email, A, 'push');
+    await guestGrant(people.guestTicked.email, A, 'push', guestTicked);
     const otherOrgOnly = await person('otherOrgOnly');
     await follow(otherOrgOnly, A);
     await consent(otherOrgOnly, B, true, 60_000);
@@ -219,7 +282,9 @@ describe('integration-real-postgres: follower push announcements', () => {
         },
       });
     const venues: Record<string, string> = {};
-    for (const [k, o] of Object.entries({ A, B, Q, S })) venues[k] = (await venue(o)).id;
+    for (const [k, o] of Object.entries({ A, B, Q, S, G: ids.G, R: ids.R })) {
+      venues[k] = (await venue(o)).id;
+    }
     const event = async (key: string, orgKey: string, status = 'PUBLISHED') => {
       const e = await db!.event.create({
         data: {
@@ -253,6 +318,8 @@ describe('integration-real-postgres: follower push announcements', () => {
     await event('EB', 'B');
     await event('EQ', 'Q');
     await event('ES', 'S');
+    await event('ER', 'R');
+    await seat('owner', ids.R, 'ORGANIZER_OWNER');
   }, 180_000);
 
   afterAll(async () => {
@@ -457,5 +524,100 @@ describe('integration-real-postgres: follower push announcements', () => {
       { currency: 'INR', bookings: 1, tickets: 2, ticketRevenueMinor: 100000 },
     ]);
     expect(e1).toMatchObject({ status: 'QUEUED', queued: 1, opened: null });
+  });
+
+  maybe('consent: a guest tick, an email yes, or a withdrawn push yes each give 0', async () => {
+    const svc = build();
+    const G = ids.G;
+    const g = await makeFollower('gOnly', G);
+    // The reviewer's case: one guest-checkout grant on the address, nothing else.
+    await guestGrant(people.gOnly.email, G, 'email');
+    expect(await svc.recipientCount(G)).toBe(0);
+    await guestGrant(people.gOnly.email, G, 'push');
+    await guestGrant(people.gOnly.email, G, 'push', g);
+    expect(await svc.recipientCount(G)).toBe(0);
+    // Email consent is not push consent.
+    await emailGrant(g, G);
+    expect(await svc.recipientCount(G)).toBe(0);
+    // Only the account's own app switch counts...
+    await pushGrant(g, G, true, 60_000);
+    expect(await svc.recipientCount(G)).toBe(1);
+    // ...and turning it off stops it, even with a later guest tick.
+    await pushGrant(g, G, false, 30_000);
+    expect(await svc.recipientCount(G)).toBe(0);
+    await guestGrant(people.gOnly.email, G, 'push', g);
+    expect(await svc.recipientCount(G)).toBe(0);
+  });
+
+  maybe('a send that stopped part-way is finished once: one push per person', async () => {
+    const svc = build();
+    const R = ids.R;
+    const r1 = await makeFollower('r1', R);
+    const r2 = await makeFollower('r2', R);
+    await pushGrant(r1, R, true, 60_000);
+    await pushGrant(r2, R, true, 60_000);
+    const a = await svc.confirm(user('owner'), R, ids.ER, noonIst);
+    await svc.dispatchDue(noonIst);
+    const rowsOf = () =>
+      db!.notification.findMany({
+        where: {
+          type: 'ORGANIZER_ANNOUNCEMENT',
+          payload: { path: ['announcementId'], equals: a.id },
+        },
+        select: { id: true, userId: true },
+      });
+    expect((await rowsOf()).length).toBe(2);
+    // The worker died after writing one push: one row gone, no count, last touched 20 min ago.
+    const stall = async () =>
+      db!.organizerAnnouncement.update({
+        where: { id: a.id },
+        data: { queuedCount: null, updatedAt: new Date(noonIst.getTime() - 20 * 60_000) },
+      });
+    await db!.notification.delete({ where: { id: (await rowsOf())[0].id } });
+    await stall();
+    expect(await svc.dispatchDue(noonIst)).toMatchObject({ resumed: 1, pushes: 1 });
+    // Run the whole fan-out again: the dedupe key adds nothing.
+    await stall();
+    expect(await svc.dispatchDue(noonIst)).toMatchObject({ resumed: 1, pushes: 0 });
+    const rows = await rowsOf();
+    expect(rows.map((x: { userId: string }) => x.userId).sort()).toEqual([r1, r2].sort());
+    expect(await db!.organizerAnnouncement.findUnique({ where: { id: a.id } })).toMatchObject({
+      status: 'QUEUED',
+      queuedCount: 2,
+    });
+  });
+
+  maybe('a late tick in quiet hours waits for 09:00 instead of sending at night', async () => {
+    const svc = build();
+    const R = ids.R;
+    await db!.organizerAnnouncement.deleteMany({ where: { eventId: ids.ER } });
+    const a = await svc.confirm(user('owner'), R, ids.ER, noonIst);
+    // The worker was down all evening and first runs at 22:30 venue time.
+    expect(await svc.dispatchDue(nightIst)).toMatchObject({ rescheduled: 1, queued: 0 });
+    const row = await db!.organizerAnnouncement.findUnique({ where: { id: a.id } });
+    expect(row).toMatchObject({ status: 'SCHEDULED' });
+    expect(row!.sendAt.toISOString()).toBe(nextNineIst.toISOString());
+    expect(
+      await db!.notification.count({
+        where: {
+          type: 'ORGANIZER_ANNOUNCEMENT',
+          payload: { path: ['announcementId'], equals: a.id },
+        },
+      }),
+    ).toBe(0);
+  });
+
+  maybe('a skipped one frees the event and does not count toward the weekly limit', async () => {
+    const R = ids.R;
+    await db!.organizerAnnouncement.deleteMany({ where: { organizationId: R } });
+    await build().confirm(user('owner'), R, ids.ER, noonIst);
+    // Switched off at send time: SKIPPED, nothing sent.
+    expect(await build(false).dispatchDue(noonIst)).toMatchObject({ skipped: 1 });
+    const svc = build();
+    const preview = await svc.preview(user('owner'), R, ids.ER, noonIst);
+    expect(preview).toMatchObject({ canSend: true, usedInWindow: 0 });
+    const again = await svc.confirm(user('owner'), R, ids.ER, noonIst);
+    expect(again).toMatchObject({ status: 'SCHEDULED', skipReason: null });
+    expect(await db!.organizerAnnouncement.count({ where: { organizationId: R } })).toBe(1);
   });
 });

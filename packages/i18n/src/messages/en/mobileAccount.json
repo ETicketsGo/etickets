@@ -93,6 +93,8 @@
     "websiteSignIn": "This account signs in on the ETicketsGo website."
   },
   "following": {
+    "appUpdates": "Notify me in the app about new events from {name}",
+    "appUpdatesHint": "A notification on your phone when they add an event, at most twice a week. Off until you turn it on.",
     "globalOff": "Email from organizers is off because you unsubscribed from all marketing email. We save your choices here, but we send no email until you turn marketing email on again in your notification settings.",
     "keep": "Keep following",
     "loadError": "We couldn't load the organizers you follow",

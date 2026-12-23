@@ -21,14 +21,21 @@ const base: FollowPreferences = {
   cadence: 'INSTANT',
 };
 
-async function setup(initial: FollowPreferences) {
+async function setup(initial: FollowPreferences, organizationName?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return await render(<FollowPreferencesPanel organizationId="org1" initial={initial} />, {
-    wrapper,
-  });
+  return await render(
+    <FollowPreferencesPanel
+      organizationId="org1"
+      organizationName={organizationName}
+      initial={initial}
+    />,
+    {
+      wrapper,
+    },
+  );
 }
 
 describe('FollowPreferencesPanel', () => {
@@ -65,5 +72,17 @@ describe('FollowPreferencesPanel', () => {
     await view.unmount();
     await setup(base);
     expect(screen.queryByText(GLOBAL_OFF_NOTE)).toBeNull();
+  });
+
+  it('offers the app switch for the named organizer, off by default, and saves only a change', async () => {
+    const label = 'Notify me in the app about new events from Stitch and Spills';
+    mockPut.mockResolvedValue({ data: { ...base, appUpdates: true } });
+    await setup({ ...base, emailUpdates: true }, 'Stitch and Spills');
+    expect(screen.getByLabelText(label).props.value).toBe(false);
+    expect(mockPut).not.toHaveBeenCalled();
+    await fireEvent(screen.getByLabelText(label), 'valueChange', true);
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith('/me/following/org1/preferences', { appUpdates: true }),
+    );
   });
 });
