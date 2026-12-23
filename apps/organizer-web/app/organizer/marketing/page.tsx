@@ -40,7 +40,7 @@ function ActionCard({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-border bg-surface p-5">
+    <div className="flex h-full flex-col rounded-2xl border border-border bg-background-surface p-5">
       <div className="flex items-center gap-3">
         <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-background-subtle text-text-primary">
           <Icon className="h-5 w-5" aria-hidden />
