@@ -46,6 +46,7 @@ const TYPE_LABELS: Record<string, string> = {
   BOOKING_CANCELLED: tk('storefront.notificationSettings.types.BOOKING_CANCELLED.title'),
   REFUND_COMPLETED: tk('storefront.notificationSettings.types.REFUND_COMPLETED.title'),
   EVENT_REMINDER: tk('storefront.notificationSettings.types.EVENT_REMINDER.title'),
+  ORGANIZER_ANNOUNCEMENT: tk('storefront.notificationSettings.types.ORGANIZER_ANNOUNCEMENT.title'),
 };
 
 const CHANNEL_LABELS: Record<string, string> = {

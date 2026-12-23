@@ -93,6 +93,8 @@
     "websiteSignIn": "Ce compte se connecte sur le site Web d'ETicketsGo."
   },
   "following": {
+    "appUpdates": "M'avertir dans l'appli des nouveaux evenements de {name}",
+    "appUpdatesHint": "Une notification sur votre telephone quand il ajoute un evenement, au plus deux fois par semaine. Desactive tant que vous ne l'activez pas.",
     "globalOff": "Les courriels des organisateurs sont désactivés parce que vous vous êtes désabonné de tous les courriels de marketing. Nous enregistrons vos choix ici, mais nous n'envoyons aucun courriel tant que vous n'avez pas réactivé les courriels de marketing dans vos paramètres de notification.",
     "keep": "Continuer à suivre",
     "loadError": "Nous n'avons pas pu charger les organisateurs que vous suivez",

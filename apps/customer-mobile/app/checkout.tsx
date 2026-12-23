@@ -4,6 +4,7 @@ import { Alert, Platform, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '@/components/screen';
+import { visitSourceFor } from '@/services/visit-source';
 import { TopBar } from '@/components/top-bar';
 import { BookingBar } from '@/components/booking-bar';
 import { palette } from '@/theme';
@@ -100,6 +101,7 @@ export default function CheckoutScreen() {
   const bundles = useMemo<BundleLine[]>(() => parseBundleLines(params.bundles), [params.bundles]);
 
   const { data: event } = useEvent(params.slug ?? '');
+  const visitSource = visitSourceFor(params.slug ?? event?.slug);
   const addOnsQuery = useAddOns(params.eventId ?? event?.id, addOns.length > 0);
   const bundlesQuery = useBundles(params.eventId ?? event?.id, bundles.length > 0);
   const session = event?.sessions.find((s) => s.id === params.sessionId);
@@ -228,6 +230,8 @@ export default function CheckoutScreen() {
           // Only a code the quote accepted. A rejected one would be refused again here,
           // after seats are held, for no gain.
           ...(couponCode && !couponRejected ? { couponCode } : {}),
+          // Tagged `push` when this visit began with a follower push for this event.
+          ...(visitSource ? { source: visitSource } : {}),
           idempotencyKey: idempotencyKey.current,
         }));
 

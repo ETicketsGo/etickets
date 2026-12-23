@@ -335,6 +335,22 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     status: 'live',
   },
 
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: {
+    audience: 'customer',
+    purpose:
+      'New from an organizer the person follows: a fixed push naming one event and its date.',
+    trigger:
+      'An owner or manager confirms "Tell your followers" for a published, selling event (once per event, at most 2 per 7 days, never 21:00-09:00 venue time).',
+    producer: 'marketing/follower-announcement.service.ts',
+    recipients:
+      "Followers with an app device who said yes to that organizer's news (newest choice wins, no unsubscribe or suppression) and did not turn this push off.",
+    emailAddress: null,
+    required: ['announcementId', 'eventId', 'eventSlug', 'eventTitle', 'organizerName'],
+    importance: 'low',
+    privacy: 'business',
+    status: 'live',
+  },
+
   [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
     audience: 'organizer',
     purpose: "Yesterday's sales for the organization: tickets sold, gross and refunds per event.",

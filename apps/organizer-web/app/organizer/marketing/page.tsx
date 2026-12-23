@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
+  BellRing,
   Mail,
   Megaphone,
   Share2,
@@ -92,6 +93,13 @@ export default function MarketingPage() {
     </Select>
   );
   const eventLink = (suffix: string) => `/organizer/events/${eventId}/${suffix}`;
+  // "Tell your followers" for the chosen event: shown only while the feature is switched on.
+  const push = useQuery({
+    queryKey: ['follower-push', activeOrg.id, eventId],
+    queryFn: () => api.marketing.followerPush(activeOrg.id, eventId),
+    enabled: Boolean(eventId),
+  });
+  const pushPreview = push.data?.enabled ? push.data : null;
 
   return (
     <div className="space-y-8">
@@ -177,6 +185,26 @@ export default function MarketingPage() {
             </ButtonLink>
           }
         />
+        {pushPreview && (
+          <ActionCard
+            icon={BellRing}
+            title="Tell your followers"
+            text={
+              pushPreview.announcement
+                ? 'You have already sent the follower push for this event. See how it did on its promote page.'
+                : `One push to the app of followers who said yes to your news. ${
+                    pushPreview.recipients === 1
+                      ? '1 follower'
+                      : `${pushPreview.recipients} followers`
+                  } can get it for the chosen event.`
+            }
+            action={
+              <ButtonLink href={`${eventLink('promote')}#follower-push`} variant="primary">
+                {pushPreview.announcement ? 'See the push' : 'Tell your followers'}
+              </ButtonLink>
+            }
+          />
+        )}
         <ActionCard
           icon={Sparkles}
           title="Request a featured spot"

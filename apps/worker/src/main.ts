@@ -26,6 +26,7 @@ import {
   ShowReminderService,
   FeedbackRequestService,
   OrganizerSalesSummaryService,
+  FollowerAnnouncementService,
   PrismaService,
   RazorpayWebhookProcessor,
   LateCaptureService,
@@ -179,6 +180,12 @@ const SALES_SUMMARY_SWEEP_MS =
   Number.isFinite(RAW_SALES_SUMMARY_MS) && RAW_SALES_SUMMARY_MS > 0
     ? RAW_SALES_SUMMARY_MS
     : 30 * 60_000;
+/*
+  "Tell your followers" pushes whose send time has come (now, or 09:00 at the venue after quiet
+  hours). Every minute; a no-op query unless FOLLOWER_PUSH_ANNOUNCEMENTS_ENABLED=true and an
+  organizer confirmed one. It only writes push rows - delivery is the notification sweep's.
+*/
+const FOLLOWER_PUSH_SWEEP_MS = 60_000;
 const RAW_METRICS_MS = Number(process.env.QUEUE_METRICS_INTERVAL_MS ?? 15_000);
 const QUEUE_METRICS_MS =
   Number.isFinite(RAW_METRICS_MS) && RAW_METRICS_MS > 0 ? RAW_METRICS_MS : 15_000;
@@ -282,6 +289,7 @@ async function main(): Promise<void> {
   const reminders = app.get(ShowReminderService);
   const feedbackRequests = app.get(FeedbackRequestService);
   const salesSummaries = app.get(OrganizerSalesSummaryService);
+  const followerPushes = app.get(FollowerAnnouncementService);
   const sellability = app.get(EventSellabilitySweepService);
   const finance = app.get(FinanceReconciliationService);
   const stuckPayments = app.get(StuckPaymentReconciliationService);
@@ -571,6 +579,20 @@ async function main(): Promise<void> {
     {
       repeat: { every: SALES_SUMMARY_SWEEP_MS },
       jobId: 'organizer-sales-summary',
+      removeOnComplete: 50,
+      removeOnFail: 50,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+    },
+  );
+
+  // Follower push announcements. Registered always; nothing is due unless one was confirmed.
+  await queue.add(
+    'follower-push-announcements',
+    {},
+    {
+      repeat: { every: FOLLOWER_PUSH_SWEEP_MS },
+      jobId: 'follower-push-announcements',
       removeOnComplete: 50,
       removeOnFail: 50,
       attempts: 3,
@@ -1028,6 +1050,13 @@ async function main(): Promise<void> {
         const summary = await salesSummaries.runDue(new Date());
         if (summary.sent > 0 || summary.failed > 0) {
           log('info', 'organizer sales summaries', { ...summary });
+        }
+        return summary;
+      }
+      if (job.name === 'follower-push-announcements') {
+        const summary = await followerPushes.dispatchDue(new Date());
+        if (Object.values(summary).some((n) => n > 0)) {
+          log('info', 'follower push announcements', { ...summary });
         }
         return summary;
       }

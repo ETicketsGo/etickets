@@ -530,6 +530,7 @@ enum NotificationType {
   /// turned it off. Email + inbox, behind ORGANIZER_DAILY_SALES_SUMMARY_ENABLED. See
   /// reports/organizer-sales-summary.service.ts.
   ORGANIZER_DAILY_SALES_SUMMARY
+  ORGANIZER_ANNOUNCEMENT
 }
 
 // Assignment lifecycle of a ticket to an attendee (identity layer, ADR-031).
@@ -1739,6 +1740,43 @@ model FeaturedEventRequest {
   @@index([eventId, status])
 }
 
+enum OrganizerAnnouncementStatus {
+  /// Confirmed by the organizer, waiting for its send time (now, or 09:00 at the venue).
+  SCHEDULED
+  /// Recipients worked out and their pushes handed to the notification worker.
+  QUEUED
+  /// Not sent: at send time the event had stopped selling, the organization was no longer
+  /// approved, or the feature was switched off. `skipReason` says which.
+  SKIPPED
+}
+
+/// "Tell your followers": one fixed-wording push about one event to the organization's
+/// followers who said yes to its news (see marketing/follower-announcement.service.ts).
+/// Counts only: who received it lives in the ordinary Notification rows, never here.
+model OrganizerAnnouncement {
+  id                String                      @id @default(cuid())
+  organizationId    String
+  /// UNIQUE: one announcement per event, ever, even under a double click.
+  eventId           String                      @unique
+  event             Event                       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  status            OrganizerAnnouncementStatus @default(SCHEDULED)
+  /// When it goes out: the moment it was confirmed, or the next 09:00 at the venue when that
+  /// moment fell in quiet hours (21:00-09:00 venue time).
+  sendAt            DateTime
+  /// The recipient count the organizer saw and confirmed.
+  eligibleAtConfirm Int
+  /// Pushes handed to the worker at send time (the rule is applied again then).
+  queuedCount       Int?
+  queuedAt          DateTime?
+  skipReason        String?
+  requestedByUserId String
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([status, sendAt])
+}
+
 enum EventAvailabilityDisplay {
   NONE
   FILLING_FAST
@@ -1829,34 +1867,35 @@ model Event {
   ///
   /// Defaults preserve today's behaviour exactly (refunds on, 48 hours), so nothing changes
   /// for an event nobody has touched.
-  refundsEnabled             Boolean   @default(true)
+  refundsEnabled             Boolean                  @default(true)
   /// Hours before the session start after which refunds close. 0 means "up to start time".
-  refundCutoffHours          Int       @default(48)
+  refundCutoffHours          Int                      @default(48)
   /// Keep selling while a session is running, for walk-ups and passers-by. Off by default:
   /// sales close at the session's start, as they always have. Ignored for cinema showtimes
   /// (experienceType MOVIE). The one rule that reads it is `salesCloseAt` in shared-types.
-  sellDuringEvent            Boolean   @default(false)
+  sellDuringEvent            Boolean                  @default(false)
   /// With `sellDuringEvent` on, sales stop this many minutes before the session ENDS.
   /// 0 sells until the end. Never earlier than the start.
-  sellDuringEventStopMinutes Int       @default(0)
+  sellDuringEventStopMinutes Int                      @default(0)
   /// What the public page says about how many tickets are left: NONE, FILLING_FAST, COUNT
   /// ("Only N left") or BOTH. The rule is `availabilityBadge` in shared-types.
   availabilityDisplay        EventAvailabilityDisplay @default(COUNT)
   /// "Only N left" shows when this many or fewer tickets can still be bought (1-100).
-  fewLeftThreshold           Int       @default(10)
+  fewLeftThreshold           Int                      @default(10)
   /// "Filling fast" shows once this percent of the sellable tickets are sold (50-95).
-  fillingFastPercent         Int       @default(70)
+  fillingFastPercent         Int                      @default(70)
   /// A featured spot on the storefront home, granted by a Super Admin on request
   /// (`FeaturedEventRequest`). The rail shows the event only while now is inside this window
   /// AND the event is published and still selling; both null means never featured.
   featuredFrom               DateTime?
   featuredUntil              DateTime?
   featuredRequests           FeaturedEventRequest[]
+  followerAnnouncement       OrganizerAnnouncement?
   publishedAt                DateTime?
   reviewedByUserId           String?
   reviewNote                 String?
-  createdAt                  DateTime  @default(now())
-  updatedAt                  DateTime  @updatedAt
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
 
   /// Reviewed details were changed while the event was paused, so resuming it is not simply
   /// switching sales back on.
@@ -4978,56 +5017,56 @@ model PaymentRoute {
 // which models ETicketsGo's OWN provider accounts). Holds only non-secret Stripe
 // identifiers + capability flags synced from account.updated. One per org per provider.
 model OrganizerPaymentAccount {
-  id                   String                  @id @default(cuid())
-  organizationId       String
-  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  provider             String                  @default("stripe")
+  id                      String                  @id @default(cuid())
+  organizationId          String
+  organization            Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider                String                  @default("stripe")
   // Stripe connected account id (acct_...). A non-secret reference, never a credential.
-  providerAccountId    String?
-  accountType          String                  @default("express") // express | standard | custom
-  onboardingStatus     ConnectOnboardingStatus @default(NOT_STARTED)
-  detailsSubmitted     Boolean                 @default(false)
-  chargesEnabled       Boolean                 @default(false)
-  payoutsEnabled       Boolean                 @default(false)
+  providerAccountId       String?
+  accountType             String                  @default("express") // express | standard | custom
+  onboardingStatus        ConnectOnboardingStatus @default(NOT_STARTED)
+  detailsSubmitted        Boolean                 @default(false)
+  chargesEnabled          Boolean                 @default(false)
+  payoutsEnabled          Boolean                 @default(false)
   // Stripe requirements.currently_due (field names only, never PII).
-  requirementsDue      String[]                @default([])
-  disabledReason       String?
-  country              String                  @default("US")
-  defaultCurrency      String                  @default("usd")
+  requirementsDue         String[]                @default([])
+  disabledReason          String?
+  country                 String                  @default("US")
+  defaultCurrency         String                  @default("usd")
   /// Automatic payouts opt-in (owner rule 2026-12-17). Set by a Super Admin once the provider
   /// account is verified. Only settlements CREATED after this moment are paid automatically;
   /// anything older stays on the manual payout ledger and is never migrated.
-  automaticPayoutsAt   DateTime?
-  automaticPayoutsById String?
+  automaticPayoutsAt      DateTime?
+  automaticPayoutsById    String?
   /// A Super Admin switched automatic payouts OFF for this account. While set, the automatic
   /// opt-in (default ON once the account is verified) never switches it back on by itself.
   automaticPayoutsOffAt   DateTime?
   automaticPayoutsOffById String?
   /// Stripe: the `transfers` capability is active (null = not read yet). Razorpay: unused.
-  transfersActive      Boolean?
+  transfersActive         Boolean?
   /// How the provider account id got here: API (created by ETicketsGo from the organizer's
   /// saved details), LINKED (an id typed in before 2026-12), ADMIN (Super Admin override).
-  accountSource        String?
+  accountSource           String?
   /// Razorpay Route onboarding, created through the API (docs/finance/AUTOMATED-PAYOUTS.md):
   /// stakeholder id, Route product id, the product's activation_status and its open requirements
   /// (field_reference + reason_code only, never the values), and the last time we read them.
-  routeStakeholderId   String?
-  routeProductId       String?
-  routeActivationStatus String?
-  routeRequirements    Json?
-  routeStatusAt        DateTime?
+  routeStakeholderId      String?
+  routeProductId          String?
+  routeActivationStatus   String?
+  routeRequirements       Json?
+  routeStatusAt           DateTime?
   /// Business category the organizer chose for Razorpay (e.g. media_and_entertainment/ticketing).
-  businessCategory     String?
-  businessSubcategory  String?
+  businessCategory        String?
+  businessSubcategory     String?
   /// Which saved bank account (and version of it) was sent to Razorpay as the settlement account.
-  routeBankAccountId   String?
-  routeBankVersion     Int?
+  routeBankAccountId      String?
+  routeBankVersion        Int?
   /// Razorpay's last refusal while creating the account, in its own words (no personal values).
-  routeLastError       String?
+  routeLastError          String?
   /// Set while one form submission is talking to Razorpay, so two clicks never create two accounts.
-  routeSubmittingAt    DateTime?
-  createdAt            DateTime                @default(now())
-  updatedAt            DateTime                @updatedAt
+  routeSubmittingAt       DateTime?
+  createdAt               DateTime                @default(now())
+  updatedAt               DateTime                @updatedAt
 
   settlements Settlement[]
 

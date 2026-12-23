@@ -24,6 +24,7 @@ import { timeAtVenue } from '@/components/events/event-list-model';
 import { useOrg } from '@/components/org-context';
 import { ShareResultsCard } from '@/components/marketing/share-results-card';
 import { FeaturedRequestCard } from '@/components/marketing/featured-request-card';
+import { FollowerPushCard } from '@/components/marketing/follower-push-card';
 import {
   ARTWORK_SIZES,
   buildPoster,
@@ -288,6 +289,10 @@ Hope to see you there!`;
             </div>
           </div>
         </Card>
+      </div>
+
+      <div id="follower-push" className="scroll-mt-24">
+        <FollowerPushCard orgId={activeOrg.id} eventId={id} />
       </div>
 
       <ShareResultsCard orgId={activeOrg.id} eventId={id} />

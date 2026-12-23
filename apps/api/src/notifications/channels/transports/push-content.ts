@@ -80,7 +80,90 @@ function pick(payload: Record<string, unknown> | undefined, key: string): string
   return typeof v === 'string' && SAFE.test(v) ? v : undefined;
 }
 
+// ── "New from {organizer}" (ORGANIZER_ANNOUNCEMENT) ──────────────────────────────────
+
+/** Longest organizer name and event title a lock screen gets; longer ones are cut with "...". */
+const NAME_MAX = 60;
+const TITLE_MAX = 80;
+
+/**
+ * One line of text from a payload field: control characters and line breaks removed, runs of
+ * spaces folded, cut to `max`. The organizer and event names are the organizer's own words (from
+ * an approved organization and a published event), so they are shown, but never as more than one
+ * short line.
+ */
+function oneLine(raw: unknown, max: number): string {
+  if (typeof raw !== 'string') return '';
+  // Invisible characters go entirely: bidi controls (which can reverse how a name reads) and
+  // zero-width ones (which can hide text or split a word).
+  const visible = raw.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
+  // eslint-disable-next-line no-control-regex
+  const flat = visible
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  const v = flat.trim();
+  return v.length > max ? `${v.slice(0, max - 3).trimEnd()}...` : v;
+}
+
+/** The event's date in the venue's time zone, "Sat, 10 Jan" (en) or "sam. 10 janv." (fr). */
+function venueDate(startsAt: unknown, timeZone: unknown, locale: 'en' | 'fr'): string {
+  if (typeof startsAt !== 'string') return '';
+  const at = new Date(startsAt);
+  if (Number.isNaN(at.getTime())) return '';
+  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
+  const tag = locale === 'fr' ? 'fr-CA' : 'en-GB';
+  try {
+    const zone = typeof timeZone === 'string' && timeZone.trim() ? timeZone.trim() : 'UTC';
+    return at.toLocaleDateString(tag, { ...opts, timeZone: zone });
+  } catch {
+    return at.toLocaleDateString(tag, { ...opts, timeZone: 'UTC' });
+  }
+}
+
+/**
+ * The ONLY words a follower push can carry: "New from {organizer}" and "{event}, {date}".
+ *
+ * Built from four payload fields and nothing else - there is no field an organizer can type into
+ * - so no message, link or personal detail can reach a lock screen through it. The template
+ * service renders the same function, so the browser push and the phone push say the same thing.
+ */
+export function announcementText(
+  payload: Record<string, unknown> | undefined,
+  localeRaw: string | null | undefined,
+): { title: string; body: string } {
+  const p = payload ?? {};
+  const locale = localeRaw?.toLowerCase().startsWith('fr') ? 'fr' : 'en';
+  const organizer = oneLine(p.organizerName, NAME_MAX);
+  const event = oneLine(p.eventTitle, TITLE_MAX);
+  const date = venueDate(p.startsAt, p.timeZone, locale);
+  const title = organizer
+    ? locale === 'fr'
+      ? `Nouveau de ${organizer}`
+      : `New from ${organizer}`
+    : locale === 'fr'
+      ? 'Nouvel evenement'
+      : 'New event';
+  return { title, body: date ? `${event}, ${date}` : event };
+}
+
 export function pushContent(msg: RenderedNotification): PushContent {
+  if (msg.type === 'ORGANIZER_ANNOUNCEMENT') {
+    const p = msg.payload ?? {};
+    const data: Record<string, string> = { type: msg.type };
+    const eventId = pick(p, 'eventId');
+    const eventSlug = pick(p, 'eventSlug');
+    const announcementId = pick(p, 'announcementId');
+    if (eventId) data.eventId = eventId;
+    if (eventSlug) {
+      data.eventSlug = eventSlug;
+      data.path = `event/${eventSlug}`;
+      // The app tags a booking made after this tap as `push` (share-source allow-list).
+      data.source = 'push';
+    }
+    if (announcementId) data.announcementId = announcementId;
+    return { ...announcementText(p, msg.locale), data };
+  }
+
   const p = msg.payload ?? {};
   const data: Record<string, string> = { type: msg.type };
 

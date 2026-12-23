@@ -354,6 +354,17 @@ export function payloadsFor(market: Market): Record<NotificationType, Payload> {
       subject: 'About your booking',
       body: 'Hi Asha,\n\nThanks for writing to us. We have looked at your booking and the refund is on its way.\n\nThe ETicketsGo team',
     },
+    [NotificationType.ORGANIZER_ANNOUNCEMENT]: {
+      announcementId: 'cmannouncementexample',
+      eventId: 'cmeventexample',
+      eventSlug: 'example-event',
+      eventTitle: m.eventTitle,
+      organizerName: m.organizationName,
+      startsAt: m.startsAt,
+      timeZone: m.timeZone,
+      url: `${SITE}/events/example-event?src=push`,
+      source: 'push',
+    },
     [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: {
       organizationId: 'cmorgexample',
       organizationName: m.organizationName,

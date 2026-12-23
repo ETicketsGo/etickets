@@ -285,6 +285,46 @@ describe('integration-real-postgres: organizer follows and communication consent
     expect(await db!.communicationConsent.count({ where: { userId: lata.id } })).toBe(1);
   });
 
+  maybe(
+    'the app switch: off by default, its own push row, a stop, withdrawn on unfollow',
+    async () => {
+      const tara = await makeUser('tara');
+      await follows.follow(tara, orgB, 'ORGANIZER_PAGE');
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(false);
+      // Email yes does not turn the app switch on.
+      await follows.setPreferences(tara, orgB, { emailUpdates: true }, ctx);
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(false);
+
+      await follows.setPreferences(tara, orgB, { appUpdates: true }, ctx);
+      const push = () =>
+        db!.communicationConsent.findMany({
+          where: { userId: tara.id, channel: 'push' },
+          orderBy: { createdAt: 'asc' },
+        });
+      expect(await push()).toMatchObject([
+        { purpose: 'ORGANIZER_UPDATES', organizationId: orgB, granted: true, userId: tara.id },
+      ]);
+      const after = await follows.preferences(tara, orgB);
+      expect(after).toMatchObject({ appUpdates: true, emailUpdates: true });
+      // The push row never changes the email answer.
+      await follows.setPreferences(tara, orgB, { emailUpdates: false }, ctx);
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(true);
+
+      await follows.setPreferences(tara, orgB, { appUpdates: false }, ctx);
+      expect((await push()).map((r: { granted: boolean }) => r.granted)).toEqual([true, false]);
+      expect((await follows.preferences(tara, orgB)).appUpdates).toBe(false);
+
+      await follows.setPreferences(tara, orgB, { appUpdates: true }, ctx);
+      await follows.unfollow(tara, orgB, ctx);
+      expect((await push()).map((r: { granted: boolean }) => r.granted)).toEqual([
+        true,
+        false,
+        true,
+        false,
+      ]);
+    },
+  );
+
   maybe('org A cannot read org B audience, and counts never cross tenants', async () => {
     // Make the two totals differ, so a count read from the wrong tenant cannot pass.
     await follows.follow(await makeUser('extra-a1'), orgA, 'ORGANIZER_PAGE');

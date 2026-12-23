@@ -43,6 +43,8 @@ const preferencesSchema = z
     earlyAccess: z.boolean().optional(),
     offers: z.boolean().optional(),
     emailUpdates: z.boolean().optional(),
+    /** "Notify me in the app about new events from {organizer}". Off until turned on. */
+    appUpdates: z.boolean().optional(),
     cadence: z.enum(['INSTANT', 'WEEKLY_DIGEST']).optional(),
     /** The market whose wording was shown. Only picks the policy version; never trusted more. */
     country: z.string().trim().max(40).optional(),

@@ -1062,6 +1062,10 @@
       "EVENT_REMINDER": {
         "title": "Rappels",
         "description": "Un rappel avant une représentation pour laquelle vous avez des billets."
+      },
+      "ORGANIZER_ANNOUNCEMENT": {
+        "title": "Nouveautes des organisateurs suivis",
+        "description": "Une notification quand un organisateur que vous suivez, et pour qui vous avez active les notifications de l'appli, annonce un evenement. Au plus deux fois par semaine par organisateur. Desactivez ceci pour les arreter pour tous les organisateurs."
       }
     },
     "channels": {

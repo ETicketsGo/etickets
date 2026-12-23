@@ -2008,6 +2008,20 @@ export const api = {
         `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/featured-requests/${encodeURIComponent(requestId)}`,
         { method: 'DELETE' },
       ),
+    /** "Tell your followers": the recipient COUNT and whether it can be sent. Never names. */
+    followerPush: (orgId: string, eventId: string) =>
+      request<FollowerPushPreview>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/follower-push`,
+      ),
+    confirmFollowerPush: (orgId: string, eventId: string) =>
+      request<FollowerPushSummary>(
+        `/organizations/${encodeURIComponent(orgId)}/events/${encodeURIComponent(eventId)}/follower-push`,
+        { method: 'POST' },
+      ),
+    followerPushes: (orgId: string) =>
+      request<{ enabled: boolean; announcements: FollowerPushResult[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/marketing/follower-pushes`,
+      ),
   },
 
   /**
@@ -7023,6 +7037,42 @@ export interface ShareResultRow {
   bookings: number;
   tickets: number;
   ticketRevenueMinor: number;
+}
+/** One follower push: counts only. `opened` is null because taps are not reported. */
+export interface FollowerPushSummary {
+  id: string;
+  eventId: string;
+  status: 'SCHEDULED' | 'QUEUED' | 'SKIPPED';
+  sendAt: string;
+  confirmedAt: string;
+  eligible: number;
+  queued: number | null;
+  sent: number;
+  failed: number;
+  pending: number;
+  opened: number | null;
+  skipReason: string | null;
+}
+export type FollowerPushPreview =
+  | { enabled: false }
+  | {
+      enabled: true;
+      recipients: number;
+      canSend: boolean;
+      block: string | null;
+      blockText: string | null;
+      usedInWindow: number;
+      limit: number;
+      windowDays: number;
+      sendAt: string | null;
+      timeZone: string | null;
+      preview: { title: string; eventTitle: string; startsAt: string | null };
+      announcement: FollowerPushSummary | null;
+    };
+export interface FollowerPushResult extends FollowerPushSummary {
+  eventTitle: string;
+  /** Confirmed bookings tagged `push`, per currency. Ticket value before refunds. */
+  sales: { currency: string; bookings: number; tickets: number; ticketRevenueMinor: number }[];
 }
 export type FeaturedRequestStatusValue = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
 export interface FeaturedRequestRow {

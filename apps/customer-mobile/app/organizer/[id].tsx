@@ -17,6 +17,7 @@ import { apiAssetUrl } from '@/features/events/event-image';
 import { EventRow } from '@/features/discovery/event-card';
 import { useOrganizer } from '@/features/organizers/api';
 import { FollowButton } from '@/features/following/follow-button';
+import { AppUpdatesSwitch } from '@/features/following/app-updates-switch';
 import { followerCountText, liveEventsText, socialLinks } from '@/features/organizers/schema';
 
 /**
@@ -175,6 +176,10 @@ export default function OrganizerScreen() {
               </View>
             </View>
           </View>
+        </View>
+
+        <View className="px-4">
+          <AppUpdatesSwitch organizationId={org.id} organizationName={org.name} />
         </View>
 
         {hasAbout ? (

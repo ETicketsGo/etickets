@@ -23,6 +23,11 @@ export interface FollowPreferences {
   offers: boolean;
   cadence: 'INSTANT' | 'WEEKLY_DIGEST';
   emailUpdates: boolean;
+  /**
+   * "Notify me in the app about new events from {organizer}": the account's own push permission
+   * for this organizer. Off until the person turns it on; email consent never turns it on.
+   */
+  appUpdates?: boolean;
   globalMarketingUnsubscribed?: boolean;
 }
 
@@ -51,6 +56,7 @@ const base = (organizationId: string) => `/me/following/${encodeURIComponent(org
 export const followingKeys = {
   list: ['following'] as const,
   status: (organizationId: string) => ['follow', organizationId] as const,
+  preferences: (organizationId: string) => ['follow', organizationId, 'preferences'] as const,
 };
 
 export const fetchFollowing = () =>
@@ -64,6 +70,9 @@ export const followOrganizer = (organizationId: string, source: FollowSource) =>
 
 export const unfollowOrganizer = (organizationId: string) =>
   apiClient.delete<FollowStatus>(base(organizationId)).then((r) => r.data);
+
+export const fetchFollowPreferences = (organizationId: string) =>
+  apiClient.get<FollowPreferences>(`${base(organizationId)}/preferences`).then((r) => r.data);
 
 export const setFollowPreferences = (
   organizationId: string,

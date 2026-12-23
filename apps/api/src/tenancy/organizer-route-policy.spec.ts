@@ -289,6 +289,11 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'GET /organizations/:id/events/:eventId/featured-requests': 'NONE',
   'POST /organizations/:id/events/:eventId/featured-requests': 'NONE',
   'DELETE /organizations/:id/events/:eventId/featured-requests/:requestId': 'NONE',
+  // "Tell your followers": the count and results are aggregates; sending a marketing push on an
+  // organizer's behalf is never a staff action, so the send is refused at the door.
+  'GET /organizations/:id/events/:eventId/follower-push': 'NONE',
+  'GET /organizations/:id/marketing/follower-pushes': 'NONE',
+  'POST /organizations/:id/events/:eventId/follower-push': 'ORGANIZER_ONLY',
   'GET /organizations/:id/campaigns/status': 'NONE',
   'GET /organizations/:id/campaigns': 'NONE',
   'POST /organizations/:id/campaigns': 'NONE',

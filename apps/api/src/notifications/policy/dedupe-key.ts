@@ -85,6 +85,8 @@ const DEDUPE_SUBJECT: Partial<Record<NotificationType, readonly string[]>> = {
   [NotificationType.ADMIN_MESSAGE]: ['messageId'],
   // One summary per organization and day; the recipient is already part of the key.
   [NotificationType.ORGANIZER_DAILY_SALES_SUMMARY]: ['organizationId', 'day'],
+  // One follower push per person and announcement; a rerun of the send writes nothing twice.
+  [NotificationType.ORGANIZER_ANNOUNCEMENT]: ['announcementId'],
 
   // Dunning: once per subscription, stage and period. The billing sweep asks every tick; the
   // key is what makes "every tick" one email per stage instead of one every fifteen minutes.

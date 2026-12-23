@@ -1,4 +1,4 @@
-import { SHARE_SOURCE_LABELS, SHARE_SOURCES, type ShareSource } from '@eticketsgo/shared-types';
+import { SHARE_SOURCE_LABELS, TRACKED_SOURCES, type ShareSource } from '@eticketsgo/shared-types';
 import type { FeaturedRequestRow, ShareResultRow } from '@eticketsgo/web-kit';
 
 /** The organizer-facing name of a tracked channel; null is a sale with no tracked link. */
@@ -9,9 +9,9 @@ export function channelLabel(source: string | null): string {
 
 /** Sort channels in the order the Promote page lists them; untracked last. */
 export function channelOrder(source: string | null): number {
-  if (!source) return SHARE_SOURCES.length;
-  const i = (SHARE_SOURCES as readonly string[]).indexOf(source);
-  return i < 0 ? SHARE_SOURCES.length : i;
+  if (!source) return TRACKED_SOURCES.length;
+  const i = (TRACKED_SOURCES as readonly string[]).indexOf(source);
+  return i < 0 ? TRACKED_SOURCES.length : i;
 }
 
 export interface ShareEventGroup {
