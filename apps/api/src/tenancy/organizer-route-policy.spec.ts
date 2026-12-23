@@ -282,6 +282,13 @@ export const ORGANIZER_ROUTE_POLICY: Record<string, StaffPolicy> = {
   'POST /organizations/:id/cash-returns/:bookingId/returned': 'ORGANIZER_ONLY',
   // Organizer email campaigns. Staff oversee them on /admin/campaigns (ORGANIZER_READ, and
   // ORGANIZER_REVIEW to pause); nothing here returns a recipient or an address.
+  // Marketing hub: owner/manager aggregates and featured-spot requests. Staff decide requests on
+  // /admin/featured-requests (Super Admin).
+  'GET /organizations/:id/marketing/overview': 'NONE',
+  'GET /organizations/:id/marketing/share-results': 'NONE',
+  'GET /organizations/:id/events/:eventId/featured-requests': 'NONE',
+  'POST /organizations/:id/events/:eventId/featured-requests': 'NONE',
+  'DELETE /organizations/:id/events/:eventId/featured-requests/:requestId': 'NONE',
   'GET /organizations/:id/campaigns/status': 'NONE',
   'GET /organizations/:id/campaigns': 'NONE',
   'POST /organizations/:id/campaigns': 'NONE',

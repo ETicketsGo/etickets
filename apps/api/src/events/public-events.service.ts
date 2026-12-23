@@ -46,6 +46,12 @@ import {
 
 export interface PublicEventFilters {
   q?: string;
+  /**
+   * Only events a Super Admin has featured, inside their featured window right now. Every other
+   * rule (published, approved organizer, still to come, the visitor's place) applies on top, so a
+   * featured event that was unpublished, finished or is outside the visitor's scope is not shown.
+   */
+  featured?: boolean;
   city?: string;
   /**
    * Restrict to specific events, for a caller that already holds a list of ids.
@@ -318,6 +324,7 @@ export class PublicEventsService {
       // Declared, never inferred. `isFree` is a property of the event, not of whether
       // somebody happened to price a ticket type at zero.
       ...(filters.freeOnly ? { isFree: true } : {}),
+      ...(filters.featured ? { featuredFrom: { lte: now }, featuredUntil: { gt: now } } : {}),
       /*
         Something still to come.
 

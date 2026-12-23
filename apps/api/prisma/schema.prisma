@@ -1701,6 +1701,43 @@ enum AttendanceMode {
   HYBRID
 }
 
+enum FeaturedRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// An organizer's request for a featured spot on the storefront home. Free; pricing, if any,
+/// is an owner decision. At most one PENDING request per event (`openEventId` is unique and
+/// set only while PENDING). A Super Admin approves with a date range (copied to
+/// Event.featuredFrom/Until) or rejects with a reason the organizer sees.
+model FeaturedEventRequest {
+  id                String                @id @default(cuid())
+  organizationId    String
+  eventId           String
+  event             Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  status            FeaturedRequestStatus @default(PENDING)
+  /// Equals eventId while PENDING, null afterwards: the unique makes a second open request fail.
+  openEventId       String?               @unique
+  preferredFrom     DateTime?
+  preferredUntil    DateTime?
+  note              String?
+  requestedByUserId String
+  decidedByUserId   String?
+  decidedAt         DateTime?
+  /// Mandatory when rejected; an optional note when approved.
+  decisionReason    String?
+  approvedFrom      DateTime?
+  approvedUntil     DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@index([organizationId, createdAt])
+  @@index([status, createdAt])
+  @@index([eventId, status])
+}
+
 enum EventAvailabilityDisplay {
   NONE
   FILLING_FAST
@@ -1808,6 +1845,12 @@ model Event {
   fewLeftThreshold           Int       @default(10)
   /// "Filling fast" shows once this percent of the sellable tickets are sold (50-95).
   fillingFastPercent         Int       @default(70)
+  /// A featured spot on the storefront home, granted by a Super Admin on request
+  /// (`FeaturedEventRequest`). The rail shows the event only while now is inside this window
+  /// AND the event is published and still selling; both null means never featured.
+  featuredFrom               DateTime?
+  featuredUntil              DateTime?
+  featuredRequests           FeaturedEventRequest[]
   publishedAt                DateTime?
   reviewedByUserId           String?
   reviewNote                 String?
@@ -2208,6 +2251,11 @@ model Booking {
   /// made before the field existed. Contact data only: never verified, never an SMS or marketing
   /// audience, and erased wherever `buyerEmail` is erased.
   buyerPhone String?
+  /// Which tracked share link the buyer arrived by (`whatsapp`, `qr`, ...): one of the fixed
+  /// `SHARE_SOURCES` in shared-types, or null. The API stores a value only if it is on that
+  /// list, so a crafted link cannot write anything else here. Marketing attribution only; it
+  /// never changes a price, a fee or a payout.
+  source     String?
   status     BookingStatus @default(PENDING_PAYMENT)
 
   /// Whether this booking holds named seats, decided when it was created.
@@ -2369,6 +2417,7 @@ model Booking {
   /// Emailed links that let a buyer with no account back into this booking.
   guestAccess GuestBookingAccess[]
 
+  @@index([eventId, source])
   @@index([organizationId])
   /// The organizer's recent bookings list, newest first (Bookings & attendees).
   @@index([organizationId, createdAt])

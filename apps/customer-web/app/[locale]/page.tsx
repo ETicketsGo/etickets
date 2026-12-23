@@ -9,6 +9,7 @@ import {
   anywhereTotalQuery,
   categoriesQuery,
   eventQuery,
+  featuredEventsQuery,
   homeEventsQuery,
   homeMoviesQuery,
   recentEventsQuery,
@@ -69,6 +70,16 @@ export default async function HomePage() {
         ),
       );
     });
+    // The Featured rail, and whether each of its events can be bought (it hides the ones that cannot).
+    const featured = client
+      .fetchQuery(featuredEventsQuery(place))
+      .then((list) =>
+        Promise.all(
+          list.data
+            .slice(0, 8)
+            .map((e) => client.prefetchQuery({ ...eventQuery(e.slug), staleTime: 60_000 })),
+        ),
+      );
     // "Recently viewed", and whether each of its first cards can be bought.
     const recent =
       recentIds.length > 0
@@ -85,6 +96,7 @@ export default async function HomePage() {
     return Promise.allSettled([
       categories,
       listing,
+      featured,
       recent,
       client.prefetchQuery(homeMoviesQuery(place)),
     ]);

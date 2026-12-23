@@ -1,5 +1,6 @@
 // Customer-web facade over the shared web-kit client. Keeps the flat call
 // shape existing pages use while the client logic lives in one shared package.
+import { withVisitSource } from '@/lib/share-source';
 import {
   api as wk,
   tokenStore,
@@ -92,7 +93,7 @@ export const api = {
   updateResidence: wk.users.updateResidence,
   listEvents: (params: Record<string, string | undefined>) => wk.publicEvents.list(params),
   getEvent: wk.publicEvents.get,
-  createBooking: (body: BookingRequest) => wk.bookings.create(body),
+  createBooking: (body: BookingRequest) => wk.bookings.create(withVisitSource(body)),
   getBooking: wk.bookings.get,
   /*
     Buying without an account (guest checkout).
@@ -101,7 +102,8 @@ export const api = {
     place that knows what this browser is holding. A page that read the token itself would be
     a second copy of that rule, and the copy is what goes stale.
   */
-  createGuestBooking: wk.guestBookings.create,
+  createGuestBooking: (body: BookingRequest, anonSession?: string | null) =>
+    wk.guestBookings.create(withVisitSource(body), anonSession),
   getGuestBooking: wk.guestBookings.get,
   payGuestBooking: wk.guestBookings.pay,
   cancelGuestBooking: wk.guestBookings.cancel,

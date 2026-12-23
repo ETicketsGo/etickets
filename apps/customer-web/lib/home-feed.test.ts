@@ -3,10 +3,12 @@ import {
   buyability,
   chooseHero,
   emptyStage,
+  featuredRail,
   heroCandidates,
   photosFirst,
   postersFirst,
   priceSlot,
+  type Buyability,
 } from './home-feed';
 
 const ev = (id: string, country: string, photo: boolean) => ({
@@ -221,5 +223,27 @@ describe('emptyStage', () => {
   it('claims nothing while the global count is still loading', () => {
     expect(emptyStage(undefined, 0)).toBe('pending');
     expect(emptyStage(undefined, 4)).toBe('pending');
+  });
+});
+
+describe('featuredRail', () => {
+  const list = [{ slug: 'a' }, { slug: 'b' }, { slug: 'c' }, { slug: 'd' }, { slug: 'e' }];
+  it('keeps only events that can be bought now, in the API order', () => {
+    const states = new Map<string, Buyability | undefined>([
+      ['a', 'BUYABLE'],
+      ['b', 'SOLD_OUT'],
+      ['c', 'CLOSED'],
+      ['d', 'NOT_YET'],
+      ['e', undefined], // still being checked: not shown yet
+    ]);
+    expect(featuredRail(list, states).map((e) => e.slug)).toEqual(['a']);
+    states.set('e', 'BUYABLE');
+    expect(featuredRail(list, states).map((e) => e.slug)).toEqual(['a', 'e']);
+  });
+  it('shows nothing for an empty list, and caps the rail', () => {
+    expect(featuredRail([], new Map())).toEqual([]);
+    const many = Array.from({ length: 20 }, (_, i) => ({ slug: `s${i}` }));
+    const states = new Map(many.map((e) => [e.slug, 'BUYABLE' as const]));
+    expect(featuredRail(many, states)).toHaveLength(8);
   });
 });

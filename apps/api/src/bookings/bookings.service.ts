@@ -15,6 +15,7 @@ import {
   sellsDuringEvent,
   showCancellation,
   type SalesWindowEvent,
+  parseShareSource,
 } from '@eticketsgo/shared-types';
 import {
   SHOW_ZONE_SCREEN_SELECT,
@@ -889,6 +890,8 @@ export class BookingsService {
             here copies it.
           */
           buyerPhone: user ? null : input.buyerPhone?.trim() || null,
+          // Marketing attribution only: kept only if it is a listed share channel.
+          source: parseShareSource(input.source),
           // Stored, not re-derived later: a GST invoice states the place of supply, and a
           // registration or a rate can change after the sale. See the schema comment.
           customerRegion: input.buyerRegion?.trim() || null,
