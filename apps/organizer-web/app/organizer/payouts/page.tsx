@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AutomaticPayouts } from './automatic-payouts';
+import { PaymentModel } from './payment-model';
 import { AlertTriangle, Banknote, CheckCircle2, ExternalLink, Info, XCircle } from 'lucide-react';
 import {
   api,
@@ -195,6 +196,7 @@ function PayoutsInner() {
       */}
       <PayoutStatus orgId={activeOrg.id} />
       <AutomaticPayouts orgId={activeOrg.id} />
+      <PaymentModel orgId={activeOrg.id} />
 
       {/* The target of every "Add bank account" link (`#bank-account`). */}
       <div id="bank-account" className="scroll-mt-24">

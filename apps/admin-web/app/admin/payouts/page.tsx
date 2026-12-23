@@ -215,9 +215,14 @@ export default function AdminPayouts() {
     <div className="space-y-6">
       <PageHeader
         action={
-          <ButtonLink href="/admin/payouts/overview" variant="outline">
-            Finance overview
-          </ButtonLink>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink href="/admin/payouts/payment-model-requests" variant="outline">
+              Payment model requests
+            </ButtonLink>
+            <ButtonLink href="/admin/payouts/overview" variant="outline">
+              Finance overview
+            </ButtonLink>
+          </div>
         }
         title="Payouts"
         description="Pay organizers here: prepare the payout, transfer it from the platform's bank, then record the transfer with the bank's reference. Nothing is sent automatically. The bank account must be verified first; where the provider has not settled yet, the Super Admin may pay from company funds."

@@ -43,6 +43,8 @@ interface FormState {
   endsAt: string;
   isPublic: boolean;
   publicLabel: string;
+  /** Empty = all of the organization's events; otherwise the one event the code is for. */
+  eventId: string;
 }
 const EMPTY: FormState = {
   code: '',
@@ -56,7 +58,11 @@ const EMPTY: FormState = {
   // exactly its scarcity, and a buyer cannot un-see one that was shown by accident.
   isPublic: false,
   publicLabel: '',
+  eventId: '',
 };
+
+/** Events a code can be limited to: anything not over, cancelled or archived. */
+const SCOPABLE = new Set(['DRAFT', 'UNDER_REVIEW', 'PUBLISHED', 'PAUSED', 'SOLD_OUT']);
 
 export default function PromotionsPage() {
   const { activeOrg } = useOrg();
@@ -84,6 +90,14 @@ export default function PromotionsPage() {
     queryKey: ['venues', activeOrg.id],
     queryFn: () => api.venues.list(activeOrg.id),
   });
+  const eventsQ = useQuery({
+    queryKey: ['events', activeOrg.id],
+    queryFn: () => api.events.list(activeOrg.id),
+  });
+  // The event a code being edited is for stays on the list even if that event has finished.
+  const eventOptions = (eventsQ.data ?? []).filter(
+    (e) => SCOPABLE.has(e.status) || e.id === form.eventId,
+  );
   const venueCurrencies = (venuesQ.data ?? []).map((v) => currencyForCountry(v.country));
   const { currency: mainCurrency } = couponCurrency(venueCurrencies);
   // The currency the form is in: the one chosen, or the main one for a new code.
@@ -125,6 +139,8 @@ export default function PromotionsPage() {
           endsAt: iso(form.endsAt),
           isPublic: form.isPublic,
           publicLabel: form.publicLabel.trim() || undefined,
+          // Omitted = all events, the same as every code made before codes could be limited.
+          ...(form.eventId ? { eventId: form.eventId } : {}),
         });
       }
       return api.coupons.update(editing!.id, {
@@ -135,6 +151,7 @@ export default function PromotionsPage() {
         endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
         isPublic: form.isPublic,
         publicLabel: form.publicLabel.trim() || null,
+        eventId: form.eventId || null,
       });
     },
     onSuccess: () => {
@@ -184,6 +201,7 @@ export default function PromotionsPage() {
       maxRedemptions: c.maxRedemptions != null ? String(c.maxRedemptions) : '',
       isPublic: Boolean(c.isPublic),
       publicLabel: c.publicLabel ?? '',
+      eventId: c.eventId ?? '',
       startsAt: c.startsAt ? c.startsAt.slice(0, 10) : '',
       endsAt: c.endsAt ? c.endsAt.slice(0, 10) : '',
     });
@@ -206,6 +224,15 @@ export default function PromotionsPage() {
       // Each code in its own currency: a rupee code and a dollar code can sit side by side.
       render: (c) =>
         c.type === 'PERCENT' ? `${c.value}%` : money(c.value, storedCouponCurrency(c.currency)),
+    },
+    {
+      key: 'event',
+      header: 'Applies to',
+      render: (c) => (
+        <span className="text-brand-meta text-text-secondary">
+          {c.eventId ? (c.event?.title ?? 'One event') : 'All my events'}
+        </span>
+      ),
     },
     {
       key: 'used',
@@ -271,7 +298,7 @@ export default function PromotionsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Marketing"
-        description="Create and manage discount codes buyers can apply at checkout."
+        description="Create and manage discount codes buyers can apply at checkout, for all your events or just one."
         action={<Button onClick={openCreate}>New discount code</Button>}
       />
 
@@ -361,6 +388,24 @@ export default function PromotionsPage() {
               </p>
             </>
           )}
+          <Select
+            id="eventId"
+            label="Applies to"
+            value={form.eventId}
+            onChange={(e) => setForm({ ...form, eventId: e.target.value })}
+          >
+            <option value="">All my events</option>
+            {eventOptions.map((ev) => (
+              <option key={ev.id} value={ev.id}>
+                {ev.title}
+              </option>
+            ))}
+          </Select>
+          <p className="-mt-2 text-brand-meta text-text-muted">
+            {form.eventId
+              ? 'Buyers can use this code for this event only. On your other events it is refused with a short explanation.'
+              : 'Buyers can use this code for any of your events.'}
+          </p>
           <Input
             id="max"
             label="Max redemptions (optional)"

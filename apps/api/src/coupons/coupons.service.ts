@@ -36,6 +36,8 @@ export class CouponsService {
       this.prisma.coupon.findMany({
         where: { organizationId },
         orderBy: { createdAt: 'desc' },
+        // The event a scoped code is limited to, so the list can say which.
+        include: { event: { select: { id: true, title: true } } },
         skip,
         take,
       }),
@@ -64,6 +66,7 @@ export class CouponsService {
       );
     }
     const currency = await this.currencyFor(input.organizationId, input.type, input.currency);
+    const eventId = await this.eventFor(input.organizationId, input.eventId);
     try {
       const coupon = await this.prisma.coupon.create({
         data: {
@@ -79,6 +82,8 @@ export class CouponsService {
           // one-way door in practice: a code buyers have already seen cannot be unseen.
           isPublic: input.isPublic ?? false,
           publicLabel: input.publicLabel,
+          // Null = every event of the organization, as every code before this column was.
+          eventId,
           status: 'ACTIVE',
         },
       });
@@ -94,6 +99,7 @@ export class CouponsService {
           value: coupon.value,
           currency: coupon.currency,
           isPublic: coupon.isPublic,
+          eventId: coupon.eventId,
         },
       });
       return coupon;
@@ -121,6 +127,10 @@ export class CouponsService {
       coupon.type === 'FIXED' && (input.currency || !coupon.currency)
         ? await this.currencyFor(coupon.organizationId!, 'FIXED', input.currency)
         : undefined;
+    const eventId =
+      input.eventId === undefined
+        ? undefined
+        : await this.eventFor(coupon.organizationId!, input.eventId);
     const updated = await this.prisma.coupon.update({
       where: { id: coupon.id },
       data: {
@@ -132,6 +142,7 @@ export class CouponsService {
         status: input.status ?? undefined,
         isPublic: input.isPublic ?? undefined,
         publicLabel: input.publicLabel === undefined ? undefined : input.publicLabel,
+        eventId,
       },
     });
     await this.audit.record({
@@ -180,6 +191,32 @@ export class CouponsService {
     }
     await this.access.assertMember(user, coupon.organizationId, ORGANIZER_ROLES);
     return coupon;
+  }
+
+  /**
+   * The event a coupon is limited to, or null for every event of the organization.
+   *
+   * Only one of the organization's OWN events: a code scoped to another organizer's event would
+   * never apply (checkout checks the organization first), and accepting it would also confirm
+   * that the event id exists. Either way it is answered as "not one of your events".
+   */
+  private async eventFor(
+    organizationId: string,
+    eventId: string | null | undefined,
+  ): Promise<string | null> {
+    if (!eventId) return null;
+    const event = await this.prisma.event.findFirst({
+      where: { id: eventId, organizationId },
+      select: { id: true },
+    });
+    if (!event) {
+      throw new AppException(
+        ErrorCodes.VALIDATION_FAILED,
+        'Choose one of your own events, or "All my events".',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return event.id;
   }
 
   /**
