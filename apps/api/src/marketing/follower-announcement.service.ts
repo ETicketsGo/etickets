@@ -506,15 +506,29 @@ export class FollowerAnnouncementService {
           data: { updatedAt: now },
         });
         if (!claim.count) continue;
-        if (!this.enabled()) {
-          // Switched off since: send no more, record what did go out.
+        const facts = await this.eventFacts(a.organizationId, a.eventId, now);
+        const block = !this.enabled() ? 'SWITCHED_OFF' : await this.eventBlock(facts, now);
+        if (block) {
+          // Switched off, or the event stopped selling since: send no more, record what went out.
           await this.prisma.organizerAnnouncement.update({
             where: { id: a.id },
             data: { queuedCount: await this.pushRows(a.id) },
           });
           continue;
         }
-        const facts = await this.eventFacts(a.organizationId, a.eventId, now);
+        // eventBlock guarantees a time zone. Night at the venue: the rest waits for 09:00. Back
+        // to SCHEDULED, so the normal dispatch picks it up then; the dedupe key keeps the pushes
+        // already written from being written twice.
+        const sendAt = announcementSendAt(now, facts.timeZone as string);
+        if (sendAt.getTime() > now.getTime()) {
+          // Guarded by the claim, so a change made to the row meanwhile is never overwritten.
+          const parked = await this.prisma.organizerAnnouncement.updateMany({
+            where: { id: a.id, status: 'QUEUED', queuedCount: null, updatedAt: now },
+            data: { status: 'SCHEDULED', sendAt },
+          });
+          if (parked.count) summary.rescheduled += 1;
+          continue;
+        }
         summary.pushes += await this.fanOut(a, facts);
         summary.resumed += 1;
       } catch (err) {
@@ -534,11 +548,18 @@ export class FollowerAnnouncementService {
     const facts = await this.eventFacts(a.organizationId, a.eventId, now);
     const block = !this.enabled() ? 'SWITCHED_OFF' : await this.eventBlock(facts, now);
     if (block) {
+      // A row a stalled re-run parked for 09:00 may already have sent some pushes. That is not
+      // "sent nothing": it stays QUEUED with the real count, so the event stays used and a second
+      // announcement (a new dedupe key) cannot reach the same people again.
+      const sent = await this.pushRows(a.id);
       const r = await this.prisma.organizerAnnouncement.updateMany({
         where: { id: a.id, status: 'SCHEDULED' },
-        data: { status: 'SKIPPED', skipReason: block, queuedAt: null },
+        data:
+          sent > 0
+            ? { status: 'QUEUED', queuedCount: sent }
+            : { status: 'SKIPPED', skipReason: block, queuedAt: null },
       });
-      if (r.count) summary.skipped += 1;
+      if (r.count && sent === 0) summary.skipped += 1;
       return;
     }
     // eventBlock guarantees a time zone. A tick that is late into the night waits for 09:00.

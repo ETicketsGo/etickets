@@ -124,7 +124,8 @@ describe('pushContent: the ids a tap needs, per notification type', () => {
 
     it('bidi controls and zero-width characters are removed, so a name cannot read backwards', () => {
       const hidden =
-        '\u202eOrg\u202c\u2066A\u2069\u200eB\u200f\u200bC\u200c\u200dD\ufeff\u202a\u202b\u202d\u2067\u2068';
+        '\u202eOrg\u202c\u2066A\u2069\u200eB\u200f\u200bC\u200c\u200dD\ufeff\u202a\u202b\u202d\u2067\u2068' +
+        '\u061c\u2060\u2061\u2062\u2063\u2064';
       const c = pushContent(
         msg(NotificationType.ORGANIZER_ANNOUNCEMENT, {
           ...payload,
@@ -134,7 +135,9 @@ describe('pushContent: the ids a tap needs, per notification type', () => {
       );
       expect(c.title).toBe('New from OrgABCD');
       expect(c.body.startsWith('Jazz Night, ')).toBe(true);
-      expect(`${c.title}${c.body}`).not.toMatch(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/);
+      expect(`${c.title}${c.body}`).not.toMatch(
+        /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/,
+      );
     });
 
     it('the email-style template renders the same two lines for the browser push', () => {
