@@ -668,6 +668,31 @@ describe('integration-real-postgres: follower push announcements', () => {
       });
     });
 
+    maybe(
+      'parked for 09:00, then cancelled: it stays sent, so it cannot go out twice',
+      async () => {
+        const claimedAt = new Date(noonIst.getTime() + (8 * 60 + 58) * 60_000); // 20:58 IST
+        const id = await sendThenStall(claimedAt);
+        expect(
+          await build().dispatchDue(new Date(claimedAt.getTime() + 10 * 60_000)),
+        ).toMatchObject({ rescheduled: 1 });
+        await db!.event.update({ where: { id: ids.ER }, data: { status: 'CANCELLED' } });
+        try {
+          expect(await build().dispatchDue(nextNineIst)).toMatchObject({ skipped: 0, pushes: 0 });
+          expect((await rowsFor(id)).length).toBe(1);
+          expect(await db!.organizerAnnouncement.findUnique({ where: { id } })).toMatchObject({
+            status: 'QUEUED',
+            queuedCount: 1,
+          });
+        } finally {
+          await db!.event.update({ where: { id: ids.ER }, data: { status: 'PUBLISHED' } });
+        }
+        // The event is used: a new announcement is refused, so nobody gets it twice.
+        const preview = await build().preview(user('owner'), ids.R, ids.ER, nextNineIst);
+        expect(preview).toMatchObject({ canSend: false, block: 'ALREADY_SENT' });
+      },
+    );
+
     maybe('event cancelled before the re-run: nothing more is sent', async () => {
       const id = await sendThenStall(noonIst);
       await db!.event.update({ where: { id: ids.ER }, data: { status: 'CANCELLED' } });
