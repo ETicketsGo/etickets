@@ -59,6 +59,16 @@ describe('payment model eligibility (pure)', () => {
     expect(e.checks.filter((c) => !c.ok).map((c) => c.code)).toEqual([failing]);
   });
 
+  it('says what is missing for Razorpay: automatic payouts, not the bank account', () => {
+    const e = paymentModelEligibility(facts({ accounts: [] }));
+    const label = e.checks.find((c) => c.code === 'PROVIDER_ACCOUNT_VERIFIED')!.label;
+    expect(label).toMatch(/Automatic payouts through Razorpay are not set up yet/);
+    expect(label).toMatch(/bank account alone is not enough/);
+    expect(label).toMatch(/Set up automatic payouts/);
+    expect(label).not.toMatch(/must be set up and verified/);
+    expect(label).toMatch(/^[\x20-\x7E]+$/);
+  });
+
   it('a US organizer needs a Stripe account with payouts enabled', () => {
     const stripe = {
       provider: 'stripe',

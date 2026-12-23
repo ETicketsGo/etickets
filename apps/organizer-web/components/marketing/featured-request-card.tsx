@@ -17,10 +17,18 @@ import {
   useToast,
   type FeaturedRequestRow,
 } from '@eticketsgo/web-kit';
-import { featuredStatusWords } from '@/lib/marketing';
+import { featuredLiveWindow, featuredStatusWords, preferredDateIso } from '@/lib/marketing';
 
-const tone = (s: FeaturedRequestRow['status']) =>
-  s === 'APPROVED' ? 'success' : s === 'PENDING' ? 'info' : s === 'REJECTED' ? 'error' : 'neutral';
+const tone = (s: FeaturedRequestRow['status'], ended?: string | null) =>
+  ended
+    ? 'neutral'
+    : s === 'APPROVED'
+      ? 'success'
+      : s === 'PENDING'
+        ? 'info'
+        : s === 'REJECTED'
+          ? 'error'
+          : 'neutral';
 
 /**
  * Ask for a featured spot on the storefront home. Free. One open request per event; it can be
@@ -46,8 +54,8 @@ export function FeaturedRequestCard({
   const send = useMutation({
     mutationFn: () =>
       api.marketing.requestFeatured(orgId, eventId, {
-        preferredFrom: from ? new Date(`${from}T00:00:00`).toISOString() : null,
-        preferredUntil: until ? new Date(`${until}T23:59:59`).toISOString() : null,
+        preferredFrom: preferredDateIso(from, 'start'),
+        preferredUntil: preferredDateIso(until, 'end'),
         note: note.trim() || null,
       }),
     onSuccess: () => {
@@ -72,10 +80,20 @@ export function FeaturedRequestCard({
       <ErrorState message="We could not load featured requests." onRetry={() => q.refetch()} />
     );
   }
+  if (q.data.isFilm) {
+    return (
+      <div id="featured">
+        <Card title="Featured spot on the home page">
+          <p className="text-brand-meta text-text-secondary">
+            Films cannot be featured on the home page. Films are listed on the Movies pages.
+          </p>
+        </Card>
+      </div>
+    );
+  }
   const open = q.data.requests.find((r) => r.status === 'PENDING');
   const last = q.data.requests[0];
-  const live =
-    q.data.featuredUntil && new Date(q.data.featuredUntil).getTime() > Date.now() ? q.data : null;
+  const live = featuredLiveWindow(q.data);
 
   return (
     <div id="featured">
@@ -99,14 +117,24 @@ export function FeaturedRequestCard({
             last.status !== 'WITHDRAWN' &&
             !(live && last.status === 'APPROVED') && (
               <div className="rounded-lg border border-border bg-background-subtle p-3 text-brand-meta">
-                <Badge tone={tone(last.status)}>{featuredStatusWords(last)}</Badge>
-                {last.status === 'APPROVED' && last.approvedFrom && last.approvedUntil && (
-                  <span className="ml-2 text-text-secondary">
-                    {dateOnly(last.approvedFrom)} to {dateOnly(last.approvedUntil)}
-                  </span>
+                <Badge tone={tone(last.status, last.endedAt)}>{featuredStatusWords(last)}</Badge>
+                {last.status === 'APPROVED' &&
+                  !last.endedAt &&
+                  last.approvedFrom &&
+                  last.approvedUntil && (
+                    <span className="ml-2 text-text-secondary">
+                      {dateOnly(last.approvedFrom)} to {dateOnly(last.approvedUntil)}
+                    </span>
+                  )}
+                {last.endedAt && (
+                  <p className="mt-2 text-text-secondary">
+                    This spot was ended early on {dateOnly(last.endedAt)}.
+                  </p>
                 )}
                 {last.decisionReason && (
-                  <p className="mt-2 text-text-secondary">Reason: {last.decisionReason}</p>
+                  <p className="mt-2 text-text-secondary">
+                    {last.status === 'REJECTED' ? 'Reason' : 'Note'}: {last.decisionReason}
+                  </p>
                 )}
               </div>
             )}
@@ -118,7 +146,7 @@ export function FeaturedRequestCard({
                 <span className="text-text-secondary">
                   Sent {dateOnly(open.createdAt)}
                   {open.preferredFrom && open.preferredUntil
-                    ? `, preferred ${dateOnly(open.preferredFrom)} to ${dateOnly(open.preferredUntil)}`
+                    ? `, preferred ${dateOnly(open.preferredFrom, undefined, 'UTC')} to ${dateOnly(open.preferredUntil, undefined, 'UTC')}`
                     : ''}
                 </span>
               </p>

@@ -23,6 +23,7 @@ import {
   type FeaturedRequestStatusValue,
 } from '@eticketsgo/web-kit';
 import { Sparkles } from 'lucide-react';
+import { calendarDate, canEndNow, decisionNoteLabel } from '@/lib/featured';
 
 const TONE: Record<FeaturedRequestStatusValue, BadgeTone> = {
   PENDING: 'warning',
@@ -47,6 +48,7 @@ export default function FeaturedRequestsPage() {
     row: FeaturedAdminRow;
     mode: 'approve' | 'reject';
   } | null>(null);
+  const [ending, setEnding] = useState<FeaturedAdminRow | null>(null);
   const [from, setFrom] = useState(ymd(new Date()));
   const [until, setUntil] = useState(ymd(addDays(14)));
   const [text, setText] = useState('');
@@ -78,6 +80,16 @@ export default function FeaturedRequestsPage() {
     onSuccess: () => {
       toast.push('Rejected. The organizer can see the reason.', 'success');
       done();
+    },
+    onError: (e) => toast.push(errorMessage(e), 'error'),
+  });
+
+  const end = useMutation({
+    mutationFn: (id: string) => api.admin.featured.end(id),
+    onSuccess: () => {
+      toast.push('Ended. The event is no longer in the Featured row.', 'success');
+      setEnding(null);
+      void qc.invalidateQueries({ queryKey: ['admin', 'featured'] });
     },
     onError: (e) => toast.push(errorMessage(e), 'error'),
   });
@@ -127,7 +139,7 @@ export default function FeaturedRequestsPage() {
                       <Badge tone={TONE[r.status]}>{r.status.toLowerCase()}</Badge> Asked{' '}
                       {dateOnly(r.createdAt)}
                       {r.preferredFrom && r.preferredUntil
-                        ? `, would like ${dateOnly(r.preferredFrom)} to ${dateOnly(r.preferredUntil)}`
+                        ? `, would like ${calendarDate(r.preferredFrom)} to ${calendarDate(r.preferredUntil)}`
                         : ''}
                     </p>
                     {r.note && (
@@ -138,9 +150,14 @@ export default function FeaturedRequestsPage() {
                         Featured {dateOnly(r.approvedFrom)} to {dateOnly(r.approvedUntil)}
                       </p>
                     )}
+                    {r.endedAt && (
+                      <p className="text-brand-meta text-text-secondary">
+                        Ended early {dateOnly(r.endedAt)}
+                      </p>
+                    )}
                     {r.decisionReason && (
                       <p className="text-brand-meta text-text-secondary">
-                        Reason: {r.decisionReason}
+                        {decisionNoteLabel(r.status)}: {r.decisionReason}
                       </p>
                     )}
                     {r.eventStatus !== 'PUBLISHED' && (
@@ -150,6 +167,13 @@ export default function FeaturedRequestsPage() {
                       </p>
                     )}
                   </div>
+                  {canEndNow(r) && (
+                    <div className="flex shrink-0 gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setEnding(r)}>
+                        End now
+                      </Button>
+                    </div>
+                  )}
                   {r.status === 'PENDING' && (
                     <div className="flex shrink-0 gap-2">
                       <Button
@@ -179,6 +203,30 @@ export default function FeaturedRequestsPage() {
             </li>
           ))}
         </ul>
+      )}
+
+      {ending && (
+        <Dialog
+          open
+          onClose={() => setEnding(null)}
+          title="End featured spot now"
+          description={ending.eventTitle}
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setEnding(null)}>
+                Cancel
+              </Button>
+              <Button loading={end.isPending} onClick={() => end.mutate(ending.id)}>
+                End now
+              </Button>
+            </div>
+          }
+        >
+          <p className="text-brand-meta text-text-secondary">
+            The event leaves the Featured row on the home page straight away. This cannot be undone;
+            to feature it again the organizer has to ask again.
+          </p>
+        </Dialog>
       )}
 
       {deciding && (

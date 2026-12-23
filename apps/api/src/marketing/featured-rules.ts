@@ -30,6 +30,14 @@ export function checkApprovedWindow(from: Date, until: Date, now: Date = new Dat
   }
 }
 
+export const FILM_NOT_FEATURABLE =
+  'Films cannot be featured on the home page. Films are listed on the Movies pages.';
+
+/** A film lives on the Movies pages; the home Featured row lists events, so a film never shows. */
+export function assertNotFilm(experienceType: string | null | undefined): void {
+  if (experienceType === 'MOVIE') throw bad(FILM_NOT_FEATURABLE);
+}
+
 export function checkRejectReason(reason: string | undefined | null): string {
   const r = (reason ?? '').trim();
   if (r.length < REJECT_REASON_MIN) {

@@ -1732,6 +1732,10 @@ model FeaturedEventRequest {
   decisionReason    String?
   approvedFrom      DateTime?
   approvedUntil     DateTime?
+  /// Set when a Super Admin ended an approved spot before its end date (the event's own
+  /// featuredUntil is set to this moment too).
+  endedAt           DateTime?
+  endedByUserId     String?
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 

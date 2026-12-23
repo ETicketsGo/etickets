@@ -89,7 +89,9 @@ export function paymentModelEligibility(f: EligibilityFacts): Eligibility {
         ? 'Not available in your country yet. It needs Razorpay (India) or Stripe (USA).'
         : verified
           ? `Your ${providerName} payout account is verified.`
-          : `Your ${providerName} payout account must be set up and verified.`,
+          : provider === 'razorpay'
+            ? 'Automatic payouts through Razorpay are not set up yet. A verified bank account alone is not enough. Use "Set up automatic payouts" on this page.'
+            : `Your ${providerName} payout account must be set up and verified.`,
     },
     {
       code: 'NO_OPEN_DISPUTE',

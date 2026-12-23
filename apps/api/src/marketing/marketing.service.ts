@@ -7,7 +7,12 @@ import { OrgAccessService } from '../tenancy/org-access.service';
 import { AppException, ErrorCodes } from '../common/errors';
 import type { RequestUser } from '../common/decorators';
 import { shapeShareRows, shareResultsQuery, type RawShareRow } from './share-results';
-import { checkApprovedWindow, checkPreferredDates, checkRejectReason } from './featured-rules';
+import {
+  assertNotFilm,
+  checkApprovedWindow,
+  checkPreferredDates,
+  checkRejectReason,
+} from './featured-rules';
 
 const MANAGERS = [Role.ORGANIZER_OWNER, Role.ORGANIZER_MANAGER];
 const DAY_MS = 24 * 3600_000;
@@ -69,7 +74,14 @@ export class MarketingService {
   private async ownedEvent(organizationId: string, eventId: string) {
     const event = await this.prisma.event.findFirst({
       where: { id: eventId, organizationId },
-      select: { id: true, title: true, status: true, featuredFrom: true, featuredUntil: true },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        experienceType: true,
+        featuredFrom: true,
+        featuredUntil: true,
+      },
     });
     if (!event) throw fail(ErrorCodes.NOT_FOUND, 'Event not found.', HttpStatus.NOT_FOUND);
     return event;
@@ -87,6 +99,7 @@ export class MarketingService {
     });
     return {
       eventStatus: event.status,
+      isFilm: event.experienceType === 'MOVIE',
       featuredFrom: event.featuredFrom,
       featuredUntil: event.featuredUntil,
       requests: requests.map(rowForOrganizer),
@@ -101,6 +114,7 @@ export class MarketingService {
   ) {
     await this.access.assertMember(user, organizationId, MANAGERS);
     const event = await this.ownedEvent(organizationId, eventId);
+    assertNotFilm(event.experienceType);
     if (event.status !== EventStatus.PUBLISHED) {
       throw fail(
         ErrorCodes.VALIDATION_FAILED,
@@ -239,9 +253,19 @@ export class MarketingService {
     const result = await this.prisma.$transaction(async (tx) => {
       const req = await tx.featuredEventRequest.findUnique({
         where: { id: requestId },
-        include: { event: { select: { status: true, featuredFrom: true, featuredUntil: true } } },
+        include: {
+          event: {
+            select: {
+              status: true,
+              experienceType: true,
+              featuredFrom: true,
+              featuredUntil: true,
+            },
+          },
+        },
       });
       if (!req) throw fail(ErrorCodes.NOT_FOUND, 'Request not found.', HttpStatus.NOT_FOUND);
+      assertNotFilm(req.event.experienceType);
       if (req.event.status !== EventStatus.PUBLISHED) {
         throw fail(
           ErrorCodes.VALIDATION_FAILED,
@@ -285,6 +309,90 @@ export class MarketingService {
       };
       await this.audit.recordInTransaction(tx, entry);
       return { id: requestId, status: 'APPROVED' as const };
+    });
+    if (entry) this.audit.afterCommit(entry);
+    return result;
+  }
+
+  /**
+   * End an approved, still-running featured spot now. Same guards as approve: a Super Admin read
+   * from the database, a fresh second factor (on the route), and the audit entry written in the
+   * same transaction. Only an APPROVED request that has not ended and is not already over.
+   */
+  async endNow(admin: RequestUser, requestId: string, now: Date = new Date()) {
+    await this.assertSuperAdmin(admin.id);
+    let entry: AuditEntry | undefined;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const req = await tx.featuredEventRequest.findUnique({ where: { id: requestId } });
+      if (!req) throw fail(ErrorCodes.NOT_FOUND, 'Request not found.', HttpStatus.NOT_FOUND);
+      if (req.status !== 'APPROVED' || !req.approvedUntil) {
+        throw fail(
+          ErrorCodes.VALIDATION_FAILED,
+          'Only an approved featured spot can be ended.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (req.approvedFrom && req.approvedFrom.getTime() > now.getTime()) {
+        throw fail(
+          ErrorCodes.VALIDATION_FAILED,
+          'This featured spot has not started yet, so it cannot be ended.',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (req.endedAt || req.approvedUntil.getTime() <= now.getTime()) {
+        throw fail(
+          ErrorCodes.CONFLICT,
+          'This featured spot has already ended.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      // Claim it once, even under two clicks.
+      const claimed = await tx.featuredEventRequest.updateMany({
+        where: { id: requestId, status: 'APPROVED', endedAt: null, approvedUntil: { gt: now } },
+        data: { endedAt: now, endedByUserId: admin.id },
+      });
+      if (claimed.count === 0) {
+        throw fail(
+          ErrorCodes.CONFLICT,
+          'This featured spot has already ended.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      const event = await tx.event.findUnique({
+        where: { id: req.eventId },
+        select: { featuredFrom: true, featuredUntil: true },
+      });
+      // Only this request's own window is ended. If a later approval has since given the event
+      // other dates, those belong to that request: refuse, and the claim above rolls back.
+      const ended = await tx.event.updateMany({
+        where: {
+          id: req.eventId,
+          featuredFrom: req.approvedFrom,
+          featuredUntil: req.approvedUntil,
+        },
+        data: { featuredUntil: now },
+      });
+      if (ended.count === 0) {
+        throw fail(
+          ErrorCodes.CONFLICT,
+          "The event's featured dates have changed since this spot was approved. Reload the page.",
+          HttpStatus.CONFLICT,
+        );
+      }
+      entry = {
+        actorUserId: admin.id,
+        organizationId: req.organizationId,
+        action: 'FEATURED_ENDED_EARLY',
+        entityType: 'FeaturedEventRequest',
+        entityId: requestId,
+        metadata: {
+          eventId: req.eventId,
+          endedAt: now.toISOString(),
+          previousUntil: event?.featuredUntil?.toISOString() ?? null,
+        },
+      };
+      await this.audit.recordInTransaction(tx, entry);
+      return { id: requestId, status: 'APPROVED' as const, endedAt: now };
     });
     if (entry) this.audit.afterCommit(entry);
     return result;
@@ -337,6 +445,7 @@ function rowForOrganizer(r: {
   decisionReason: string | null;
   approvedFrom: Date | null;
   approvedUntil: Date | null;
+  endedAt: Date | null;
   createdAt: Date;
   decidedAt: Date | null;
 }) {
@@ -350,6 +459,7 @@ function rowForOrganizer(r: {
     decisionReason: r.decisionReason,
     approvedFrom: r.approvedFrom,
     approvedUntil: r.approvedUntil,
+    endedAt: r.endedAt,
     createdAt: r.createdAt,
     decidedAt: r.decidedAt,
   };

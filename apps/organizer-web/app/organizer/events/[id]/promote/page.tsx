@@ -47,6 +47,15 @@ export default function PromoteTab() {
   // The same event the page header shows (cached), for the poster's date and venue.
   const eventQ = useQuery({ queryKey: ['event', id], queryFn: () => api.events.get(id) });
 
+  /*
+    The event's OWN organization, not whichever one the switcher is on: an event opened from
+    another organization's list belongs to that one, and every call about it is checked against
+    membership there. Using the active one made these cards fail with "could not load" for
+    exactly those events. Only if the event itself cannot be read do we fall back to the active
+    one (the server still decides who may see what).
+  */
+  const eventOrgId = eventQ.data?.organizationId ?? (eventQ.isError ? activeOrg.id : null);
+
   if (isError)
     return (
       <ErrorState
@@ -291,12 +300,18 @@ Hope to see you there!`;
         </Card>
       </div>
 
-      <div id="follower-push" className="scroll-mt-24">
-        <FollowerPushCard orgId={activeOrg.id} eventId={id} />
-      </div>
+      {eventOrgId ? (
+        <>
+          <div id="follower-push" className="scroll-mt-24">
+            <FollowerPushCard orgId={eventOrgId} eventId={id} />
+          </div>
 
-      <ShareResultsCard orgId={activeOrg.id} eventId={id} />
-      <FeaturedRequestCard orgId={activeOrg.id} eventId={id} published={published} />
+          <ShareResultsCard orgId={eventOrgId} eventId={id} />
+          <FeaturedRequestCard orgId={eventOrgId} eventId={id} published={published} />
+        </>
+      ) : (
+        <Skeleton className="h-40 w-full" />
+      )}
     </div>
   );
 }
