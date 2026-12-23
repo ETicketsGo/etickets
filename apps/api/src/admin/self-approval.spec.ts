@@ -94,6 +94,9 @@ describe('where self-approval is allowed at all', () => {
       'admin/fee-schedules.service.ts',
       'admin/platform-fee-policies.service.ts',
       'organizations/organizations.service.ts',
+      // isActiveSuperAdmin only (no self-approval): the Super Admin decision on an organizer's
+      // payment model request, which records a decision and moves no money.
+      'payment-model-requests/payment-model-requests.service.ts',
       'payments/settlement/settlement.service.ts',
     ]);
   });
