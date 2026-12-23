@@ -129,7 +129,7 @@ export function AvailabilityDisplaySettings({
         tickets, and &quot;Filling fast&quot; never shows for a ticket type with fewer than 10
         tickets. If both would apply, buyers see &quot;Only N left&quot;.
       </p>
-      <div data-testid="availability-preview" className="rounded-md bg-surface-muted p-3">
+      <div data-testid="availability-preview" className="rounded-md bg-background-subtle p-3">
         <p className="text-brand-meta font-semibold text-text-primary">What buyers will see</p>
         <ul className="mt-2 space-y-1.5">
           {availabilityPreview(form).map((row) => (
@@ -139,7 +139,7 @@ export function AvailabilityDisplaySettings({
             >
               <span className="text-text-muted">{row.situation}</span>
               {row.badge ? (
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-medium text-amber-900">
+                <span className="rounded-full bg-tint-warning px-2.5 py-0.5 font-medium text-text-primary">
                   {row.badge.kind === 'FEW_LEFT' ? `Only ${row.badge.count} left` : 'Filling fast'}
                 </span>
               ) : (
