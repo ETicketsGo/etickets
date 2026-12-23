@@ -543,7 +543,9 @@ describe('integration-real-postgres: organizer attendee list + CSV export', () =
     // The guest's checkout mobile number: on screen and in the file, for owners and managers.
     expect(res.data[0].buyerPhone).toBe('+14155550132');
     expect(header.indexOf('Buyer phone')).toBe(header.indexOf('Buyer email') + 1);
-    expect(line[header.indexOf('Buyer phone')]).toBe('+14155550132');
+    // A leading + is a formula trigger in a spreadsheet, so the CSV guard prefixes it with an
+    // apostrophe, exactly as it does for the attendee phone column.
+    expect(line[header.indexOf('Buyer phone')]).toBe("'+14155550132");
   });
 
   maybe('gate staff never see the guest buyer phone', async () => {
