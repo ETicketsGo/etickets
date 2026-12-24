@@ -2822,8 +2822,13 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ reason }),
       }),
-    orders: (id: string, params: PageParams & { status?: string; q?: string }) =>
-      request<Paged<OrderRow>>(`/events/${id}/orders${qs(params)}`),
+    orders: (
+      id: string,
+      params: PageParams & { status?: string; q?: string; hideExpired?: boolean },
+    ) =>
+      request<Paged<OrderRow> & { meta: { expiredHidden?: number } }>(
+        `/events/${id}/orders${qs(params)}`,
+      ),
     /** Who booked: filtered and paged on the server, with per-status totals for the filter. */
     attendees: (id: string, params: PageParams & AttendeeFilter) =>
       request<AttendeeList>(`/events/${id}/attendees${qs(params)}`),

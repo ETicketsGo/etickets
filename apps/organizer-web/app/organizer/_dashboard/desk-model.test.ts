@@ -160,6 +160,27 @@ describe('moneyFigures', () => {
     expect(f.payable!.context).toBe('Ready for your next payout');
   });
 
+  it('shows a negative payable as "You owe" with a positive amount and the plain note', () => {
+    const f = moneyFigures(
+      [panel('USD', 0, { heldMinor: 0, payableMinor: -317, inPayoutMinor: 0, paidMinor: 0 })],
+      undefined,
+    )!;
+    expect(f.payable!.label).toBe('You owe');
+    expect(f.payable!.value).toMatch(/3\.17/);
+    expect(f.payable!.value).not.toMatch(/-/);
+    expect(f.payable!.context).toBe(
+      'Refunds and fees that came after your sales were paid. Taken from your next payout.',
+    );
+  });
+
+  it('keeps the "Payable now" label for a positive amount', () => {
+    const f = moneyFigures(
+      [panel('INR', 99800, { heldMinor: 0, payableMinor: 99800, inPayoutMinor: 0, paidMinor: 0 })],
+      undefined,
+    )!;
+    expect(f.payable!.label).toBe('Payable now');
+  });
+
   it('has no payable figure without the ledger, and nothing at all without a panel', () => {
     expect(moneyFigures([panel('INR', 0, null)], undefined)!.payable).toBeNull();
     expect(moneyFigures([], undefined)).toBeNull();

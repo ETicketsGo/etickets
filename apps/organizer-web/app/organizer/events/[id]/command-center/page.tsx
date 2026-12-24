@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
+import { OfflineCheckinOff } from '@/components/offline-checkin-off';
+import { isOfflineCheckinOff } from '@/lib/offline-checkin-availability';
 import { useState } from 'react';
 import {
   AlertOctagon,
@@ -104,6 +106,8 @@ export default function CommandCenter() {
     },
     onError: (e) => toast.push(errorMessage(e), 'error'),
   });
+
+  if (isOfflineCheckinOff(snap.error)) return <OfflineCheckinOff eventId={id} />;
 
   const permissionDenied =
     snap.isError && /403|forbidden|not a member/i.test(errorMessage(snap.error));

@@ -184,7 +184,7 @@ function ConfirmHeadline({
       </span>
       <div className="min-w-0">
         {/* The mark beside it already says this went well; an emoji here was one more glyph to fail. */}
-        <h1 className="font-brand-display text-brand-d1 text-brand-ink">{title}</h1>
+        <h1 className="font-brand-display text-brand-d2 text-brand-ink">{title}</h1>
         <p className="mt-2 max-w-prose text-brand-body text-brand-ink-2">{body}</p>
       </div>
     </div>

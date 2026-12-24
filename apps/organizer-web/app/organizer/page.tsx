@@ -252,7 +252,7 @@ export default function OrganizerDashboard() {
       ? [
           {
             key: 'payable',
-            label: 'Payable now',
+            label: moneyNow.payable.label,
             value: moneyNow.payable.value,
             context: moneyNow.payable.context,
             href: '/organizer/payouts',

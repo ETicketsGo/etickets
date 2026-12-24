@@ -1283,12 +1283,22 @@ export class EventsService {
   async orders(
     user: RequestUser,
     eventId: string,
-    params: { page: number; pageSize: number; status?: string; q?: string },
+    params: {
+      page: number;
+      pageSize: number;
+      status?: string;
+      q?: string;
+      hideExpired?: boolean;
+    },
   ) {
     await this.loadOwnedEvent(user, eventId);
-    const where = {
+    /*
+      Abandoned checkouts (EXPIRED holds) took no money and released their tickets, yet read as
+      bookings. A caller can leave them out; asking for the EXPIRED status itself still shows them.
+    */
+    const hideExpired = params.hideExpired === true && params.status !== 'EXPIRED';
+    const searchWhere = {
       eventId,
-      ...(params.status ? { status: params.status as never } : {}),
       ...(params.q
         ? {
             OR: [
@@ -1308,6 +1318,14 @@ export class EventsService {
           }
         : {}),
     };
+    const where = {
+      ...searchWhere,
+      ...(params.status
+        ? { status: params.status as never }
+        : hideExpired
+          ? { status: { not: 'EXPIRED' as never } }
+          : {}),
+    };
     const [total, bookings] = await this.prisma.$transaction([
       this.prisma.booking.count({ where }),
       this.prisma.booking.findMany({
@@ -1323,6 +1341,10 @@ export class EventsService {
         },
       }),
     ]);
+    const expiredHidden =
+      hideExpired && !params.status
+        ? await this.prisma.booking.count({ where: { ...searchWhere, status: 'EXPIRED' as never } })
+        : 0;
     return {
       data: bookings.map((b) => ({
         id: b.id,
@@ -1357,7 +1379,7 @@ export class EventsService {
         cashCollected: b.cashCollectedAt !== null,
         cashReturned: b.cashReturnedAt !== null,
       })),
-      meta: paginate(params.page, params.pageSize, total),
+      meta: { ...paginate(params.page, params.pageSize, total), expiredHidden },
     };
   }
 

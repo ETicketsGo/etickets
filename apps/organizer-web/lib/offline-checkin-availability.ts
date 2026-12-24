@@ -24,3 +24,12 @@ export function offlineDevicesAvailability(
   if (devicesError instanceof ApiRequestError && devicesError.status === 404) return 'off';
   return 'unknown';
 }
+
+/**
+ * A 404 from an offline check-in endpoint means the feature is not switched on (the API hides
+ * the routes when OFFLINE_CHECKIN_ENABLED is off). It is not a failed load, so nothing should
+ * offer to retry it.
+ */
+export function isOfflineCheckinOff(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.status === 404;
+}

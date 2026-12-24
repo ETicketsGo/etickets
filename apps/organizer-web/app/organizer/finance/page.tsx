@@ -25,6 +25,7 @@ import {
 } from '@eticketsgo/web-kit';
 import { useOrg } from '@/components/org-context';
 import { overviewBridge } from '@/lib/finance-view';
+import { amountOwed, OWED_NOTE } from '@/lib/amount-owed';
 import { ProviderSettled } from './provider-settled';
 import { FinanceNotices } from './finance-notices';
 
@@ -159,9 +160,12 @@ function CurrencyBlock({
   const digits = blockDigits(row);
   // Past the holding period is not the same as ready: the payment provider must have paid too.
   const fig = summaryFigures(row);
-  const readyLabel = fig.waitingForProvider
-    ? 'Waiting for the payment provider'
-    : 'Ready to pay out now';
+  const owed = amountOwed(row.net);
+  const readyLabel = owed.owes
+    ? 'You owe'
+    : fig.waitingForProvider
+      ? 'Waiting for the payment provider'
+      : 'Ready to pay out now';
   // Shadows the module's `money`: every amount in this block shares one decimal shape.
   const money = (minor: number, currency: string) =>
     formatMoney(minor, currency, undefined, digits);
@@ -181,10 +185,12 @@ function CurrencyBlock({
     },
     {
       label: readyLabel,
-      value: row.net,
-      hint: fig.waitingForProvider
-        ? `Past the holding period, but only ${fig.settledCount} of ${fig.paymentCount} payments have reached ETicketsGo from the payment provider${fig.expectedBy ? ` (rest by about ${fig.expectedBy})` : ''}. Payable once all have.`
-        : 'Payable, not in a payout yet. After fees and refunds.',
+      value: owed.amountMinor,
+      hint: owed.owes
+        ? OWED_NOTE
+        : fig.waitingForProvider
+          ? `Past the holding period, but only ${fig.settledCount} of ${fig.paymentCount} payments have reached ETicketsGo from the payment provider${fig.expectedBy ? ` (rest by about ${fig.expectedBy})` : ''}. Payable once all have.`
+          : 'Payable, not in a payout yet. After fees and refunds.',
       icon: Wallet,
       tile: 'teal',
     },
@@ -254,7 +260,7 @@ function CurrencyBlock({
             <div className="flex items-baseline justify-between gap-4 rounded-b-md bg-background-subtle px-4 py-3">
               <dt className="font-semibold text-text-primary">{readyLabel}</dt>
               <dd className="font-brand-text text-brand-title tabular-nums text-text-primary">
-                {money(row.net, row.currency)}
+                {money(owed.amountMinor, row.currency)}
               </dd>
             </div>
           </dl>

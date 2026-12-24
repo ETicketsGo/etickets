@@ -2,6 +2,7 @@ import { money, type PayoutSummary } from '@eticketsgo/web-kit';
 import { venueInputZone } from '../../../lib/zoned-time';
 import { zoneShortName, type EventListRow } from '../../../components/events/event-list-model';
 import { localPlace } from '../../../lib/calendar';
+import { amountOwed, OWED_NOTE } from '../../../lib/amount-owed';
 import { ORGANIZER_STAGE_LABEL, type OrganizerApplicationStage } from '@eticketsgo/shared-types';
 import {
   ON_SALE_STATUSES,
@@ -134,7 +135,7 @@ export interface MoneyFigures {
   currency: string;
   gross: { value: string; context: string };
   /** Null when the payout ledger was not read (no financial access) or has no row. */
-  payable: { value: string; context: string } | null;
+  payable: { label: string; value: string; context: string } | null;
 }
 
 function shortDate(iso: string): string {
@@ -168,8 +169,10 @@ export function moneyFigures(
       .filter((h) => h.currency === first.currency)
       .map((h) => h.payableFrom)
       .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-    const context =
-      ledger.heldMinor > 0
+    const owed = amountOwed(ledger.payableMinor);
+    const context = owed.owes
+      ? OWED_NOTE
+      : ledger.heldMinor > 0
         ? `${fmt(ledger.heldMinor)} held${release ? `, first release ${shortDate(release)}` : ' until shows end'}`
         : ledger.inPayoutMinor > 0
           ? `${fmt(ledger.inPayoutMinor)} in a payout being prepared`
@@ -178,7 +181,11 @@ export function moneyFigures(
             : ledger.paidMinor > 0
               ? `${fmt(ledger.paidMinor)} paid to you so far`
               : 'Nothing waiting to be paid';
-    payable = { value: fmt(ledger.payableMinor), context };
+    payable = {
+      label: owed.owes ? 'You owe' : 'Payable now',
+      value: fmt(owed.amountMinor),
+      context,
+    };
   }
   return { currency: first.currency, gross, payable };
 }

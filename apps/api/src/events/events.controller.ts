@@ -427,12 +427,22 @@ export class EventsController {
     @Param('id') id: string,
     @Query(
       new ZodValidationPipe(
-        paginationSchema.extend({ status: z.string().optional(), q: z.string().optional() }),
+        paginationSchema.extend({
+          status: z.string().optional(),
+          q: z.string().optional(),
+          hideExpired: z.enum(['true', 'false']).optional(),
+        }),
       ),
     )
-    q: { page: number; pageSize: number; status?: string; q?: string },
+    q: {
+      page: number;
+      pageSize: number;
+      status?: string;
+      q?: string;
+      hideExpired?: 'true' | 'false';
+    },
   ) {
-    return this.events.orders(user, id, q);
+    return this.events.orders(user, id, { ...q, hideExpired: q.hideExpired === 'true' });
   }
 
   /**
