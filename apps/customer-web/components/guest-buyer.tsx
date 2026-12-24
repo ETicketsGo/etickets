@@ -156,7 +156,9 @@ export function useGuestBuyer(
         ? ({ ok: false, problem: 'empty' } as const)
         : !phone.country
           ? ({ ok: false, problem: 'no-country-code' } as const)
-          : parseMobileNumber(phone.e164);
+          : !phone.e164
+            ? ({ ok: false, problem: 'invalid' } as const) // e.g. a pasted +44 number
+            : parseMobileNumber(phone.e164);
       if (parsed.ok) phoneE164 = parsed.e164;
       else next.phone = g(PHONE_PROBLEM_KEY[parsed.problem]);
     }

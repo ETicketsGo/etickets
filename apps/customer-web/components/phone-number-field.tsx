@@ -57,11 +57,18 @@ export function usePhoneNumber(options: { countries?: readonly string[] } = {}):
   return {
     country,
     national,
-    e164: toE164(country, national),
+    // Empty while the box holds a foreign "+..." number (see `type`): nothing valid to send.
+    e164: national.startsWith('+') ? '' : toE164(country, national),
     setCountry: (code) => setChosen(code),
     type: (typed) => {
       const read = readTypedNumber(typed, country);
-      if (read.country && (!allowed || allowed.includes(read.country))) setChosen(read.country);
+      if (read.country && allowed && !allowed.includes(read.country)) {
+        // A pasted number from a country this list does not offer (+44 ...): keep exactly what
+        // was typed, so it is refused as invalid, never re-read as a number in the chosen one.
+        setNational(typed.trim());
+        return;
+      }
+      if (read.country) setChosen(read.country);
       setNational(read.national);
     },
     reset: (e164) => {

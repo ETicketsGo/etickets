@@ -160,6 +160,18 @@ describe('the guest mobile number', () => {
     expect([...select.options].map((o) => o.textContent)).toEqual(['IN +91', 'US +1']);
   });
 
+  it('refuses a pasted number from another country instead of re-reading it as India', async () => {
+    await mount({ organizerName: 'Treasure Valley Arts' });
+    await fillBuyer('IN', '+44 20 7946 0958');
+    let result: unknown = 'unset';
+    await act(async () => {
+      result = latest!.validate();
+    });
+    expect(result).toBeNull();
+    expect(latest!.errors.phone).toBe('Enter a valid mobile number for the country you chose.');
+    expect(latest!.phone.country).toBe('IN');
+  });
+
   it('sends an India number as E.164', async () => {
     await mount({});
     await fillBuyer('IN', '098765 43210');
