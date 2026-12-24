@@ -1362,7 +1362,7 @@ function NewEventWizard() {
             ) : (
               <span className="text-brand-meta text-text-muted">Choose one to continue.</span>
             )}
-            <Button onClick={() => startExperience(picked)} className="ml-auto">
+            <Button onClick={() => startExperience(picked)} disabled={!picked} className="ml-auto">
               Continue{' '}
               <ArrowRight aria-hidden="true" className="hidden h-4 w-4 min-[22.5em]:inline" />
             </Button>
