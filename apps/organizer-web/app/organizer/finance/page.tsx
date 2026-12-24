@@ -260,7 +260,7 @@ function CurrencyBlock({
             <div className="flex items-baseline justify-between gap-4 rounded-b-md bg-background-subtle px-4 py-3">
               <dt className="font-semibold text-text-primary">{readyLabel}</dt>
               <dd className="font-brand-text text-brand-title tabular-nums text-text-primary">
-                {money(row.net, row.currency)}
+                {money(owed.amountMinor, row.currency)}
               </dd>
             </div>
           </dl>
