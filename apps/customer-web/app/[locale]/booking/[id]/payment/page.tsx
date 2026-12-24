@@ -132,7 +132,7 @@ function PayHeader({ title, steps, lead }: { title: string; steps: string[]; lea
   return (
     <div className="space-y-3">
       <BrandSteps steps={steps} current={1} />
-      <h1 className="font-brand-display text-brand-d1 text-brand-ink">{title}</h1>
+      <h1 className="font-brand-display text-brand-d2 text-brand-ink">{title}</h1>
       {lead ? <p className="text-brand-ui text-brand-ink-2">{lead}</p> : null}
     </div>
   );
