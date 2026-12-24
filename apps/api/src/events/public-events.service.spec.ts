@@ -1003,13 +1003,14 @@ describe('PublicEventsService and an event that sells while it runs', () => {
     const load = async (event: Record<string, unknown>, sess: unknown) =>
       (await detailService(event, [sess]).getBySlug('e1')).sessions[0];
 
-    it('caps the public count at one order and shows the exact count only as a badge', async () => {
+    it('sends the real number left, never capped at one order (the Play app prints it)', async () => {
       const t = zoneTicket('ga');
       const sess = await load(
         { availabilityDisplay: 'COUNT', fewLeftThreshold: 10 },
         withZone(t, 200, 190, 0),
       );
-      expect(sess.ticketTypes[0].available).toBe(6);
+      expect(sess.ticketTypes[0].available).toBe(10);
+      expect(sess.ticketTypes[0].showCount).toBe(true);
       expect(sess.ticketTypes[0].availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 10 });
       expect(sess.availabilityBadge).toEqual({ kind: 'FEW_LEFT', count: 10 });
     });
@@ -1019,6 +1020,18 @@ describe('PublicEventsService and an event that sells while it runs', () => {
       const sess = await load({ availabilityDisplay: 'NONE' }, withZone(t, 200, 198, 0));
       expect(sess.ticketTypes[0].availabilityBadge).toBeNull();
       expect(sess.ticketTypes[0].available).toBe(2);
+      expect(sess.ticketTypes[0].showCount).toBe(false);
+    });
+
+    it('20 left with 7 per order: says 20, and no badge above the threshold', async () => {
+      const t = { ...zoneTicket('ga'), maxPerOrder: 7 };
+      const sess = await load(
+        { availabilityDisplay: 'COUNT', fewLeftThreshold: 10 },
+        withZone(t, 35, 15, 0),
+      );
+      expect(sess.ticketTypes[0].available).toBe(20);
+      expect(sess.ticketTypes[0].availabilityBadge).toBeNull();
+      expect(sess.ticketTypes[0].showCount).toBe(true);
     });
 
     it('says filling fast from confirmed sales, not from holds', async () => {

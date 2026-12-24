@@ -113,18 +113,22 @@ export function QuantityStepper({
  * A ticket's sale state, in words, as the brand's pill or quiet meta text.
  *
  * Whether to say "Only N left" or "Filling fast" is the API's call (`badge`, from the
- * organizer's setting and the honesty rules in shared-types); this only draws it. Nothing
- * about how many are left is shown without a badge.
+ * organizer's setting and the honesty rules in shared-types); this only draws it. Without a
+ * badge, a ticket still says how many are left in gold small caps ("20 LEFT"), as it always
+ * did, unless the organizer chose not to show the number (`showCount` false).
  */
 export function TicketAvailability({
   available,
   badge,
+  showCount = true,
   saleState,
   salesStartAt,
   zone,
 }: {
   available: number;
   badge?: PublicAvailabilityBadge | null;
+  /** The organizer lets the page say how many are left. Absent (older API): show it. */
+  showCount?: boolean;
   saleState?: string | null;
   salesStartAt?: string | null;
   zone?: string;
@@ -145,7 +149,13 @@ export function TicketAvailability({
     );
   if (available <= 0)
     return <BrandStatusPill status="neutral">{tx('state.soldOut')}</BrandStatusPill>;
-  return <AvailabilityBadgePill badge={badge} />;
+  if (badge) return <AvailabilityBadgePill badge={badge} />;
+  if (!showCount) return null;
+  return (
+    <span className="text-brand-eyebrow uppercase tabular-nums text-brand-gold-text">
+      {t('left', { count: available })}
+    </span>
+  );
 }
 
 /**

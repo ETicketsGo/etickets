@@ -862,11 +862,18 @@ export class PublicEventsService {
             */
           ...window,
           /*
-              What a buyer can take right now. Capped at the most one order may hold: the page
-              needs "more than zero" and "how many can I pick", never the exact stock, and an
-              exact count is shown only when the organizer chose "Only N left" (the badge).
+              How many are left right now, the real number (capacity minus sold minus held).
+              Never capped at maxPerOrder: the Android app on Play prints this as "N left", and
+              a cap made it say "7 left" when 20 were left. The page caps its own stepper.
             */
-          available: Math.min(stock.available, t.maxPerOrder),
+          available: stock.available,
+          /*
+              Whether the organizer lets the page say how many are left (COUNT or BOTH, the
+              default). NONE and FILLING_FAST hide the number on the web and the next app.
+            */
+          showCount:
+            badgeSettings.availabilityDisplay === 'COUNT' ||
+            badgeSettings.availabilityDisplay === 'BOTH',
           availabilityBadge,
         };
       });

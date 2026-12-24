@@ -76,6 +76,8 @@ const NAME_ID = 'guest-name';
 const EMAIL_ID = 'guest-email';
 const PHONE_ID = 'guest-phone';
 const PHONE_COUNTRY_ID = 'guest-phone-country';
+/** Guest checkout takes Indian and US mobile numbers: the two markets we sell in. */
+export const GUEST_PHONE_COUNTRIES = ['IN', 'US'] as const;
 
 /** Which message key says what is wrong with the number. */
 const PHONE_PROBLEM_KEY: Record<PhoneParseProblem, string> = {
@@ -125,7 +127,7 @@ export function useGuestBuyer(
   }, [accountName, accountEmail]);
   const [errors, setErrors] = useState<{ name?: string; email?: string; phone?: string }>({});
   // Opens on the visitor's country, like phone sign-in; the guest can change it.
-  const phone = usePhoneNumber();
+  const phone = usePhoneNumber({ countries: GUEST_PHONE_COUNTRIES });
   // Never preselected (owner decision 2026-12-14): both boxes start, and stay, unticked until
   // the buyer ticks them.
   const [boxes, setBoxes] = useState({ feedbackRequests: false, organizerUpdates: false });
@@ -273,7 +275,7 @@ export function GuestBuyerFields({
       {forAccount ? null : (
         <PhoneNumberField
           brand
-          stacked
+          countries={GUEST_PHONE_COUNTRIES}
           phone={state.phone}
           ids={{ country: PHONE_COUNTRY_ID, number: PHONE_ID }}
           label={g('phoneLabel')}

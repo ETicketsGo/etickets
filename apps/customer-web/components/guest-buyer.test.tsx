@@ -154,6 +154,12 @@ describe('the guest mobile number', () => {
     );
   });
 
+  it('offers only India +91 and US +1, beside the number', async () => {
+    await mount({ organizerName: 'Treasure Valley Arts' });
+    const select = document.getElementById('guest-phone-country') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['IN +91', 'US +1']);
+  });
+
   it('sends an India number as E.164', async () => {
     await mount({});
     await fillBuyer('IN', '098765 43210');

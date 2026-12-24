@@ -5137,6 +5137,8 @@ export interface PublicEvent extends EventDetails {
       salesStartAt?: string | null;
       /** The badge to show on this ticket (see `availabilityBadge` in shared-types). */
       availabilityBadge?: PublicAvailabilityBadge | null;
+      /** The organizer lets the page say how many are left (`available`). Absent on an older API. */
+      showCount?: boolean;
     }[];
   }[];
   attendanceMode?: 'IN_PERSON' | 'ONLINE' | 'HYBRID';

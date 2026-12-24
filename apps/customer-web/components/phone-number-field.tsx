@@ -40,8 +40,16 @@ export interface PhoneNumberState {
  * The browser half is read after hydration, never during render: the zone does not exist on
  * the server, and a first render that disagrees with the server's is a hydration error.
  */
-export function usePhoneNumber(): PhoneNumberState {
-  const guess = usePhoneCountryGuess();
+export function usePhoneNumber(options: { countries?: readonly string[] } = {}): PhoneNumberState {
+  const allowed = options.countries;
+  const rawGuess = usePhoneCountryGuess();
+  // With a short list (guest checkout: India and the US), the visitor's country when it is on
+  // the list, otherwise the first one; the select never shows a country it does not offer.
+  const guess = allowed
+    ? rawGuess && allowed.includes(rawGuess)
+      ? rawGuess
+      : allowed[0]
+    : rawGuess;
   const [chosen, setChosen] = useState<string | null>(null);
   const [national, setNational] = useState('');
 
@@ -53,7 +61,7 @@ export function usePhoneNumber(): PhoneNumberState {
     setCountry: (code) => setChosen(code),
     type: (typed) => {
       const read = readTypedNumber(typed, country);
-      if (read.country) setChosen(read.country);
+      if (read.country && (!allowed || allowed.includes(read.country))) setChosen(read.country);
       setNational(read.national);
     },
     reset: (e164) => {
@@ -90,7 +98,7 @@ export function PhoneNumberField({
   hint,
   onEdit,
   countryOnly = false,
-  stacked = false,
+  countries,
   brand = false,
 }: {
   phone: PhoneNumberState;
@@ -107,8 +115,11 @@ export function PhoneNumberField({
   onEdit?: () => void;
   /** Only the country select, for a moment when no number can be used. */
   countryOnly?: boolean;
-  /** Country above number at every width, for a narrow panel (the checkout side column). */
-  stacked?: boolean;
+  /**
+   * Offer only these countries (ISO codes), as a narrow code select beside the number at every
+   * width, with no "choose" option: guest checkout offers India and the US.
+   */
+  countries?: readonly string[];
   /**
    * Draw the two fields in brand tokens, for a page inside `data-brand="customer"` (the account
    * pages). The same fields, ids, labels and behaviour; only the classes differ. Sign-in keeps
@@ -121,9 +132,11 @@ export function PhoneNumberField({
   return (
     <div
       className={
-        countryOnly || stacked
-          ? 'grid grid-cols-1 gap-3'
-          : 'grid grid-cols-1 gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]'
+        countries
+          ? 'grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-3'
+          : countryOnly
+            ? 'grid grid-cols-1'
+            : 'grid grid-cols-1 gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]'
       }
     >
       <CountrySelect
@@ -136,10 +149,13 @@ export function PhoneNumberField({
         }}
         required={required}
       >
-        <option value="">{countryPlaceholder}</option>
-        {PHONE_COUNTRIES.map((c) => (
+        {countries ? null : <option value="">{countryPlaceholder}</option>}
+        {(countries
+          ? PHONE_COUNTRIES.filter((c) => countries.includes(c.code))
+          : PHONE_COUNTRIES
+        ).map((c) => (
           <option key={c.code} value={c.code}>
-            {c.name} +{c.callingCode}
+            {countries ? `${c.code} +${c.callingCode}` : `${c.name} +${c.callingCode}`}
           </option>
         ))}
       </CountrySelect>

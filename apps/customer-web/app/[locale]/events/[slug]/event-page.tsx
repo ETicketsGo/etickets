@@ -770,6 +770,7 @@ export function EventDetailPage() {
             <TicketAvailability
               available={t.available}
               badge={t.availabilityBadge}
+              showCount={t.showCount}
               saleState={t.saleState}
               salesStartAt={t.salesStartAt}
               zone={zone}
@@ -1093,8 +1094,8 @@ export function EventDetailPage() {
         {/*
           ── THE STORY, AND THE RESERVATION BESIDE IT ─────────────────────────────────────
           From `lg` the card is the right column and stays in view while the story scrolls past.
-          On one column it comes after the story, as the owner's phone design has it; the
-          "Book tickets" link in the header and the sticky bar keep it one tap away.
+          On one column (phones) it comes FIRST, right under the photo and title, so a buyer
+          chooses tickets without scrolling past the whole story (owner, 2026-12-24).
         */}
         <div className="mt-10 grid grid-cols-1 gap-12 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:gap-14">
           <div className="min-w-0 space-y-14 lg:col-start-1 lg:row-start-1">
@@ -1386,7 +1387,7 @@ export function EventDetailPage() {
             enforces is the one the page always had - which date, which tickets, the quoted
             price, who it is for, then one ink button that does what "Continue to payment" did.
           */}
-          <div className="lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:h-fit">
+          <div className="order-first lg:sticky lg:top-24 lg:order-none lg:col-start-2 lg:row-start-1 lg:h-fit">
             {event.ended ? (
               /*
                 ── AN EVENT THAT HAS ENDED ─────────────────────────────────────────────────
@@ -1644,6 +1645,7 @@ export function EventDetailPage() {
                                     <TicketAvailability
                                       available={t.available}
                                       badge={t.availabilityBadge}
+                                      showCount={t.showCount}
                                       saleState={t.saleState}
                                       salesStartAt={t.salesStartAt}
                                       zone={zone}

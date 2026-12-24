@@ -930,7 +930,11 @@ function TicketTypeRow({
       : t('storefront.event.salesClosed')
     : soldOut
       ? t('common.state.soldOut')
-      : availabilityBadgeText(ticketType.availabilityBadge);
+      : // The organizer's badge; otherwise how many are left, unless they chose to hide it.
+        (availabilityBadgeText(ticketType.availabilityBadge) ??
+        (ticketType.showCount === false
+          ? null
+          : t('storefront.event.left', { count: ticketType.available })));
 
   return (
     <View className="flex-row items-center gap-3 py-4">
