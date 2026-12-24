@@ -140,7 +140,9 @@ export function PhoneNumberField({
     <div
       className={
         countries
-          ? 'grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-3'
+          ? // Code beside the number; with large text on a narrow phone the number wraps under
+            // the code instead of being squeezed to nothing (WCAG 1.4.10 reflow check).
+            'flex flex-wrap items-start gap-3 [&>*:first-child]:w-[7.5rem] [&>*:first-child]:shrink-0 [&>*:last-child]:min-w-[9rem] [&>*:last-child]:flex-1'
           : countryOnly
             ? 'grid grid-cols-1'
             : 'grid grid-cols-1 gap-3 sm:grid-cols-[11rem_minmax(0,1fr)]'
