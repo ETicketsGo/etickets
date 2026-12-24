@@ -169,7 +169,7 @@ describe('moneyFigures', () => {
     expect(f.payable!.value).toMatch(/3\.17/);
     expect(f.payable!.value).not.toMatch(/-/);
     expect(f.payable!.context).toBe(
-      'Processing fees on refunds you gave. Taken from your next payout.',
+      'Refunds and fees that came after your sales were paid. Taken from your next payout.',
     );
   });
 

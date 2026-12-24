@@ -10,6 +10,8 @@ describe('amountOwed', () => {
     expect(amountOwed(0)).toEqual({ owes: false, amountMinor: 0 });
   });
   it('explains it in plain words', () => {
-    expect(OWED_NOTE).toBe('Processing fees on refunds you gave. Taken from your next payout.');
+    expect(OWED_NOTE).toBe(
+      'Refunds and fees that came after your sales were paid. Taken from your next payout.',
+    );
   });
 });
