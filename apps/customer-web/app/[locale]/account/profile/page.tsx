@@ -175,7 +175,10 @@ export default function ProfilePage() {
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
             />
-            <BrandTextField id="email" label={t('email')} value={me.data?.email ?? ''} disabled />
+            {/* A phone-only account has no email: the "Add an email address" section below handles it. */}
+            {me.data?.email ? (
+              <BrandTextField id="email" label={t('email')} value={me.data.email} disabled />
+            ) : null}
             <BrandButton
               aria-busy={save.isPending || undefined}
               disabled={save.isPending || fullName.trim().length < 2}
