@@ -273,6 +273,18 @@ describe('the Razorpay contact prefill', () => {
     });
   });
 
+  it('never prefills a phone-only account’s placeholder as the email', async () => {
+    // Signed-in phone-only buyers book with the placeholder address (2026-12-24). It is not an
+    // address anybody can read, and it carries the phone number, so Razorpay never sees it.
+    const { service } = makeService({ payment: { status: 'REQUIRES_PAYMENT' }, user: verified });
+    const out = await service.createOrder(
+      { ...booking, buyerEmail: 'phone+919876500000@users.eticketsgo.internal' },
+      split,
+      { eventId: 'e1', organizerId: 'org1' },
+    );
+    expect(out.razorpay.prefill).toEqual({ name: 'Asha', contact: '+919876500000' });
+  });
+
   it('sends no contact when the number was never verified', async () => {
     // An unverified number is not stored at all, so this is the shape of a half-written row.
     const { service } = makeService({

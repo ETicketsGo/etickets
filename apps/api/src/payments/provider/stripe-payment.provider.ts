@@ -1,3 +1,4 @@
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
@@ -259,7 +260,8 @@ export class StripePaymentProvider implements PaymentProvider {
     };
     const params: Stripe.Checkout.SessionCreateParams = {
       mode: 'payment',
-      customer_email: input.buyerEmail,
+      // A phone-only account's placeholder is not an address; Stripe asks for one instead.
+      ...(isReservedEmail(input.buyerEmail) ? {} : { customer_email: input.buyerEmail }),
       client_reference_id: input.bookingId,
       metadata,
       // Propagate metadata onto the PaymentIntent so payment_intent.* webhooks

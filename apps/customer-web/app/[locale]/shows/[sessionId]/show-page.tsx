@@ -1163,10 +1163,7 @@ export function SeatSelectionPage() {
             */}
             {guest.asGuest && selected.length > 0 && (
               <div className="mt-5">
-                <GuestBuyerFields
-                  state={guest}
-                  organizerName={summary?.organizer?.name}
-                />
+                <GuestBuyerFields state={guest} organizerName={summary?.organizer?.name} />
               </div>
             )}
 

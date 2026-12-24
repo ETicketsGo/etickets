@@ -5888,7 +5888,7 @@ export interface CashBooking {
   id: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   totalMinor: number;
   currency: string;
   status: string;
@@ -7270,7 +7270,7 @@ export interface CashReturnRow {
   bookingId: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   amountMinor: number;
   currency: string;
   eventId: string;
@@ -8869,7 +8869,7 @@ export interface RazorpayCheckout {
   description: string;
   /* `contact` is the account's verified phone when there is one; a guest has none and
      Razorpay asks them for it, which is Razorpay's own requirement and not ours. */
-  prefill: { name: string; email: string; contact?: string };
+  prefill: { name: string; email?: string; contact?: string };
   callbackUrl: string;
   /**
    * The Razorpay account currently offers UPI, so Checkout may lead with "Pay by any UPI

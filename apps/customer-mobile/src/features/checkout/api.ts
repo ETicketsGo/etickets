@@ -41,8 +41,9 @@ export interface CartItem {
 export interface CreateBookingArgs {
   eventSessionId: string;
   items: CartItem[];
-  buyerName: string;
-  buyerEmail: string;
+  /** Signed in, the server fills these from the account when they are left out (2026-12-24). */
+  buyerName?: string;
+  buyerEmail?: string;
   couponCode?: string;
   /** Add-ons chosen with the tickets, as the website sends them. Omitted when there are none. */
   addOns?: AddOnLine[];
