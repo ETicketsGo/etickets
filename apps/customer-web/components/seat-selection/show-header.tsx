@@ -95,7 +95,9 @@ export function ShowHeader({ summary }: { summary: PublicShowSummary }) {
       </Link>
 
       <div className="space-y-3">
-        <h1 className="break-words text-balance font-brand-display text-brand-d1 text-brand-ink">{title}</h1>
+        <h1 className="break-words text-balance font-brand-display text-brand-d1 text-brand-ink">
+          {title}
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
           {summary.movie?.certificate ? (
             <span className={tag}>{summary.movie.certificate}</span>
