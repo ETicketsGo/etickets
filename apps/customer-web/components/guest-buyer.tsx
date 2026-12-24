@@ -48,7 +48,6 @@ export interface GuestBuyerState {
    * Signed in, but the account has no name or no email address - a phone sign-in. The same
    * fields are asked for, because tickets and the receipt have to go to a real address.
    */
-  needsContact: boolean;
   buyer: GuestBuyer;
   setBuyer: Dispatch<SetStateAction<GuestBuyer>>;
   errors: { name?: string; email?: string; phone?: string };
@@ -180,11 +179,6 @@ export function useGuestBuyer(
 
   return {
     asGuest,
-    needsContact:
-      mounted &&
-      Boolean(tokenStore.access) &&
-      Boolean(account) &&
-      (!accountEmail || accountName.length < 2),
     buyer,
     setBuyer,
     errors,
@@ -218,12 +212,9 @@ export function useGuestBuyer(
  */
 export function GuestBuyerFields({
   state,
-  variant = 'guest',
   organizerName,
 }: {
   state: GuestBuyerState;
-  /** `account`: signed in already, so no sign-in invitation - just the missing details. */
-  variant?: 'guest' | 'account';
   /**
    * Who sells the event, named on the "new events" box. Without it that box is not offered:
    * a consent has to name who will write.
@@ -233,7 +224,6 @@ export function GuestBuyerFields({
   const g = useTranslations('storefront.guest');
   const locale = useLocale();
   const pathname = usePathname();
-  const forAccount = variant === 'account';
   const organizer = organizerName?.trim() ?? '';
   const feedbackText = guestChoiceText(GUEST_CHOICES_VERSION, locale, 'feedbackRequests', '');
   const organizerText = organizer
@@ -243,12 +233,8 @@ export function GuestBuyerFields({
   return (
     <div className="mt-4 space-y-3 rounded-brand-control bg-brand-sunken p-4">
       <div>
-        <h3 className="text-brand-body font-semibold text-brand-ink">
-          {g(forAccount ? 'accountTitle' : 'title')}
-        </h3>
-        <p className="mt-1 text-brand-meta text-brand-ink-2">
-          {g(forAccount ? 'accountLead' : 'lead')}
-        </p>
+        <h3 className="text-brand-body font-semibold text-brand-ink">{g('title')}</h3>
+        <p className="mt-1 text-brand-meta text-brand-ink-2">{g('lead')}</p>
       </div>
       <BrandInput
         id={NAME_ID}
@@ -274,76 +260,72 @@ export function GuestBuyerFields({
         the organizer may need to reach the buyer about this booking. Country first, opening on
         where the visitor is, the same pattern as phone sign-in. Not asked of a signed-in buyer.
       */}
-      {forAccount ? null : (
-        <PhoneNumberField
-          brand
-          countries={GUEST_PHONE_COUNTRIES}
-          phone={state.phone}
-          ids={{ country: PHONE_COUNTRY_ID, number: PHONE_ID }}
-          label={g('phoneLabel')}
-          countryLabel={g('phoneCountryLabel')}
-          countryPlaceholder={g('phoneCountryPlaceholder')}
-          error={state.errors.phone}
-          hint={g('phoneHint')}
-          onEdit={state.clearPhoneError}
-          required
-        />
-      )}
+      <PhoneNumberField
+        brand
+        countries={GUEST_PHONE_COUNTRIES}
+        phone={state.phone}
+        ids={{ country: PHONE_COUNTRY_ID, number: PHONE_ID }}
+        label={g('phoneLabel')}
+        countryLabel={g('phoneCountryLabel')}
+        countryPlaceholder={g('phoneCountryPlaceholder')}
+        error={state.errors.phone}
+        hint={g('phoneHint')}
+        onEdit={state.clearPhoneError}
+        required
+      />
       {/*
         Two sentences, on two lines. Run together they read as one -- "Already have an account?
         Sign in We keep your selection on this page." -- because the link ends a sentence and
         the reassurance starts another, with only a space between them.
       */}
-      {forAccount ? null : (
-        <>
-          <p className="text-brand-meta text-brand-ink-2">
-            {g('haveAccount')}{' '}
-            <Link href={`/login?next=${encodeURIComponent(pathname)}`} className={BRAND_LINK}>
-              {g('signInInstead')}
-            </Link>
-          </p>
-          <p className="text-brand-meta text-brand-ink-2">{g('selectionKept')}</p>
-          {/*
-            Optional email, apart from the terms and from the ticket email. Unticked to start,
-            never needed to buy. The words come from shared-types so the consent record stores
-            exactly what is shown here.
-          */}
-          <fieldset className="space-y-2 border-t border-brand-line pt-3">
-            <legend className="text-brand-meta font-medium text-brand-ink">
-              {g('choicesTitle')}
-            </legend>
-            {feedbackText && (
-              <label className="flex items-start gap-2.5 text-brand-meta text-brand-ink">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 shrink-0"
-                  data-testid="guest-choice-feedback"
-                  checked={state.boxes.feedbackRequests}
-                  onChange={(e) =>
-                    state.setBoxes((p) => ({ ...p, feedbackRequests: e.target.checked }))
-                  }
-                />
-                <span>{feedbackText}</span>
-              </label>
-            )}
-            {organizerText && (
-              <label className="flex items-start gap-2.5 text-brand-meta text-brand-ink">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 shrink-0"
-                  data-testid="guest-choice-organizer"
-                  checked={state.boxes.organizerUpdates}
-                  onChange={(e) =>
-                    state.setBoxes((p) => ({ ...p, organizerUpdates: e.target.checked }))
-                  }
-                />
-                <span>{organizerText}</span>
-              </label>
-            )}
-            <p className="text-brand-meta text-brand-ink-2">{g('choicesNote')}</p>
-          </fieldset>
-        </>
-      )}
+      <>
+        <p className="text-brand-meta text-brand-ink-2">
+          {g('haveAccount')}{' '}
+          <Link href={`/login?next=${encodeURIComponent(pathname)}`} className={BRAND_LINK}>
+            {g('signInInstead')}
+          </Link>
+        </p>
+        <p className="text-brand-meta text-brand-ink-2">{g('selectionKept')}</p>
+        {/*
+          Optional email, apart from the terms and from the ticket email. Unticked to start,
+          never needed to buy. The words come from shared-types so the consent record stores
+          exactly what is shown here.
+        */}
+        <fieldset className="space-y-2 border-t border-brand-line pt-3">
+          <legend className="text-brand-meta font-medium text-brand-ink">
+            {g('choicesTitle')}
+          </legend>
+          {feedbackText && (
+            <label className="flex items-start gap-2.5 text-brand-meta text-brand-ink">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0"
+                data-testid="guest-choice-feedback"
+                checked={state.boxes.feedbackRequests}
+                onChange={(e) =>
+                  state.setBoxes((p) => ({ ...p, feedbackRequests: e.target.checked }))
+                }
+              />
+              <span>{feedbackText}</span>
+            </label>
+          )}
+          {organizerText && (
+            <label className="flex items-start gap-2.5 text-brand-meta text-brand-ink">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0"
+                data-testid="guest-choice-organizer"
+                checked={state.boxes.organizerUpdates}
+                onChange={(e) =>
+                  state.setBoxes((p) => ({ ...p, organizerUpdates: e.target.checked }))
+                }
+              />
+              <span>{organizerText}</span>
+            </label>
+          )}
+          <p className="text-brand-meta text-brand-ink-2">{g('choicesNote')}</p>
+        </fieldset>
+      </>
     </div>
   );
 }

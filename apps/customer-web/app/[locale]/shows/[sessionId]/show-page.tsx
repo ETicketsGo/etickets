@@ -553,20 +553,18 @@ export function SeatSelectionPage() {
           guest.choices(),
         );
       }
-      const me = await api.me();
       /*
-        A signed-in account with no email address (a phone sign-in) buys with the name and
-        email it just gave. The name is saved to the profile, as the profile page would; the
-        email is used for these tickets and this receipt only - it is not written to the account
-        as if it had been verified. The server refuses a placeholder address either way.
+        A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server
+        takes the name and email from the account. A phone-registered account without an email
+        still books; its tickets and receipt are in My Tickets, and it can add an email in the
+        profile.
       */
-      if (guest.needsContact || !me.email || !me.fullName?.trim()) {
-        const buyer = guest.validate();
-        if (!buyer) throw new Error('details');
-        if (!me.fullName?.trim()) await api.updateProfile(buyer.name).catch(() => undefined);
-        return api.createBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
-      }
-      return api.createBooking({ ...order, buyerName: me.fullName, buyerEmail: me.email });
+      const me = await api.me();
+      return api.createBooking({
+        ...order,
+        ...(me.fullName?.trim() ? { buyerName: me.fullName.trim() } : {}),
+        ...(me.email ? { buyerEmail: me.email } : {}),
+      });
     },
     onSuccess: (booking) => {
       /*
@@ -698,7 +696,7 @@ export function SeatSelectionPage() {
    */
   const startBooking = () => {
     if (salesClosed) return;
-    if ((guest.asGuest || guest.needsContact) && !guest.validate()) return;
+    if (guest.asGuest && !guest.validate()) return;
     setBookError(null);
     book.mutate();
   };
@@ -1163,11 +1161,10 @@ export function SeatSelectionPage() {
               Name and email, for somebody with no account. Only once there is something to
               buy: an empty map does not need to ask who the buyer is.
             */}
-            {(guest.asGuest || guest.needsContact) && selected.length > 0 && (
+            {guest.asGuest && selected.length > 0 && (
               <div className="mt-5">
                 <GuestBuyerFields
                   state={guest}
-                  variant={guest.asGuest ? 'guest' : 'account'}
                   organizerName={summary?.organizer?.name}
                 />
               </div>

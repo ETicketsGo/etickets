@@ -5153,8 +5153,12 @@ export interface BookingRequest {
   items: { ticketTypeId: string; quantity: number; seatIds?: string[] }[];
   addOns?: { addOnId: string; quantity: number }[];
   bundles?: { bundleId: string; quantity: number }[];
-  buyerName: string;
-  buyerEmail: string;
+  /**
+   * Required by POST /bookings/guest. The signed-in route takes both from the account when
+   * they are left out (a phone-registered customer is never asked for an email to buy).
+   */
+  buyerName?: string;
+  buyerEmail?: string;
   /** Guest checkout only: the buyer's mobile number, E.164. Required by POST /bookings/guest. */
   buyerPhone?: string;
   /** The tracked share link the visit came from (`whatsapp`, `qr`, ...). The API keeps only listed values. */

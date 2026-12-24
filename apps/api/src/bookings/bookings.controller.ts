@@ -6,6 +6,8 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   createBookingSchema,
+  createAccountBookingSchema,
+  type CreateAccountBookingInput,
   paginationSchema,
   quoteBookingSchema,
   type CreateBookingInput,
@@ -108,13 +110,15 @@ export class BookingsController {
 
   @Post()
   @ApiOperation({ summary: 'Create a booking with a time-limited inventory hold.' })
-  create(
+  async create(
     @CurrentUser() user: RequestUser,
-    @Body(new ZodValidationPipe(createBookingSchema)) body: CreateBookingInput,
+    @Body(new ZodValidationPipe(createAccountBookingSchema)) input: CreateAccountBookingInput,
     @Req() req: Request,
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('x-correlation-id') correlationId?: string,
   ) {
+    // Name and email left out: taken from the account (no contact box for a signed-in buyer).
+    const body = await this.bookings.withAccountBuyer(user, input);
     return this.router.initiate({
       user,
       body,

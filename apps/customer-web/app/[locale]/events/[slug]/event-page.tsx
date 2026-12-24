@@ -477,20 +477,18 @@ export function EventDetailPage() {
           guest.choices(),
         );
       }
-      const me = await api.me();
       /*
-        A signed-in account with no email address (a phone sign-in) buys with the name and
-        email it just gave. The name is saved to the profile, as the profile page would; the
-        email is used for these tickets and this receipt only - it is not written to the account
-        as if it had been verified. The server refuses a placeholder address either way.
+        A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server
+        takes the name and email from the account. A phone-registered account without an email
+        still books; its tickets and receipt are in My Tickets, and it can add an email in the
+        profile.
       */
-      if (guest.needsContact || !me.email || !me.fullName?.trim()) {
-        const buyer = guest.validate();
-        if (!buyer) throw new Error('details');
-        if (!me.fullName?.trim()) await api.updateProfile(buyer.name).catch(() => undefined);
-        return api.createBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
-      }
-      return api.createBooking({ ...order, buyerName: me.fullName, buyerEmail: me.email });
+      const me = await api.me();
+      return api.createBooking({
+        ...order,
+        ...(me.fullName?.trim() ? { buyerName: me.fullName.trim() } : {}),
+        ...(me.email ? { buyerEmail: me.email } : {}),
+      });
     },
     onSuccess: (booking) => router.push(nextStepAfterBooking(booking)),
     onError: (e) => {
@@ -512,7 +510,7 @@ export function EventDetailPage() {
   const startBooking = (cash: boolean) => {
     setError(null);
     setPayWithCash(cash);
-    if ((guest.asGuest || guest.needsContact) && !guest.validate()) return;
+    if (guest.asGuest && !guest.validate()) return;
     book.mutate();
   };
 
@@ -892,7 +890,7 @@ export function EventDetailPage() {
           </p>
           <h1
             id="event-title"
-            className="mx-auto mt-4 max-w-4xl text-balance font-brand-display text-brand-d1 text-brand-ink lg:text-brand-hero"
+            className="mx-auto mt-4 max-w-4xl text-balance font-brand-display text-brand-d1 text-brand-ink"
           >
             {event.title}
           </h1>
@@ -1684,10 +1682,9 @@ export function EventDetailPage() {
                             fallbackCurrency={zoneTicketTypes[0]?.currency}
                             fractionDigits={cardFractionDigits}
                           />
-                          {(guest.asGuest || guest.needsContact) && (
+                          {guest.asGuest && (
                             <GuestBuyerFields
                               state={guest}
-                              variant={guest.asGuest ? 'guest' : 'account'}
                               organizerName={event.isFree ? null : event.organizer.name}
                             />
                           )}
@@ -1853,11 +1850,10 @@ export function EventDetailPage() {
                     button, which is the order the buyer reads: what it costs, who it is for,
                     then pay.
                   */}
-                    {!dateSoldOut && (guest.asGuest || guest.needsContact) && (
+                    {!dateSoldOut && guest.asGuest && (
                       <div className="mt-6">
                         <GuestBuyerFields
                           state={guest}
-                          variant={guest.asGuest ? 'guest' : 'account'}
                           organizerName={event.isFree ? null : event.organizer.name}
                         />
                       </div>
