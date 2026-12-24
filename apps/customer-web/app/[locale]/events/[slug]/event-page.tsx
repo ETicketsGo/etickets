@@ -890,7 +890,7 @@ export function EventDetailPage() {
           </p>
           <h1
             id="event-title"
-            className="mx-auto mt-4 max-w-4xl text-balance font-brand-display text-brand-d1 text-brand-ink"
+            className="mx-auto mt-4 max-w-4xl break-words text-balance font-brand-display text-brand-d1 text-brand-ink"
           >
             {event.title}
           </h1>
