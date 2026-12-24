@@ -1341,9 +1341,10 @@ export class EventsService {
         },
       }),
     ]);
-    const expiredHidden = hideExpired
-      ? await this.prisma.booking.count({ where: { ...searchWhere, status: 'EXPIRED' as never } })
-      : 0;
+    const expiredHidden =
+      hideExpired && !params.status
+        ? await this.prisma.booking.count({ where: { ...searchWhere, status: 'EXPIRED' as never } })
+        : 0;
     return {
       data: bookings.map((b) => ({
         id: b.id,

@@ -63,7 +63,7 @@ describe('organizer event orders: hideExpired', () => {
 
   it('keeps search and another status filter working with the flag', async () => {
     const { service, count } = setup();
-    await service.orders(OWNER, 'ev-1', {
+    const res = await service.orders(OWNER, 'ev-1', {
       page: 1,
       pageSize: 25,
       status: 'CONFIRMED',
@@ -73,7 +73,16 @@ describe('organizer event orders: hideExpired', () => {
     const where = count.mock.calls[0][0].where;
     expect(where.status).toBe('CONFIRMED');
     expect(where.OR).toBeDefined();
-    // the hidden count still honours the search
-    expect(count.mock.calls[1][0].where.OR).toBeDefined();
+    // Filtering on another status hides nothing extra, so nothing is reported hidden.
+    expect(res.meta.expiredHidden).toBe(0);
+  });
+
+  it('the hidden count honours the search', async () => {
+    const { service, count } = setup();
+    await service.orders(OWNER, 'ev-1', { page: 1, pageSize: 25, q: 'asha', hideExpired: true });
+    const hiddenCountWhere = count.mock.calls
+      .map((c) => c[0].where)
+      .find((w) => w.status === 'EXPIRED');
+    expect(hiddenCountWhere.OR).toBeDefined();
   });
 });
