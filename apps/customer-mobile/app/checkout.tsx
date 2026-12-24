@@ -106,24 +106,9 @@ export default function CheckoutScreen() {
   const bundlesQuery = useBundles(params.eventId ?? event?.id, bundles.length > 0);
   const session = event?.sessions.find((s) => s.id === params.sessionId);
 
-  /**
-   * The buyer fields are DERIVED from the session with a local override, rather than
-   * initialised from it and then patched by an effect.
-   *
-   * The session hydrates asynchronously, so on the first render `user` is usually still
-   * null — an initial useState(user?.email) would capture the empty value and never
-   * update. Copying it across in an effect once it arrives is the usual patch, and it
-   * is the thing that overwrites an email a fast typist has already entered. Deriving
-   * sidesteps both: null means "not edited, show whatever the session knows now", and
-   * the first keystroke pins it.
-   */
-  const [nameOverride, setNameOverride] = useState<string | null>(null);
-  const [emailOverride, setEmailOverride] = useState<string | null>(null);
-  const buyerName = nameOverride ?? user?.fullName ?? '';
-  const buyerEmail = emailOverride ?? user?.email ?? '';
-  const setBuyerName = setNameOverride;
-  const setBuyerEmail = setEmailOverride;
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  // The account's own details; the server fills in what the account does not have.
+  const buyerName = user?.fullName ?? '';
+  const buyerEmail = user?.email ?? '';
 
   /** What the buyer typed, and the code actually sent for pricing (set on Apply). */
   const [couponInput, setCouponInput] = useState('');
@@ -200,18 +185,13 @@ export default function CheckoutScreen() {
     );
   }
 
-  const validate = () => {
-    const next: typeof errors = {};
-    if (buyerName.trim().length < 2) next.name = t('mobileBooking.checkout.nameError');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(buyerEmail.trim()))
-      next.email = t('mobileBooking.checkout.emailError');
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  };
-
+  /*
+    A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server takes
+    the name and email from the account, and a phone-registered account with no email still
+    books (tickets and receipt in My Tickets; an email can be added in the profile).
+  */
   const onPay = async () => {
     if (inFlight.current) return;
-    if (!validate()) return;
     inFlight.current = true;
     setPaying(true);
     try {
@@ -225,8 +205,8 @@ export default function CheckoutScreen() {
           // Only when there are some, as the website's booking request carries them.
           ...(addOns.length ? { addOns } : {}),
           ...(bundles.length ? { bundles } : {}),
-          buyerName: buyerName.trim(),
-          buyerEmail: buyerEmail.trim(),
+          ...(buyerName.trim().length >= 2 ? { buyerName: buyerName.trim() } : {}),
+          ...(buyerEmail.trim() ? { buyerEmail: buyerEmail.trim() } : {}),
           // Only a code the quote accepted. A rejected one would be refused again here,
           // after seats are held, for no gain.
           ...(couponCode && !couponRejected ? { couponCode } : {}),
@@ -439,33 +419,7 @@ export default function CheckoutScreen() {
           ))}
         </Card>
 
-        {isAuthenticated ? (
-          <View className="gap-4">
-            <Eyebrow>{t('mobileBooking.checkout.sendTo')}</Eyebrow>
-            <Field
-              label={t('mobileBooking.checkout.fullName')}
-              value={buyerName}
-              onChangeText={setBuyerName}
-              error={errors.name}
-              autoComplete="name"
-              textContentType="name"
-              editable={!paying}
-            />
-            <Field
-              label={t('storefront.checkout.buyerEmail')}
-              value={buyerEmail}
-              onChangeText={setBuyerEmail}
-              error={errors.email}
-              hint={t('mobileBooking.checkout.emailHint')}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="email"
-              textContentType="emailAddress"
-              editable={!paying}
-            />
-          </View>
-        ) : (
+        {isAuthenticated ? null : (
           /*
             Signed out: no name and email boxes to fill in for nothing (owner, 2026-12-11). The
             API books only for a signed-in account here: its guest route needs a browser human

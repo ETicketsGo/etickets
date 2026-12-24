@@ -4,6 +4,8 @@ import {
   TEST_EVENT_DEPENDENCY_SQL,
   testEventCountsFromRow,
   testEventVerdict,
+  isReservedEmail,
+  PHONE_ONLY_EMAIL_DOMAIN,
 } from '@eticketsgo/shared-types';
 import {
   emptySessionSeatCounts,
@@ -1291,7 +1293,16 @@ export class EventsService {
         ? {
             OR: [
               { buyerName: { contains: params.q, mode: 'insensitive' as const } },
-              { buyerEmail: { contains: params.q, mode: 'insensitive' as const } },
+              /*
+                Never a phone-only account's placeholder: it is built from the phone number,
+                so matching it would let a search read a buyer's number digit by digit.
+              */
+              {
+                AND: [
+                  { buyerEmail: { contains: params.q, mode: 'insensitive' as const } },
+                  { NOT: { buyerEmail: { endsWith: `@${PHONE_ONLY_EMAIL_DOMAIN}` } } },
+                ],
+              },
               { reference: { contains: params.q, mode: 'insensitive' as const } },
             ],
           }
@@ -1318,7 +1329,8 @@ export class EventsService {
         reference: b.reference,
         status: b.status,
         buyerName: b.buyerName,
-        buyerEmail: b.buyerEmail,
+        // A phone-only account's placeholder is never shown (it carries the phone number).
+        buyerEmail: isReservedEmail(b.buyerEmail) ? null : b.buyerEmail,
         totalMinor: b.totalMinor,
         // The booking's own currency, so the console never has to guess it from the venue.
         currency: b.currency,

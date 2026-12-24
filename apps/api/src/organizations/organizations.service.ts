@@ -1744,7 +1744,7 @@ export class OrganizationsService {
       id: b.id,
       reference: b.reference,
       buyerName: b.buyerName,
-      buyerEmail: b.buyerEmail,
+      buyerEmail: isReservedEmail(b.buyerEmail) ? null : b.buyerEmail,
       totalMinor: b.totalMinor,
       currency: b.currency,
       status: b.status,

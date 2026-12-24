@@ -24,7 +24,11 @@ import {
   type ShowZoneVenue,
 } from '../spaces/space-owner';
 import type { InventoryLine } from '../inventory/inventory-strategy.interface';
-import type { CreateBookingInput, QuoteBookingInput } from '@eticketsgo/validation';
+import type {
+  CreateAccountBookingInput,
+  CreateBookingInput,
+  QuoteBookingInput,
+} from '@eticketsgo/validation';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   bookingProcessingRate,
@@ -254,6 +258,34 @@ export class BookingsService {
    * back entirely and the booking is priced once more from the start, when the next level of
    * precedence answers. A second miss is a real race and the buyer is asked to try again.
    */
+  /**
+   * A signed-in buyer's booking body with the name and email filled in from the account when
+   * the client left them out (owner decision 2026-12-24: no contact box for a signed-in buyer,
+   * and a phone-registered customer is not asked for an email just to buy).
+   *
+   * The email is the account's own address. For a phone-only account that is its reserved
+   * placeholder (`isReservedEmail`): never emailed (the email channel skips it), never shown
+   * or searchable for organizers (attendee queries mask it), so tickets and receipts are read
+   * in My Tickets. Values the client did send are kept, so older builds behave as before.
+   */
+  async withAccountBuyer(
+    user: RequestUser,
+    input: CreateAccountBookingInput,
+  ): Promise<CreateBookingInput> {
+    if (input.buyerName && input.buyerEmail) return input as CreateBookingInput;
+    const account = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { fullName: true, email: true },
+    });
+    if (!account) throw new AppException(ErrorCodes.UNAUTHORIZED, 'Sign in again to book.', 401);
+    const name = account.fullName?.trim() ?? '';
+    return {
+      ...input,
+      buyerName: input.buyerName ?? (name.length >= 2 ? name : 'Customer'),
+      buyerEmail: input.buyerEmail ?? account.email,
+    } as CreateBookingInput;
+  }
+
   async create(...args: Parameters<BookingsService['createAttempt']>) {
     const first = await this.createAttempt(...args);
     if (first !== FEE_POLICY_RETRY) return first;

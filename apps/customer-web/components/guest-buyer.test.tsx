@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { NextIntlClientProvider } from 'next-intl';
 import { DEFAULT_LOCALE, messagesFor } from '@eticketsgo/i18n';
 import { GUEST_CHOICES_VERSION } from '@eticketsgo/shared-types';
+import { tokenStore } from '@/lib/api';
 
 /*
   The optional email boxes at guest checkout. What must hold (owner decision 2026-12-14):
@@ -41,19 +42,13 @@ afterEach(async () => {
 });
 
 let latest: State | null = null;
-function Harness({
-  organizerName,
-  variant,
-}: {
-  organizerName?: string;
-  variant?: 'guest' | 'account';
-}) {
+function Harness({ organizerName }: { organizerName?: string }) {
   const state = useGuestBuyer(null);
   latest = state;
-  return <GuestBuyerFields state={state} variant={variant} organizerName={organizerName} />;
+  return <GuestBuyerFields state={state} organizerName={organizerName} />;
 }
 
-async function mount(props: { organizerName?: string; variant?: 'guest' | 'account' } = {}) {
+async function mount(props: { organizerName?: string } = {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -103,10 +98,13 @@ describe('optional email choices at guest checkout', () => {
     expect(box('organizer')).toBeNull();
   });
 
-  it('shows no boxes to a signed-in buyer filling in missing details', async () => {
-    await mount({ organizerName: 'Treasure Valley Arts', variant: 'account' });
-    expect(box('feedback')).toBeNull();
-    expect(box('organizer')).toBeNull();
+  it('a signed-in buyer is not a guest, so the page shows them no guest fields', async () => {
+    // The pages render GuestBuyerFields only when `asGuest` (owner, 2026-12-24: no contact box
+    // at all for a signed-in buyer; the server books with the account's details).
+    tokenStore.set({ accessToken: 'a', refreshToken: 'r' });
+    await mount({ organizerName: 'Treasure Valley Arts' });
+    expect(latest!.asGuest).toBe(false);
+    expect('needsContact' in latest!).toBe(false);
   });
 });
 
@@ -152,6 +150,24 @@ describe('the guest mobile number', () => {
     expect(text).toContain(
       'The organizer may contact you about this booking. We do not send marketing by text.',
     );
+  });
+
+  it('offers only India +91 and US +1, beside the number', async () => {
+    await mount({ organizerName: 'Treasure Valley Arts' });
+    const select = document.getElementById('guest-phone-country') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['IN +91', 'US +1']);
+  });
+
+  it('refuses a pasted number from another country instead of re-reading it as India', async () => {
+    await mount({ organizerName: 'Treasure Valley Arts' });
+    await fillBuyer('IN', '+44 20 7946 0958');
+    let result: unknown = 'unset';
+    await act(async () => {
+      result = latest!.validate();
+    });
+    expect(result).toBeNull();
+    expect(latest!.errors.phone).toBe('Enter a valid mobile number for the country you chose.');
+    expect(latest!.phone.country).toBe('IN');
   });
 
   it('sends an India number as E.164', async () => {
@@ -203,8 +219,9 @@ describe('the guest mobile number', () => {
     expect(host!.textContent).toContain('Enter your mobile number.');
   });
 
-  it('is not asked of a signed-in buyer filling in missing details', async () => {
-    await mount({ variant: 'account' });
-    expect(phoneInput()).toBeNull();
+  it('a signed-in buyer is never asked for a mobile number', async () => {
+    tokenStore.set({ accessToken: 'a', refreshToken: 'r' });
+    await mount();
+    expect(latest!.asGuest).toBe(false);
   });
 });

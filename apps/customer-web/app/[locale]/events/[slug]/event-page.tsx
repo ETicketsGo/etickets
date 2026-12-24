@@ -477,20 +477,18 @@ export function EventDetailPage() {
           guest.choices(),
         );
       }
-      const me = await api.me();
       /*
-        A signed-in account with no email address (a phone sign-in) buys with the name and
-        email it just gave. The name is saved to the profile, as the profile page would; the
-        email is used for these tickets and this receipt only - it is not written to the account
-        as if it had been verified. The server refuses a placeholder address either way.
+        A signed-in buyer is never asked for contact details (owner, 2026-12-24): the server
+        takes the name and email from the account. A phone-registered account without an email
+        still books; its tickets and receipt are in My Tickets, and it can add an email in the
+        profile.
       */
-      if (guest.needsContact || !me.email || !me.fullName?.trim()) {
-        const buyer = guest.validate();
-        if (!buyer) throw new Error('details');
-        if (!me.fullName?.trim()) await api.updateProfile(buyer.name).catch(() => undefined);
-        return api.createBooking({ ...order, buyerName: buyer.name, buyerEmail: buyer.email });
-      }
-      return api.createBooking({ ...order, buyerName: me.fullName, buyerEmail: me.email });
+      const me = await api.me();
+      return api.createBooking({
+        ...order,
+        ...(me.fullName?.trim() ? { buyerName: me.fullName.trim() } : {}),
+        ...(me.email ? { buyerEmail: me.email } : {}),
+      });
     },
     onSuccess: (booking) => router.push(nextStepAfterBooking(booking)),
     onError: (e) => {
@@ -512,7 +510,7 @@ export function EventDetailPage() {
   const startBooking = (cash: boolean) => {
     setError(null);
     setPayWithCash(cash);
-    if ((guest.asGuest || guest.needsContact) && !guest.validate()) return;
+    if (guest.asGuest && !guest.validate()) return;
     book.mutate();
   };
 
@@ -770,6 +768,7 @@ export function EventDetailPage() {
             <TicketAvailability
               available={t.available}
               badge={t.availabilityBadge}
+              showCount={t.showCount}
               saleState={t.saleState}
               salesStartAt={t.salesStartAt}
               zone={zone}
@@ -891,7 +890,7 @@ export function EventDetailPage() {
           </p>
           <h1
             id="event-title"
-            className="mx-auto mt-4 max-w-4xl text-balance font-brand-display text-brand-d1 text-brand-ink lg:text-brand-hero"
+            className="mx-auto mt-4 max-w-4xl break-words text-balance font-brand-display text-brand-d1 text-brand-ink"
           >
             {event.title}
           </h1>
@@ -1093,8 +1092,8 @@ export function EventDetailPage() {
         {/*
           ── THE STORY, AND THE RESERVATION BESIDE IT ─────────────────────────────────────
           From `lg` the card is the right column and stays in view while the story scrolls past.
-          On one column it comes after the story, as the owner's phone design has it; the
-          "Book tickets" link in the header and the sticky bar keep it one tap away.
+          On one column (phones) it comes FIRST, right under the photo and title, so a buyer
+          chooses tickets without scrolling past the whole story (owner, 2026-12-24).
         */}
         <div className="mt-10 grid grid-cols-1 gap-12 lg:mt-12 lg:grid-cols-[minmax(0,1fr)_22.5rem] lg:gap-14">
           <div className="min-w-0 space-y-14 lg:col-start-1 lg:row-start-1">
@@ -1386,7 +1385,7 @@ export function EventDetailPage() {
             enforces is the one the page always had - which date, which tickets, the quoted
             price, who it is for, then one ink button that does what "Continue to payment" did.
           */}
-          <div className="lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:h-fit">
+          <div className="order-first lg:sticky lg:top-24 lg:order-none lg:col-start-2 lg:row-start-1 lg:h-fit">
             {event.ended ? (
               /*
                 ── AN EVENT THAT HAS ENDED ─────────────────────────────────────────────────
@@ -1644,6 +1643,7 @@ export function EventDetailPage() {
                                     <TicketAvailability
                                       available={t.available}
                                       badge={t.availabilityBadge}
+                                      showCount={t.showCount}
                                       saleState={t.saleState}
                                       salesStartAt={t.salesStartAt}
                                       zone={zone}
@@ -1682,10 +1682,9 @@ export function EventDetailPage() {
                             fallbackCurrency={zoneTicketTypes[0]?.currency}
                             fractionDigits={cardFractionDigits}
                           />
-                          {(guest.asGuest || guest.needsContact) && (
+                          {guest.asGuest && (
                             <GuestBuyerFields
                               state={guest}
-                              variant={guest.asGuest ? 'guest' : 'account'}
                               organizerName={event.isFree ? null : event.organizer.name}
                             />
                           )}
@@ -1851,11 +1850,10 @@ export function EventDetailPage() {
                     button, which is the order the buyer reads: what it costs, who it is for,
                     then pay.
                   */}
-                    {!dateSoldOut && (guest.asGuest || guest.needsContact) && (
+                    {!dateSoldOut && guest.asGuest && (
                       <div className="mt-6">
                         <GuestBuyerFields
                           state={guest}
-                          variant={guest.asGuest ? 'guest' : 'account'}
                           organizerName={event.isFree ? null : event.organizer.name}
                         />
                       </div>

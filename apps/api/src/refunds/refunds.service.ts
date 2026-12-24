@@ -10,6 +10,7 @@ import {
   Role,
   SessionStatus,
   TicketStatus,
+  isReservedEmail,
 } from '@eticketsgo/shared-types';
 import type { RefundRequestInput } from '@eticketsgo/validation';
 import { PrismaService } from '../prisma/prisma.service';
@@ -1004,7 +1005,16 @@ export class RefundsService {
         },
       }),
     ]);
-    return { data, meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } };
+    // A phone-only account's placeholder is never shown to an organizer (it carries the phone).
+    const shown = data.map((r) =>
+      r.booking && isReservedEmail(r.booking.buyerEmail)
+        ? { ...r, booking: { ...r.booking, buyerEmail: null } }
+        : r,
+    );
+    return {
+      data: shown,
+      meta: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
+    };
   }
 
   /** Admin (or organizer owner) decides a refund; on approval, money + tickets settle. */

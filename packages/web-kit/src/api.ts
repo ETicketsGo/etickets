@@ -5137,6 +5137,8 @@ export interface PublicEvent extends EventDetails {
       salesStartAt?: string | null;
       /** The badge to show on this ticket (see `availabilityBadge` in shared-types). */
       availabilityBadge?: PublicAvailabilityBadge | null;
+      /** The organizer lets the page say how many are left (`available`). Absent on an older API. */
+      showCount?: boolean;
     }[];
   }[];
   attendanceMode?: 'IN_PERSON' | 'ONLINE' | 'HYBRID';
@@ -5151,8 +5153,12 @@ export interface BookingRequest {
   items: { ticketTypeId: string; quantity: number; seatIds?: string[] }[];
   addOns?: { addOnId: string; quantity: number }[];
   bundles?: { bundleId: string; quantity: number }[];
-  buyerName: string;
-  buyerEmail: string;
+  /**
+   * Required by POST /bookings/guest. The signed-in route takes both from the account when
+   * they are left out (a phone-registered customer is never asked for an email to buy).
+   */
+  buyerName?: string;
+  buyerEmail?: string;
   /** Guest checkout only: the buyer's mobile number, E.164. Required by POST /bookings/guest. */
   buyerPhone?: string;
   /** The tracked share link the visit came from (`whatsapp`, `qr`, ...). The API keeps only listed values. */
@@ -5882,7 +5888,7 @@ export interface CashBooking {
   id: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   totalMinor: number;
   currency: string;
   status: string;
@@ -7264,7 +7270,7 @@ export interface CashReturnRow {
   bookingId: string;
   reference: string | null;
   buyerName: string;
-  buyerEmail: string;
+  buyerEmail: string | null;
   amountMinor: number;
   currency: string;
   eventId: string;
@@ -8863,7 +8869,7 @@ export interface RazorpayCheckout {
   description: string;
   /* `contact` is the account's verified phone when there is one; a guest has none and
      Razorpay asks them for it, which is Razorpay's own requirement and not ours. */
-  prefill: { name: string; email: string; contact?: string };
+  prefill: { name: string; email?: string; contact?: string };
   callbackUrl: string;
   /**
    * The Razorpay account currently offers UPI, so Checkout may lead with "Pay by any UPI

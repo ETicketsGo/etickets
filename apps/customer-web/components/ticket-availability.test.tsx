@@ -53,9 +53,18 @@ describe('ticket availability badge', () => {
     );
   });
 
-  it('says nothing about stock without a badge, even when few are left', () => {
-    expect(text(<TicketAvailability available={3} badge={null} />)).toBe('');
-    expect(text(<TicketAvailability available={3} />)).toBe('');
+  it('without a badge, says the real number left ("20 left"), as it always did', () => {
+    expect(text(<TicketAvailability available={20} badge={null} />)).toBe('20 left');
+    expect(text(<TicketAvailability available={20} showCount />)).toBe('20 left');
+  });
+
+  it('says nothing about stock when the organizer hides the count', () => {
+    expect(text(<TicketAvailability available={3} badge={null} showCount={false} />)).toBe('');
+  });
+
+  it('a badge wins over the plain count', () => {
+    const badge = { kind: 'FEW_LEFT', count: 3 } as const;
+    expect(text(<TicketAvailability available={3} badge={badge} />)).toBe('Only 3 left');
   });
 
   it('never shows a badge over sold out, closed or not-yet', () => {

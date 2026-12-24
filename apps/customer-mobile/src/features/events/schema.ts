@@ -41,6 +41,8 @@ export const ticketTypeSchema = z.object({
    */
   inventoryKind: z.string().nullish(),
   availabilityBadge: availabilityBadgeSchema,
+  /** The organizer lets the app say how many are left. Absent (older API): show it. */
+  showCount: z.boolean().nullish(),
 });
 
 export const sessionSchema = z.object({

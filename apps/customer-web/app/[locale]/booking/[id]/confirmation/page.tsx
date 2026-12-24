@@ -1,5 +1,6 @@
 'use client';
 
+import { isReservedEmail } from '@eticketsgo/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import { ReferenceCode } from '@/components/reference-code';
 import { useParams, useSearchParams } from 'next/navigation';
@@ -310,6 +311,10 @@ function AccountConfirmation() {
     );
 
   const confirmed = booking.status === 'CONFIRMED';
+
+  // A phone-registered account with no email: nothing was emailed, the tickets are in My Tickets.
+
+  const noEmail = isReservedEmail(booking.buyerEmail);
   const pending = booking.status === AWAITING_PAYMENT;
   const closed = !confirmed && !pending;
   const closedCopy = CLOSED_COPY[booking.status as keyof typeof CLOSED_COPY] ?? CLOSED_FALLBACK;
@@ -401,7 +406,9 @@ function AccountConfirmation() {
         title={confirmed ? c('youreGoing') : closed ? c(closedCopy.title) : c('pending')}
         body={
           confirmed
-            ? c('sentTo', { count: booking.tickets.length, email: booking.buyerEmail })
+            ? noEmail
+              ? c('savedInTickets', { count: booking.tickets.length })
+              : c('sentTo', { count: booking.tickets.length, email: booking.buyerEmail })
             : closed
               ? c(closedCopy.body)
               : c('pendingBody')
@@ -507,7 +514,9 @@ function AccountConfirmation() {
                     ))}
                   </ul>
                   <p className="text-brand-meta text-brand-ink-3">
-                    {c('showAtDoor', { email: booking.buyerEmail })}
+                    {noEmail
+                      ? c('showAtDoorNoEmail')
+                      : c('showAtDoor', { email: booking.buyerEmail })}
                   </p>
                 </section>
               ) : ticketsQ.isLoading ? (
