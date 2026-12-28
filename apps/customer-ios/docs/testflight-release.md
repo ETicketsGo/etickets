@@ -162,4 +162,4 @@ Superseded by [feature-parity.md](feature-parity.md) (Web × Android × iOS, wit
 | 12  | ~~Online event join link~~ | Done (2026-12-28): "Join online" card on the booking (https links only) |
 | 13  | ~~Signed-in checkout details~~ | Done (2026-12-28): no email box; a phone-only account books without an email and the server fills it from the account |
 | 14  | ~~Saved events on the account~~ | Done (2026-12-28): signed in, /users/me/saved-events; this phone's hearts merge once at sign-in, as on the website |
-| 15  | Ticket bundles, add-ons, Apple Wallet pass | Android/web have them; not in iOS yet (optional purchases; Wallet needs the pass-signing setup) |
+| 15  | Ticket bundles, add-ons, Apple Wallet pass | Bundles and add-ons are done (same APIs and rules as Android; the server quote sets prices). The Wallet button is built but stays hidden until the server reports Apple passes as configured. Needs `APPLE_PASS_TYPE_ID`, `APPLE_PASS_CERT_PEM` and `APPLE_PASS_KEY_PEM` on the API |

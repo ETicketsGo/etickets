@@ -50,6 +50,15 @@ struct IgnoredResponse: Decodable, Sendable {
 }
 
 /// A body that is a page, not JSON (GET /receipts/:id/html). The client hands it over as text.
+/// A binary body (a signed Apple Wallet pass), returned as it came.
+struct BinaryBody: Decodable, Sendable, Equatable {
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(from decoder: Decoder) throws {
+        throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "binary bodies are not JSON"))
+    }
+}
+
 struct HTMLDocument: Decodable, Sendable, Equatable {
     let html: String
     init(html: String) { self.html = html }
@@ -231,6 +240,7 @@ final class APIClient: Sendable {
         case 200..<300:
             // 204 and other empty successes, for endpoints that answer with nothing.
             if data.isEmpty, let none = NoContent() as? Response { return none }
+            if Response.self == BinaryBody.self, let body = BinaryBody(data: data) as? Response { return body }
             if Response.self == HTMLDocument.self, let page = HTMLDocument(html: String(decoding: data, as: UTF8.self)) as? Response {
                 return page
             }

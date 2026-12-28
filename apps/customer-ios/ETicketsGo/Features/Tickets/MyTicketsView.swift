@@ -1,3 +1,4 @@
+import PassKit
 import SwiftUI
 import UIKit
 import Observation
@@ -240,6 +241,8 @@ final class TicketDetailViewModel {
 struct TicketDetailView: View {
     @Environment(AppContainer.self) private var container
     @State private var model: TicketDetailViewModel?
+    /// Whether the server can sign Apple Wallet passes (GET /wallet/providers).
+    @State private var walletAvailable = false
     @State private var sending: SendTicketModel?
     private let initial: Ticket
 
@@ -285,6 +288,11 @@ struct TicketDetailView: View {
                 if Self.offersCalendar(ticket) {
                     AddToCalendarButton(entry: .ticket(ticket, webHost: container.configuration.webHost))
                 }
+
+                if AppleWalletPolicy.offers(ticket, serverCanSign: walletAvailable, isSavedCopy: model?.isSavedCopy == true,
+                                            deviceCanAdd: PKAddPassesViewController.canAddPasses()) {
+                    AddToWalletButton(ticketId: ticket.id, service: container.wallet)
+                }
             }
             .padding(ETGSpace.gutter)
         }
@@ -294,6 +302,7 @@ struct TicketDetailView: View {
         .task {
             if model == nil { model = TicketDetailViewModel(ticket: initial, repository: container.tickets) }
             await model?.refresh()
+            walletAvailable = await container.wallet.appleAvailable()
         }
         .sheet(item: $sending, onDismiss: { Task { await model?.refresh() } }) { send in
             SendTicketSheet(model: send).font(ETGFont.body)

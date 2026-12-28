@@ -24,6 +24,11 @@ final class TicketSelectionViewModel {
     private(set) var isReserving = false
     private(set) var reserveError: String?
     private(set) var reserved: CreatedBooking?
+    /// Add-ons and bundles on offer (GET /public/events/:id/addons, /bundles), and how many of each.
+    private(set) var addOns: [EventAddOn] = []
+    private(set) var bundles: [EventBundle] = []
+    private(set) var addOnQuantities: [String: Int] = [:]
+    private(set) var bundleQuantities: [String: Int] = [:]
 
     /// One per attempt; reused on retry so a resent request cannot create a second booking.
     private var idempotencyKey = UUID().uuidString
@@ -58,6 +63,66 @@ final class TicketSelectionViewModel {
     }
 
     var ticketCount: Int { items.reduce(0) { $0 + $1.quantity } }
+
+    // MARK: Add-ons and bundles
+
+    /// Offered as on the website and Android: not for a seated date (its seats are chosen on the
+    /// map, which has no add-on step), nor once the event has ended.
+    var offersExtras: Bool { !isSeated && event.ended != true }
+
+    /// Every ticket on this date is gone: bundles are hidden, as on the website.
+    var dateSoldOut: Bool {
+        guard let session, session.seatBased != true, !session.ticketTypes.isEmpty else { return false }
+        return session.ticketTypes.allSatisfy { $0.available <= 0 }
+    }
+
+    /// The bundles shown for the chosen date.
+    var shownBundles: [EventBundle] { dateSoldOut ? [] : bundles }
+
+    var addOnLines: [AddOnLine] { offersExtras ? ExtrasPricing.addOnLines(addOns, addOnQuantities) : [] }
+    var bundleLines: [BundleLine] { offersExtras ? ExtrasPricing.bundleLines(shownBundles, bundleQuantities) : [] }
+    var addOnCount: Int { addOnLines.reduce(0) { $0 + $1.quantity } }
+    var bundleCount: Int { bundleLines.reduce(0) { $0 + $1.quantity } }
+
+    /// Tickets, add-ons or bundles: any one is a cart worth pricing and booking (the API needs
+    /// at least one line overall).
+    var hasCart: Bool { !items.isEmpty || addOnCount > 0 || bundleCount > 0 }
+
+    /// A paid extra is a paid sale. It is not offered where paid tickets can't be sold in the app
+    /// (an online event: App Store 3.1.3(d)) or while the organizer's payments aren't set up.
+    func extraSellable(priceMinor: Int) -> Bool {
+        priceMinor <= 0 || (InAppPurchasePolicy.paidTicketsSellable(attendanceMode: event.attendanceMode) && !event.paidSalesBlocked)
+    }
+
+    func cap(_ addOn: EventAddOn) -> Int { extraSellable(priceMinor: addOn.priceMinor) ? addOn.maxChoosable : 0 }
+    func cap(_ bundle: EventBundle) -> Int { extraSellable(priceMinor: bundle.priceFromMinor) ? bundle.maxChoosable : 0 }
+
+    func quantity(_ addOn: EventAddOn) -> Int { addOnQuantities[addOn.id] ?? 0 }
+    func quantity(_ bundle: EventBundle) -> Int { bundleQuantities[bundle.id] ?? 0 }
+
+    func setQuantity(_ addOn: EventAddOn, _ value: Int) {
+        addOnQuantities[addOn.id] = min(max(0, value), cap(addOn))
+        selectionChanged()
+    }
+
+    func setQuantity(_ bundle: EventBundle, _ value: Int) {
+        bundleQuantities[bundle.id] = min(max(0, value), cap(bundle))
+        selectionChanged()
+    }
+
+    /// Reads what the organizer offers. A failure or an older server offers nothing: the tickets
+    /// can still be bought.
+    func loadExtras() async {
+        guard offersExtras else { addOns = []; bundles = []; return }
+        async let a = try? repository.addOns(eventId: event.id)
+        async let b = try? repository.bundles(eventId: event.id)
+        let (loadedAddOns, loadedBundles) = await (a, b)
+        addOns = (loadedAddOns ?? []).filter { $0.currency == (session?.ticketTypes.first?.currency ?? $0.currency) }
+        bundles = (loadedBundles ?? []).filter { $0.currency == (session?.ticketTypes.first?.currency ?? $0.currency) }
+        // Drop choices for anything no longer offered.
+        addOnQuantities = addOnQuantities.filter { id, _ in addOns.contains { $0.id == id } }
+        bundleQuantities = bundleQuantities.filter { id, _ in bundles.contains { $0.id == id } }
+    }
 
     /// Display cap only; the server decides at reservation time.
     func cap(_ type: TicketTypeOption) -> Int {
@@ -130,12 +195,15 @@ final class TicketSelectionViewModel {
 
     /// POST /bookings/quote for the current selection. Debounced by the caller.
     func refreshQuote() async {
-        let items = self.items, coupon = couponCode
-        guard !items.isEmpty else { quote = .idle; return }
+        let items = self.items, coupon = couponCode, addOns = addOnLines, bundles = bundleLines
+        guard hasCart else { quote = .idle; return }
         quote = .loading
         do {
-            let result = try await repository.quote(QuoteBody(eventSessionId: sessionId, items: items, couponCode: coupon))
-            guard items == self.items, coupon == couponCode else { return }   // moved on while we waited
+            let result = try await repository.quote(QuoteBody(eventSessionId: sessionId, items: items, couponCode: coupon,
+                                                              addOns: addOns.isEmpty ? nil : addOns,
+                                                              bundles: bundles.isEmpty ? nil : bundles))
+            // Moved on while we waited.
+            guard items == self.items, coupon == couponCode, addOns == addOnLines, bundles == bundleLines else { return }
             quote = .loaded(result)
         } catch is CancellationError {
         } catch {
@@ -158,12 +226,15 @@ final class TicketSelectionViewModel {
     /// at zero for the others; this also covers seats, whose tier comes from the seat map.
     var selectionSellable: Bool {
         let types = Dictionary(event.sessions.flatMap(\.ticketTypes).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return items.allSatisfy { item in types[item.ticketTypeId].map { InAppPurchasePolicy.sellable($0, in: event) }
+        let ticketsOK = items.allSatisfy { item in types[item.ticketTypeId].map { InAppPurchasePolicy.sellable($0, in: event) }
             ?? InAppPurchasePolicy.paidTicketsSellable(attendanceMode: event.attendanceMode) }
+        let addOnsOK = addOnLines.allSatisfy { line in addOns.first { $0.id == line.addOnId }.map { extraSellable(priceMinor: $0.priceMinor) } ?? false }
+        let bundlesOK = bundleLines.allSatisfy { line in bundles.first { $0.id == line.bundleId }.map { extraSellable(priceMinor: $0.priceFromMinor) } ?? false }
+        return ticketsOK && addOnsOK && bundlesOK
     }
 
     func reserve(buyer: AuthenticatedUser) async {
-        guard !isReserving, !items.isEmpty else { return }
+        guard !isReserving, hasCart else { return }
         guard selectionSellable else {
             reserveError = InAppPurchasePolicy.onlineUnavailableMessage
             return
@@ -174,7 +245,8 @@ final class TicketSelectionViewModel {
         defer { isReserving = false }
         let body = unsettledRequest ?? CreateBookingBody(
             eventSessionId: sessionId, items: items, buyerName: details.name,
-            buyerEmail: details.email, paymentMethod: paymentMethod, couponCode: appliedCoupon)
+            buyerEmail: details.email, paymentMethod: paymentMethod, couponCode: appliedCoupon,
+            addOns: addOnLines.isEmpty ? nil : addOnLines, bundles: bundleLines.isEmpty ? nil : bundleLines)
         do {
             reserved = try await repository.createBooking(body, idempotencyKey: idempotencyKey)
             idempotencyKey = UUID().uuidString
@@ -223,6 +295,7 @@ final class TicketSelectionViewModel {
 
     private func resetSelection() {
         quantities = [:]
+        bundleQuantities = [:]
         seats = []
         sectionId = nil
         quote = .idle
@@ -283,9 +356,10 @@ struct TicketSelectionView: View {
                     SeatPicker(model: model, currency: model.session?.ticketTypes.first?.currency ?? "INR")
                 } else {
                     ticketTypes(model)
+                    extras(model)
                 }
 
-                if !model.items.isEmpty {
+                if model.hasCart {
                     VStack(alignment: .leading, spacing: ETGSpace.md) {
                         Text("Summary").font(ETGFont.section).foregroundStyle(ETGColor.ink).accessibilityAddTraits(.isHeader)
                         LoadableView(state: model.quote, retry: { Task { await model.refreshQuote() } }) { quote in
@@ -294,7 +368,7 @@ struct TicketSelectionView: View {
                     }
                 }
 
-                if !model.items.isEmpty {
+                if model.hasCart {
                     couponField(model)
                 }
 
@@ -310,12 +384,13 @@ struct TicketSelectionView: View {
         }
         .safeAreaInset(edge: .bottom) { reserveBar(model) }
         // Re-quote whenever the selection changes, after the customer pauses.
-        .task(id: "\(model.items.hashValue)|\(model.couponCode ?? "")") {
+        .task(id: "\(model.items.hashValue)|\(model.addOnLines.hashValue)|\(model.bundleLines.hashValue)|\(model.couponCode ?? "")") {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             await model.refreshQuote()
         }
         .task(id: model.sessionId) { await model.loadSeatMap() }
+        .task(id: "extras|\(model.sessionId)") { await model.loadExtras() }
         .fullScreenCover(item: Binding(get: { model.reserved.map(ReservedBooking.init) }, set: { if $0 == nil { model.clearReservation() } })) { reserved in
             NavigationStack {
                 CheckoutView(created: reserved.booking, title: event.title) { outcome in
@@ -438,6 +513,86 @@ struct TicketSelectionView: View {
         }
     }
 
+    /// "Reserve 2 tickets", "Reserve 2 tickets, 1 add-on", "Reserve 1 bundle".
+    static func reserveTitle(_ model: TicketSelectionViewModel) -> String {
+        guard model.hasCart else { return "Choose tickets" }
+        let parts = [
+            model.ticketCount > 0 ? "\(model.ticketCount) \(model.ticketCount == 1 ? "ticket" : "tickets")" : nil,
+            model.addOnCount > 0 ? "\(model.addOnCount) \(model.addOnCount == 1 ? "add-on" : "add-ons")" : nil,
+            model.bundleCount > 0 ? "\(model.bundleCount) \(model.bundleCount == 1 ? "bundle" : "bundles")" : nil,
+        ].compactMap { $0 }
+        return "Reserve " + parts.joined(separator: ", ")
+    }
+
+    /// "Enhance your experience" and "Bundles & deals", as on the website and Android. Nothing at
+    /// all when the organizer offers none.
+    @ViewBuilder
+    private func extras(_ model: TicketSelectionViewModel) -> some View {
+        let mode = event.priceDisplayMode
+        if PriceDisplay.isAllIn(mode) {
+            Text(model.addOns.isEmpty && model.shownBundles.isEmpty ? PriceDisplay.allInNote : ExtrasPricing.allInNoteWithExtras)
+                .font(ETGFont.caption).foregroundStyle(ETGColor.muted)
+        }
+        if model.offersExtras, !model.addOns.isEmpty {
+            VStack(alignment: .leading, spacing: ETGSpace.md) {
+                Text("Enhance your experience").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(model.addOns) { addOn in
+                    extraRow(name: addOn.name,
+                             price: ExtrasPricing.priceText(minor: addOn.priceMinor, currency: addOn.currency, mode: mode),
+                             details: [addOn.description],
+                             status: addOn.soldOut == true ? "Sold out"
+                                 : model.extraSellable(priceMinor: addOn.priceMinor) ? nil : InAppPurchasePolicy.tierUnavailable,
+                             value: model.quantity(addOn), maximum: model.cap(addOn)) { model.setQuantity(addOn, $0) }
+                }
+            }
+            .accessibilityIdentifier("booking.addOns")
+        }
+        if model.offersExtras, !model.shownBundles.isEmpty {
+            VStack(alignment: .leading, spacing: ETGSpace.md) {
+                Text("Bundles & deals").font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(model.shownBundles) { bundle in
+                    extraRow(name: bundle.name,
+                             price: ExtrasPricing.priceText(minor: bundle.priceFromMinor, currency: bundle.currency, mode: mode),
+                             details: [bundle.description, bundle.includesText],
+                             highlight: ExtrasPricing.saveText(bundle, mode: mode),
+                             status: model.extraSellable(priceMinor: bundle.priceFromMinor) ? nil : InAppPurchasePolicy.tierUnavailable,
+                             value: model.quantity(bundle), maximum: model.cap(bundle)) { model.setQuantity(bundle, $0) }
+                }
+            }
+            .accessibilityIdentifier("booking.bundles")
+        }
+    }
+
+    private func extraRow(name: String, price: String, details: [String?], highlight: String? = nil, status: String?,
+                          value: Int, maximum: Int, onChange: @escaping (Int) -> Void) -> some View {
+        AdaptiveStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(ETGFont.headline).foregroundStyle(ETGColor.ink)
+                if status == nil {
+                    Text(price).font(ETGFont.subheadline).foregroundStyle(ETGColor.inkSecondary)
+                }
+                ForEach(details.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }, id: \.self) { line in
+                    Text(line).font(ETGFont.caption).foregroundStyle(ETGColor.inkSecondary)
+                }
+                if let highlight, status == nil {
+                    Text(highlight).font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.success)
+                }
+                if let status {
+                    Text(status).font(ETGFont.caption.weight(.semibold)).foregroundStyle(ETGColor.muted)
+                }
+            }
+            Spacer(minLength: 0)
+            if maximum > 0 {
+                QuantityStepper(value: value, maximum: maximum, label: name, onChange: onChange)
+            }
+        }
+        .padding(ETGSpace.lg)
+        .background(ETGColor.surface, in: RoundedRectangle(cornerRadius: ETGRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: ETGRadius.card).strokeBorder(ETGColor.rule))
+    }
+
     private func reserveBar(_ model: TicketSelectionViewModel) -> some View {
         @Bindable var model = model
         return VStack(spacing: ETGSpace.sm) {
@@ -460,11 +615,11 @@ struct TicketSelectionView: View {
                 } label: {
                     HStack(spacing: ETGSpace.sm) {
                         if model.isReserving { ProgressView().tint(ETGColor.onAction) }
-                        Text(model.ticketCount == 0 ? "Choose tickets" : "Reserve \(model.ticketCount) \(model.ticketCount == 1 ? "ticket" : "tickets")")
+                        Text(Self.reserveTitle(model))
                     }
                 }
                 .buttonStyle(.etgPrimary)
-                .disabled(model.ticketCount == 0 || model.isReserving || model.quote.value == nil)
+                .disabled(!model.hasCart || model.isReserving || model.quote.value == nil)
                 .accessibilityIdentifier("booking.reserve")
             }
         }

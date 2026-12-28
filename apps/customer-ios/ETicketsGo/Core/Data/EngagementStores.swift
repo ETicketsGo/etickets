@@ -54,6 +54,8 @@ final class SavedEventsStore {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let key: String
     @ObservationIgnored private let account: SavedEventsAccount?
+    /// The server call for the last heart changed while signed in (awaited by tests).
+    @ObservationIgnored private(set) var lastSync: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, environment: AppEnvironment, account: SavedEventsAccount? = nil) {
         self.defaults = defaults
@@ -74,7 +76,7 @@ final class SavedEventsStore {
             if wanted { list.insert(id, at: 0) }
             accountIds = Array(list.prefix(Self.accountLimit))
             lastError = nil
-            Task {
+            lastSync = Task {
                 do {
                     if wanted { try await account.save(id) } else { try await account.remove(id) }
                 } catch {

@@ -13,6 +13,16 @@ extension CustomerAPI {
     }
 
     /// POST /bookings/quote — public and side-effect free.
+    /// GET /public/events/:eventId/addons (public).
+    static func addOns(eventId: String) -> Endpoint<[EventAddOn]> {
+        Endpoint(path: "/public/events/\(escaped(eventId))/addons")
+    }
+
+    /// GET /public/events/:eventId/bundles (public).
+    static func bundles(eventId: String) -> Endpoint<[EventBundle]> {
+        Endpoint(path: "/public/events/\(escaped(eventId))/bundles")
+    }
+
     static func quote(_ body: QuoteBody) -> Endpoint<Quote> {
         Endpoint(method: .post, path: "/bookings/quote", body: try? JSONEncoder.etg.encode(body), isSideEffectFree: true)
     }
@@ -47,10 +57,19 @@ extension CustomerAPI {
 
 /// Booking and checkout. The repository moves the customer's choices to the server and the
 /// server's answers back; it holds no pricing or availability logic of its own.
+extension BookingRepository {
+    /// A repository that offers no extras (test doubles, older stand-ins).
+    func addOns(eventId: String) async throws -> [EventAddOn] { [] }
+    func bundles(eventId: String) async throws -> [EventBundle] { [] }
+}
+
 protocol BookingRepository: Sendable {
     func cities() async throws -> [City]
     func seatMap(sessionId: String, section: String?) async throws -> SeatMap
     func quote(_ body: QuoteBody) async throws -> Quote
+    /// The add-ons and bundles on offer for an event (empty when none, or on an older server).
+    func addOns(eventId: String) async throws -> [EventAddOn]
+    func bundles(eventId: String) async throws -> [EventBundle]
     func createBooking(_ body: CreateBookingBody, idempotencyKey: String) async throws -> CreatedBooking
     func startPayment(bookingId: String) async throws -> PaymentStart
     /// Hands Razorpay's success response to the server. Its answer is an integrity check only:
@@ -77,6 +96,8 @@ struct RemoteBookingRepository: BookingRepository {
         try await client.send(CustomerAPI.seats(sessionId: sessionId, section: section))
     }
     func quote(_ body: QuoteBody) async throws -> Quote { try await client.send(CustomerAPI.quote(body)) }
+    func addOns(eventId: String) async throws -> [EventAddOn] { try await client.send(CustomerAPI.addOns(eventId: eventId)) }
+    func bundles(eventId: String) async throws -> [EventBundle] { try await client.send(CustomerAPI.bundles(eventId: eventId)) }
 
     func createBooking(_ body: CreateBookingBody, idempotencyKey: String) async throws -> CreatedBooking {
         try requireWrites()

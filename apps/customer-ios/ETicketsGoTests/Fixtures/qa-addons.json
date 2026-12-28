@@ -1,0 +1,14 @@
+[
+    {
+        "id": "cmxq4t4x200156lv09elk64hg",
+        "type": "PARKING",
+        "name": "QA TEST Parking pass",
+        "description": "QA TEST add-on for the mobile app",
+        "priceMinor": 1500,
+        "currency": "USD",
+        "imageUrl": null,
+        "maxPerOrder": 4,
+        "remaining": 49,
+        "soldOut": false
+    }
+]

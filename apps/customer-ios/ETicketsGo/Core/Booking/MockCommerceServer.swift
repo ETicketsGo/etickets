@@ -141,15 +141,50 @@ actor MockCommerceServer {
     /// The one code the simulated server honours: 10% off the tickets.
     static let demoCoupon = "DEMO10"
 
+    /// MOCK extras, on the comedy show only: one add-on and one bundle, as an organizer sets them up.
+    static let mockAddOns: [String: [EventAddOn]] = [
+        "evt-comedy": [EventAddOn(id: "addon-comedy-parking", type: "PARKING", name: "Parking pass",
+                                  description: "One car, the venue's own lot.", priceMinor: 15000, currency: "INR",
+                                  maxPerOrder: 4, remaining: 20, soldOut: false)],
+    ]
+    static let mockBundles: [String: [EventBundle]] = [
+        "evt-comedy": [EventBundle(id: "bundle-comedy-pair", name: "Date night for two",
+                                   description: "Two seats and a drink each.", currency: "INR", priceFromMinor: 89900,
+                                   savingsMinor: 9900, maxPerOrder: 3,
+                                   components: [.init(label: "General admission", quantity: 2)])],
+    ]
+
+    private func extrasSubtotal(eventId: String, addOns: [AddOnLine]?, bundles: [BundleLine]?) throws -> Int {
+        var sum = 0
+        for line in addOns ?? [] {
+            guard let a = Self.mockAddOns[eventId]?.first(where: { $0.id == line.addOnId }), line.quantity <= a.maxChoosable else {
+                throw APIError.server(status: 400, code: "VALIDATION_FAILED", message: "That add-on isn't available for this event.")
+            }
+            sum += a.priceMinor * line.quantity
+        }
+        for line in bundles ?? [] {
+            guard let b = Self.mockBundles[eventId]?.first(where: { $0.id == line.bundleId }), line.quantity <= b.maxChoosable else {
+                throw APIError.server(status: 400, code: "VALIDATION_FAILED", message: "That bundle isn't available for this event.")
+            }
+            sum += b.priceFromMinor * line.quantity
+        }
+        return sum
+    }
+
     func quote(_ body: QuoteBody) throws -> Quote {
         let applies = body.couponCode == Self.demoCoupon
-        return Quote(fees: try price(sessionId: body.eventSessionId, items: body.items, coupon: applies ? body.couponCode : nil),
+        return Quote(fees: try price(sessionId: body.eventSessionId, items: body.items, coupon: applies ? body.couponCode : nil,
+                                     addOns: body.addOns, bundles: body.bundles),
                      coupon: .init(code: body.couponCode, applied: applies))
     }
 
-    private func price(sessionId: String, items: [BookingItem], coupon: String? = nil) throws -> FeeBreakdown {
-        let (_, session) = try session(sessionId)
-        var subtotal = 0, tickets = 0
+    private func price(sessionId: String, items: [BookingItem], coupon: String? = nil,
+                       addOns: [AddOnLine]? = nil, bundles: [BundleLine]? = nil) throws -> FeeBreakdown {
+        let (event, session) = try session(sessionId)
+        guard !items.isEmpty || !(addOns ?? []).isEmpty || !(bundles ?? []).isEmpty else {
+            throw APIError.server(status: 400, code: "VALIDATION_FAILED", message: "Add at least one item to your cart.")
+        }
+        var subtotal = try extrasSubtotal(eventId: event.id, addOns: addOns, bundles: bundles), tickets = 0
         var currency = "INR"
         for item in items {
             guard let type = session.ticketTypes.first(where: { $0.id == item.ticketTypeId }) else {
@@ -209,12 +244,13 @@ actor MockCommerceServer {
         }
 
         let fees = try price(sessionId: body.eventSessionId, items: body.items,
-                             coupon: body.couponCode == Self.demoCoupon ? body.couponCode : nil)
+                             coupon: body.couponCode == Self.demoCoupon ? body.couponCode : nil,
+                             addOns: body.addOns, bundles: body.bundles)
         sequence += 1
         let id = "bkg-mock-\(sequence)"
         let free = fees.totalMinor == 0
         let holdExpiresAt = free ? nil : now.addingTimeInterval(holdDuration)
-        let booking = Booking(
+        var booking = Booking(
             id: id, eventId: event.id, eventSessionId: session.id, reference: free ? reference() : nil,
             buyerName: body.buyerName ?? "Customer", buyerEmail: body.buyerEmail ?? "", status: free ? "CONFIRMED" : "PENDING_PAYMENT",
             currency: fees.currency, subtotalMinor: fees.subtotalMinor, bookingFeeMinor: fees.bookingFeeMinor,
@@ -222,6 +258,15 @@ actor MockCommerceServer {
             totalMinor: fees.totalMinor, holdExpiresAt: holdExpiresAt, confirmedAt: free ? now : nil, cancelledAt: nil,
             createdAt: now, event: .init(title: event.title, slug: event.slug, attendanceMode: event.attendanceMode ?? "IN_PERSON"), eventSession: .init(startsAt: session.startsAt),
             counts: .init(tickets: body.items.reduce(0) { $0 + $1.quantity }))
+        booking.items = body.items.map { OrderLine(kind: "TICKET", quantity: $0.quantity) }
+            + (body.addOns ?? []).map { line in
+                OrderLine(kind: "ADDON", quantity: line.quantity,
+                          addOn: Self.mockAddOns[event.id]?.first { $0.id == line.addOnId }.map { .init(name: $0.name) })
+            }
+            + (body.bundles ?? []).map { line in
+                OrderLine(kind: "BUNDLE", quantity: line.quantity,
+                          bundle: Self.mockBundles[event.id]?.first { $0.id == line.bundleId }.map { .init(name: $0.name) })
+            }
         bookings[id] = HeldBooking(booking: booking, sessionId: session.id, items: body.items, fees: fees)
         for seat in body.items.flatMap({ $0.seatIds ?? [] }) { heldSeats[seat] = id }
         if free { try issue(bookingId: id, now: now) }
@@ -463,6 +508,16 @@ struct MockBookingRepository: BookingRepository {
     func quote(_ body: QuoteBody) async throws -> Quote {
         try await pause()
         return try await server.quote(body)
+    }
+
+    func addOns(eventId: String) async throws -> [EventAddOn] {
+        try await pause()
+        return MockCommerceServer.mockAddOns[eventId] ?? []
+    }
+
+    func bundles(eventId: String) async throws -> [EventBundle] {
+        try await pause()
+        return MockCommerceServer.mockBundles[eventId] ?? []
     }
 
     func createBooking(_ body: CreateBookingBody, idempotencyKey: String) async throws -> CreatedBooking {

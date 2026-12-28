@@ -277,6 +277,24 @@ struct BookingDetailView: View {
                     OnlineAccessCard(url: url, instructions: access.howToJoin)
                 }
 
+                // Name and quantity only: an extra has no all-in price, and the total below is
+                // what was charged, fees and tax included.
+                let extras = booking.addOnLines + booking.bundleLines
+                if !extras.isEmpty {
+                    VStack(alignment: .leading, spacing: ETGSpace.sm) {
+                        Text("Extras").font(ETGFont.section).foregroundStyle(ETGColor.ink).accessibilityAddTraits(.isHeader)
+                        ForEach(Array(extras.enumerated()), id: \.offset) { _, line in
+                            HStack {
+                                Text(line.name).font(ETGFont.subheadline).foregroundStyle(ETGColor.ink)
+                                Spacer()
+                                Text("× \(line.quantity)").font(ETGFont.subheadline.monospacedDigit()).foregroundStyle(ETGColor.inkSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .accessibilityIdentifier("booking.extras")
+                }
+
                 // The same breakdown as checkout and the website: each fee on its own line.
                 FeeSummaryView(fees: Self.fees(booking), note: nil, showsFeeRefundRule: false, totalLabel: booking.amountLabel)
 

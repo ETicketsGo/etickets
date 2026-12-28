@@ -33,6 +33,8 @@ final class AppContainer {
     let features = FeatureFlags()
     /// GET /public/app-config: "please update" (kill switch) and "new version" prompts.
     let updates: AppUpdateChecker
+    /// Apple Wallet passes, signed by the server.
+    let wallet: any WalletService
 
     init(
         configuration: AppConfiguration,
@@ -48,7 +50,8 @@ final class AppContainer {
         razorpayCheckout: (any RazorpayCheckoutPresenting)? = nil,
         engagement: any EngagementRepository,
         saved: SavedEventsStore? = nil,
-        updates: AppUpdateChecker? = nil
+        updates: AppUpdateChecker? = nil,
+        wallet: any WalletService = UnavailableWalletService()
     ) {
         self.configuration = configuration
         self.catalog = catalog
@@ -73,6 +76,7 @@ final class AppContainer {
         follows = FollowStore(repository: engagement)
         self.saved = saved ?? SavedEventsStore(environment: configuration.environment)
         self.updates = updates ?? AppUpdateChecker(fetch: nil)
+        self.wallet = wallet
     }
 
     static func make(for configuration: AppConfiguration) -> AppContainer {
@@ -126,7 +130,8 @@ final class AppContainer {
                 // On the account only where this build may write; otherwise on this phone, as before.
                 saved: SavedEventsStore(environment: configuration.environment,
                                         account: configuration.permits(.put) ? .remote(client) : nil),
-                updates: AppUpdateChecker(fetch: { [publicClient] in try await publicClient.send(CustomerAPI.appConfig()) }))
+                updates: AppUpdateChecker(fetch: { [publicClient] in try await publicClient.send(CustomerAPI.appConfig()) }),
+                wallet: RemoteWalletService(client: client))
         }
     }
 

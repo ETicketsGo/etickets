@@ -83,6 +83,9 @@ struct QuoteBody: Encodable, Sendable {
     let eventSessionId: String
     let items: [BookingItem]
     let couponCode: String?
+    /// Add-ons and bundles chosen with the tickets; left out when there are none.
+    var addOns: [AddOnLine]? = nil
+    var bundles: [BundleLine]? = nil
 }
 
 enum PaymentMethod: String, Codable, Sendable, CaseIterable {
@@ -101,6 +104,9 @@ struct CreateBookingBody: Encodable, Sendable {
     let buyerEmail: String?
     let paymentMethod: PaymentMethod
     let couponCode: String?
+    /// Add-ons and bundles chosen with the tickets; left out when there are none.
+    var addOns: [AddOnLine]? = nil
+    var bundles: [BundleLine]? = nil
 }
 
 /// POST /bookings response.

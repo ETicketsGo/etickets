@@ -201,12 +201,12 @@ struct SavedEventsAccountTests {
         await saved.signedIn()
         #expect(saved.toggle("e1"))
         #expect(saved.isSaved("e1"))
-        try await Task.sleep(for: .milliseconds(100))
+        await saved.lastSync?.value
         #expect(await fake.ids == ["e1"])
         await fake.fail("e2")
         saved.toggle("e2")
         #expect(saved.isSaved("e2"))
-        try await Task.sleep(for: .milliseconds(100))
+        await saved.lastSync?.value
         #expect(!saved.isSaved("e2") && saved.isSaved("e1"))
         #expect(saved.lastError == "Couldn't save this event. Try again.")
     }
@@ -218,5 +218,53 @@ struct SavedEventsAccountTests {
         await saved.signedIn()
         saved.toggle("x")
         #expect(defaults.stringArray(forKey: "etg.savedEvents.mock") == ["x"])
+    }
+}
+
+@Suite("Offline copy and Apple Wallet")
+struct OfflineAndWalletTests {
+    private func ticket(_ extra: String = "", qr: String = "null", token: String = "null") throws -> Ticket {
+        let json = """
+        {"id":"t1","serial":"ETG-1","status":"ACTIVE","holderName":null,"ticketType":"Normal",
+         "event":{"title":"Show","slug":"show"},"startsAt":"2099-10-01T14:00:00.000Z",
+         "qrToken":\(token),"qrDataUrl":\(qr),"bookingId":"b1","bookingRef":"ETG-IN-2026-1",
+         "experienceType":"EVENT","seatLabel":null,"venueName":null,"screenName":null,"cinemaName":null,
+         "assignmentStatus":"UNASSIGNED","attendeeName":null,"ownedByViewer":true,"assignedToViewer":false\(extra)}
+        """
+        return try JSONDecoder.etg.decode(Ticket.self, from: Data(json.utf8))
+    }
+
+    static let png = #""data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==""#
+
+    @Test("A cancellation synced to the phone survives the offline copy: no code offline either")
+    func offlineCancelled() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = FileOfflineTicketStore(directory: dir)
+        let now = Date(timeIntervalSince1970: 4_000_000_000)
+        try store.save([try ticket(#","showCancellation":{"scope":"SHOW"}"#)], userId: "u", now: now)
+        let saved = try #require(store.load(userId: "u", now: now)?.tickets.first)
+        #expect(saved.showCancellation?.scope == "SHOW" && saved.qrToken == nil)
+        #expect(TicketCodeView.presentation(for: saved, now: now) == .showCancelled("Show cancelled"))
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test("Wallet is offered only for a showing code, a fresh copy, a server that signs and a phone that can add")
+    func walletPolicy() throws {
+        let live = try ticket(qr: Self.png, token: #""signed""#)
+        #expect(TicketCodeView.presentation(for: live, now: Date(timeIntervalSince1970: 4_000_000_000)) == .code)
+        #expect(AppleWalletPolicy.offers(live, serverCanSign: true, isSavedCopy: false, deviceCanAdd: true))
+        #expect(!AppleWalletPolicy.offers(live, serverCanSign: false, isSavedCopy: false, deviceCanAdd: true))
+        #expect(!AppleWalletPolicy.offers(live, serverCanSign: true, isSavedCopy: true, deviceCanAdd: true))
+        #expect(!AppleWalletPolicy.offers(live, serverCanSign: true, isSavedCopy: false, deviceCanAdd: false))
+        let cancelled = try ticket(#","showCancellation":{"scope":"EVENT"}"#, qr: Self.png, token: #""signed""#)
+        #expect(!AppleWalletPolicy.offers(cancelled, serverCanSign: true, isSavedCopy: false, deviceCanAdd: true))
+    }
+
+    @Test("The server's provider list decides: 'unavailable' hides the button, 'sandbox' or 'configured' shows it")
+    func providers() throws {
+        let off = try JSONDecoder().decode(WalletProviders.self, from: Data(#"{"providers":[{"provider":"apple","status":"unavailable"},{"provider":"google","status":"configured"}]}"#.utf8))
+        #expect(!off.appleCanIssue)
+        let on = try JSONDecoder().decode(WalletProviders.self, from: Data(#"{"providers":[{"provider":"apple","status":"sandbox"}]}"#.utf8))
+        #expect(on.appleCanIssue)
     }
 }

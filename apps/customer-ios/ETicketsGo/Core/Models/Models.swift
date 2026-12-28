@@ -513,9 +513,11 @@ struct Booking: Codable, Hashable, Identifiable, Sendable {
     /// The join link of an online or hybrid event, for whoever holds the booking (detail only;
     /// bookings.controller.ts `withOnlineAccess`). Nil when there is none or it is not https.
     var onlineAccess: OnlineAccess? = nil
+    /// What was ordered (detail only): ticket, add-on and bundle lines.
+    var items: [OrderLine]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, eventId, eventSessionId, reference, buyerName, buyerEmail, status, currency, showCancellation, onlineAccess
+        case id, eventId, eventSessionId, reference, buyerName, buyerEmail, status, currency, showCancellation, onlineAccess, items
         case subtotalMinor, bookingFeeMinor, paymentFeeMinor, discountMinor, customerFeeMinor, totalMinor
         case holdExpiresAt, confirmedAt, cancelledAt, createdAt, event, eventSession, latePayment
         case counts = "_count"
@@ -634,5 +636,35 @@ struct OnlineAccess: Codable, Hashable, Sendable {
     var howToJoin: String? {
         let text = instructions?.trimmingCharacters(in: .whitespacesAndNewlines)
         return text?.isEmpty == false ? text : nil
+    }
+}
+
+/// One line of a booking's order (GET /bookings/:id `items`). Every field but the quantity is
+/// optional, so a line of a kind this build doesn't know never fails the booking.
+struct OrderLine: Codable, Hashable, Sendable {
+    struct Named: Codable, Hashable, Sendable { let name: String }
+
+    /// TICKET, ADDON or BUNDLE.
+    var kind: String? = nil
+    let quantity: Int
+    var label: String? = nil
+    var ticketType: Named? = nil
+    var addOn: Named? = nil
+    var bundle: Named? = nil
+
+    /// Its own label, else whatever it is an instance of.
+    var name: String { label ?? ticketType?.name ?? addOn?.name ?? bundle?.name ?? "" }
+}
+
+extension Booking {
+    /// The add-ons on a booking, by name and quantity, as Android and the website list them.
+    var addOnLines: [(name: String, quantity: Int)] {
+        (items ?? []).filter { $0.kind?.uppercased() == "ADDON" || ($0.kind == nil && $0.addOn != nil) }
+            .map { ($0.name.isEmpty ? "Add-on" : $0.name, $0.quantity) }
+    }
+
+    var bundleLines: [(name: String, quantity: Int)] {
+        (items ?? []).filter { $0.kind?.uppercased() == "BUNDLE" || ($0.kind == nil && $0.bundle != nil) }
+            .map { ($0.name.isEmpty ? "Bundle" : $0.name, $0.quantity) }
     }
 }
