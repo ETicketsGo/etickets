@@ -337,6 +337,9 @@ struct TicketSelectionView: View {
         .etgScreenBackground()
         .navigationTitle("Choose tickets")
         .navigationBarTitleDisplayMode(.inline)
+        // A purchase step: its own Reserve bar is the only bar at the bottom (as in Apple's
+        // own buying flows), which on a 4.7" iPhone gives the tickets back a quarter of the screen.
+        .toolbar(.hidden, for: .tabBar)
         .task {
             if model == nil {
                 model = TicketSelectionViewModel(event: event, sessionId: preselectedSessionId,

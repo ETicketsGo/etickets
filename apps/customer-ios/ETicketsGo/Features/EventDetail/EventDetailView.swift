@@ -86,7 +86,10 @@ struct EventDetailView: View {
         let zone = first?.timeZone ?? event.timeZone
         return ScrollView {
             VStack(alignment: .leading, spacing: ETGSpace.xl) {
-                EventGallery(event: event, base: container.configuration.apiBaseURL)
+                // No picture: start with the title, never an empty dark box.
+                if !event.gallery.isEmpty {
+                    EventGallery(event: event, base: container.configuration.apiBaseURL)
+                }
 
                 header(event)
 

@@ -69,10 +69,11 @@ enum ETGRadius {
 /// scales it; if a font failed to load, the system face at the same size and weight is used.
 enum ETGFont {
     // Display (Bricolage Grotesque)
-    /// One hero line per screen (`text-brand-hero` on a phone).
-    static let hero = display(40, .extraBold, relativeTo: .largeTitle)
-    /// An event or film title on its own page (`d1`).
-    static let display = display(32, .bold, relativeTo: .largeTitle)
+    /// One hero line per screen. Apple's Large Title size (34), so a long event name fits a
+    /// 4.7" iPhone without taking the whole first screen; it still follows Dynamic Type.
+    static let hero = display(34, .extraBold, relativeTo: .largeTitle)
+    /// An event or film title on its own page: Apple's Title 1 size (28).
+    static let display = display(28, .bold, relativeTo: .title)
     /// A screen title (`d2`).
     static let title = display(26, .bold, relativeTo: .title)
     /// A storefront section heading (`d2` at phone size).
