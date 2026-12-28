@@ -382,7 +382,8 @@ struct TicketSelectionView: View {
                     VStack(alignment: .leading, spacing: ETGSpace.md) {
                         Text("Summary").font(ETGFont.section).foregroundStyle(ETGColor.ink).accessibilityAddTraits(.isHeader)
                         LoadableView(state: model.quote, retry: { Task { await model.refreshQuote() } }) { quote in
-                            FeeSummaryView(fees: quote.fees, note: "Estimated. Your total is confirmed when you reserve.")
+                            FeeSummaryView(fees: quote.fees, note: "Estimated. Your total is confirmed when you reserve.",
+                                           itemsLabel: ExtrasPricing.itemsLabel(hasAddOns: model.addOnCount > 0, hasBundles: model.bundleCount > 0))
                         }
                     }
                 }
@@ -412,7 +413,8 @@ struct TicketSelectionView: View {
         .task(id: "extras|\(model.sessionId)") { await model.loadExtras() }
         .fullScreenCover(item: Binding(get: { model.reserved.map(ReservedBooking.init) }, set: { if $0 == nil { model.clearReservation() } })) { reserved in
             NavigationStack {
-                CheckoutView(created: reserved.booking, title: event.title) { outcome in
+                CheckoutView(created: reserved.booking, title: event.title,
+                             itemsLabel: ExtrasPricing.itemsLabel(hasAddOns: model.addOnCount > 0, hasBundles: model.bundleCount > 0)) { outcome in
                     model.clearReservation()
                     if outcome == .confirmed {
                         router.paths[router.selectedTab] = []
@@ -699,6 +701,8 @@ struct FeeSummaryView: View {
     /// The fee-refund rule, said before paying (off on a confirmation, where money has moved).
     var showsFeeRefundRule = true
     var totalLabel: String? = nil
+    /// What the subtotal covers: "Tickets", or "Tickets and add-ons" etc. when extras are in it.
+    var itemsLabel = "Tickets"
 
     var body: some View {
         let breakdown = PriceBreakdown(fees)
@@ -727,7 +731,7 @@ struct FeeSummaryView: View {
             switch row.kind {
             case .tickets:
                 VStack(alignment: .leading, spacing: 2) {
-                    line("Tickets", row.amountMinor)
+                    line(itemsLabel, row.amountMinor, freeWhenZero: true)
                     if !b.includedTax.isEmpty {
                         let included = b.includedTax.reduce(0) { $0 + $1.amountMinor }
                         Text(b.includedTax.allSatisfy { $0.label.uppercased().contains("GST") }
@@ -755,11 +759,11 @@ struct FeeSummaryView: View {
 
     private func money(_ minor: Int) -> String { Formatters.money(minor: minor, currency: fees.currency) }
 
-    private func line(_ label: String, _ minor: Int, emphasised: Bool = false) -> some View {
+    private func line(_ label: String, _ minor: Int, emphasised: Bool = false, freeWhenZero: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
             Spacer()
-            Text(minor == 0 && label == "Tickets" ? "Free"
+            Text(minor == 0 && freeWhenZero ? "Free"
                  : minor < 0 ? "- \(money(-minor))" : money(minor))
                 .monospacedDigit()
         }

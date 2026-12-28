@@ -298,7 +298,8 @@ struct BookingDetailView: View {
                 }
 
                 // The same breakdown as checkout and the website: each fee on its own line.
-                FeeSummaryView(fees: Self.fees(booking), note: nil, showsFeeRefundRule: false, totalLabel: booking.amountLabel)
+                FeeSummaryView(fees: Self.fees(booking), note: nil, showsFeeRefundRule: false, totalLabel: booking.amountLabel,
+                               itemsLabel: booking.itemsLabel)
 
                 if let model, booking.status != "PENDING_PAYMENT" {
                     RefundSection(model: model, askingRefund: $askingRefund)
@@ -337,7 +338,7 @@ struct BookingDetailView: View {
         }
         .fullScreenCover(item: $resuming, onDismiss: { Task { await model?.load() } }) { reserved in
             NavigationStack {
-                CheckoutView(created: reserved.booking, title: booking.event.title) { outcome in
+                CheckoutView(created: reserved.booking, title: booking.event.title, itemsLabel: booking.itemsLabel) { outcome in
                     if outcome == .confirmed { router.paths[router.selectedTab] = []; router.selectedTab = .tickets }
                 }
             }

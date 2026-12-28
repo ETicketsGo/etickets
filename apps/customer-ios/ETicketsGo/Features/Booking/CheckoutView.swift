@@ -221,6 +221,8 @@ struct CheckoutView: View {
     let title: String
     /// Recovery after a payment return or app relaunch: start by asking the server.
     var resumePolling = false
+    /// The breakdown's first line: "Tickets", or "Tickets and add-ons" etc.
+    var itemsLabel = "Tickets"
     let onFinish: (CheckoutViewModel.Outcome) -> Void
 
     var body: some View {
@@ -271,7 +273,8 @@ struct CheckoutView: View {
                 if container.configuration.environment == .mock { SimulationBanner() }
                 Text(title).font(ETGFont.title).foregroundStyle(ETGColor.ink)
                 phaseView(model)
-                FeeSummaryView(fees: model.fees, note: "Charged by the payment provider at the amount above. Prices are set by ETicketsGo, not this device.")
+                FeeSummaryView(fees: model.fees, note: "Charged by the payment provider at the amount above. Prices are set by ETicketsGo, not this device.",
+                               itemsLabel: itemsLabel)
                 if let error = model.error {
                     Label(error, systemImage: "exclamationmark.circle").font(ETGFont.subheadline).foregroundStyle(ETGColor.critical)
                 }

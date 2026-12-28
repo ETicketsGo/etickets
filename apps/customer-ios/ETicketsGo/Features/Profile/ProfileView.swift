@@ -15,6 +15,7 @@ struct ProfileView: View {
     @State private var editingProfile = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             Section {
                 switch container.auth.state {
@@ -35,6 +36,7 @@ struct ProfileView: View {
                     identity(user)
                 }
             }
+            .id(Self.topID)
 
             // Saved events are kept on this phone, so a guest has them too (as on the website);
             // follows are the account's.
@@ -129,8 +131,13 @@ struct ProfileView: View {
         .font(ETGFont.body)
         .etgScreenBackground()
         .navigationTitle("Account")
-
+        // Signing in or out swaps the top row (the sign-in prompt / the account). On a small
+        // screen the list may be scrolled past it: bring it into view.
+        .onChange(of: container.auth.user?.id) { proxy.scrollTo(Self.topID, anchor: .top) }
+        }
     }
+
+    private static let topID = "profile.top"
 
     private func identity(_ user: AuthenticatedUser) -> some View {
         HStack(spacing: ETGSpace.md) {

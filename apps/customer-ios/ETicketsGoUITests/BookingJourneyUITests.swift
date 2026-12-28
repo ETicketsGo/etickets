@@ -386,6 +386,7 @@ final class ProductStateUITests: JourneyUITestCase {
                                    evaluatedWith: app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Total,")).firstMatch)
         wait(for: [requoted], timeout: 10)
         XCTAssertEqual(reserve.label, "Reserve 1 add-on, 1 bundle")
+        XCTAssertTrue(any("Tickets, add-ons and bundles", in: app).exists, "the subtotal is labelled as tickets only")
         snap("27-extras-selected")
 
         scrollTo(reserve, in: app)

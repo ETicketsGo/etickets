@@ -658,6 +658,9 @@ struct OrderLine: Codable, Hashable, Sendable {
 
 extension Booking {
     /// The add-ons on a booking, by name and quantity, as Android and the website list them.
+    /// The breakdown's first line for this order ("Tickets and add-ons" etc.).
+    var itemsLabel: String { ExtrasPricing.itemsLabel(hasAddOns: !addOnLines.isEmpty, hasBundles: !bundleLines.isEmpty) }
+
     var addOnLines: [(name: String, quantity: Int)] {
         (items ?? []).filter { $0.kind?.uppercased() == "ADDON" || ($0.kind == nil && $0.addOn != nil) }
             .map { ($0.name.isEmpty ? "Add-on" : $0.name, $0.quantity) }

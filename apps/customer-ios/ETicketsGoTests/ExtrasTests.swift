@@ -90,6 +90,14 @@ struct ExtrasTests {
         #expect(model.quote.value?.fees.totalMinor != first)
     }
 
+    @Test("The breakdown's first line names what the subtotal covers, as on Android")
+    func itemsLabel() {
+        #expect(ExtrasPricing.itemsLabel(hasAddOns: false, hasBundles: false) == "Tickets")
+        #expect(ExtrasPricing.itemsLabel(hasAddOns: true, hasBundles: false) == "Tickets and add-ons")
+        #expect(ExtrasPricing.itemsLabel(hasAddOns: false, hasBundles: true) == "Tickets and bundles")
+        #expect(ExtrasPricing.itemsLabel(hasAddOns: true, hasBundles: true) == "Tickets, add-ons and bundles")
+    }
+
     @MainActor
     @Test("After a reload, a chosen add-on is clamped to what is left; sold out drops it; a failed load keeps it")
     func reloadClampsChoices() async throws {

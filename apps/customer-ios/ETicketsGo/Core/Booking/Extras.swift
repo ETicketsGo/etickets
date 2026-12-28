@@ -66,6 +66,18 @@ struct BundleLine: Codable, Hashable, Sendable {
 
 /// Prices of extras as shown beside them. Display only: the quote prices the cart.
 enum ExtrasPricing {
+    /// The first line of the breakdown, named for what is in the order, as on Android
+    /// ("Tickets, add-ons and bundles"). The server's subtotal covers all of them.
+    static func itemsLabel(hasAddOns: Bool, hasBundles: Bool) -> String {
+        switch (hasAddOns, hasBundles) {
+        case (true, true): "Tickets, add-ons and bundles"
+        case (true, false): "Tickets and add-ons"
+        case (false, true): "Tickets and bundles"
+        case (false, false): "Tickets"
+        }
+    }
+
+
     /// An extra has no all-in figure, so where ticket prices are all-in (the US, #785) it shows NO
     /// number: the quote prices it, with every fee, once it is added. Free says so in any market.
     static func priceText(minor: Int, currency: String, mode: String?, locale: Locale = .current) -> String {
